@@ -22,11 +22,10 @@ use sigo_protocol::bots::v1::{
     ReplyDecisionCardRequest, ReplyDecisionCardResponse, ReportAttemptRequest,
     ReportAttemptResponse, RequestDeliveryChangesRequest, RequestDeliveryChangesResponse,
     SaveBotDocumentRequest, SaveBotDocumentResponse, SendBotMessageRequest, SendBotMessageResponse,
-    SendFirstBotMessageRequest, SendFirstBotMessageResponse, StartCleanBotContextRequest,
-    StartCleanBotContextResponse, StopBotTurnRequest, StopBotTurnResponse, StreamBotsRequest,
-    StreamBotsResponse, TakeBackTerminalRequest, TakeBackTerminalResponse, UpdateBotPolicyRequest,
-    UpdateBotPolicyResponse, UpdateBotRequest, UpdateBotResponse,
-    read_delivery_change_response::Result as ShownChange,
+    StartCleanBotContextRequest, StartCleanBotContextResponse, StopBotTurnRequest,
+    StopBotTurnResponse, StreamBotsRequest, StreamBotsResponse, TakeBackTerminalRequest,
+    TakeBackTerminalResponse, UpdateBotPolicyRequest, UpdateBotPolicyResponse, UpdateBotRequest,
+    UpdateBotResponse, read_delivery_change_response::Result as ShownChange,
 };
 use sigo_protocol::tasks::v1::TasksService;
 use sigo_rpc::{ResponseSink, RpcAuthorizer, StatusCode, Trailer, WorkbenchCall};
@@ -34,7 +33,6 @@ use sigo_types::error::{DomainError, IntoDomainError, codes};
 use tokio::sync::broadcast::error::RecvError;
 
 mod agent_requests;
-mod first_bot;
 mod leftovers;
 mod lending;
 mod local_task_inbox;
@@ -210,15 +208,6 @@ where
     ) -> Result<SendBotMessageResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
         self.state.turns.send_message(request).await
-    }
-
-    async fn send_first_bot_message(
-        &self,
-        _caller: A::WorkbenchCtx,
-        request: SendFirstBotMessageRequest,
-    ) -> Result<SendFirstBotMessageResponse, Trailer> {
-        let _lease = self.state.activity.acquire_lease();
-        self.state.send_first_message(request).await
     }
 
     async fn stop_bot_turn(

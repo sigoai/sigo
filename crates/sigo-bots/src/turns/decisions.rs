@@ -147,7 +147,7 @@ impl TurnEngine {
                 .any(|field| card.payload.get(*field).is_some())
             && let Some(bot) = self.core.bot_store.get_bot(&bot_id).await?
         {
-            self.require_ready_model(&bot_id, &bot.name).await?;
+            self.require_ready_model(&bot_id, &bot).await?;
         }
 
         // Preflight: if this is an automation SettingsCard Confirm, apply the routine proposal

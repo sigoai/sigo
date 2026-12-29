@@ -21,20 +21,21 @@ export function workspacesErrorStatus(error: unknown, online: boolean): Workspac
 export function resolveWorkspacesViewStatus({
   hasActiveWorkspace,
   paused,
-  failure,
+  isError,
+  error,
   online,
   isSuccess,
 }: {
   readonly hasActiveWorkspace: boolean;
   readonly paused: boolean;
-  /** Why the list could not be read. */
-  readonly failure: Error | null;
+  readonly isError: boolean;
+  readonly error: unknown;
   readonly online: boolean;
   readonly isSuccess: boolean;
 }): WorkspacesStatusKind | undefined {
   if (hasActiveWorkspace) return undefined;
   if (paused) return "offline";
-  if (failure) return workspacesErrorStatus(failure, online);
+  if (isError) return workspacesErrorStatus(error, online);
   return isSuccess ? "noWorkspaces" : undefined;
 }
 

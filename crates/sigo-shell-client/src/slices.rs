@@ -536,6 +536,9 @@ pub struct SidebarInboxSlice {
     /// Why the agents of this computer cannot be followed, while the last known ones stay listed.
     pub problem: Option<FeatureProblem>,
     pub inbox_collapsed: bool,
+    /// Everything that waits for the person: `Needs you` and `Error` entries that are not snoozed
+    /// and whose Computer is online, and pending operation approvals.
+    pub needs_you_count: u32,
     pub has_fallback: bool,
     pub fallback: Vec<InboxFallbackSlice>,
     pub groups: Vec<InboxGroupSlice>,
@@ -694,13 +697,9 @@ pub struct PaletteInboxItem {
     pub space_name: String,
 }
 
-/// One row of the list of Bots.
+/// One Bot row projected for the native Desktop sidebar Bots section (`SIGO-1106`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "a row mirrored 1:1 by the NSH TSX bridge: each flag is an independent display fact"
-)]
 pub struct SidebarBotItemSlice {
     pub bot_id: BotId,
     pub environment_id: EnvironmentId,
@@ -708,48 +707,13 @@ pub struct SidebarBotItemSlice {
     pub avatar_seed: u32,
     pub avatar_tone: u32,
     pub unread: bool,
-    /// What it asks or does now, or why it does nothing.
-    pub line: String,
-    /// `None` while it neither asks nor works.
-    pub activity: Option<BotActivity>,
-    /// When what `line` says began.
-    pub since_ms: Option<i64>,
-    /// It cannot work now, so its face and name are quiet.
-    pub quiet: bool,
-    /// Its Computer cannot be asked to change it.
-    pub offline: bool,
-    /// The person hid it. It is listed while it needs them or is open.
-    pub hidden: bool,
-    pub route: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum BotActivity {
-    NeedsYou,
-    Working,
-}
-
-/// The Bot that a Computer without one offers. The first message to it makes it (ADR-0118).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FirstBotSlice {
-    pub environment_id: EnvironmentId,
-    pub name: String,
-    pub avatar_seed: u32,
-    pub avatar_tone: u32,
-    pub route: String,
-}
-
-/// A Task that the person supervises without a Bot and that waits for them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OwnTaskSlice {
-    pub environment_id: EnvironmentId,
-    pub task_id: TaskId,
-    pub title: String,
-    pub line: String,
-    pub since_ms: i64,
+    pub needs_you_count: u32,
+    pub paused: bool,
+    pub offline_queue_count: u32,
+    pub offline_computer_name: Option<String>,
+    pub quota_exhausted: bool,
+    pub last_message_preview: String,
+    pub last_activity_label: String,
     pub route: String,
 }
 
@@ -759,31 +723,36 @@ pub struct OwnTaskSlice {
 pub struct SidebarWorkspaceItemSlice {
     pub workspace_id: WorkspaceId,
     pub name: String,
-    /// Color of its tile, `1..=4`.
-    pub tone: u32,
     pub shared: bool,
     pub route: String,
 }
 
-/// The lists of Bots and of Workspaces.
+/// Sidebar Bots, Explainers entry, Workspaces summary, and Footer attention slice (`SIGO-1106`).
 ///
-/// They come from native Rust clients on startup without `sigo.webview`. `explainers_available` stays
-/// `false` until the page says over `sigo.desktop_bridge.v1` that the account has them.
+/// Bots and Workspaces are populated from native Rust clients on startup without depending on
+/// `sigo.webview`. `explainer_entry_visible` stays `false` until the Web SPA reports ready and
+/// available over `sigo.desktop_bridge.v1`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "UI projection slice mirrored 1:1 by the NSH TSX bridge: each flag is an independent display fact (SIGO-1176 follow-up)"
+)]
 pub struct SidebarBotsSlice {
     pub signed_in: bool,
     /// Why the Bots of this computer are unavailable, while the last known ones stay listed.
     pub problem: Option<FeatureProblem>,
-    /// The Bots of every Computer, also the hidden ones.
-    pub bots: Vec<SidebarBotItemSlice>,
-    /// Set while no Computer has a Bot.
-    pub first_bot: Option<FirstBotSlice>,
-    pub own_tasks: Vec<OwnTaskSlice>,
+    pub active_bots: Vec<SidebarBotItemSlice>,
+    pub paused_bots: Vec<SidebarBotItemSlice>,
+    pub hidden_bot_ids: Vec<BotId>,
     /// Web surface route that opens New Bot on this computer.
     pub new_bot_route: String,
+    /// Somebody who mentioned the person waits in a Workspace. Ordinary updates never set it.
+    pub mention_waiting: bool,
     pub workspaces: Vec<SidebarWorkspaceItemSlice>,
-    pub explainers_available: bool,
+    pub explainer_entry_visible: bool,
+    pub explainer_count: u32,
+    pub has_explainer_unread: bool,
     pub footer_attention_dot: bool,
 }
 

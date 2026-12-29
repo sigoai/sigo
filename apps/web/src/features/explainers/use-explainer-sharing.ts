@@ -116,9 +116,9 @@ export function useShareProjects(access: Access, id: string, workspaceId: string
   });
 }
 
-export function useSharedExplainers(access: Access, workspaceId: string) {
+export function useSharedExplainers(access: Access, workspaceId?: string, enabled = true) {
   return useQuery({
-    queryKey: [...explainerSharingScope(access), "list", workspaceId],
+    queryKey: [...explainerSharingScope(access), "list", workspaceId ?? ""],
     queryFn: async ({ signal }) => {
       const response = await requestExplainerSharing(
         access,
@@ -129,7 +129,7 @@ export function useSharedExplainers(access: Access, workspaceId: string) {
       if (!response.ok) throw new Error("Could not load shared Explainers");
       return sharedExplainerListSchema.parse(await response.json());
     },
-    enabled: access.enabled,
+    enabled: access.enabled && enabled,
     gcTime: 0,
     retry: false,
     refetchInterval: 5_000,

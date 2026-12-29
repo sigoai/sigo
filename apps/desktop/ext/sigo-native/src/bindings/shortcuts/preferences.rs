@@ -137,53 +137,141 @@ impl Default for KeyboardPreferences {
 
 use sigo_command_client as client;
 
-/// TSX and the command client have the same closed sets of names. Each match is exhaustive, so a
-/// variant that only one of the two has does not compile.
-macro_rules! same_variants {
-    ($name:ident { $($variant:ident),+ $(,)? }) => {
-        impl From<$name> for client::$name {
-            fn from(value: $name) -> Self {
-                match value {
-                    $($name::$variant => Self::$variant,)+
-                }
-            }
+impl From<KeyboardHost> for client::KeyboardHost {
+    fn from(value: KeyboardHost) -> Self {
+        match value {
+            KeyboardHost::Desktop => Self::Desktop,
         }
-
-        impl From<client::$name> for $name {
-            fn from(value: client::$name) -> Self {
-                match value {
-                    $(client::$name::$variant => Self::$variant,)+
-                }
-            }
-        }
-    };
+    }
 }
 
-same_variants!(KeyboardHost { Desktop });
-same_variants!(KeyboardPlatform {
-    Macos,
-    Windows,
-    Linux,
-    Other
-});
-same_variants!(TerminalOptionMode {
-    Native,
-    LeftAlt,
-    RightAlt,
-    BothAlt
-});
-same_variants!(DesktopTerminalExit { F12, F9, Escape });
-same_variants!(ShortcutModifier {
-    Control,
-    Alt,
-    Shift,
-    Meta
-});
-same_variants!(BindingScope {
-    Workbench,
-    Terminal
-});
-same_variants!(TerminalBindingScope { Terminal });
+impl From<client::KeyboardHost> for KeyboardHost {
+    fn from(value: client::KeyboardHost) -> Self {
+        match value {
+            client::KeyboardHost::Desktop => Self::Desktop,
+        }
+    }
+}
+
+impl From<KeyboardPlatform> for client::KeyboardPlatform {
+    fn from(value: KeyboardPlatform) -> Self {
+        match value {
+            KeyboardPlatform::Macos => Self::Macos,
+            KeyboardPlatform::Windows => Self::Windows,
+            KeyboardPlatform::Linux => Self::Linux,
+            KeyboardPlatform::Other => Self::Other,
+        }
+    }
+}
+
+impl From<client::KeyboardPlatform> for KeyboardPlatform {
+    fn from(value: client::KeyboardPlatform) -> Self {
+        match value {
+            client::KeyboardPlatform::Macos => Self::Macos,
+            client::KeyboardPlatform::Windows => Self::Windows,
+            client::KeyboardPlatform::Linux => Self::Linux,
+            client::KeyboardPlatform::Other => Self::Other,
+        }
+    }
+}
+
+impl From<TerminalOptionMode> for client::TerminalOptionMode {
+    fn from(value: TerminalOptionMode) -> Self {
+        match value {
+            TerminalOptionMode::Native => Self::Native,
+            TerminalOptionMode::LeftAlt => Self::LeftAlt,
+            TerminalOptionMode::RightAlt => Self::RightAlt,
+            TerminalOptionMode::BothAlt => Self::BothAlt,
+        }
+    }
+}
+
+impl From<client::TerminalOptionMode> for TerminalOptionMode {
+    fn from(value: client::TerminalOptionMode) -> Self {
+        match value {
+            client::TerminalOptionMode::Native => Self::Native,
+            client::TerminalOptionMode::LeftAlt => Self::LeftAlt,
+            client::TerminalOptionMode::RightAlt => Self::RightAlt,
+            client::TerminalOptionMode::BothAlt => Self::BothAlt,
+        }
+    }
+}
+
+impl From<DesktopTerminalExit> for client::DesktopTerminalExit {
+    fn from(value: DesktopTerminalExit) -> Self {
+        match value {
+            DesktopTerminalExit::F12 => Self::F12,
+            DesktopTerminalExit::F9 => Self::F9,
+            DesktopTerminalExit::Escape => Self::Escape,
+        }
+    }
+}
+
+impl From<client::DesktopTerminalExit> for DesktopTerminalExit {
+    fn from(value: client::DesktopTerminalExit) -> Self {
+        match value {
+            client::DesktopTerminalExit::F12 => Self::F12,
+            client::DesktopTerminalExit::F9 => Self::F9,
+            client::DesktopTerminalExit::Escape => Self::Escape,
+        }
+    }
+}
+
+impl From<ShortcutModifier> for client::ShortcutModifier {
+    fn from(value: ShortcutModifier) -> Self {
+        match value {
+            ShortcutModifier::Control => Self::Control,
+            ShortcutModifier::Alt => Self::Alt,
+            ShortcutModifier::Shift => Self::Shift,
+            ShortcutModifier::Meta => Self::Meta,
+        }
+    }
+}
+
+impl From<client::ShortcutModifier> for ShortcutModifier {
+    fn from(value: client::ShortcutModifier) -> Self {
+        match value {
+            client::ShortcutModifier::Control => Self::Control,
+            client::ShortcutModifier::Alt => Self::Alt,
+            client::ShortcutModifier::Shift => Self::Shift,
+            client::ShortcutModifier::Meta => Self::Meta,
+        }
+    }
+}
+
+impl From<BindingScope> for client::BindingScope {
+    fn from(value: BindingScope) -> Self {
+        match value {
+            BindingScope::Workbench => Self::Workbench,
+            BindingScope::Terminal => Self::Terminal,
+        }
+    }
+}
+
+impl From<client::BindingScope> for BindingScope {
+    fn from(value: client::BindingScope) -> Self {
+        match value {
+            client::BindingScope::Workbench => Self::Workbench,
+            client::BindingScope::Terminal => Self::Terminal,
+        }
+    }
+}
+
+impl From<TerminalBindingScope> for client::TerminalBindingScope {
+    fn from(value: TerminalBindingScope) -> Self {
+        match value {
+            TerminalBindingScope::Terminal => Self::Terminal,
+        }
+    }
+}
+
+impl From<client::TerminalBindingScope> for TerminalBindingScope {
+    fn from(value: client::TerminalBindingScope) -> Self {
+        match value {
+            client::TerminalBindingScope::Terminal => Self::Terminal,
+        }
+    }
+}
 
 impl From<ShortcutTrigger> for client::ShortcutTrigger {
     fn from(value: ShortcutTrigger) -> Self {

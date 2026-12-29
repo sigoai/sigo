@@ -1,7 +1,5 @@
 export { decideApproval } from "./decide-approval.ts";
-export { RequestCardHost } from "./RequestCard.tsx";
-export { showRequest, type RequestRef, waitingDevices } from "./request-card.ts";
-export { inboxTargetKey, inboxTargetSchema } from "./inbox-target.ts";
+export { inboxTargetKey, inboxTargetSchema, sameDestination } from "./inbox-target.ts";
 export { ApprovalFacts } from "./ApprovalFacts.tsx";
 export {
   ASK_FOR_ANOTHER_REQUEST,

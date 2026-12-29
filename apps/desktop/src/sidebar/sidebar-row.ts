@@ -2,13 +2,14 @@ import type {
   ComputerGroupSliceVm,
   InboxEntrySliceVm,
   InboxTargetVm,
+  OperationApprovalSliceVm,
   RemoteMachineGroupSliceVm,
+  SidebarBotItemSliceVm,
   SidebarSpaceSliceVm,
   TerminalTargetVm,
 } from "sigo-native";
 
-import { inboxTargetKey, requestKey } from "../inbox/inbox-target.ts";
-import type { RequestRef } from "../inbox/request-card.ts";
+import { approvalKey, inboxTargetKey } from "../inbox/inbox-target.ts";
 import { type SpaceRef, spaceRefKey } from "../shell/space-ref.ts";
 import type { AgentMarkState, IconName, SpaceIcon } from "../ui/index.ts";
 
@@ -36,6 +37,8 @@ export interface SidebarFront {
   readonly agent: string;
   /** Row key of the Space whose tabs are in view, or empty while a page is over them. */
   readonly space: string;
+  /** Route of the page over the work area, or empty. */
+  readonly route: string;
 }
 
 /** What a person opened and folded. It wins over what is open by itself. */
@@ -44,27 +47,18 @@ export interface SidebarFolds {
   readonly folded: ReadonlySet<string>;
 }
 
-export type AgentTerminalVm = Extract<InboxTargetVm, { readonly kind: "terminal" }>;
-
 export interface SidebarAgentTarget {
-  readonly target: AgentTerminalVm;
+  /** The terminal of the agent, or the task that a Bot works on. */
+  readonly target: InboxTargetVm;
   readonly entry: InboxEntrySliceVm | null;
   /** A Space within reach has a pane of it, which can be given a name. */
   readonly placed: boolean;
-  /** It has no tab to open: its card over the page answers it (rule A18). */
-  readonly request?: SidebarRequest;
-}
-
-/** A new device, or an operation that was asked for from outside a terminal. */
-export interface SidebarRequest {
-  readonly ref: RequestRef;
-  /** What it asks, under its name. */
-  readonly line: string;
-  /** `null` for an agent, which has its own mark. */
-  readonly icon: IconName | null;
+  /** An operation to approve that came from outside a terminal, so it has no tab to open. */
+  readonly request?: OperationApprovalSliceVm;
 }
 
 export type SidebarRowTarget =
+  | { readonly kind: "bot"; readonly bot: SidebarBotItemSliceVm }
   | { readonly kind: "computer"; readonly computer: ComputerGroupSliceVm }
   | { readonly kind: "machine"; readonly machine: RemoteMachineGroupSliceVm }
   | {
@@ -77,13 +71,15 @@ export type SidebarRowTarget =
 export interface SidebarRow {
   readonly key: string;
   readonly target: SidebarRowTarget;
-  /** 0 = a computer or an agent; 1 = a Space; 2 = its worktree; 3 = a helper. */
+  /** 0 = a Bot, a computer or an agent; 1 = a Space; 2 = its worktree; 3 = a helper. */
   readonly level: 0 | 1 | 2 | 3;
   readonly name: string;
-  /** The place under the title of an agent, or empty. */
-  readonly under: string;
-  /** Icon of the row, or `null` when `space` or `program` picks the mark. */
+  /** The place before the title of an agent, or empty. */
+  readonly lead: string;
+  /** Icon of the row, or `null` when `bot`, `space` or `program` picks the mark. */
   readonly icon: IconName | null;
+  /** A Bot, or an agent that works for one. */
+  readonly bot: SidebarBotMark | null;
   /** The Bot that looks after a Lent terminal, before the time. */
   readonly lender: (SidebarBotMark & { readonly label: string }) | null;
   /** The dots of a Space, and whether they move. */
@@ -112,8 +108,9 @@ export interface SidebarRow {
 /** What a row has when nothing else is said about it. */
 export const PLAIN_ROW = {
   level: 0,
-  under: "",
+  lead: "",
   icon: null,
+  bot: null,
   lender: null,
   space: null,
   program: "",
@@ -130,14 +127,14 @@ export const PLAIN_ROW = {
   last: false,
 } as const satisfies Partial<SidebarRow>;
 
-/** What cannot be reached cannot be deleted. */
-export function canDelete({ entry, request }: SidebarAgentTarget): boolean {
-  return !request && !entry?.computerOffline;
+/** What a Bot works on goes with its Bot, and what cannot be reached cannot be deleted. */
+export function canDelete({ target, entry, request }: SidebarAgentTarget): boolean {
+  return target.kind === "terminal" && !request && !entry?.computerOffline;
 }
 
 /** Identity of an agent, the same as the one of its place in `Needs you`. */
 export function agentIdentity({ target, request }: SidebarAgentTarget): string {
-  return request ? requestKey(request.ref) : inboxTargetKey(target);
+  return request ? approvalKey(request) : inboxTargetKey(target);
 }
 
 export function agentKey(agent: SidebarAgentTarget): string {
@@ -155,6 +152,8 @@ export function isInFront({ key, target }: SidebarRow, front: SidebarFront): boo
       return key === front.agent;
     case "space":
       return key === front.space;
+    case "bot":
+      return front.route !== "" && front.route === target.bot.route;
     default:
       return false;
   }

@@ -10,7 +10,6 @@ import {
   startProjectAcceptance,
   type ProjectAcceptance,
 } from "./project-acceptance-fixture.ts";
-import { placeIcon, workspacePageRow } from "./web-shell-page.ts";
 
 // The second and third stage of Task comments as a whole (decision 0215, ADR-0112, ADR-0113): what a comment can hold,
 // and how somebody who is named learns of it and is done with it. The parts have specs of their own beside this one.
@@ -45,15 +44,7 @@ const groups = (page: Page) =>
   page.getByRole("region", { name: "Payments Tasks" }).getByRole("heading", { level: 2 });
 
 async function openTasks(page: Page) {
-  // In a narrow window the list is folded, and the title row has the pages.
-  const names = page.getByRole("button", { name: /, other pages of Payments$/ });
-  await expect(workspacePageRow(page, "Tasks").or(names)).toBeVisible();
-  if (await names.isVisible()) {
-    await names.click();
-    await page.getByRole("menuitemradio", { name: "Tasks", exact: true }).click();
-  } else {
-    await workspacePageRow(page, "Tasks").click();
-  }
+  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
   await expect(rows(page)).toHaveCount(3);
 }
 
@@ -215,8 +206,10 @@ test("a mention reaches every device once, is read on all of them, and nobody el
     await post(mei);
     await expect(updatesTab(desk)).toHaveAccessibleName("Updates, 1 new");
     await updatesTab(desk).click();
-    // A narrow window has no room for that tab or for the list. The icon and the button that lead there say it.
-    await expect(placeIcon(laptop, "Workspaces")).toHaveAccessibleName("Workspaces, 1 needs you");
+    // A narrow window has no room for that tab or for the sidebar. The buttons that lead there say it.
+    await expect(
+      laptop.getByRole("button", { name: "Show sidebar, something needs you" }),
+    ).toBeVisible();
     await laptop.getByRole("button", { name: "More Views, 1 new" }).click();
     await laptop.getByRole("menuitem", { name: "Updates, 1 new" }).click();
     for (const page of [desk, laptop]) {

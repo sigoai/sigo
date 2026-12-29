@@ -94,87 +94,93 @@ impl From<SlotConfig> for wire::ModelSlotConfig {
     }
 }
 
-pub(crate) fn detected_agent_to_wire(value: DetectedCliAgent) -> wire::DetectedCliAgent {
-    wire::DetectedCliAgent {
-        id: value.id.into_inner(),
-        binary: value.binary,
-        display_name: value.display_name,
-        detected: value.detected,
-        status: value.status,
-        executable_path: value.executable_path,
-        version: value.version,
-        brain_adapter_kind: value.brain_adapter_kind,
-        coding_run_command: value.coding_run_command,
-        updated_at: value.updated_at,
+impl From<DetectedCliAgent> for wire::DetectedCliAgent {
+    fn from(value: DetectedCliAgent) -> Self {
+        Self {
+            id: value.id.into_inner(),
+            binary: value.binary,
+            display_name: value.display_name,
+            detected: value.detected,
+            status: value.status,
+            executable_path: value.executable_path,
+            version: value.version,
+            brain_adapter_kind: value.brain_adapter_kind,
+            coding_run_command: value.coding_run_command,
+            updated_at: value.updated_at,
+        }
     }
 }
 
-pub(crate) fn readiness_to_wire(value: ModelReadiness) -> wire::ModelReadiness {
-    wire::ModelReadiness {
-        state: value.state.as_str().to_owned(),
-        coding_plan: value.coding_plan,
-        credential_id: value
-            .credential_id
-            .map(CredentialId::into_inner)
-            .unwrap_or_default(),
-        fix: value.fix.map(fix_to_wire),
-        has_checked_at: value.checked_at.is_some(),
-        checked_at: value.checked_at.unwrap_or_default(),
+impl From<ModelReadiness> for wire::ModelReadiness {
+    fn from(value: ModelReadiness) -> Self {
+        Self {
+            state: value.state,
+            coding_plan: value.coding_plan,
+            credential_id: value
+                .credential_id
+                .map(CredentialId::into_inner)
+                .unwrap_or_default(),
+            fix: value.fix.map(Into::into),
+            has_checked_at: value.checked_at.is_some(),
+            checked_at: value.checked_at.unwrap_or_default(),
+        }
     }
 }
 
-fn fix_to_wire(value: ModelReadinessFix) -> wire::ModelReadinessFix {
-    match value {
-        ModelReadinessFix::Install {
-            coding_plan,
-            command,
-            guide_url,
-        } => wire::ModelReadinessFix {
-            kind: "install".to_owned(),
-            coding_plan,
-            command,
-            guide_url,
-            ..wire::ModelReadinessFix::default()
-        },
-        ModelReadinessFix::SignIn {
-            coding_plan,
-            command,
-        } => wire::ModelReadinessFix {
-            kind: "sign_in".to_owned(),
-            coding_plan,
-            command,
-            ..wire::ModelReadinessFix::default()
-        },
-        ModelReadinessFix::WaitForReset { resets_at } => wire::ModelReadinessFix {
-            kind: "wait_for_reset".to_owned(),
-            has_resets_at: resets_at.is_some(),
-            resets_at: resets_at.unwrap_or_default(),
-            ..wire::ModelReadinessFix::default()
-        },
-        ModelReadinessFix::ReplaceKey { credential_id } => wire::ModelReadinessFix {
-            kind: "replace_key".to_owned(),
-            credential_id: credential_id
-                .map(CredentialId::into_inner)
-                .unwrap_or_default(),
-            ..wire::ModelReadinessFix::default()
-        },
-        ModelReadinessFix::AddCredit {
-            credential_id,
-            provider_name,
-            billing_url,
-        } => wire::ModelReadinessFix {
-            kind: "add_credit".to_owned(),
-            credential_id: credential_id
-                .map(CredentialId::into_inner)
-                .unwrap_or_default(),
-            provider_name,
-            billing_url,
-            ..wire::ModelReadinessFix::default()
-        },
-        ModelReadinessFix::OpenModelSettings => wire::ModelReadinessFix {
-            kind: "open_model_settings".to_owned(),
-            ..wire::ModelReadinessFix::default()
-        },
+impl From<ModelReadinessFix> for wire::ModelReadinessFix {
+    fn from(value: ModelReadinessFix) -> Self {
+        match value {
+            ModelReadinessFix::Install {
+                coding_plan,
+                command,
+                guide_url,
+            } => Self {
+                kind: "install".to_owned(),
+                coding_plan,
+                command,
+                guide_url,
+                ..Self::default()
+            },
+            ModelReadinessFix::SignIn {
+                coding_plan,
+                command,
+            } => Self {
+                kind: "sign_in".to_owned(),
+                coding_plan,
+                command,
+                ..Self::default()
+            },
+            ModelReadinessFix::WaitForReset { resets_at } => Self {
+                kind: "wait_for_reset".to_owned(),
+                has_resets_at: resets_at.is_some(),
+                resets_at: resets_at.unwrap_or_default(),
+                ..Self::default()
+            },
+            ModelReadinessFix::ReplaceKey { credential_id } => Self {
+                kind: "replace_key".to_owned(),
+                credential_id: credential_id
+                    .map(CredentialId::into_inner)
+                    .unwrap_or_default(),
+                ..Self::default()
+            },
+            ModelReadinessFix::AddCredit {
+                credential_id,
+                provider_name,
+                billing_url,
+            } => Self {
+                kind: "add_credit".to_owned(),
+                credential_id: credential_id
+                    .map(CredentialId::into_inner)
+                    .unwrap_or_default(),
+                provider_name,
+                billing_url,
+                ..Self::default()
+            },
+            ModelReadinessFix::OpenModelSettings => Self {
+                kind: "open_model_settings".to_owned(),
+                ..Self::default()
+            },
+        }
     }
 }
 
@@ -183,7 +189,7 @@ impl From<CodingPlanReadiness> for wire::CodingPlanReadiness {
         Self {
             coding_plan: value.coding_plan,
             display_name: value.display_name,
-            readiness: Some(readiness_to_wire(value.readiness)),
+            readiness: Some(value.readiness.into()),
         }
     }
 }

@@ -35,4 +35,4 @@ P1 decides: a list one clicks in must not move because of a click elsewhere. The
 
 ## Corresponding check rules
 
-- Rule [M3](../rules/main-window.md). `apps/desktop/src/sidebar/sidebar-model.test.ts` checks the order, the empty groups and the folds; `apps/web/src/features/shell/sidebar/agents.test.tsx` does so for the browser, which has the same list ([0227](./0227-a-navigation-with-three-places.md)).
+- Rule [M3](../rules/main-window.md). `apps/desktop/src/sidebar/sidebar-model.test.ts` checks the order, the empty groups and the folds.

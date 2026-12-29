@@ -63,27 +63,15 @@ function answer(responses: Readonly<Record<string, () => Response | Promise<Resp
 }
 
 /** The Mac answers with the Bot Nova. */
-function serveNova(others: Readonly<Record<string, string>> = {}) {
+function serveNova() {
   const { client } = resolveEnvironmentSession({
     service: new URL(SERVICE),
     environmentId: MAC,
   })!;
-  vi.spyOn(client, "rpc", "get").mockReturnValue(
-    serveBots(MAC, { bot_nova00000001: "Nova", ...others }),
-  );
+  vi.spyOn(client, "rpc", "get").mockReturnValue(serveBots(MAC, { bot_nova00000001: "Nova" }));
 }
 
 const sidebar = () => screen.findByRole("complementary", { name: "Sidebar" });
-
-const place = async (name: string | RegExp) =>
-  within(await screen.findByRole("navigation", { name: "Main" })).getByRole("link", { name });
-
-async function next() {
-  fireEvent.click(screen.getAllByRole("button", { name: /^Search/ }).at(-1)!);
-  const palette = within(await screen.findByRole("dialog", { name: "Command palette" }));
-  fireEvent.change(palette.getByRole("combobox"), { target: { value: "Next that needs you" } });
-  fireEvent.click(await palette.findByRole("option", { name: /Next that needs you/ }));
-}
 
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn());
@@ -101,16 +89,16 @@ test.each([
   serveNova();
   renderAt(`/computers/${MAC}/bots/bot_nova00000001`);
 
-  expect(await within(await sidebar()).findByRole("link", { name: /^Nova/ })).toBeVisible();
+  expect(await within(await sidebar()).findByRole("link", { name: "Nova" })).toBeVisible();
   expect(await screen.findByRole("main", { name: "Nova session" })).toBeVisible();
 });
 
 test("a failed cloud usage is asked again by its timer, not by every page that shows it", async () => {
   const usage = vi.fn(() => Response.json({ error: "internal_error" }, { status: 500 }));
   answer({ ...CONNECTING, "/v1/cloud/usage": usage });
-  serveNova({ bot_iris00000001: "Iris" });
-  const router = renderAt(`/computers/${MAC}/bots/bot_iris00000001`);
-  const link = await within(await sidebar()).findByRole("link", { name: /^Nova/ });
+  serveNova();
+  const router = renderAt(`/computers/${MAC}`);
+  const link = await within(await sidebar()).findByRole("link", { name: "Nova" });
   await waitFor(() => expect(usage).toHaveBeenCalled());
   const asked = usage.mock.calls.length;
 
@@ -120,21 +108,21 @@ test("a failed cloud usage is asked again by its timer, not by every page that s
   expect(usage).toHaveBeenCalledTimes(asked);
 });
 
-test("the list of Bots loads, says when it could not, and is empty only once every computer answered", async () => {
+test("the Bots section loads, says when it could not, and is empty only once every computer answered", async () => {
   const presence = `/v1/environments/${VPS}/bot-presence`;
   let respond: (response: Response) => void = () => undefined;
   answer({ [presence]: () => new Promise((resolve) => (respond = resolve)) });
   renderAt("/", [computer(VPS, "Attic", false)]);
-  const bots = within(within(await sidebar()).getByRole("region", { name: "Bots" }));
+  const bots = within((await sidebar()).querySelector<HTMLElement>('[data-slot="sidebar-bots"]')!);
   expect(await bots.findByRole("status", { name: "Loading Bots" })).toBeVisible();
-  expect(bots.queryByText("They work while you are away.")).toBeNull();
+  expect(bots.queryByText("No Bots yet")).toBeNull();
 
   respond(Response.json({ error: "internal_error" }, { status: 500 }));
   expect(await bots.findByText("Could not load your Bots")).toBeVisible();
 
   answer({ [presence]: () => Response.json({ error: "snapshot_not_found" }, { status: 404 }) });
   fireEvent.click(bots.getByRole("button", { name: "Try again" }));
-  expect(await bots.findByText("They work while you are away.")).toBeVisible();
+  expect(await bots.findByText("No Bots yet")).toBeVisible();
 });
 
 test("a computer whose Bots this browser cannot open does not count as one without Bots", async () => {
@@ -153,7 +141,7 @@ test("a computer whose Bots this browser cannot open does not count as one witho
   });
   renderAt("/", [computer(VPS, "Attic", false)]);
   expect(await screen.findByText("Open a computer to see its Bots")).toBeVisible();
-  expect(screen.queryByText("They work while you are away.")).toBeNull();
+  expect(screen.queryByText("No Bots yet")).toBeNull();
 });
 
 test("Bots that their computer cannot serve say so alone, also before the cloud usage answers", async () => {
@@ -175,9 +163,9 @@ test("Bots that their computer cannot serve say so alone, also before the cloud 
     environmentId: MAC,
   })!;
   vi.spyOn(client, "rpc", "get").mockReturnValue(createFakeRpcClient(refuse, refuse));
-  renderAt(`/computers/${MAC}/bots`, [computer(MAC, "Studio")]);
+  renderAt(`/computers/${MAC}`, [computer(MAC, "Studio")]);
 
-  const bots = within(within(await sidebar()).getByRole("region", { name: "Bots" }));
+  const bots = within((await sidebar()).querySelector<HTMLElement>('[data-slot="sidebar-bots"]')!);
   expect(await bots.findByText("Bots unavailable")).toBeVisible();
   expect(bots.getByText("Run sigo doctor on Studio to fix it.")).toBeVisible();
   expect(bots.queryByText("Could not load your Bots")).toBeNull();
@@ -193,14 +181,15 @@ async function waitingTask() {
   const served = serveWaitingTask(MAC, "bot_nova00000001", "Nova");
   vi.spyOn(client, "rpc", "get").mockReturnValue(served.rpc);
   const router = renderAt(`/computers/${MAC}`);
-  await waitFor(async () => expect(await place("Bots, 1 needs you")).toBeVisible());
-  await next();
+  const needsYou = await within(await sidebar()).findByRole("region", { name: "Needs you" });
+  const row = within(needsYou).getByRole("button", { name: /Fix the login page/ });
+  fireEvent.click(row);
   const dialog = await screen.findByRole("dialog", { name: "Nova needs you" });
   const card = await within(dialog).findByRole("region", { name: "Review: Fix the login page" });
   return { ...served, router, dialog, card };
 }
 
-test("Next opens the card of a Local Task over the page, and Accept settles it and its count", async () => {
+test("a Local Task under Needs you opens its card over the page, and Accept settles both", async () => {
   const { accepted, card, router } = await waitingTask();
   expect(card).toHaveFocus();
   expect(router.state.location.pathname).toBe(`/computers/${MAC}`);
@@ -208,7 +197,7 @@ test("Next opens the card of a Local Task over the page, and Accept settles it a
   fireEvent.click(within(card).getByRole("button", { name: "Accept" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(accepted).toEqual(["t1 r1"]);
-  await waitFor(async () => expect(await place("Bots")).toBeVisible());
+  await waitFor(() => expect(screen.queryByText("Fix the login page")).toBeNull());
 });
 
 test("an open card says that its Task was answered elsewhere, and leads to the Bot", async () => {
@@ -220,51 +209,4 @@ test("an open card says that its Task was answered elsewhere, and leads to the B
   fireEvent.click(within(dialog).getByRole("button", { name: "Open chat" }));
   await waitFor(() => expect(router.state.location.pathname).toMatch(/\/bots\/bot_nova00000001$/));
   expect(screen.queryByRole("dialog")).toBeNull();
-});
-
-test("a Bot says what it asks, and an answer on another device takes it off the row and the count", async () => {
-  answer({ ...CONNECTING, "/v1/cloud/usage": unanswered });
-  const { client } = resolveEnvironmentSession({
-    service: new URL(SERVICE),
-    environmentId: MAC,
-  })!;
-  const { rpc, settle } = serveWaitingTask(MAC, "bot_nova00000001", "Nova");
-  vi.spyOn(client, "rpc", "get").mockReturnValue(rpc);
-  renderAt(`/computers/${MAC}/bots/bot_nova00000001`);
-  const row = await within(await sidebar()).findByRole("link", {
-    name: /^Nova.*Needs you.*Review: Fix the login page$/,
-  });
-  expect(row).toHaveAttribute("aria-current", "page");
-  expect(await place("Bots, 1 needs you")).toHaveAttribute("aria-current", "page");
-
-  settle();
-  await waitFor(async () => expect(await place("Bots")).toBeVisible());
-  await waitFor(() => expect(row).not.toHaveTextContent("Review: Fix the login page"));
-});
-
-test("Next that needs you goes to Workspaces, shows the list and puts the focus on an invitation", async () => {
-  const invitation = {
-    kind: "invitation",
-    id: "i1",
-    workspace: { id: "w1", name: "Payments", color: "tile-1" },
-    inviterName: "Mei",
-    role: "member",
-    canJoin: true,
-    createdAt: 1,
-    expiresAt: 2,
-  };
-  answer({
-    ...CONNECTING,
-    "/v1/workspaces/inbox": () => Response.json({ items: [invitation], notifications: [] }),
-  });
-  renderAt("/");
-  expect(await place(/^Workspaces/)).toBeVisible();
-  await waitFor(async () => expect(await place("Workspaces, 1 needs you")).toBeVisible());
-  expect(screen.queryByRole("article", { name: /Payments/ })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Hide sidebar" }));
-
-  await next();
-  const row = await screen.findByRole("article", { name: /Payments/ });
-  await waitFor(() => expect(row).toHaveFocus());
-  expect(row).toBeVisible();
 });

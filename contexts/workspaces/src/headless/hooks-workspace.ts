@@ -32,7 +32,6 @@ import {
 } from "../contract.ts";
 import {
   LIST_RETRIES,
-  LIST_RETRY_MS,
   rememberConflict,
   rememberWorkspace,
   workspacesLoadProblem,
@@ -52,9 +51,6 @@ export function useWorkspaces(
     refetchOnWindowFocus: "always",
     retry: (failures, error) =>
       workspacesLoadProblem(error) !== "unavailable" && failures < LIST_RETRIES,
-    // The Service comes back without the person doing anything, and so does the list.
-    refetchInterval: ({ state: { status, error } }) =>
-      status === "error" && workspacesLoadProblem(error) !== "unavailable" && LIST_RETRY_MS,
     ...(options?.enabled !== undefined && { enabled: options.enabled }),
   });
 }

@@ -21,7 +21,6 @@ import {
   startProjectAcceptance,
   type ProjectAcceptance,
 } from "./project-acceptance-fixture.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 // The first stage of Task comments as a whole (decision 0215, ADR-0112): people talk, offline and across restarts, in
 // every role and after an update. The parts have specs of their own beside this one.
@@ -41,7 +40,7 @@ const online = (page: Page) =>
   });
 
 async function openTask(page: Page) {
-  await workspacePageRow(page, "Tasks").click();
+  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
   await page.getByRole("link", { name: TITLE }).click();
   await expect(field(page)).toBeVisible();
 }
@@ -410,14 +409,14 @@ test("a person who updates from v2 finds every comment, and what was never sent"
     await mei(POST_TASK_COMMENT_MUTATION, { id: "b", taskId: "pay-click", body: "Confirmed." });
 
     const page = await fixture.openOwner();
-    await expect(workspacePageRow(page, "Tasks")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Tasks", exact: true })).toBeVisible();
     const url = page.url();
     // A page of the same site without the app, so that nothing holds the replica.
     await page.goto(new URL("/about.html", url).href);
     await installOldReplica(page, fixture);
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto(url);
-    await workspacePageRow(page, "Tasks").click();
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
 
     // The list is the Service's. The Task that v2 never sent is not in it, and is not lost.
     await expect(page.getByRole("link", { name: TITLE })).toBeVisible();

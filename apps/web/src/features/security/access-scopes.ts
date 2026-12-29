@@ -40,7 +40,6 @@ import { clearExplainerAvailability } from "../explainers/explainer-local-availa
 import { forgetPaletteFavorites } from "../preferences/palette-favorites.ts";
 import { clearPaletteMemory, forgetPaletteOwners } from "../preferences/palette-memory-storage.ts";
 import { forgetLastComputer } from "../shell/last-location.ts";
-import { forgetPlacePagesOf } from "../shell/navigation/place-pages.ts";
 import { eraseLegacyWorkspaceReplicas } from "../tasks/legacy-workspace-replicas.ts";
 import {
   clearAllTaskDrafts,
@@ -135,7 +134,6 @@ function eraseLastComputer(scope: AccessScopeCleanup, affected: readonly RemoteA
   if (scope.kind === "service") return;
   for (const { environmentId } of [scope, ...affected]) {
     forgetLastComputer(scope.origin, environmentId);
-    forgetPlacePagesOf(scope.origin, environmentId);
     forgetComputerChatViews(scope.origin, environmentId);
   }
 }

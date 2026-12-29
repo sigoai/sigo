@@ -18,7 +18,6 @@ use super::{
 use serde_json::{Value, json};
 use sigo_bots::ModelAccessPort;
 use sigo_chat_apps::test_support::{Boundary, Conflict, FakeTelegram, NEW_TOKEN, PATIENCE, TOKEN};
-use sigo_coding_plans::StoredModelFacts;
 use sigo_model_access::{ModelReadiness, ModelTargetError, ResolvedModelTarget};
 use sigo_protocol::bots::v1::{
     BotAvatar, BotsServiceClient, CreateBotRequest, SendBotMessageRequest,
@@ -547,27 +546,10 @@ impl ModelAccessPort for HttpModelAccess {
         Box::pin(async move {})
     }
 
-    fn first_bot_model(&self) -> BoxFuture<'_, Option<ModelReadiness>> {
-        Box::pin(async {
-            Some(ModelReadiness {
-                state: sigo_model_access::ModelReadinessState::Ready,
-                ..Default::default()
-            })
-        })
-    }
-
-    fn stored_model_facts(&self) -> BoxFuture<'_, StoredModelFacts> {
-        Box::pin(async { StoredModelFacts::default() })
-    }
-
-    fn assign_first_bot_model<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ()> {
-        Box::pin(async {})
-    }
-
     fn model_readiness<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ModelReadiness> {
         Box::pin(async move {
             ModelReadiness {
-                state: sigo_model_access::ModelReadinessState::Ready,
+                state: "ready".to_owned(),
                 ..Default::default()
             }
         })

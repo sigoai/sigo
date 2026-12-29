@@ -15,7 +15,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sigo-account-client = { workspace = true }
 sigo-environment-client = { workspace = true }
-sigo-platform = { workspace = true, features = ["private-file", "worker"] }
+sigo-platform = { workspace = true, features = ["worker"] }
 sigo-types = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["sync", "macros"] }

@@ -756,170 +756,41 @@
       "board": "DeskNavigation",
       "state": {
         "place": "bots|terminals|workspaces",
-        "state": "normal|signedOut"
+        "state": "normal|narrow|empty|signedOut"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/navigation/Navigation.tsx#Navigation"
-      },
-      "fixture": "e2e:tooling/tests/desktop-native-navigation.spec.ts#the Places lead back to their pages, and the native lists and the page stay together",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "place": "workspaces"
-          },
-          "what": "Workspaces lists requests above the Workspaces, and a press opens the request in a dialog",
-          "reason": "The number on the icon always leads to a row. A native row cannot answer an invitation, so the dialog of SIGO-1426 does.",
-          "ticket": "SIGO-1428"
-        },
-        {
-          "state": {
-            "place": "bots"
-          },
-          "what": "An offline Bot names its computer",
-          "reason": "The list has the Bots of every computer, so Offline alone does not say what to wake.",
-          "ticket": "SIGO-1428"
-        }
-      ]
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskNavigation",
       "state": {
         "place": "terminals",
-        "state": "folded|tooltip"
+        "state": "folded|tooltip|narrowList"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/navigation/Navigation.tsx#Navigation"
-      },
-      "fixture": "desktop-native:apps/desktop/src/navigation/Navigation.fixture.tsx",
-      "status": "partial"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskNavigation",
       "state": {
         "place": "bots|terminals|workspaces",
-        "state": "narrow|empty"
+        "state": "normal|narrow|empty|signedOut"
       },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/DesktopShell.tsx#DesktopShell"
-      },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/desktop-native-narrow-states.spec.ts#without an account, a Space or a Workspace each page says what it is for and what to do",
-      "exceptions": [
-        {
-          "state": {
-            "place": "terminals",
-            "state": "empty"
-          },
-          "what": "The page without a Space shows the Sigo mark, not the terminal picture",
-          "reason": "The page is the one of DeskStateEmptyWork, which draws the mark. The two boards differ.",
-          "ticket": "SIGO-1431"
-        }
-      ]
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskNavigation",
       "state": {
         "place": "terminals",
-        "state": "narrowList"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/shell/DeskSidebarDrawer.tsx#DeskSidebarDrawer"
-      },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/desktop-native-narrow-states.spec.ts#a narrow window lays the list over the page, Escape only closes it, and a wide one brings it back"
-    },
-    {
-      "board": "DeskNavigation",
-      "state": {
-        "place": "bots|terminals|workspaces",
-        "state": "normal"
+        "state": "folded|tooltip|narrowList"
       },
       "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/shell/navigation/navigation.tsx#Navigation"
-      },
-      "fixture": "e2e:tooling/tests/web-inbox.spec.ts#Next that needs you goes through Bots, terminals and Workspaces, and the count follows other devices",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "place": "workspaces"
-          },
-          "what": "Workspaces lists requests above the Workspaces, and what ended below My Explainers",
-          "reason": "What an invitation or a request for access asks is answered in its row, and nothing else in the browser shows it.",
-          "ticket": "SIGO-1427"
-        },
-        {
-          "state": {
-            "place": "bots"
-          },
-          "what": "An offline Bot names its computer",
-          "reason": "The list has the Bots of every computer, so Offline alone does not say what to wake.",
-          "ticket": "SIGO-1427"
-        },
-        {
-          "state": {
-            "place": "bots|terminals|workspaces"
-          },
-          "what": "The account menu has no Add phone",
-          "reason": "The browser has no page that pairs a phone.",
-          "ticket": "SIGO-1427"
-        }
-      ]
-    },
-    {
-      "board": "DeskNavigation",
-      "state": {
-        "place": "bots|terminals|workspaces",
-        "state": "narrow|empty|signedOut"
-      },
-      "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/shell/web-shell.tsx#WebShell"
-      },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/web-shell-states.spec.ts#without a Space or a Workspace the page says what one is for and makes the first",
-      "exceptions": [
-        {
-          "state": {
-            "state": "signedOut"
-          },
-          "what": "A browser without an account shows the sign-in page, and the link goes on after it",
-          "reason": "Every page of the browser needs an account, so the navigation is never there without one.",
-          "ticket": "SIGO-1431"
-        }
-      ]
-    },
-    {
-      "board": "DeskNavigation",
-      "state": {
-        "place": "terminals",
-        "state": "folded|tooltip"
-      },
-      "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/shell/navigation/navigation.tsx#Navigation"
-      },
-      "fixture": "e2e:tooling/tests/web-shell.spec.ts#the keyboard reaches each place, and an old link marks its own",
-      "status": "partial"
-    },
-    {
-      "board": "DeskNavigation",
-      "state": {
-        "place": "terminals",
-        "state": "narrowList"
-      },
-      "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/shell/sidebar-drawer.tsx#useSidebarDrawer"
-      },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/web-shell-states.spec.ts#a narrow window hides the list and keeps the navigation, its numbers and what the person folded"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskNavigation",
@@ -928,11 +799,8 @@
         "state": "noComputer"
       },
       "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/shell/bots-home-page.tsx#BotsHomePage"
-      },
-      "fixture": "e2e:tooling/tests/accounts.spec.ts#Web signs in with GitHub to Bots without a computer, stays signed in on reload, and invalidates session on sign out",
-      "status": "partial"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskShell",
@@ -1130,7 +998,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/sidebar/BotsList.tsx#BotsList"
+        "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
       },
       "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
       "status": "partial"
@@ -1169,7 +1037,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/shell/sidebar/bots-list.tsx#BotsList"
+        "component": "apps/web/src/features/bots/bots-sidebar.tsx#BotsSidebarContent"
       },
       "fixture": "e2e:tooling/tests/web-bots-unavailable.spec.ts#a Bots database that does not fit says Bots unavailable in the browser while the Space stays open",
       "status": "partial"
@@ -1222,7 +1090,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/sidebar/WorkspacesList.tsx#WorkspacesList"
+        "component": "apps/desktop/src/sidebar/SidebarAccountRow.tsx#SidebarAccountRow"
       },
       "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
       "status": "partial"
@@ -1265,7 +1133,7 @@
       "target": {
         "component": "apps/web/src/features/shell/web-shell.tsx#WebShell"
       },
-      "fixture": "e2e:tooling/tests/web-shell.spec.ts#the lists switch computers, Spaces and terminals without a new page",
+      "fixture": "e2e:tooling/tests/web-shell.spec.ts#the sidebar switches computers, Spaces and terminals without a new page",
       "status": "partial",
       "exceptions": [
         {
@@ -1296,25 +1164,25 @@
           "state": {
             "platform": "web"
           },
-          "what": "A computer that is away keeps its last agents under its own name, below the groups, and an agent without a tab has a row only while it needs the person",
-          "reason": "Those agents cannot be opened or answered until their computer is back. Agents without a tab are looked after on the computer; one that waits for the person counts everywhere (decision 0227).",
-          "ticket": "SIGO-1427"
+          "what": "The sidebar section is called Inbox where the board has Agents. It also holds what Workspaces, new devices and operations ask, and a computer that is away keeps its last agents under its own name",
+          "reason": "The browser has no terminal sidebar of its own computer: everything that waits on any computer comes together in one place.",
+          "ticket": "SIGO-1281"
         },
         {
           "state": {
             "platform": "web"
           },
-          "what": "Spaces, computers and Agents have no buttons in their heads, and Spaces have no context menu",
-          "reason": "The page of a computer has New Space. Agents are grouped by state only. Renaming, moving and closing Spaces are not part of SIGO-1280.",
-          "ticket": "SIGO-1427"
+          "what": "Spaces have no create button in the sidebar and no context menu",
+          "reason": "The page of a computer has New Space. Renaming, moving and closing Spaces are not part of SIGO-1280.",
+          "ticket": "SIGO-1280"
         },
         {
           "state": {
             "platform": "web"
           },
-          "what": "The address / and Terminals without a computer to return to open a page with the computers and what waits",
-          "reason": "SIGO-1429 makes / the page of Bots. Terminals never opens a computer by itself that would ask for approval.",
-          "ticket": "SIGO-1427"
+          "what": "The address / opens a first-use page with the computers and a place for the Inbox, and the logo in the sidebar leads to it",
+          "reason": "The board has no page without an open Space. A new browser has no last location to return to.",
+          "ticket": "SIGO-1276"
         },
         {
           "state": {
@@ -1328,9 +1196,9 @@
           "state": {
             "platform": "web"
           },
-          "what": "A folded computer has no tail of dots (rule M18)",
-          "reason": "Its agents are in the groups below it, and the count is on the icon of Terminals.",
-          "ticket": "SIGO-1427"
+          "what": "A folded computer or section has no tail of dots (rule M18)",
+          "reason": "The state of agents reaches the browser with SIGO-1281. Until then nothing says that something in it works or waits.",
+          "ticket": "SIGO-1281"
         },
         {
           "state": {
@@ -1344,8 +1212,24 @@
           "state": {
             "platform": "web"
           },
-          "what": "The list of Bots shows a placeholder row while its computers answer, and Could not load your Bots with Try again when they do not, and Open a computer to see its Bots when this browser cannot open what the computer saved",
-          "reason": "The board draws known Bots only. An empty list must mean that there are no Bots, not that they did not load."
+          "what": "The red dot of the folded sidebar's button counts what Workspaces ask, not agents (rule M15)",
+          "reason": "SIGO-1281 adds the agents.",
+          "ticket": "SIGO-1281"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The top row of the sidebar is 44px high",
+          "reason": "It is on one line with the 44px title rows of the pages beside it.",
+          "ticket": "SIGO-1276"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The Bots section shows a placeholder row while its computers answer, and Could not load your Bots with Try again when they do not, and Open a computer to see its Bots when this browser cannot open what the computer saved",
+          "reason": "The board draws known Bots only. An empty section must mean that there are no Bots, not that they did not load."
         }
       ]
     },
@@ -2389,7 +2273,7 @@
       "target": {
         "component": "apps/web/src/features/account/sign-in-page.tsx#LoginPage"
       },
-      "fixture": "e2e:tooling/tests/accounts.spec.ts#Web signs in with GitHub to Bots without a computer, stays signed in on reload, and invalidates session on sign out",
+      "fixture": "e2e:tooling/tests/accounts.spec.ts#Web signs in with GitHub to empty My computers, stays signed in on reload, and invalidates session on sign out",
       "status": "implemented",
       "exceptions": [
         {
@@ -2507,7 +2391,7 @@
       "target": {
         "component": "apps/web/src/features/computers/my-computers-page.tsx#MyComputersPage"
       },
-      "fixture": "e2e:tooling/tests/accounts.spec.ts#Web signs in with GitHub to Bots without a computer, stays signed in on reload, and invalidates session on sign out",
+      "fixture": "e2e:tooling/tests/accounts.spec.ts#Web signs in with GitHub to empty My computers, stays signed in on reload, and invalidates session on sign out",
       "status": "partial",
       "exceptions": [
         {
@@ -5115,7 +4999,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/shell/sidebar/agents.tsx#Agents"
+        "component": "apps/web/src/features/shell/sidebar/inbox-section.tsx#useInboxSection"
       },
       "fixture": "e2e:tooling/tests/web-inbox.spec.ts#marks made in one browser show in another, and a row opens its terminal",
       "status": "partial"
@@ -6803,7 +6687,7 @@
       "target": {
         "component": "apps/web/src/features/bots/local-task-dialog.tsx#LocalTaskDialog"
       },
-      "fixture": "e2e:tooling/tests/bot-local-tasks.spec.ts#a result and a failure are answered over the page and settle in the conversation",
+      "fixture": "e2e:tooling/tests/bot-local-tasks.spec.ts#a result and a failure are answered from Needs you and settle in the conversation",
       "status": "partial",
       "exceptions": [
         {
@@ -7026,20 +6910,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/bots/first-bot-page.tsx#FirstBotPage"
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "fixture": "e2e:tooling/tests/first-bot.spec.ts#opening its page makes nothing, the first message makes it, and deleting it brings it back",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "first"
-          },
-          "what": "The title row has no button for the pages beside the conversation, the message field has no + button, and the ideas are rows of one list.",
-          "reason": "Tasks and Settings belong to a Bot, which exists only after the first message. The field and the ideas are the ones of every Bot page.",
-          "ticket": "SIGO-1424"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with simplified dialog, chat with ideas and Knowledge editing, sidebar folding/hide, and delete",
+      "status": "partial"
     },
     {
       "board": "DeskBotNew",
@@ -7049,20 +6923,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/bots/first-bot-page.tsx#FirstBotPage"
+        "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "fixture": "e2e:tooling/tests/first-bot.spec.ts#without a model it says what is missing, and goes on once one is there",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "firstNoModel"
-          },
-          "what": "The title row has no button for the pages beside the conversation, the message field has no + button, and the ideas are rows of one list.",
-          "reason": "Tasks and Settings belong to a Bot, which exists only after the first message. The field and the ideas are the ones of every Bot page.",
-          "ticket": "SIGO-1424"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan",
+      "status": "partial"
     },
     {
       "board": "DeskBotNew",
@@ -10430,19 +10294,14 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "what": "The switcher has no All Workspaces.",
-          "reason": "The list of Tasks of every Workspace is not built.",
+          "what": "Only the Workspace switcher (Workspace list with keys, Recently deleted with time left and Restore, New Workspace…, Workspace settings) and the Only you hint are built. Tabs, members, Invite, the primary button, and All Workspaces are not.",
+          "reason": "SIGO-476 built the create/list tracer bullet and SIGO-478 Recently deleted; Tasks, Documents, and members are later milestones.",
           "ticket": "SIGO-478"
         },
         {
           "what": "`Restore` is a menu item (role menuitem) inside the Recently deleted row instead of a bare button, and the menu stays open after restoring so the Workspace is seen moving back into the list.",
           "reason": "Radix menus move focus only between menu items; a bare button would be unreachable with the arrow keys.",
           "ticket": "SIGO-478"
-        },
-        {
-          "what": "The people are up to four avatars and `+N`, with an `Invite` button beside them, and both open the Share card instead of a menu.",
-          "reason": "Decision 0105 has the `Invite` button; the redrawn board has not. The owner has not chosen between them.",
-          "ticket": "SIGO-1430"
         }
       ]
     },
@@ -10466,19 +10325,14 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "what": "The switcher has no All Workspaces.",
-          "reason": "The list of Tasks of every Workspace is not built.",
+          "what": "Only the Workspace switcher (Workspace list with keys, Recently deleted with time left and Restore, New Workspace…, Workspace settings) and the Only you hint are built. Tabs, members, Invite, the primary button, and All Workspaces are not.",
+          "reason": "SIGO-476 built the create/list tracer bullet and SIGO-478 Recently deleted; Tasks, Documents, and members are later milestones.",
           "ticket": "SIGO-478"
         },
         {
           "what": "`Restore` is a menu item (role menuitem) inside the Recently deleted row instead of a bare button, and the menu stays open after restoring so the Workspace is seen moving back into the list.",
           "reason": "Radix menus move focus only between menu items; a bare button would be unreachable with the arrow keys.",
           "ticket": "SIGO-478"
-        },
-        {
-          "what": "The people are up to four avatars and `+N`, with an `Invite` button beside them, and both open the Share card instead of a menu.",
-          "reason": "Decision 0105 has the `Invite` button; the redrawn board has not. The owner has not chosen between them.",
-          "ticket": "SIGO-1430"
         }
       ]
     },
@@ -10499,7 +10353,23 @@
         "component": "apps/web/src/features/tasks/workspace-sync-status.tsx#WorkspaceOfflineStatus"
       },
       "fixture": "e2e:tooling/tests/workspace-tasks.spec.ts#two browser contexts sync within 1s, work offline with pending indicator, and revert rejected edits with a toast",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "tab": "tasks",
+            "menu": "closed",
+            "workspace": "payments",
+            "primary": "true|false",
+            "offline": "true|false",
+            "guest": "true|false",
+            "platform": "desktop"
+          },
+          "what": "The top bar has Tasks, Projects, and Documents tabs.",
+          "reason": "The Designs tab destination is pending.",
+          "ticket": "SIGO-726"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceBar",
@@ -10518,7 +10388,23 @@
         "component": "apps/web/src/features/tasks/workspace-sync-status.tsx#WorkspaceOfflineStatus"
       },
       "fixture": "e2e:tooling/tests/workspace-tasks.spec.ts#two browser contexts sync within 1s, work offline with pending indicator, and revert rejected edits with a toast",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "tab": "tasks",
+            "menu": "closed",
+            "workspace": "payments",
+            "primary": "true|false",
+            "offline": "true|false",
+            "guest": "true|false",
+            "platform": "web"
+          },
+          "what": "The top bar has Tasks, Projects, and Documents tabs.",
+          "reason": "The Designs tab destination is pending.",
+          "ticket": "SIGO-726"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceBar",
@@ -10534,10 +10420,20 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/workspace-page-name.tsx#WorkspacePageName"
+        "component": "apps/web/src/features/tasks/workspace-task-bar-controls.tsx#WorkspaceTabsPill"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-navigation.spec.ts#the Places lead back to their pages, and the native lists and the page stay together",
-      "status": "partial"
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop"
+          },
+          "what": "The top bar has Tasks, Projects, and Documents tabs.",
+          "reason": "The Designs tab destination is pending.",
+          "ticket": "SIGO-726"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceBar",
@@ -10553,10 +10449,20 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/workspaces/workspace-page-name.tsx#WorkspacePageName"
+        "component": "apps/web/src/features/tasks/workspace-task-bar-controls.tsx#WorkspaceTabsPill"
       },
-      "fixture": "e2e:tooling/tests/workspace-title-row.spec.ts#names the place, and its Workspace opens the menu of Workspaces",
-      "status": "partial"
+      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The top bar has Tasks, Projects, and Documents tabs.",
+          "reason": "The Designs tab destination is pending.",
+          "ticket": "SIGO-726"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceBar",
@@ -10588,8 +10494,8 @@
             "guest": "true|false",
             "platform": "desktop"
           },
-          "what": "The title row never names Designs.",
-          "reason": "The Designs page is not built.",
+          "what": "The top bar has Tasks, Projects, and Documents tabs.",
+          "reason": "The Designs tab destination is pending.",
           "ticket": "SIGO-726"
         }
       ]
@@ -10624,8 +10530,8 @@
             "guest": "true|false",
             "platform": "web"
           },
-          "what": "The title row never names Designs.",
-          "reason": "The Designs page is not built.",
+          "what": "The top bar has Tasks, Projects, and Documents tabs.",
+          "reason": "The Designs tab destination is pending.",
           "ticket": "SIGO-726"
         }
       ]
@@ -10677,11 +10583,8 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/features/workspaces/workspace-page-name.tsx#WorkspacePageName"
-      },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/desktop-native-navigation.spec.ts#the Places lead back to their pages, and the native lists and the page stay together"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskWorkspaceBar",
@@ -14445,7 +14348,17 @@
         "component": "apps/web/src/features/explainers/workspace-explainer-view.tsx#WorkspaceExplainerView"
       },
       "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-131..134 + DP-138 + DP-146 + DP-158: Explainer Peek over real PTY, bridge isolation, TipTap keys, IME, focus/caret, and tab-switch continuity",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "view": "no-longer-shared"
+          },
+          "what": "Workspace tab order",
+          "reason": "The current Workspace shell has Tasks, Projects, and Documents. Explainers follows Documents until a functional Designs tab is available.",
+          "ticket": "SIGO-907"
+        }
+      ]
     },
     {
       "board": "DeskExplainerWorkspace",
@@ -14479,7 +14392,17 @@
         "component": "apps/web/src/features/explainers/workspace-explainer-view.tsx#WorkspaceExplainerView"
       },
       "fixture": "e2e:tooling/tests/explainers.spec.ts#shares a live Explainer with Workspace members and revokes their open reader",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "view": "no-longer-shared"
+          },
+          "what": "Workspace tab order",
+          "reason": "The current Workspace shell has Tasks, Projects, and Documents. Explainers follows Documents until a functional Designs tab is available.",
+          "ticket": "SIGO-907"
+        }
+      ]
     },
     {
       "board": "DeskExplainerWorkspace",
@@ -14562,6 +14485,14 @@
           "what": "Example illustration",
           "reason": "The empty state illustrates example pages with token-styled previews.",
           "ticket": "SIGO-942"
+        },
+        {
+          "state": {
+            "view": "workspace"
+          },
+          "what": "Workspace tab order",
+          "reason": "The current Workspace shell has Tasks, Projects, and Documents. Explainers follows Documents until a functional Designs tab is available.",
+          "ticket": "SIGO-907"
         }
       ]
     },
@@ -14600,6 +14531,14 @@
           "what": "Example illustration",
           "reason": "The empty state illustrates example pages with token-styled previews.",
           "ticket": "SIGO-942"
+        },
+        {
+          "state": {
+            "view": "workspace"
+          },
+          "what": "Workspace tab order",
+          "reason": "The current Workspace shell has Tasks, Projects, and Documents. Explainers follows Documents until a functional Designs tab is available.",
+          "ticket": "SIGO-907"
         }
       ]
     },
@@ -14640,6 +14579,14 @@
           "what": "Find in page",
           "reason": "Find in page follows the private reading slice.",
           "ticket": "SIGO-942"
+        },
+        {
+          "state": {
+            "view": "member"
+          },
+          "what": "Workspace tab order",
+          "reason": "The current Workspace shell has Tasks, Projects, and Documents. Explainers follows Documents until a functional Designs tab is available.",
+          "ticket": "SIGO-907"
         }
       ]
     },

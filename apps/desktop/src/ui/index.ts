@@ -103,8 +103,6 @@ export type { Question } from "./Question.tsx";
 export { SpaceMark } from "./SpaceMark.tsx";
 export type { SpaceColor, SpaceIcon } from "./SpaceMark.tsx";
 export type { SpaceShape } from "./dot-shapes.ts";
-export { InitialTile } from "./InitialTile.tsx";
-export { opensOnPressDown } from "./press-down.ts";
 export { AGENT_STATE_WORDS, agentMarkState, StateMark } from "./StateMark.tsx";
 export type { AgentMarkState, StateMarkProps } from "./StateMark.tsx";
 export { AGENT_WRITING_LINE_CLASS, StatusBadgeDot } from "./StatusBadge.tsx";

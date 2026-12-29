@@ -84,7 +84,6 @@ function dialogView({
       }}
       computer={{ name: "MacBook Pro", online: true }}
       runtimeChoice={choiceFor(PRO_USAGE)}
-      cloudOffered
       submit={{ pending: false, isApplePlatform: true, onSubmit: vi.fn(), ...submit }}
       onSeePlans={vi.fn()}
       {...overrides}
@@ -134,18 +133,6 @@ describe("NewBotDialogView (DeskBotNew dialog)", () => {
     expect(
       screen.getByText("Works even when your computer sleeps. Pro · 48 min left today."),
     ).toBeVisible();
-  });
-
-  test("Computer offers only this computer without an account", () => {
-    render(
-      dialogView({
-        cloudOffered: false,
-        runtimeChoice: resolveNewBotRuntimeChoice({ hasOnlineLocal: true, cloudUsage: undefined }),
-      }),
-    );
-    openRow("Computer: MacBook Pro");
-    expect(screen.getAllByRole("menuitemradio")).toHaveLength(1);
-    expect(screen.queryByText(/Upgrade/)).toBeNull();
   });
 
   test("disables Create when Name is blank, submits via Cmd+Enter or Ctrl+Enter, and ignores IME composition", () => {

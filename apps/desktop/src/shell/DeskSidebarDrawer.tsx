@@ -1,17 +1,7 @@
-import {
-  cleanup,
-  computed,
-  effect,
-  type JSX,
-  keymap,
-  LayoutAnimation,
-  reduceMotion,
-  signal,
-  View,
-} from "nsh";
+import { computed, effect, type JSX, LayoutAnimation, reduceMotion, View } from "nsh";
 
 import { IconButton, Tooltip } from "../ui/index.ts";
-import { LIST_WIDTH, NAV_WIDTH } from "./narrow-window.ts";
+import { SIDEBAR_OPEN_WIDTH } from "./narrow-window.ts";
 import { PageVeil } from "./PageVeil.tsx";
 import type { DeskShellChromeContext } from "./slots.ts";
 
@@ -29,15 +19,14 @@ const SIDEBAR_ANIMATION = {
 };
 
 /**
- * 232px flat full-height list beside the navigation (`DeskShell.dc.html`, decisions 0058, 0168 and
- * 0227, `DU-002`).
+ * 264px flat full-height drawer sidebar (`DeskShell.dc.html`, decisions 0058 and 0168, `DU-002`).
  *
  * - Flat solid `bg-surface-ground`: no outer radius, no shadow, no vibrancy, no divider border.
- * - The top strip holds Search and the sidebar button (drawn by the shell so
+ * - The top strip holds the window controls, Search and the sidebar button (drawn by the shell so
  *   it stays when the sidebar is hidden); its empty part moves the window.
- * - Outer wrapper animates width (`232 -> 0`) via `LayoutAnimation` (instant under Reduce Motion);
+ * - Outer wrapper animates width (`264 -> 0`) via `LayoutAnimation` (instant under Reduce Motion);
  *   state transitions never depend on `LayoutAnimation`'s timer `onEnd`.
- * - Inner track stays fixed at `232px` right-anchored inside `overflow-hidden` so labels never
+ * - Inner track stays fixed at `264px` right-anchored inside `overflow-hidden` so labels never
  *   reflow or wrap during collapse/expand, and stays mounted when collapsed.
  * - In a narrow window it is a card over the page, which is veiled (rule M15).
  */
@@ -56,52 +45,40 @@ export function DeskSidebarDrawer(props: DeskSidebarDrawerProps) {
     }
   });
 
-  // The terminal under the list can still have the keyboard, and counts as a text input. A name that
-  // is edited in the list keeps the key, which ends the edit.
-  const focusInList = signal(false);
-  effect(() => {
-    if (!isOverlay()) return;
-    const unbind = keymap.bind("escape", () => props.onDismissOverlay?.(), {
-      when: focusInList() ? "notEditing" : "always",
-      repeat: false,
-      overFocused: true,
-    });
-    cleanup(() => unbind());
-  });
-
   return (
     <View
       testID="workbench-sidebar-container"
       class={
-        isOverlay()
-          ? "absolute inset-y-0 right-0 z-30 flex-row"
-          : "relative h-full shrink-0 overflow-hidden"
+        isOverlay() ? "absolute inset-0 z-30 flex-row" : "relative h-full shrink-0 overflow-hidden"
       }
       style={
         isOverlay()
-          ? { left: NAV_WIDTH, pointerEvents: "auto" }
+          ? { pointerEvents: "auto" }
           : {
-              width: isInline() ? LIST_WIDTH : 0,
+              width: isInline() ? SIDEBAR_OPEN_WIDTH : 0,
               pointerEvents: isCollapsed() ? "none" : "auto",
             }
       }
+      onKeyDown={(event) => {
+        if (isOverlay() && event.key === "Escape") {
+          props.onDismissOverlay?.();
+        }
+      }}
     >
       <View
         testID="workbench-sidebar"
-        role="region"
-        onFocusIn={() => focusInList.set(true)}
-        onFocusOut={() => focusInList.set(false)}
-        accessibilityLabel="Sidebar"
+        role="navigation"
+        accessibilityLabel="Workbench navigation"
         class={`absolute flex-col bg-surface-ground select-none px-2.5 ${
           isOverlay()
-            ? "inset-y-2 left-0 z-10 pb-2 rounded-(--radius-card) corner-squircle border border-line-overlay shadow-xl"
+            ? "inset-y-2 left-2 z-10 pb-2 rounded-(--radius-card) corner-squircle border border-line-overlay shadow-xl"
             : "inset-y-0 right-0 pb-2.5"
         }`}
-        style={{ width: LIST_WIDTH }}
+        style={{ width: SIDEBAR_OPEN_WIDTH }}
       >
         <View
           testID="desk-sidebar-strip"
-          class={`shrink-0 flex-row items-center justify-end pr-8 ${isOverlay() ? "h-[44px]" : "h-[52px] pt-2"}`}
+          class={`shrink-0 flex-row items-center justify-end pr-8 ${isOverlay() ? "h-[44px]" : "h-[60px]"}`}
           desktop={{ windowDrag: true }}
         >
           <View desktop={{ windowDrag: false }}>
@@ -123,7 +100,7 @@ export function DeskSidebarDrawer(props: DeskSidebarDrawerProps) {
           <PageVeil
             testID="desk-sidebar-overlay-veil"
             label="Hide sidebar"
-            class="inset-y-2 left-0 right-2"
+            class="inset-2"
             onPress={() => props.onDismissOverlay?.()}
           />
         ) : null

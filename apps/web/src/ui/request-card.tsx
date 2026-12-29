@@ -8,7 +8,7 @@ import { thinScrollPointer } from "./lib/thin-scroll.ts";
 import { cn } from "./lib/utils.ts";
 import type { RequestAnswers } from "./use-request-answers.ts";
 
-// Markdown is large, and most requests have none.
+// Markdown is large, and the first page shows cards before any chat is open.
 const ReplyMarkdown = lazy(async () => {
   const { ReplyMarkdown: loaded } = await import("./code/reply-markdown.tsx");
   return { default: loaded };

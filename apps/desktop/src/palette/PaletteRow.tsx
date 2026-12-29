@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 
-import { type AgentMarkState, Icon, type IconName, InitialTile, StateMark } from "../ui/index.ts";
+import { type AgentMarkState, Icon, type IconName, StateMark } from "../ui/index.ts";
 import type { PaletteResultRowVm } from "./palette-types.ts";
 
 export interface PaletteRowProps {
@@ -9,6 +9,20 @@ export interface PaletteRowProps {
   readonly switchingKbd?: boolean;
   readonly onSelect: (row: PaletteResultRowVm) => void;
 }
+
+const TILE_BG_CLASSES: Readonly<Record<number, string>> = {
+  1: "bg-tile-1",
+  2: "bg-tile-2",
+  3: "bg-tile-3",
+  4: "bg-tile-4",
+};
+
+const TILE_FG_CLASSES: Readonly<Record<number, string>> = {
+  1: "text-fg-on-tile-1",
+  2: "text-fg-on-tile-2",
+  3: "text-fg-on-tile-3",
+  4: "text-fg-on-tile-4",
+};
 
 const LABEL_DOT_CLASSES: Readonly<Record<string, string>> = {
   "label-gray": "bg-label-gray",
@@ -61,7 +75,15 @@ function PaletteLead(props: { readonly row: PaletteResultRowVm }) {
           );
         }
         if (lead.kind === "tile") {
-          return <InitialTile letter={lead.value} tone={lead.tone} size="md" />;
+          const bg = TILE_BG_CLASSES[lead.tone] ?? "bg-tile-1";
+          const fg = TILE_FG_CLASSES[lead.tone] ?? "text-fg-on-tile-1";
+          return (
+            <View
+              class={`w-[22px] h-[22px] shrink-0 rounded-(--radius-inner) items-center justify-center ${bg}`}
+            >
+              <Text class={`text-(--text-label) font-semibold ${fg}`}>{lead.value}</Text>
+            </View>
+          );
         }
         return (
           <View class="w-[22px] h-[22px] shrink-0 rounded-(--radius-inner) bg-fill-regular items-center justify-center">

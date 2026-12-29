@@ -105,6 +105,6 @@ Run `pnpm design:check` to verify board and manifest coverage. Render each board
 
 Reconciled with shipped behavior in SIGO-923 (deliberate exceptions are registered in `docs/design/manifest.json`):
 
-- **Pages of a Workspace:** `Tasks`, `Projects`, `Documents`, and `Explainers`, in the list beside the page (`Explainers` follows `Documents` until `Designs` is built). `Mine` is `My Explainers`, and what others share is under its Workspace ([0227](./0227-a-navigation-with-three-places.md)).
+- **Workspace top bar:** currently shows `Tasks`, `Projects`, `Documents`, and `Explainers` (`Explainers` follows `Documents` until a functional `Designs` tab ships).
 - **Web and Desktop list and reader:** search covers titles and full body text in both the Explainers list and Command palette; repository filter/metadata chips on list cards and Find in page in the Web/Desktop reader remain registered exceptions for follow-up.
 - **Mobile:** covers list, search, reader (with Find in page), follow-ups, comments, sharing, public review/approval, and cached offline reading (offline hides discussion and sharing until the Service verifies live state; source file diffing stays on Web and Desktop; Mobile Inbox surfaces public takedown notices while agent follow-up/request Inbox rows ship on Web and Desktop first).

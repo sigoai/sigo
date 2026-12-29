@@ -3,7 +3,7 @@ import { type App, expect, open, test } from "nsh/test";
 const openSidebar = async () => {
   const app = await open("./DeskSidebar.fixture.tsx", {
     platform: "macos",
-    width: 232,
+    width: 264,
     height: 900,
   });
   await app.waitFor("id:sidebar-agents");
@@ -47,6 +47,7 @@ test("sidebar selection: several agents are deleted after one question", async (
   await app.press(agent("t1"));
   await app.waitFor("label:Last action: openTarget local:core:t1");
   await clickWith(app, "shift", METRICS);
+  // The ones of Bots between them stay out of it.
   await app.waitFor("5 selected");
   expect(app.shows("label:Last action: openTarget local:core:t1")).toBe(true);
   // The Space in front still says where you are.
@@ -112,7 +113,7 @@ test("sidebar selection: agents without a tab are one folded row, not in the num
   const head = "id:sidebar-fold-group:without-tab";
   expect(app.shows("label:Without a tab, 2")).toBe(true);
   expect(app.shows(agent("left-1"))).toBe(false);
-  expect(app.accessibility("id:sidebar-agents-count")?.name).toBe("7");
+  expect(app.accessibility("id:sidebar-agents-count")?.name).toBe("9");
   await app.rightClick(head);
   await app.chooseMenuItem("Delete all 2…");
   await app.waitFor("Delete 2 agents?");

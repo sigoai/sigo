@@ -162,7 +162,6 @@ test.describe("S4 browser fake-bridge Environment carrier", () => {
                     protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
                     bot: {
                       id: botId,
-                      ownerConversationId: `conv_owner_${botId}`,
                       environmentId,
                       name: botName,
                       preset: "blank",
@@ -241,9 +240,7 @@ test.describe("S4 browser fake-bridge Environment carrier", () => {
         })
         .toBe(true);
       await expect(page.getByText(botName, { exact: true })).toBeVisible();
-      // The page says itself whether the account has Explainers (SIGO-1430). Nothing dials a computer.
-      const explainers = `${site.service.origin.origin.replace("http", "ws")}/v1/explainers/sync`;
-      expect(wsDialed.filter((url) => url !== explainers)).toEqual([]);
+      expect(wsDialed).toEqual([]);
 
       // 2. Legacy Settings routes fall back to My computers without starting Settings requests.
       carrierMethods.length = 0;

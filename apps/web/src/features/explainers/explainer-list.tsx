@@ -1,9 +1,18 @@
 import { EXPLAINER_RETENTION_MS, type ExplainerSummary } from "@sigo/explainers/contract";
 import { Link } from "@tanstack/react-router";
-import { Building2, ChevronRight, CloudOff, Copy, LockKeyhole } from "lucide-react";
+import { Building2, ChevronLeft, ChevronRight, CloudOff, Copy, LockKeyhole } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { Button, cn, toast } from "../../ui/index.ts";
+import {
+  Button,
+  buttonVariants,
+  cn,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  toast,
+} from "../../ui/index.ts";
 import {
   ExplainerCardMenu,
   ExplainerListMenu,
@@ -16,9 +25,10 @@ import {
   useExplainerSearch,
   type ExplainerAccess,
 } from "./explainer-discovery.tsx";
-import { explainerLink } from "./explainer-links.ts";
+import { closeExplainerLink, explainerLink } from "./explainer-links.ts";
 import type { useExplainerReplica } from "./use-explainer-replica.ts";
 import { useExplainerShareAudiences } from "./use-explainer-sharing.ts";
+import { WorkspaceExplainerList } from "./workspace-explainer-list.tsx";
 
 const LIST_PANEL_CLASS =
   "ring-hairline @container m-0 min-h-0 max-w-none flex-1 overflow-y-auto rounded-panel bg-surface-card px-4 py-section-gap shadow-rest ring-line-hair sm:px-explainer-grid-inset";
@@ -52,7 +62,7 @@ function ExplainerCards({
 }) {
   return (
     <ul
-      aria-label="My Explainers"
+      aria-label="Mine"
       className="m-0 grid list-none grid-cols-1 gap-x-section-gap gap-y-explainer-grid-row-gap p-0 @min-[36rem]:grid-cols-2 @min-[55rem]:grid-cols-3"
     >
       {items.map((item) => (
@@ -181,12 +191,14 @@ function EmptyExplainers() {
 export function ExplainerList({
   replica,
   access,
+  standalone,
   onDelete,
   onRestore,
   restoring,
 }: {
   replica: ReturnType<typeof useExplainerReplica>;
   access: ExplainerAccess;
+  standalone: boolean;
   onDelete: (item: ExplainerSummary) => void;
   onRestore: (item: ExplainerSummary) => void;
   restoring: boolean;
@@ -197,7 +209,8 @@ export function ExplainerList({
     text,
     replica?.rows.map(({ id, version, deletedAt }) => [id, version, deletedAt]),
   );
-  const shares = useExplainerShareAudiences(access, true);
+  const [audience, setAudience] = useState("mine");
+  const shares = useExplainerShareAudiences(access, audience === "mine");
   const audiences = shares.isSuccess
     ? new Map(shares.data.map(({ id, workspaceName }) => [id, workspaceName]))
     : undefined;
@@ -227,12 +240,30 @@ export function ExplainerList({
   const deleteAction = offline ? undefined : onDelete;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <Tabs value={audience} onValueChange={setAudience} className="min-h-0 flex-1 gap-0">
       <header
         data-slot="explainer-list-bar"
         className="flex h-explainer-bar-h shrink-0 items-center gap-2 ps-2"
       >
-        <h1 className="m-0 text-body-lg font-semibold">My Explainers</h1>
+        <div className="flex items-center gap-2">
+          {standalone && (
+            <Link
+              {...closeExplainerLink()}
+              aria-label="Back to My computers"
+              className={cn(
+                buttonVariants({ variant: "ghost", size: "small", iconOnly: true }),
+                "text-fg-muted no-underline",
+              )}
+            >
+              <ChevronLeft aria-hidden="true" />
+            </Link>
+          )}
+          <h1 className="m-0 me-2 text-body-lg font-semibold">Explainers</h1>
+          <TabsList aria-label="Explainer audience" className="h-7.5">
+            <TabsTrigger value="mine">Mine</TabsTrigger>
+            <TabsTrigger value="shared">Shared with me</TabsTrigger>
+          </TabsList>
+        </div>
         <div className="flex-1" />
         {offline && (
           <span role="status" className="flex items-center gap-1.5 text-label text-fg-muted">
@@ -241,9 +272,11 @@ export function ExplainerList({
           </span>
         )}
         {!showDeleted && <ExplainerSearchField value={text} onChange={setText} />}
-        <ExplainerListMenu onRecentlyDeleted={() => setShowDeleted(true)} />
+        {audience === "mine" && (
+          <ExplainerListMenu onRecentlyDeleted={() => setShowDeleted(true)} />
+        )}
       </header>
-      <section aria-label="My Explainers" className={LIST_PANEL_CLASS}>
+      <TabsContent value="mine" className={LIST_PANEL_CLASS}>
         {showDeleted ? (
           <RecentlyDeletedExplainers
             items={deleted}
@@ -300,7 +333,18 @@ export function ExplainerList({
             {offline ? "Your Explainers are unavailable offline." : "Loading Explainers"}
           </p>
         )}
-      </section>
-    </div>
+      </TabsContent>
+      <TabsContent value="shared" className={LIST_PANEL_CLASS}>
+        {text.trim() ? (
+          <ExplainerSearchResults
+            search={{ ...search, hits: search.hits.filter((hit) => hit.workspaceId) }}
+            access={access}
+            items={EMPTY_ROWS}
+          />
+        ) : (
+          <WorkspaceExplainerList access={access} />
+        )}
+      </TabsContent>
+    </Tabs>
   );
 }

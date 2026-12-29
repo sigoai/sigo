@@ -26,7 +26,6 @@ mod sidebar_chrome;
 mod slices;
 pub mod state;
 pub mod tray;
-mod waiting;
 pub mod workbench;
 
 pub use coalesce::{
@@ -65,24 +64,18 @@ pub use palette::{
 };
 pub use ports::{ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot};
 pub use projection::{
-    BotAsks, ComputerMetadataInput, ComputerOfflineState, PaneRuntimeInput, WorkbenchProjection,
-    bot_route, local_task_route, parse_last_seen_at_ms,
+    ComputerMetadataInput, ComputerOfflineState, PaneRuntimeInput, WorkbenchProjection, bot_route,
+    local_task_route, parse_last_seen_at_ms,
 };
 pub use sidebar_chrome::{Fold, SidebarChrome, SidebarChromeController};
 pub use slices::{
-    BotActivity, BotAvatarSlice, ComputerFilter, ComputerGroupSlice, Density,
-    ExplainerOperationApprovalSlice, FirstBotSlice, InboxAgentRequestSlice, InboxEntrySlice,
-    InboxFallbackSlice, InboxGroupSlice, InboxHandoffSlice, InboxLoanSlice,
-    InboxPermissionOptionSlice, InboxPermissionPromptSlice, InboxTarget, LocalTaskTarget,
-    OperationApprovalSlice, OwnTaskSlice, PaletteBotItem, PaletteComputerItem, PaletteInboxItem,
-    PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem, PaletteWebResultItem,
-    PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice, ResolvedTheme,
-    SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
+    BotAvatarSlice, ComputerFilter, ComputerGroupSlice, Density, ExplainerOperationApprovalSlice,
+    InboxAgentRequestSlice, InboxEntrySlice, InboxFallbackSlice, InboxGroupSlice,
+    InboxHandoffSlice, InboxLoanSlice, InboxPermissionOptionSlice, InboxPermissionPromptSlice,
+    InboxTarget, LocalTaskTarget, OperationApprovalSlice, PaletteBotItem, PaletteComputerItem,
+    PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem,
+    PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice,
+    ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
     SidebarSpacesSlice, SidebarTerminalSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice,
     TerminalTarget, ThemePreference, WindowChromeSlice,
-};
-pub use waiting::{
-    AnswerPlace, AnsweredDevice, AnsweringComputer, AskingTask, BotAsk, DEVICE_REQUEST_LIFETIME_MS,
-    DeviceAnswer, DeviceDecision, DeviceRequest, InFront, PlaceCounts, WaitingSlice,
-    WaitingSubject, WaitingThing,
 };

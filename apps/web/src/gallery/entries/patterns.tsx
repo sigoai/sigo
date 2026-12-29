@@ -116,7 +116,7 @@ function DataTableGallery() {
 function EmptyPageGallery() {
   return (
     <>
-      {(["tasks", "folder", "page", "computer", "terminal", "power"] as const).map((art) => (
+      {(["tasks", "folder", "page"] as const).map((art) => (
         <GalleryState key={art} title={`Picture: ${art}`}>
           <GalleryBox wide>
             <EmptyPage art={art} title="What needs to be done?" detail="Write it down once.">

@@ -3,7 +3,6 @@ import type { QueryClient } from "@tanstack/react-query";
 import {
   answerDecisionCard,
   createBot,
-  deleteBot,
   mergeBotItems,
   openLivePreview,
   replyDecisionCard,
@@ -209,21 +208,4 @@ export async function createBotOnEnvironment(
   );
   patchBotCatalog(client, target.environmentKey, created.bot);
   return created;
-}
-
-/** Deletes a Bot. Its conversation says so where it is open, and it leaves every list. */
-export async function deleteBotOnEnvironment(
-  client: QueryClient,
-  target: BotActionTarget,
-  botId: string,
-): Promise<void> {
-  const { environmentKey } = target;
-  const current = botMutationScope(client, environmentKey);
-  await deleteBot(target.rpc, botId, target.mutationSignal?.(20_000));
-  if (!current()) return;
-  for (const conversation of openBotConversations(client, environmentKey, botId))
-    conversation.patch((view) => ({ ...view, deleted: true, activeTurn: null }));
-  client.removeQueries({ queryKey: botQueryKeys.detail(environmentKey, botId) });
-  patchBotCatalog(client, environmentKey, { deletedId: botId });
-  void client.invalidateQueries({ queryKey: botQueryKeys.inbox(environmentKey), exact: true });
 }

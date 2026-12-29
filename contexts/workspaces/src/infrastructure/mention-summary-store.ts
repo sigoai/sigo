@@ -2,9 +2,9 @@ import { and, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 
 import {
-  waitingMentionSummarySchema,
+  waitingMentionSchema,
   workspaceColorSchema,
-  type WaitingMentionSummary,
+  type WaitingMention,
   type WorkspaceInboxMention,
 } from "../contract.ts";
 import type { MemberProfiles } from "./member-store.ts";
@@ -24,7 +24,7 @@ export async function writeMentionSummaries(
   summaries: readonly {
     readonly accountId: string;
     readonly revision: number;
-    readonly mention: WaitingMentionSummary | null;
+    readonly mention: WaitingMention | null;
   }[],
 ): Promise<void> {
   const [first, ...rest] = summaries.map(({ accountId, revision, mention }) =>
@@ -74,7 +74,7 @@ export function forgetMentionsOfDeleted(
     .where(inArray(workspaceMentionSummaries.workspaceId, deleted));
 }
 
-/** Who waits for this person, one for each Task, the longest wait first. */
+/** Who waits for this person, one for each Workspace, the longest wait first. */
 export async function listWaitingMentions(
   db: WorkspacesDatabase,
   profiles: MemberProfiles,
@@ -105,12 +105,10 @@ export async function listWaitingMentions(
       ),
     );
   if (rows.length === 0) return [];
-  const waiting = rows.flatMap(({ mention: stored, ...workspace }) => {
-    const { later = [], ...longest } = waitingMentionSummarySchema.parse(
-      JSON.parse(stored ?? "null"),
-    );
-    return [longest, ...later].map((mention) => ({ workspace, mention }));
-  });
+  const waiting = rows.map(({ mention, ...workspace }) => ({
+    workspace,
+    mention: waitingMentionSchema.parse(JSON.parse(mention ?? "null")),
+  }));
   const people = await profiles([...new Set(waiting.map(({ mention }) => mention.actorId))]);
   const nameById = new Map(people.map(({ id, name }) => [id, name]));
   return waiting

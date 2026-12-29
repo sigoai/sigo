@@ -8,7 +8,6 @@ import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
 import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
-import { sidebarOf } from "./web-shell-page.ts";
 import {
   createsWorkspaceScenario,
   explainsServiceWithoutWorkspacesScenario,
@@ -79,7 +78,7 @@ test.describe("Workspaces: create and list", () => {
       await expect(
         page.getByRole("heading", { name: "One place for your team’s work" }),
       ).toBeVisible();
-      await sidebarOf(page).getByRole("button", { name: "New Workspace", exact: true }).click();
+      await page.getByRole("button", { name: "New Workspace", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "New Workspace" });
       await dialog.getByRole("textbox", { name: "Workspace name" }).fill("Old things");
       await dialog.getByRole("textbox", { name: "Workspace key" }).fill("OLD");

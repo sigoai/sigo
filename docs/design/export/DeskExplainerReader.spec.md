@@ -35,7 +35,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=private / shared / member / light-page / new-version / differences / history / history-limited / earlier-version / sources / sources-unchanged / sources-unavailable / no-sources / find / menu / delete-confirm / deleted / loading / offline / offline-uncached / error | desktop | partial | 1 |
+| view=private / shared / member / light-page / new-version / differences / history / history-limited / earlier-version / sources / sources-unchanged / sources-unavailable / no-sources / find / menu / delete-confirm / deleted / loading / offline / offline-uncached / error | desktop | partial | 2 |
 | view=ready | desktop | partial | 0 |
 | view=peek / pane | desktop | partial | 0 |
 | view=loading-long, width=wide | desktop | not-started | 0 |

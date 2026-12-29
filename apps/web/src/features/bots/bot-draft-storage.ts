@@ -7,7 +7,6 @@ import { localPreferenceStorage } from "../preferences/local-preference-storage.
 import {
   paletteAccountKey,
   paletteOriginKey,
-  SIGNED_OUT_PALETTE_ACCOUNT,
   usePaletteAccount,
   type PaletteAccount,
 } from "../preferences/palette-account.ts";
@@ -15,8 +14,7 @@ import { forgetBotWorkOf } from "./bot-drafts.ts";
 
 // Unsent Bot messages on this device, one per account, Environment and Bot. They survive a reload, so recovering from
 // a crashed page loses no text. Sending or deleting the Bot clears its draft; sign-out clears the Service's drafts and
-// revocation clears that Environment's. Desktop has Bots without an account: signing in keeps what was typed there, which
-// native carries from the store of the signed-out page into the store of the account (`signed_out_drafts.rs`).
+// revocation clears that Environment's.
 
 const BOT_DRAFT_STORAGE_PREFIX = "sigo:bot-draft:v1:";
 
@@ -39,28 +37,7 @@ function draftStore(
     defaultValue: "",
   });
   stores.set(name, store);
-  if (account.accountId !== SIGNED_OUT_PALETTE_ACCOUNT) {
-    takeSignedOutDraft(store, account.origin, environmentId, botId);
-  }
   return store;
-}
-
-/** What was typed before signing in becomes the draft of the account, unless that has one. */
-function takeSignedOutDraft(
-  store: PersistedStore<string>,
-  origin: string,
-  environmentId: string,
-  botId: string,
-): void {
-  const signedOut = draftStore(
-    { origin, accountId: SIGNED_OUT_PALETTE_ACCOUNT },
-    environmentId,
-    botId,
-  );
-  const typed = signedOut.getState();
-  if (!typed || store.getState()) return;
-  writeDraft(store, typed);
-  writeDraft(signedOut, "");
 }
 
 function writeDraft(store: PersistedStore<string>, value: string): void {

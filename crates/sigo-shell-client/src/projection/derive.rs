@@ -3,9 +3,9 @@ use super::{
     Feature, InboxProjectionOptions, PaletteComputerItem, PaletteInboxItem, PaletteIndexSlice,
     PaletteSpaceItem, PaletteTerminalItem, PaneChromeSlice, PaneId, ProjectionState,
     SidebarBotsSlice, SidebarInboxSlice, SidebarSpacesSlice, SpaceId, TabBarSlice, TerminalId,
-    WaitingSlice, WindowChromeSlice, agent_state_for_terminal, non_empty_title, own_problem,
+    WindowChromeSlice, agent_state_for_terminal, non_empty_title, own_problem,
     project_active_tab_and_panes, project_computer_spaces, project_remote_machines,
-    project_sidebar_bots, project_unified_inbox, shows_bots, waiting::project_waiting,
+    project_sidebar_bots, project_unified_inbox,
 };
 
 type SpaceNames = BTreeMap<EnvironmentId, BTreeMap<(CoreId, TerminalId), String>>;
@@ -132,7 +132,7 @@ fn project_computers(state: &ProjectionState, ordered_all_ids: &[EnvironmentId])
     }
 
     let sidebar_spaces_slice = SidebarSpacesSlice {
-        signed_in: state.account.is_some(),
+        signed_in: state.signed_in,
         active_environment_id: state.active_environment_id.clone(),
         active_core_id: state
             .active_scene
@@ -155,7 +155,7 @@ fn project_computers(state: &ProjectionState, ordered_all_ids: &[EnvironmentId])
 /// The one Computer the sidebar lists, or `None` for all of them. A chosen Computer that is not in
 /// the account (any more, or yet) gives way to this one; the choice itself stays.
 fn shown_environment_id(state: &ProjectionState) -> Option<EnvironmentId> {
-    if state.account.is_none() || state.computers.len() < 2 {
+    if !state.signed_in || state.computers.len() < 2 {
         return None;
     }
     let this = || {
@@ -188,7 +188,7 @@ fn project_inbox(
                 computer_name: record.meta.name.as_str(),
                 offline: !record.meta.online,
                 snapshot: &record.inbox,
-                local_tasks: if shows_bots(state, record) {
+                local_tasks: if state.signed_in {
                     &record.local_tasks
                 } else {
                     &[]
@@ -220,7 +220,6 @@ pub(super) struct Projection {
     pub(super) sidebar_spaces_slice: SidebarSpacesSlice,
     pub(super) sidebar_bots_slice: SidebarBotsSlice,
     pub(super) inbox_slice: SidebarInboxSlice,
-    pub(super) waiting_slice: WaitingSlice,
     pub(super) tab_bar_slice: TabBarSlice,
     pub(super) palette_slice: PaletteIndexSlice,
     pub(super) pane_slices: BTreeMap<PaneId, PaneChromeSlice>,
@@ -312,7 +311,7 @@ pub(super) fn derive(state: &ProjectionState) -> Projection {
         directory_freshness: active_freshness,
         viewer_presence: active_viewer_presence,
         reduced_motion: state.reduced_motion,
-        signed_in: state.account.is_some(),
+        signed_in: state.signed_in,
         theme_preference: state.theme_preference,
         theme: state.resolved_theme,
         density: state.density,
@@ -333,7 +332,6 @@ pub(super) fn derive(state: &ProjectionState) -> Projection {
         sidebar_spaces_slice,
         sidebar_bots_slice,
         inbox_slice,
-        waiting_slice: project_waiting(state),
         tab_bar_slice,
         palette_slice,
         pane_slices,

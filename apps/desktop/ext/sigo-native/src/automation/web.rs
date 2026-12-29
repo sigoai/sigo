@@ -109,7 +109,7 @@ pub(super) async fn dispatch(
             let Some(frame_b64) = params.get("frameBase64").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "missing string param: frameBase64", None);
             };
-            match Box::pin(web_surface.dispatch_incoming_bridge_b64(frame_b64)).await {
+            match web_surface.dispatch_incoming_bridge_b64(frame_b64).await {
                 Ok(reply_b64) => RpcResponse::ok(
                     id,
                     json!({

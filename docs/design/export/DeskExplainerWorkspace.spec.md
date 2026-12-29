@@ -22,9 +22,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=no-longer-shared | desktop | partial | 0 |
+| view=no-longer-shared | desktop | partial | 1 |
 | view=mention-picker / mention-share / mention-preview / mention-private / mention-task | desktop | partial | 1 |
-| view=no-longer-shared | web | partial | 0 |
+| view=no-longer-shared | web | partial | 1 |
 | view=mention-picker / mention-share / mention-preview / mention-private / mention-task | web | partial | 1 |
 | view=workspace-copy / copy-menu | desktop | partial | 0 |
 | view=workspace-copy / copy-menu | web | partial | 0 |

@@ -2,7 +2,6 @@
 
 pub use sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION;
 use sigo_protocol::bots::v1 as wire;
-pub(crate) use sigo_protocol::first_bot::json as first_bot_to_json;
 
 use crate::records as domain;
 

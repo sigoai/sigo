@@ -1,7 +1,6 @@
 //! The page of a version that can no longer sync runs the updater, and an update waits for what the
 //! page has not synced yet (ADR-0090).
 use sigo_account_client::{BridgeOutgoing, BridgeUpdatePhase as Phase};
-use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use crate::{UnsyncedChanges, UpdateState, UpdaterSnapshot, UpdaterStore};
@@ -23,24 +22,6 @@ impl UpdaterStore {
             }
         };
         let _ = shutdown.run_until_cancelled(post_each).await;
-    }
-
-    /// Drops the count when another account uses the app: what one has not synced holds back no
-    /// update of the next.
-    pub async fn forget_unsynced_of_others<S, A: PartialEq>(
-        self,
-        shutdown: CancellationToken,
-        mut states: watch::Receiver<S>,
-        account_of: impl Fn(&S) -> A,
-    ) {
-        let mut last = account_of(&states.borrow_and_update());
-        while let Some(Ok(())) = shutdown.run_until_cancelled(states.changed()).await {
-            let next = account_of(&states.borrow_and_update());
-            if next != last {
-                self.page_unsynced(0, false).await;
-                last = next;
-            }
-        }
     }
 
     /// Takes the count of a page. Nobody waits for the answer.

@@ -18,7 +18,7 @@ What Bots think with, per computer (`DeskModels.dc.html`, Decisions 0132 and 016
 
 ## Variants
 
-- Loading, error with `Try again`, empty, connected, attention.
+- Signed out, loading, error with `Try again`, empty, connected, attention.
 
 ## States
 

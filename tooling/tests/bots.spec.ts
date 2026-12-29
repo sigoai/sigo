@@ -16,7 +16,6 @@ import { openBotHome, openBotKnowledge } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
-import { openBots, openNewBot, openPlace, sidebarOf } from "./web-shell-page.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
 // SIGO-370 end-to-end verification against an isolated herdr-core and real Host daemon
@@ -31,6 +30,8 @@ import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
 const hc = process.env.SIGO_TEST_HC;
 const captureDir = process.env.SIGO_BOTS_CAPTURE_DIR;
+
+const sidebarOf = (page: Page) => page.getByRole("complementary", { name: "Sidebar" });
 
 async function openPalette(page: Page) {
   await sidebarOf(page).getByRole("button", { name: "Search", exact: true }).click();
@@ -147,7 +148,7 @@ test.describe("Bots (SIGO-370)", () => {
       for (const [kind, title, status, value] of cases) {
         const { failing: page } = await openFailing(status, value);
         await expect(page.getByRole("heading", { name: title })).toBeVisible();
-        await expect(sidebarOf(page).getByRole("link", { name: /^Iris/ })).toBeVisible();
+        await expect(sidebarOf(page).getByRole("link", { name: "Iris" })).toBeVisible();
         await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(
           kind === "deleted" ? 0 : 1,
         );
@@ -216,12 +217,11 @@ test.describe("Bots (SIGO-370)", () => {
       await pageA.goto(localEnv.href, { waitUntil: "domcontentloaded" });
       await setTheme(pageA, "dark");
 
-      await openBots(pageA);
-      // 1. The list of Bots without a Bot: shows the one that the first message makes.
+      // 1. DeskShell empty Bots section: shows "+ New Bot" row.
       const sidebarA = sidebarOf(pageA);
-      const firstBot = sidebarA.locator('[data-slot="first-bot-row"]');
-      await expect(firstBot).toBeVisible({ timeout: 20_000 });
-      await expect(firstBot).toContainText("Nova");
+      const emptyNewBot = sidebarA.locator('[data-slot="bots-empty-new"]');
+      await expect(emptyNewBot).toBeVisible({ timeout: 20_000 });
+      await expect(emptyNewBot).toContainText("New Bot");
       await capturePair(pageA, "DeskShell__bots-empty");
 
       // 2. Open DeskBotNew via command palette -> New Bot, verify simplified dialog & dismissal (Cancel + Esc), then reopen via sidebar `+`.
@@ -247,12 +247,12 @@ test.describe("Bots (SIGO-370)", () => {
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await expect(dialog).toBeHidden();
 
-      await openNewBot(pageA);
+      await sidebarA.locator('[data-slot="bots-add-button"]').click();
       await expect(dialog).toBeVisible();
       await pageA.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
 
-      await openNewBot(pageA);
+      await sidebarA.locator('[data-slot="bots-add-button"]').click();
       await expect(dialog).toBeVisible();
       await expect(dialog.getByLabel("Name")).toBeFocused();
       await capturePair(pageA, "DeskBotNew__dialog");
@@ -422,31 +422,18 @@ test.describe("Bots (SIGO-370)", () => {
         .toContain("Keep PR diffs concise.");
 
       // 6. Multi-device read/unread synchronization (two independent BrowserContexts, bold title only, zero unread dots).
-      // Bots always has one in front, so both devices leave PR Shipper for another Bot.
-      const owner = await localEnv.owner();
-      const made = await owner(BOT_API_PATHS.create, {
-        name: "Otto",
-        preset: "blank",
-        avatar: { seed: 5, tone: 3 },
-      });
-      const { bot: otto } = z
-        .object({ bot: z.object({ id: z.string() }) })
-        .parse(await made.json());
-      const leaveFor = (page: Page) =>
-        sidebarOf(page).locator(`[data-slot="bot-row"][data-bot-id="${otto.id}"]`).click();
-      await leaveFor(pageA);
+      // Open Workspaces on pageA so PR Shipper is not currently open there.
+      await sidebarA.getByRole("link", { name: "Workspaces" }).click();
       await expect(pageA.getByRole("main", { name: "PR Shipper session" })).toHaveCount(0);
       await capturePair(pageA, "DeskShell__bots-populated");
 
       // Open the computer page on device B and send a message via the local owner API to trigger a new unread Bot reply.
       await pageB.goto(localEnv.href, { waitUntil: "domcontentloaded" });
-      await openBots(pageB);
       const sidebarB = sidebarOf(pageB);
       const botRowB = sidebarB.locator(`[data-slot="bot-row"][data-bot-id="${botId}"]`);
       await expect(botRowB).toBeVisible({ timeout: 20_000 });
-      await leaveFor(pageB);
-      await expect(pageB.getByRole("main", { name: "Otto session" })).toBeVisible();
 
+      const owner = await localEnv.owner();
       const sendRes = await owner("/api/bots/message", {
         botId,
         conversationId: botId,
@@ -456,49 +443,49 @@ test.describe("Bots (SIGO-370)", () => {
       expect(sendRes.status).toBe(200);
 
       // Both device A and device B mark the Bot row unread (bold title via data-unread="true").
-      await expect(botRowA.locator("[data-unread]")).toHaveAttribute("data-unread", "true", {
-        timeout: 15_000,
-      });
-      await expect(botRowB.locator("[data-unread]")).toHaveAttribute("data-unread", "true", {
-        timeout: 15_000,
-      });
+      await expect(botRowA).toHaveAttribute("data-unread", "true", { timeout: 15_000 });
+      await expect(botRowB).toHaveAttribute("data-unread", "true", { timeout: 15_000 });
 
       // Opening the Bot on device A syncs read state across both devices.
       await botRowA.click();
-      await expect(botRowA.locator("[data-unread]")).toHaveAttribute("data-unread", "false", {
-        timeout: 15_000,
-      });
-      await expect(botRowB.locator("[data-unread]")).toHaveAttribute("data-unread", "false", {
-        timeout: 15_000,
-      });
+      await expect(botRowA).toHaveAttribute("data-unread", "false", { timeout: 15_000 });
+      await expect(botRowB).toHaveAttribute("data-unread", "false", { timeout: 15_000 });
 
-      // 7. A paused Bot says so in its row, and stays in the list.
-      // Bot home open state persists across pages via sigo:bot-home-rail-open.
+      // 7. Pause Bot: currently open paused Bot stays visible; navigating away folds it into "Paused 1".
+      // Bot home open state persists across Workspaces <-> Bot navigation via sigo:bot-home-rail-open.
       await expect(homePanel).toBeVisible();
       await openBotHome(pageA, "settings");
       await homePanel.locator('[data-slot="bot-pause-button"]').click();
       await expect(pageA.getByText("PR Shipper is paused")).toBeVisible({ timeout: 10_000 });
-      await expect(botRowA.locator('[data-slot="bot-line"]')).toHaveText("Paused by you");
+      // Currently open paused Bot is NOT folded into "Paused 1".
+      await expect(botRowA).toBeVisible();
+      await expect(sidebarA.locator('[data-slot="bots-paused-toggle"]')).toHaveCount(0);
 
-      // The place remembers its Bot: Workspaces and back leads to the same page.
-      await openPlace(pageA, "Workspaces");
-      await expect(botRowA).toHaveCount(0);
-      await openPlace(pageA, "Bots");
+      // Navigate away -> paused Bot with nothing pending folds into "Paused 1".
+      await sidebarA.getByRole("link", { name: "Workspaces" }).click();
+      const pausedToggle = sidebarA.locator('[data-slot="bots-paused-toggle"]');
+      await expect(pausedToggle).toBeVisible({ timeout: 10_000 });
+      await expect(pausedToggle).toContainText("Paused 1");
+      await expect(botRowA).toBeHidden();
+
+      // Expand "Paused 1" and click Bot to reopen it -> immediately leaves the fold.
+      await pausedToggle.click();
+      await expect(botRowA).toBeVisible();
+      await botRowA.click();
       await expect(pageA).toHaveURL(new RegExp(`/bots/${botId}(?:\\?|$)`));
+      await expect(sidebarA.locator('[data-slot="bots-paused-toggle"]')).toHaveCount(0);
 
-      // 8. Hide the Bot in the list, then find it again via Cmd+K.
-      await leaveFor(pageA);
-      await botRowA.click({ button: "right" });
-      await pageA.getByRole("menuitem", { name: "Hide", exact: true }).click();
-      await expect(botRowA).toHaveCount(0);
+      // 8. Hide Bots section from sidebar via context menu, then restore via Cmd+K.
+      await sidebarA.getByText("Bots", { exact: true }).click({ button: "right" });
+      await pageA.getByRole("menuitem", { name: "Hide from sidebar" }).click();
+      await expect(sidebarA.getByText("Bots", { exact: true })).toHaveCount(0);
 
       palette = await openPalette(pageA);
-      await palette.getByRole("combobox").fill("Show hidden Bots");
-      await palette.getByRole("option", { name: /Show hidden Bots/ }).click();
-      await botRowA.click();
+      await palette.getByRole("combobox").fill("Show Bots");
+      await palette.getByRole("option", { name: /Show Bots in sidebar/ }).click();
+      await expect(sidebarA.getByText("Bots", { exact: true })).toBeVisible();
 
       // 9. Delete Bot via confirmation dialog -> removes Bot from sidebar, leaves its page, and deletes files on disk.
-      expect((await owner(BOT_API_PATHS.delete, { botId: otto.id })).status).toBe(200);
       await expect(homePanel).toBeVisible();
       await openBotHome(pageA, "settings");
       await homePanel.locator('[data-slot="bot-delete-button"]').click();
@@ -506,12 +493,13 @@ test.describe("Bots (SIGO-370)", () => {
       await expect(confirmDialog).toBeVisible();
       await confirmDialog.getByRole("button", { name: "Delete" }).click();
 
-      // Home is Bots, where the one that the first message makes is in front now.
-      await expect(pageA).toHaveURL(/\/bots(\?|$)/, { timeout: 15_000 });
-      await expect(sidebarA.locator('[data-slot="first-bot-row"]')).toBeVisible({
+      await expect(pageA).not.toHaveURL(/\/bots\//, { timeout: 15_000 });
+      // The browser leaves the deleted Bot for My computers, which lists no Bots.
+      await pageA.goto(localEnv.href);
+      await expect(sidebarA.locator('[data-slot="bots-empty-new"]')).toBeVisible({
         timeout: 15_000,
       });
-      await expect(sidebarB.locator('[data-slot="first-bot-row"]')).toBeVisible({
+      await expect(sidebarB.locator('[data-slot="bots-empty-new"]')).toBeVisible({
         timeout: 15_000,
       });
       expect(existsSync(botDir)).toBe(false);
@@ -560,7 +548,6 @@ test.describe("Bot Knowledge import (SIGO-644)", () => {
       const { bot } = z.object({ bot: z.object({ id: z.string() }) }).parse(await createRes.json());
       const botDir = join(root, "state", "bots", bot.id);
 
-      await openBots(page);
       const sidebar = sidebarOf(page);
       const botRow = sidebar.locator(`[data-slot="bot-row"][data-bot-id="${bot.id}"]`);
       await expect(botRow).toBeVisible({ timeout: 20_000 });

@@ -1,14 +1,11 @@
-import { mount, signal, Text, View } from "nsh";
+import { mount, signal, View } from "nsh";
 import type { SidebarSpacesSliceVm } from "sigo-native";
 
 import {
   makeFixtureInboxEntry,
-  makeFixturePageSurface,
   makeFixtureSidebarInbox,
   makeFixtureSidebarSpaces,
-  makeFixtureWebSurface,
 } from "../shell/fixture-snapshots.ts";
-import { makeFixtureBotsSlice } from "./bots-fixture-data.ts";
 import { DeskSidebar } from "./DeskSidebar.tsx";
 
 // This computer and the Mini, whose agent waits. The fixture stands in for the native filter.
@@ -42,15 +39,11 @@ const inbox = makeFixtureSidebarInbox({
   ],
 });
 
-const surface = signal(makeFixtureWebSurface("light"));
-
 mount(() => (
-  <View class="w-[232px] flex-1 px-2.5 bg-surface-ground">
+  <View class="w-[264px] flex-1 px-2.5 bg-surface-ground">
     <DeskSidebar
       spaces={spaces}
       inbox={() => inbox}
-      bots={() => makeFixtureBotsSlice("populated")}
-      webSurface={surface}
       stageMode={() => "workbench"}
       onOpenNewTerminal={() => {}}
       actions={{
@@ -59,11 +52,5 @@ mount(() => (
         setComputerOpen: () => {},
       }}
     />
-    <Text
-      testID="open-bots"
-      onPress={() => surface.set(makeFixturePageSurface("/?bot=bot-iris&env=env-local"))}
-    >
-      Open Bots
-    </Text>
   </View>
 ));

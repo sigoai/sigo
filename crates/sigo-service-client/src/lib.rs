@@ -33,9 +33,9 @@ use url::Url;
 pub use crate::error::{ServiceError, ServiceResult};
 pub use crate::origin::{DEFAULT_SERVICE_ORIGIN, ServiceOrigin};
 pub use account::{
-    AccountIdentity, AccountProvider, AccountSession, AccountUser, AddDeviceLogin,
-    DeleteUserOutcome, DeviceCode, DeviceReviewStatus, DeviceTokenPoll, SERVICE_METADATA_PATH,
-    SERVICE_METADATA_VERSION, ServiceSigningKey, SessionInfo, format_user_code,
+    AccountProvider, AccountSession, AccountUser, AddDeviceLogin, DeleteUserOutcome, DeviceCode,
+    DeviceReviewStatus, DeviceTokenPoll, SERVICE_METADATA_PATH, SERVICE_METADATA_VERSION,
+    ServiceSigningKey, SessionInfo, format_user_code,
 };
 pub use cli_sign_in::{CliSignInError, CliSignInRequest, CliSignInResult, CliSignInSession};
 pub use cloud::{
@@ -100,8 +100,7 @@ pub use workspaces::{
     StreamedPullHeader, UpdateWorkspaceInput, WORKSPACE_GUEST_MUTATIONS,
     WORKSPACE_SYNC_CONTRACT_HEADER, WORKSPACE_SYNC_CONTRACT_VERSION,
     WORKSPACE_SYNC_MISMATCH_CLOSE_CODE, WORKSPACE_SYNC_PROTOCOL, WORKSPACE_SYNC_REQUIRED_FIELDS,
-    Workspace, WorkspaceChangeOp, WorkspaceChangeRecord, WorkspaceInbox, WorkspaceInboxItem,
-    WorkspaceInboxMention, WorkspaceInboxPlace, WorkspaceMember, WorkspaceMutateInput,
+    Workspace, WorkspaceChangeOp, WorkspaceChangeRecord, WorkspaceMember, WorkspaceMutateInput,
     WorkspacePullOutput, WorkspaceQueryInput, WorkspaceRole, WorkspaceSnapshotCollection,
     WorkspaceSyncEvent,
 };

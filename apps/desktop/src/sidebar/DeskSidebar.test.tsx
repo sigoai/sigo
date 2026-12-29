@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 const openSidebar = async () => {
   const app = await open("./DeskSidebar.fixture.tsx", {
     platform: "macos",
-    width: 232,
+    width: 264,
     height: 900,
   });
   await app.waitFor("id:sidebar-agents");
@@ -23,7 +23,7 @@ test("sidebar rendered: groups fold, keep folded, and show the tail", async () =
   await app.press("id:sidebar-fold-group:needs");
   await app.waitFor("id:sidebar-tail-group:needs");
   expect(app.shows(agent("slow"))).toBe(false);
-  expect(app.shows("label:Needs you, 2, 2 need you")).toBe(true);
+  expect(app.shows("label:Needs you, 3, 3 need you")).toBe(true);
 
   await app.press("id:sidebar-row-computer:tokyo");
   await app.waitFor(space("service-api", "tokyo"));
@@ -69,6 +69,25 @@ test("sidebar rendered: a new Space opens the folded computer it is made on", as
   await app.press("id:sidebar-add-computer:local");
   await app.waitFor(space("space-1"));
   expect(app.shows("label:Last action: createSpace local")).toBe(true);
+});
+
+test("sidebar rendered: a device that waits has the red dot on the account", async () => {
+  const app = await openSidebar();
+  expect(app.shows("id:sidebar-account-notice")).toBe(false);
+  await app.press("id:fixture-device");
+  await app.waitFor("id:sidebar-account-notice");
+  expect(app.shows("label:A device waits for approval")).toBe(true);
+});
+
+test("sidebar rendered: Workspaces has the red dot while somebody who mentioned you waits", async () => {
+  const app = await openSidebar();
+  expect(app.shows("id:sidebar-workspaces-dot")).toBe(false);
+  await app.press("id:fixture-mention");
+  await app.waitFor("id:sidebar-workspaces-dot");
+  expect(app.shows("label:Workspaces, someone waits for you")).toBe(true);
+  expect(app.shows("id:sidebar-explainers-dot")).toBe(false);
+  await app.press("id:fixture-mention");
+  await app.waitUntil(() => !app.shows("id:sidebar-workspaces-dot"));
 });
 
 const lastAction = (what: string) => `label:Last action: ${what}`;

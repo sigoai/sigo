@@ -28,17 +28,12 @@ export interface BotEnvironmentTarget extends BotEnvironmentClient {
   readonly avoidWake: boolean;
 }
 
-/** The pause before Bots that could not be read are asked for again. */
-const CATALOG_RETRY_MS = 10_000;
-
 export const botQueryKeys: {
   list(key: string): readonly ["environment", string, "bots", "list"];
   inbox(key: string): readonly ["environment", string, "bots", "inbox"];
   detail(key: string, botId: string): readonly ["environment", string, "bots", "detail", string];
   /** Without a Bot, the key of the Local Tasks of every Bot of the computer. */
   localTasks(key: string, botId?: string): readonly string[];
-  /** What a Bot itself asks its owner. Without a Bot, the key of every Bot of the computer. */
-  cards(key: string, botId?: string): readonly string[];
   deliveryChange(
     key: string,
     attemptId: string,
@@ -51,8 +46,6 @@ export const botQueryKeys: {
     queryKeys.environment(environmentKey, "bots", "detail", botId),
   localTasks: (environmentKey: string, botId?: string) =>
     queryKeys.environment(environmentKey, "bots", "local-tasks", ...(botId ? [botId] : [])),
-  cards: (environmentKey: string, botId?: string) =>
-    queryKeys.environment(environmentKey, "bots", "cards", ...(botId ? [botId] : [])),
   deliveryChange: (environmentKey: string, attemptId: string, path: string) =>
     queryKeys.environment(environmentKey, "bots", "delivery-change", attemptId, path),
 };
@@ -83,10 +76,7 @@ export function botCatalogQueryOptions(
     retry: false,
     refetchOnWindowFocus: () => !online(),
     refetchOnReconnect: () => !online(),
-    // A stream brings back the Bots of a computer that is asked itself; nothing else asks the Service again.
-    refetchInterval: ({ state: { status, error } }) =>
-      status === "error" && !(error instanceof BotCatalogLockedError) && CATALOG_RETRY_MS,
-    async queryFn({ client: queries, signal }) {
+    async queryFn({ signal }) {
       let failure: unknown;
       if (!target.avoidWake) {
         try {
@@ -98,14 +88,6 @@ export function botCatalogQueryOptions(
           failure = error;
         }
       }
-      // A computer that goes offline keeps the Bots that this device has seen on it.
-      const seen = target.avoidWake
-        ? queries.getQueryData<BotCatalogRead>([
-            ...botQueryKeys.list(target.environmentKey),
-            "live",
-          ])
-        : undefined;
-      if (seen) return readBotCatalogSnapshot(target, seen);
       const presence = await target.snapshots.readPresence();
       const plaintext = ownPlaintext(target, presence);
       // Without a snapshot the computer has no Bots, unless it was asked and did not answer.
@@ -122,13 +104,7 @@ export async function readBotCatalogSnapshot(
   previous: ListBotsResponse,
 ): Promise<BotCatalogRead> {
   const presence = await readBotPresence(target.snapshots);
-  const saved = snapshotCatalog(
-    target,
-    presence,
-    ownPlaintext(target, presence)?.bots ?? previous.bots,
-  );
-  // A computer without a Bot saves nothing, so what it said before is all there is.
-  return { ...saved, firstBot: previous.firstBot };
+  return snapshotCatalog(target, presence, ownPlaintext(target, presence)?.bots ?? previous.bots);
 }
 
 function ownPlaintext(target: BotEnvironmentClient, presence: BotSnapshotPresence | null) {

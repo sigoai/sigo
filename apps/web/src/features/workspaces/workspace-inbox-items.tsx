@@ -47,7 +47,6 @@ export {
   EMPTY_WORKSPACE_INBOX_ITEMS,
   WorkspaceInboxItemRow,
   WorkspaceNotificationRow,
-  workspaceInboxItemElementId,
   workspaceInboxItemTitle,
   workspaceNotificationTitle,
   type WorkspaceInboxItemRowProps,
@@ -64,7 +63,7 @@ export interface AccountWorkspaceInboxState {
   readonly api: WorkspacesApi | undefined;
   readonly items: readonly WorkspaceInboxItem[];
   readonly notifications: readonly AccountNotification[];
-  /** Who waits on each Task, the longest wait first. Undefined until the Inbox was read. */
+  /** Who waits in each Workspace, the longest wait first. Undefined until the Inbox was read. */
   readonly mentions: readonly WorkspaceInboxMention[] | undefined;
 }
 

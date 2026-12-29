@@ -199,8 +199,6 @@ define_ids! {
     CoreId: 256, is_opaque;
     /// A shared **Workspace** that holds Tasks and Documents.
     WorkspaceId: 256, is_opaque;
-    /// An invitation, a request to join, or an ownership transfer of a Workspace.
-    WorkspaceRequestId: 256, is_opaque;
     /// A **Space** in a core.
     SpaceId: 256, is_opaque;
     /// A **Tab** in a Space.
@@ -234,8 +232,6 @@ define_ids! {
     /// A **Bot turn**.
     TurnId: 128, is_opaque;
     DecisionCardId: 128, is_opaque;
-    /// What one question or Review of a Bot is called: the ID of its card, or its name in the Task.
-    BotAskId: 256, is_opaque;
     ToolCallId: 1024, is_opaque;
     TurnMessageId: 128, is_opaque;
     /// A Bot conversation or an Outside conversation.

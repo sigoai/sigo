@@ -14,6 +14,7 @@ import {
 } from "@sigo/workspaces/headless";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { Lock } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { LimitNotice } from "../../ui/index.ts";
@@ -23,11 +24,11 @@ import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { WorkspaceExplainerView } from "../explainers/workspace-explainer-view.tsx";
 import { eraseWorkspaceTaskStorage } from "../security/access-scopes.ts";
 import { settingsLink } from "../settings/settings-links.ts";
-import { useLastFailure } from "../shell/last-failure.ts";
 import { useRestoredFallback } from "../shell/restore-location.ts";
 import {
   WorkspaceNewTaskButton,
   WorkspaceOfflineStatus,
+  WorkspaceTabsPill,
   WorkspaceTasksCardContent,
 } from "../tasks/index.ts";
 import { useKnownMembers } from "./known-members.ts";
@@ -40,8 +41,6 @@ import { useKnownWorkspaces } from "./use-known-workspaces.ts";
 import { useWorkspacesForeignLinks } from "./use-workspaces-foreign-links.ts";
 import { workspaceFailureMessage } from "./workspace-copy.ts";
 import { WorkspaceNoAccessRemoved, WorkspaceNoAccessRequest } from "./workspace-no-access.tsx";
-import { OnlyYouMark, WorkspacePageName } from "./workspace-page-name.tsx";
-import { workspacePages, type WorkspacePage } from "./workspace-pages.ts";
 import { WorkspaceSettingsDialog } from "./workspace-settings-dialog.tsx";
 import { WorkspaceSharePopover } from "./workspace-share-popover.tsx";
 import { WorkspaceSwitcher } from "./workspace-switcher.tsx";
@@ -108,7 +107,6 @@ function SignedInWorkspacesView({
   const { service } = useAccountScope();
   const explainers = useExplainerAccess();
   const workspaces = useWorkspaces(api);
-  const failure = useLastFailure(workspaces);
   const deleted = useDeletedWorkspaces(api);
   const restore = useRestoreWorkspace(api);
   const [creating, setCreating] = useState(false);
@@ -224,17 +222,19 @@ function SignedInWorkspacesView({
   const showDocuments = Boolean(linkedDocument || (!resource && tab === "documents"));
   const showProjects = Boolean(projectReference || (!resource && tab === "projects"));
   const showExplainers = explainers.enabled && !resource && tab === "explainers";
-  const page: WorkspacePage = showExplainers
+  const activeTab = showExplainers
     ? "Explainers"
     : showDocuments
       ? "Documents"
       : showProjects
         ? "Projects"
         : "Tasks";
+  const paused = workspaces.fetchStatus === "paused";
   const status = resolveWorkspacesViewStatus({
     hasActiveWorkspace: Boolean(activeWorkspace),
-    paused: workspaces.fetchStatus === "paused",
-    failure,
+    paused,
+    isError: workspaces.isError,
+    error: workspaces.error,
     online: onlineManager.isOnline(),
     isSuccess: workspaces.isSuccess,
   });
@@ -264,19 +264,23 @@ function SignedInWorkspacesView({
           // Until the list loads there is nothing to switch to, so the top bar shows a plain title instead.
           <h1 className="m-0 px-2 text-body-lg font-semibold text-fg">Workspaces</h1>
         )}
+        {activeWorkspace?.memberCount === 1 && (
+          <span className="inline-flex flex-none items-center gap-1 pr-1.5 text-label text-fg-subtle">
+            <Lock aria-hidden="true" className="size-3" />
+            Only you
+          </span>
+        )}
         {activeWorkspace && (
-          <WorkspacePageName
+          <WorkspaceTabsPill
             workspaceName={activeWorkspace.name}
-            page={page}
-            pages={workspacePages(explainers.enabled)}
-            titled={resource?.kind === "project" || resource?.kind === "task"}
-            onOpenPage={(next) => {
+            explainersEnabled={explainers.enabled}
+            tab={activeTab}
+            onTabChange={(next) => {
               setNewProjectWorkspace(null);
               void navigate(workspaceTabLink(activeWorkspace.id, next));
             }}
           />
         )}
-        {activeWorkspace?.memberCount === 1 && <OnlyYouMark />}
         {restore.isError &&
           workspaceErrorCode(restore.error) !== WORKSPACE_ERROR_CODES.limitReached && (
             <p role="alert" className="m-0 truncate text-label text-danger">
@@ -293,7 +297,7 @@ function SignedInWorkspacesView({
             onManageMembers={() => void navigate(workspaceSettingsLink("members"))}
           />
         )}
-        {activeWorkspace && page === "Tasks" && <WorkspaceNewTaskButton />}
+        {activeWorkspace && activeTab === "Tasks" && <WorkspaceNewTaskButton />}
         {activeWorkspace && showProjects && !projectReference && (
           <WorkspaceNewProjectButton onClick={() => setNewProjectWorkspace(activeWorkspace.id)} />
         )}
@@ -315,10 +319,10 @@ function SignedInWorkspacesView({
         )}
       <section
         id="workspace-content-panel"
-        aria-label={activeWorkspace ? `${activeWorkspace.name} ${page}` : "Workspaces"}
+        aria-label={activeWorkspace ? `${activeWorkspace.name} ${activeTab}` : "Workspaces"}
         className="ring-hairline mr-2 mb-2 ml-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel bg-surface-card text-body text-fg-muted shadow-rest ring-line-hair"
       >
-        {workspaces.isPending && !status && !activeWorkspace && <WorkspacesLoading />}
+        {workspaces.isPending && !paused && !activeWorkspace && <WorkspacesLoading />}
         {status && (
           <WorkspacesStatus
             kind={status}
@@ -353,7 +357,7 @@ function SignedInWorkspacesView({
             openNew={() => setNewProjectWorkspace(activeWorkspace.id)}
           />
         )}
-        {activeWorkspace && page === "Tasks" && (
+        {activeWorkspace && activeTab === "Tasks" && (
           <WorkspaceTasksCardContent
             key={activeWorkspace.id}
             selectedTaskKey={resource?.kind === "task" ? resource.id : undefined}
@@ -371,7 +375,7 @@ function SignedInWorkspacesView({
         )}
       </section>
       {/* A list goes on behind it. */}
-      <WorkspaceWaitingMentions floats={page === "Tasks" && !resource} />
+      <WorkspaceWaitingMentions floats={activeTab === "Tasks" && !resource} />
       {activeWorkspace && settings && (
         <WorkspaceSettingsDialog
           api={api}
@@ -402,7 +406,7 @@ function SignedInWorkspacesView({
     <WorkspacesTasksSyncGate
       workspace={activeWorkspace}
       members={members}
-      taskCreationEnabled={page === "Tasks"}
+      taskCreationEnabled={activeTab === "Tasks"}
       viewLink={viewLink}
       openTaskKey={resource?.kind === "task" ? resource.id : undefined}
       api={api}

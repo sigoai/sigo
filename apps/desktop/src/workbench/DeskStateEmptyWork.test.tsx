@@ -47,11 +47,12 @@ const openKind = (kind: string) =>
   });
 const COMPUTER = "id:sidebar-row-computer:local";
 
-test("the first sidebar says what goes in each group", async () => {
+test("the first sidebar says what goes in each group, and the + of Bots leads to signing in", async () => {
   const app = await openKind("noSpace");
   await app.waitFor("The folders you work in.");
-  expect(app.shows("Whoever works in your Spaces.")).toBe(true);
+  expect(app.shows("They work while you are away.")).toBe(true);
   expect(app.shows(COMPUTER)).toBe(false);
+  expect(app.accessibility("id:sidebar-group-add-bots")?.label).toBe("Sign in to create Bots");
   expect(app.accessibility("id:sidebar-group-add-spaces")?.label).toBe("New Space or computer");
 });
 

@@ -284,11 +284,10 @@ fn prepare_local_task(
     source: &ComputerInboxSource<'_>,
     task: &LocalTaskInboxEntryInfo,
 ) -> Option<PreparedEntry> {
-    let bot_id = task.bot_id.as_ref()?;
-    let bot = source.bots.iter().find(|bot| bot.id == *bot_id)?;
+    let bot = source.bots.iter().find(|bot| bot.id == task.bot_id)?;
     let of_task = LocalTaskTarget {
         environment_id: source.environment_id.to_owned(),
-        bot_id: bot_id.clone(),
+        bot_id: task.bot_id.clone(),
         task_id: task.task_id.clone(),
     };
     let target = match task.waits_for {
@@ -334,6 +333,13 @@ fn prepare_local_task(
             permission: None,
         },
     })
+}
+
+/// Whether an entry counts toward `Needs you`. Mute stops pushes only, so a muted entry counts.
+fn is_waiting(entry: &InboxEntrySlice) -> bool {
+    !entry.snoozed
+        && !entry.computer_offline
+        && matches!(entry.state.as_str(), "Needs you" | "Error")
 }
 
 fn compare_newest_first(a: &InboxEntrySlice, b: &InboxEntrySlice) -> Ordering {
@@ -468,6 +474,46 @@ pub fn project_unified_inbox(
         }
     }
 
+    // One row of `Needs you` each: an agent that asks and also has requests to approve is one.
+    let asking: BTreeSet<(&EnvironmentId, &CoreId, &TerminalId)> = all_prepared
+        .iter()
+        .filter(|entry| is_waiting(&entry.slice))
+        .filter_map(|entry| match &entry.slice.target {
+            InboxTarget::Terminal(terminal) => Some((
+                &terminal.environment_id,
+                &terminal.core_id,
+                &terminal.terminal_id,
+            )),
+            InboxTarget::BotConversation(_) | InboxTarget::LocalTask(_) => None,
+        })
+        .collect();
+    let mut other_approvals = 0;
+    let approving: BTreeSet<(&EnvironmentId, &CoreId, &TerminalId)> = sources
+        .iter()
+        .flat_map(|source| &source.snapshot.approvals)
+        .filter(|approval| approval.state == OperationApprovalStateKind::Pending)
+        .filter_map(|approval| {
+            if let (Some(env), Some(core), Some(terminal)) = (
+                &approval.environment_id,
+                &approval.core_id,
+                &approval.terminal_id,
+            ) {
+                Some((env, core, terminal))
+            } else {
+                // A request from outside a terminal is a row of its own.
+                other_approvals += 1;
+                None
+            }
+        })
+        .collect();
+    let waiting_tasks = all_prepared
+        .iter()
+        .filter(|entry| entry.slice.target.as_terminal().is_none() && is_waiting(&entry.slice))
+        .count();
+    let needs_you_count =
+        u32::try_from(asking.union(&approving).count() + waiting_tasks + other_approvals)
+            .unwrap_or(u32::MAX);
+
     // Build parent-child nesting lookup across known keys.
     let known: BTreeSet<InboxTarget> = all_prepared
         .iter()
@@ -535,6 +581,7 @@ pub fn project_unified_inbox(
         problem: None,
         connected: options.connected,
         inbox_collapsed: options.inbox_collapsed,
+        needs_you_count,
         has_fallback,
         fallback,
         groups,

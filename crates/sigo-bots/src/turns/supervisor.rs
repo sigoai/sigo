@@ -830,7 +830,6 @@ mod tests {
             &dir,
             Arc::new(SystemClock),
             Arc::new(NoActivity),
-            None,
         );
         let supervisor = TurnSupervisor::new(core, &TaskTracker::new(), CancellationToken::new());
         let bot: BotId = "bot_1".parse().unwrap();

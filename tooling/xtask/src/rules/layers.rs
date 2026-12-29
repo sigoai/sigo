@@ -18,8 +18,6 @@ const CRATE_LAYERS: &[(&str, u8)] = &[
     // Layer 1: transport, framing, storage, external clients, and the Desktop VT and renderer.
     ("herdr-client", 1),
     ("sigo-channel", 1),
-    // Read by the Runtime and, while no Runtime runs, by the Host daemon (ADR-0118).
-    ("sigo-coding-plans", 1),
     ("sigo-explainer-capture", 1),
     ("sigo-git", 1),
     ("sigo-host-state", 1),
@@ -443,7 +441,6 @@ fn owner_dependency(from: &str, to: &str) -> bool {
             "sigo-host-state",
             "sigo-channel",
             "sigo-platform",
-            "sigo-coding-plans",
             "sigo-live-preview",
             "sigo-relay-host",
         ],

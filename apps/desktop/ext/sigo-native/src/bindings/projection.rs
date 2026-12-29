@@ -7,7 +7,7 @@ use crate::binding_id::JsId;
 use crate::composition::root;
 use crate::{
     FilePeekSliceVm, FilesRailSliceVm, PaletteIndexSliceVm, PaneChromeSliceVm, ShellError,
-    SidebarBotsSliceVm, SidebarInboxSliceVm, SidebarSpacesSliceVm, TabBarSliceVm, WaitingSliceVm,
+    SidebarBotsSliceVm, SidebarInboxSliceVm, SidebarSpacesSliceVm, TabBarSliceVm,
     WindowChromeSliceVm,
 };
 use nsh_core::prelude::{ModuleCx, Signal, module};
@@ -69,16 +69,6 @@ impl SigoProjection {
             projection()
                 .as_ref()
                 .map(WorkbenchProjection::subscribe_sidebar_inbox),
-        )
-    }
-
-    /// Returns a read-only equality-checked accessor for everything that waits for the person, with
-    /// how much of it is in each Place.
-    pub fn waiting(_cx: &mut ModuleCx) -> Signal<WaitingSliceVm> {
-        slice_signal(
-            projection()
-                .as_ref()
-                .map(WorkbenchProjection::subscribe_waiting),
         )
     }
 

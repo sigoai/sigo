@@ -4,7 +4,6 @@ import axe from "axe-core";
 import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 async function verifyKeyboardMoves(browser: Browser, platform: ProjectPlatform) {
   const fixture = await startProjectAcceptance(browser, platform);
@@ -22,7 +21,7 @@ async function verifyKeyboardMoves(browser: Browser, platform: ProjectPlatform) 
       });
     }
     const page = await fixture.openMember();
-    await workspacePageRow(page, "Tasks").click();
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     await page.getByRole("radio", { name: "Kanban" }).click();
     await page.getByRole("button", { name: "Display", exact: true }).click();
     await page.getByRole("menuitem", { name: /^Ordering/ }).hover();

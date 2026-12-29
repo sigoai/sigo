@@ -15,8 +15,8 @@ import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 // the conversation really gets, the keyboard, and what is kept.
 
 const RIGHT_PANEL_SHORTCUT = process.platform === "darwin" ? "Meta+Alt+b" : "Control+Alt+b";
-/** The navigation and the list take 72px and 232px of a wide window. */
-const SIDEBAR = 304;
+/** The sidebar takes 264px of a wide window. */
+const SIDEBAR = 264;
 
 const botPage = (page: Page) => page.locator('[data-slot="bot-page"]');
 const conversation = (page: Page) => page.locator('[data-slot="bot-session-card"]');
@@ -126,13 +126,13 @@ test.describe("Bot page", () => {
   }) => {
     await tasksButton(page).click();
     // 836 = 8 + 480 + 8 + 332 + 8: the narrowest page with both side by side.
-    await page.setViewportSize({ width: 836 + SIDEBAR, height: 900 });
+    await page.setViewportSize({ width: 1100, height: 900 });
     const pageWidth = (await box(botPage(page))).width;
-    expect(pageWidth).toBe(836);
+    expect(pageWidth).toBe(1100 - SIDEBAR);
     await expectBeside(page, 836, 332);
     expect((await box(conversation(page))).width).toBe(480);
 
-    await page.setViewportSize({ width: 835 + SIDEBAR, height: 900 });
+    await page.setViewportSize({ width: 1099, height: 900 });
     await expect(botPage(page)).toHaveAttribute("data-placement", "over");
     await expect.poll(async () => (await box(conversation(page))).width).toBe(835 - 16);
     const [card, over] = [await box(conversation(page)), await box(home(page))];
@@ -144,8 +144,7 @@ test.describe("Bot page", () => {
   test("over the conversation, the veil and Esc close it and give the keyboard to the button", async ({
     page,
   }) => {
-    // 390px for the page, beside the navigation.
-    await page.setViewportSize({ width: 390 + 72, height: 844 });
+    await page.setViewportSize({ width: 390, height: 844 });
     const composer = page.getByLabel("Message Iris");
     await composer.fill("Half a thought");
     await page.getByRole("button", { name: "Choose a model" }).press("Enter");
@@ -163,8 +162,6 @@ test.describe("Bot page", () => {
       expect(await composer.evaluate((element) => element === document.activeElement)).toBe(false);
     }
 
-    // Esc closes a tooltip first, such as the one of the navigation that the keyboard just left.
-    await expect(page.getByRole("tooltip")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(home(page)).toBeHidden();
     await expect(settingsButton(page)).toBeFocused();
@@ -357,28 +354,5 @@ test.describe("Bot page", () => {
     // It was only out of place there: the next Bot has it open again.
     await botRow(page, irisId).click();
     await expect(page.getByRole("complementary", { name: "Iris: Tasks" })).toBeVisible();
-  });
-
-  test("a Bot is deleted from its row, after one question", async ({ page }) => {
-    const lyraId = await createBot("Lyra", 4);
-    const row = botRow(page, lyraId);
-    await row.click({ button: "right", timeout: 20_000 });
-    await page.getByRole("menuitem", { name: /^Delete/ }).click();
-    const question = page.getByRole("alertdialog", { name: "Delete Lyra?" });
-    await expect(question).toContainText("Its Tasks are assigned to you.");
-    await question.getByRole("button", { name: "Cancel" }).click();
-    await expect(row).toBeVisible();
-
-    await row.click();
-    await expect(page.getByRole("main", { name: "Lyra session" })).toBeVisible();
-    await row.click({ button: "right" });
-    await page.getByRole("menuitem", { name: /^Delete/ }).click();
-    await question.getByRole("button", { name: "Delete Bot" }).click();
-    await expect(row).toHaveCount(0, { timeout: 15_000 });
-    await expect(page.getByText("Deleted Lyra")).toBeVisible();
-    // Home leads on to a Bot that is still there.
-    await expect(page).toHaveURL(/\/bots\/bot_/);
-    await expect(page).not.toHaveURL(new RegExp(lyraId));
-    await expect(botRow(page, irisId)).toBeVisible();
   });
 });

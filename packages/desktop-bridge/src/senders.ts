@@ -20,7 +20,6 @@ import {
   type DesktopBridgeRightPanelState,
   type DesktopBridgeTheme,
   type DesktopBridgeUnsyncedChanges,
-  type DesktopBridgeWorkspaceInboxInput,
   type OwnerAccessActionInit,
 } from "./types.ts";
 
@@ -37,7 +36,7 @@ export interface DesktopBridgeWebSurfaceSenders {
   updateShortcuts(preferencesJson: string): void;
   notifyWebSurfaceReady(route: string, mountedTabs: number): void;
   reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
-  reportWorkspaceInbox(input: DesktopBridgeWorkspaceInboxInput): void;
+  reportWaitingMentions(waiting: boolean): void;
   reportUnsyncedChanges(input: DesktopBridgeUnsyncedChanges): void;
   requestDesktopUpdate(): void;
   respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput): void;
@@ -151,28 +150,17 @@ export function createWebSurfaceSenders(
         requestId: "",
         payload: {
           case: "reportExplainerSummary",
-          value: { available: input.available },
-        },
-      });
-    },
-    reportWorkspaceInbox({ requests, mentions }: DesktopBridgeWorkspaceInboxInput) {
-      if (isDisposed()) return;
-      sendRaw({
-        requestId: "",
-        payload: {
-          case: "reportWorkspaceInbox",
           value: {
-            requests: requests.map(({ since, ...request }) => ({
-              ...request,
-              sinceMs: BigInt(since),
-            })),
-            mentions: mentions.map(({ since, ...mention }) => ({
-              ...mention,
-              sinceMs: BigInt(since),
-            })),
+            available: input.available,
+            count: Math.max(0, Math.trunc(input.count)),
+            hasUnread: input.available && input.hasUnread,
           },
         },
       });
+    },
+    reportWaitingMentions(waiting: boolean) {
+      if (isDisposed()) return;
+      sendRaw({ requestId: "", payload: { case: "reportWaitingMentions", value: { waiting } } });
     },
     reportUnsyncedChanges({ changes, syncStopped }: DesktopBridgeUnsyncedChanges) {
       if (isDisposed()) return;

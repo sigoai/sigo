@@ -8,12 +8,13 @@ import { DeleteAccountSection } from "../account/account-deletion.tsx";
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { ExplainerEntry } from "../explainers/explainer-entry.tsx";
+import { HomeInbox } from "../inbox/home-inbox.tsx";
 import { offlineFor } from "./offline-for.ts";
 import { removableComputer, RemoveComputerDialog } from "./remove-computer.tsx";
 import { useAccountComputerRemoval } from "./use-account-computer-removal.ts";
 import { shownComputers } from "./workbench-computers.ts";
 
-// "My computers" (route `/computers`): WebEnvironments design board (ADR-0087 §6).
+// "My computers" (route `/`): WebEnvironments design board (ADR-0087 §6).
 // Lists linked Computers with online status, latency, and last-seen time from the Relay.
 // An online computer opens its workbench in this browser, where its terminals can be observed and typed in (ADR-0098).
 // Offline computers offer "Remove" behind a confirm dialog (decision 0103).
@@ -174,6 +175,7 @@ export function MyComputersPage({ service, name }: { service: URL; name: string 
           </div>
           {desktopHost && <ExplainerEntry />}
         </div>
+        {!desktopHost && <HomeInbox />}
         <EnvironmentList service={service} />
         <p className="m-0 text-label leading-4.5 text-fg-subtle">
           Install Sigo on a computer and sign in as {name}; it will appear here automatically. On

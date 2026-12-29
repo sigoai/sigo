@@ -16,7 +16,7 @@ import {
   trustNewDevices,
 } from "./host-daemon-fixture.ts";
 import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
-import { computersEntry, openMyComputers } from "./web-shell-page.ts";
+import { sidebarOf } from "./web-shell-page.ts";
 
 // Account deletion: deleting an account in Web unlinks all EnvironmentLinks in the cloud; local `sigo status`
 // shows "Account unlinked", and the Environment retains its TrustedDevices.
@@ -127,7 +127,7 @@ test("deleting account in Web unlinks environment while keeping trusted devices 
   const observedRelay = await shapeSecureInboxRelay(site.service.relayOrigin, 0);
   relay = observedRelay;
   await useRelayProxy(viewer, site.service.origin, observedRelay);
-  await viewer.goto(computersEntry(site.entry));
+  await viewer.goto(site.entry);
   await viewer.getByRole("list", { name: "Computers" }).getByRole("link").click();
   await expect(viewer.locator('[data-slot="computer-surface"][data-connected="true"]')).toBeVisible(
     { timeout: 15_000 },
@@ -141,7 +141,7 @@ test("deleting account in Web unlinks environment while keeping trusted devices 
   // Delete account from Web "My computers".
   await page.goto(site.entry);
   // A new page returns to the computer that the viewer opened.
-  await openMyComputers(page);
+  await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
   await expect(page.getByRole("list", { name: "Computers" }).getByRole("listitem")).toHaveCount(1);
   await page.getByRole("button", { name: "Delete account…" }).click();
   const dialog = page.getByRole("alertdialog", { name: "Delete account Ada Lovelace?" });
@@ -210,7 +210,7 @@ test("account deletion requires resolving multi-member Workspaces before deletin
   expect(soloRes.status).toBe(201);
 
   await signInAs(page, site.service, owner.sessionToken);
-  await page.goto(computersEntry(site.entry));
+  await page.goto(site.entry);
   await page.getByRole("button", { name: "Delete account…" }).click();
 
   const dialog = page.getByRole("alertdialog", { name: "Delete account Leen?" });

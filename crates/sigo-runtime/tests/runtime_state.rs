@@ -3,7 +3,6 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
@@ -22,7 +21,7 @@ use sigo_runtime::{RuntimeHostConfig, RuntimeLifecycle, serve_runtime_unix_strea
 use tokio::net::UnixStream;
 use uuid::Uuid;
 
-async fn wait_for_bot_in_snapshot(state_dir: &Path, bot_id: &str) {
+async fn wait_for_bot_in_snapshot(state_dir: &std::path::Path, bot_id: &str) {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         if let Ok(Some(snapshot)) = read_runtime_state(state_dir)
@@ -36,13 +35,6 @@ async fn wait_for_bot_in_snapshot(state_dir: &Path, bot_id: &str) {
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-}
-
-/// The Bots were read and there is none, which a missing file does not say (ADR-0118).
-fn says_no_bot(state_dir: &Path) -> bool {
-    read_runtime_state(state_dir).unwrap().is_some_and(|state| {
-        state.model_facts.is_some() && state.bots.is_empty() && !state.has_configured_work
-    })
 }
 
 #[tokio::test]
@@ -75,6 +67,7 @@ async fn runtime_publishes_owner_only_snapshot_and_pushes_incremental_updates() 
 
     // The local owner-message port belongs to this Runtime and is available alongside the RPCs.
     let mut messages = lifecycle.owner_messages();
+    // Initial empty state has no runtime-state.pb file.
     let mut updates = internal
         .watch_runtime_state(&WatchRuntimeStateRequest {}, RpcCallOptions::default())
         .await
@@ -84,9 +77,9 @@ async fn runtime_publishes_owner_only_snapshot_and_pushes_incremental_updates() 
     // A full update includes explicit false flags and empty lists, even on a fresh Computer.
     assert_eq!(
         initial.encode_to_vec(),
-        b"\x08\x01\x10\x00\x18\x00\x22\x00\x2a\x00\x32\x00\x3a\x00\x42\x00\x4a\x00\x50\x00\x5a\x00\x62\x00"
+        b"\x08\x01\x10\x00\x18\x00\x22\x00\x2a\x00\x32\x00\x3a\x00\x42\x00\x4a\x00\x50\x00\x5a\x00"
     );
-    assert!(says_no_bot(&state_dir));
+    assert!(!runtime_state_path(&state_dir).exists());
 
     // Creating a Bot writes the snapshot atomically, owner-only, and pushes an incremental update.
     let created = bots
@@ -225,7 +218,7 @@ async fn runtime_publishes_owner_only_snapshot_and_pushes_incremental_updates() 
 }
 
 #[tokio::test]
-async fn an_empty_runtime_leaves_word_that_there_is_no_bot() {
+async fn empty_runtime_drain_leaves_no_snapshot_file() {
     let state_dir =
         std::env::temp_dir().join(format!("sigo-runtime-state-empty-{}", Uuid::new_v4()));
     sigo_store::ensure_private_dir(&state_dir).unwrap();
@@ -256,13 +249,13 @@ async fn an_empty_runtime_leaves_word_that_there_is_no_bot() {
         .expect("runtime exits after Drain")
         .unwrap()
         .unwrap();
-    assert!(says_no_bot(&state_dir));
+    assert!(!runtime_state_path(&state_dir).exists());
     client_session.close("test done");
     let _ = fs::remove_dir_all(&state_dir);
 }
 
 #[tokio::test]
-async fn deleting_the_last_bot_leaves_word_that_there_is_no_bot() {
+async fn deleting_last_bot_removes_snapshot_file() {
     let state_dir = std::env::temp_dir().join(format!("sigo-runtime-state-del-{}", Uuid::new_v4()));
     sigo_store::ensure_private_dir(&state_dir).unwrap();
     let (server_sock, client_sock) = UnixStream::pair().unwrap();
@@ -312,8 +305,8 @@ async fn deleting_the_last_bot_leaves_word_that_there_is_no_bot() {
     .unwrap();
 
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !says_no_bot(&state_dir) {
-        assert!(Instant::now() < deadline, "the deleted Bot stays");
+    while runtime_state_path(&state_dir).exists() {
+        assert!(Instant::now() < deadline, "snapshot file should be removed");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let _ = internal

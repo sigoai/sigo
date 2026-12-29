@@ -7,7 +7,7 @@ date: 2026-12-28
 
 # 0227 A navigation at the left edge: Bots, Terminals and Workspaces, each with what waits there
 
-> 2026-12-28, asked for by the owner, who chose the three places, their order and icons without words, and approved the direction on the board. Details were delegated. Board: [DeskNavigation](../DeskNavigation.dc.html). Every Desktop and Web board has it. The owner decided on 2026-12-28 that the browser and Desktop have one design, not two. Built in Desktop and the browser with SIGO-1422.
+> 2026-12-28, asked for by the owner, who chose the three places, their order and icons without words, and approved the direction on the board. Details were delegated. Board: [DeskNavigation](../DeskNavigation.dc.html). Every Desktop and Web board has it. The owner decided on 2026-12-28 that the browser and Desktop have one design, not two. No code follows this decision yet.
 
 ## Background
 
@@ -22,9 +22,9 @@ date: 2026-12-28
 - **Three icons at the left edge, 72px wide: Bots, Terminals, Workspaces.** It is always there, also while the list beside it is folded. No other feature gets an icon here: it goes inside one of the three.
 - **Icons only.** The name is a tooltip at the right of the icon, and what a screen reader says.
 - **A red number says how many things wait for you in that place**, and there is none at zero. So a place that is not open never hides that somebody waits. `Next that needs you` goes through all three, and stops once for each thing that is counted.
-  - Bots: every question and every Review of a Bot, every Task that failed, and every worktree that was kept because it still has changes.
+  - Bots: every question and every Review of a Bot.
   - Terminals: every agent that needs you, and every new device and operation that waits for approval.
-  - Workspaces: invitations, requests to join, ownership transfers, Review requests that name you, requests to read an Explainer, and mentions you have not read. Other updates are not counted.
+  - Workspaces: invitations, requests to join, Review requests that name you, requests to read an Explainer, and mentions you have not read. Other updates are not counted.
 - **Every place opens where it was left.**
 - **The account is at the foot**, with Settings in its menu. Signed out, Settings has its own icon there and the account is `Sign in`.
 - **Place** means these three and nothing else.
@@ -51,17 +51,11 @@ What was on the browser's first page:
 
 232px wide, with Search and the button that folds it.
 
-- **Bots**: two lines for each, its name and what it asks or does now, with the time and the state. A Bot whose computer is away says only which one, `Studio is offline`; what waits for it is on its page. It lists the Bots of every computer.
+- **Bots**: two lines for each, its name and what it asks or does now, with the time and the state. It lists the Bots of every computer.
 - **Terminals**: `Spaces` and `Agents` as before. What a Bot works on is with the Bot and not in `Agents` too, so nothing is counted twice. A terminal lent to a Bot stays here. The row of an agent has two lines, the title and under it the Space, because one line cut off both. The filter by computer holds for this list only.
 - **Workspaces**: every Workspace, and under the open one its pages: Tasks, Projects, Documents, Designs, Explainers. A page that is not built yet is not listed.
 - **An Explainer can be in two places.** Under a Workspace are those shared with it. `My Explainers`, at the end, has the person's own, shared or not, because a new one belongs to no Workspace ([ADR-0075](../../adr/0075-explainers.md)). It has no `Shared with me`: those are under their Workspace.
 - **The title row of a Workspace page is its place, `Payments / Tasks`.** `Payments` opens the menu of Workspaces, with `Recently deleted` and the settings, as before. While the list is folded `Tasks` is a menu of the pages too, so changing the page never needs the list. There are no tabs.
-
-### A new device or an operation
-
-- **Its row under `Needs you` in Terminals and `Next that needs you` open one card over the page**, in Desktop and the browser, with who asks, from where and what (rule A18). It says how it ended and stays until the person leaves.
-- **Only a computer that answers can say that a request is over.** While it is away the card says so and cannot be answered.
-- **Signed out, the card of a new device has `Sign in`** and no way to approve. Letting a device in needs the account.
 
 ### The browser
 
@@ -108,6 +102,7 @@ P1 decides. The sidebar of 0179 showed every agent at a glance, and three places
 
 - The phone and iPad.
 - Shortcuts for the three places.
+- The code. Today Desktop hides Bots without an account and does not open their page.
 
 ## Superseded old decisions
 

@@ -23,15 +23,11 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| place=bots / terminals / workspaces, state=normal / signedOut | desktop | partial | 2 |
-| place=terminals, state=folded / tooltip | desktop | partial | 0 |
-| place=bots / terminals / workspaces, state=narrow / empty | desktop | partial | 1 |
-| place=terminals, state=narrowList | desktop | partial | 0 |
-| place=bots / terminals / workspaces, state=normal | web | partial | 3 |
-| place=bots / terminals / workspaces, state=narrow / empty / signedOut | web | partial | 1 |
-| place=terminals, state=folded / tooltip | web | partial | 0 |
-| place=terminals, state=narrowList | web | partial | 0 |
-| place=bots, state=noComputer | web | partial | 0 |
+| place=bots / terminals / workspaces, state=normal / narrow / empty / signedOut | desktop | not-started | 0 |
+| place=terminals, state=folded / tooltip / narrowList | desktop | not-started | 0 |
+| place=bots / terminals / workspaces, state=normal / narrow / empty / signedOut | web | not-started | 0 |
+| place=terminals, state=folded / tooltip / narrowList | web | not-started | 0 |
+| place=bots, state=noComputer | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskNavigation` into `docs/design/export/DeskNavigation/`, 2×, not committed):
 
@@ -39,32 +35,32 @@ State screenshots (run `pnpm design:render DeskNavigation` into `docs/design/exp
 | --- | --- | --- |
 | place=bots, state=normal | dark | `DeskNavigation/place-bots__state-normal.dark.png` |
 | place=bots, state=normal | light | `DeskNavigation/place-bots__state-normal.light.png` |
+| place=bots, state=narrow | dark | `DeskNavigation/place-bots__state-narrow.dark.png` |
+| place=bots, state=narrow | light | `DeskNavigation/place-bots__state-narrow.light.png` |
+| place=bots, state=empty | dark | `DeskNavigation/place-bots__state-empty.dark.png` |
+| place=bots, state=empty | light | `DeskNavigation/place-bots__state-empty.light.png` |
 | place=bots, state=signedOut | dark | `DeskNavigation/place-bots__state-signedOut.dark.png` |
 | place=bots, state=signedOut | light | `DeskNavigation/place-bots__state-signedOut.light.png` |
 | place=terminals, state=normal | dark | `DeskNavigation/place-terminals__state-normal.dark.png` |
 | place=terminals, state=normal | light | `DeskNavigation/place-terminals__state-normal.light.png` |
+| place=terminals, state=narrow | dark | `DeskNavigation/place-terminals__state-narrow.dark.png` |
+| place=terminals, state=narrow | light | `DeskNavigation/place-terminals__state-narrow.light.png` |
+| place=terminals, state=empty | dark | `DeskNavigation/place-terminals__state-empty.dark.png` |
+| place=terminals, state=empty | light | `DeskNavigation/place-terminals__state-empty.light.png` |
 | place=terminals, state=signedOut | dark | `DeskNavigation/place-terminals__state-signedOut.dark.png` |
 | place=terminals, state=signedOut | light | `DeskNavigation/place-terminals__state-signedOut.light.png` |
 | place=workspaces, state=normal | dark | `DeskNavigation/place-workspaces__state-normal.dark.png` |
 | place=workspaces, state=normal | light | `DeskNavigation/place-workspaces__state-normal.light.png` |
+| place=workspaces, state=narrow | dark | `DeskNavigation/place-workspaces__state-narrow.dark.png` |
+| place=workspaces, state=narrow | light | `DeskNavigation/place-workspaces__state-narrow.light.png` |
+| place=workspaces, state=empty | dark | `DeskNavigation/place-workspaces__state-empty.dark.png` |
+| place=workspaces, state=empty | light | `DeskNavigation/place-workspaces__state-empty.light.png` |
 | place=workspaces, state=signedOut | dark | `DeskNavigation/place-workspaces__state-signedOut.dark.png` |
 | place=workspaces, state=signedOut | light | `DeskNavigation/place-workspaces__state-signedOut.light.png` |
 | place=terminals, state=folded | dark | `DeskNavigation/place-terminals__state-folded.dark.png` |
 | place=terminals, state=folded | light | `DeskNavigation/place-terminals__state-folded.light.png` |
 | place=terminals, state=tooltip | dark | `DeskNavigation/place-terminals__state-tooltip.dark.png` |
 | place=terminals, state=tooltip | light | `DeskNavigation/place-terminals__state-tooltip.light.png` |
-| place=bots, state=narrow | dark | `DeskNavigation/place-bots__state-narrow.dark.png` |
-| place=bots, state=narrow | light | `DeskNavigation/place-bots__state-narrow.light.png` |
-| place=bots, state=empty | dark | `DeskNavigation/place-bots__state-empty.dark.png` |
-| place=bots, state=empty | light | `DeskNavigation/place-bots__state-empty.light.png` |
-| place=terminals, state=narrow | dark | `DeskNavigation/place-terminals__state-narrow.dark.png` |
-| place=terminals, state=narrow | light | `DeskNavigation/place-terminals__state-narrow.light.png` |
-| place=terminals, state=empty | dark | `DeskNavigation/place-terminals__state-empty.dark.png` |
-| place=terminals, state=empty | light | `DeskNavigation/place-terminals__state-empty.light.png` |
-| place=workspaces, state=narrow | dark | `DeskNavigation/place-workspaces__state-narrow.dark.png` |
-| place=workspaces, state=narrow | light | `DeskNavigation/place-workspaces__state-narrow.light.png` |
-| place=workspaces, state=empty | dark | `DeskNavigation/place-workspaces__state-empty.dark.png` |
-| place=workspaces, state=empty | light | `DeskNavigation/place-workspaces__state-empty.light.png` |
 | place=terminals, state=narrowList | dark | `DeskNavigation/place-terminals__state-narrowList.dark.png` |
 | place=terminals, state=narrowList | light | `DeskNavigation/place-terminals__state-narrowList.light.png` |
 | place=bots, state=noComputer | dark | `DeskNavigation/place-bots__state-noComputer.dark.png` |

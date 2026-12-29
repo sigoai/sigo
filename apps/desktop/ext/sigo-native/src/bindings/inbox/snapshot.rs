@@ -1,8 +1,8 @@
 use crate::binding_id::{JsId, OptionalJsId};
-use crate::projection::{InboxTargetVm, TerminalTargetVm};
+use crate::projection::InboxTargetVm;
 use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
-use sigo_types::id::{ApprovalRequestId, CoreId, DeviceId, EnvironmentId, PaneId, TerminalId};
+use sigo_types::id::{CoreId, DeviceId, EnvironmentId, PaneId, TerminalId};
 
 /// Acyclic view-model snapshot of the Desktop Handoff controller state.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -45,72 +45,13 @@ pub struct InboxJumpResultVm {
     pub is_peek: bool,
 }
 
-/// What the main area shows when `Next that needs you` is asked for.
 #[derive(Clone, JsObject)]
-pub struct InFrontVm {
-    pub terminal: Option<TerminalTargetVm>,
-    /// Route of the page in front. Empty while a terminal is.
-    pub page: String,
-}
-
-/// Who waits next. Without a name it is an agent, known by its program.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct NextNameVm {
+pub struct InboxDeviceApproval {
+    pub environment_id: JsId<EnvironmentId>,
+    pub device_id: JsId<DeviceId>,
     pub name: String,
-    pub agent: String,
-}
-
-/// What the window still has to show after `openNext`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-#[prop(tag = "kind")]
-pub enum NextStopVm {
-    /// Nothing else waits.
-    Nothing,
-    /// It is in front.
-    Opened,
-    /// A new device that waits to be let in.
-    Device {
-        environment_id: JsId<EnvironmentId>,
-        device_id: JsId<DeviceId>,
-    },
-    /// An operation that was asked for from outside a terminal.
-    Operation {
-        environment_id: JsId<EnvironmentId>,
-        request_id: JsId<ApprovalRequestId>,
-    },
-}
-
-impl From<InFrontVm> for sigo_shell_client::InFront {
-    fn from(front: InFrontVm) -> Self {
-        Self {
-            terminal: front.terminal.map(Into::into),
-            page: front.page,
-        }
-    }
-}
-
-impl From<Option<sigo_shell_client::inbox_actions::NextStop>> for NextStopVm {
-    fn from(stop: Option<sigo_shell_client::inbox_actions::NextStop>) -> Self {
-        use sigo_shell_client::inbox_actions::NextStop;
-        match stop {
-            None => Self::Nothing,
-            Some(NextStop::Opened) => Self::Opened,
-            Some(NextStop::Device(environment_id, device_id)) => Self::Device {
-                environment_id: environment_id.into(),
-                device_id: device_id.into(),
-            },
-            Some(NextStop::Operation(environment_id, request_id)) => Self::Operation {
-                environment_id: environment_id.into(),
-                request_id: request_id.into(),
-            },
-        }
-    }
+    pub code: String,
+    pub expires_at_ms: i64,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
@@ -173,6 +114,18 @@ impl From<sigo_shell_client::HandoffSnapshot> for HandoffStateVm {
             handoff_expires_at,
             focus_reports_sent: state.focus_reports_sent,
             presence_reports_sent: state.presence_reports_sent,
+        }
+    }
+}
+
+impl From<sigo_shell_client::inbox_actions::DeviceApproval> for InboxDeviceApproval {
+    fn from(approval: sigo_shell_client::inbox_actions::DeviceApproval) -> Self {
+        Self {
+            environment_id: approval.environment_id.into(),
+            device_id: approval.device_id.into(),
+            name: approval.name,
+            code: approval.code,
+            expires_at_ms: approval.expires_at_ms,
         }
     }
 }

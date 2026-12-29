@@ -1,4 +1,4 @@
-import { mount, signal, Storage, Text, untracked, View } from "nsh";
+import { mount, signal, Storage, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import type {
   ComputerSnapshot,
@@ -16,16 +16,13 @@ import { makeFixtureFilesRailSlice } from "../files/files-fixture-data.ts";
 import { runComponentCommand } from "../shortcuts/index.ts";
 import { makeFixtureBotsSlice } from "../sidebar/bots-fixture-data.ts";
 import { Button } from "../ui/index.ts";
-import { WebSurfaceView } from "../web-surface/index.ts";
 import {
   fixtureShellSignals,
   makeFixtureComputerSnapshot,
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
   makeFixtureSidebarChrome,
-  makeFixtureApproval,
   makeFixtureSidebarInbox,
-  makeFixtureWaiting,
   makeFixtureSidebarSpaces,
   makeFixtureWebSurface,
   makeFixtureWindowChrome,
@@ -88,8 +85,7 @@ const boot = await readBootState();
 const windowChrome = signal<WindowChromeSliceVm>(makeFixtureWindowChrome(boot.theme));
 const sidebarSpaces = signal<SidebarSpacesSliceVm>(makeFixtureSidebarSpaces());
 const sidebarInbox = signal<SidebarInboxSliceVm>(makeFixtureSidebarInbox());
-const waiting = signal(makeFixtureWaiting());
-const sidebarBots = signal(makeFixtureBotsSlice("empty", "solo"));
+const sidebarBots = signal(makeFixtureBotsSlice("empty", "solo", false, false, false));
 const tabBar = signal<TabBarSliceVm>(makeFixtureTabBar());
 const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
 const layoutSnap = signal<LayoutShellSnapshot>(
@@ -112,9 +108,6 @@ function createMountCounter() {
     return count;
   };
 }
-
-/** Every size that the page got, also while it is hidden: WebKit lays it out again for each. */
-const pageSizes = signal<readonly string[]>([]);
 
 const nextWorkbenchMountId = createMountCounter();
 
@@ -139,7 +132,7 @@ mount(() => (
   <Window
     id={FIXTURE_WINDOW_ID}
     title="Sigo"
-    titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 10, y: 23 } }}
+    titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 18, y: 23 } }}
     defaultSize={{ width: boot.width, height: 900 }}
   >
     {() => (
@@ -247,30 +240,16 @@ mount(() => (
               onPress={() => runComponentCommand("toggle-sidebar")}
             />
             <Button
-              testID="btn-request"
+              testID="btn-no-agent-waits"
               size="sm"
-              label="Request"
-              onPress={() =>
-                sidebarInbox.set(
-                  makeFixtureSidebarInbox({
-                    approvals: [
-                      makeFixtureApproval({ id: "op-9", environmentId: "local", terminalId: "" }),
-                    ],
-                  }),
-                )
-              }
-            />
-            <Button
-              testID="btn-next"
-              size="sm"
-              label="Next"
-              onPress={() => runComponentCommand("next-attention")}
+              label="No agent waits"
+              onPress={() => sidebarInbox.set({ ...sidebarInbox(), needsYouCount: 0 })}
             />
             <Button
               testID="btn-mention"
               size="sm"
               label="Mention"
-              onPress={() => waiting.set(makeFixtureWaiting({ workspaces: 1 }))}
+              onPress={() => sidebarBots.set({ ...sidebarBots(), mentionWaiting: true })}
             />
             <Button
               testID="btn-toggle-recovery"
@@ -303,9 +282,6 @@ mount(() => (
               label="W 819"
               onPress={() => windowWidth.set(819)}
             />
-            <Text testID="page-sizes" class="text-(--text-label) text-fg-muted">
-              {() => pageSizes().join(" ")}
-            </Text>
           </View>
         ) : null}
 
@@ -317,7 +293,6 @@ mount(() => (
           filesRail={filesRail}
           sidebarSpaces={sidebarSpaces}
           sidebarInbox={sidebarInbox}
-          waiting={waiting}
           sidebarBots={sidebarBots}
           layout={layoutSnap}
           tabBar={tabBar}
@@ -328,20 +303,6 @@ mount(() => (
           slots={{
             mainStage: {
               workbench: ({ hidden }) => <MockWorkbenchStage hidden={hidden} />,
-              webSurface: ({ active, headerInset }) => (
-                <View
-                  class="flex-1"
-                  onLayout={({ bounds: { size } }) =>
-                    pageSizes.set([...untracked(pageSizes), `${size.width}x${size.height}`])
-                  }
-                >
-                  <WebSurfaceView
-                    webSurface={webSurfaceSnap}
-                    active={active}
-                    headerInset={headerInset}
-                  />
-                </View>
-              ),
             },
             rightRail: {
               content: () => <Text class="p-4 text-(--text-body) text-fg">Files</Text>,

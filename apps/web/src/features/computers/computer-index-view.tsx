@@ -1,21 +1,16 @@
 import type { TerminalDirectory } from "@sigo/terminals/contract";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Link, useSearch } from "@tanstack/react-router";
+import { lazy, Suspense } from "react";
 
-import { AgentMark, EmptyPage } from "../../ui/index.ts";
+import { AgentMark } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
 import { useBrowserAccountEnvironments } from "../account/account-session.ts";
-import { computerLink, terminalRouteLink } from "../environment/computer-links.ts";
+import { terminalRouteLink } from "../environment/computer-links.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
-import {
-  findSpace,
-  useComputerPlaces,
-  type ComputerPlaces,
-} from "../environment/use-computer-places.ts";
+import { findSpace, useComputerPlaces } from "../environment/use-computer-places.ts";
 import { useEnvironment } from "../environment/use-environment.ts";
 import { useRestoredFallback } from "../shell/restore-location.ts";
 import { spaceTerminals, type SpaceTerminal } from "../shell/sidebar/places.ts";
-import type { TabPlace } from "../workbench/core-layout.ts";
 import { offlineFor } from "./offline-for.ts";
 import { useWorkbenchUpdate, WorkbenchNeedsUpdate } from "./workbench-update.tsx";
 
@@ -93,19 +88,6 @@ function listed(
   );
 }
 
-/** Opens a Space made here once the computer publishes it: until then its page would call it closed. */
-function useOpenNewSpace(environmentId: string, places: ComputerPlaces) {
-  const navigate = useNavigate();
-  const [made, setMade] = useState<TabPlace & { readonly coreId: string }>();
-  const published = made !== undefined && findSpace(places, made) !== undefined;
-  useEffect(() => {
-    if (!made || !published) return;
-    const { coreId: core, spaceId: space, tabId: layoutTab } = made;
-    void navigate(computerLink(environmentId, { core, space, layoutTab }));
-  }, [made, published, environmentId, navigate]);
-  return (coreId: string) => (place: TabPlace) => setMade({ ...place, coreId });
-}
-
 /**
  * The Space that `?core=&space=` names, with its tabs, or else the computer with its running
  * terminals. A Space of a computer that this browser cannot reach is the list of what ran in it.
@@ -121,7 +103,6 @@ export function ComputerIndexView() {
   );
   const now = useNow(offline);
   const places = useComputerPlaces(client, directory);
-  const openNewSpace = useOpenNewSpace(environmentId, places);
   const wanted = coreId && spaceId ? { coreId, spaceId } : undefined;
   const space = wanted && findSpace(places, wanted);
   // Only live state decides: a snapshot can have a closed Space, and a listed core that cannot be
@@ -163,27 +144,6 @@ export function ComputerIndexView() {
       )
     : listed(places.cores, (each) => spaceTerminals(undefined, each));
   const { lastSeenAt } = computer ?? {};
-  const newSpace = (large: boolean) =>
-    ownCore &&
-    ownLayout && (
-      <Suspense fallback={null}>
-        <NewSpaceButton
-          coreId={ownCore.coreId}
-          watched={ownLayout}
-          large={large}
-          onCreated={openNewSpace(ownCore.coreId)}
-        />
-      </Suspense>
-    );
-  // Without a Space the page says what one is for, and the button is there instead of in the title.
-  const noSpaces =
-    live &&
-    target === "there" &&
-    !places.unreadable &&
-    places.spaces?.length === 0 &&
-    terminals.length === 0 &&
-    ownLayout !== undefined &&
-    ownLayout !== false;
 
   return (
     <section
@@ -196,12 +156,16 @@ export function ComputerIndexView() {
           {space?.name ?? name}
         </h1>
         {space && <span className="min-w-0 truncate text-body text-fg-subtle">{name}</span>}
-        {!noSpaces && (
-          <div className="ms-auto flex min-w-0 items-center gap-2">{newSpace(false)}</div>
+        {ownCore && ownLayout && (
+          <div className="ms-auto flex min-w-0 items-center gap-2">
+            <Suspense fallback={null}>
+              <NewSpaceButton coreId={ownCore.coreId} watched={ownLayout} />
+            </Suspense>
+          </div>
         )}
       </header>
       <div className="ring-hairline flex min-h-0 flex-1 flex-col overflow-hidden rounded-card bg-surface-card ring-line">
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-y-auto">
           {offline && (
             <p
               role="status"
@@ -229,16 +193,7 @@ export function ComputerIndexView() {
               This Space is closed. These are all terminals of the computer.
             </p>
           )}
-          {noSpaces && (
-            <EmptyPage
-              art="terminal"
-              title="Put your agents to work"
-              detail="A Space is a folder where they keep working after you close Sigo."
-            >
-              {newSpace(true)}
-            </EmptyPage>
-          )}
-          {directory && !noSpaces && <TerminalList terminals={terminals} offline={offline} />}
+          {directory && <TerminalList terminals={terminals} offline={offline} />}
         </div>
       </div>
     </section>

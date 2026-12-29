@@ -34,7 +34,6 @@ pub(crate) mod reply;
 pub use reply::Overheard;
 pub(crate) use reply::TurnReply;
 mod rpc;
-pub(crate) use rpc::{invalid_request, parse_message};
 mod state_machine;
 pub(crate) mod store;
 mod supervisor;
@@ -55,7 +54,7 @@ use sigo_connectors::{
     ConnectorApproval, ConnectorToolInput, ConnectorToolResult, ConversationKind, MissingAccess,
     ToolSearch,
 };
-use sigo_model_access::ModelReadiness;
+use sigo_model_access::{ModelReadiness, ModelReadinessFix};
 use sigo_store::StoreError;
 use sigo_types::BoxFuture;
 use sigo_types::error::codes;
@@ -136,7 +135,7 @@ impl IntoDomainError for TurnContextError {
 
 /// A turn command rejected before it could complete.
 #[derive(Debug, Error)]
-pub(crate) enum TurnCommandError {
+enum TurnCommandError {
     #[error("Bot not found.")]
     BotNotFound,
     #[error("Invalid AnswerDecisionCardRequest.")]
@@ -191,9 +190,9 @@ impl IntoDomainError for TurnCommandError {
 
 #[derive(Debug, Error)]
 #[error("{name} cannot answer until its model is ready.")]
-pub(crate) struct ModelNotReady {
-    pub(crate) name: String,
-    pub(crate) readiness: Box<ModelReadiness>,
+struct ModelNotReady {
+    name: String,
+    readiness: Box<ModelReadiness>,
 }
 
 impl IntoDomainError for ModelNotReady {
@@ -203,9 +202,7 @@ impl IntoDomainError for ModelNotReady {
             codes::MODEL_NOT_READY,
             self.to_string(),
         );
-        if let Ok(raw) =
-            serde_json::to_string(&sigo_coding_plans::model_readiness_to_json(&self.readiness))
-        {
+        if let Ok(raw) = serde_json::to_string(&model_readiness_to_json(&self.readiness)) {
             error = error.with_detail("model_readiness", raw);
         }
         error.with_detail("http_status", "412")
@@ -485,6 +482,88 @@ pub(crate) fn bot_item_to_json(item: &BotConversationItem) -> Value {
         }
     }
     obj
+}
+
+pub(crate) fn model_readiness_to_json(r: &ModelReadiness) -> Value {
+    let fix = r.fix.as_ref().map(|fix| match fix {
+        ModelReadinessFix::Install {
+            coding_plan,
+            command,
+            guide_url,
+        } => {
+            let mut result = serde_json::json!({
+                "kind": "install", "codingPlan": coding_plan, "guideUrl": guide_url,
+            });
+            if !command.is_empty()
+                && let Some(fields) = result.as_object_mut()
+            {
+                fields.insert("command".to_owned(), Value::String(command.clone()));
+            }
+            result
+        }
+        ModelReadinessFix::SignIn {
+            coding_plan,
+            command,
+        } => serde_json::json!({
+            "kind": "sign_in", "codingPlan": coding_plan, "command": command,
+        }),
+        ModelReadinessFix::WaitForReset { resets_at } => serde_json::json!({
+            "kind": "wait_for_reset", "resetsAt": resets_at,
+        }),
+        ModelReadinessFix::ReplaceKey { credential_id } => {
+            let mut result = serde_json::json!({ "kind": "replace_key" });
+            if let Some(id) = credential_id
+                && let Some(fields) = result.as_object_mut()
+            {
+                fields.insert("credentialId".to_owned(), Value::String(id.to_string()));
+            }
+            result
+        }
+        ModelReadinessFix::AddCredit {
+            credential_id,
+            provider_name,
+            billing_url,
+        } => {
+            let mut result = serde_json::json!({ "kind": "add_credit" });
+            if let Some(id) = credential_id
+                && let Some(fields) = result.as_object_mut()
+            {
+                fields.insert("credentialId".to_owned(), Value::String(id.to_string()));
+            }
+            if !provider_name.is_empty()
+                && let Some(fields) = result.as_object_mut()
+            {
+                fields.insert(
+                    "providerName".to_owned(),
+                    Value::String(provider_name.clone()),
+                );
+            }
+            if !billing_url.is_empty()
+                && let Some(fields) = result.as_object_mut()
+            {
+                fields.insert("billingUrl".to_owned(), Value::String(billing_url.clone()));
+            }
+            result
+        }
+        ModelReadinessFix::OpenModelSettings => {
+            serde_json::json!({ "kind": "open_model_settings" })
+        }
+    });
+    let mut result = serde_json::json!({ "state": r.state, "fix": fix, "checkedAt": r.checked_at });
+    if !r.coding_plan.is_empty()
+        && let Some(fields) = result.as_object_mut()
+    {
+        fields.insert(
+            "codingPlan".to_owned(),
+            Value::String(r.coding_plan.clone()),
+        );
+    }
+    if let Some(id) = &r.credential_id
+        && let Some(fields) = result.as_object_mut()
+    {
+        fields.insert("credentialId".to_owned(), Value::String(id.to_string()));
+    }
+    result
 }
 
 fn short_hex_12() -> String {

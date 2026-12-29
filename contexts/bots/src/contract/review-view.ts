@@ -247,11 +247,6 @@ export interface SettledLine {
   readonly done?: boolean;
 }
 
-/** A settled line where it stands alone, as text. */
-export function settledText({ result, note }: SettledLine): string {
-  return note === undefined ? result : `${result} \u00b7 ${note}`;
-}
-
 export function settledNote({ when, elsewhere }: SettledView): string {
   return elsewhere ? `Answered elsewhere \u00b7 ${when}` : when;
 }

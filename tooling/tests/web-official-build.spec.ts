@@ -153,7 +153,7 @@ async function terminalLink({ site, owner, env: home }: LinkedEnvironment) {
   return link("terminal", "view", "t7");
 }
 
-const spaces = (page: Page) => sidebarOf(page).locator('[data-slot="spaces-list"]');
+const spaces = (page: Page) => sidebarOf(page).locator('[data-slot="sidebar-spaces"]');
 
 test("https://sigo.sh opens a terminal of an approved computer", async () => {
   await openSite("https://sigo.sh", async (page, computer) => {

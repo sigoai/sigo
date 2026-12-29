@@ -9,7 +9,6 @@ import {
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 // End-to-end acceptance tests for Workspace Documents block drag handle, block menu, local-only
 // Undo/Redo across title & body, and Copy as GFM Markdown (SIGO-796, ADR-0069, Decision 0077).
@@ -115,7 +114,7 @@ test("Documents block handle, drag reorder preserving blockId, block menu, local
 
     // 1. Leen creates a Document with three paragraphs; Mei and read-only Guest open it.
     const leenPage = await openAuthedPage(owner.sessionToken, baseUrl.href, true);
-    await workspacePageRow(leenPage, "Documents").click();
+    await leenPage.getByRole("tab", { name: "Documents", exact: true }).click();
     await leenPage.locator('[data-slot="documents-empty-create"]').click();
 
     const leenTitle = leenPage.getByRole("textbox", { name: "Document title" });

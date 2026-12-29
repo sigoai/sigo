@@ -27,7 +27,7 @@ test("renders the persistent shell without a top bar, and Settings in its own wi
   expect(app.shows("id:desk-main-stage")).toBe(true);
 
   // Opening Settings reveals the independent native window.
-  await app.press("id:navigation-settings");
+  await app.press("id:sidebar-settings");
   await app.waitFor("id:desk-settings-content");
   await app.press("id:desk-settings-nav-account");
   await app.waitFor("Not signed in");
@@ -41,8 +41,6 @@ test("closing the last window leaves the app root mounted so a reopen restores t
 
   await app.window("main").pressClose();
   await app.waitUntil(() => app.window("main").state() === null);
-  // It stays closed: the native side hears of the press later, and its old answer opens nothing.
-  await app.wait(300);
   expect(app.windowIds()).not.toContain("main");
   expect(app.quit()).toBe(false);
 

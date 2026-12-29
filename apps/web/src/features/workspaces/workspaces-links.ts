@@ -32,8 +32,6 @@ function withoutWorkspaceContent(previous: Record<string, unknown>): Record<stri
     tab: _tab,
     explainers: _explainers,
     sharedExplainer: _sharedExplainer,
-    // The dialog that Desktop opens for one invitation or request.
-    request: _request,
     ...rest
   } = previous;
   return rest;
@@ -90,21 +88,6 @@ export function workspacesLink(workspaceId: string = WORKSPACES_OPEN) {
   } as const;
 }
 
-/** Opens a Workspace as it was left: its page, and the thing that was open there. */
-export function workspacePageLink(
-  workspaceId: string,
-  content: Partial<z.infer<typeof workspaceBrowserSearchSchema>>,
-) {
-  return {
-    to: ".",
-    search: (previous: Record<string, unknown>) => ({
-      ...withoutWorkspaceContent(previous),
-      ...content,
-      workspaces: workspaceId,
-    }),
-  } as const;
-}
-
 /** Opens All tasks with one label applied, clearing the previous Workspace view. */
 export function workspaceLabelTasksLink(workspaceId: string, labelId: string) {
   return {
@@ -151,17 +134,12 @@ export function workspaceSettingsLink(page: WorkspaceSettingsPage = "general") {
 
 /** Opens the Members directory for the given Workspace while preserving the active resource underneath. */
 export function workspaceMembersLink(workspaceId: string) {
-  return workspaceSettingsOf(workspaceId, "members");
-}
-
-/** Opens the settings of any Workspace. What is open under them stays when it is in the same one. */
-export function workspaceSettingsOf(workspaceId: string, page: WorkspaceSettingsPage) {
   return {
     to: ".",
     search: (previous: Record<string, unknown>) => ({
-      ...(previous.workspaces === workspaceId ? previous : withoutWorkspaceContent(previous)),
+      ...previous,
       workspaces: workspaceId,
-      workspaceSettings: page,
+      workspaceSettings: "members" as const,
     }),
   } as const;
 }

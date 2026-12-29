@@ -17,7 +17,6 @@ pub(super) async fn dispatch(
     let layout = &deps.layout;
     match method {
         "inbox.sidebar" => RpcResponse::ok(id, json!(inbox.sidebar())),
-        "inbox.waiting" => RpcResponse::ok(id, json!(inbox.waiting())),
         "inbox.openEntry" => {
             let Ok(target) = serde_json::from_value::<InboxTarget>(
                 params.get("target").cloned().unwrap_or_default(),

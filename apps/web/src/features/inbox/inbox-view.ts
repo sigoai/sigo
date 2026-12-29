@@ -21,7 +21,6 @@ export type InboxRefusal = "approval" | "revoked" | "update";
 
 export type InboxListGroup = InboxGroup | "pinned" | "snoozed";
 
-/** What waits for a person comes first (decision 0231). */
 const GROUP_ORDER = ["pinned", "attention", "done", "active", "snoozed", "idle"] as const;
 
 /** A computer whose agents cannot be opened or answered now, with what it last reported. */
@@ -40,12 +39,12 @@ export interface AccountInboxView {
     readonly rows: readonly InboxRow[];
   }[];
   readonly away: readonly AwayComputer[];
-  /** Agents that need an answer, in the order of the groups. Mute is about pushes only, so muted ones are here. */
+  /** What needs an answer, first one first. */
   readonly waiting: readonly InboxEntry[];
   readonly approvals: readonly OperationApproval[];
+  /** How many agents and operations need you; muted agents do not count. */
+  readonly needsYou: number;
   readonly computerNames: ReadonlyMap<string, string>;
-  /** Computers whose agents and operations are what they say now. */
-  readonly connected: ReadonlySet<string>;
   /** Computers that are followed and have not answered yet. */
   readonly loading: boolean;
 }
@@ -86,11 +85,6 @@ function awayState(
   return ["Connecting", "You can open and answer these when it is connected."];
 }
 
-/** An agent that needs the person has a row of its own, also when no tab shows it (decisions 0184 and 0227). */
-function withRowWhileItAsks(entry: InboxEntry): InboxEntry {
-  return entry.group === "attention" ? { ...entry, detached: undefined } : entry;
-}
-
 export function accountInboxView(
   inboxes: readonly AccountComputerInbox[],
   followed: ReadonlySet<string>,
@@ -98,7 +92,7 @@ export function accountInboxView(
 ): AccountInboxView {
   const live = inboxes.filter(({ computer, connected }) => computer.online && connected);
   const { entries, snoozed } = partitionSnoozed(live.flatMap(({ inbox }) => inbox?.entries ?? []));
-  const sections = arrangeInbox(entries.map(withRowWhileItAsks));
+  const sections = arrangeInbox(entries);
   const rowsOf = new Map<InboxListGroup, InboxRow[]>([
     ["pinned", []],
     ["snoozed", snoozed.map((entry) => ({ entry, helpers: [] }))],
@@ -110,6 +104,8 @@ export function accountInboxView(
     );
     rowsOf.get("pinned")?.push(...rows.filter(({ entry }) => entry.mark.pinned));
   }
+  const waiting = attentionOrder(sections);
+  const approvals = live.flatMap(({ inbox }) => inbox?.approvals ?? []);
   return {
     groups: GROUP_ORDER.map((group) => ({ group, rows: rowsOf.get(group) ?? [] })),
     away: inboxes.flatMap((item) => {
@@ -120,10 +116,12 @@ export function accountInboxView(
       const [note, reason] = awayState(item, followed.has(computer.id), now);
       return [{ id: computer.id, name: computer.name, note, reason, rows }];
     }),
-    waiting: attentionOrder(sections),
-    approvals: live.flatMap(({ inbox }) => inbox?.approvals ?? []),
+    waiting,
+    approvals,
+    needsYou:
+      waiting.filter(({ mark }) => !mark.muted).length +
+      approvals.filter(({ state }) => state === "pending").length,
     computerNames: new Map(inboxes.map(({ computer }) => [computer.id, computer.name])),
-    connected: new Set(live.map(({ computer }) => computer.id)),
     loading: inboxes.some(
       ({ computer, connected, inbox, refused, failure }) =>
         computer.online &&

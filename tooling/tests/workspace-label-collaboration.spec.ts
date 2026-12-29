@@ -5,7 +5,6 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { startProjectAcceptance } from "./project-acceptance-fixture.ts";
 import { openTaskFilter } from "./task-toolbar.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 test.use({ actionTimeout: 10_000 });
 
@@ -76,7 +75,7 @@ test("two offline members converge label creation, merge, deletion, and assignme
     const guest = await fixture.openGuest();
     const replicas = [owner, member, guest];
     for (const page of replicas) {
-      await workspacePageRow(page, "Tasks").click();
+      await page.getByRole("tab", { name: "Tasks", exact: true }).click();
       await expect(taskRow(page, "Review checkout")).toBeVisible();
     }
 
@@ -203,7 +202,7 @@ test("uses label surfaces by keyboard and preserves Chinese composition", async 
     await mutate("tasks.create", { id: "first", title: "Review checkout" });
     await mutate("tasks.create", { id: "second", title: "Review billing" });
     const page = await fixture.openMember();
-    await workspacePageRow(page, "Tasks").press("Enter");
+    await page.getByRole("tab", { name: "Tasks", exact: true }).press("Enter");
     // Evaluate in Playwright so the live app keeps its normal script policy.
     await page.evaluate(axeSource + "\n;void 0");
     await openPicker(page, "Review checkout");

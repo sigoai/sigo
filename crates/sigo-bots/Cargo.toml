@@ -16,7 +16,6 @@ rustls.workspace = true
 serde = { workspace = true, features = ["derive", "rc"] }
 serde_json.workspace = true
 sha2.workspace = true
-sigo-coding-plans.workspace = true
 sigo-attempts.workspace = true
 sigo-connectors.workspace = true
 sigo-host-state.workspace = true

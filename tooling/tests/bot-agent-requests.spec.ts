@@ -7,7 +7,6 @@ import { z } from "zod";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 import { startScriptedForeman } from "./scripted-foreman-fixture.ts";
-import { openBots, openPlace, placeIcon, sidebarOf } from "./web-shell-page.ts";
 
 // What the Runtime does with each kind of request is in crates/sigo-bots/tests/requests_hc.rs and
 // crates/sigo/tests/integration/foreman_requests.rs. Here a person answers a real agent terminal from a browser.
@@ -89,8 +88,8 @@ test("the owner corrects an answer of the Bot, answers its agent and approves a 
     await env.signIn(elsewhere);
     await chat.goto(env.botHref(bot.id), { waitUntil: "domcontentloaded" });
     await elsewhere.goto(env.href, { waitUntil: "domcontentloaded" });
-    await openBots(elsewhere);
-    const row = sidebarOf(elsewhere).getByRole("link", { name: /^Iris .*Needs you/ });
+    const needsYou = elsewhere.getByRole("region", { name: "Needs you" });
+    const row = needsYou.getByRole("button", { name: /Fix the login page/ });
 
     // The Bot answered this one, so it waits for nobody.
     const answers = chat.getByRole("region", { name: "Answers of Iris" });
@@ -106,15 +105,6 @@ test("the owner corrects an answer of the Bot, answers its agent and approves a 
     await expect(question.getByRole("button", { name: "Blue" })).toBeEnabled(ARRIVES);
     await expect(row).toBeVisible(ARRIVES);
     await capture(chat, "bot-agent-requests-question");
-    // The agent works for the Bot: it waits there, and Terminals neither counts nor lists it.
-    await expect(placeIcon(elsewhere, "Bots")).toHaveAccessibleName("Bots, 1 needs you");
-    await expect(placeIcon(elsewhere, "Terminals")).toHaveAccessibleName("Terminals");
-    await openPlace(elsewhere, "Terminals");
-    const agents = sidebarOf(elsewhere).locator('[data-slot="agents-list"]');
-    await expect(agents).toContainText("Whoever works in your Spaces.", ARRIVES);
-    await expect(agents.locator('[data-slot="inbox-row"]')).toHaveCount(0);
-    await capture(elsewhere, "bot-agent-requests-terminals");
-    await openPlace(elsewhere, "Bots");
     await question.getByRole("button", { name: "Blue" }).click();
     await expect.poll(() => agent.events("answered").at(-1)?.label, ARRIVES).toBe("Blue");
 

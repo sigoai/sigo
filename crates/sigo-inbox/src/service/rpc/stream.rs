@@ -10,8 +10,6 @@ use sigo_protocol::terminals::v1::{
 use sigo_rpc::{ResponseSink, RpcContext, ServerPushStream, StatusCode, Trailer};
 use sigo_types::error::codes;
 use sigo_types::sync::MutexExt;
-use sigo_types::time::CORE_GONE_GRACE;
-use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
@@ -25,55 +23,7 @@ use super::{InboxService, SCREEN_PERMISSION_RETRY_INTERVAL};
 
 const MAX_INBOX_FRAME_BYTES: usize = 4 * 1024 * 1024;
 
-/// The time without any core on an open stream. The stream stays open through it: a short one is
-/// not worth a word, and after a longer one nothing that waited in the core can be answered.
-#[derive(Default)]
-struct Outage {
-    gone_at: Option<Instant>,
-    told: bool,
-}
-
-impl Outage {
-    /// What to tell now, or nothing yet. `now` is `None` while no core is there.
-    fn shows(&mut self, now: Option<TerminalInbox>) -> Option<TerminalInbox> {
-        if now.is_some() {
-            return now;
-        }
-        let gone_at = *self.gone_at.get_or_insert_with(Instant::now);
-        self.told = gone_at.elapsed() >= CORE_GONE_GRACE;
-        self.told.then(|| TerminalInbox {
-            entries: Vec::new(),
-            fallback: None,
-            handoff: None,
-            approvals: Vec::new(),
-        })
-    }
-
-    /// Resolves when it is time to tell that the core is gone, and never otherwise.
-    async fn lasts(&self) {
-        match self.gone_at.filter(|_| !self.told) {
-            Some(gone_at) => tokio::time::sleep_until(gone_at + CORE_GONE_GRACE).await,
-            None => std::future::pending().await,
-        }
-    }
-
-    /// Ends with a core that is back. Whether there was one, after which clients get everything anew.
-    fn end(&mut self) -> bool {
-        std::mem::take(self).gone_at.is_some()
-    }
-}
-
 impl InboxService {
-    /// What an open stream has to tell now, and whether a core is back, after which clients get
-    /// everything anew. `None` in the first moments without a core.
-    async fn inbox_through(&self, outage: &mut Outage) -> Option<(TerminalInbox, bool)> {
-        let current = self.current_decorated().await;
-        let back = current.is_some() && outage.end();
-        let mut next = outage.shows(current)?;
-        self.enrich_screen_permissions(&mut next).await;
-        Some((next, back))
-    }
-
     fn build_frames(
         &self,
         before: Option<&TerminalInbox>,
@@ -179,13 +129,12 @@ impl InboxService {
             }
         }
 
-        let mut outage = Outage::default();
+        let mut saw_outage = false;
         loop {
             let retry_screen = self.has_unresolved_screen_permission(&previous);
             tokio::select! {
                 () = ctx.cancelled() => return Ok(()),
                 () = tokio::time::sleep(SCREEN_PERMISSION_RETRY_INTERVAL), if retry_screen => {}
-                () = outage.lasts() => {}
                 res = proj_rx.changed() => {
                     if res.is_err() {
                         return Ok(());
@@ -213,10 +162,19 @@ impl InboxService {
                 }
             }
 
-            let Some((next, back)) = self.inbox_through(&mut outage).await else {
+            let Some(mut next) = self.current_decorated().await else {
+                // Keep stream open across transient core restarts / stop-start outages;
+                // emit a full resync snapshot once core reconnects.
+                saw_outage = true;
                 continue;
             };
-            let before = (!back).then_some(&previous);
+            self.enrich_screen_permissions(&mut next).await;
+            let before = if saw_outage {
+                saw_outage = false;
+                None
+            } else {
+                Some(&previous)
+            };
             let frames = self.build_frames(before, &next, enable_resume, false);
             for frame in frames {
                 if frame.encoded_len() > MAX_INBOX_FRAME_BYTES {
@@ -285,13 +243,12 @@ impl InboxService {
             return Ok(());
         }
 
-        let mut outage = Outage::default();
+        let mut saw_outage = false;
         loop {
             let retry_screen = self.has_unresolved_screen_permission(&previous_inbox);
             tokio::select! {
                 () = ctx.cancelled() => return Ok(()),
                 () = tokio::time::sleep(SCREEN_PERMISSION_RETRY_INTERVAL), if retry_screen => {}
-                () = outage.lasts() => {}
                 res = proj_rx.changed() => {
                     if res.is_err() {
                         return Ok(());
@@ -309,14 +266,17 @@ impl InboxService {
                 }
             }
 
-            let Some((next_inbox, back)) = self.inbox_through(&mut outage).await else {
+            let Some(mut next_inbox) = self.current_decorated().await else {
+                saw_outage = true;
                 continue;
             };
+            self.enrich_screen_permissions(&mut next_inbox).await;
             previous_inbox = next_inbox.clone();
             let next = build_display_snapshot(&next_inbox);
-            if !back && next == previous {
+            if !saw_outage && next == previous {
                 continue;
             }
+            saw_outage = false;
             let cursor = self.display_replay.lock_unpoisoned().checkpoint(&next);
             let frame = StreamInboxDisplayResponse {
                 cursor: Some(cursor.into()),
@@ -458,14 +418,13 @@ impl InboxService {
             }
         }
 
-        let mut outage = Outage::default();
+        let mut saw_outage = false;
         loop {
             let retry_screen = self.has_unresolved_screen_permission(&previous);
             let wait_outcome = tokio::select! {
                 () = push.cancelled() => 0u8,
                 () = session_token.cancelled() => 1u8,
                 () = tokio::time::sleep(SCREEN_PERMISSION_RETRY_INTERVAL), if retry_screen => 2u8,
-                () = outage.lasts() => 2u8,
                 res = proj_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
                 res = marks_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
                 res = screen_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
@@ -481,10 +440,17 @@ impl InboxService {
                 _ => {}
             }
 
-            let Some((next, back)) = self.inbox_through(&mut outage).await else {
+            let Some(mut next) = self.current_decorated().await else {
+                saw_outage = true;
                 continue;
             };
-            let before = (!back).then_some(&previous);
+            self.enrich_screen_permissions(&mut next).await;
+            let before = if saw_outage {
+                saw_outage = false;
+                None
+            } else {
+                Some(&previous)
+            };
             let frames = self.build_frames(before, &next, true, false);
             for frame in frames {
                 if frame.encoded_len() > MAX_INBOX_FRAME_BYTES {

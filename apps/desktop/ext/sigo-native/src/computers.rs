@@ -23,7 +23,6 @@ use tokio::sync::watch;
 
 mod place;
 mod port;
-pub(crate) use port::{AccountUpdates, account_view};
 mod sign_out_trust;
 mod snapshot;
 pub use place::{ComputerConflictSnapshot, TakePlaceResult};

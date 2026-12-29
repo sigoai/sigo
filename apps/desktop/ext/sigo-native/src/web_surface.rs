@@ -13,8 +13,6 @@ use nsh_core::prelude::PropEnum;
 use sigo_types::id::{AccountId, BotId, PaneId, TabId};
 use sigo_types::secret::SecretString;
 use std::sync::Arc;
-#[cfg(target_os = "macos")]
-use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
@@ -22,8 +20,6 @@ use sigo_account_client::{AccountClient, BridgeRightPanel};
 use tokio::sync::watch;
 
 use crate::account::AccountController;
-#[cfg(target_os = "macos")]
-use crate::appkit::webview::signed_out_drafts::SignedOutDrafts;
 use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot, DesktopCarrierPort};
 use crate::computers::ComputersManager;
 use crate::layout::{LayoutController, LayoutShellIntent};
@@ -126,9 +122,6 @@ pub struct WebSurfaceController {
     pub(crate) appearance: crate::worker::Worker,
     #[cfg(target_os = "macos")]
     pub(crate) assets: crate::worker::Worker,
-    /// Typed before signing in, for the page of the account.
-    #[cfg(target_os = "macos")]
-    signed_out_drafts: Arc<Mutex<Option<SignedOutDrafts>>>,
     surface: WebSurface,
     spawner: Option<RuntimeSpawner>,
     projection: WorkbenchProjection,
@@ -219,8 +212,6 @@ impl WebSurfaceController {
             // Bundled reads and confinement checks must not block WebKit or preference saves.
             #[cfg(target_os = "macos")]
             assets: crate::worker::Worker::new("sigo-web-assets", 64),
-            #[cfg(target_os = "macos")]
-            signed_out_drafts: Arc::default(),
             store,
             layout,
             account,
@@ -305,22 +296,6 @@ impl WebSurfaceController {
                 }
             }
         });
-
-        // A page makes, renames and leaves Workspaces. The list is read again where it can differ.
-        let projection = self.projection.clone();
-        let workspaces = self
-            .surface
-            .follow_workspaces(move || projection.workspaces_changed());
-        let shutdown_workspaces = runtime.shutdown_token();
-        runtime.spawn_tracked(async move {
-            shutdown_workspaces.run_until_cancelled(workspaces).await;
-        });
-
-        runtime.spawn_tracked(self.updater.clone().forget_unsynced_of_others(
-            runtime.shutdown_token(),
-            self.subscribe(),
-            Snapshot::account,
-        ));
 
         // The page that needs a newer version shows the steps of the native updater.
         let (surface, updater) = (self.surface.clone(), self.updater.clone());
@@ -759,11 +734,6 @@ impl WebSurfaceController {
 
     async fn handle_account_signed_in(&self, service_origin: &str, account_id: &AccountId) {
         let previous_account = self.snapshot().account_id;
-        #[cfg(target_os = "macos")]
-        if previous_account.as_ref().is_none() {
-            let drafts = SignedOutDrafts::read().await;
-            *self.kept_drafts() = drafts;
-        }
         self.surface.apply(Command::Account {
             service_origin: service_origin.into(),
             id: Some(account_id.clone()),
@@ -791,6 +761,7 @@ impl WebSurfaceController {
             service_origin: service_origin.into(),
             id: None,
         });
+        self.projection.reset_web_bridge_summaries();
         let wipe = previous_account_id.and_then(StoreWipe::for_account);
         let controller = self.clone();
         self.surface
@@ -808,18 +779,6 @@ impl WebSurfaceController {
                     drop(wipe);
                 }
             });
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(crate) fn take_signed_out_drafts(&self) -> Option<SignedOutDrafts> {
-        self.kept_drafts().take()
-    }
-
-    #[cfg(target_os = "macos")]
-    fn kept_drafts(&self) -> MutexGuard<'_, Option<SignedOutDrafts>> {
-        self.signed_out_drafts
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn record_store_wiped(&self, account_id: AccountId, store_uuid: String) {
@@ -881,12 +840,35 @@ pub(crate) fn open_outside(
     url: &str,
 ) -> Result<(), ShellError> {
     store.dispatch(intent)?;
-    let automated =
-        cfg!(feature = "automation") && std::env::var_os("SIGO_AUTOMATION_SOCKET").is_some();
-    if !automated && let Err(error) = crate::account::open_in_os_browser(url) {
-        tracing::warn!(%error, "failed to open a link of a page in the system browser");
+    if !cfg!(feature = "automation") || std::env::var_os("SIGO_AUTOMATION_SOCKET").is_none() {
+        open_in_os_browser(url);
     }
     Ok(())
+}
+
+fn open_in_os_browser(url: &str) {
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(url);
+        c
+    };
+    #[cfg(target_os = "linux")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(url);
+        c
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = url;
+        return;
+    }
+    let _ = cmd
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
 }
 
 #[cfg(test)]

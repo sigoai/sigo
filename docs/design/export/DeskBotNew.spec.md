@@ -26,8 +26,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | platform=desktop, state=ready / cloud / freePlan / offline | desktop | partial | 0 |
 | platform=desktop, state=models / noModel | desktop | partial | 1 |
-| platform=desktop, state=first | desktop | partial | 1 |
-| platform=desktop, state=firstNoModel | desktop | partial | 1 |
+| platform=desktop, state=first | desktop | partial | 0 |
+| platform=desktop, state=firstNoModel | desktop | partial | 0 |
 | platform=web, state=ready | web | partial | 0 |
 | platform=desktop, state=opening / unreachable | desktop | implemented | 0 |
 | platform=desktop, state=creating / failed | desktop | not-started | 0 |

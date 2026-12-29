@@ -6,11 +6,22 @@ import type {
   TerminalTargetVm,
 } from "sigo-native";
 
-import { askOnce, type DesktopMenuEntry, popupMenu, toast } from "../ui/index.ts";
-import { deleteQuestion, removeMachineQuestion, removeWorktreeQuestion } from "./end-questions.ts";
+import { askOnce, type DesktopMenuEntry, menuLabel, popupMenu, toast } from "../ui/index.ts";
+import {
+  deleteBotQuestion,
+  deleteQuestion,
+  removeMachineQuestion,
+  removeWorktreeQuestion,
+} from "./end-questions.ts";
 import type { SidebarActions } from "./sidebar-actions.ts";
 import type { SidebarAgentGroup, SidebarSort } from "./sidebar-agent-groups.ts";
-import { agentGroupMenu, agentMenu, agentsMenu, groupByMenu } from "./sidebar-agent-menus.ts";
+import {
+  agentGroupMenu,
+  agentMenu,
+  agentsMenu,
+  groupByMenu,
+  requestMenu,
+} from "./sidebar-agent-menus.ts";
 import type { SidebarAgent } from "./sidebar-agents.ts";
 import { canFilterComputers, computerFilterMenu } from "./sidebar-filter.ts";
 import {
@@ -28,9 +39,11 @@ export interface RowMenusOptions {
   readonly spaces: () => SidebarSpacesSliceVm;
   /** Those on every computer, listed or not. */
   readonly agents: () => readonly SidebarAgent[];
+  readonly bots: () => { readonly signedIn: boolean; readonly hidden: number };
   readonly scratch: () => ScratchSnapshot | undefined;
   /** Empty while signed out. */
   readonly serviceOrigin: () => string;
+  readonly onNewBot: () => void;
   readonly onOpenNewTerminal: () => void;
   readonly onRename: (key: string) => void;
   readonly onPickIcon: (row: SidebarRow, anchor: ViewRef) => void;
@@ -39,9 +52,11 @@ export interface RowMenusOptions {
   readonly skipNativePopup: boolean;
 }
 
-/** The terminals of the agents that can be deleted. */
+/** The terminals of the agents that can be deleted. A task goes with its Bot. */
 function terminalsOf(agents: readonly SidebarAgentTarget[]): readonly TerminalTargetVm[] {
-  return agents.filter(canDelete).map(({ target }) => target);
+  return agents
+    .filter(canDelete)
+    .flatMap(({ target }) => (target.kind === "terminal" ? [target] : []));
 }
 
 /** The menus of the sidebar (`DeskSidebarMenus.dc.html`), and what their rows ask and do. */
@@ -59,7 +74,9 @@ export function createRowMenus(options: RowMenusOptions) {
 
   const rename = ({ target }: SidebarRow, name: string) => {
     if (target.kind === "space") actions.renameSpace(target.space, name);
-    if (target.kind === "agent") actions.renameAgent(target.agent.target, name);
+    if (target.kind === "agent" && target.agent.target.kind === "terminal") {
+      actions.renameAgent(target.agent.target, name);
+    }
   };
 
   const removeWorktree = async (space: SidebarSpaceSliceVm) => {
@@ -106,6 +123,25 @@ export function createRowMenus(options: RowMenusOptions) {
     );
   };
 
+  /** Menu of the Bots label, the only way back for hidden Bots. */
+  const bots = (at: Point) => {
+    const { signedIn, hidden } = options.bots();
+    if (!signedIn) return;
+    show(
+      "sidebar-bots",
+      [
+        { id: "new-bot", label: "New Bot", icon: "plus", onSelect: options.onNewBot },
+        hidden > 0 && {
+          id: "show-hidden-bots",
+          label: "Show hidden Bots",
+          icon: "eye",
+          onSelect: actions.showHiddenBots,
+        },
+      ],
+      at,
+    );
+  };
+
   const context = (row: SidebarRow, at?: Point, view: ViewRef | null = null) => {
     const { target } = row;
     const onRename = () => options.onRename(row.key);
@@ -113,11 +149,39 @@ export function createRowMenus(options: RowMenusOptions) {
       case "agent": {
         const { agent } = target;
         if (agent.request) {
-          actions.showRequest(agent.request.ref);
+          show("sidebar-request", requestMenu(agent.request, actions), at);
           return;
         }
         const onDelete = () => remove([row]);
         show("sidebar-agent", agentMenu(agent, actions, { onRename, onDelete }), at);
+        return;
+      }
+      case "bot": {
+        const { botId, environmentId, name, offlineComputerName } = target.bot;
+        const offline = offlineComputerName !== null;
+        show(
+          "sidebar-bot",
+          [
+            { id: "new-bot", label: "New Bot", icon: "plus", onSelect: options.onNewBot },
+            {
+              id: "hide-from-sidebar",
+              label: "Hide from sidebar",
+              icon: "eye-off",
+              onSelect: () => actions.hideBot(botId),
+            },
+            { type: "separator" },
+            {
+              id: "bot-delete",
+              label: menuLabel("Delete…", offline ? "Offline" : null),
+              icon: "trash-2",
+              destructive: true,
+              disabled: offline,
+              onSelect: () =>
+                askOnce(deleteBotQuestion(name, () => actions.deleteBot(environmentId, botId))),
+            },
+          ],
+          at,
+        );
         return;
       }
       case "computer":
@@ -214,5 +278,5 @@ export function createRowMenus(options: RowMenusOptions) {
   const groupBy = (sort: SidebarSort, onPick: (sort: SidebarSort) => void) =>
     show("sidebar-group-by", groupByMenu(sort, onPick));
 
-  return { context, several, remove, add, addPlace, filter, group, groupBy, rename };
+  return { context, several, remove, add, addPlace, filter, bots, group, groupBy, rename };
 }

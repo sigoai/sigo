@@ -1,10 +1,11 @@
-import { computed, effect, mount, setColorScheme, signal, untracked } from "nsh";
+import { computed, effect, mount, setColorScheme, signal } from "nsh";
 import { Application, Window } from "nsh/desktop";
 import {
   SigoAccount,
   SigoComputer,
   SigoComputers,
   SigoExplainerReady,
+  SigoInbox,
   SigoLayout,
   SigoLivePreview,
   SigoProjection,
@@ -44,7 +45,6 @@ const tabBar = await SigoProjection.tabBar();
 const sidebarSpaces = await SigoProjection.sidebarSpaces();
 const sidebarBots = await SigoProjection.sidebarBots();
 const sidebarInbox = await SigoProjection.sidebarInbox();
-const waiting = await SigoProjection.waiting();
 const paletteIndex = await SigoProjection.paletteIndex();
 const filesRail = await SigoProjection.filesRail();
 const filePeek = await SigoProjection.filePeek();
@@ -92,9 +92,7 @@ function openMainWindow() {
 Application.on("reopen", openMainWindow);
 effect(() => {
   const open = computerSnapshot().windowOpen;
-  // Only a change on the native side counts. Right after the person closed the window it still says
-  // open, and following that would open the window again.
-  if (open !== untracked(mainWindowOpen)) {
+  if (open !== mainWindowOpen()) {
     mainWindowOpen.set(open);
   }
 });
@@ -143,8 +141,7 @@ mount(() => (
         reportWindowDemand(event.open);
       }}
       title={windowChrome().windowTitle || snapshot.window().windowTitle}
-      // Over the navigation: the three buttons of macOS 27 take 60px, and its list may start at 72px.
-      titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 10, y: 23 } }}
+      titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 18, y: 23 } }}
       defaultSize={{ width: 1280, height: 900 }}
       defaultPosition="center"
       minSize={{ width: 640, height: 420 }}
@@ -173,10 +170,10 @@ mount(() => (
               sidebarSpaces={sidebarSpaces}
               sidebarBots={sidebarBots}
               sidebarInbox={sidebarInbox}
-              waiting={waiting}
               paletteIndex={paletteIndex}
               filesRail={filesRail}
               filePeek={filePeek}
+              loadDeviceApprovals={() => SigoInbox.deviceApprovals()}
               layout={layout}
               account={account}
               computers={computers}
@@ -205,7 +202,6 @@ mount(() => (
       account={account}
       computers={computers}
       sidebarBots={sidebarBots}
-      waiting={waiting}
       updaterSnapshot={updaterSnapshot}
       computerSnapshot={computerSnapshot}
       shortcuts={shortcuts}

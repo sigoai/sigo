@@ -13,7 +13,6 @@ import { signInAs, startAccountSite, startLocalService } from "./account-fixture
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
-import { openMyExplainers, sidebarOf, workspacePageRow } from "./web-shell-page.ts";
 
 const publishedVersion = z.object({ id: z.uuid(), version: z.number().int() });
 const enabled = { SIGO_EXPLAINERS_ENABLED: "true" };
@@ -135,7 +134,7 @@ test("publishes into the open list and keeps place when the reader shows a new v
     const owner = await createTestAccount(await service.d1());
     await signInAs(page, service, owner.sessionToken);
     await page.goto(site.entry);
-    await openMyExplainers(page);
+    await page.getByRole("link", { name: "Explainers", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "Ask an agent to explain something" }),
     ).toBeVisible();
@@ -225,7 +224,7 @@ test("reopens cached metadata and bodies while the Service is offline", async ({
     });
     await signInAs(page, service, owner.sessionToken);
     await page.goto(site.entry);
-    await openMyExplainers(page);
+    await page.getByRole("link", { name: "Explainers", exact: true }).click();
     await page.getByRole("link", { name: /Recently read/ }).click();
     await expect(content(page).getByRole("heading", { name: "Cached content" })).toBeVisible();
     await page.getByRole("link", { name: "Back to Explainers" }).click();
@@ -272,7 +271,7 @@ test("previews pages with stored scripts without executing them or navigating th
       if (url.endsWith("/untrusted-navigation") || url.endsWith("/unexpected")) visited.push(url);
     });
     await page.goto(site.entry);
-    await openMyExplainers(page);
+    await page.getByRole("link", { name: "Explainers", exact: true }).click();
     await page.getByRole("link", { name: /Interactive page/ }).click();
     const preview = content(page);
     await expect(preview.getByRole("heading", { name: "Interactive" })).toBeVisible();
@@ -321,7 +320,7 @@ test("shows an opening state and retries a failed Explainer request", async ({ p
       });
     });
     await page.goto(site.entry);
-    await openMyExplainers(page);
+    await page.getByRole("link", { name: "Explainers", exact: true }).click();
     await page.getByRole("link", { name: /Retry opening/ }).click();
     await expect(page.getByRole("status", { name: "Opening Explainer" })).toBeVisible();
     await captureDesignStates(page, "loading");
@@ -357,7 +356,7 @@ test("keeps a light-only Explainer on light paper in the dark shell", async ({ p
     });
     await signInAs(page, service, owner.sessionToken);
     await page.goto(site.entry);
-    await openMyExplainers(page);
+    await page.getByRole("link", { name: "Explainers", exact: true }).click();
     await page.getByRole("link", { name: /Print layout/ }).click();
     await expect(page.locator("html")).toHaveClass(/\bdark\b/);
     await expect(content(page).locator("html")).toHaveCSS("background-color", "rgb(255, 255, 255)");
@@ -402,7 +401,7 @@ test("compares and restores a version before deleting and recovering the Explain
     });
     await signInAs(page, service, owner.sessionToken);
     await page.goto(site.entry);
-    await openMyExplainers(page);
+    await page.getByRole("link", { name: "Explainers", exact: true }).click();
     await page.getByRole("link", { name: new RegExp(title) }).click();
     await expect(content(page).getByText("The revised passage.")).toBeVisible();
     await page.getByRole("button", { name: /version history/i }).click();
@@ -470,7 +469,7 @@ test("opens a 30-day-old Explainer from Older and returns it to Mine", async ({ 
     await signInAs(page, service, owner.sessionToken);
     await page.goto(site.entry);
     await page.clock.setFixedTime(new Date(time + 30 * 24 * 60 * 60 * 1000));
-    await openMyExplainers(page);
+    await page.getByRole("link", { name: "Explainers", exact: true }).click();
     await expect(page.getByRole("link", { name: new RegExp(title) })).toHaveCount(0);
     await page.getByRole("button", { name: /Older/ }).click();
     await expect(page.getByRole("list", { name: "Older" }).getByRole("link")).toContainText(title);
@@ -478,9 +477,7 @@ test("opens a 30-day-old Explainer from Older and returns it to Mine", async ({ 
     await page.getByRole("link", { name: new RegExp(title) }).click();
     await expect(content(page).getByText("Previously published.")).toBeVisible();
     await page.getByRole("link", { name: "Back to Explainers" }).click();
-    await expect(page.getByRole("list", { name: "My Explainers" }).getByRole("link")).toContainText(
-      title,
-    );
+    await expect(page.getByRole("list", { name: "Mine" }).getByRole("link")).toContainText(title);
   } finally {
     await site.dispose();
   }
@@ -498,7 +495,7 @@ test("finds Explainer body matches and scrolls the isolated reader to the text",
       html: '<h1>Request handling</h1><div style="height:1000px"></div><p>控制流和重试策略</p>',
     });
     await page.goto(site.entry);
-    await openMyExplainers(page);
+    await page.getByRole("link", { name: "Explainers", exact: true }).click();
     const search = page.getByRole("textbox", { name: "Search titles and text" });
     await search.fill("重试");
     const row = page.getByRole("list", { name: "Search results" }).getByRole("link");
@@ -624,36 +621,18 @@ test("shares a live Explainer with Workspace members and revokes their open read
 
     await expect(memberPage.getByRole("link", { name: /Retry contract/ })).toBeVisible();
     await captureSharing(memberPage, "DeskExplainerList", "workspace");
-    // Only its author has it in My Explainers, still after sharing it.
     const personal = new URL(entry);
     personal.searchParams.set("explainers", "list");
     await memberPage.goto(personal.href);
-    await expect(memberPage.getByRole("heading", { name: "My Explainers" })).toBeVisible();
-    await expect(
-      memberPage.getByRole("heading", { name: "Ask an agent to explain something" }),
-    ).toBeVisible();
     await expect(memberPage.getByRole("link", { name: /Retry contract/ })).toHaveCount(0);
-    const authorPage = await page.context().newPage();
-    await authorPage.goto(personal.href);
-    const card = authorPage
-      .getByRole("list", { name: "My Explainers" })
-      .getByRole("link", { name: /Retry contract/ });
-    await expect(card).toContainText("Payments");
-    await authorPage.close();
-    // The others reach it from the Workspace, and find its text from the Command palette.
-    await sidebarOf(memberPage).getByRole("link", { name: "Payments", exact: true }).click();
-    await workspacePageRow(memberPage, "Explainers").click();
-    await expect(
-      memberPage
-        .getByRole("list", { name: "Workspace Explainers" })
-        .getByRole("link", { name: /Retry contract/ }),
-    ).toBeVisible();
-    await sidebarOf(memberPage)
-      .getByRole("button", { name: /^Search/ })
+    await memberPage.getByRole("tab", { name: "Shared with me" }).click();
+    await expect(memberPage.getByRole("link", { name: /Retry contract/ })).toBeVisible();
+    await captureSharing(memberPage, "DeskExplainerList", "shared");
+    await memberPage.getByRole("textbox", { name: "Search titles and text" }).fill("shared anchor");
+    await memberPage
+      .getByRole("list", { name: "Search results" })
+      .getByRole("link", { name: /Retry contract/ })
       .click();
-    const palette = memberPage.getByRole("dialog", { name: "Command palette" });
-    await palette.getByRole("combobox").fill("shared anchor");
-    await palette.getByRole("option", { name: /Retry contract/ }).click();
     await expect
       .poll(() =>
         content(memberPage)

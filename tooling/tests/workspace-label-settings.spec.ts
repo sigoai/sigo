@@ -3,7 +3,6 @@ import { expect, test, type Browser } from "@playwright/test";
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 import { taskViewTab } from "./task-toolbar.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 test.use({ actionTimeout: 10_000 });
 
@@ -30,7 +29,7 @@ async function verifyLabelSettings(browser: Browser, platform: ProjectPlatform) 
     await mutate("tasks.delete", { id: "deleted" });
 
     const member = await fixture.openMember();
-    await workspacePageRow(member, "Tasks").press("Enter");
+    await member.getByRole("tab", { name: "Tasks", exact: true }).press("Enter");
     const task = member.getByRole("link", { name: /Open checkout/ });
     await task.focus();
     await member.keyboard.press("l");

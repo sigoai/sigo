@@ -1,6 +1,5 @@
 use crate::binding_id::{JsId, OptionalJsId};
 use crate::bindings::labels::{DisplayDensity, PreferredScheme, ResolvedScheme};
-use crate::bindings::projection::snapshot::PlaceVm;
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{AccountId, TabId};
@@ -89,14 +88,6 @@ pub enum WebSurfacePresentation {
     Peek,
 }
 
-/// Where the icons of Bots and Workspaces lead back to; `None` where nothing was open yet.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct PlacePagesVm {
-    pub bots: Option<String>,
-    pub workspaces: Option<String>,
-}
-
 /// Acyclic, secret-free Web surface snapshot exposed from Rust to NSH TSX signals.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
@@ -117,11 +108,6 @@ pub struct WebSurfaceSnapshot {
     /// what was open before: the page at `behind_route`, or the terminals when that is empty.
     pub dialog: bool,
     pub behind_route: String,
-    /// The pages that the Places of the current account were left on.
-    pub place_pages: PlacePagesVm,
-    /// The Place to open because the app just started, or because the page it returned to is gone.
-    /// `None` once anything was opened.
-    pub opening: Option<PlaceVm>,
     pub theme: PreferredScheme,
     pub resolved_theme: ResolvedScheme,
     pub density: DisplayDensity,
@@ -176,11 +162,6 @@ impl From<sigo_web_surface_client::Snapshot> for WebSurfaceSnapshot {
             peek_title: snapshot.peek_title,
             dialog: snapshot.dialog,
             behind_route: snapshot.behind_route,
-            place_pages: PlacePagesVm {
-                bots: snapshot.place_pages.bots,
-                workspaces: snapshot.place_pages.workspaces,
-            },
-            opening: snapshot.opening.map(PlaceVm::from),
             theme,
             resolved_theme: theme.into(),
             density: snapshot.density.into(),

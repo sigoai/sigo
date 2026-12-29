@@ -46,7 +46,7 @@ export function WorkspaceExplainerList({
   workspaceId,
 }: {
   access: ReturnType<typeof useExplainerAccess>;
-  workspaceId: string;
+  workspaceId?: string;
 }) {
   const query = useSharedExplainers(access, workspaceId);
   if (query.fetchStatus === "paused")
@@ -65,13 +65,13 @@ export function WorkspaceExplainerList({
   if (query.data.items.length === 0) {
     return (
       <p className="grid min-h-full place-content-center text-center text-fg-muted">
-        No Explainers shared in this Workspace
+        {workspaceId ? "No Explainers shared in this Workspace" : "No Explainers shared with you"}
       </p>
     );
   }
   return (
     <ul
-      aria-label="Workspace Explainers"
+      aria-label={workspaceId ? "Workspace Explainers" : "Shared with me"}
       className="m-0 grid list-none grid-cols-1 gap-x-section-gap gap-y-explainer-grid-row-gap p-0 @min-[36rem]:grid-cols-2 @min-[55rem]:grid-cols-3"
     >
       {query.data.items.map((item) => (

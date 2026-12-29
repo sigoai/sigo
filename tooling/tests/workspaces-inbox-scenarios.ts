@@ -9,7 +9,6 @@ import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
 import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
-import { openPlace } from "./web-shell-page.ts";
 import type { WorkspacesApiDeps } from "./workspaces-fixture.ts";
 
 const reviewOut = process.env["SIGO_DESIGN_REVIEW_OUT"];
@@ -64,7 +63,6 @@ export async function inviteeJoinsFromInboxScenario(
     await localEnv.signIn(inviteePage);
     await signInAs(inviteePage, service, mei.sessionToken);
     await inviteePage.goto(workbenchUrl, { waitUntil: "domcontentloaded" });
-    await openPlace(inviteePage, "Workspaces");
 
     const inviteeSidebar = inviteePage.getByRole("complementary", { name: "Sidebar" });
     const inviteRow = inviteeSidebar.getByRole("article", {
@@ -104,7 +102,6 @@ export async function inviteeJoinsFromInboxScenario(
     await localEnv.signIn(page);
     await signInAs(page, service, owner.sessionToken);
     await page.goto(workbenchUrl, { waitUntil: "domcontentloaded" });
-    await openPlace(page, "Workspaces");
     const ownerSidebar = page.getByRole("complementary", { name: "Sidebar" });
     const joinedRow = ownerSidebar.getByRole("article", { name: "Mei joined Payments" });
     await expect(joinedRow).toBeVisible();
@@ -146,7 +143,6 @@ export async function inviteeJoinsFromInboxScenario(
     // Alex declines silently from Inbox -> disappears and writes no notification for Leen.
     await signInAs(inviteePage, service, alex.sessionToken);
     await inviteePage.goto(workbenchUrl, { waitUntil: "domcontentloaded" });
-    await openPlace(inviteePage, "Workspaces");
     const alexInvite = inviteeSidebar.getByRole("article", {
       name: "Leen invited you to Payments",
     });
@@ -352,7 +348,6 @@ export async function nonMemberRequestsAccessScenario(
     await expect(noraInboxRow).toBeHidden();
 
     await requesterPage.goto(workbenchUrl, { waitUntil: "domcontentloaded" });
-    await openPlace(requesterPage, "Workspaces");
     const declinedRow = requesterSidebar.getByRole("article", {
       name: "Leen declined your request",
     });
@@ -468,7 +463,6 @@ export async function ownerTransfersOwnershipScenario(
     await localEnv.signIn(recipientPage);
     await signInAs(recipientPage, service, mei.sessionToken);
     await recipientPage.goto(workbenchUrl, { waitUntil: "domcontentloaded" });
-    await openPlace(recipientPage, "Workspaces");
 
     const recipientSidebar = recipientPage.getByRole("complementary", { name: "Sidebar" });
     const transferRow = recipientSidebar.getByRole("article", {

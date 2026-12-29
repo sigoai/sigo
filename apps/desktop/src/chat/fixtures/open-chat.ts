@@ -26,7 +26,6 @@ export async function openChat(
   says: readonly Partial<Says>[],
   replies: Record<string, Reply> = {},
   inbox: ChatPaneFixture["inbox"] = makeFixtureSidebarInbox(),
-  next?: ChatPaneFixture["next"],
 ) {
   const calls: unknown[][] = [];
   const answers =
@@ -45,7 +44,6 @@ export async function openChat(
       sigo_fixture_state: JSON.stringify({
         says: says.map((one) => ({ rows: TALK, view: IDLE, ...one })),
         inbox,
-        next,
       }),
     },
     modules: {

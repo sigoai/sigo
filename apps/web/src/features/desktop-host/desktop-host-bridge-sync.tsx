@@ -1,13 +1,11 @@
 import { useEffect, useRef } from "react";
 
-import { BrowserAccountServiceContext } from "../account/account-transport.ts";
 import { pageRouteOr } from "../account/page-location.ts";
 import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { useExplainerReplica } from "../explainers/use-explainer-replica.ts";
 import { applyAppearance, saveAppearance, startAppearance } from "../settings/appearance.ts";
 import { useActiveWorkspaceTasksBridge, useTaskPaletteSource } from "../tasks/index.ts";
 import { useWorkspacePaletteSource } from "../workspaces/workspace-palette-items.ts";
-import type { DesktopHost } from "./desktop-host.ts";
 import {
   searchDesktopPaletteItems,
   type DesktopPaletteSearchSources,
@@ -31,15 +29,6 @@ interface SigoWindowCaretHelper {
  */
 export function DesktopHostBridgeSync() {
   const desktopHost = useDesktopHost();
-  // It stands above the pages, which name the account service for themselves.
-  return (
-    <BrowserAccountServiceContext value={desktopHost?.serviceOrigin}>
-      <BridgeSync desktopHost={desktopHost} />
-    </BrowserAccountServiceContext>
-  );
-}
-
-function BridgeSync({ desktopHost }: { readonly desktopHost: DesktopHost | undefined }) {
   useReturnedConnectorSignIn(desktopHost);
   const explainerAccess = useExplainerAccess();
   const explainerReplica = useExplainerReplica(explainerAccess);
@@ -63,6 +52,9 @@ function BridgeSync({ desktopHost }: { readonly desktopHost: DesktopHost | undef
   }, [taskSource, workspaceSource, workspaceName]);
 
   const activeRows = (explainerReplica?.rows ?? []).filter((row) => row.deletedAt == null);
+  const explainerCount = explainerAccess.enabled ? activeRows.length : 0;
+  const explainerHasUnread =
+    explainerAccess.enabled && activeRows.some((row) => Boolean(row.publicationTerminal));
 
   useEffect(() => {
     explainerRowsRef.current = activeRows.map((row) => ({
@@ -74,8 +66,12 @@ function BridgeSync({ desktopHost }: { readonly desktopHost: DesktopHost | undef
 
   useEffect(() => {
     if (!desktopHost) return;
-    desktopHost.reportExplainerSummary({ available: explainerAccess.enabled });
-  }, [desktopHost, explainerAccess.enabled]);
+    desktopHost.reportExplainerSummary({
+      available: explainerAccess.enabled,
+      count: explainerCount,
+      hasUnread: explainerHasUnread,
+    });
+  }, [desktopHost, explainerAccess.enabled, explainerCount, explainerHasUnread]);
 
   useEffect(() => {
     if (!desktopHost) return;

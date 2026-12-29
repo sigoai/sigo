@@ -21,9 +21,6 @@ export {
   type AccountLocalTask,
   type BotListStatus,
 } from "./use-account-bots.ts";
-export { askDecision, cardAsks, taskAsks, type OwnerAsk } from "./owner-asks.ts";
-export { useOwnerAsks, type AccountOwnerAsk } from "./use-owner-asks.ts";
-export { useBotWork, workOf, type BotWork } from "./use-bot-work.ts";
 export {
   useBotConversationSubscription,
   type BotConversationSubscription,
@@ -33,11 +30,9 @@ export {
   botActions,
   botMutationPolicy,
   createBotOnEnvironment,
-  deleteBotOnEnvironment,
   BotReadOnlyError,
   type BotActionTarget,
 } from "./bot-actions.ts";
-export { firstBotOf, useSendFirstBotMessage } from "./use-first-bot.ts";
 export { useBotMutations, type BotMutations } from "./use-bot-mutations.ts";
 export { botCleanup, resetBotClientState } from "./bot-cache.ts";
 export { useBotLiveActivity } from "./bot-live-activity.ts";

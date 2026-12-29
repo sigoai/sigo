@@ -2,7 +2,6 @@
 
 use super::overview::QuotaReport;
 use super::{Arc, ModelAccessServiceState, SecretString, WorkbenchCall};
-use crate::conversion::{detected_agent_to_wire, readiness_to_wire};
 use crate::error::RequestError;
 use sigo_protocol::model_access::v1::{
     ClearQuotaRequest, ClearQuotaResponse, ConnectCredentialRequest, ConnectCredentialResponse,
@@ -64,15 +63,11 @@ where
         Ok(GetOverviewResponse {
             environment_id: result.environment_id.into_inner(),
             credentials: result.credentials.into_iter().map(Into::into).collect(),
-            detected_clis: result
-                .detected_clis
-                .into_iter()
-                .map(detected_agent_to_wire)
-                .collect(),
+            detected_clis: result.detected_clis.into_iter().map(Into::into).collect(),
             coding_plans: result.coding_plans.into_iter().map(Into::into).collect(),
             bot_model: result.bot_model.map(Into::into),
             bot_models: result.bot_models.into_iter().map(Into::into).collect(),
-            readiness: result.readiness.map(readiness_to_wire),
+            readiness: result.readiness.map(Into::into),
             quota_windows: result.quota_windows.into_iter().map(Into::into).collect(),
             coding_plan_choices: result
                 .coding_plan_choices
@@ -90,7 +85,7 @@ where
         let _lease = self.state.activity.acquire_lease();
         let (agents, recommended_coding_cli) = self.state.detect_cli_agents().await?;
         Ok(DetectCliAgentsResponse {
-            detected_clis: agents.into_iter().map(detected_agent_to_wire).collect(),
+            detected_clis: agents.into_iter().map(Into::into).collect(),
             recommended_coding_cli,
         })
     }
@@ -116,7 +111,7 @@ where
             .await?;
         Ok(UpdateSlotsResponse {
             slots: Some(slots.into()),
-            readiness: Some(readiness_to_wire(readiness)),
+            readiness: Some(readiness.into()),
         })
     }
 
@@ -138,7 +133,7 @@ where
         Ok(ConnectCredentialResponse {
             credential: Some(result.credential.into()),
             slots: result.slots.map(Into::into),
-            readiness: result.readiness.map(readiness_to_wire),
+            readiness: result.readiness.map(Into::into),
         })
     }
 
@@ -161,7 +156,7 @@ where
         Ok(ConnectCustomEndpointResponse {
             credential: Some(result.credential.into()),
             slots: result.slots.map(Into::into),
-            readiness: result.readiness.map(readiness_to_wire),
+            readiness: result.readiness.map(Into::into),
         })
     }
 

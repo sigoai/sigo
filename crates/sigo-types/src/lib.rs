@@ -10,7 +10,6 @@ pub mod error;
 #[cfg(feature = "host-health")]
 pub mod host_health;
 pub mod id;
-pub mod page_route;
 pub mod patch;
 pub mod peer;
 pub mod report_command;

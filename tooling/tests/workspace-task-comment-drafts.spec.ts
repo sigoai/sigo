@@ -13,7 +13,6 @@ import {
   type ProjectAcceptance,
 } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 // What a person writes on a Task is never lost (decision 0215, ADR-0112): half-written text stays on the device, and
 // text that the Service refuses comes back to its field.
@@ -66,7 +65,7 @@ async function withTasks(
 }
 
 async function openTask(page: Page, title = TITLE) {
-  await workspacePageRow(page, "Tasks").click();
+  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
   await page.getByRole("link", { name: title }).click();
   await expect(field(page)).toBeVisible();
 }

@@ -52,7 +52,6 @@ import keySvg from "./assets/icons/key.svg";
 import keyboardSvg from "./assets/icons/keyboard.svg";
 import laptopSvg from "./assets/icons/laptop.svg";
 import layersSvg from "./assets/icons/layers.svg";
-import listChecksSvg from "./assets/icons/list-checks.svg";
 import listFilterSvg from "./assets/icons/list-filter.svg";
 import loader2Svg from "./assets/icons/loader-2.svg";
 import logOutSvg from "./assets/icons/log-out.svg";
@@ -63,12 +62,6 @@ import minimize2Svg from "./assets/icons/minimize-2.svg";
 import monitorSvg from "./assets/icons/monitor.svg";
 import moonSvg from "./assets/icons/moon.svg";
 import moreHorizontalSvg from "./assets/icons/more-horizontal.svg";
-import navAccountSvg from "./assets/icons/nav-account.svg";
-import navBotsSvg from "./assets/icons/nav-bots.svg";
-import navSettingsSvg from "./assets/icons/nav-settings.svg";
-import navTerminalsSvg from "./assets/icons/nav-terminals.svg";
-import navWorkspacesSvg from "./assets/icons/nav-workspaces.svg";
-import pageSvg from "./assets/icons/page.svg";
 import panelLeftSvg from "./assets/icons/panel-left.svg";
 import paperclipSvg from "./assets/icons/paperclip.svg";
 import pencilSvg from "./assets/icons/pencil.svg";
@@ -96,7 +89,7 @@ import targetSvg from "./assets/icons/target.svg";
 import terminalActiveSvg from "./assets/icons/terminal-active.svg";
 import terminalSvg from "./assets/icons/terminal.svg";
 import trash2Svg from "./assets/icons/trash-2.svg";
-import userPlusSvg from "./assets/icons/user-plus.svg";
+import userCircleSvg from "./assets/icons/user-circle.svg";
 import userSvg from "./assets/icons/user.svg";
 import xThinSvg from "./assets/icons/x-thin.svg";
 import xSvg from "./assets/icons/x.svg";
@@ -161,7 +154,6 @@ export const ICON_ASSETS = {
   keyboard: keyboardSvg,
   laptop: laptopSvg,
   layers: layersSvg,
-  "list-checks": listChecksSvg,
   "list-filter": listFilterSvg,
   "loader-2": loader2Svg,
   "log-out": logOutSvg,
@@ -172,12 +164,6 @@ export const ICON_ASSETS = {
   monitor: monitorSvg,
   moon: moonSvg,
   "more-horizontal": moreHorizontalSvg,
-  "nav-account": navAccountSvg,
-  "nav-bots": navBotsSvg,
-  "nav-settings": navSettingsSvg,
-  "nav-terminals": navTerminalsSvg,
-  "nav-workspaces": navWorkspacesSvg,
-  page: pageSvg,
   "panel-left": panelLeftSvg,
   paperclip: paperclipSvg,
   pencil: pencilSvg,
@@ -206,7 +192,7 @@ export const ICON_ASSETS = {
   "terminal-active": terminalActiveSvg,
   "trash-2": trash2Svg,
   user: userSvg,
-  "user-plus": userPlusSvg,
+  "user-circle": userCircleSvg,
   x: xSvg,
   "x-thin": xThinSvg,
   "zoom-in": zoomInSvg,

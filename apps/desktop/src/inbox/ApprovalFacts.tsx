@@ -2,18 +2,11 @@ import { Text, View } from "nsh";
 
 import type { OperationApprovalVm } from "./operation-approval.ts";
 
-export function Fact(props: {
-  readonly label: string;
-  readonly value: string;
-  /** A code that is compared letter by letter. */
-  readonly mono?: boolean;
-}) {
+function Fact(props: { readonly label: string; readonly value: string }) {
   return (
     <View class="flex-row items-start gap-2">
       <Text class="w-[62px] shrink-0 text-(--text-label) text-fg-muted">{props.label}</Text>
-      <Text class={`min-w-0 flex-1 text-(--text-label) text-fg ${props.mono ? "font-mono" : ""}`}>
-        {props.value}
-      </Text>
+      <Text class="min-w-0 flex-1 text-(--text-label) text-fg">{props.value}</Text>
     </View>
   );
 }

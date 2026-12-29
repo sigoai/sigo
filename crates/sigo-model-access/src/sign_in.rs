@@ -12,12 +12,12 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use super::catalog::get_coding_plan_setup;
+use super::discovery::target_login_argv;
 use crate::config::ActivityPort;
 use herdr_client::events::{CoreEventNotification, CoreEventType};
 use herdr_client::labels::HERDR_SEEN_LABEL;
 use herdr_client::session::{CoreSession, CoreSessionOptions};
 use herdr_client::types::{EventsSubscribeParams, TerminalRunParams, TerminalState};
-use sigo_coding_plans::target_login_argv;
 use tokio_util::task::TaskTracker;
 
 pub(crate) struct SignInTerminal {

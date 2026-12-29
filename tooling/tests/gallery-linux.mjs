@@ -46,7 +46,7 @@ mkdir -p /work
 (tar -C /src --warning=no-file-changed --exclude=node_modules --exclude='*/node_modules' --exclude=.git \
   --exclude=.turbo --exclude='*/.turbo' --exclude=test-results --exclude=.worktrees \
   --exclude=.scratch --exclude='./apps/mobile/android' --exclude='./apps/mobile/ios' \
-  --exclude='./target' --exclude='./apps/desktop/target' --exclude='./apps/desktop/.nsh' -cf - . || [ "$?" -eq 1 ]) \
+  --exclude='./target' -cf - . || [ "$?" -eq 1 ]) \
   | tar -C /work -xf -
 cd /work
 NODE_VER="$(cat .nvmrc)"

@@ -26,13 +26,6 @@ export function botLink(environmentId: string, botId: string) {
   };
 }
 
-export const FIRST_BOT_ROUTE = "/computers/$environmentId/bots" as const;
-
-/** The page of the Bot that the first message makes (ADR-0118). */
-export function firstBotLink(environmentId: string) {
-  return { to: FIRST_BOT_ROUTE, params: { environmentId } };
-}
-
 /** Extract validated `{ environmentId, botId }` from route params; returns undefined when invalid. */
 export function botFromParams(params: {
   environmentId?: string | undefined;

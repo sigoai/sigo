@@ -2,8 +2,6 @@
 //!
 //! No `sigo_protocol` type ever leaves this module (ADR-0087 §9 & §10).
 
-mod workspace_inbox;
-
 use prost::Message as _;
 use sigo_protocol::desktop_bridge::v1::{
     AccountTokenResponse, AccountTokenStatus, BridgeError, CarrierStreamClosed, CarrierStreamData,
@@ -151,7 +149,7 @@ pub(crate) async fn dispatch_bridge_frame(
             | web_to_native::Payload::CarrierResetStream(_)
             | web_to_native::Payload::OwnerAccessAction(_)
             | web_to_native::Payload::ReportExplainerSummary(_)
-            | web_to_native::Payload::ReportWorkspaceInbox(_)
+            | web_to_native::Payload::ReportWaitingMentions(_)
             | web_to_native::Payload::ReportUnsyncedChanges(_)
             | web_to_native::Payload::RequestDesktopUpdate(_)
             | web_to_native::Payload::PaletteSearchResponse(_)
@@ -675,13 +673,22 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
             action: req.action.map(from_proto_owner_access_action).transpose()?,
         },
         Some(web_to_native::Payload::ReportExplainerSummary(summary)) => {
+            if summary.has_unread && !summary.available {
+                return Err(BridgeDecodeError::InvalidFrame(
+                    "Explainer summary cannot report unread when unavailable.".into(),
+                ));
+            }
             BridgeIncoming::ReportExplainerSummary {
                 request_id,
                 available: summary.available,
+                count: summary.count,
+                has_unread: summary.has_unread,
             }
         }
-        Some(web_to_native::Payload::ReportWorkspaceInbox(report)) => {
-            BridgeIncoming::ReportWorkspaceInbox(workspace_inbox::from_proto(report)?)
+        Some(web_to_native::Payload::ReportWaitingMentions(report)) => {
+            BridgeIncoming::ReportWaitingMentions {
+                waiting: report.waiting,
+            }
         }
         Some(web_to_native::Payload::ReportUnsyncedChanges(report)) => {
             BridgeIncoming::ReportUnsyncedChanges {
@@ -1324,67 +1331,15 @@ mod tests {
     }
 
     #[test]
-    fn decodes_what_waits_in_workspaces_and_refuses_what_has_no_id() {
-        use sigo_protocol::desktop_bridge::v1::{
-            ReportWorkspaceInbox, WaitingMention, WaitingWorkspaceRequest,
-        };
-        use sigo_service_client::{
-            WorkspaceInbox, WorkspaceInboxItem, WorkspaceInboxMention, WorkspaceInboxPlace,
-        };
-        let frame = |request_id: &str| {
-            WebToNative {
-                request_id: String::new(),
-                payload: Some(web_to_native::Payload::ReportWorkspaceInbox(
-                    ReportWorkspaceInbox {
-                        requests: vec![WaitingWorkspaceRequest {
-                            id: request_id.into(),
-                            workspace_id: "pay".into(),
-                            workspace_name: "Payments".into(),
-                            since_ms: 5,
-                        }],
-                        mentions: vec![WaitingMention {
-                            workspace_id: "pay".into(),
-                            workspace_name: "Payments".into(),
-                            task_key: "PAY-1".into(),
-                            task_title: "Refunds".into(),
-                            comment_id: "c1".into(),
-                            since_ms: 9,
-                        }],
-                    },
-                )),
-            }
-            .encode_to_vec()
-        };
-        let place = WorkspaceInboxPlace {
-            id: "pay".parse().unwrap(),
-            name: "Payments".into(),
-        };
-        assert_eq!(
-            decode_bridge_incoming(&frame("i1")).unwrap(),
-            BridgeIncoming::ReportWorkspaceInbox(WorkspaceInbox {
-                items: vec![WorkspaceInboxItem {
-                    id: "i1".parse().unwrap(),
-                    workspace: place.clone(),
-                    created_at: 5,
-                }],
-                mentions: vec![WorkspaceInboxMention {
-                    workspace: place,
-                    task_key: "PAY-1".into(),
-                    task_title: "Refunds".into(),
-                    comment_id: "c1".parse().unwrap(),
-                    since: 9,
-                }],
-            })
-        );
-        assert!(decode_bridge_incoming(&frame("")).is_err());
-    }
-
-    #[test]
     fn decodes_and_validates_explainer_summary_and_palette_search_frames() {
         let summary_bytes = WebToNative {
             request_id: String::new(),
             payload: Some(web_to_native::Payload::ReportExplainerSummary(
-                sigo_protocol::desktop_bridge::v1::ReportExplainerSummary { available: true },
+                sigo_protocol::desktop_bridge::v1::ReportExplainerSummary {
+                    available: true,
+                    count: 4,
+                    has_unread: true,
+                },
             )),
         }
         .encode_to_vec();
@@ -1393,7 +1348,21 @@ mod tests {
             BridgeIncoming::ReportExplainerSummary {
                 request_id: None,
                 available: true,
+                count: 4,
+                has_unread: true,
             }
+        );
+
+        let mentions_bytes = WebToNative {
+            request_id: String::new(),
+            payload: Some(web_to_native::Payload::ReportWaitingMentions(
+                sigo_protocol::desktop_bridge::v1::ReportWaitingMentions { waiting: true },
+            )),
+        }
+        .encode_to_vec();
+        assert_eq!(
+            decode_bridge_incoming(&mentions_bytes).unwrap(),
+            BridgeIncoming::ReportWaitingMentions { waiting: true }
         );
 
         let unsynced_bytes = WebToNative {
@@ -1413,6 +1382,20 @@ mod tests {
                 sync_stopped: true,
             }
         );
+
+        // Invalid: unread=true when available=false must fail closed.
+        let invalid_summary = WebToNative {
+            request_id: String::new(),
+            payload: Some(web_to_native::Payload::ReportExplainerSummary(
+                sigo_protocol::desktop_bridge::v1::ReportExplainerSummary {
+                    available: false,
+                    count: 0,
+                    has_unread: true,
+                },
+            )),
+        }
+        .encode_to_vec();
+        assert!(decode_bridge_incoming(&invalid_summary).is_err());
 
         // Valid PaletteSearchResponse.
         let resp_bytes = WebToNative {

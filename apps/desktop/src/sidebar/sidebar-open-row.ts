@@ -33,7 +33,7 @@ export function createRowOpener(options: RowOpenerOptions) {
       );
       return;
     }
-    if (request) actions.showRequest(request.ref);
+    if (request) onMenu(row);
     else actions.openTarget(target);
   };
 
@@ -54,6 +54,11 @@ export function createRowOpener(options: RowOpenerOptions) {
   return (row: SidebarRow) => {
     const { target } = row;
     switch (target.kind) {
+      case "bot": {
+        const { bot } = target;
+        actions.openPage(`bot:${bot.botId}`, bot.route, bot.name);
+        return;
+      }
       case "agent":
         openAgent(row, target.agent);
         return;
@@ -87,6 +92,8 @@ export function createRowOpener(options: RowOpenerOptions) {
  */
 export function opensOnPressDown({ target, off, state }: SidebarRow): boolean {
   switch (target.kind) {
+    case "bot":
+      return true;
     case "space":
       return !off && resolveComputerUpdate(target.computer) === null;
     case "agent":

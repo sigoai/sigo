@@ -20,7 +20,6 @@ import {
   SigoShell,
 } from "sigo-native";
 
-import { resolvePageLeft } from "../../shell/narrow-window.ts";
 import type { ShellSignals } from "../../shell/shell-signals.ts";
 import { terminalInFront } from "../../shell/terminal-ref.ts";
 import type { PaneSurfaceHandle } from "../../terminal/index.ts";
@@ -191,7 +190,11 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
     }
   };
 
-  const left = computed(() => resolvePageLeft(!props.sidebarCollapsed()));
+  const insetClass = computed(() => {
+    return props.sidebarCollapsed()
+      ? "absolute top-[8px] bottom-[8px] left-[8px] right-[8px]"
+      : "absolute top-[8px] bottom-[8px] left-[264px] right-[8px]";
+  });
 
   return (
     <View
@@ -205,12 +208,11 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
         return (
           <View class="absolute inset-0" style={{ pointerEvents: "box-none" }}>
             {/* Closes on a click outside when controlled (no scrim per Decision 0083). A click in the
-                navigation or the sidebar goes where its row says instead. */}
+                sidebar goes where its row says instead. */}
             {controlled() ? (
               <View
                 testID="terminal-peek-outside-dismiss"
-                class="absolute inset-y-0 right-0 bg-transparent"
-                style={{ left: left() }}
+                class={`absolute inset-y-0 right-0 bg-transparent ${props.sidebarCollapsed() ? "left-0" : "left-[264px]"}`}
                 onPress={handleOutsidePress}
               />
             ) : null}
@@ -219,8 +221,8 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
               testID="terminal-peek-dialog"
               role="dialog"
               accessibilityLabel={`${peek().title || "Terminal"} peek`}
-              class="absolute inset-y-2 right-2 flex-col bg-surface-modal border border-line-overlay rounded-(--radius-card) corner-squircle overflow-hidden"
-              style={{ opacity: opacityAnim, left: left() }}
+              class={`${insetClass()} flex-col bg-surface-modal border border-line-overlay rounded-(--radius-card) corner-squircle overflow-hidden`}
+              style={{ opacity: opacityAnim }}
             >
               {/* 40px Header */}
               <View

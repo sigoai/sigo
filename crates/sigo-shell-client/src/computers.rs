@@ -3,7 +3,6 @@
 use crate::AccountPlace;
 use serde::Deserialize;
 use sigo_environment_client::DesktopRelay;
-use sigo_service_client::AccountIdentity;
 use sigo_types::id::{CoreId, EnvironmentId, PaneId, SpaceId, TerminalId};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -106,7 +105,6 @@ struct PendingRemoval {
 struct ComputersState {
     shows_development: bool,
     listing: ComputerListing,
-    account: Option<AccountIdentity>,
     quota: u64,
     opening: Option<Opening>,
     history: Vec<ComputerTarget>,

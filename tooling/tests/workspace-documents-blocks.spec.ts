@@ -10,7 +10,6 @@ import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 // End-to-end acceptance tests for Workspace Documents complete block set (SIGO-795, ADR-0069, Decision 0077):
 // `/` command menu (`slash` design shots), all block types via `/` + Markdown shortcuts syncing live across two contexts,
@@ -141,7 +140,7 @@ test("Documents complete block set, slash menu, Markdown shortcuts, tables, imag
 
     // 1. Create a Document ("Payments" -> "Checkout runbook") and seed intro + Callout so the `slash` screenshot matches DeskWorkspaceDocuments.
     const leenPage = await openAuthedPage(owner.sessionToken, baseUrl.href);
-    await workspacePageRow(leenPage, "Documents").click();
+    await leenPage.getByRole("tab", { name: "Documents", exact: true }).click();
     await leenPage.locator('[data-slot="documents-empty-create"]').click();
 
     const titleBox = leenPage.getByRole("textbox", { name: "Document title" });

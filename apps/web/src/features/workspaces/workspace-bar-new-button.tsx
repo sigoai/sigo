@@ -1,12 +1,9 @@
 import { Plus } from "lucide-react";
 import type { ComponentProps } from "react";
 
-import { useListFolded } from "../shell/list-folded.ts";
-
 /**
- * The button at the end of the Workspace bar. While the list beside the page is folded, and in a narrow bar, it only says
- * `New`: the name of the page already says what is new (DeskWorkspaceBar, `narrow`). The bar is measured in rem, so larger
- * text shortens the button sooner.
+ * The button at the end of the Workspace bar. In a narrow bar it only says `New`: the chosen tab already says what is new
+ * (DeskWorkspaceBar, `narrow`). The bar is measured in rem, so larger text shortens the button sooner.
  */
 export function WorkspaceBarNewButton({
   noun,
@@ -15,7 +12,6 @@ export function WorkspaceBarNewButton({
   ComponentProps<"button">,
   "type" | "className" | "children"
 >) {
-  const folded = useListFolded();
   return (
     <button
       type="button"
@@ -25,8 +21,7 @@ export function WorkspaceBarNewButton({
     >
       <Plus aria-hidden="true" className="size-3" strokeWidth={2} />
       <span>
-        New
-        {!folded && <span className="@max-[40rem]/workspace-bar:hidden"> {noun}</span>}
+        New<span className="@max-[54rem]/workspace-bar:hidden"> {noun}</span>
       </span>
     </button>
   );

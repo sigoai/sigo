@@ -11,7 +11,7 @@ import { routeGitHub, signInAs, startAccountSite, type AccountSite } from "./acc
 import { cleanUp, layoutRpc, startCore } from "./core-fixture.ts";
 import { runDevicesAsync, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
-import { myComputers, openHome, placeIcon } from "./web-shell-page.ts";
+import { sidebarOf } from "./web-shell-page.ts";
 import { focusedPane, openTerminal, screen } from "./web-terminal-page.ts";
 
 // Links to a computer, a Space and a terminal (ADR-0098, SIGO-1283), as the CLI opens them and as a
@@ -216,9 +216,8 @@ test("a link to a terminal of a split opens its tab on that terminal, and a refr
   await expect.poll(() => screen(focusedPane(page))).toContain("THIS-IS-left");
   await page.reload();
   await expect.poll(() => screen(focusedPane(page)), { timeout: 20_000 }).toContain("THIS-IS-left");
-  await openHome(page);
-  await expect(placeIcon(page, "Bots")).toHaveAttribute("aria-current", "page");
-  await expect(page).toHaveURL(/\/bots(\/|\?|$)/);
+  await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
+  await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
   await page.goBack();
   await expect.poll(() => screen(focusedPane(page)), { timeout: 20_000 }).toContain("THIS-IS-left");
 
@@ -297,8 +296,7 @@ test("a broken link says so, and a foreign return address is not followed", asyn
 
   for (const target of ["//evil.example/x", "https://evil.example/x", "/\\evil.example/x"]) {
     await page.goto(`${site.webOrigin}/login?${service}&redirect=${encodeURIComponent(target)}`);
-    // The last place of this account.
-    await expect(myComputers(page)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
     expect(new URL(page.url()).origin).toBe(site.webOrigin);
   }
 });

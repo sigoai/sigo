@@ -5,14 +5,49 @@ use std::collections::HashSet;
 use crate::catalog::DetectedCliAgent;
 use crate::store::QuotaWindowState;
 use serde::{Deserialize, Serialize};
-pub use sigo_coding_plans::{ModelReadiness, ModelReadinessFix, ModelReadinessState};
-use sigo_coding_plans::{coding_plan_fix, plan_problem};
+use sigo_types::id::CredentialId;
 
 use super::catalog::{
     CLI_SUBSCRIPTION_KINDS, brain_adapter_for_cli_kind, get_coding_plan_setup, get_model_provider,
     subscription_key_for_cli,
 };
 use super::store::{StoredCredential, StoredSlotTarget};
+
+/// Readiness of the selected model and its available recovery action.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModelReadiness {
+    pub state: String,
+    pub coding_plan: String,
+    pub credential_id: Option<CredentialId>,
+    pub fix: Option<ModelReadinessFix>,
+    pub checked_at: Option<i64>,
+}
+
+/// The action a person can take to restore model availability.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModelReadinessFix {
+    Install {
+        coding_plan: String,
+        command: String,
+        guide_url: String,
+    },
+    SignIn {
+        coding_plan: String,
+        command: String,
+    },
+    WaitForReset {
+        resets_at: Option<i64>,
+    },
+    ReplaceKey {
+        credential_id: Option<CredentialId>,
+    },
+    AddCredit {
+        credential_id: Option<CredentialId>,
+        provider_name: String,
+        billing_url: String,
+    },
+    OpenModelSettings,
+}
 
 pub(crate) struct CodingPlanReadiness {
     pub coding_plan: String,
@@ -46,7 +81,7 @@ fn resolve_slot_error(
     discovery: &[DetectedCliAgent],
     credentials: &[StoredCredential],
     exhausted_subscriptions: &HashSet<String>,
-) -> Option<ModelReadinessState> {
+) -> Option<&'static str> {
     match target.mode.as_str() {
         "byok_api" | "custom_https" => {
             let credential = if target.credential_id.is_none() {
@@ -59,40 +94,71 @@ fn resolve_slot_error(
                     .find(|c| Some(&c.id) == target.credential_id.as_ref())
             };
             let Some(cred) = credential else {
-                return Some(ModelReadinessState::CredentialRejected);
+                return Some("credential_rejected");
             };
             match cred.status.as_str() {
-                "out_of_credit" => Some(ModelReadinessState::LimitReached),
-                "invalid_key" => Some(ModelReadinessState::CredentialRejected),
+                "out_of_credit" => Some("limit_reached"),
+                "invalid_key" => Some("credential_rejected"),
                 _ => None,
             }
         }
         "subscription_cli" => {
             let cli_kind = target.cli_kind.as_deref().unwrap_or("claude-code");
-            let limited = exhausted_subscriptions.contains(&subscription_key_for_cli(cli_kind));
-            plan_problem(cli_kind, discovery, limited)
+            if exhausted_subscriptions.contains(&subscription_key_for_cli(cli_kind)) {
+                return Some("limit_reached");
+            }
+            let agent = discovery.iter().find(|item| item.id.as_str() == cli_kind);
+            match agent.map(|a| a.status.as_str()) {
+                None | Some("not_found") => Some("not_found"),
+                Some("sign_in_required") => Some("sign_in_required"),
+                _ => None,
+            }
         }
-        _ => Some(ModelReadinessState::NoModel),
+        _ => Some("no_model"),
+    }
+}
+
+fn coding_plan_fix(state: &str, coding_plan: &str, resets_at: Option<i64>) -> ModelReadinessFix {
+    let setup = get_coding_plan_setup(coding_plan);
+    match state {
+        "not_found" => ModelReadinessFix::Install {
+            coding_plan: coding_plan.to_owned(),
+            command: setup
+                .and_then(|s| s.install_command)
+                .unwrap_or_default()
+                .to_owned(),
+            guide_url: setup
+                .map(|s| s.install_guide_url)
+                .unwrap_or_default()
+                .to_owned(),
+        },
+        "sign_in_required" => ModelReadinessFix::SignIn {
+            coding_plan: coding_plan.to_owned(),
+            command: setup
+                .map(|s| s.sign_in_command)
+                .unwrap_or_default()
+                .to_owned(),
+        },
+        "limit_reached" => ModelReadinessFix::WaitForReset { resets_at },
+        _ => ModelReadinessFix::OpenModelSettings,
     }
 }
 
 fn fix_for(
-    state: ModelReadinessState,
+    state: &str,
     target: &StoredSlotTarget,
     quota_windows: &[QuotaWindowState],
     credentials: &[StoredCredential],
 ) -> Option<ModelReadinessFix> {
-    if state == ModelReadinessState::Ready {
+    if state == "ready" {
         return None;
     }
-    if state == ModelReadinessState::CredentialRejected {
+    if state == "credential_rejected" {
         return Some(ModelReadinessFix::ReplaceKey {
             credential_id: target.credential_id.clone(),
         });
     }
-    if state == ModelReadinessState::LimitReached
-        && (target.mode == "byok_api" || target.mode == "custom_https")
-    {
+    if state == "limit_reached" && (target.mode == "byok_api" || target.mode == "custom_https") {
         let credential = if target.credential_id.is_none() {
             credentials
                 .iter()
@@ -116,7 +182,7 @@ fn fix_for(
                 .to_owned(),
         });
     }
-    if target.mode != "subscription_cli" || state == ModelReadinessState::NoModel {
+    if target.mode != "subscription_cli" || state == "no_model" {
         return Some(ModelReadinessFix::OpenModelSettings);
     }
     let coding_plan = target.cli_kind.as_deref().unwrap_or("claude-code");
@@ -138,7 +204,7 @@ pub(crate) fn bot_model_readiness(
     let checked_at = checked_at_of(discovery);
     let Some(target) = selection else {
         return ModelReadiness {
-            state: ModelReadinessState::NoModel,
+            state: "no_model".to_owned(),
             coding_plan: String::new(),
             credential_id: None,
             fix: Some(ModelReadinessFix::OpenModelSettings),
@@ -152,8 +218,7 @@ pub(crate) fn bot_model_readiness(
         .map(|w| w.subscription_key.clone())
         .collect();
 
-    let state = resolve_slot_error(target, discovery, credentials, &exhausted)
-        .unwrap_or(ModelReadinessState::Ready);
+    let state = resolve_slot_error(target, discovery, credentials, &exhausted).unwrap_or("ready");
 
     let coding_plan = if target.mode == "subscription_cli" {
         target
@@ -170,7 +235,7 @@ pub(crate) fn bot_model_readiness(
     };
 
     ModelReadiness {
-        state,
+        state: state.to_owned(),
         coding_plan,
         credential_id,
         fix: fix_for(state, target, quota_windows, credentials),

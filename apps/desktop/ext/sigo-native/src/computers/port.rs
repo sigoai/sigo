@@ -16,7 +16,7 @@ pub(super) struct DesktopPort {
     pub workbench: WorkbenchManager,
 }
 
-pub(crate) fn account_view(state: &AccountSnapshot) -> AccountView {
+fn account_view(state: &AccountSnapshot) -> AccountView {
     AccountView {
         phase: match state.phase {
             AccountStatus::SignedIn => AccountState::SignedIn,
@@ -28,9 +28,9 @@ pub(crate) fn account_view(state: &AccountSnapshot) -> AccountView {
     }
 }
 
-pub(crate) struct AccountUpdates(pub watch::Receiver<AccountSnapshot>);
+struct Updates(watch::Receiver<AccountSnapshot>);
 
-impl AccountChanges for AccountUpdates {
+impl AccountChanges for Updates {
     fn current(&mut self) -> AccountView {
         account_view(&self.0.borrow_and_update())
     }
@@ -50,7 +50,7 @@ impl ComputerPort for DesktopPort {
     }
 
     fn account_changes(&self) -> Box<dyn AccountChanges> {
-        Box::new(AccountUpdates(self.account.subscribe()))
+        Box::new(Updates(self.account.subscribe()))
     }
 
     fn session_bearer(&self) -> BoxFuture<'_, Result<SecretString, ComputerError>> {

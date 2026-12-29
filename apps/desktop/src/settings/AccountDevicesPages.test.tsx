@@ -120,16 +120,6 @@ test("Approve sends the code that was shown", async () => {
   await app.waitFor("Calls: approve:pixel:K7QM-2XFD ask:false Opened: ");
 });
 
-test("a new device of another computer names it, and is answered there", async () => {
-  const app = await open("./DeskDevices.fixture.tsx", at({ elsewhere: "true" }));
-  await app.waitFor("iPad mini wants to connect to vps-tokyo");
-  // The one of this computer comes with its own list, not twice.
-  expect(app.shows("id:device-approval-pixel")).toBe(false);
-  await app.press("label:Approve iPad mini to vps-tokyo with code M4TR-9ZKP");
-  await app.waitFor("Calls: approveOn:env-tokyo:ipad:M4TR-9ZKP Opened: ");
-  await app.waitUntil(() => !app.shows("id:device-approval-ipad"));
-});
-
 test("a cancelled revoke is silent, while a changed request is reported", async () => {
   const app = await open("./DeskDevices.fixture.tsx", at({ requireApproval: "true" }));
   await app.waitFor("id:device-iphone");

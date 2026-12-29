@@ -5,15 +5,15 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use sigo_types::time::{CORE_GONE_GRACE, UnixMs};
+use sigo_types::time::UnixMs;
 
 use crate::BackoffConfig;
 
 /// Timing thresholds governing `Connected -> Grace -> Reconnecting -> Warning`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CoreHealthConfig {
-    /// Silent grace period before showing the neutral "Reconnecting…" notice.
-    pub grace: Duration,
+    /// Silent grace period before showing the neutral "Reconnecting…" notice (default 3 s).
+    pub grace_ms: u64,
     /// Elapsed disconnect duration before escalating to the "Can't reach local core" warning (default 15 s).
     pub warning_ms: u64,
     /// Exponential backoff bounds for active recovery probes.
@@ -23,7 +23,7 @@ pub struct CoreHealthConfig {
 impl Default for CoreHealthConfig {
     fn default() -> Self {
         Self {
-            grace: CORE_GONE_GRACE,
+            grace_ms: 3_000,
             warning_ms: 15_000,
             backoff: BackoffConfig {
                 initial_ms: 500,
@@ -392,7 +392,7 @@ impl CoreHealthMachine {
                 }
                 match &self.phase {
                     CoreHealthPhase::Connected | CoreHealthPhase::NotFound => {
-                        let until = now.saturating_add(self.config.grace);
+                        let until = now.saturating_add(Duration::from_millis(self.config.grace_ms));
                         self.phase = CoreHealthPhase::Grace {
                             since: now,
                             until,
@@ -403,7 +403,7 @@ impl CoreHealthMachine {
                             stage: "close",
                             code: cause_code(cause),
                         });
-                        if self.config.grace.is_zero() {
+                        if self.config.grace_ms == 0 {
                             self.escalate_from_grace(now, cause, now, jitter_seed, &mut actions);
                         } else {
                             actions.push(CoreHealthAction::ScheduleProbe { at: until });

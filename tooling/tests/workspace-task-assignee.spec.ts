@@ -8,7 +8,6 @@ import {
 import { startProjectAcceptance } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 import { openTaskFilter, taskViewTab } from "./task-toolbar.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 test("Assign, unassign, open a migrated View and see a member leave", async ({ browser }) => {
   test.setTimeout(90_000);
@@ -35,7 +34,7 @@ test("Assign, unassign, open a migrated View and see a member leave", async ({ b
     }
     const guest = await fixture.openGuest();
     const page = await fixture.openOwner();
-    await workspacePageRow(page, "Tasks").click();
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     const row = page.locator('[data-slot="task-row"]', { hasText: "Check Safari" });
     const picker = page.getByRole("dialog", { name: "Assignee", exact: true });
     const shot = (state: string) =>
@@ -101,7 +100,7 @@ test("Assign, unassign, open a migrated View and see a member leave", async ({ b
       { includeTaskToast: true },
     );
     await page.keyboard.press("Escape");
-    await workspacePageRow(guest, "Tasks").click();
+    await guest.getByRole("tab", { name: "Tasks", exact: true }).click();
     await guest.getByRole("link", { name: /Check Safari/ }).click();
     const guestProperties = guest.getByRole("complementary", { name: "Properties" });
     await expect(guestProperties).toContainText("Mei");

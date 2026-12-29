@@ -171,27 +171,10 @@ export interface DesktopBridgeReportRightPanelInput {
   readonly state: DesktopBridgeRightPanelState;
 }
 
-export interface DesktopBridgeWorkspaceInboxInput {
-  /** Invitations, requests to join, and ownership transfers. */
-  readonly requests: readonly {
-    readonly id: string;
-    readonly workspaceId: string;
-    readonly workspaceName: string;
-    readonly since: number;
-  }[];
-  /** The mentions that the person has not read, one for each Task. */
-  readonly mentions: readonly {
-    readonly workspaceId: string;
-    readonly workspaceName: string;
-    readonly taskKey: string;
-    readonly taskTitle: string;
-    readonly commentId: string;
-    readonly since: number;
-  }[];
-}
-
 export interface DesktopBridgeExplainerSummaryInput {
   readonly available: boolean;
+  readonly count: number;
+  readonly hasUnread: boolean;
 }
 
 export type DesktopBridgePaletteSearchItemKind = "task" | "project" | "document" | "explainer";
@@ -256,8 +239,8 @@ export interface DesktopBridgeClient {
   updateShortcuts(preferencesJson: string): void;
   notifyWebSurfaceReady(route: string, mountedTabs: number): void;
   reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
-  /** All that waits for the person in any Workspace. */
-  reportWorkspaceInbox(input: DesktopBridgeWorkspaceInboxInput): void;
+  /** Whether somebody who mentioned the person waits, in any Workspace. */
+  reportWaitingMentions(waiting: boolean): void;
   /** What an update of Desktop would leave behind. */
   reportUnsyncedChanges(input: DesktopBridgeUnsyncedChanges): void;
   /** Has native do the next step of its updater: check, download, or install and restart. */

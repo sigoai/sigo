@@ -277,8 +277,8 @@ export function buildCommandItems({
   if (onShowBots) {
     items.push({
       ref: { kind: "command", commandId: "show-bots" },
-      title: "Show hidden Bots",
-      searchTerms: ["bot", "list"],
+      title: "Show Bots in sidebar",
+      searchTerms: ["restore the hidden Bots section", "sidebar"],
       primaryCommand: "show-bots",
       enterable: false,
     });

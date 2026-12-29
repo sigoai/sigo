@@ -11,22 +11,14 @@ import { deviceKeyEnvironments } from "../environment/device-key.ts";
 import { readLastLocation, type LastLocation } from "./last-location.ts";
 
 // Returns a new page to where the person was (ADR-0098). Only the first page of a document is
-// moved: whoever goes home from inside the workbench wants to be there. Home is Bots (decision 0227).
+// moved: whoever goes home from inside the workbench wants to be there.
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
     /** The shell chose this address, so a target that is gone leads home instead of to an error. */
     restored?: boolean | undefined;
-    /**
-     * Nobody asked for the computer of this address, so it is not asked for approval. This is where to go when it
-     * does not trust this browser (see `computer-in-front.ts`).
-     */
-    unasked?: "/" | "/computers" | undefined;
   }
 }
-
-/** An address that the shell chose, not the person. */
-export const RESTORED = { restored: true, unasked: "/" } as const;
 
 const shown = new WeakSet<QueryClient>();
 
@@ -35,11 +27,8 @@ export function markWorkbenchShown(queryClient: QueryClient): void {
   shown.add(queryClient);
 }
 
-/** The address of a remembered page. */
-export function linkOf(location: LastLocation) {
+function linkOf(location: LastLocation) {
   switch (location.kind) {
-    case "computers":
-      return { to: "/computers", search: {} } as const;
     case "computer":
       return computerLink(location.environmentId, location);
     case "terminal":
@@ -54,8 +43,8 @@ export function linkOf(location: LastLocation) {
 }
 
 /**
- * A computer is opened again only while this build offers it and this browser holds its device key. The key is no
- * proof that the computer still trusts this browser, so the page asks it for nothing (`useComputerInFront`).
+ * A computer is opened again only while this build offers it and this browser holds its device key.
+ * Without a key, opening it would send an approval request that nobody asked for.
  */
 async function canReturn(
   queryClient: QueryClient,
@@ -87,7 +76,7 @@ export async function restoreLastLocation(queryClient: QueryClient, service: URL
     // The home page reports an unreadable account itself.
     return false;
   });
-  if (allowed) throw redirect({ ...linkOf(location), state: RESTORED, replace: true });
+  if (allowed) throw redirect({ ...linkOf(location), state: { restored: true }, replace: true });
 }
 
 /**

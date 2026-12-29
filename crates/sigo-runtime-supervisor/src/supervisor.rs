@@ -202,7 +202,6 @@ struct RuntimeSupervisorActor {
     bots_changed: Arc<tokio::sync::Notify>,
     state_tx: watch::Sender<Option<State>>,
     active_pid: Arc<AtomicU32>,
-    running_tx: watch::Sender<bool>,
     activity_tx: watch::Sender<HostActivity>,
     commands_rx: mpsc::Receiver<Command>,
     ops: JoinSet<OperationCompletion>,
@@ -249,7 +248,6 @@ impl RuntimeSupervisorActor {
             bots_changed,
             state_tx,
             active_pid: Arc::new(AtomicU32::new(0)),
-            running_tx: watch::Sender::new(false),
             activity_tx,
             commands_rx,
             ops: JoinSet::new(),
@@ -349,9 +347,6 @@ impl RuntimeSupervisorActor {
         };
         self.activity_tx
             .send_if_modified(|current| std::mem::replace(current, activity) != activity);
-        let running = self.state.active.is_some();
-        self.running_tx
-            .send_if_modified(|current| std::mem::replace(current, running) != running);
     }
 
     async fn shutdown_after_channel_drop(&mut self) {
@@ -872,7 +867,6 @@ impl RuntimeSupervisorActor {
     }
 }
 
-use crate::rpc::first_bot::FirstBotAnswers;
 use crate::{Call, Command, OperationCompletion};
 
 struct SupervisorShared {
@@ -880,9 +874,6 @@ struct SupervisorShared {
     live_preview: LivePreviewBroker,
     bots_changed: Arc<tokio::sync::Notify>,
     active_pid: Arc<AtomicU32>,
-    running_rx: watch::Receiver<bool>,
-    first_bot: FirstBotAnswers,
-    supervision: SupervisionRegistry,
     activity_rx: watch::Receiver<HostActivity>,
     state_rx: watch::Receiver<Option<State>>,
     commands_tx: mpsc::Sender<Command>,
@@ -901,20 +892,6 @@ impl RuntimeSupervisor {
     #[cfg(any(test, feature = "test-support"))]
     pub fn new(config: RuntimeSupervisorConfig, supervision: SupervisionRegistry) -> Self {
         Self::build(config, supervision, None, CancellationToken::new(), None)
-    }
-
-    /// Like [`Self::new`] with a stand-in for the look at the coding plans.
-    #[cfg(test)]
-    pub(crate) fn with_plan_probe(
-        config: RuntimeSupervisorConfig,
-        supervision: SupervisionRegistry,
-        probe: crate::rpc::first_bot::Probe,
-    ) -> Self {
-        let mut supervisor = Self::new(config, supervision);
-        if let Some(inner) = Arc::get_mut(&mut supervisor.inner) {
-            inner.first_bot.set_probe(probe);
-        }
-        supervisor
     }
 
     /// Builds a supervisor whose Live Preview broker validates device trust against `access`.
@@ -936,7 +913,6 @@ impl RuntimeSupervisor {
         workspace: Option<Arc<dyn crate::WorkspaceWorkPort>>,
     ) -> Self {
         let state_dir = config.state_dir.clone();
-        let first_bot = FirstBotAnswers::new(&state_dir, config.fallback_environment_id.clone());
         // The actor is the sole writer. Subscribers see the latest state, even if
         // several updates arrive before they read it.
         let (state_tx, state_rx) = watch::channel(State::read(&state_dir));
@@ -947,7 +923,7 @@ impl RuntimeSupervisor {
         let (activity_tx, activity_rx) = watch::channel(HostActivity::Idle);
         let mut actor = RuntimeSupervisorActor::new(
             config,
-            supervision.clone(),
+            supervision,
             Arc::clone(&bots_changed),
             state_tx,
             activity_tx,
@@ -963,9 +939,6 @@ impl RuntimeSupervisor {
             },
             bots_changed,
             active_pid: Arc::clone(&actor.active_pid),
-            running_rx: actor.running_tx.subscribe(),
-            first_bot,
-            supervision,
             activity_rx,
             state_rx,
             commands_tx,

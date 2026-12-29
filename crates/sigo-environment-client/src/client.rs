@@ -1391,7 +1391,7 @@ mod tests {
             Arc::new(SystemClock),
             EnvironmentClientOptions {
                 core_health: CoreHealthConfig {
-                    grace: Duration::from_millis(10),
+                    grace_ms: 10,
                     warning_ms: 60,
                     backoff: BackoffConfig {
                         initial_ms: 10,

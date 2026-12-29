@@ -28,8 +28,7 @@ export function BotModelFix({
   onReplaceKey,
 }: {
   readonly environmentId: string;
-  /** Undefined for the first Bot, which does not exist yet. */
-  readonly botId: string | undefined;
+  readonly botId: string;
   readonly botName: string;
   readonly runtime: "local" | "cloud";
   readonly readiness: BotModelReadiness;

@@ -10,7 +10,6 @@ import { createDesktopPkce } from "../../apps/server/test/desktop.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, startLocalSelfHost } from "./account-fixture.ts";
 import { startAccountWebHost } from "./account-web-host.ts";
-import { noBotToOpen } from "./web-shell-page.ts";
 
 test.describe.configure({ timeout: 90_000 });
 test.use({ deviceScaleFactor: 2, viewport: { width: 1440, height: 900 } });
@@ -152,7 +151,7 @@ test("a combined Service with separate Web creates independent browser and Deskt
       const web = new URL("/", webOrigin);
       web.searchParams.set("service", service.origin.origin);
       await page.goto(web.href);
-      await expect(noBotToOpen(page)).toBeVisible();
+      await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
       const webSession = await page.evaluate(
         (key) => localStorage.getItem(key),
         `sigo-account:${service.origin.origin}`,

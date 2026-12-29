@@ -3390,7 +3390,6 @@ dependencies = [
  "sha2",
  "sigo-attempts",
  "sigo-channel",
- "sigo-coding-plans",
  "sigo-connectors",
  "sigo-host-state",
  "sigo-model-access",
@@ -3521,15 +3520,6 @@ dependencies = [
  "uuid",
  "webpki-roots",
  "zeroize",
-]
-
-[[package]]
-name = "sigo-coding-plans"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "sigo-types",
- "tokio",
 ]
 
 [[package]]
@@ -3986,7 +3976,6 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "sigo-coding-plans",
  "sigo-protocol",
  "sigo-rpc",
  "sigo-store",
@@ -4277,7 +4266,6 @@ dependencies = [
  "sigo-bots",
  "sigo-channel",
  "sigo-chat-apps",
- "sigo-coding-plans",
  "sigo-connectors",
  "sigo-daemon-client",
  "sigo-host-state",
@@ -4303,11 +4291,9 @@ dependencies = [
 name = "sigo-runtime-supervisor"
 version = "0.1.0"
 dependencies = [
- "prost",
  "serde_json",
  "sigo-access",
  "sigo-channel",
- "sigo-coding-plans",
  "sigo-environment-store",
  "sigo-host-state",
  "sigo-live-preview",

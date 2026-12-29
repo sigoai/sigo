@@ -1,20 +1,21 @@
-import type { CoreTerminalRef, CreateBotRequest, FirstBot } from "@sigo/bots/contract";
+import type { CoreTerminalRef, CreateBotRequest } from "@sigo/bots/contract";
 import {
   botMutationPolicy,
   createBotOnEnvironment,
-  firstBotOf,
   botListStatus,
   useAccountBotQueries,
   useBotConversationSubscription,
   useBotMutations,
   useLocalTaskCards,
-  useSendFirstBotMessage,
   type BotActionTarget,
   type BotsProblem,
   type LocalTaskReach,
 } from "@sigo/bots/headless";
 import type { CloudEnvironmentState } from "@sigo/cloud-environments/contract";
+import { createPersistedStore } from "@sigo/state";
+import { useStore } from "@sigo/state/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { z } from "zod";
 
 import { useNow } from "../../ui/lib/clock.tsx";
 import {
@@ -29,12 +30,34 @@ import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { computerClient, environmentKey } from "../environment/environment-api.ts";
 import {
   useEnvironmentContext,
-  useOptionalEnvironmentContext,
   type EnvironmentSession,
 } from "../environment/environment-context.ts";
 import { useEnvironmentTopology } from "../environment/environment-projection.ts";
+import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 
-const newOperationId = () => `web_${crypto.randomUUID()}`;
+const sidebarHidden = createPersistedStore({
+  key: { name: "sigo:bots-sidebar-hidden", medium: "localStorage", retention: "device" },
+  schema: z.boolean(),
+  defaultValue: false,
+  register: true,
+  storage: localPreferenceStorage,
+});
+
+function setBotSidebarHidden(hidden: boolean) {
+  try {
+    sidebarHidden.setState(hidden);
+  } catch {
+    // Keep the current sidebar visibility when storage rejects the update.
+  }
+}
+
+export function useBotsSidebarHidden() {
+  return {
+    hidden: useStore(sidebarHidden, (value) => value),
+    hide: () => setBotSidebarHidden(true),
+    show: () => setBotSidebarHidden(false),
+  };
+}
 
 /** A stuck link must not leave a click without an answer. */
 const mutationSignal = (timeout: number) => AbortSignal.timeout(timeout);
@@ -65,6 +88,7 @@ export interface EnvironmentBotPresenceMeta {
   readonly environmentId: string;
   readonly computerName: string;
   readonly offline: boolean;
+  readonly queuedCount: number;
   readonly isCloud: boolean;
   readonly cloudState?: CloudEnvironmentState | undefined;
   readonly quotaExhausted: boolean;
@@ -87,32 +111,24 @@ export interface AccountBotEnvironmentInput {
   readonly quotaExhausted?: boolean | undefined;
 }
 
-/** Bots of these computers. Without an open computer, as in Settings over the first page, there are none. */
 export function useAccountBots(
   environmentIds: readonly string[],
   envMeta: readonly AccountBotEnvironmentInput[] = [],
   /** False reads cached catalogs only: no catalog stream or request starts (Command palette, ADR-0065). */
   live = true,
 ) {
-  const workbench = useOptionalEnvironmentContext();
-  return useAccountBotsFrom(
-    workbench,
-    workbench ? [workbench.environmentId] : [],
-    environmentIds,
-    envMeta,
-    live,
-  );
+  const workbench = useEnvironmentContext();
+  return useAccountBotsFrom(workbench, workbench.environmentId, environmentIds, envMeta, live);
 }
 
 /**
- * Bots of these computers for a page that may have no computer open. Only `reachable` ones get
+ * Bots of these computers for a page that may have no computer open. Only `openEnvironmentId` gets
  * live requests; the others answer from their snapshots, so none is asked for approval.
  */
 export function useAccountBotsFrom(
   /** Reaches the account's computers; undefined while the account has none. */
   workbench: EnvironmentSession | undefined,
-  /** The open computer, and those that this browser is connected to already. */
-  reachable: readonly string[],
+  openEnvironmentId: string | undefined,
   environmentIds: readonly string[],
   envMeta: readonly AccountBotEnvironmentInput[],
   live = true,
@@ -130,7 +146,7 @@ export function useAccountBotsFrom(
     const cloudState = meta?.cloudState ?? cloud?.state;
     const quotaExhausted = Boolean(meta?.quotaExhausted || (isCloud && usage?.exhausted));
     const avoidWake =
-      (live && !reachable.includes(id) && id !== workbench.localEnvironmentId) ||
+      (live && id !== openEnvironmentId && id !== workbench.localEnvironmentId) ||
       Boolean(meta?.offline) ||
       quotaExhausted ||
       (cloudState !== undefined && cloudState !== "running");
@@ -147,13 +163,10 @@ export function useAccountBotsFrom(
     live,
   );
   const unavailable: UnavailableBots[] = [];
-  const firstBots = new Map<string, FirstBot>();
   const presenceByEnv = new Map<string, EnvironmentBotPresenceMeta>();
   const bots = targets.flatMap((target, index) => {
     const data = catalogs[index]?.data;
     const problem = problems[index];
-    const firstBot = firstBotOf(data);
-    if (firstBot) firstBots.set(target.environmentId, firstBot);
     // The name in the account; a snapshot has the one from when it was written.
     const computerName =
       metaById.get(target.environmentId)?.name ??
@@ -171,6 +184,7 @@ export function useAccountBotsFrom(
       environmentId: target.environmentId,
       computerName,
       offline: target.avoidWake || (data?.source === "snapshot" && !problem),
+      queuedCount: data?.queuedCount ?? 0,
       isCloud: target.isCloud,
       cloudState: target.cloudState,
       quotaExhausted: target.quotaExhausted || Boolean(data?.quotaExhausted),
@@ -180,12 +194,7 @@ export function useAccountBotsFrom(
   bots.sort((a, b) => b.lastActivityAt - a.lastActivityAt || b.createdAt - a.createdAt);
   return {
     bots,
-    /** By computer without a Bot: the one that a first message makes there. */
-    firstBots,
     localTasks,
-    /** Who was asked, and what they said, for a closer look at what waits. */
-    targets,
-    catalogs,
     presenceByEnv,
     unavailable,
     // `unavailable` already speaks for the computers that it names.
@@ -214,15 +223,6 @@ export function useCreateBotMutation(environmentId: string) {
   });
 }
 
-/** Sends the message that makes the first Bot of the computer. */
-export function useFirstBotMessage(environmentId: string) {
-  const workbench = useEnvironmentContext();
-  return useSendFirstBotMessage(
-    webBotTarget(workbench, useDesktopHost(), environmentId),
-    newOperationId,
-  );
-}
-
 /** The computer of a Bot as far as the account knows it, and whether to leave it asleep. */
 export function useBotComputer(environmentId: string) {
   const usage = useCloudUsage().data;
@@ -246,6 +246,8 @@ function useBotAvoidWake(environmentId: string, cloudAvoidWake: boolean) {
     topology.status === "approval"
   );
 }
+
+const newOperationId = () => `web_${crypto.randomUUID()}`;
 
 export function useBotConversation(environmentId: string, botId: string, avoidWake: boolean) {
   const workbench = useEnvironmentContext();

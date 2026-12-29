@@ -32,11 +32,7 @@ export function PlaceUnavailable({
 
 export function HomeLink() {
   return (
-    <Link
-      to="/computers"
-      search={{}}
-      className="text-body text-fg-muted no-underline hover:underline"
-    >
+    <Link to="/" search={{}} className="text-body text-fg-muted no-underline hover:underline">
       Back to My computers
     </Link>
   );

@@ -24,7 +24,6 @@ import { cleanUp, startCore } from "./core-fixture.ts";
 import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
-import { openPlace } from "./desktop-native-ui.ts";
 import {
   createDevice,
   environmentRequest,
@@ -40,7 +39,6 @@ import {
   type FakeConnectorService,
 } from "./fake-connector-service.ts";
 import { compiledSigo, runDevices, trustNewDevices } from "./host-daemon-fixture.ts";
-import { placeIcon } from "./web-shell-page.ts";
 
 // Environment carrier & default-deny RPC service policy verification (ADR-0087 §5, SIGO-1060):
 // 1. S1 real-core `@desktop-native` DP-137: Bots, Routines, and Connectors operate
@@ -297,7 +295,6 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     })()`);
 
     // 1. Click the sidebar row -> Bot "Nova" loads from isolated Host daemon.
-    await openPlace(client, "bots");
     await clickNative(`sidebar-row-bot:${created.bot.id}`);
     await expect.poll(botSurfaceText, { timeout: 25_000 }).toContain("Nova");
     expect((await client.webviewState()).activeRoute).toBe(
@@ -370,7 +367,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
           case: "carrierOpenStream",
           value: {
             streamId: 900 + i,
-            environmentId: created.bot.environmentId,
+            environmentId: "",
             priority: 0,
             compressible: false,
             openHeader: encodeOpenHeader({
@@ -422,7 +419,6 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     );
     const { session, client, stateDirectory } = await launchSignedIn("new-bot");
 
-    await openPlace(client, "bots");
     await clickNative("sidebar-group-add-bots");
     await expect
       .poll(async () => (await client.webviewState()).host.kind, { timeout: 25_000 })
@@ -442,10 +438,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     await expect
       .poll(place)
       .toEqual({ dialog: true, width: windowWidth, backdrop: "rgba(0, 0, 0, 0)" });
-    expect(await client.webviewState()).toMatchObject({
-      dialog: true,
-      behindRoute: expect.stringContaining("bot=first"),
-    });
+    expect(await client.webviewState()).toMatchObject({ dialog: true, behindRoute: "" });
 
     await setWebViewInputValue(session, '[data-slot="new-bot-dialog"] input', "Juniper");
     await client.webviewEval(
@@ -463,8 +456,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       .toEqual({
         activeTabId: "bot:new",
         activeRoute: `/?bot=${bots[0]?.id}&env=${bots[0]?.environmentId}`,
-        // The page that makes the first Bot was in front.
-        tabs: 2,
+        tabs: 1,
       });
     expect(
       await client.webviewEval(`Boolean(document.querySelector('[data-slot="new-bot-dialog"]'))`),
@@ -501,7 +493,6 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     const created = await withLocalDaemon(stateDirectory, ({ rpc }) =>
       createBot(rpc, { name: "Iris", preset: "blank", avatar: { seed: 5, tone: 5 } }),
     );
-    await openPlace(client, "bots");
     await clickNative(`sidebar-row-bot:${created.bot.id}`);
     await expect.poll(botSurfaceText, { timeout: 25_000 }).toContain("Iris");
     await clickWebViewSelector(session, '[data-slot="bot-settings-button"]');
@@ -571,7 +562,9 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     await routeGitHub(page, github);
     await page.goto(site.entry);
     await page.getByRole("button", { name: "Continue with GitHub" }).click();
-    await expect(placeIcon(page, "Bots")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible({
+      timeout: 20_000,
+    });
     const bearer = await page.evaluate(() => {
       for (let i = 0; i < localStorage.length; i += 1) {
         const key = localStorage.key(i);
@@ -646,10 +639,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
         await session!.client.call("webview.dispatchBridgeFrame", {
           frameBase64: encodeWebToNativeBase64({
             requestId: crypto.randomUUID(),
-            payload: {
-              case: "ownerAccessAction",
-              value: { environmentId: target.environmentId, action },
-            },
+            payload: { case: "ownerAccessAction", value: { environmentId: "", action } },
           }),
         }),
       );

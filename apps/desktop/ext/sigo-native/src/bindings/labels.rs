@@ -5,43 +5,25 @@ use serde::{Deserialize, Serialize};
 use sigo_layout_client::{AgentState, PeekControlMode, PeekFitMode};
 use sigo_terminal_client::ControlPhase;
 
-/// A label that the client crates publish as text. Each text stands here once: TSX gets it, and the
-/// snapshot is read back from it. A text that is not listed reads as the one after `otherwise`.
-macro_rules! text_label {
-    ($name:ident, otherwise $fallback:ident { $($text:literal => $variant:ident),+ $(,)? }) => {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
-        pub enum $name {
-            $(
-                #[serde(rename = $text)]
-                #[prop(rename = $text)]
-                $variant,
-            )+
-        }
-
-        impl Default for $name {
-            fn default() -> Self {
-                Self::$fallback
-            }
-        }
-
-        impl From<&str> for $name {
-            fn from(value: &str) -> Self {
-                match value {
-                    $($text => Self::$variant,)+
-                    _ => Self::$fallback,
-                }
-            }
-        }
-    };
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+pub enum AgentLabel {
+    #[serde(rename = "Needs you")]
+    #[prop(rename = "Needs you")]
+    NeedsYou,
+    #[serde(rename = "In progress")]
+    #[prop(rename = "In progress")]
+    InProgress,
+    #[serde(rename = "Done")]
+    #[prop(rename = "Done")]
+    Done,
+    #[default]
+    #[serde(rename = "Idle")]
+    #[prop(rename = "Idle")]
+    Idle,
+    #[serde(rename = "Error")]
+    #[prop(rename = "Error")]
+    Error,
 }
-
-text_label!(AgentLabel, otherwise Idle {
-    "Needs you" => NeedsYou,
-    "In progress" => InProgress,
-    "Done" => Done,
-    "Idle" => Idle,
-    "Error" => Error,
-});
 
 impl From<AgentState> for AgentLabel {
     fn from(value: AgentState) -> Self {
@@ -55,13 +37,25 @@ impl From<AgentState> for AgentLabel {
     }
 }
 
-text_label!(ControlLabel, otherwise Unmounted {
-    "Unmounted" => Unmounted,
-    "Mounting" => Mounting,
-    "Observing" => Observing,
-    "Taking" => Taking,
-    "Controlled" => Controlled,
-});
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+pub enum ControlLabel {
+    #[default]
+    #[serde(rename = "Unmounted")]
+    #[prop(rename = "Unmounted")]
+    Unmounted,
+    #[serde(rename = "Mounting")]
+    #[prop(rename = "Mounting")]
+    Mounting,
+    #[serde(rename = "Observing")]
+    #[prop(rename = "Observing")]
+    Observing,
+    #[serde(rename = "Taking")]
+    #[prop(rename = "Taking")]
+    Taking,
+    #[serde(rename = "Controlled")]
+    #[prop(rename = "Controlled")]
+    Controlled,
+}
 
 impl From<ControlPhase> for ControlLabel {
     fn from(value: ControlPhase) -> Self {
@@ -115,15 +109,31 @@ impl From<PeekFitMode> for PeekFit {
     }
 }
 
-text_label!(PeekBoard, otherwise Fitted {
-    "menu" => Menu,
-    "loading" => Loading,
-    "exited" => Exited,
-    "nested" => Nested,
-    "control" => Control,
-    "fitted" => Fitted,
-    "observing" => Observing,
-});
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+pub enum PeekBoard {
+    #[serde(rename = "menu")]
+    #[prop(rename = "menu")]
+    Menu,
+    #[serde(rename = "loading")]
+    #[prop(rename = "loading")]
+    Loading,
+    #[serde(rename = "exited")]
+    #[prop(rename = "exited")]
+    Exited,
+    #[serde(rename = "nested")]
+    #[prop(rename = "nested")]
+    Nested,
+    #[serde(rename = "control")]
+    #[prop(rename = "control")]
+    Control,
+    #[default]
+    #[serde(rename = "fitted")]
+    #[prop(rename = "fitted")]
+    Fitted,
+    #[serde(rename = "observing")]
+    #[prop(rename = "observing")]
+    Observing,
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
 pub enum CloseTarget {
@@ -139,67 +149,291 @@ pub enum CloseTarget {
     Tab,
 }
 
-text_label!(ConnectionLabel, otherwise Disconnected {
-    "disconnected" => Disconnected,
-    "connecting" => Connecting,
-    "handshaking" => Handshaking,
-    "connected" => Connected,
-    "reconnecting" => Reconnecting,
-    "failed" => Failed,
-});
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+pub enum ConnectionLabel {
+    #[default]
+    #[serde(rename = "disconnected")]
+    #[prop(rename = "disconnected")]
+    Disconnected,
+    #[serde(rename = "connecting")]
+    #[prop(rename = "connecting")]
+    Connecting,
+    #[serde(rename = "handshaking")]
+    #[prop(rename = "handshaking")]
+    Handshaking,
+    #[serde(rename = "connected")]
+    #[prop(rename = "connected")]
+    Connected,
+    #[serde(rename = "reconnecting")]
+    #[prop(rename = "reconnecting")]
+    Reconnecting,
+    #[serde(rename = "failed")]
+    #[prop(rename = "failed")]
+    Failed,
+}
 
-text_label!(ApprovalState, otherwise Unspecified {
-    "unspecified" => Unspecified,
-    "pending" => Pending,
-    "executing" => Executing,
-    "approved" => Approved,
-    "declined" => Declined,
-    "expired" => Expired,
-    "unavailable" => Unavailable,
-    "outcome_unknown" => OutcomeUnknown,
-});
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+pub enum ApprovalState {
+    #[default]
+    #[serde(rename = "unspecified")]
+    #[prop(rename = "unspecified")]
+    Unspecified,
+    #[serde(rename = "pending")]
+    #[prop(rename = "pending")]
+    Pending,
+    #[serde(rename = "executing")]
+    #[prop(rename = "executing")]
+    Executing,
+    #[serde(rename = "approved")]
+    #[prop(rename = "approved")]
+    Approved,
+    #[serde(rename = "declined")]
+    #[prop(rename = "declined")]
+    Declined,
+    #[serde(rename = "expired")]
+    #[prop(rename = "expired")]
+    Expired,
+    #[serde(rename = "unavailable")]
+    #[prop(rename = "unavailable")]
+    Unavailable,
+    #[serde(rename = "outcome_unknown")]
+    #[prop(rename = "outcome_unknown")]
+    OutcomeUnknown,
+}
 
-text_label!(WorkspaceKind, otherwise Task {
-    "task" => Task,
-    "project" => Project,
-    "document" => Document,
-    "explainer" => Explainer,
-    "label" => Label,
-});
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+pub enum WorkspaceKind {
+    #[default]
+    #[serde(rename = "task")]
+    #[prop(rename = "task")]
+    Task,
+    #[serde(rename = "project")]
+    #[prop(rename = "project")]
+    Project,
+    #[serde(rename = "document")]
+    #[prop(rename = "document")]
+    Document,
+    #[serde(rename = "explainer")]
+    #[prop(rename = "explainer")]
+    Explainer,
+    #[serde(rename = "label")]
+    #[prop(rename = "label")]
+    Label,
+}
 
-text_label!(MachineStatus, otherwise Unknown {
-    "disconnected" => Disconnected,
-    "online" => Online,
-    "ready" => Ready,
-    "live" => Live,
-    "connected" => Connected,
-    "connecting" => Connecting,
-    "reconnecting" => Reconnecting,
-    "unreachable" => Unreachable,
-    "offline" => Offline,
-    "unknown" => Unknown,
-    "identity_mismatch" => IdentityMismatch,
-});
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+pub enum MachineStatus {
+    #[serde(rename = "disconnected")]
+    #[prop(rename = "disconnected")]
+    Disconnected,
+    #[serde(rename = "online")]
+    #[prop(rename = "online")]
+    Online,
+    #[serde(rename = "ready")]
+    #[prop(rename = "ready")]
+    Ready,
+    #[serde(rename = "live")]
+    #[prop(rename = "live")]
+    Live,
+    #[serde(rename = "connected")]
+    #[prop(rename = "connected")]
+    Connected,
+    #[serde(rename = "connecting")]
+    #[prop(rename = "connecting")]
+    Connecting,
+    #[serde(rename = "reconnecting")]
+    #[prop(rename = "reconnecting")]
+    Reconnecting,
+    #[serde(rename = "unreachable")]
+    #[prop(rename = "unreachable")]
+    Unreachable,
+    #[serde(rename = "offline")]
+    #[prop(rename = "offline")]
+    Offline,
+    #[default]
+    #[serde(rename = "unknown")]
+    #[prop(rename = "unknown")]
+    Unknown,
+    #[serde(rename = "identity_mismatch")]
+    #[prop(rename = "identity_mismatch")]
+    IdentityMismatch,
+}
 
-text_label!(CorePhase, otherwise Connected {
-    "connected" => Connected,
-    "not_found" => NotFound,
-    "grace" => Grace,
-    "reconnecting" => Reconnecting,
-    "warning" => Warning,
-});
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+pub enum CorePhase {
+    #[default]
+    #[serde(rename = "connected")]
+    #[prop(rename = "connected")]
+    Connected,
+    #[serde(rename = "not_found")]
+    #[prop(rename = "not_found")]
+    NotFound,
+    #[serde(rename = "grace")]
+    #[prop(rename = "grace")]
+    Grace,
+    #[serde(rename = "reconnecting")]
+    #[prop(rename = "reconnecting")]
+    Reconnecting,
+    #[serde(rename = "warning")]
+    #[prop(rename = "warning")]
+    Warning,
+}
 
-text_label!(PowerStatus, otherwise Idle {
-    "idle" => Idle,
-    "suspended" => Suspended,
-    "probing" => Probing,
-});
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+pub enum PowerStatus {
+    #[default]
+    #[serde(rename = "idle")]
+    #[prop(rename = "idle")]
+    Idle,
+    #[serde(rename = "suspended")]
+    #[prop(rename = "suspended")]
+    Suspended,
+    #[serde(rename = "probing")]
+    #[prop(rename = "probing")]
+    Probing,
+}
 
-text_label!(DirectoryStatus, otherwise Fresh {
-    "fresh" => Fresh,
-    "syncing" => Syncing,
-    "stale" => Stale,
-});
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+pub enum DirectoryStatus {
+    #[default]
+    #[serde(rename = "fresh")]
+    #[prop(rename = "fresh")]
+    Fresh,
+    #[serde(rename = "syncing")]
+    #[prop(rename = "syncing")]
+    Syncing,
+    #[serde(rename = "stale")]
+    #[prop(rename = "stale")]
+    Stale,
+}
+
+impl From<&str> for AgentLabel {
+    fn from(value: &str) -> Self {
+        match value {
+            "Needs you" => Self::NeedsYou,
+            "In progress" => Self::InProgress,
+            "Done" => Self::Done,
+            "Error" => Self::Error,
+            _ => Self::Idle,
+        }
+    }
+}
+
+impl From<&str> for ControlLabel {
+    fn from(value: &str) -> Self {
+        match value {
+            "Mounting" => Self::Mounting,
+            "Observing" => Self::Observing,
+            "Taking" => Self::Taking,
+            "Controlled" => Self::Controlled,
+            _ => Self::Unmounted,
+        }
+    }
+}
+
+impl From<&str> for PeekBoard {
+    fn from(value: &str) -> Self {
+        match value {
+            "menu" => Self::Menu,
+            "loading" => Self::Loading,
+            "exited" => Self::Exited,
+            "nested" => Self::Nested,
+            "control" => Self::Control,
+            "observing" => Self::Observing,
+            _ => Self::Fitted,
+        }
+    }
+}
+
+impl From<&str> for ConnectionLabel {
+    fn from(value: &str) -> Self {
+        match value {
+            "connecting" => Self::Connecting,
+            "handshaking" => Self::Handshaking,
+            "connected" => Self::Connected,
+            "reconnecting" => Self::Reconnecting,
+            "failed" => Self::Failed,
+            _ => Self::Disconnected,
+        }
+    }
+}
+
+impl From<&str> for ApprovalState {
+    fn from(value: &str) -> Self {
+        match value {
+            "pending" => Self::Pending,
+            "executing" => Self::Executing,
+            "approved" => Self::Approved,
+            "declined" => Self::Declined,
+            "expired" => Self::Expired,
+            "unavailable" => Self::Unavailable,
+            "outcome_unknown" => Self::OutcomeUnknown,
+            _ => Self::Unspecified,
+        }
+    }
+}
+
+impl From<&str> for WorkspaceKind {
+    fn from(value: &str) -> Self {
+        match value {
+            "project" => Self::Project,
+            "document" => Self::Document,
+            "explainer" => Self::Explainer,
+            "label" => Self::Label,
+            _ => Self::Task,
+        }
+    }
+}
+
+impl From<&str> for MachineStatus {
+    fn from(value: &str) -> Self {
+        match value {
+            "disconnected" => Self::Disconnected,
+            "online" => Self::Online,
+            "ready" => Self::Ready,
+            "live" => Self::Live,
+            "connected" => Self::Connected,
+            "connecting" => Self::Connecting,
+            "reconnecting" => Self::Reconnecting,
+            "unreachable" => Self::Unreachable,
+            "offline" => Self::Offline,
+            "identity_mismatch" => Self::IdentityMismatch,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+impl From<&str> for CorePhase {
+    fn from(value: &str) -> Self {
+        match value {
+            "not_found" => Self::NotFound,
+            "grace" => Self::Grace,
+            "reconnecting" => Self::Reconnecting,
+            "warning" => Self::Warning,
+            _ => Self::Connected,
+        }
+    }
+}
+
+impl From<&str> for PowerStatus {
+    fn from(value: &str) -> Self {
+        match value {
+            "suspended" => Self::Suspended,
+            "probing" => Self::Probing,
+            _ => Self::Idle,
+        }
+    }
+}
+
+impl From<&str> for DirectoryStatus {
+    fn from(value: &str) -> Self {
+        match value {
+            "syncing" => Self::Syncing,
+            "stale" => Self::Stale,
+            _ => Self::Fresh,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
 #[serde(rename_all = "lowercase")]

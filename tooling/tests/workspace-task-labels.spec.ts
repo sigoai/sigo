@@ -14,7 +14,6 @@ import {
 } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 import { taskViewTab } from "./task-toolbar.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 async function verifyTaskLabels(browser: Browser, platform: ProjectPlatform) {
   const fixture = await startProjectAcceptance(browser, platform);
@@ -42,7 +41,7 @@ async function verifyTaskLabels(browser: Browser, platform: ProjectPlatform) {
     });
 
     const page = await fixture.openMember();
-    await workspacePageRow(page, "Tasks").click();
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     const row = page.locator('[data-slot="task-row"]').filter({ hasText: "Fix Safari pay click" });
     const task = row.getByRole("link", { name: /Fix Safari pay click/ });
     const overflow = row.getByRole("button", { name: "+1" });
@@ -194,7 +193,7 @@ async function verifyTaskLabels(browser: Browser, platform: ProjectPlatform) {
 
     if (platform === "web") {
       const guest = await fixture.openGuest();
-      await workspacePageRow(guest, "Tasks").click();
+      await guest.getByRole("tab", { name: "Tasks", exact: true }).click();
       await guest.getByRole("link", { name: /Fix Safari pay click/ }).click();
       const guestProperties = guest.getByRole("complementary", { name: "Properties" });
       await expect(guestProperties.getByText("Checkout", { exact: true })).toBeVisible();
@@ -241,7 +240,7 @@ async function verifyNewTaskLabels(browser: Browser, platform: ProjectPlatform) 
       },
     });
     const page = await fixture.openMember();
-    await workspacePageRow(page, "Tasks").press("Enter");
+    await page.getByRole("tab", { name: "Tasks", exact: true }).press("Enter");
     await expect(page.getByRole("link", { name: /Fix Safari pay button/ })).toBeVisible();
     const open = page.getByRole("button", { name: "New Task", exact: true });
     await open.press("Enter");
@@ -328,7 +327,7 @@ async function verifyNewTaskLabels(browser: Browser, platform: ProjectPlatform) 
     ]);
     await field.press("Escape");
     const observer = await fixture.openOwner();
-    await workspacePageRow(observer, "Tasks").click();
+    await observer.getByRole("tab", { name: "Tasks", exact: true }).click();
     const created = observer
       .locator('[data-slot="task-row"]')
       .filter({ hasText: "Fix Safari pay click" });
