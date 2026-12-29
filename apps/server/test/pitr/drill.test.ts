@@ -12,7 +12,16 @@ it("requires authorization and compares two real synthetic Workspace snapshots b
   try {
     execFileSync(
       join(import.meta.dirname, "..", "..", "node_modules", ".bin", "wrangler"),
-      ["deploy", "--dry-run", "-c", "test/pitr/wrangler.json", "--outdir", dir],
+      [
+        "deploy",
+        "--dry-run",
+        "--name",
+        "sigo-pitr-local-test",
+        "-c",
+        "test/pitr/wrangler.json",
+        "--outdir",
+        dir,
+      ],
       { cwd: join(import.meta.dirname, "..", ".."), stdio: "pipe" },
     );
     const mf = new Miniflare({

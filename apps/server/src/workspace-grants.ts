@@ -270,9 +270,11 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
   async purgeBindings(id: string) {
     if (!(await this.confirmedPurge(id)))
       throw new Error("Missing permanent Workspace purge decision");
-    const bindings = this.log.bindings(id);
-    for (const binding of bindings) await disposeRooms(this.env, this.ctx.storage.sql, binding);
-    return bindings;
+    for (const binding of this.log.bindings(id)) {
+      // Run retryable purge hooks before sweeping rooms absent from the store's registry.
+      await this.env.WORKSPACE_STORE.getByName(binding).notifyWorkspacePurged();
+      await disposeRooms(this.env, this.ctx.storage.sql, binding);
+    }
   }
 
   async confirmedPurge(id: string) {

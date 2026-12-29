@@ -216,9 +216,7 @@ export function createWorkspaceStorePort(
       (await activeStore(namespace, grants, snapshot.workspaceId)).notifyWorkspaceRestored(
         snapshot,
       ),
-    notifyWorkspacePurged: async (workspaceId) => {
-      const bindings = await grants.getByName(workspaceId).purgeBindings(workspaceId);
-      for (const binding of bindings) await namespace.getByName(binding).notifyWorkspacePurged();
-    },
+    notifyWorkspacePurged: (workspaceId) =>
+      grants.getByName(workspaceId).purgeBindings(workspaceId),
   };
 }

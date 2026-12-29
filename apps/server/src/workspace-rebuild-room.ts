@@ -99,6 +99,9 @@ export abstract class RecoverableCollabRoom extends BaseCollabRoom<CollabRoomBin
   async disposeRetired() {
     if (this.importing) throw new Error("Room import pending");
     await eraseRetired(this.ctx, this.roomEnv.WORKSPACE_GRANTS);
+    this.purged = true;
+    this.collabStorage.resetMigrationFlag();
+    this.resetRoomSeed();
   }
   async importRecoveryRoom(
     frozen: WorkspaceRoute,

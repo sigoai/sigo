@@ -119,5 +119,6 @@ export const WORKSPACE_STORE_KERNEL_MIGRATIONS: NamespaceMigrationSet = {
       name: "pin_workspace_capture",
       sql: "CREATE TABLE ws_capture_index(point_id TEXT NOT NULL,name TEXT PRIMARY KEY,rows INTEGER NOT NULL);",
     },
+    { version: 15, ...dropHistoryBeforeContract(6) },
   ],
 };
