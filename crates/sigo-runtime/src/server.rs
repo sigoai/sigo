@@ -315,6 +315,15 @@ fn follow_connections(
     });
 }
 
+#[cfg(unix)]
+async fn wait_for_signal(signal: Option<tokio::signal::unix::Signal>) {
+    if let Some(mut signal) = signal {
+        signal.recv().await;
+    } else {
+        std::future::pending::<()>().await;
+    }
+}
+
 /// Runs the Runtime host over an already-connected private `UnixStream` using the supplied
 /// [`RuntimeLifecycle`] cancellation hierarchy and [`TaskTracker`].
 pub async fn serve_runtime_unix_stream_with_lifecycle(
@@ -509,8 +518,8 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};
-        let mut sigterm = signal(SignalKind::terminate()).ok();
-        let mut sigint = signal(SignalKind::interrupt()).ok();
+        let sigterm = signal(SignalKind::terminate()).ok();
+        let sigint = signal(SignalKind::interrupt()).ok();
         tokio::select! {
             biased;
             () = lifecycle.runtime_token.cancelled() => {
@@ -520,22 +529,10 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
             () = async { let _ = drain_rx.wait_for(|&v| v).await; } => {
                 drained = true;
             }
-            () = async {
-                if let Some(ref mut s) = sigterm {
-                    s.recv().await;
-                } else {
-                    std::future::pending::<()>().await;
-                }
-            } => {
+            () = wait_for_signal(sigterm) => {
                 session.close("runtime terminated");
             }
-            () = async {
-                if let Some(ref mut s) = sigint {
-                    s.recv().await;
-                } else {
-                    std::future::pending::<()>().await;
-                }
-            } => {
+            () = wait_for_signal(sigint) => {
                 session.close("runtime interrupted");
             }
         }
