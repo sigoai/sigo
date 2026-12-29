@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 
-import { writeRecoveryNotice } from "../../apps/server/src/workspace-recovery-notice.ts";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { grantRpc } from "../../apps/server/test/grant-fixtures.ts";
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
@@ -31,14 +30,14 @@ test("a frozen Workspace shows the full three-day recovery window and keeps its 
     const command = { type: "freeze", bindingId: workspaceId, recoveryGeneration: 1, operationId };
     await grantRpc(db, workspaceId, "recovery", { subject: JSON.stringify(command) });
     const frozenAt = Date.UTC(2026, 11, 24, 11);
-    await writeRecoveryNotice(db, {
-      workspaceId,
-      operationId,
-      recoveryGeneration: 2,
-      pointAt: Date.UTC(2026, 11, 21, 11),
-      frozenAt,
-      updatedAt: frozenAt,
-    });
+    await db
+      .prepare(
+        `INSERT INTO workspace_recovery_notices
+         (workspace_id, operation_id, recovery_generation, point_at, frozen_at, updated_at)
+         VALUES (?, ?, 2, ?, ?, ?)`,
+      )
+      .bind(workspaceId, operationId, Date.UTC(2026, 11, 21, 11), frozenAt, frozenAt)
+      .run();
     await signInAs(page, site.service, owner.sessionToken);
     await page.goto(site.entry + "&workspaces=" + workspaceId);
     await expect(page.getByText("Pausing Workspace changes")).toBeVisible();
