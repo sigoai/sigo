@@ -50,7 +50,7 @@ export function BotProposalLine({
         <span
           aria-label="Needs you"
           role="img"
-          className="size-2 rounded-full bg-status-attention"
+          className="size-2 rounded-capsule bg-status-attention"
         />
       )}
       <ChevronRight aria-hidden="true" className="size-3 flex-none" />
