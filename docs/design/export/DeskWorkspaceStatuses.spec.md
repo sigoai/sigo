@@ -3,7 +3,7 @@
 # Desktop · Workspace settings · Statuses (DeskWorkspaceStatuses)
 
 - Source: [DeskWorkspaceStatuses.dc.html](../DeskWorkspaceStatuses.dc.html)
-- Source hash: `sha256:f940473e0b020ea4`
+- Source hash: `sha256:1a4dff765b28ca53`
 - Page title: Desktop · Workspace settings · Statuses
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -253,7 +253,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Backlog”
 - “Worth doing some day. Nobody has planned it yet.”
-- “Planned”
+- “Todo”
 - “Unstarted”
 - “Agreed to do, but not picked for this week.”
 - “Next up”
@@ -267,7 +267,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The reviewer asked for changes. The owner picks it up again.”
 - “Staging”
 - “Merged after review and on staging. Check it there before the release.”
-- “Accepted”
+- “Done”
 - “Completed”
 - “The work is done and accepted, by review or by hand.”
 - “Canceled”

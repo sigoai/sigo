@@ -55,7 +55,7 @@ afterEach(async () => {
 });
 
 describe("Workspace Tasks domain rules (Seam 1)", () => {
-  it("seeds 8 default statuses, defaults new Tasks to Planned, merges concurrent field edits via per-field LWW, and records Activity events", async () => {
+  it("seeds 8 default statuses, defaults new Tasks to Todo, merges concurrent field edits via per-field LWW, and records Activity events", async () => {
     const service = await startService();
     activeService = service;
     const d1 = await service.d1();
@@ -151,7 +151,7 @@ describe("Workspace Tasks domain rules (Seam 1)", () => {
         })
         .toBe(true);
 
-      // Manual move to Accepted records "marked accepted without review".
+      // Manual move to Done records "marked accepted without review".
       await updateTaskOptimistically(sessionMei, {
         id: created.id,
         statusId: "status_accepted",

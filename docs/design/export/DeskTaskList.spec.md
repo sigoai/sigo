@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:09ad2272cebed362`
+- Source hash: `sha256:3b21695cc7cf7297`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -926,13 +926,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “A”
 - “Z”
 - “Backlog”
-- “Planned”
+- “Todo”
 - “Next up”
 - “In progress”
 - “In review”
 - “Changes requested”
 - “Staging”
-- “Accepted”
+- “Done”
 - “Canceled”
 - “Duplicate”
 - “M5.2 8.3l1.9 1.9 3.7-4.1”
@@ -1098,7 +1098,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Open bugs”
 - “Checkout launch”
 - “My week”
-- “PAY-38 moved to Accepted”
+- “PAY-38 moved to Done”
 - “PAY-41 moved to In progress”
 - “That View is not available”
 - “It was deleted, or only its creator can see it.”

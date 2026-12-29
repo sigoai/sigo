@@ -13,6 +13,7 @@ import {
 } from "./task-label-migration.ts";
 import { migrateTaskManualOrder, normalizeManualOrderKeys } from "./task-manual-order-migration.ts";
 import { migrateTaskStatuses } from "./task-status-migration.ts";
+import { renameDefaultTaskStatuses } from "./task-status-rename-migration.ts";
 import { migrateSubTaskOrder } from "./task-sub-task-order-migration.ts";
 import { rebuildOrderedTasksSql } from "./task-tree-migration.ts";
 import { CREATE_TASK_VIEWS_SQL } from "./task-view-migration.ts";
@@ -397,5 +398,6 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
     },
     { version: 40, name: "task_work", sql: taskWorkSql },
     { version: 41, name: "task_batch_work_guard", sql: taskBatchWorkGuardSql },
+    { version: 42, name: "rename_default_task_statuses", sql: renameDefaultTaskStatuses },
   ],
 };

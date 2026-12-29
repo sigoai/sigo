@@ -75,7 +75,7 @@ describe("Task pure domain rules", () => {
       },
       {
         id: "status_planned",
-        name: "Planned",
+        name: "Todo",
         category: "unstarted",
         color: "label-gray",
         roles: ["new_task"],
@@ -103,7 +103,7 @@ describe("Task pure domain rules", () => {
       },
       {
         id: "status_accepted",
-        name: "Accepted",
+        name: "Done",
         category: "completed",
         color: "label-green",
         roles: ["accepted"],
@@ -124,7 +124,7 @@ describe("Task pure domain rules", () => {
       },
     ]);
     expect(findTaskStatusByRole(DEFAULT_TASK_STATUSES, "new_task")).toMatchObject({
-      name: "Planned",
+      name: "Todo",
       roles: ["new_task"],
     });
   });

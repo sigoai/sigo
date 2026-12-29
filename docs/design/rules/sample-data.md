@@ -117,8 +117,8 @@ From the first one comes the proposed Task `Make the payout export faster`, `Ask
 | PAY-39 | Refund flow for partial captures                | In progress       | Leen     |                  | Payments v2     | Claude Code on Leen’s MacBook, 2h            |
 | PAY-46 | Apple Pay on web checkout                       | Next up           | zio-314  | Jan 8            | Payments v2     |                                              |
 | PAY-45 | Safari 16 Apple Pay sheet fallback              | Next up           | Mei      |                  | Payments v2     | sub-task of PAY-40                           |
-| PAY-44 | Reconcile failed payouts                        | Planned           | Mei      |                  | Instant payouts | waits for PAY-39                             |
-| PAY-42 | Remove the legacy coupon table                  | Planned           | Mei      |                  |                 |                                              |
+| PAY-44 | Reconcile failed payouts                        | Todo              | Mei      |                  | Instant payouts | waits for PAY-39                             |
+| PAY-42 | Remove the legacy coupon table                  | Todo              | Mei      |                  |                 |                                              |
 | PAY-49 | Audit payout CSV export                         | Backlog           | zio-314  |                  | Instant payouts |                                              |
 | PAY-48 | Saved cards for returning customers             | Backlog           | nobody   |                  | Payments v2     |                                              |
 
@@ -126,18 +126,18 @@ From the first one comes the proposed Task `Make the payout export faster`, `Ask
 
 | Key    | Title                                       | Status    | Assignee      | Project                          |
 | ------ | ------------------------------------------- | --------- | ------------- | -------------------------------- |
-| PAY-37 | Checkout button redesign                    | Accepted  | zio-314       | Payments v2                      |
-| PAY-35 | Read the saved card aloud in the card menu  | Accepted  | zio-314       | Payments v2                      |
-| PAY-34 | Check the pay window with pop-ups blocked   | Accepted  | Mei           | Payments v2 (sub-task of PAY-40) |
-| PAY-33 | Reproduce the reports on Safari 16 and 17   | Accepted  | Mei           | Payments v2 (sub-task of PAY-40) |
-| PAY-50 | Reproduce in Safari 17 with a WebKit trace  | Accepted  | Iris          | Payments v2                      |
-| PAY-59 | Refund a whole order                        | Accepted  | Leen          | Payments v2 (sub-task of PAY-39) |
-| PAY-29 | Pay button text wraps in German             | Accepted  | zio-314       | Payments v2                      |
-| PAY-30 | Download the payout report by month         | Accepted  | Iris          | Instant payouts                  |
-| PAY-32 | Move webhooks to the new queue              | Accepted  | PR acceptance | Webhook queue                    |
-| PAY-28 | Receipts arrive twice after a webhook retry | Accepted  | Leen          | Webhook queue                    |
-| PAY-31 | Remove the old deploy script                | Accepted  | zio-314       |                                  |
-| PAY-27 | Archive the 2024 invoices                   | Accepted  | Mei           |                                  |
+| PAY-37 | Checkout button redesign                    | Done      | zio-314       | Payments v2                      |
+| PAY-35 | Read the saved card aloud in the card menu  | Done      | zio-314       | Payments v2                      |
+| PAY-34 | Check the pay window with pop-ups blocked   | Done      | Mei           | Payments v2 (sub-task of PAY-40) |
+| PAY-33 | Reproduce the reports on Safari 16 and 17   | Done      | Mei           | Payments v2 (sub-task of PAY-40) |
+| PAY-50 | Reproduce in Safari 17 with a WebKit trace  | Done      | Iris          | Payments v2                      |
+| PAY-59 | Refund a whole order                        | Done      | Leen          | Payments v2 (sub-task of PAY-39) |
+| PAY-29 | Pay button text wraps in German             | Done      | zio-314       | Payments v2                      |
+| PAY-30 | Download the payout report by month         | Done      | Iris          | Instant payouts                  |
+| PAY-32 | Move webhooks to the new queue              | Done      | PR acceptance | Webhook queue                    |
+| PAY-28 | Receipts arrive twice after a webhook retry | Done      | Leen          | Webhook queue                    |
+| PAY-31 | Remove the old deploy script                | Done      | zio-314       |                                  |
+| PAY-27 | Archive the 2024 invoices                   | Done      | Mei           |                                  |
 | PAY-47 | Support Safari 15                           | Canceled  | nobody        | (sub-task of PAY-40)             |
 | PAY-62 | Try the headless browser renderer           | Canceled  | Mei           |                                  |
 | PAY-63 | Keep both renderers behind a switch         | Canceled  | Mei           |                                  |

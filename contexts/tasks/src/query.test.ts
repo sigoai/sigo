@@ -373,9 +373,9 @@ describe("Task local query engine", () => {
       { category: "started", name: "In review", label: "In review" },
       { category: "started", name: "In progress", label: "In progress" },
       { category: "unstarted", name: "Next up", label: "Next up" },
-      { category: "unstarted", name: "Planned", label: "Planned" },
+      { category: "unstarted", name: "Todo", label: "Todo" },
       { category: "backlog", name: "Backlog", label: "Backlog" },
-      { category: "completed", name: "Accepted", label: "Accepted" },
+      { category: "completed", name: "Done", label: "Done" },
       { category: "canceled", name: "Duplicate", label: "Duplicate" },
     ]);
     expect(result.groups.slice(0, -2).every((group) => !group.defaultFolded)).toBe(true);
@@ -384,7 +384,7 @@ describe("Task local query engine", () => {
     );
     expect(result.groups.at(-2)).toMatchObject({
       statusId: "status_accepted",
-      status: { id: "status_accepted", name: "Accepted", category: "completed" },
+      status: { id: "status_accepted", name: "Done", category: "completed" },
       count: 1,
       tasks: [{ id: "t-done" }],
     });
@@ -410,13 +410,13 @@ describe("Task local query engine", () => {
         id: "accepted-high",
         statusId: "status_accepted",
         priority: "high",
-        title: "Accepted high",
+        title: "Done high",
       }),
       makeTask({
         id: "accepted-low",
         statusId: "status_accepted",
         priority: "low",
-        title: "Accepted low",
+        title: "Done low",
       }),
       makeTask({
         id: "shipped",

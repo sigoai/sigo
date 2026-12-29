@@ -128,5 +128,6 @@ export {
   type SyncCollectionStep,
   type SyncContractStep,
   type SyncMutationStep,
+  type SyncQueryStep,
   type WorkspaceSyncAdapter,
 } from "./server/workspace-sync-adapter.ts";

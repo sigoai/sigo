@@ -29,8 +29,8 @@ async function verifyStatusSettings(browser: Browser, platform: ProjectPlatform)
         { exact: true },
       ),
     ).toBeVisible();
-    await expect(statusRow(settings, "Planned")).toContainText("Add when to use it");
-    await expect(statusRow(settings, "Planned")).toContainText("New Tasks");
+    await expect(statusRow(settings, "Todo")).toContainText("Add when to use it");
+    await expect(statusRow(settings, "Todo")).toContainText("New Tasks");
     const capture = (state: string) =>
       captureProjectDesign(member, platform, "DeskWorkspaceStatuses", { state });
     await capture("owner");
@@ -203,7 +203,7 @@ async function verifyStatusSettings(browser: Browser, platform: ProjectPlatform)
       });
       await member.mouse.up();
     };
-    await dragTo("Planned");
+    await dragTo("Todo");
     expect(await order()).toEqual(["In progress", "In review", "Changes requested", "Staging QA"]);
     await dragTo("In progress");
     await expect(notice).toContainText("Staging QA moved");

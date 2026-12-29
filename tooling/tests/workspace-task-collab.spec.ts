@@ -586,7 +586,7 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
       await addWorkspaceMember(d1, workspace.id, mei, { invitedBy: leen });
       await addWorkspaceMember(d1, workspace.id, guest, { role: "guest", via: "link" });
 
-      // Seed one open Task (PAY-1) and one closed Accepted Task (PAY-2) via markdown source.
+      // Seed one open Task (PAY-1) and one closed Done Task (PAY-2) via markdown source.
       await createTaskViaRpc(service, leen.sessionToken, workspace.id, {
         title: "Open prefetched task",
         statusId: "status_planned",
@@ -651,8 +651,8 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
       await expect(editor).toContainText("Edited open task offline");
       await page.getByRole("button", { name: "Payments", exact: true }).click();
 
-      // Expand Accepted group & open PAY-2 (closed, never opened on this device) -> read-only + quiet notice!
-      await page.getByRole("button", { name: /Accepted/ }).click();
+      // Expand Done group & open PAY-2 (closed, never opened on this device) -> read-only + quiet notice!
+      await page.getByRole("button", { name: /Done/ }).click();
       await page.getByText("Closed unprefetched task").click();
       const closedNotice = page.locator('[data-slot="task-offline-closed-notice"]');
       await expect(closedNotice).toBeVisible({ timeout: 10_000 });

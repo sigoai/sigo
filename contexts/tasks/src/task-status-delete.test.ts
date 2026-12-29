@@ -116,12 +116,12 @@ describe("Task status delete is a merge", () => {
     const f = await fixture();
     try {
       await f.create("staging", "Staging", "started");
-      // Staging is open; Accepted is Completed.
+      // Staging is open; Done is Completed.
       await expect(f.del("staging", "status_accepted")).rejects.toMatchObject({
         code: "INVALID_MUTATION",
         message: "A Started status can only merge into an open status.",
       });
-      // Accepted is Completed; Staging is open.
+      // Done is Completed; Staging is open.
       await expect(f.del("status_accepted", "staging")).rejects.toMatchObject({
         code: "INVALID_MUTATION",
         message: "A Completed status can only merge into a Completed status.",
@@ -477,7 +477,7 @@ describe("Task status delete is a merge", () => {
       expect(moved).toMatchObject({ fromValue: "status_planned", toValue: "staging" });
       const names = new Map((await f.statuses()).map((status) => [status.id, status.name]));
       expect(moved && formatTaskEventSummary(moved, { statusNames: names })).toBe(
-        "Leen moved from Planned to Staging",
+        "Leen moved from Todo to Staging",
       );
       // The deleted row remains visible in the synced collection for historical labels.
       expect(names.get("staging")).toBe("Staging");

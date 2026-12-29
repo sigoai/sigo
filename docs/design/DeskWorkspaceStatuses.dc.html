@@ -226,23 +226,23 @@ class Component extends DCLogic {
     // Every new Workspace starts with the ADR-0088 default set, Duplicate included (a second Canceled status that holds Duplicates); Next up and Staging are Payments' own
     let data = [
       ['Backlog', 'Backlog', 'label-gray', 'Worth doing some day. Nobody has planned it yet.', 2],
-      ['Planned', 'Unstarted', 'label-gray', 'Agreed to do, but not picked for this week.', 2],
+      ['Todo', 'Unstarted', 'label-gray', 'Agreed to do, but not picked for this week.', 2],
       ['Next up', 'Unstarted', 'label-teal', 'Picked for this week. Start these first.', 2],
       ['In progress', 'Started', 'label-yellow', 'Someone or a Bot is working on it.', 2],
       ['In review', 'Started', 'label-blue', 'A delivery waits for its reviewer.', 2],
       ['Changes requested', 'Started', 'label-red', 'The reviewer asked for changes. The owner picks it up again.', 1],
       ['Staging', 'Started', 'label-violet', 'Merged after review and on staging. Check it there before the release.', 4],
-      ['Accepted', 'Completed', 'label-green', 'The work is done and accepted, by review or by hand.', 12],
+      ['Done', 'Completed', 'label-green', 'The work is done and accepted, by review or by hand.', 12],
       ['Canceled', 'Canceled', 'label-gray', '', 3],
       ['Duplicate', 'Canceled', 'label-gray', 'The same work as another Task. Link to it.', 1]
     ];
     // Roles in the order of the What Sigo moves by itself: [name, row label, holder]
     let roles = [
-      ['New Tasks', 'A Task is new', 'Planned'],
+      ['New Tasks', 'A Task is new', 'Todo'],
       ['Delegated work', 'A Bot starts work', 'In progress'],
       ['Review requests', 'Someone asks for review', 'In review'],
       ['Change requests', 'Changes are requested', 'Changes requested'],
-      ['Accepted work', 'The work is accepted', 'Accepted'],
+      ['Accepted work', 'The work is accepted', 'Done'],
       ['Canceled Tasks', 'A Task is canceled', 'Canceled'],
       ['Duplicates', 'A Task is a duplicate', 'Duplicate']
     ];
@@ -271,7 +271,7 @@ class Component extends DCLogic {
     const fracOf = (name) => { const i = started.indexOf(name); return started.length === 1 ? 0.5 : 0.25 + 0.5 * i / (started.length - 1); };
     const glyphOf = (name, tone) => { const s = data.find((d) => d[0] === name); return shape(s[1], tone ?? s[2], fracOf(name)); };
 
-    const target = is('menu', 'delete') ? 'Staging' : is('delete-role') ? 'In review' : is('menu-blocked') ? 'Accepted' : '';
+    const target = is('menu', 'delete') ? 'Staging' : is('delete-role') ? 'In review' : is('menu-blocked') ? 'Done' : '';
     const onRoles = is('roles', 'role-moved');
     const cats = ['Backlog', 'Unstarted', 'Started', 'Completed', 'Canceled'].map((cat) => { const inside = data.filter((s) => s[1] === cat);
       return { name: cat, rows: inside.map(([name, , , about, count], i) => { const on = name === target, menu = on && is('menu', 'menu-blocked');

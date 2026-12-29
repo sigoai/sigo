@@ -19,9 +19,13 @@ function brokenEntries(base, next, section) {
   });
 }
 
-function checkCollection(name, step, older, newer, fail) {
-  if (!older) return fail(`names collection ${name}, which v${step.from} does not have`);
-  const { toOlder, examples } = step.collections[name];
+function checkCollection(name, step, base, next, fail) {
+  const { olderName = name, toOlder, examples } = step.collections[name];
+  const older = base.collections[olderName];
+  const newer = next.collections[name];
+  if (!older) return fail(`names collection ${olderName}, which v${step.from} does not have`);
+  if (!newer && olderName !== name)
+    return fail(`turns collection ${name} into ${olderName}, but v${next.version} lacks ${name}`);
   for (const [index, row] of examples.entries()) {
     const at = `collection ${name}, example ${index}`;
     if (newer && !parsed(newer, row)) fail(`${at}: is no row of v${step.from + 1}`);
@@ -59,11 +63,15 @@ function checkStep(step, base, next, problems) {
       problems.push(
         `v${next.version} breaks ${section}.${name}, which no step can convert. Change it additively.`,
       );
+  // Collections are keyed by their newer name and mutations by their older one.
+  const converted = {
+    collections: Object.entries(step.collections).map(([name, { olderName }]) => olderName ?? name),
+    mutations: Object.keys(step.mutations),
+  };
   for (const section of ["collections", "mutations"])
     for (const name of brokenEntries(base, next, section))
-      if (!Object.hasOwn(step[section], name)) fail(`does not convert ${section}.${name}`);
-  for (const name of Object.keys(step.collections))
-    checkCollection(name, step, base.collections[name], next.collections[name], fail);
+      if (!converted[section].includes(name)) fail(`does not convert ${section}.${name}`);
+  for (const name of Object.keys(step.collections)) checkCollection(name, step, base, next, fail);
   for (const name of Object.keys(step.mutations))
     checkMutation(name, step, base.mutations[name], next, fail);
 }

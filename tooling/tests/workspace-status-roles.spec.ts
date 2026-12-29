@@ -52,11 +52,11 @@ async function verifyStatusRoles(browser: Browser, platform: ProjectPlatform) {
       ),
     ).toBeVisible();
     for (const [rowLabel, holder, allowed] of [
-      ["New Tasks start in", "Planned", "Any Backlog or Unstarted status"],
+      ["New Tasks start in", "Todo", "Any Backlog or Unstarted status"],
       ["When a Bot starts work", "In progress", "Any Started status"],
       ["When review is requested", "In review", "Any Started status"],
       ["When changes are requested", "Changes requested", "Any Started status"],
-      ["When work is accepted", "Accepted", "Any Completed status"],
+      ["When work is accepted", "Done", "Any Completed status"],
       ["When a Task is canceled", "Canceled", "Any Canceled status"],
       ["When a Task is a duplicate", "Duplicate", "Any Canceled status"],
     ] as const) {
@@ -65,21 +65,19 @@ async function verifyStatusRoles(browser: Browser, platform: ProjectPlatform) {
       ).toBeVisible();
       await expect(settings.getByText(allowed, { exact: true }).first()).toBeVisible();
     }
-    await expect(statusRow(settings, "Planned")).toContainText("New Tasks");
+    await expect(statusRow(settings, "Todo")).toContainText("New Tasks");
     const notice = settings.locator('[data-slot="workspace-status-notice"]');
     const capture = (state: string) =>
       captureProjectDesign(member, platform, "DeskWorkspaceStatuses", { state });
 
-    await settings
-      .getByRole("button", { name: "New Tasks start in: Planned", exact: true })
-      .click();
+    await settings.getByRole("button", { name: "New Tasks start in: Todo", exact: true }).click();
     const rolePicker = member.getByRole("dialog", { name: "New Tasks start in" });
     const roleInput = rolePicker.getByRole("combobox", { name: "New Tasks start in…" });
     await expect(roleInput).toBeFocused();
     await expect(rolePicker.getByText("Any Backlog or Unstarted status")).toHaveCount(0);
     await expect(rolePicker.getByRole("option", { name: "Backlog", exact: true })).toBeVisible();
     await expect(
-      rolePicker.getByRole("option", { name: "Planned, current", exact: true }),
+      rolePicker.getByRole("option", { name: "Todo, current", exact: true }),
     ).toBeVisible();
     await expect(rolePicker.getByRole("option", { name: "Next up", exact: true })).toBeVisible();
     await expect(rolePicker.getByRole("option", { name: /In progress/ })).toHaveCount(0);
@@ -101,16 +99,16 @@ async function verifyStatusRoles(browser: Browser, platform: ProjectPlatform) {
     await expect(
       settings.getByRole("button", { name: "New Tasks start in: Next up", exact: true }),
     ).toBeVisible();
-    await expect(statusRow(settings, "Planned")).not.toContainText("New Tasks");
+    await expect(statusRow(settings, "Todo")).not.toContainText("New Tasks");
     await expect(statusRow(settings, "Next up")).toContainText("New Tasks");
     await capture("role-moved");
 
     await notice.getByRole("button", { name: /Undo/ }).click();
     await expect(notice).toHaveCount(0);
     await expect(
-      settings.getByRole("button", { name: "New Tasks start in: Planned", exact: true }),
+      settings.getByRole("button", { name: "New Tasks start in: Todo", exact: true }),
     ).toBeVisible();
-    await expect(statusRow(settings, "Planned")).toContainText("New Tasks");
+    await expect(statusRow(settings, "Todo")).toContainText("New Tasks");
     await expect(statusRow(settings, "Next up")).not.toContainText("New Tasks");
 
     await settings
@@ -126,7 +124,7 @@ async function verifyStatusRoles(browser: Browser, platform: ProjectPlatform) {
     await expect(
       reviewPicker.getByRole("option", { name: "Changes requested", exact: true }),
     ).toBeVisible();
-    await expect(reviewPicker.getByRole("option", { name: /Planned/ })).toHaveCount(0);
+    await expect(reviewPicker.getByRole("option", { name: /Todo/ })).toHaveCount(0);
     await expect(
       reviewPicker.getByText("Review requests can only go to a Started status.", {
         exact: true,
@@ -174,9 +172,7 @@ async function verifyStatusRoles(browser: Browser, platform: ProjectPlatform) {
     ).toBeVisible();
     await capture("undo-refused");
 
-    await settings
-      .getByRole("button", { name: "New Tasks start in: Planned", exact: true })
-      .click();
+    await settings.getByRole("button", { name: "New Tasks start in: Todo", exact: true }).click();
     const nextPicker = member.getByRole("dialog", { name: "New Tasks start in" });
     await nextPicker.getByRole("option", { name: "Next up", exact: true }).click();
     await expect(notice).toContainText("New Tasks now start in Next up");

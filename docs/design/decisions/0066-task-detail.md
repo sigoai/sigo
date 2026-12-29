@@ -23,7 +23,7 @@ The Task detail is where delegation, execution, delivery evidence, review, GitHu
 
   | State                              | Primary button                         |
   | ---------------------------------- | -------------------------------------- |
-  | Planned, no Bot                    | `Assign`                               |
+  | Todo, no Bot                       | `Assign`                               |
   | Delivery published, no open review | `Request review…`                      |
   | In review, I am the reviewer       | none; decision is on the delivery card |
   | Latest attempt failed              | `Retry`                                |

@@ -14,6 +14,7 @@ import {
 } from "@sigo/workspaces/client";
 import {
   WORKSPACE_SYNC_CONTRACT_HEADER,
+  WORKSPACE_SYNC_CONTRACT_OLDEST_VERSION,
   WORKSPACE_SYNC_CONTRACT_VERSION,
   WORKSPACE_SYNC_PROTOCOL,
   workspaceSyncPath,
@@ -28,6 +29,7 @@ import { startService, type TestService } from "./service.ts";
 import { createControllableMiniflareNetwork } from "./workspace-sync-test-network.ts";
 
 const CURRENT = WORKSPACE_SYNC_CONTRACT_VERSION;
+const UNSERVED = WORKSPACE_SYNC_CONTRACT_OLDEST_VERSION - 1;
 const refusal = { type: "upgrade_required", requiredVersion: CURRENT };
 
 let service: TestService | undefined;
@@ -90,7 +92,7 @@ async function drain(response: Awaited<ReturnType<typeof upgrade>>) {
 }
 
 describe("Workspace sync contract version", () => {
-  it("connects the current version and refuses every other one after membership", async () => {
+  it("connects the current version and refuses one it does not serve after membership", async () => {
     const { service: target, owner, outsider, workspaceId } = await setup();
     const token = owner.sessionToken;
 
@@ -100,7 +102,7 @@ describe("Workspace sync contract version", () => {
     current.webSocket?.accept();
     current.webSocket?.close();
 
-    for (const version of [CURRENT - 1, CURRENT + 1]) {
+    for (const version of [UNSERVED, CURRENT + 1]) {
       const protocol = `sigo-workspace-sync.v${String(version)}`;
       const refused = await upgrade(target, workspaceId, `${protocol}, ${token}`);
       expect(refused.status).toBe(101);
@@ -155,7 +157,7 @@ describe("Workspace sync contract version", () => {
     // The Service moves ahead of this client: the same build now states an older version.
     let outdated = false;
     const states = (value: string) =>
-      outdated ? value.replace(/v\d+$/, `v${String(CURRENT - 1)}`) : value;
+      outdated ? value.replace(/v\d+$/, `v${String(UNSERVED)}`) : value;
     const options = {
       workspaceId,
       serviceOrigin: target.origin.origin,
@@ -170,7 +172,7 @@ describe("Workspace sync contract version", () => {
       },
       fetch: async (input, init) => {
         const request = new Request(input, init);
-        if (outdated) request.headers.set(WORKSPACE_SYNC_CONTRACT_HEADER, String(CURRENT - 1));
+        if (outdated) request.headers.set(WORKSPACE_SYNC_CONTRACT_HEADER, String(UNSERVED));
         return network.fetch(request);
       },
     } satisfies OpenWorkspaceSyncSessionOptions;

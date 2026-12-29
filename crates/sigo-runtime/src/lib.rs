@@ -233,7 +233,7 @@ mod tests {
             .get_bot(
                 &GetBotRequest {
                     bot_id: bot_id.clone(),
-                    protocol_version: sigo_bots::BOT_CONVERSATION_PROTOCOL_VERSION,
+                    protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
                 },
                 RpcCallOptions::default(),
             )
@@ -354,7 +354,7 @@ mod tests {
             .get_bot(
                 &GetBotRequest {
                     bot_id: bot_id.clone(),
-                    protocol_version: sigo_bots::BOT_CONVERSATION_PROTOCOL_VERSION,
+                    protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
                 },
                 RpcCallOptions::default(),
             )

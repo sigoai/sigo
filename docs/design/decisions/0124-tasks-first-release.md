@@ -41,7 +41,7 @@ Decisions 0065-0075 describe the full Task surface. This decision fixes what shi
 
 ### Status moves before review exists
 
-- Until delivery and review ship, every status is reachable from the status menu by hand. Moving to `Accepted` by hand records "marked accepted without review", as in 0071.
+- Until delivery and review ship, every status is reachable from the status menu by hand. Moving to `Done` by hand records "marked accepted without review", as in 0071.
 
 ### Task owner and roles
 

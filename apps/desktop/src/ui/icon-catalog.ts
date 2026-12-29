@@ -81,6 +81,7 @@ import shieldSvg from "./assets/icons/shield.svg";
 import slidersHorizontalSvg from "./assets/icons/sliders-horizontal.svg";
 import smartphoneSvg from "./assets/icons/smartphone.svg";
 import sparklesSvg from "./assets/icons/sparkles.svg";
+import squareKanbanSvg from "./assets/icons/square-kanban.svg";
 import squareSvg from "./assets/icons/square.svg";
 import starSvg from "./assets/icons/star.svg";
 import statesSvg from "./assets/icons/states.svg";
@@ -183,6 +184,7 @@ export const ICON_ASSETS = {
   "sliders-horizontal": slidersHorizontalSvg,
   smartphone: smartphoneSvg,
   sparkles: sparklesSvg,
+  "square-kanban": squareKanbanSvg,
   square: squareSvg,
   star: starSvg,
   states: statesSvg,

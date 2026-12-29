@@ -1046,7 +1046,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/sidebar/SidebarAccountRow.tsx#SidebarAccountRow"
+        "component": "apps/desktop/src/sidebar/SidebarFooter.tsx#SidebarFooter"
       },
       "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
       "status": "partial"
@@ -1115,6 +1115,13 @@
           "what": "Closing the page while an answer is held asks first and then does not send it (decision 0173 sends it)",
           "reason": "A browser cannot promise that a request leaves while its page closes, and an answer that may have arrived is worse than one that did not. The card is still there when the page opens again.",
           "ticket": "SIGO-1281"
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The foot of the sidebar is the account with its menu, Explainers and Workspaces, not Tasks and Settings",
+          "reason": "Decision 0239 changes Desktop first. In the browser the account menu is the way to sign out, and Explainers has no other entry."
         },
         {
           "state": {

@@ -132,7 +132,7 @@ describe("WorkspaceStore document_backlinks across Documents, Tasks, and Project
       );
       expect(updated.find((row) => row.sourceType === "task")).toMatchObject({
         title: "Safari pay fix",
-        statusName: "Accepted",
+        statusName: "Done",
         statusCategory: "completed",
         statusColor: "label-green",
       });
@@ -155,7 +155,7 @@ describe("WorkspaceStore document_backlinks across Documents, Tasks, and Project
         }),
       );
       expect(merged.find((row) => row.sourceType === "task")).toMatchObject({
-        statusName: "Accepted",
+        statusName: "Done",
         statusCategory: "completed",
         statusColor: "label-green",
       });

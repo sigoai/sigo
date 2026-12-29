@@ -26,7 +26,7 @@ The Task list ([0065](./0065-task-first-class.md)) was a single grouped list wit
 - **Display options** popover (the sliders button): `Grouping` (Status, Priority, Owner, Label, No grouping), `Ordering` (Priority, Last updated, Created, Due date), `Show sub-tasks`, `Completed Tasks` (All, Past week, None), and toggles for the properties shown on rows and cards: Priority, Labels, Due date, Sub-task progress, Links, Owner, Bot, Updated.
 - **Filters** add Priority, Labels, Relations (Blocked, Blocking, Has sub-tasks, Is sub-task), Due date, and Creator to Owner, Bot, and Status.
 - **List rows** (left to right): priority glyph, number, status glyph, parent prefix (`PAY-40 ›`, muted), title, up to two labels then `+N`, blocked glyph with count, sub-task progress, due date, owner avatar, Bot avatar, updated time.
-- **Group order** in List follows the categories: Started (In review, Changes requested, In progress), Unstarted (Planned), Backlog, then folded Completed and Canceled lines.
+- **Group order** in List follows the categories: Started (In review, Changes requested, In progress), Unstarted (Todo), Backlog, then folded Completed and Canceled lines.
 - **Bulk edit**: a checkbox appears on row hover; selecting rows (also `X`, `Shift`-click) shows a floating bar at the bottom: "3 selected", `Status`, `Priority`, `Labels`, `Owner`, `Move to another Workspace`, `Delete`, and a close button.
 - **Keyboard**: `C` new Task, `S` status, `P` priority, `L` labels, `A` owner, `Shift D` due date, `X` select, `⌘⇧P` set parent. Menus show these keys.
 

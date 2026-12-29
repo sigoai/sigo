@@ -167,7 +167,7 @@ pub(super) fn validate(
                         item["kind"] == "assistant_message"
                             && item["turnId"] == hit.turn_id.as_str()
                     })
-                    .and_then(|item| item["parts"][0]["text"].as_str())
+                    .and_then(|item| item.pointer("/parts/0/text")?.as_str())
                     .is_some_and(|text| hit.matches_report(text))
         {
             return Err(MigrationError::BundleMismatch);

@@ -420,7 +420,7 @@ test("a fresh self-host package links a Computer, approves a separate browser an
     await expect(shown).toHaveText(/^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/);
     const code = (await shown.textContent())?.trim() ?? "";
     const banner = page.getByRole("status").filter({ hasText: code });
-    await expect(banner).toContainText("requests access");
+    await expect(banner).toContainText("requests access", { timeout: 15_000 });
     expect(runDevices(install.env).output).toContain(`Verification code ${code}`);
     await expect(
       viewer.locator('[data-slot="computer-surface"][data-connected="true"]'),

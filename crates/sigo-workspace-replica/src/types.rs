@@ -336,8 +336,8 @@ pub fn default_task_statuses() -> Vec<TaskStatusRow> {
         },
         TaskStatusRow {
             id: "status_planned".parse().expect("valid built-in status ID"),
-            name: "Planned".to_owned(),
-            name_key: "planned".to_owned(),
+            name: "Todo".to_owned(),
+            name_key: "todo".to_owned(),
             description: String::new(),
             color: "label-gray".to_owned(),
             category: TaskStatusCategory::Unstarted,
@@ -406,8 +406,8 @@ pub fn default_task_statuses() -> Vec<TaskStatusRow> {
         },
         TaskStatusRow {
             id: "status_accepted".parse().expect("valid built-in status ID"),
-            name: "Accepted".to_owned(),
-            name_key: "accepted".to_owned(),
+            name: "Done".to_owned(),
+            name_key: "done".to_owned(),
             description: String::new(),
             color: "label-green".to_owned(),
             category: TaskStatusCategory::Completed,

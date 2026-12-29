@@ -268,7 +268,7 @@ workTest(
     );
     const reject = async (number: string, message: string, next: string) =>
       refusal(await call("task", "start", number, "--json"), message, next);
-    create("Closed", "--status", "Accepted");
+    create("Closed", "--status", "Done");
     await reject("PAY-3", "This Task is closed.", "Reopen the Task before starting work.");
     create("Canceled", "--status", "Canceled");
     await reject("PAY-4", "This Task is canceled.", "Reopen the Task before starting work.");

@@ -552,11 +552,8 @@ test("Two members and a Guest follow the same sub-task lifecycle", async ({ brow
     }
 
     await openTask(member);
-    await member
-      .getByRole("button", { name: "Status: Planned", exact: true })
-      .first()
-      .press("Enter");
-    await member.getByRole("option", { name: "Accepted", exact: true }).press("Enter");
+    await member.getByRole("button", { name: "Status: Todo", exact: true }).first().press("Enter");
+    await member.getByRole("option", { name: "Done", exact: true }).press("Enter");
     await observe(
       "complete all",
       () => member.getByRole("button", { name: "Complete all", exact: true }).press("Enter"),
