@@ -10,6 +10,7 @@ What people said with a Bot in one thread of a chat app, for its owner to read. 
 
 - A list of messages, all at the left: the mark of who said it (18px, phone 24px), the name and the time, then the text. Desktop text is 15 / 24, iOS 17 / 22, Android 16 / 22.
 - Desktop and Web have the source label above the first message; the phone has it in its bar.
+- Images and files of a message stand between its name and its text ([BotAttachments](./BotAttachments.spec.md), [decision 0237](../../design/decisions/0237-images-and-files-stand-with-their-message.md)).
 - What the Bot read for an answer is one quiet line above the answer.
 - In the place of a message field is a quiet block: where to write instead, and at most one button. Desktop `fill-faint` and `radius-card`, phone `surface-card` with a full-width button.
 
@@ -20,7 +21,7 @@ What people said with a Bot in one thread of a chat app, for its owner to read. 
 ## States
 
 - `platform`: desk / ios / android
-- `state`: idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed
+- `state`: idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed / pictures
 
 `working` has `Stop`; `idle`, `asked` and `stopped` have `Start fresh…`. `fresh`, `forgotten`, `ended` and `offline` have no button. After the next message, `fresh` and `forgotten` are `idle` again, with their line where it was. The host shows `loading` only after 300 ms, and `loadingLong` after 10 seconds.
 

@@ -185,7 +185,7 @@ body{margin:0}
 </aside>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["tasks","tasksDetails","tasksEmpty","task","settings","settingsNew","settingsFix","settingsOn","settingsWith","asks","knowledge","model","limits","routines","routinesTrouble","routinesEmpty","skills","connectors","connectorsEmpty","connectorsMenu","connectorsOff","connectorsBroken","connectorsOffline","connectorsLoading","connectorsSlow","connectorsTurnedOff","connectorsReplaced","connectorsAdded","rules","memory","skill","skillOfficial","skillUntrusted","import","importError","outside","outsideOffline","oneOutside","oneOutsideWorking","oneOutsideEnded","oneOutsideOffline"],"default":"tasks"},"bare":{"editor":null},"$preview":{"width":348,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["tasks","tasksDetails","tasksEmpty","task","settings","settingsNew","settingsFix","settingsOn","settingsWith","asks","knowledge","model","limits","routines","routinesTrouble","routinesEmpty","skills","connectors","connectorsEmpty","connectorsMenu","connectorsOff","connectorsBroken","connectorsOffline","connectorsLoading","connectorsSlow","connectorsTurnedOff","connectorsReplaced","connectorsAdded","rules","memory","skill","skillOfficial","skillUntrusted","import","importError","outside","outsideOffline","oneOutside","oneOutsideWorking","oneOutsideEnded","oneOutsideOffline","oneOutsidePictures"],"default":"tasks"},"bare":{"editor":null},"$preview":{"width":348,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -318,7 +318,7 @@ class Component extends DCLogic {
     // The sentence of ADR-0104 stands on the page where the choice is made
     const asks = view !== 'asks' ? null : { levels: [level('When unsure', who + ' answers what it can judge and brings you the rest.', true), level('Every time', 'Every question of an agent comes to you.', false)], always: ['Merging into main', 'Signing in, or a code for it', 'Changing your live database'], access: who + ' answers your agents for you. The agent keeps your access; Sigo does not sandbox it.' };
     const titles = { task: 'Tasks', asks: 'Asks you', knowledge: 'Knowledge', model: 'Model', limits: 'What Sigo makes sure of', routines: 'Routines', routinesTrouble: 'Routines', routinesEmpty: 'Routines', skills: 'Skills', rules: 'Rules', memory: 'Memory', skill: 'Release notes', skillOfficial: 'Issue to pull request', skillUntrusted: 'Team lint', import: 'Add a skill', importError: 'Add a skill', outside: 'Outside conversations', outsideOffline: 'Outside conversations' };
-    const talk = { oneOutside: 'idle', oneOutsideWorking: 'working', oneOutsideEnded: 'ended', oneOutsideOffline: 'offline' }[view] ?? '';
+    const talk = { oneOutside: 'idle', oneOutsideWorking: 'working', oneOutsideEnded: 'ended', oneOutsideOffline: 'offline', oneOutsidePictures: 'pictures' }[view] ?? '';
     const outside = view.startsWith('outside');
     if (wired) titles[view] = 'Connectors';
     if (talk) titles[view] = view === 'oneOutsideEnded' ? 'Can we still support Safari 15?' : 'The payout export times out';

@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:ae1ebc91b053b1bc`
+- Source hash: `sha256:60707eced68c43d1`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | tasks / tasksDetails / tasksEmpty / task / settings / settingsNew / settingsFix / settingsOn / settingsWith / asks / knowledge / model / limits / routines / routinesTrouble / routinesEmpty / skills / connectors / connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded / rules / memory / skill / skillOfficial / skillUntrusted / import / importError / outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline | "tasks" |
+| `view` | enum | tasks / tasksDetails / tasksEmpty / task / settings / settingsNew / settingsFix / settingsOn / settingsWith / asks / knowledge / model / limits / routines / routinesTrouble / routinesEmpty / skills / connectors / connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded / rules / memory / skill / skillOfficial / skillUntrusted / import / importError / outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline / oneOutsidePictures | "tasks" |
 | `bare` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -40,6 +40,7 @@ Manifest records (`docs/design/manifest.json`):
 | view=skills | web | partial | 0 |
 | view=connectors | web | partial | 0 |
 | view=routinesTrouble | web | not-started | 0 |
+| view=oneOutsidePictures | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/export/DeskBotMaterials/`, 2×, not committed):
 
@@ -127,6 +128,8 @@ State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/e
 | view=connectors | light | `DeskBotMaterials/view-connectors.light.png` |
 | view=routinesTrouble | dark | `DeskBotMaterials/view-routinesTrouble.dark.png` |
 | view=routinesTrouble | light | `DeskBotMaterials/view-routinesTrouble.light.png` |
+| view=oneOutsidePictures | dark | `DeskBotMaterials/view-oneOutsidePictures.dark.png` |
+| view=oneOutsidePictures | light | `DeskBotMaterials/view-oneOutsidePictures.light.png` |
 
 ## Shared components
 

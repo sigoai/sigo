@@ -23,7 +23,7 @@ None.
 ## States
 
 - `agent`: claude / codex / agy
-- `state`: idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / mentionBot / command / commandMore / commandFilter / commandLoading / commandNone / commandFailed / skill / skillFilter / model / effort / permissions / settingFailed / limits / limitNear
+- `state`: idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / mentionBot / plusBot / command / commandMore / commandFilter / commandLoading / commandNone / commandFailed / skill / skillFilter / model / effort / permissions / settingFailed / limits / limitNear
 
 `command` to `commandFailed`, `skill` and `skillFilter` are the `/` and `$` menu of [decision 0204](../../../../docs/design/decisions/0204-chat-commands-and-skills-from-the-agent.md):
 
@@ -35,19 +35,20 @@ None.
 
 ## Props mapping
 
-| Board         | Code                                | Notes                                                                                                                                  |
-| ------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `agent`       | `chat.agent`                        | Settings, commands and skills all come from the computer; Sigo has no list of them                                                     |
-| `state`       | `chat.compose`, `chat.status`       | `notSent` and `settingFailed` are the refusal of the action                                                                            |
-| `bare`        | -                                   | Always in a conversation                                                                                                               |
-| `who`         | `chat.agentName`                    |                                                                                                                                        |
-| `placeholder` | `compose.target`, `chat.suggestion` | A message, an answer or the agent's screen; the agent's own suggestion while there is one, or its example in a new conversation (0127) |
-| `off`         | `chat.mayType`                      | The text stays and `Send` is quiet                                                                                                     |
-| `text`        | `compose.value`                     |                                                                                                                                        |
-| `part`        | -                                   | The field and the settings row are components of their own: `ChatField` and `ChatSettingsRow`                                          |
-| `ticked`      | `answers.ticked`                    | `Send 2`                                                                                                                               |
-| `limit`       | `status.limits`                     | `ChatLimits`                                                                                                                           |
-| `textSize`    | -                                   | Desktop has no text size for Chat                                                                                                      |
+| Board         | Code                                | Notes                                                                                                                                                               |
+| ------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent`       | `chat.agent`                        | Settings, commands and skills all come from the computer; Sigo has no list of them                                                                                  |
+| `state`       | `chat.compose`, `chat.status`       | `notSent` and `settingFailed` are the refusal of the action                                                                                                         |
+| `bare`        | -                                   | Always in a conversation                                                                                                                                            |
+| `who`         | `chat.agentName`                    |                                                                                                                                                                     |
+| `placeholder` | `compose.target`, `chat.suggestion` | A message, an answer or the agent's screen; the agent's own suggestion while there is one, or its example in a new conversation (0127)                              |
+| `off`         | `chat.mayType`                      | The text stays and `Send` is quiet                                                                                                                                  |
+| `text`        | `compose.value`                     |                                                                                                                                                                     |
+| `part`        | -                                   | The field and the settings row are components of their own: `ChatField` and `ChatSettingsRow`                                                                       |
+| `ticked`      | `answers.ticked`                    | `Send 2`                                                                                                                                                            |
+| `attached`    | —                                   | Only a Bot: images or files stand above the field ([BotAttachments](../../../../docs/design-system/components/BotAttachments.spec.md)), so Send works without words |
+| `limit`       | `status.limits`                     | `ChatLimits`                                                                                                                                                        |
+| `textSize`    | -                                   | Desktop has no text size for Chat                                                                                                                                   |
 
 ## Tokens
 

@@ -16534,6 +16534,178 @@
       "status": "not-started"
     },
     {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "desk",
+        "state": "picture|pictures|picturesTen|file|skipped|viaLark|cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|away|outside|outsideFile|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "ios",
+        "state": "picture|pictures|picturesTen|file|skipped|viaLark|cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|away|outside|outsideFile|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "android",
+        "state": "picture|pictures|picturesTen|file|skipped|viaLark|cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|away|outside|outsideFile|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "picture|pictures|picturesTen|pictureOpen|pictureRemove|file|skipped|viaLark|cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|awayPictures"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee|plus|drop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "oneOutsidePictures",
+        "state": "guardrail"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "oneOutsidePictures"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "agent": "claude",
+        "state": "plusBot"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "picture|pictures|picturesTen|pictureOpen|pictureRemove|file|skipped|viaLark|cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|awayPictures"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee|plus"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSOutsideConversation",
+      "state": {
+        "platform": "ios",
+        "state": "pictures"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "picture|pictures|picturesTen|pictureOpen|pictureRemove|file|skipped|viaLark|cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|awayPictures"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee|plus"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSOutsideConversation",
+      "state": {
+        "platform": "android",
+        "state": "pictures"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "OutsideConversation",
+      "state": {
+        "platform": "desk",
+        "state": "pictures"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "OutsideConversation",
+      "state": {
+        "platform": "ios",
+        "state": "pictures"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "OutsideConversation",
+      "state": {
+        "platform": "android",
+        "state": "pictures"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "BotBlocks",
       "state": {
         "platform": "desk",
