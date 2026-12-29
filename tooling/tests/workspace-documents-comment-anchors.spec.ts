@@ -81,8 +81,8 @@ test("Document comments follow edits, moves, deletions and Undo for both members
       .getByRole("textbox", { name: "Add a comment" })
       .pressSequentially("Keep the first word");
     await leenPage.getByRole("button", { name: "Comment", exact: true }).click();
-    const mark = leenBody.getByRole("mark");
-    const peerMark = meiBody.getByRole("mark");
+    const mark = leenBody.locator('[role="mark"]');
+    const peerMark = meiBody.locator('[role="mark"]');
     await expect(peerMark).toHaveText("Alpha");
     await peerMark.hover();
     const handle = meiPage.getByRole("button", { name: "Drag to reorder or click for block menu" });
@@ -90,8 +90,8 @@ test("Document comments follow edits, moves, deletions and Undo for both members
     await handle.dragTo(gamma, {
       targetPosition: { x: 40, y: Math.floor((await gamma.boundingBox())!.height * 0.85) },
     });
-    await expect(leenBody.locator("p").last().getByRole("mark")).toHaveText("Alpha");
-    await expect(meiBody.locator("p").last().getByRole("mark")).toHaveText("Alpha");
+    await expect(leenBody.locator("p").last().locator('[role="mark"]')).toHaveText("Alpha");
+    await expect(meiBody.locator("p").last().locator('[role="mark"]')).toHaveText("Alpha");
     await meiPage.reload();
     await expect(peerMark).toHaveText("Alpha");
     await peerMark.dblclick();
@@ -169,8 +169,86 @@ test("Document comments follow edits, moves, deletions and Undo for both members
     await meiPage.keyboard.type("b");
     // A remote collaborator's caret can split a highlight into two spans.
     await expect.poll(async () => (await mark.allTextContents()).join("")).toBe("Ablphablock");
+    await checkBlockClipboard(meiPage);
   } finally {
     await Promise.allSettled(contexts.map((ctx) => ctx.close()));
     await site.dispose();
   }
 });
+
+// Use Chromium's editor clipboard events without changing the user's clipboard.
+async function checkBlockClipboard(page: Page) {
+  const body = page.getByRole("textbox", { name: "Document body" });
+  const paragraphs = body.locator("p");
+  const annotated = paragraphs.filter({ has: page.locator('[role="mark"]') });
+  const id = await annotated.getAttribute("data-blockid");
+  if (!id) throw new Error("Missing commented block ID");
+  await annotated.click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("After");
+  async function selectBlock() {
+    // Include both paragraph breaks so the clipboard contains a whole block.
+    await annotated.evaluate((block) => {
+      const before = block.previousElementSibling!;
+      const after = block.nextElementSibling!;
+      window.getSelection()!.setBaseAndExtent(before, before.childNodes.length, after, 0);
+    });
+    await expect(page.getByRole("button", { name: "Comment", exact: true })).toBeVisible();
+  }
+  async function transfer(action: "cut" | "copy") {
+    await selectBlock();
+    const html = await body.evaluate((editor, action) => {
+      const clipboardData = new DataTransfer();
+      editor.dispatchEvent(
+        new ClipboardEvent(action, { clipboardData, bubbles: true, cancelable: true }),
+      );
+      return clipboardData.getData("text/html");
+    }, action);
+    expect(html).toContain(id);
+    return html;
+  }
+  async function paste(html: string) {
+    await body.evaluate((editor, html) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/html", html);
+      editor.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+      );
+    }, html);
+  }
+  const cut = await transfer("cut");
+  await expect(annotated).toHaveCount(0);
+  await paragraphs.first().click();
+  await page.keyboard.press("Home");
+  await paste(cut);
+  await expect(paragraphs.nth(1)).toHaveAttribute("data-blockid", id);
+  await expect(annotated).toHaveText("Ablpha block");
+
+  const copy = await transfer("copy");
+  await paragraphs.last().click();
+  await page.keyboard.press("End");
+  await paste(copy);
+  const copies = paragraphs.filter({ hasText: "Ablpha block" });
+  await expect(copies).toHaveCount(2);
+  await expect(annotated).toHaveAttribute("data-blockid", id);
+  await expect(copies.last().locator('[role="mark"]')).toHaveCount(0);
+  await annotated.hover();
+  await page.getByRole("button", { name: "Drag to reorder or click for block menu" }).click();
+  await page.getByRole("menuitem", { name: "Duplicate", exact: true }).click();
+  await expect(copies).toHaveCount(3);
+  await expect(annotated).toHaveAttribute("data-blockid", id);
+  const ids = await copies.evaluateAll((blocks) =>
+    blocks.map((block) => block.getAttribute("data-blockid")),
+  );
+  expect(new Set(ids).size).toBe(3);
+
+  await page.getByRole("banner").getByRole("button", { name: "New Document" }).click();
+  await page.getByRole("textbox", { name: "Document title" }).pressSequentially("Elsewhere");
+  await page.keyboard.press("Enter");
+  await expect(body).toBeFocused();
+  await paste(copy);
+  await expect(copies).toHaveAttribute("data-blockid", id);
+  await expect(annotated).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Comments", exact: true })).toBeVisible();
+}

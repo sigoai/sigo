@@ -29,7 +29,10 @@ export interface DocumentCommentPosition {
 export interface DocumentCommentResolver {
   doc: Node;
   capture(from: number, to: number): DocumentCommentPosition | null;
-  resolve(anchor: DocumentCommentPosition): ResolvedDocumentComment;
+  resolve(
+    anchor: DocumentCommentPosition,
+    recovered?: WeakMap<DocumentCommentPosition, DocumentCommentPosition>,
+  ): ResolvedDocumentComment;
 }
 
 function owner(doc: Node, from: number): string | undefined {
@@ -120,11 +123,15 @@ export function createDocumentCommentResolver(
         quote: quoteOf(from, to),
       };
     },
-    resolve(anchor) {
+    resolve(anchor, recovered) {
+      // A move or Undo can replace the Yjs items. Keep the recovered endpoints until
+      // the replica delivers a new anchor so the very next edit can change the quote.
+      const local = recovered?.get(anchor);
+      const position = local?.generation === generation ? local : anchor;
       const block = blocks.get(anchor.blockId);
-      if (anchor.generation === generation) {
-        const from = decode(anchor.start);
-        const to = decode(anchor.end);
+      if (position.generation === generation) {
+        const from = decode(position.start);
+        const to = decode(position.end);
         if (
           from !== null &&
           to !== null &&
@@ -139,7 +146,15 @@ export function createDocumentCommentResolver(
       if (!anchor.quote) return { state: "anchored", ...block };
       findQuote ??= indexQuotes(doc);
       const range = findQuote(block, anchor.quote);
-      return range ? { state: "anchored", ...range } : { state: "text_removed", ...block };
+      if (!range) return { state: "text_removed", ...block };
+      recovered?.set(anchor, {
+        ...anchor,
+        generation,
+        state: "anchored",
+        start: encode(range.from, 0),
+        end: encode(range.to, -1),
+      });
+      return { state: "anchored", ...range };
     },
   };
 }

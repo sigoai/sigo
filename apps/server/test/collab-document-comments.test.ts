@@ -1,5 +1,10 @@
 import "fake-indexeddb/auto";
-import { clearAllCollabStorage, openCollabDocument } from "@sigo/collab/client";
+import {
+  clearAllCollabStorage,
+  openCollabDocument,
+  nameCollabRevision,
+  restoreCollabRevision,
+} from "@sigo/collab/client";
 import {
   COLLAB_XML_FRAGMENT_NAME,
   formatCollabRoomObjectName,
@@ -106,6 +111,7 @@ async function openDocument() {
   const text = first.get(0);
   if (!("toDelta" in text)) throw new Error("Missing paragraph text");
   return {
+    api: { ...options, roomId: client.roomId, fetch: createMiniflareFetch(service) },
     id,
     current,
     client,
@@ -343,4 +349,57 @@ it("places delayed generation-one comments against the edited body and keeps los
       .poll(() => rows.get(threadId)?.anchor)
       .toMatchObject({ state, quote, ...(state === "anchored" && { generation: 2 }) });
   }
+});
+
+it("retains untouched anchors and exchanges detached blocks on restore and Undo", async () => {
+  const { api, client, current, sync, id, rows, anchor } = await openDocument();
+  const original = await nameCollabRevision({ ...api, revisionId: null, name: "Original" });
+  async function annotateSecondBlock(quote: string) {
+    const captured = createDocumentCommentResolver(
+      client.document,
+      client.getGeneration()!,
+    ).capture(18, 23)!;
+    expect(captured.quote).toBe(quote);
+    const threadId = crypto.randomUUID();
+    await sync.mutate({
+      mutationId: crypto.randomUUID(),
+      type: "comments.post",
+      payload: { id: threadId, subject: { kind: "document", id }, body: quote, anchor: captured },
+    });
+    const read = () => rows.get(threadId)?.anchor;
+    await expect.poll(read).toEqual(captured);
+    return { captured, read, threadId };
+  }
+  const earlier = await annotateSecondBlock("Other");
+  await sync.mutate({
+    mutationId: crypto.randomUUID(),
+    type: "comments.setThreadResolution",
+    payload: { threadId: earlier.threadId, resolution: { conclusionId: null } },
+  });
+  expect(client.deleteBlock(earlier.captured.blockId)).toBe(true);
+  client.appendParagraph("Later words");
+  await expect.poll(earlier.read).toMatchObject({ state: "detached" });
+  const later = await annotateSecondBlock("Later");
+  function checkUntouched() {
+    expect(rows.list()).toHaveLength(3);
+    expect(current()).toMatchObject({ blockId: anchor.blockId, state: "anchored" });
+    expect(
+      createDocumentCommentResolver(client.document, client.getGeneration()!).resolve(current()!),
+    ).toEqual({ state: "anchored", from: 6, to: 10 });
+  }
+  const { undoRevisionId } = await restoreCollabRevision({ ...api, revisionId: original.id });
+  await expect
+    .poll(earlier.read)
+    .toMatchObject({ state: "anchored", blockId: earlier.captured.blockId });
+  await expect.poll(later.read).toMatchObject({ state: "detached", quote: "Later" });
+  await expect.poll(() => client.getMarkdown()).toContain("Other words");
+  checkUntouched();
+  if (!undoRevisionId) throw new Error("Missing Undo revision");
+  await restoreCollabRevision({ ...api, revisionId: undoRevisionId });
+  await expect
+    .poll(later.read)
+    .toMatchObject({ state: "anchored", blockId: later.captured.blockId });
+  await expect.poll(earlier.read).toMatchObject({ state: "detached", quote: "Other" });
+  await expect.poll(() => client.getMarkdown()).toContain("Later words");
+  checkUntouched();
 });

@@ -166,6 +166,32 @@ describe("client persistence generation/syncedBase and 3-way blockId replay", ()
     }
   });
 
+  it("keeps the peer's pasted ID when an offline paste collides after compaction", () => {
+    const local = new Y.Doc();
+    const remote = new Y.Doc();
+    try {
+      const baseState = markdownToYjsState("Start");
+      Y.applyUpdate(local, baseState);
+      Y.applyUpdate(remote, flattenYDocState(local).state);
+      const [start] = collectYDocBlockIds(local);
+      if (!start) throw new Error("Missing first block");
+      insertParagraphAfterBlockId(local, start, "pasted-id", "Offline");
+      insertParagraphAfterBlockId(remote, start, "pasted-id", "Online");
+      replayGenerationDiff({
+        baseState,
+        localState: Y.encodeStateAsUpdate(local),
+        targetDoc: remote,
+      });
+      expect(yjsStateToMarkdown(Y.encodeStateAsUpdate(remote))).toBe("Start\n\nOnline\n\nOffline");
+      const ids = collectYDocBlockIds(remote);
+      expect(ids).toEqual([start, "pasted-id", expect.any(String)]);
+      expect(new Set(ids).size).toBe(3);
+    } finally {
+      local.destroy();
+      remote.destroy();
+    }
+  });
+
   it("preserves both contents with unique blockIds when the same block is edited concurrently on both sides", () => {
     const baseDoc = new Y.Doc();
     const localDoc = new Y.Doc();

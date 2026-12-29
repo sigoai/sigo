@@ -94,3 +94,20 @@ it("only looks up the quote in the original block when the endpoints are unavail
     state: "text_removed",
   });
 });
+
+it("keeps a reinserted block attached through typing before the next settle", () => {
+  const y = body("Alpha\n\nBeta");
+  const fragment = y.getXmlFragment("default");
+  const anchor = createDocumentCommentResolver(y, 1).capture(1, 6)!;
+  const moved = (fragment.get(0) as Y.XmlElement).clone();
+  fragment.delete(0);
+  fragment.push([moved]);
+  const recovered = new WeakMap<typeof anchor, typeof anchor>();
+  const resolve = () => createDocumentCommentResolver(y, 1).resolve(anchor, recovered);
+  expect(resolve()).toEqual({ state: "anchored", from: 7, to: 12 });
+  (moved.get(0) as Y.XmlText).insert(1, "b");
+  expect(resolve()).toEqual({ state: "anchored", from: 7, to: 13 });
+  expect(createDocumentCommentResolver(y, 2).resolve(anchor, recovered)).toMatchObject({
+    state: "text_removed",
+  });
+});

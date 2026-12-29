@@ -1,5 +1,9 @@
 import type { CollabDocumentSession } from "@sigo/collab/client";
-import { createDocumentCommentResolver, type ResolvedDocumentComment } from "@sigo/collab/schema";
+import {
+  createDocumentCommentResolver,
+  type DocumentCommentPosition,
+  type ResolvedDocumentComment,
+} from "@sigo/collab/schema";
 import { Extension, type Editor } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
@@ -57,6 +61,9 @@ export function useDocumentCommentMarks(
     left: number;
     top: number;
   } | null>(null);
+  const [recovered] = useState(
+    () => new WeakMap<DocumentCommentPosition, DocumentCommentPosition>(),
+  );
   const [ranges, setRanges] = useState<Map<string, ResolvedDocumentComment>>(new Map());
   function begin(from: number, to: number) {
     if (!editor || !comments) return;
@@ -143,7 +150,7 @@ export function useDocumentCommentMarks(
         );
         if (!binding.doc.eq(doc)) return;
         for (const card of comments.cards) {
-          const range = binding.resolve(card.anchor);
+          const range = binding.resolve(card.anchor, recovered);
           next.set(card.id, range);
           if (range.state !== "anchored") continue;
           const { from, to } = range;
@@ -173,6 +180,6 @@ export function useDocumentCommentMarks(
     return () => {
       editor.off("update", redraw);
     };
-  }, [editor, session, comments]);
+  }, [editor, session, comments, recovered]);
   return { offer: comments ? offer : null, begin: comments ? begin : undefined, ranges };
 }
