@@ -15815,7 +15815,7 @@
       "state": {
         "platform": "desk",
         "kind": "proposal",
-        "state": "open|longText|notSent|offline|resolved|resolvedElsewhere|declined",
+        "state": "open|longText|notSent|offline|files|resolved|resolvedElsewhere|declined",
         "cause": "none"
       },
       "platform": "desktop",
@@ -15861,7 +15861,7 @@
       "state": {
         "platform": "ios",
         "kind": "proposal",
-        "state": "open|longText|notSent|offline|resolved|resolvedElsewhere|declined",
+        "state": "open|longText|notSent|offline|files|resolved|resolvedElsewhere|declined",
         "cause": "none"
       },
       "platform": "ios",
@@ -15907,7 +15907,7 @@
       "state": {
         "platform": "android",
         "kind": "proposal",
-        "state": "open|longText|notSent|offline|resolved|resolvedElsewhere|declined",
+        "state": "open|longText|notSent|offline|files|resolved|resolvedElsewhere|declined",
         "cause": "none"
       },
       "platform": "android",
@@ -16406,7 +16406,7 @@
     {
       "board": "DeskBotMaterials",
       "state": {
-        "view": "task|tasksDetails"
+        "view": "task|taskFiles|taskFilesAwaited|taskFilesGone|tasksDetails"
       },
       "platform": "web",
       "target": {
@@ -17636,7 +17636,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "task"
+        "state": "task|taskFiles|taskFilesAwaited|taskFilesGone"
       },
       "platform": "ios",
       "target": {
@@ -17704,7 +17704,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "android",
-        "state": "task"
+        "state": "task|taskFiles|taskFilesAwaited|taskFilesGone"
       },
       "platform": "android",
       "target": {

@@ -46,6 +46,15 @@ date: 2026-12-29
 - **Phone**: `+` with `Photo library`, `Take a photo` and `Paste picture`, as in the chat of an agent, and `Choose a file`.
 - **Files come later than pictures** (step 5 of the ADR). Until then `Add file…` and `Choose a file` are left out, not shown as disabled, and the drop says `Up to 10 images, 20 MB each`.
 
+### On a Task (amended 2026-12-30, SIGO-1509)
+
+- **The page of a Task lists what its agents are handed**, under `Done when`: a file and a picture are the same row here, in the order the agent has them, and a press saves one. The picture in full is in the conversation it came with.
+- **`Only you` stands beside `Files`.** The bytes and the names stay on the computer, also when others can see the Task.
+- **Where the bytes are not there, the row says why** in the place of the size, in the words above.
+- **A Task that has not started because one is on its way says so** in place of `Starts next`: `Waits for receipts.csv`, or `Waits for 2 files`. The row says from where.
+- **A proposed Task names its files** under `It is done when`, as `Files for the agent`: the whole name, because it is decided on it, and the size. They are words and not rows to press; `Asked by Mei in #eng` leads to the conversation that shows them. A settled proposal shows them again when it is opened.
+- **Boards:** [`DeskBotMaterials`](../DeskBotMaterials.dc.html) and [`IOSBotChat`](../IOSBotChat.dc.html) `taskFiles`, `taskFilesAwaited`, `taskFilesGone`; [`BotDecisionCard`](../BotDecisionCard.dc.html) `proposal` with `files`. `DeskTaskDetail` is the page of a Workspace Task, which no Bot can give files today, so nothing is drawn there.
+
 ## Rationale
 
 P1 decides: someone who sees a picture missing wants to know whether to wait, to send it again or to give up, and the answer is where the picture would be. P3 decides for one component: the text, an Outside conversation and the field have the same tiles, so there is one thing to build and to learn.

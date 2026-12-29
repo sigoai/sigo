@@ -100,7 +100,7 @@ A **Routine** has a page with what happened each time it started ([0233](../deci
 
 ## Images and files of a message
 
-What came with a message to a Bot stands above its words, and what went wrong is said where it happened, in plain gray text ([0237](../decisions/0237-images-and-files-stand-with-their-message.md)). The words of a failure are those of [ADR-0124](../../adr/0124-a-bot-conversation-takes-images-and-files.md).
+What came with a message to a Bot stands above its words, and what went wrong is said where it happened, in plain gray text ([0237](../decisions/0237-images-and-files-stand-with-their-message.md)). The words of a failure are those of [ADR-0124](../../adr/0124-a-bot-conversation-takes-images-and-files.md). The page of a Task lists what its agents are handed, marked `Only you`, and a proposed Task names it before `Start`.
 
 | Where                           | Words                                                                                                                 |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
