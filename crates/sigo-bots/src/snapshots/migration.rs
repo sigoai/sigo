@@ -50,7 +50,9 @@ use sigo_routines::{
 /// Version 10 carries an account on each chat app (ADR-0119).
 /// Version 11 pairs each Routine hit with its private conversation (ADR-0122).
 /// Version 12 carries the Side conversations (ADR-0116).
-const BUNDLE_VERSION: u32 = 12;
+/// Version 13 carries the topics of the owner's direct chat in a chat app: which conversation each
+/// one is, where a reply goes, and which conversation every delivered part came from (ADR-0116).
+const BUNDLE_VERSION: u32 = 13;
 const WITH_LOCAL_TASKS: u32 = 3;
 const WITH_CHAT_ACCOUNTS: u32 = 8;
 const WITH_SIDE_CONVERSATIONS: u32 = 12;

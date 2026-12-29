@@ -3,7 +3,7 @@ use std::path::Path;
 use rusqlite::{OptionalExtension, Row, params};
 use sigo_store::{SqliteStore, envelope};
 use sigo_types::{
-    id::{BotId, TurnId},
+    id::{BotId, ConversationId, TurnId},
     secret::{SecretKey32, SecretString},
 };
 use uuid::Uuid;
@@ -11,8 +11,8 @@ use uuid::Uuid;
 use crate::{
     Connection, Error, Result,
     account::{Account, App, ConnectionState, Identity, Status},
-    ids::{AppAccountId, ChatId, EventId, PersonId},
-    inbox::{Work, store::receive},
+    ids::{AppAccountId, ChatId, EventId, MessageId, PersonId, ThreadId},
+    inbox::{Topic, Work, store::receive},
     platform::{PairingCode, Part},
 };
 
@@ -33,6 +33,16 @@ pub(crate) struct Pending {
     pub reply: Option<String>,
     pub parts: Option<Vec<Part>>,
     pub next_part: usize,
+    /// The topic that the reply goes into. Without one it is a message of the direct chat.
+    pub topic: Option<Topic>,
+}
+
+/// A part of a reply as the chat app has it, and the conversation that it came from. A message
+/// of the owner that quotes it goes there.
+pub(crate) struct ReturnAddress {
+    pub owner: PersonId,
+    pub conversation: ConversationId,
+    pub message: MessageId,
 }
 
 /// The person paired with the account, and the direct chat where everything for them goes.
@@ -480,17 +490,31 @@ impl Store {
     }
 
     pub(crate) async fn pending(&self, id: String) -> Result<Vec<Pending>> {
-        let rows = self.sqlite.read_async(move |db| {
-            let mut query = db.prepare("SELECT turn_id, reply, parts, next_part FROM chatapp_replies WHERE account_id = ?1 AND sent = 0 ORDER BY rowid")?;
-            Ok(query.query_map([id], |row| Ok((
-                sigo_store::row_id(row, 0)?,
-                row.get::<_, Option<String>>(1)?,
-                row.get::<_, Option<String>>(2)?,
-                row.get::<_, i64>(3)?,
-            )))?.collect::<rusqlite::Result<Vec<_>>>()?)
-        }).await?;
+        let rows = self
+            .sqlite
+            .read_async(move |db| {
+                let mut query = db.prepare(
+                "SELECT turn_id, reply, parts, next_part, chat_thread, answers FROM chatapp_replies
+                 WHERE account_id = ?1 AND sent = 0 ORDER BY rowid",
+            )?;
+                Ok(query
+                    .query_map([id], |row| {
+                        let thread: Option<ThreadId> = row.get(4)?;
+                        let message: Option<MessageId> = row.get(5)?;
+                        let topic = thread.zip(message);
+                        Ok((
+                            sigo_store::row_id(row, 0)?,
+                            row.get::<_, Option<String>>(1)?,
+                            row.get::<_, Option<String>>(2)?,
+                            row.get::<_, i64>(3)?,
+                            topic.map(|(thread, message)| Topic { thread, message }),
+                        ))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?)
+            })
+            .await?;
         rows.into_iter()
-            .map(|(turn, reply, parts, next_part)| {
+            .map(|(turn, reply, parts, next_part, topic)| {
                 let parts = parts
                     .map(|json| serde_json::from_str(&json))
                     .transpose()
@@ -501,6 +525,7 @@ impl Store {
                     reply,
                     parts,
                     next_part,
+                    topic,
                 })
             })
             .collect()
@@ -525,24 +550,47 @@ impl Store {
         Ok(())
     }
 
+    /// A part is out, or will never be. With the message that the chat app made of it, the part
+    /// is a return address from the same moment on.
     pub(crate) async fn confirm(
         &self,
         id: String,
         turn: TurnId,
         index: usize,
         last: bool,
+        address: Option<ReturnAddress>,
     ) -> Result<()> {
         let index = i64::try_from(index).map_err(|_| Error::Storage)?;
         let saved = self
             .sqlite
             .write_async(move |db| {
-                Ok(db.execute(
+                let tx = db.transaction()?;
+                let saved = tx.execute(
                     "UPDATE chatapp_replies SET
                 next_part = CASE WHEN ?4 THEN 0 ELSE next_part + 1 END,
                 parts = CASE WHEN ?4 THEN NULL ELSE parts END, sent = ?4
              WHERE account_id = ?1 AND turn_id = ?2 AND sent = 0 AND next_part = ?3",
                     params![id, turn.as_str(), index, last],
-                )?)
+                )?;
+                // A chat app that shows one send twice names the same message both times.
+                if let Some(address) = address.filter(|_| saved == 1) {
+                    tx.execute(
+                        "INSERT INTO chatapp_sent_parts
+                         (account_id, owner, turn_id, conversation_id, part, message, last_part)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT DO NOTHING",
+                        params![
+                            id,
+                            address.owner,
+                            turn.as_str(),
+                            address.conversation.as_str(),
+                            index,
+                            address.message,
+                            last
+                        ],
+                    )?;
+                }
+                tx.commit()?;
+                Ok(saved)
             })
             .await?;
         if saved != 1 {

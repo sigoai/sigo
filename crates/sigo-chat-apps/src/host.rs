@@ -8,10 +8,16 @@ use sigo_types::{
 
 use crate::{App, Overheard, Question, Result};
 
+/// Which conversation a message of the owner's direct chat is for.
 pub enum DirectSource<'a> {
+    /// The Main conversation.
     Owner,
+    /// The Main conversation, with words that are not the owner's own.
     Forwarded,
-    Report(&'a ConversationId),
+    /// A conversation that is there: the one that a quoted message came from, or that of a topic.
+    Conversation(&'a ConversationId),
+    /// The Side conversation that this message opens, unless it did so before.
+    Opens(&'a ConversationId),
 }
 
 pub trait Host: GroupHost + Send + Sync {
@@ -57,6 +63,13 @@ pub trait Host: GroupHost + Send + Sync {
         bot: &'a BotId,
         turn: &'a TurnId,
     ) -> BoxFuture<'a, Result<Option<DirectReply>>>;
+    /// The conversation with the owner that a turn is in. `None` for a turn that this computer does
+    /// not have.
+    fn conversation_of<'a>(
+        &'a self,
+        bot: &'a BotId,
+        turn: &'a TurnId,
+    ) -> BoxFuture<'a, Result<Option<ConversationId>>>;
     /// Stops a turn of the direct chat or of a group. One that is over stays as it is.
     fn stop<'a>(&'a self, bot: &'a BotId, turn: &'a TurnId) -> BoxFuture<'a, Result<()>>;
     /// The turn whose failure this decision is about.

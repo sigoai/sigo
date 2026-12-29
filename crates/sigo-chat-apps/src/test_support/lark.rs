@@ -496,6 +496,23 @@ impl FakeLark {
         self.push("im.message.receive_v1", event).await
     }
 
+    /// Somebody writes in the thread under `top` of their direct chat with the Bot.
+    pub async fn say_in_topic(&self, message: &str, person: &str, text: &str, top: &str) -> String {
+        let listed = in_thread(listed(message, person, text, 1_800_000_000_000), top);
+        self.keep(listed).await;
+        {
+            // From its first reply on, Lark lists the message at the top with the thread.
+            let mut state = self.api.state.lock().await;
+            let mut kept = state.history.iter_mut();
+            if let Some(above) = kept.find(|kept| kept["message_id"] == top) {
+                above["thread_id"] = json!(thread_of(top));
+            }
+        }
+        let event = direct_message(message, person, "text", &json!({"text": text}));
+        self.push("im.message.receive_v1", in_thread(event, top))
+            .await
+    }
+
     /// Somebody writes in a group. As on Lark, the Bot hears of a message that does not mention it
     /// only with the permission for all of them.
     pub async fn say_in_group(&self, said: InGroup<'_>) {
@@ -673,6 +690,25 @@ pub fn direct_message(message: &str, person: &str, kind: &str, content: &Value) 
     })
 }
 
+/// Puts a message of a direct chat, made with [`direct_message`] or [`listed`], into the thread
+/// under `top`. Lark gives the thread an id of its own, and every message in it a parent.
+pub fn in_thread(mut message: Value, top: &str) -> Value {
+    let fields = if message.get("message").is_some() {
+        &mut message["message"]
+    } else {
+        &mut message
+    };
+    fields["root_id"] = json!(top);
+    fields["parent_id"] = json!(top);
+    fields["thread_id"] = json!(thread_of(top));
+    message
+}
+
+/// What Lark calls the thread under a message.
+pub fn thread_of(top: &str) -> String {
+    top.replacen("om_", "omt_", 1)
+}
+
 impl State {
     fn is_connected(&self) -> bool {
         self.socket
@@ -726,9 +762,18 @@ impl State {
         if let Some(answered) = &answers {
             let mut said = self.in_groups.iter();
             let known = said.find(|(message, _)| message["message_id"] == **answered);
-            let above = known.and_then(|(_, thread)| thread.clone());
+            let mut above = known.and_then(|(_, thread)| thread.clone());
             if let Some((message, _)) = known {
                 message["chat_id"].as_str().unwrap().clone_into(&mut chat);
+            }
+            // A message of a direct chat, by a person or by the Bot.
+            let mut written = self.history.iter();
+            if let Some(message) = written.find(|message| message["message_id"] == **answered) {
+                message["chat_id"].as_str().unwrap().clone_into(&mut chat);
+                above = message["root_id"].as_str().map(str::to_owned);
+            } else if let Some(sent) = self.messages.iter().find(|sent| sent.id == *answered) {
+                sent.chat.clone_into(&mut chat);
+                above.clone_from(&sent.thread);
             }
             if body["reply_in_thread"] == true {
                 if self.without_threads.contains(&chat) {

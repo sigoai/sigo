@@ -1,11 +1,15 @@
 use rusqlite::{
-    params,
+    OptionalExtension, params,
     types::{Assign, FromSql, FromSqlError, FromSqlResult, ToSql, ValueRef},
 };
-use sigo_types::id::TurnId;
+use sigo_types::id::{ConversationId, TurnId};
 
-use super::Work;
-use crate::{Result, ids::EventId, store::Store};
+use super::{Topic, Work};
+use crate::{
+    Result,
+    ids::{EventId, PersonId, ThreadId},
+    store::Store,
+};
 
 impl ToSql for Work {
     fn to_sql(&self, target: Assign<'_>) -> rusqlite::Result<()> {
@@ -63,10 +67,23 @@ pub(crate) fn replace(
     Ok(())
 }
 
-fn expect_reply(db: &rusqlite::Connection, account: &str, turn: &TurnId) -> rusqlite::Result<()> {
+/// The reply of a turn goes where the turn was first spoken to: into this topic, or else to the
+/// direct chat.
+fn expect_reply(
+    db: &rusqlite::Connection,
+    account: &str,
+    turn: &TurnId,
+    topic: Option<&Topic>,
+) -> rusqlite::Result<()> {
     db.execute(
-        "INSERT INTO chatapp_replies (account_id, turn_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
-        params![account, turn.as_str()],
+        "INSERT INTO chatapp_replies (account_id, turn_id, chat_thread, answers)
+         VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING",
+        params![
+            account,
+            turn.as_str(),
+            topic.map(|topic| &topic.thread),
+            topic.map(|topic| &topic.message)
+        ],
     )?;
     Ok(())
 }
@@ -124,14 +141,21 @@ impl Store {
         Ok(())
     }
 
-    /// The message has its turn, whose reply goes to the direct chat.
-    pub(crate) async fn begun(&self, account: &str, event: &EventId, turn: TurnId) -> Result<()> {
-        let (account, event) = (account.to_owned(), event.clone());
+    /// The message has its turn, whose reply goes to the direct chat: into the topic that the
+    /// message was said in, if it was said in one.
+    pub(crate) async fn begun(
+        &self,
+        account: &str,
+        event: &EventId,
+        turn: TurnId,
+        topic: Option<&Topic>,
+    ) -> Result<()> {
+        let (account, event, topic) = (account.to_owned(), event.clone(), topic.cloned());
         self.sqlite
             .write_async(move |db| {
                 let tx = db.transaction()?;
                 finish(&tx, &account, &event, Some(&turn))?;
-                expect_reply(&tx, &account, &turn)?;
+                expect_reply(&tx, &account, &turn, topic.as_ref())?;
                 tx.commit()?;
                 Ok(())
             })
@@ -139,11 +163,66 @@ impl Store {
         Ok(())
     }
 
+    /// The message has its turn in the conversation that it opened for its topic. From now on the
+    /// topic is that conversation, also when it was another one that is gone.
+    pub(crate) async fn opened(
+        &self,
+        (account, owner): (&str, &PersonId),
+        event: &EventId,
+        turn: TurnId,
+        topic: &Topic,
+        conversation: &ConversationId,
+    ) -> Result<()> {
+        let (account, owner, event) = (account.to_owned(), owner.clone(), event.clone());
+        let (topic, conversation) = (topic.clone(), conversation.clone());
+        self.sqlite
+            .write_async(move |db| {
+                let tx = db.transaction()?;
+                finish(&tx, &account, &event, Some(&turn))?;
+                expect_reply(&tx, &account, &turn, Some(&topic))?;
+                tx.execute(
+                    "INSERT INTO chatapp_topics (account_id, owner, chat_thread, conversation_id)
+                     VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT (account_id, owner, chat_thread)
+                     DO UPDATE SET conversation_id = excluded.conversation_id",
+                    params![account, owner, topic.thread, conversation.as_str()],
+                )?;
+                tx.commit()?;
+                Ok(())
+            })
+            .await?;
+        Ok(())
+    }
+
+    /// The conversation that a topic of the owner's direct chat is. `None` before its first
+    /// message.
+    pub(crate) async fn topic(
+        &self,
+        account: &str,
+        owner: &PersonId,
+        thread: &ThreadId,
+    ) -> Result<Option<ConversationId>> {
+        let (account, owner, thread) = (account.to_owned(), owner.clone(), thread.clone());
+        Ok(self
+            .sqlite
+            .read_async(move |db| {
+                Ok(db
+                    .query_row(
+                        "SELECT conversation_id FROM chatapp_topics
+                         WHERE account_id = ?1 AND owner = ?2 AND chat_thread = ?3",
+                        params![account, owner, thread],
+                        |row| sigo_store::row_id(row, 0),
+                    )
+                    .optional()?)
+            })
+            .await?)
+    }
+
     /// The reply of this turn goes to the direct chat too, without a message there that began it.
     pub(crate) async fn reply_here(&self, account: &str, turn: TurnId) -> Result<()> {
         let account = account.to_owned();
         self.sqlite
-            .write_async(move |db| Ok(expect_reply(db, &account, &turn)?))
+            .write_async(move |db| Ok(expect_reply(db, &account, &turn, None)?))
             .await?;
         Ok(())
     }

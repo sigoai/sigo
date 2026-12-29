@@ -89,6 +89,19 @@ pub(crate) struct Words {
     pub sent_at_ms: i64,
     pub forwarded: bool,
     pub quote: Option<Quote>,
+    /// The topic that it was said in. Words that were stored before topics counted have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic: Option<Topic>,
+}
+
+/// A topic of the direct chat: what the chat app itself keeps as a thread there (ADR-0116). A
+/// quoted reply outside of one is no topic.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Topic {
+    pub thread: ThreadId,
+    /// The message itself, which an answer in the topic goes under.
+    pub message: MessageId,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

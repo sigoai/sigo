@@ -285,7 +285,8 @@ impl Context {
         match answer {
             // What the Bot says to the answer belongs here too.
             Answer::Taken { turn: Some(turn) } => {
-                self.store.begun(&connection.id, event, turn).await?;
+                let topic = words.topic.as_ref();
+                self.store.begun(&connection.id, event, turn, topic).await?;
             }
             Answer::Declined if verified => {
                 let link = self.host.decision_link(&connection.bot, &sent.card).await;
@@ -309,7 +310,7 @@ impl Context {
         let part = connection.platform.plain(&text);
         let key = SendKey::line(event);
         let _sent = self
-            .send_direct(connection, &owner.chat, &part, &key)
+            .send_direct(connection, &owner.chat, None, &part, &key)
             .await?;
         self.store.finish(&connection.id, event).await
     }
@@ -460,7 +461,7 @@ impl Context {
         // From here on it can be in the chat, whether its message gets saved or not.
         self.begin_notice(connection, owner, notice).await?;
         let sent = self
-            .send_direct(connection, &owner.chat, &part, &key)
+            .send_direct(connection, &owner.chat, None, &part, &key)
             .await?;
         #[cfg(feature = "test-support")]
         connection

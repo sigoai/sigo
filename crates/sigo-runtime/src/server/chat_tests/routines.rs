@@ -75,7 +75,7 @@ async fn telegram_receives_the_full_report_once_and_can_quote_it_after_a_move() 
         loop {
             let bundle = runtime.check_migration(&bot).await;
             let exported = carried::open_bundle(&bundle);
-            if exported["extensions"]["accounts"][0]["reports"][0]["message"] == "1" {
+            if exported["extensions"]["accounts"][0]["sentParts"][0]["message"] == "1" {
                 return bundle;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;

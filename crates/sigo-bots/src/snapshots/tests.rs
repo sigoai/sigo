@@ -849,7 +849,7 @@ async fn a_moved_bot_keeps_its_context_taint() {
     );
 
     let mut later = source.bundle(&clean).await;
-    later["version"] = json!(13);
+    later["version"] = json!(14);
     assert_eq!(
         target.import(&later, &clean).await,
         Err("invalid_bundle".to_owned())
@@ -1061,7 +1061,7 @@ async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
     let target = Computer::new(&"env-target".parse().unwrap()).await;
     let bot = source.create_bot().await;
     let mut bundle = source.bundle(&bot).await;
-    assert_eq!(bundle["version"], 12);
+    assert_eq!(bundle["version"], 13);
     let outside = outside_conversation(&bot);
     bundle["core"]["outsideConversations"] = json!([outside]);
     target.import(&bundle, &bot).await.unwrap();
@@ -1304,7 +1304,7 @@ async fn a_snapshot_from_before_local_tasks_arrives_as_local_tasks() {
 
     // It moves on in the new form, and again onto a computer that still has it.
     let onward = target.bundle(&bot).await;
-    assert_eq!(onward["version"], json!(12));
+    assert_eq!(onward["version"], json!(13));
     assert_eq!(onward["core"].get("tasks"), None);
     source.import(&onward, &bot).await.unwrap();
     source.import(&onward, &bot).await.unwrap();
@@ -1862,7 +1862,7 @@ async fn a_move_keeps_side_conversations_and_the_offline_snapshot_shows_them() {
         .unwrap();
 
     let bundle = source.bundle(&bot).await;
-    assert_eq!(bundle["version"], 12);
+    assert_eq!(bundle["version"], 13);
     let sides = bundle["core"]["sideConversations"].as_array().unwrap();
     assert_eq!(sides.len(), 2);
     let week = sides.iter().find(|side| side["id"] == "side_week").unwrap();
