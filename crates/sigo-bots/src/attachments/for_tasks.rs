@@ -39,6 +39,10 @@ pub(crate) enum NotNamed {
     Unknown(AttachmentId),
     #[error("A Task takes at most {MAX_TASK_ATTACHMENTS} attachments.")]
     TooMany,
+    #[error(
+        "A Task takes at most {MAX_TASK_ATTACHMENTS} attachments, and this one already has {0}."
+    )]
+    Full(usize),
     #[error(transparent)]
     Store(#[from] StoreError),
 }
@@ -102,7 +106,27 @@ pub(crate) fn name_for_task_tx(
         "DELETE FROM bot_task_attachments WHERE task_id = ?1",
         [task.as_str()],
     )?;
-    for (position, id) in (0_u32..).zip(nameable(tx, conversation, ids)?) {
+    also_name_for_task_tx(tx, task, conversation, ids)
+}
+
+/// Has `task` name `ids` after those that it names already. See [`nameable`].
+pub(crate) fn also_name_for_task_tx(
+    tx: &Transaction<'_>,
+    task: &TaskId,
+    conversation: &ConversationId,
+    ids: &[AttachmentId],
+) -> Result<(), NotNamed> {
+    let mut new = nameable(tx, conversation, ids)?;
+    let named: Vec<AttachmentId> = tx
+        .prepare_cached("SELECT attachment_id FROM bot_task_attachments WHERE task_id = ?1")?
+        .query_map([task.as_str()], |row| row_id(row, 0))?
+        .collect::<Result<_, _>>()?;
+    new.retain(|id| !named.contains(id));
+    if named.len() + new.len() > MAX_TASK_ATTACHMENTS {
+        return Err(NotNamed::Full(named.len()));
+    }
+    // They are never taken out one by one, so the count is the next position.
+    for (position, id) in (0_u32..).skip(named.len()).zip(new) {
         tx.execute(
             "INSERT INTO bot_task_attachments (task_id, position, attachment_id, name)
              SELECT ?1, ?2, id, name FROM bot_attachments WHERE id = ?3",
@@ -225,6 +249,48 @@ impl Attachment {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_task_keeps_what_it_names_and_takes_10_in_all() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE bot_attachments (id, conversation_id, item_id, name);
+             CREATE TABLE bot_task_attachments (task_id, position, attachment_id, name);
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 12)
+             INSERT INTO bot_attachments SELECT 'att_' || i, 'c', 'item', i || '.png' FROM n;
+             INSERT INTO bot_attachments VALUES ('att_other', 'd', 'item', 'other.png');",
+        )
+        .unwrap();
+        let task = TaskId::from_static("task_1");
+        let conversation = ConversationId::from_static("c");
+        let ids = |range: std::ops::RangeInclusive<u32>| -> Vec<AttachmentId> {
+            let ids = range.map(|n| format!("att_{n}").parse().unwrap());
+            ids.collect()
+        };
+        let tx = conn.transaction().unwrap();
+        let named = || -> Vec<String> {
+            let mut stmt = tx
+                .prepare("SELECT attachment_id FROM bot_task_attachments ORDER BY position")
+                .unwrap();
+            let rows = stmt.query_map([], |row| row.get(0)).unwrap();
+            rows.collect::<Result<_, _>>().unwrap()
+        };
+        name_for_task_tx(&tx, &task, &conversation, &ids(2..=3)).unwrap();
+        also_name_for_task_tx(&tx, &task, &conversation, &ids(1..=3)).unwrap();
+        assert_eq!(named(), ["att_2", "att_3", "att_1"]);
+
+        let full = also_name_for_task_tx(&tx, &task, &conversation, &ids(4..=11)).unwrap_err();
+        assert_eq!(
+            full.to_string(),
+            "A Task takes at most 10 attachments, and this one already has 3."
+        );
+        let elsewhere = [AttachmentId::from_static("att_other")];
+        let unknown = also_name_for_task_tx(&tx, &task, &conversation, &elsewhere);
+        assert!(matches!(unknown, Err(NotNamed::Unknown(_))));
+        assert_eq!(named().len(), 3);
+        also_name_for_task_tx(&tx, &task, &conversation, &ids(4..=10)).unwrap();
+        assert_eq!(named().len(), 10);
+    }
 
     #[test]
     fn a_copy_has_a_name_that_only_names_a_file() {

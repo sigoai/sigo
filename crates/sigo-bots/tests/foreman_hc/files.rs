@@ -319,6 +319,62 @@ fn the_files_go_however_an_attempt_ends_and_the_next_one_gets_its_own() {
     );
 }
 
+/// The owner sends a screenshot while the agent works, and the Bot passes it on.
+#[test]
+fn a_file_that_comes_later_reaches_the_next_agent() {
+    isolated(
+        a_file_that_comes_later_reaches_the_next_agent,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let mut ids = Vec::new();
+            for color in 1..=3 {
+                ids.push(office.put(&format!("{color}.png"), png(color)).await);
+            }
+            office.shows(&bench, &[&ids[0], &ids[1], &ids[2]]).await;
+            let first = bench.next_agent([
+                Step::ReadFiles,
+                Step::edit("login.txt", "fixed\n"),
+                Step::Stop,
+            ]);
+            let second = bench.next_agent([Step::ReadFiles, Step::Stop]);
+            bench.brain_replies(&creates_with(&bench.repo("app"), &[&ids[0]]));
+            bench.brain_replies(
+                &Reply::when("its agent reported it done")
+                    .call(
+                        "bot_send_back",
+                        json!({
+                            "taskId": { "copy": TASK }, "attemptId": { "copy": ATTEMPT },
+                            "feedback": "See the new one.", "checks": [], "attachments": [ids[1]],
+                        }),
+                    )
+                    .say("Not yet."),
+            );
+            bench.brain_replies(
+                &Reply::when(" has ended: it was lost.")
+                    .call(
+                        "bot_restart_task",
+                        json!({ "taskId": { "copy": TASK }, "attachments": [ids[2]] }),
+                    )
+                    .say("Once more."),
+            );
+            office.says("Fix the login page").await;
+            let names = async |agent: &Script| -> Vec<String> {
+                let read = read(agent, 1).await;
+                read.into_iter().map(|(name, _)| name).collect()
+            };
+            assert_eq!(names(&first).await, ["1-1.png"]);
+            first.event("stopped").await;
+            office.report(&first, DONE, "Fixed it").await;
+            office.until_said("Not yet.").await;
+            let sent_back = office.tasks().await.remove(0);
+            assert_eq!(sent_back.attachments.len(), 2);
+            end_terminal(&bench, &sent_back.attempts[0].id);
+            assert_eq!(names(&second).await, ["1-1.png", "2-2.png", "3-3.png"]);
+            office.stop().await;
+        },
+    );
+}
+
 /// What a kill leaves at the worst moments: the ending is stored and the copies are still there, or
 /// they are half made and nobody told the agent.
 #[test]

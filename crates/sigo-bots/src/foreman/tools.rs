@@ -15,7 +15,9 @@ use super::named_places::{Naming, naming};
 use super::requests::{BadAnswer, ToBot, Took, answer_of_bot};
 use super::state;
 use super::terminals::TerminalCallError;
-use crate::attachments::{MAX_TASK_ATTACHMENTS, NotNamed, conversation_of_turn, name_for_task_tx};
+use crate::attachments::{
+    MAX_TASK_ATTACHMENTS, NotNamed, also_name_for_task_tx, conversation_of_turn, name_for_task_tx,
+};
 use crate::attempt_machine::{
     AttemptId, AttemptInput, AttemptTerminal, CannotLend, EventId, Feedback, MAX_SEND_BACKS,
     RequestId, SupervisorCommand, TaskWork, WorkDirectory,
@@ -160,6 +162,9 @@ struct Start {
     task_id: TaskId,
     repository: Option<PathBuf>,
     directory: Option<PathBuf>,
+    /// Beside those that the Task names already.
+    #[serde(default)]
+    attachments: Vec<AttachmentId>,
 }
 
 #[derive(Deserialize)]
@@ -180,6 +185,9 @@ struct SendBack {
     feedback: String,
     #[serde(default)]
     checks: Vec<GivenCheck>,
+    /// Beside those that the Task names already.
+    #[serde(default)]
+    attachments: Vec<AttachmentId>,
 }
 
 #[derive(Deserialize)]
@@ -253,6 +261,7 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
                 "taskId": text("The Task."),
                 "repository": text(REPOSITORY),
                 "directory": text(DIRECTORY),
+                "attachments": more_attachments(),
             }),
             &["taskId"],
         ),
@@ -285,6 +294,7 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
                 "attemptId": text("The Attempt that delivered the result."),
                 "feedback": { "type": "string", "minLength": 1, "maxLength": MAX_FEEDBACK_CHARS, "description": "What the agent must change, and how you noticed." },
                 "checks": checks(),
+                "attachments": more_attachments(),
             }),
             &["taskId", "attemptId", "feedback", "checks"],
         ),
@@ -295,6 +305,7 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
                 "taskId": text("The Task."),
                 "repository": text(REPOSITORY),
                 "directory": text(DIRECTORY),
+                "attachments": more_attachments(),
             }),
             &["taskId"],
         ),
@@ -358,11 +369,23 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
 
 /// The Attachments that a Task hands to its agents.
 pub(crate) fn attachments() -> Value {
+    ids_of_attachments(
+        "The ids of images and files of this conversation that the agent needs, also of files that you cannot open yourself. Every agent on the Task gets its own copies, outside its working directory.",
+    )
+}
+
+fn more_attachments() -> Value {
+    ids_of_attachments(
+        "The ids of images and files of this conversation that the agent needs beside those the Task already has, such as a screenshot that came later. The Task keeps them.",
+    )
+}
+
+fn ids_of_attachments(description: &str) -> Value {
     json!({
         "type": "array",
         "maxItems": MAX_TASK_ATTACHMENTS,
         "items": { "type": "string", "minLength": 1 },
-        "description": "The ids of images and files of this conversation that the agent needs, also of files that you cannot open yourself. Every agent on the Task gets its own copies, outside its working directory."
+        "description": description,
     })
 }
 
@@ -415,6 +438,7 @@ pub(crate) async fn run_tool(
                     state_dir,
                     &start.task_id,
                     Some(directory),
+                    start.attachments,
                     |attempt, directory| SupervisorCommand::Dispatch { attempt, directory },
                 )
                 .await
@@ -427,6 +451,7 @@ pub(crate) async fn run_tool(
                     state_dir,
                     &start.task_id,
                     directory,
+                    start.attachments,
                     |attempt, directory| SupervisorCommand::Restart { attempt, directory },
                 )
                 .await
@@ -555,14 +580,33 @@ pub(crate) fn name_attachments_in(
     ids: &[AttachmentId],
 ) -> Result<(), AttemptsError> {
     let conversation = conversation_of_turn(tx, turn)?.ok_or(AttemptsError::NotFound)?;
-    name_for_task_tx(tx, task, &conversation, ids).map_err(|error| {
-        let (kind, code) = match &error {
-            NotNamed::Unknown(_) => (ErrorKind::NotFound, codes::ATTACHMENT_NOT_FOUND),
-            NotNamed::TooMany => (ErrorKind::InvalidArgument, codes::TOO_MANY_ATTACHMENTS),
-            NotNamed::Store(_) => (ErrorKind::Internal, codes::INTERNAL_ERROR),
-        };
-        AttemptsError::Task(DomainError::new(kind, code, error.to_string()))
-    })
+    name_for_task_tx(tx, task, &conversation, ids).map_err(not_named)
+}
+
+/// The same for ones that come after those that the Task names already.
+fn also_name_attachments_in(
+    tx: &rusqlite::Transaction<'_>,
+    task: &TaskId,
+    turn: &TurnId,
+    ids: &[AttachmentId],
+) -> Result<(), AttemptsError> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let conversation = conversation_of_turn(tx, turn)?.ok_or(AttemptsError::NotFound)?;
+    also_name_for_task_tx(tx, task, &conversation, ids).map_err(not_named)
+}
+
+/// The text goes to the model.
+fn not_named(error: NotNamed) -> AttemptsError {
+    let (kind, code) = match &error {
+        NotNamed::Unknown(_) => (ErrorKind::NotFound, codes::ATTACHMENT_NOT_FOUND),
+        NotNamed::TooMany | NotNamed::Full(_) => {
+            (ErrorKind::InvalidArgument, codes::TOO_MANY_ATTACHMENTS)
+        }
+        NotNamed::Store(_) => (ErrorKind::Internal, codes::INTERNAL_ERROR),
+    };
+    AttemptsError::Task(DomainError::new(kind, code, error.to_string()))
 }
 
 pub(crate) fn place_question(task: &TaskId, title: &str) -> (String, Value) {
@@ -726,6 +770,7 @@ impl Foreman<'_> {
         state_dir: &Path,
         task: &TaskId,
         directory: Option<WorkDirectory>,
+        attachments: Vec<AttachmentId>,
         command: fn(AttemptId, WorkDirectory) -> SupervisorCommand,
     ) -> Result<ForemanAnswer, ForemanError> {
         let task = self.own(task).await?;
@@ -738,7 +783,7 @@ impl Foreman<'_> {
         };
         self.may_work_in(state_dir, &directory).await?;
         let attempt = new_attempt_id();
-        self.apply(&task, command(attempt.clone(), directory))
+        self.apply(&task, command(attempt.clone(), directory), attachments)
             .await?;
         Ok(ForemanAnswer::plain(
             format!(
@@ -772,6 +817,7 @@ impl Foreman<'_> {
             SupervisorCommand::Present {
                 result: result.clone(),
             },
+            Vec::new(),
         );
         let work = work.await?;
         let number = work.revisions.last().map_or(0, |it| it.number.0);
@@ -799,6 +845,7 @@ impl Foreman<'_> {
                 attempt: attempt.clone(),
                 feedback,
             },
+            back.attachments,
         );
         let work = work.await?;
         let lent = work
@@ -840,16 +887,17 @@ impl Foreman<'_> {
         Ok((work, checks))
     }
 
-    /// Applies `command` and stores what the Bot found, or neither.
+    /// Applies `command` and stores what the Bot found and what the Task names more, or nothing.
     async fn decide(
         &self,
         task: &TaskId,
         result: &AttemptId,
         checks: Vec<ItemCheck>,
         command: SupervisorCommand,
+        attachments: Vec<AttachmentId>,
     ) -> Result<TaskWork, ForemanError> {
         let (task, result, event) = (task.clone(), result.clone(), self.event());
-        let bot = self.bot.clone();
+        let (bot, turn) = (self.bot.clone(), self.turn.clone());
         let input = AttemptInput::Supervisor(command);
         let decided = self
             .work
@@ -858,6 +906,7 @@ impl Foreman<'_> {
                 if attempts.supervisor(tx, &task)? != sigo_tasks::LocalAssignee::Bot(bot) {
                     return Err(crate::AttemptRefused::NotAskedOfYou.into());
                 }
+                also_name_attachments_in(tx, &task, &turn, &attachments)?;
                 let work = attempts.apply_in(tx, &task, event, input, now_ms)?;
                 sigo_tasks::LocalTasks::set_checks(tx, &result, &checks)?;
                 Ok(work)
@@ -873,7 +922,7 @@ impl Foreman<'_> {
         let Some(AttemptTerminal::Bot(terminal)) = unfinished else {
             return Err(ForemanError::NothingToStop);
         };
-        self.apply(&task, SupervisorCommand::Stop { terminal })
+        self.apply(&task, SupervisorCommand::Stop { terminal }, Vec::new())
             .await?;
         Ok(ForemanAnswer::plain(
             format!("Stopped the agent on Task {task}. The Task is still open."),
@@ -924,13 +973,16 @@ impl Foreman<'_> {
         ))
     }
 
+    /// Applies `command` and has the Task name `attachments` too, or neither.
     async fn apply(
         &self,
         task: &TaskId,
         command: SupervisorCommand,
+        attachments: Vec<AttachmentId>,
     ) -> Result<TaskWork, ForemanError> {
         let input = AttemptInput::Supervisor(command);
         let (bot, task, event) = (self.bot.clone(), task.clone(), self.event());
+        let turn = self.turn.clone();
         Ok(self
             .work
             .attempts
@@ -938,6 +990,7 @@ impl Foreman<'_> {
                 if attempts.supervisor(tx, &task)? != sigo_tasks::LocalAssignee::Bot(bot) {
                     return Err(crate::AttemptRefused::NotAskedOfYou.into());
                 }
+                also_name_attachments_in(tx, &task, &turn, &attachments)?;
                 attempts.apply_in(tx, &task, event, input, now_ms)
             })
             .await?)

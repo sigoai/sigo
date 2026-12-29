@@ -108,10 +108,7 @@ fn handed_over(core: &TestBench) -> (Vec<String>, usize) {
     let db = Connection::open(state.join("bots.sqlite")).unwrap();
     db.busy_timeout(Duration::from_secs(10)).unwrap();
     let named = db
-        .prepare(
-            "SELECT name FROM bot_task_attachments JOIN bot_attachments ON id = attachment_id
-             ORDER BY bot_task_attachments.position",
-        )
+        .prepare("SELECT name FROM bot_task_attachments ORDER BY position")
         .unwrap()
         .query_map([], |row| row.get(0))
         .unwrap()
