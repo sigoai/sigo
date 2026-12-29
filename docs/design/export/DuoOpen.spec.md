@@ -3,7 +3,7 @@
 # iOS · iPhone Duo open (DuoOpen)
 
 - Source: [DuoOpen.dc.html](../DuoOpen.dc.html)
-- Source hash: `sha256:c64a1423e1481b9f`
+- Source hash: `sha256:13bdeb8e79d176d9`
 - Page title: iPad · Home and an agent
 - Group: iOS
 - Preview size: 951 × 669
@@ -16,13 +16,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | question / book / terminal / whole / bots / calm / spaces / compose | "question" |
+| `state` | enum | question / book / terminal / whole / bots / tasks / calm / spaces / compose | "question" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=question / book / terminal / whole / bots / calm / spaces / compose | ios | not-started | 0 |
+| state=question / book / terminal / whole / bots / tasks / calm / spaces / compose | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render DuoOpen` into `docs/design/export/DuoOpen/`, 2×, not committed):
 
@@ -38,6 +38,8 @@ State screenshots (run `pnpm design:render DuoOpen` into `docs/design/export/Duo
 | state=whole | light | `DuoOpen/state-whole.light.png` |
 | state=bots | dark | `DuoOpen/state-bots.dark.png` |
 | state=bots | light | `DuoOpen/state-bots.light.png` |
+| state=tasks | dark | `DuoOpen/state-tasks.dark.png` |
+| state=tasks | light | `DuoOpen/state-tasks.light.png` |
 | state=calm | dark | `DuoOpen/state-calm.dark.png` |
 | state=calm | light | `DuoOpen/state-calm.light.png` |
 | state=spaces | dark | `DuoOpen/state-spaces.dark.png` |
@@ -49,6 +51,7 @@ State screenshots (run `pnpm design:render DuoOpen` into `docs/design/export/Duo
 
 - **PhoneTerminals** (theme={{theme}}, platform=ios, state={{listState}}, h=669, top=14, open={{open}}, tabs=false)
 - **IOSBotsList** (theme={{theme}}, platform=ios, state=populated, w=475, h=669, top=14, open=Iris, tabs=false)
+- **IOSTasks** (theme={{theme}}, platform=ios, w=475, h=669, top=14, tabs=false)
 - **IOSChat** (theme={{theme}}, platform=ios, state=question, w={{pageW}}, h=669, top=14, pane=side)
 - **IOSTerminal** (theme={{theme}}, platform=ios, state=question, w={{pageW}}, h=669, top=14, pane=side)
 - **IOSBotChat** (theme={{theme}}, platform=ios, state=guardrail, w={{pageW}}, h=669, top=14, pane=side)
@@ -71,6 +74,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - component **PhoneTerminals**
     - if `{{bots}}`
       - component **IOSBotsList**
+    - if `{{tasks}}`
+      - component **IOSTasks**
 - section aria-label=“Open”
   - if `{{chat}}`
     - component **IOSChat**

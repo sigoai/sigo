@@ -6899,6 +6899,24 @@
       "status": "not-started"
     },
     {
+      "board": "IOSTasks",
+      "state": {
+        "platform": "ios"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSTasks",
+      "state": {
+        "platform": "android"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
@@ -14910,7 +14928,6 @@
       "state": {
         "platform": "ios",
         "tab": "terminals|bots|tasks",
-        "tasks": "true|false",
         "side": "false"
       },
       "platform": "ios",
@@ -14922,7 +14939,6 @@
       "state": {
         "platform": "android",
         "tab": "terminals|bots|tasks",
-        "tasks": "true|false",
         "side": "false"
       },
       "platform": "android",
@@ -17288,7 +17304,7 @@
     {
       "board": "IPadSplit",
       "state": {
-        "state": "agent|keyboard|terminal|whole|changes|bots|calm|offline|spaces|compose|search"
+        "state": "agent|keyboard|terminal|whole|changes|bots|tasks|calm|offline|spaces|compose|search"
       },
       "platform": "ipad",
       "target": {
@@ -17308,7 +17324,7 @@
     {
       "board": "IPadPortrait",
       "state": {
-        "state": "agent|keyboard|terminal|whole|changes|bots|calm|offline|spaces|compose|search"
+        "state": "agent|keyboard|terminal|whole|changes|bots|tasks|calm|offline|spaces|compose|search"
       },
       "platform": "ipad",
       "target": {
@@ -17319,7 +17335,7 @@
     {
       "board": "DuoClosed",
       "state": {
-        "state": "terminals|question|terminal|bots|compose"
+        "state": "terminals|question|terminal|bots|tasks|compose"
       },
       "platform": "ios",
       "target": {},
@@ -17328,7 +17344,7 @@
     {
       "board": "DuoOpen",
       "state": {
-        "state": "question|book|terminal|whole|bots|calm|spaces|compose"
+        "state": "question|book|terminal|whole|bots|tasks|calm|spaces|compose"
       },
       "platform": "ios",
       "target": {},
@@ -17346,7 +17362,7 @@
     {
       "board": "DuoColumn",
       "state": {
-        "page": "terminals|bots|agent|wide|whole",
+        "page": "terminals|bots|tasks|agent|wide|whole",
         "calm": "false|true"
       },
       "platform": "ios",
@@ -17358,7 +17374,6 @@
       "state": {
         "platform": "ios",
         "tab": "terminals|bots|tasks",
-        "tasks": "false",
         "side": "true"
       },
       "platform": "ios",

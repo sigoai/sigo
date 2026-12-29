@@ -20,6 +20,7 @@ body{margin:0}
   <sc-if value="{{list}}" hint-placeholder-val="{{ true }}"><section aria-label="List" style="position: absolute; left: 0; top: 0; width: 475px; height: 669px">
     <sc-if value="{{terminals}}" hint-placeholder-val="{{ true }}"><dc-import name="PhoneTerminals" theme="{{theme}}" platform="ios" state="{{listState}}" h="669" top="14" open="{{open}}" tabs="false" hint-size="100%,100%"></dc-import></sc-if>
     <sc-if value="{{bots}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSBotsList" theme="{{theme}}" platform="ios" state="populated" w="475" h="669" top="14" open="Iris" tabs="false" hint-size="100%,100%"></dc-import></sc-if>
+    <sc-if value="{{tasks}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSTasks" theme="{{theme}}" platform="ios" w="475" h="669" top="14" tabs="false" hint-size="100%,100%"></dc-import></sc-if>
     <span aria-hidden="true" style="position: absolute; z-index: 4; right: 0; top: 0; bottom: 0; width: .5px; background: var(--line)"></span>
   </section></sc-if>
   <section aria-label="Open" style="position: absolute; left: {{left}}px; top: 0; width: {{pageW}}px; height: 669px">
@@ -39,16 +40,16 @@ body{margin:0}
     <div aria-hidden="true" style="position: absolute; z-index: 5; left: 455px; top: 0; bottom: 0; width: 40px; background: linear-gradient(90deg, transparent, var(--fill-key-active), transparent)"></div></sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["question","book","terminal","whole","bots","calm","spaces","compose"],"default":"question"},"$preview":{"width":951,"height":669}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["question","book","terminal","whole","bots","tasks","calm","spaces","compose"],"default":"question"},"$preview":{"width":951,"height":669}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // question = the first that needs you is open. book = the same, half open. whole = the list is hidden, so the terminal has the whole width. calm = nothing waits, nothing is open
+    // question = the first that needs you is open. book = the same, half open. whole = the list is hidden, so the terminal has the whole width. calm = nothing waits, nothing is open. tasks = the placeholder in the place of the list
     const state = this.props.state ?? 'question', is = (...names) => names.includes(state);
     const list = !is('whole'), left = list ? 475 : 0;
     return {
-      theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', list, left, pageW: 867 - left, ground: is('terminal', 'whole') ? 'var(--surface-terminal)' : 'var(--surface-canvas)', terminals: !is('bots'), listState: is('calm') ? 'calm' : 'open', open: is('calm') ? '' : 'SIGO-13 wrap-up',
-      chat: is('question', 'book', 'spaces', 'compose'), terminal: is('terminal', 'whole'), bots: is('bots'), calm: is('calm'), quiet: String(is('calm')), column: is('whole') ? 'whole' : 'wide', tab: is('bots') ? 'bots' : 'terminals', spaces: is('spaces'), compose: is('compose'), book: is('book')
+      theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', list, left, pageW: 867 - left, ground: is('terminal', 'whole') ? 'var(--surface-terminal)' : 'var(--surface-canvas)', terminals: !is('bots', 'tasks'), tasks: is('tasks'), listState: is('calm') ? 'calm' : 'open', open: is('calm') ? '' : 'SIGO-13 wrap-up',
+      chat: is('question', 'book', 'tasks', 'spaces', 'compose'), terminal: is('terminal', 'whole'), bots: is('bots'), calm: is('calm'), quiet: String(is('calm')), column: is('whole') ? 'whole' : 'wide', tab: is('bots', 'tasks') ? state : 'terminals', spaces: is('spaces'), compose: is('compose'), book: is('book')
     };
   }
 }

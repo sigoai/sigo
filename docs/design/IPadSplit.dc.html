@@ -20,6 +20,7 @@ body{margin:0}
   <sc-if value="{{list}}" hint-placeholder-val="{{ true }}"><section aria-label="{{listName}}" style="position: absolute; left: 0; top: 0; bottom: 0; width: {{listW}}px">
     <sc-if value="{{terminals}}" hint-placeholder-val="{{ true }}"><dc-import name="PhoneTerminals" theme="{{theme}}" platform="ios" state="{{listState}}" h="{{h}}" top="24" open="{{open}}" hint-size="100%,100%"></dc-import></sc-if>
     <sc-if value="{{bots}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSBotsList" theme="{{theme}}" platform="ios" state="populated" w="{{listW}}" h="{{h}}" top="24" open="Iris" hint-size="100%,100%"></dc-import></sc-if>
+    <sc-if value="{{tasks}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSTasks" theme="{{theme}}" platform="ios" w="{{listW}}" h="{{h}}" top="24" hint-size="100%,100%"></dc-import></sc-if>
     <!-- Search takes the place of the list; what is open stays beside it -->
     <sc-if value="{{search}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSSearch" theme="{{theme}}" platform="ios" state="results" w="{{listW}}" h="{{h}}" top="32" keyboard="false" hint-size="100%,100%"></dc-import></sc-if>
     <span aria-hidden="true" style="position: absolute; z-index: 4; right: 0; top: 0; bottom: 0; width: .5px; background: var(--line)"></span>
@@ -43,21 +44,21 @@ body{margin:0}
     <div style="position: absolute; inset: 0; z-index: 6"><dc-import name="IOSCompose" theme="{{theme}}" platform="ios" state="written" w="{{w}}" h="{{h}}" hint-size="100%,100%"></dc-import></div></sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["agent","keyboard","terminal","whole","changes","bots","calm","offline","spaces","compose","search"],"default":"agent"},"w":{"editor":null},"h":{"editor":null},"$preview":{"width":1180,"height":820}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["agent","keyboard","terminal","whole","changes","bots","tasks","calm","offline","spaces","compose","search"],"default":"agent"},"w":{"editor":null},"h":{"editor":null},"$preview":{"width":1180,"height":820}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     // agent = the first that needs you is open beside the list. keyboard = the same with a keyboard attached, so the options show their numbers (rule T11). terminal, changes = the other pages of an agent
-    // whole = the list is hidden and the page has the whole width. bots = the other tab. calm = nothing waits. offline = the open agent's computer cannot be reached
+    // whole = the list is hidden and the page has the whole width. bots, tasks = the other tabs; tasks is a placeholder, and what is open stays beside it. calm = nothing waits. offline = the open agent's computer cannot be reached
     // spaces, compose, search = what the switcher, the plus and the round button open
     const state = this.props.state ?? 'agent', is = (...names) => names.includes(state);
     // w, h: IPadPortrait is the same page upright
     const w = Number(this.props.w ?? 1180), h = Number(this.props.h ?? 820);
-    const listW = w > 1000 ? 360 : 340, list = !is('whole'), left = list ? listW : 0;
+    const listW = 360, list = !is('whole'), left = list ? listW : 0;
     const chat = is('terminal', 'whole', 'changes', 'bots', 'calm') ? '' : is('offline') ? 'offline' : 'question';
     return {
       theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', w, h, list, listW, left, pageW: w - left,
-      terminals: !is('bots', 'search'), bots: is('bots'), search: is('search'), listName: is('bots') ? 'Bots' : is('search') ? 'Search' : 'Terminals',
+      terminals: !is('bots', 'tasks', 'search'), bots: is('bots'), tasks: is('tasks'), search: is('search'), listName: is('bots') ? 'Bots' : is('tasks') ? 'Tasks' : is('search') ? 'Search' : 'Terminals',
       listState: is('calm') ? 'calm' : is('offline') ? 'offline' : 'open', open: is('calm') ? '' : is('offline') ? 'Metrics API' : is('changes') ? 'Audit terminal shortcuts' : 'SIGO-13 wrap-up',
       page: is('bots') ? 'Iris' : is('calm') ? 'Nothing open' : is('offline') ? 'Metrics API' : is('changes') ? 'Audit terminal shortcuts' : 'SIGO-13 wrap-up',
       chat, terminal: is('terminal', 'whole') ? 'question' : '', pane: is('whole') ? 'whole' : 'beside', changes: is('changes'), calm: is('calm'), keys: String(is('keyboard')), spaces: is('spaces'), compose: is('compose')

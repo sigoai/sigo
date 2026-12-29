@@ -38,7 +38,7 @@ What Apple publishes about iPhone Duo, read on 2026-12-29 ([specifications](http
 
 ### iPad
 
-- The list is 360 wide, and 340 when the iPad is upright.
+- The list is 360 wide, upright too, so that three tabs and Search fit under it.
 
 ### iPhone Duo
 

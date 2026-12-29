@@ -4,11 +4,11 @@ board: PhoneTabs
 
 # PhoneTabs (Pending Implementation)
 
-The bottom of every root screen on the phone: Terminals and Bots, and Search beside them on iOS. Board [PhoneTabs](../../design/PhoneTabs.dc.html), [design decision 0234](../../design/decisions/0234-the-phone-starts-with-terminals.md). It replaces the content of [HomeTabBar](../../../apps/mobile/src/ui/patterns/home-tab-bar/HomeTabBar.spec.md); move this spec there once implemented.
+The bottom of every root screen on the phone: Terminals, Bots and Tasks, and Search beside them on iOS. Board [PhoneTabs](../../design/PhoneTabs.dc.html), [design decision 0234](../../design/decisions/0234-the-phone-starts-with-terminals.md). It replaces the content of [HomeTabBar](../../../apps/mobile/src/ui/patterns/home-tab-bar/HomeTabBar.spec.md); move this spec there once implemented.
 
 ## Structure
 
-- iOS: the system tab bar with two tabs, and the system's search button beside it. Content fades under it by the system's edge effect.
+- iOS: the system tab bar with three tabs, and the system's search button beside it. Content fades under it by the system's edge effect.
 - Android: a Material 3 navigation bar (80 high). Search is in the app bar.
 - An icon is a thin line and filled when its tab is chosen. Its number stands on its upper right corner.
 
@@ -20,10 +20,9 @@ The bottom of every root screen on the phone: Terminals and Bots, and Search bes
 
 - `platform`: ios / android
 - `tab`: terminals / bots / tasks
-- `tasks`: true / false
 - `side`: true / false
 
-`tasks` is true once the phone can read the Tasks of a Workspace. Until then there are two tabs, and nothing promises a third. `side` is the column of iPhone Duo, where the system stacks the tabs, with Search under them ([DuoColumn](./DuoColumn.spec.md)).
+Tasks opens a placeholder ([IOSTasks](../../design/IOSTasks.dc.html)) until the phone can read Tasks, and has no number. `side` is the column of iPhone Duo, where the system stacks the tabs, with Search under them ([DuoColumn](./DuoColumn.spec.md)).
 
 ## Props mapping
 
@@ -31,7 +30,6 @@ The bottom of every root screen on the phone: Terminals and Bots, and Search bes
 | ----------- | ---- | ------------------------------------------------------ |
 | `platform`  | -    | Follows the OS                                         |
 | `tab`       | -    | Pending: the selected tab                              |
-| `tasks`     | -    | Pending: true once Tasks can be read on the phone      |
 | `side`      | -    | Placed by the system on iPhone Duo                     |
 | `terminals` | -    | Pending: the number of agents and people that need you |
 | `bots`      | -    | Pending: the number of Bots that need you              |

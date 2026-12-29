@@ -13,11 +13,11 @@ The right edge of iPhone Duo, closed or open wide. iOS puts the camera, the time
 
 ## Variants
 
-`page` picks the buttons: a root page has `+`, an open agent has Back and `…`, and the wide screen has the button that hides the list and `…`.
+`page` picks the buttons: a root page has `+` (Tasks has none), an open agent has Back and `…`, and the wide screen has the button that hides the list and `…`.
 
 ## States
 
-- `page`: terminals / bots / agent / wide / whole
+- `page`: terminals / bots / tasks / agent / wide / whole
 - `calm`: true / false
 
 ## Props mapping

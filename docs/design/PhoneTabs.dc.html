@@ -29,7 +29,7 @@ body{margin:0}
   <sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Search" style="{{s.search}}"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 4.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 1 0 0-13zM16 16l4 4"></path></svg></button></sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"tab":{"editor":"enum","options":["terminals","bots","tasks"],"default":"terminals"},"tasks":{"editor":"boolean","default":false},"terminals":{"editor":null},"bots":{"editor":null},"side":{"editor":"boolean","default":false},"$preview":{"width":390,"height":104}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"tab":{"editor":"enum","options":["terminals","bots","tasks"],"default":"terminals"},"terminals":{"editor":null},"bots":{"editor":null},"side":{"editor":"boolean","default":false},"$preview":{"width":390,"height":104}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -37,9 +37,8 @@ class Component extends DCLogic {
     const tab = this.props.tab ?? 'terminals';
     // side = in the column of iPhone Duo, where the system stacks the tabs
     const side = this.props.side === true || this.props.side === 'true';
-    // terminals, bots: how many need you there. tasks: the third place, only once the phone can read the Tasks of a Workspace
+    // terminals, bots: how many need you there. Tasks has no number: its page is a placeholder until the phone can read Tasks (IOSTasks)
     const counts = { terminals: String(this.props.terminals ?? '2'), bots: String(this.props.bots ?? '1') };
-    const tasks = tab === 'tasks' || this.props.tasks === true || this.props.tasks === 'true';
     const eyes = 'M9.250 11.900a1.350 1.650 0 1 0 0 3.300a1.350 1.650 0 1 0 0-3.300zM14.750 11.900a1.350 1.650 0 1 0 0 3.300a1.350 1.650 0 1 0 0-3.300z';
     const ball = 'M12 1.900a1.500 1.500 0 1 0 0 3a1.500 1.500 0 1 0 0-3z', ears = 'M12 7V4.300M1.600 12.400v2.400M22.400 12.400v2.400';
     const box = (x, y, w, h, r) => 'M' + (x + r) + ' ' + y + 'h' + (w - 2 * r) + 'a' + r + ' ' + r + ' 0 0 1 ' + r + ' ' + r + 'v' + (h - 2 * r) + 'a' + r + ' ' + r + ' 0 0 1-' + r + ' ' + r + 'h-' + (w - 2 * r) + 'a' + r + ' ' + r + ' 0 0 1-' + r + '-' + r + 'v-' + (h - 2 * r) + 'a' + r + ' ' + r + ' 0 0 1 ' + r + '-' + r + 'z';
@@ -48,7 +47,7 @@ class Component extends DCLogic {
     const defs = [
       ['terminals', 'Terminals', { line: box(3.35, 4.85, 17.3, 14.3, 3.9) + prompt }, { fill: box(2.5, 4, 19, 16, 4.6), cut: prompt }],
       ['bots', 'Bots', { line: ears + box(4.45, 7.65, 15.1, 11.7, 4.1), fill: ball + eyes }, { line: ears, fill: ball + box(3.6, 6.8, 16.8, 13.4, 4.8) + eyes }],
-      ...(tasks ? [['tasks', 'Tasks', { line: 'M12 3.450a8.550 8.550 0 1 0 0 17.100a8.550 8.550 0 1 0 0-17.100z' + tick }, { fill: 'M12 2.600a9.400 9.400 0 1 0 0 18.800a9.400 9.400 0 1 0 0-18.800z', cut: tick }]] : [])
+      ['tasks', 'Tasks', { line: 'M12 3.450a8.550 8.550 0 1 0 0 17.100a8.550 8.550 0 1 0 0-17.100z' + tick }, { fill: 'M12 2.600a9.400 9.400 0 1 0 0 18.800a9.400 9.400 0 1 0 0-18.800z', cut: tick }]
     ];
     const tabs = defs.map(([id, text, open, chosen]) => {
       const on = id === tab, badge = counts[id] && counts[id] !== '0' ? counts[id] : '';
@@ -63,7 +62,7 @@ class Component extends DCLogic {
       s: {
         root: 'position: relative; box-sizing: border-box; color: var(--fg); -webkit-font-smoothing: antialiased; ' + (ios ? "display: flex; justify-content: center; gap: 10px; " + (side ? "flex-direction: column; align-items: center;" : "padding: 21px; background: linear-gradient(transparent, var(--surface-canvas));") + " font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif;" : 'font-family: Roboto, system-ui, sans-serif;'),
         bar: ios ? glass + (side ? ' width: 62px; flex-direction: column;' : ' height: 62px;') + ' display: flex; padding: 3px; border-radius: 999px;' : 'height: 80px; box-sizing: border-box; display: flex; align-items: center; padding: 0 8px; background: var(--surface-card);',
-        tab: 'position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0; border: 0; color: inherit; font: inherit; ' + (ios ? (side ? 'height: 58px;' : 'width: ' + (tasks ? 88 : 104) + 'px;') + ' gap: 2px; border-radius: 999px; font-size: 10px; line-height: 12px;' : 'flex: 1; height: 64px; gap: 4px; background: transparent; font-size: 12px; line-height: 16px;'),
+        tab: 'position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0; border: 0; color: inherit; font: inherit; ' + (ios ? (side ? 'height: 58px;' : 'width: 80px;') + ' gap: 2px; border-radius: 999px; font-size: 10px; line-height: 12px;' : 'flex: 1; height: 64px; gap: 4px; background: transparent; font-size: 12px; line-height: 16px;'),
         search: glass + ' width: 62px; height: 62px; flex: none; display: grid; place-items: center; padding: 0; border-radius: 999px; color: var(--fg);',
         badge: 'position: absolute; top: ' + (ios ? -6 : -2) + 'px; left: ' + (ios ? 19 : 36) + 'px; min-width: ' + (ios ? 20 : 16) + 'px; height: ' + (ios ? 20 : 16) + 'px; box-sizing: border-box; padding: 0 ' + (ios ? 6 : 4) + 'px; border-radius: 999px; background: ' + (ios ? 'var(--fill-badge)' : 'var(--status-attention)') + '; color: var(--fg-on-danger); font-size: ' + (ios ? 13 : 11) + 'px; line-height: ' + (ios ? 20 : 16) + 'px; font-weight: 500; text-align: center;'
       }

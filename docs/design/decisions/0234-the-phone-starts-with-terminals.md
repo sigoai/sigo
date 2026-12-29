@@ -20,9 +20,9 @@ date: 2026-12-29
 
 ### The places
 
-- **`Terminals` and `Bots`**, and Search as a round button of its own beside the tabs. On Android Search is in the app bar. The word is the one of the desktop, where a new one is made with `New terminal`; `Agents` would be too close to `Bots`.
-- **`Tasks` becomes the third tab when the phone can read the Tasks of a Workspace**, and not before (`tasks=true` on the board). There is no empty tab that promises it.
-- **Each tab has a red number of its own**: how many agents wait, and how many Bots. It is hidden at zero.
+- **`Terminals`, `Bots` and `Tasks`**, and Search as a round button of its own beside the tabs. On Android Search is in the app bar. The word is the one of the desktop, where a new one is made with `New terminal`; `Agents` would be too close to `Bots`.
+- **`Tasks` is the third tab, as a placeholder** ([`IOSTasks`](../IOSTasks.dc.html)). The phone cannot read Tasks yet ([ADR-0115](../../adr/0115-a-workspace-task-is-worked-on-a-computer.md)), so its page says that they are on the computer, and has no button and no number. The list of Tasks takes its place once the phone can read them, and then no tab has to move. The owner chose this on 2026-12-29, after two tabs had been drawn first.
+- **`Terminals` and `Bots` have a red number each**: how many agents wait, and how many Bots. It is hidden at zero.
 - The icons are thin lines, and filled when chosen. The tab bar is the system's.
 
 ### Terminals

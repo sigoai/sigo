@@ -3,7 +3,7 @@
 # iPad · Split view (IPadSplit)
 
 - Source: [IPadSplit.dc.html](../IPadSplit.dc.html)
-- Source hash: `sha256:4d7b96437145885a`
+- Source hash: `sha256:e2514c7c0492b177`
 - Page title: iPad · Home and an agent
 - Group: iPad / Android
 - Preview size: 1180 × 820
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | agent / keyboard / terminal / whole / changes / bots / calm / offline / spaces / compose / search | "agent" |
+| `state` | enum | agent / keyboard / terminal / whole / changes / bots / tasks / calm / offline / spaces / compose / search | "agent" |
 | `w` | data | — | — |
 | `h` | data | — | — |
 
@@ -24,7 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=agent / keyboard / terminal / whole / changes / bots / calm / offline / spaces / compose / search | ipad | not-started | 1 |
+| state=agent / keyboard / terminal / whole / changes / bots / tasks / calm / offline / spaces / compose / search | ipad | not-started | 1 |
 
 State screenshots (run `pnpm design:render IPadSplit` into `docs/design/export/IPadSplit/`, 2×, not committed):
 
@@ -42,6 +42,8 @@ State screenshots (run `pnpm design:render IPadSplit` into `docs/design/export/I
 | state=changes | light | `IPadSplit/state-changes.light.png` |
 | state=bots | dark | `IPadSplit/state-bots.dark.png` |
 | state=bots | light | `IPadSplit/state-bots.light.png` |
+| state=tasks | dark | `IPadSplit/state-tasks.dark.png` |
+| state=tasks | light | `IPadSplit/state-tasks.light.png` |
 | state=calm | dark | `IPadSplit/state-calm.dark.png` |
 | state=calm | light | `IPadSplit/state-calm.light.png` |
 | state=offline | dark | `IPadSplit/state-offline.dark.png` |
@@ -57,6 +59,7 @@ State screenshots (run `pnpm design:render IPadSplit` into `docs/design/export/I
 
 - **PhoneTerminals** (theme={{theme}}, platform=ios, state={{listState}}, h={{h}}, top=24, open={{open}})
 - **IOSBotsList** (theme={{theme}}, platform=ios, state=populated, w={{listW}}, h={{h}}, top=24, open=Iris)
+- **IOSTasks** (theme={{theme}}, platform=ios, w={{listW}}, h={{h}}, top=24)
 - **IOSSearch** (theme={{theme}}, platform=ios, state=results, w={{listW}}, h={{h}}, top=32, keyboard=false)
 - **IOSChat** (theme={{theme}}, platform=ios, state={{chat}}, w={{pageW}}, h={{h}}, top=24, pane=beside, keys={{keys}})
 - **IOSTerminal** (theme={{theme}}, platform=ios, state={{terminal}}, w={{pageW}}, h={{h}}, top=24, pane={{pane}})
@@ -80,6 +83,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - component **PhoneTerminals**
     - if `{{bots}}`
       - component **IOSBotsList**
+    - if `{{tasks}}`
+      - component **IOSTasks**
     - if `{{search}}`
       - component **IOSSearch**
 - section aria-label=“{{page}}”
@@ -110,6 +115,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Script (default data and state-switched copy)
 
 - “Bots”
+- “Tasks”
 - “Search”
 - “Terminals”
 - “Metrics API”

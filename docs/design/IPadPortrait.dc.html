@@ -20,7 +20,7 @@ body{margin:0}
   <dc-import name="IPadSplit" theme="{{theme}}" state="{{state}}" w="820" h="1180" hint-size="820px,1180px"></dc-import>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["agent","keyboard","terminal","whole","changes","bots","calm","offline","spaces","compose","search"],"default":"agent"},"$preview":{"width":820,"height":1180}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["agent","keyboard","terminal","whole","changes","bots","tasks","calm","offline","spaces","compose","search"],"default":"agent"},"$preview":{"width":820,"height":1180}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';

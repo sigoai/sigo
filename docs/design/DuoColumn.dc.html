@@ -24,16 +24,16 @@ body{margin:0}
   <sc-if value="{{tabs}}" hint-placeholder-val="{{ true }}"><dc-import name="PhoneTabs" theme="{{theme}}" platform="ios" side="true" tab="{{tab}}" terminals="{{terminals}}" bots="{{bots}}" hint-size="62px,194px"></dc-import></sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"page":{"editor":"enum","options":["terminals","bots","agent","wide","whole"],"default":"terminals"},"calm":{"editor":"boolean","default":false},"tab":{"editor":null},"h":{"editor":null},"$preview":{"width":84,"height":678}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"page":{"editor":"enum","options":["terminals","bots","tasks","agent","wide","whole"],"default":"terminals"},"calm":{"editor":"boolean","default":false},"tab":{"editor":null},"h":{"editor":null},"$preview":{"width":84,"height":678}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // Closed: terminals, bots = a root page; agent = an agent is open, so Back is here and the tabs are not. Open: wide = the list and an agent; whole = the list is hidden
+    // Closed: terminals, bots, tasks = a root page; agent = an agent is open, so Back is here and the tabs are not. Open: wide = the list and an agent; whole = the list is hidden
     const page = this.props.page ?? 'terminals', calm = this.props.calm === true || this.props.calm === 'true';
     const b = (label, icon, weight = 1.9, waits = false) => ({ label, icon, weight, waits });
     const more = b('More', 'M5 12h.01M12 12h.01M19 12h.01', 3), side = 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM9.500 5v14';
-    const buttons = { terminals: [b('New', 'M12 5v14M5 12h14')], bots: [b('New Bot', 'M12 5v14M5 12h14')], agent: [b('Back to Terminals', 'M15 5l-7 7 7 7', 2.2), more], wide: [b('Hide the list', side, 1.7), ...(calm ? [] : [more])], whole: [b('Show the list, 2 more need you', side, 1.7, true), more] }[page];
-    return { theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', h: Number(this.props.h ?? 678), buttons, tabs: page !== 'agent', tab: this.props.tab ?? (page === 'bots' ? 'bots' : 'terminals'), terminals: calm ? '0' : '2', bots: calm ? '0' : '1' };
+    const buttons = { terminals: [b('New', 'M12 5v14M5 12h14')], tasks: [], bots: [b('New Bot', 'M12 5v14M5 12h14')], agent: [b('Back to Terminals', 'M15 5l-7 7 7 7', 2.2), more], wide: [b('Hide the list', side, 1.7), ...(calm ? [] : [more])], whole: [b('Show the list, 2 more need you', side, 1.7, true), more] }[page];
+    return { theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', h: Number(this.props.h ?? 678), buttons, tabs: page !== 'agent', tab: this.props.tab ?? (['bots', 'tasks'].includes(page) ? page : 'terminals'), terminals: calm ? '0' : '2', bots: calm ? '0' : '1' };
   }
 }
 </script>

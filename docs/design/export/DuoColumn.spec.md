@@ -3,7 +3,7 @@
 # Component · DuoColumn edge of iPhone Duo (DuoColumn)
 
 - Source: [DuoColumn.dc.html](../DuoColumn.dc.html)
-- Source hash: `sha256:291d8fea9c8007c4`
+- Source hash: `sha256:cc139a91b4889883`
 - Page title: iPad · Home and an agent
 - Group: Shared components
 - Preview size: 84 × 678
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `page` | enum | terminals / bots / agent / wide / whole | "terminals" |
+| `page` | enum | terminals / bots / tasks / agent / wide / whole | "terminals" |
 | `calm` | boolean | true / false | false |
 | `tab` | data | — | — |
 | `h` | data | — | — |
@@ -25,7 +25,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| page=terminals / bots / agent / wide / whole, calm=false / true | ios | not-started | 0 |
+| page=terminals / bots / tasks / agent / wide / whole, calm=false / true | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render DuoColumn` into `docs/design/export/DuoColumn/`, 2×, not committed):
 
@@ -39,6 +39,10 @@ State screenshots (run `pnpm design:render DuoColumn` into `docs/design/export/D
 | page=bots, calm=false | light | `DuoColumn/page-bots__calm-false.light.png` |
 | page=bots, calm=true | dark | `DuoColumn/page-bots__calm-true.dark.png` |
 | page=bots, calm=true | light | `DuoColumn/page-bots__calm-true.light.png` |
+| page=tasks, calm=false | dark | `DuoColumn/page-tasks__calm-false.dark.png` |
+| page=tasks, calm=false | light | `DuoColumn/page-tasks__calm-false.light.png` |
+| page=tasks, calm=true | dark | `DuoColumn/page-tasks__calm-true.dark.png` |
+| page=tasks, calm=true | light | `DuoColumn/page-tasks__calm-true.light.png` |
 | page=agent, calm=false | dark | `DuoColumn/page-agent__calm-false.dark.png` |
 | page=agent, calm=false | light | `DuoColumn/page-agent__calm-false.light.png` |
 | page=agent, calm=true | dark | `DuoColumn/page-agent__calm-true.dark.png` |

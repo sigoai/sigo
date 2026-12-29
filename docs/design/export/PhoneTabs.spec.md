@@ -3,7 +3,7 @@
 # Component · PhoneTabs phone tabs (PhoneTabs)
 
 - Source: [PhoneTabs.dc.html](../PhoneTabs.dc.html)
-- Source hash: `sha256:a213f8bb68b7d681`
+- Source hash: `sha256:fc76c1c16a52e6e3`
 - Page title: Component · Phone tabs
 - Group: Shared components
 - Preview size: 390 × 104
@@ -18,7 +18,6 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
 | `tab` | enum | terminals / bots / tasks | "terminals" |
-| `tasks` | boolean | true / false | false |
 | `terminals` | data | — | — |
 | `bots` | data | — | — |
 | `side` | boolean | true / false | false |
@@ -27,44 +26,32 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, tab=terminals / bots / tasks, tasks=true / false, side=false | ios | not-started | 0 |
-| platform=android, tab=terminals / bots / tasks, tasks=true / false, side=false | android | not-started | 0 |
-| platform=ios, tab=terminals / bots / tasks, tasks=false, side=true | ios | not-started | 0 |
+| platform=ios, tab=terminals / bots / tasks, side=false | ios | not-started | 0 |
+| platform=android, tab=terminals / bots / tasks, side=false | android | not-started | 0 |
+| platform=ios, tab=terminals / bots / tasks, side=true | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render PhoneTabs` into `docs/design/export/PhoneTabs/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=ios, tab=terminals, tasks=true, side=false | dark | `PhoneTabs/platform-ios__tab-terminals__tasks-true__side-false.dark.png` |
-| platform=ios, tab=terminals, tasks=true, side=false | light | `PhoneTabs/platform-ios__tab-terminals__tasks-true__side-false.light.png` |
-| platform=ios, tab=terminals, tasks=false, side=false | dark | `PhoneTabs/platform-ios__tab-terminals__tasks-false__side-false.dark.png` |
-| platform=ios, tab=terminals, tasks=false, side=false | light | `PhoneTabs/platform-ios__tab-terminals__tasks-false__side-false.light.png` |
-| platform=ios, tab=bots, tasks=true, side=false | dark | `PhoneTabs/platform-ios__tab-bots__tasks-true__side-false.dark.png` |
-| platform=ios, tab=bots, tasks=true, side=false | light | `PhoneTabs/platform-ios__tab-bots__tasks-true__side-false.light.png` |
-| platform=ios, tab=bots, tasks=false, side=false | dark | `PhoneTabs/platform-ios__tab-bots__tasks-false__side-false.dark.png` |
-| platform=ios, tab=bots, tasks=false, side=false | light | `PhoneTabs/platform-ios__tab-bots__tasks-false__side-false.light.png` |
-| platform=ios, tab=tasks, tasks=true, side=false | dark | `PhoneTabs/platform-ios__tab-tasks__tasks-true__side-false.dark.png` |
-| platform=ios, tab=tasks, tasks=true, side=false | light | `PhoneTabs/platform-ios__tab-tasks__tasks-true__side-false.light.png` |
-| platform=ios, tab=tasks, tasks=false, side=false | dark | `PhoneTabs/platform-ios__tab-tasks__tasks-false__side-false.dark.png` |
-| platform=ios, tab=tasks, tasks=false, side=false | light | `PhoneTabs/platform-ios__tab-tasks__tasks-false__side-false.light.png` |
-| platform=android, tab=terminals, tasks=true, side=false | dark | `PhoneTabs/platform-android__tab-terminals__tasks-true__side-false.dark.png` |
-| platform=android, tab=terminals, tasks=true, side=false | light | `PhoneTabs/platform-android__tab-terminals__tasks-true__side-false.light.png` |
-| platform=android, tab=terminals, tasks=false, side=false | dark | `PhoneTabs/platform-android__tab-terminals__tasks-false__side-false.dark.png` |
-| platform=android, tab=terminals, tasks=false, side=false | light | `PhoneTabs/platform-android__tab-terminals__tasks-false__side-false.light.png` |
-| platform=android, tab=bots, tasks=true, side=false | dark | `PhoneTabs/platform-android__tab-bots__tasks-true__side-false.dark.png` |
-| platform=android, tab=bots, tasks=true, side=false | light | `PhoneTabs/platform-android__tab-bots__tasks-true__side-false.light.png` |
-| platform=android, tab=bots, tasks=false, side=false | dark | `PhoneTabs/platform-android__tab-bots__tasks-false__side-false.dark.png` |
-| platform=android, tab=bots, tasks=false, side=false | light | `PhoneTabs/platform-android__tab-bots__tasks-false__side-false.light.png` |
-| platform=android, tab=tasks, tasks=true, side=false | dark | `PhoneTabs/platform-android__tab-tasks__tasks-true__side-false.dark.png` |
-| platform=android, tab=tasks, tasks=true, side=false | light | `PhoneTabs/platform-android__tab-tasks__tasks-true__side-false.light.png` |
-| platform=android, tab=tasks, tasks=false, side=false | dark | `PhoneTabs/platform-android__tab-tasks__tasks-false__side-false.dark.png` |
-| platform=android, tab=tasks, tasks=false, side=false | light | `PhoneTabs/platform-android__tab-tasks__tasks-false__side-false.light.png` |
-| platform=ios, tab=terminals, tasks=false, side=true | dark | `PhoneTabs/platform-ios__tab-terminals__tasks-false__side-true.dark.png` |
-| platform=ios, tab=terminals, tasks=false, side=true | light | `PhoneTabs/platform-ios__tab-terminals__tasks-false__side-true.light.png` |
-| platform=ios, tab=bots, tasks=false, side=true | dark | `PhoneTabs/platform-ios__tab-bots__tasks-false__side-true.dark.png` |
-| platform=ios, tab=bots, tasks=false, side=true | light | `PhoneTabs/platform-ios__tab-bots__tasks-false__side-true.light.png` |
-| platform=ios, tab=tasks, tasks=false, side=true | dark | `PhoneTabs/platform-ios__tab-tasks__tasks-false__side-true.dark.png` |
-| platform=ios, tab=tasks, tasks=false, side=true | light | `PhoneTabs/platform-ios__tab-tasks__tasks-false__side-true.light.png` |
+| platform=ios, tab=terminals, side=false | dark | `PhoneTabs/platform-ios__tab-terminals__side-false.dark.png` |
+| platform=ios, tab=terminals, side=false | light | `PhoneTabs/platform-ios__tab-terminals__side-false.light.png` |
+| platform=ios, tab=bots, side=false | dark | `PhoneTabs/platform-ios__tab-bots__side-false.dark.png` |
+| platform=ios, tab=bots, side=false | light | `PhoneTabs/platform-ios__tab-bots__side-false.light.png` |
+| platform=ios, tab=tasks, side=false | dark | `PhoneTabs/platform-ios__tab-tasks__side-false.dark.png` |
+| platform=ios, tab=tasks, side=false | light | `PhoneTabs/platform-ios__tab-tasks__side-false.light.png` |
+| platform=android, tab=terminals, side=false | dark | `PhoneTabs/platform-android__tab-terminals__side-false.dark.png` |
+| platform=android, tab=terminals, side=false | light | `PhoneTabs/platform-android__tab-terminals__side-false.light.png` |
+| platform=android, tab=bots, side=false | dark | `PhoneTabs/platform-android__tab-bots__side-false.dark.png` |
+| platform=android, tab=bots, side=false | light | `PhoneTabs/platform-android__tab-bots__side-false.light.png` |
+| platform=android, tab=tasks, side=false | dark | `PhoneTabs/platform-android__tab-tasks__side-false.dark.png` |
+| platform=android, tab=tasks, side=false | light | `PhoneTabs/platform-android__tab-tasks__side-false.light.png` |
+| platform=ios, tab=terminals, side=true | dark | `PhoneTabs/platform-ios__tab-terminals__side-true.dark.png` |
+| platform=ios, tab=terminals, side=true | light | `PhoneTabs/platform-ios__tab-terminals__side-true.light.png` |
+| platform=ios, tab=bots, side=true | dark | `PhoneTabs/platform-ios__tab-bots__side-true.dark.png` |
+| platform=ios, tab=bots, side=true | light | `PhoneTabs/platform-ios__tab-bots__side-true.light.png` |
+| platform=ios, tab=tasks, side=true | dark | `PhoneTabs/platform-ios__tab-tasks__side-true.dark.png` |
+| platform=ios, tab=tasks, side=true | light | `PhoneTabs/platform-ios__tab-tasks__side-true.light.png` |
 
 ## Shared components
 

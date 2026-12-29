@@ -3,7 +3,7 @@
 # iPad · Portrait (IPadPortrait)
 
 - Source: [IPadPortrait.dc.html](../IPadPortrait.dc.html)
-- Source hash: `sha256:9704cf23fd413e45`
+- Source hash: `sha256:4034c68a50afdfa8`
 - Page title: iPad · Home and an agent
 - Group: iPad / Android
 - Preview size: 820 × 1180
@@ -16,13 +16,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | agent / keyboard / terminal / whole / changes / bots / calm / offline / spaces / compose / search | "agent" |
+| `state` | enum | agent / keyboard / terminal / whole / changes / bots / tasks / calm / offline / spaces / compose / search | "agent" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=agent / keyboard / terminal / whole / changes / bots / calm / offline / spaces / compose / search | ipad | not-started | 0 |
+| state=agent / keyboard / terminal / whole / changes / bots / tasks / calm / offline / spaces / compose / search | ipad | not-started | 0 |
 
 State screenshots (run `pnpm design:render IPadPortrait` into `docs/design/export/IPadPortrait/`, 2×, not committed):
 
@@ -40,6 +40,8 @@ State screenshots (run `pnpm design:render IPadPortrait` into `docs/design/expor
 | state=changes | light | `IPadPortrait/state-changes.light.png` |
 | state=bots | dark | `IPadPortrait/state-bots.dark.png` |
 | state=bots | light | `IPadPortrait/state-bots.light.png` |
+| state=tasks | dark | `IPadPortrait/state-tasks.dark.png` |
+| state=tasks | light | `IPadPortrait/state-tasks.light.png` |
 | state=calm | dark | `IPadPortrait/state-calm.dark.png` |
 | state=calm | light | `IPadPortrait/state-calm.light.png` |
 | state=offline | dark | `IPadPortrait/state-offline.dark.png` |

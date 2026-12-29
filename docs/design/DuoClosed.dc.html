@@ -22,18 +22,19 @@ body{margin:0}
     <sc-if value="{{chat}}" hint-placeholder-val="{{ true }}"><dc-import name="IOSChat" theme="{{theme}}" platform="ios" state="question" w="382" h="678" top="14" pane="side" hint-size="100%,100%"></dc-import></sc-if>
     <sc-if value="{{terminal}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSTerminal" theme="{{theme}}" platform="ios" state="question" w="382" h="678" top="14" pane="side" hint-size="100%,100%"></dc-import></sc-if>
     <sc-if value="{{bots}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSBotsList" theme="{{theme}}" platform="ios" state="populated" w="382" h="678" top="14" tabs="false" plus="false" hint-size="100%,100%"></dc-import></sc-if>
+    <sc-if value="{{tasks}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSTasks" theme="{{theme}}" platform="ios" w="382" h="678" top="14" tabs="false" hint-size="100%,100%"></dc-import></sc-if>
   </div>
   <div style="position: absolute; z-index: 3; right: 0; top: 0"><dc-import name="DuoColumn" theme="{{theme}}" platform="ios" page="{{column}}" h="678" hint-size="100%,100%"></dc-import></div>
   <sc-if value="{{compose}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; inset: 0; z-index: 6"><dc-import name="IOSCompose" theme="{{theme}}" platform="ios" state="written" w="466" h="678" hint-size="100%,100%"></dc-import></div></sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["terminals","question","terminal","bots","compose"],"default":"terminals"},"$preview":{"width":466,"height":678}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["terminals","question","terminal","bots","tasks","compose"],"default":"terminals"},"$preview":{"width":466,"height":678}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     // question, terminal = an agent is open, in Chat and in Terminal. compose = what the plus opens
     const state = this.props.state ?? 'terminals', is = (...names) => names.includes(state);
-    return { theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', ground: is('terminal') ? 'var(--surface-terminal)' : 'var(--surface-canvas)', terminals: is('terminals', 'compose'), chat: is('question'), terminal: is('terminal'), bots: is('bots'), compose: is('compose'), column: is('question', 'terminal') ? 'agent' : is('bots') ? 'bots' : 'terminals' };
+    return { theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', ground: is('terminal') ? 'var(--surface-terminal)' : 'var(--surface-canvas)', terminals: is('terminals', 'compose'), chat: is('question'), terminal: is('terminal'), bots: is('bots'), tasks: is('tasks'), compose: is('compose'), column: is('question', 'terminal') ? 'agent' : is('bots', 'tasks') ? state : 'terminals' };
   }
 }
 </script>

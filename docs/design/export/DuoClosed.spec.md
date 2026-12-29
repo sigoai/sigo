@@ -3,7 +3,7 @@
 # iOS · iPhone Duo closed (DuoClosed)
 
 - Source: [DuoClosed.dc.html](../DuoClosed.dc.html)
-- Source hash: `sha256:20ed6694b91ea4c7`
+- Source hash: `sha256:6534408cba7af600`
 - Page title: iPad · Home and an agent
 - Group: iOS
 - Preview size: 466 × 678
@@ -16,13 +16,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | terminals / question / terminal / bots / compose | "terminals" |
+| `state` | enum | terminals / question / terminal / bots / tasks / compose | "terminals" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=terminals / question / terminal / bots / compose | ios | not-started | 0 |
+| state=terminals / question / terminal / bots / tasks / compose | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render DuoClosed` into `docs/design/export/DuoClosed/`, 2×, not committed):
 
@@ -36,6 +36,8 @@ State screenshots (run `pnpm design:render DuoClosed` into `docs/design/export/D
 | state=terminal | light | `DuoClosed/state-terminal.light.png` |
 | state=bots | dark | `DuoClosed/state-bots.dark.png` |
 | state=bots | light | `DuoClosed/state-bots.light.png` |
+| state=tasks | dark | `DuoClosed/state-tasks.dark.png` |
+| state=tasks | light | `DuoClosed/state-tasks.light.png` |
 | state=compose | dark | `DuoClosed/state-compose.dark.png` |
 | state=compose | light | `DuoClosed/state-compose.light.png` |
 
@@ -45,6 +47,7 @@ State screenshots (run `pnpm design:render DuoClosed` into `docs/design/export/D
 - **IOSChat** (theme={{theme}}, platform=ios, state=question, w=382, h=678, top=14, pane=side)
 - **IOSTerminal** (theme={{theme}}, platform=ios, state=question, w=382, h=678, top=14, pane=side)
 - **IOSBotsList** (theme={{theme}}, platform=ios, state=populated, w=382, h=678, top=14, tabs=false, plus=false)
+- **IOSTasks** (theme={{theme}}, platform=ios, w=382, h=678, top=14, tabs=false)
 - **DuoColumn** (theme={{theme}}, platform=ios, page={{column}}, h=678)
 - **IOSCompose** (theme={{theme}}, platform=ios, state=written, w=466, h=678)
 
@@ -64,6 +67,8 @@ Only semantic elements, control flow (if / each) and component references are ke
   - component **IOSTerminal**
 - if `{{bots}}`
   - component **IOSBotsList**
+- if `{{tasks}}`
+  - component **IOSTasks**
 - component **DuoColumn**
 - if `{{compose}}`
   - component **IOSCompose**
