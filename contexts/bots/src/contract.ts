@@ -190,6 +190,7 @@ export {
   cannotSeeImages,
   cutAttachmentName,
   missingBytesReason,
+  missingPictureReason,
   outOfSpace,
   PICTURE_NOT_REMOVED,
   removePictureQuestion,

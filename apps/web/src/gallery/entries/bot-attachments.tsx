@@ -38,13 +38,13 @@ function Ground({ children }: { readonly children: ReactNode }) {
 }
 
 function Sample({ message }: { readonly message: (typeof SAMPLE_MESSAGES)[number] }) {
-  const { state, title, via, ...said } = message;
+  const { state, title, via, away, ...said } = message;
   return (
     <GalleryState title={title} code={`state=${state}`}>
       <Ground>
         <BotUserMessage
           botName="Iris"
-          reach={GALLERY_REACH}
+          reach={{ ...GALLERY_REACH, online: !away }}
           item={{
             ...GALLERY_MESSAGE,
             ...said,
@@ -100,6 +100,7 @@ export const botAttachmentsEntries = {
                 picture={first}
                 alone={false}
                 shown={{ data: undefined, failed, retry: noop }}
+                missing={undefined}
                 onOpen={noop}
               />
             ))}

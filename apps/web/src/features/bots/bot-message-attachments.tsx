@@ -1,5 +1,6 @@
 import {
   attachmentParts,
+  missingPictureReason,
   PICTURE_NOT_REMOVED,
   removePictureQuestion,
   type BotAttachment,
@@ -76,7 +77,7 @@ export function MessageAttachments({
             <MessagePicture
               key={picture.id}
               place={place}
-              online={reach.online}
+              reach={reach}
               picture={picture}
               alone={pictures.length === 1}
               onOpen={() => setOpenId(picture.id)}
@@ -109,13 +110,13 @@ export function MessageAttachments({
 
 function MessagePicture({
   place,
-  online,
+  reach: { online, computerName },
   picture,
   alone,
   onOpen,
 }: {
   readonly place: AttachmentPlace;
-  readonly online: boolean;
+  readonly reach: AttachmentReach;
   readonly picture: BotPicture;
   readonly alone: boolean;
   readonly onOpen: () => void;
@@ -123,7 +124,16 @@ function MessagePicture({
   // A long conversation has every message in the page, and must not ask for all of its pictures at once.
   const [tile, near] = useNear<HTMLDivElement>();
   const shown = useBotPicture(place, picture, "preview", near && online);
-  return <PictureTile ref={tile} picture={picture} alone={alone} shown={shown} onOpen={onOpen} />;
+  return (
+    <PictureTile
+      ref={tile}
+      picture={picture}
+      alone={alone}
+      shown={shown}
+      missing={missingPictureReason(picture, { name: computerName, online })}
+      onOpen={onOpen}
+    />
+  );
 }
 
 function OpenPicture({

@@ -75,17 +75,19 @@ export function PictureTile({
   picture,
   alone,
   shown: { data, failed, retry },
+  missing,
   onOpen,
 }: {
   readonly ref?: Ref<HTMLDivElement>;
   readonly picture: BotPicture;
   readonly alone: boolean;
   readonly shown: ShownPicture;
+  /** Why it cannot be read now. */
+  readonly missing: string | undefined;
   readonly onOpen: () => void;
 }) {
   const { name, kind } = picture;
   const { width, height } = pictureSize(kind, ALONE);
-  const reason = missingBytesReason(picture);
   return (
     <div
       ref={ref}
@@ -109,7 +111,7 @@ export function PictureTile({
             className="block size-full object-cover object-top"
           />
         </button>
-      ) : failed ? (
+      ) : failed && !missing ? (
         <button
           type="button"
           onClick={retry}
@@ -129,11 +131,11 @@ export function PictureTile({
       ) : (
         <div
           role="img"
-          aria-label={reason ? `${name}. ${reason}` : name}
+          aria-label={missing ? `${name}. ${missing}` : name}
           className="flex size-full flex-col items-center justify-center p-2.5 text-center text-label text-fg"
         >
           <bdi className="max-w-full truncate font-medium">{name}</bdi>
-          {reason && <span className="max-w-full text-balance text-fg-muted">{reason}</span>}
+          {missing && <span className="max-w-full text-balance text-fg-muted">{missing}</span>}
         </div>
       )}
     </div>

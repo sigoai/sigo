@@ -16816,7 +16816,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "desk",
-        "state": "cannotSee|onItsWay|away"
+        "state": "cannotSee|onItsWay"
       },
       "platform": "desktop",
       "target": {},
@@ -16826,7 +16826,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "desk",
-        "state": "removedByYou|removedForRoom|notMoved"
+        "state": "removedByYou|removedForRoom|notMoved|away"
       },
       "platform": "desktop",
       "target": {
@@ -16875,7 +16875,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "ios",
-        "state": "cannotSee|onItsWay|away|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+        "state": "cannotSee|onItsWay|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
       },
       "platform": "ios",
       "target": {},
@@ -16885,7 +16885,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "ios",
-        "state": "removedByYou|removedForRoom|notMoved"
+        "state": "removedByYou|removedForRoom|notMoved|away"
       },
       "platform": "ios",
       "target": {
@@ -16911,7 +16911,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "android",
-        "state": "cannotSee|onItsWay|away|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+        "state": "cannotSee|onItsWay|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
       },
       "platform": "android",
       "target": {},
@@ -16921,7 +16921,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "android",
-        "state": "removedByYou|removedForRoom|notMoved"
+        "state": "removedByYou|removedForRoom|notMoved|away"
       },
       "platform": "android",
       "target": {

@@ -8,6 +8,7 @@ import {
   pictureFact,
   pictureSize,
   missingBytesReason,
+  missingPictureReason,
   outOfSpace,
   removePictureQuestion,
   skippedAttachmentLines,
@@ -86,6 +87,15 @@ test("a picture that is not there says why, and removing one says from where", (
     "This computer is out of space.",
     "leen-mbp is out of space.",
   ]);
+});
+
+test("while the computer is offline a picture says when it shows, unless its bytes are gone", () => {
+  const why = (name: string, online: boolean, bytes: BotAttachment["bytes"] = { state: "kept" }) =>
+    missingPictureReason({ ...picture, bytes }, { name, online });
+  expect(why("Mac mini", true)).toBeUndefined();
+  expect(why("Mac mini", false)).toBe("Shows when Mac mini is online");
+  expect(why("This computer", false)).toBe("Shows when this computer is online");
+  expect(why("Mac mini", false, { state: "removed", reason: "not_moved" })).toBe("Not moved");
 });
 
 test("each skipped attachment says why, and those over the limit are counted once", () => {

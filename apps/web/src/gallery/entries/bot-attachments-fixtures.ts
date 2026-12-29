@@ -122,6 +122,8 @@ interface SampleMessage {
   readonly text: string;
   readonly attachments: readonly BotAttachment[];
   readonly via?: string;
+  /** The computer is offline. */
+  readonly away?: true;
   readonly skippedAttachments?: readonly SkippedAttachment[];
 }
 
@@ -165,11 +167,18 @@ const gone = (state: string, title: string, reason: "by_owner" | "no_room" | "no
     ],
   }) satisfies SampleMessage;
 
-/** The bytes are gone, and the record says why. */
+/** The bytes are not there. */
 export const GONE_MESSAGES: readonly SampleMessage[] = [
   gone("removedByYou", "Removed by the owner", "by_owner"),
   gone("removedForRoom", "Removed for newer ones", "no_room"),
   gone("notMoved", "Left behind by a move", "not_moved"),
+  {
+    state: "away",
+    title: "The computer is offline, and this device has shown the first one",
+    text: "Nothing happens in Safari. In Chrome it works.",
+    away: true,
+    attachments: [...pay, picture("new-log", ...NAMED.log), picture("new-chrome", ...NAMED.chrome)],
+  },
 ];
 
 export const TEN_PICTURES: SampleMessage = {

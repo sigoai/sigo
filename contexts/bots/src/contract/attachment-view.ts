@@ -116,6 +116,17 @@ export function missingBytesReason({ bytes }: BotAttachment): string | undefined
   }
 }
 
+/** What stands in the place of a picture that this device has not read: why, or when it can. */
+export function missingPictureReason(
+  picture: BotPicture,
+  computer: { readonly name: string; readonly online: boolean },
+): string | undefined {
+  const reason = missingBytesReason(picture);
+  return (
+    reason ?? (computer.online ? undefined : `Shows when ${inSentence(computer.name)} is online`)
+  );
+}
+
 const REMOVED = {
   by_owner: "Removed by you",
   no_room: "Removed to make room",
