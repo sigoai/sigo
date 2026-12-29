@@ -21,9 +21,23 @@ fn queue_answer_tx(
     let Some(text) = card.answer_text() else {
         return Ok(None);
     };
-    let title = card.payload["title"].as_str().unwrap_or("Question");
-    let prompt_text = if card.task_id.is_some() || card.payload["directoryQuestion"] == true {
-        let task = card.payload["taskId"].as_str().unwrap_or("(none)");
+    let title = card
+        .payload
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("Question");
+    let prompt_text = if card.task_id.is_some()
+        || card
+            .payload
+            .get("directoryQuestion")
+            .and_then(Value::as_bool)
+            == Some(true)
+    {
+        let task = card
+            .payload
+            .get("taskId")
+            .and_then(Value::as_str)
+            .unwrap_or("(none)");
         format!("[The owner's answer to your question \"{title}\" about Task {task}]\n{text}")
     } else if card.is_owner_question() {
         format!("[The owner's answer to your question \"{title}\"]\n{text}")
