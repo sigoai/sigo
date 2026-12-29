@@ -9,12 +9,13 @@ import {
   type TaskRow,
 } from "@sigo/tasks/contract";
 import { useTaskUpdates, useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headless";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   isActiveProject,
   useWorkspaceProjects,
 } from "../workspaces/projects/workspace-projects.ts";
+import { useVersionsEscape } from "../workspaces/versions/use-versions-escape.ts";
 import { SubTasksSection } from "./sub-tasks-section.tsx";
 import { TaskActivityTimeline } from "./task-activity-timeline.tsx";
 import { TaskAncestorBreadcrumbs, TaskParentLine } from "./task-ancestor-navigation.tsx";
@@ -26,6 +27,7 @@ import {
   type DetailPickerKind,
 } from "./task-detail-properties.tsx";
 import type { TaskDetailViewProps } from "./task-detail-view-types.ts";
+import { useTaskListClock } from "./use-task-list-clock.ts";
 export type {
   TaskDetailDescriptionSlotProps,
   TaskDetailViewProps,
@@ -46,8 +48,6 @@ import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 // Workspace Task detail view matching DeskTaskDetail (`planned`, `menu`, `former-member`, `guest`,
 // `width=narrow`; Decisions 0066, 0072, 0075, 0124; SIGO-654).
-// Exposes `renderDescription` and `renderHistoryPanel` slots so SIGO-655 swaps in Tiptap 3 + Yjs
-// collaborative editing and Description history with minimal diff.
 
 export function TaskDetailView({
   task,
@@ -62,6 +62,7 @@ export function TaskDetailView({
   renderDescription,
   renderHistoryPanel,
   onHistoryOpenChange,
+  onShowHistory,
 }: TaskDetailViewProps) {
   const {
     workspace,
@@ -117,7 +118,6 @@ export function TaskDetailView({
   const [subTaskComposerOpen, setSubTaskComposerOpen] = useState(false);
   const [revealedSubTasks, setRevealedSubTasks] = useState<readonly string[]>();
   const [trackedTaskId, setTrackedTaskId] = useState(task.id);
-  const [clockNow, setClockNow] = useState(() => Date.now());
 
   if (task.id !== trackedTaskId) {
     setTrackedTaskId(task.id);
@@ -127,18 +127,16 @@ export function TaskDetailView({
     setRevealedSubTasks(undefined);
   }
 
-  useEffect(() => {
-    if (fixedNow !== undefined) return;
-    const timer = setInterval(() => setClockNow(Date.now()), 60_000);
-    return () => clearInterval(timer);
-  }, [fixedNow]);
-
+  useVersionsEscape(historyOpen, () => {
+    updateHistoryOpen(false);
+    containerRef.current?.querySelector<HTMLButtonElement>('[aria-label="More actions"]')?.focus();
+  });
   function updateHistoryOpen(nextOpen: boolean) {
     setHistoryOpen(nextOpen);
     onHistoryOpenChange?.(nextOpen);
   }
 
-  const now = fixedNow ?? clockNow;
+  const now = useTaskListClock(fixedNow);
   const statusById = new Map(statuses.map((status) => [status.id, status]));
   const memberNameById = new Map(members.map((member) => [member.accountId, member.name]));
 
@@ -308,7 +306,7 @@ export function TaskDetailView({
         canCancelTask={canCancelTask}
         projects={projects}
         historyPanelAvailable={renderHistoryPanel !== undefined}
-        historyOpen={historyOpen}
+        showHistory={historyOpen && isNarrow ? onShowHistory : undefined}
         onToggleHistory={() => updateHistoryOpen(!historyOpen)}
         onCancelTask={handleCancelTask}
         onDeleteTask={handleDeleteTask}
@@ -318,7 +316,7 @@ export function TaskDetailView({
       />
 
       {/* Main split body: left column (Title + narrow chips + Description + Activity), right Properties/History column */}
-      <div className={isNarrow ? "flex min-h-0 flex-1 flex-col" : "flex min-h-0 flex-1"}>
+      <div className={isNarrow ? "relative flex min-h-0 flex-1 flex-col" : "flex min-h-0 flex-1"}>
         {isNarrow &&
           historyOpen &&
           renderHistoryPanel?.({
@@ -358,7 +356,6 @@ export function TaskDetailView({
                 task,
                 readOnly: !canMutate,
                 historyOpen,
-                onCloseHistory: () => updateHistoryOpen(false),
                 onShowSubTasks: (ids) => setRevealedSubTasks([...ids]),
               })
             ) : (
@@ -410,7 +407,7 @@ export function TaskDetailView({
             />
           </div>
         </TaskPageScroll>
-        {/* Right-hand Properties column or SIGO-655 Description history panel on wide viewports */}
+        {/* Right-hand Properties column or SIGO-655 Earlier versions panel on wide viewports */}
         {!isNarrow &&
           (historyOpen && renderHistoryPanel ? (
             renderHistoryPanel({

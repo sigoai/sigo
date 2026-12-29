@@ -34,7 +34,7 @@ export function TaskDetailHeader({
   canCancelTask,
   projects,
   historyPanelAvailable,
-  historyOpen,
+  showHistory,
   onToggleHistory,
   onCancelTask,
   onDeleteTask,
@@ -60,7 +60,7 @@ export function TaskDetailHeader({
   readonly canCancelTask: boolean;
   readonly projects: readonly WorkspaceProject[];
   readonly historyPanelAvailable: boolean;
-  readonly historyOpen: boolean;
+  readonly showHistory: (() => void) | undefined;
   readonly onToggleHistory: () => void;
   readonly onCancelTask: () => void;
   readonly onDeleteTask: () => void;
@@ -99,6 +99,15 @@ export function TaskDetailHeader({
 
       <span className="flex-1" />
 
+      {showHistory && (
+        <button
+          type="button"
+          className="shrink-0 rounded-capsule px-2 py-1 text-label text-fg hover:bg-fill-hover"
+          onClick={showHistory}
+        >
+          Earlier versions
+        </button>
+      )}
       <DropdownMenu open={menuOpen} onOpenChange={onMenuOpenChange}>
         <DropdownMenuTrigger asChild>
           <button
@@ -121,7 +130,7 @@ export function TaskDetailHeader({
           {(historyPanelAvailable || canMutate) && <DropdownMenuSeparator />}
           {historyPanelAvailable && (
             <DropdownMenuItem onSelect={onToggleHistory}>
-              <span>{historyOpen ? "Hide description history" : "Show description history"}</span>
+              <span>Earlier versions</span>
             </DropdownMenuItem>
           )}
           {canMutate && parentTaskId === null && (

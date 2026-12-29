@@ -1,21 +1,10 @@
 import { openCollabDocument } from "@sigo/collab/client";
-import {
-  COLLAB_MAX_STATE_BYTES,
-  formatTaskDescriptionRoomId,
-  type CollabRevisionDetail,
-  type CollabRevisionSummary,
-} from "@sigo/collab/schema";
+import { COLLAB_MAX_STATE_BYTES, formatTaskDescriptionRoomId } from "@sigo/collab/schema";
 import type { TaskRow } from "@sigo/tasks/contract";
-import type { WorkspaceMember } from "@sigo/workspaces/contract";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { TaskCollabDescriptionEditor } from "./task-collab-description-editor.tsx";
-import {
-  buildRevisionPreviewMeta,
-  formatRevisionAuthors,
-  TaskDescriptionHistoryPanel,
-} from "./task-description-history.tsx";
 import { filterSlashBlockItems } from "./task-slash-menu.tsx";
 
 const SAMPLE_TASK: TaskRow = {
@@ -42,26 +31,7 @@ const SAMPLE_TASK: TaskRow = {
   deletedBy: null,
 };
 
-const MEMBERS: readonly WorkspaceMember[] = [
-  {
-    accountId: "acc-leen",
-    name: "Leen",
-    role: "owner",
-    joinedAt: 1000,
-    via: "created",
-    you: true,
-  },
-  {
-    accountId: "acc-mei",
-    name: "Mei",
-    role: "member",
-    joinedAt: 1001,
-    via: "invitation",
-    you: false,
-  },
-];
-
-describe("TaskCollabDescriptionEditor & TaskDescriptionHistoryPanel", () => {
+describe("TaskCollabDescriptionEditor", () => {
   afterEach(() => {
     cleanup();
   });
@@ -209,142 +179,5 @@ describe("TaskCollabDescriptionEditor & TaskDescriptionHistoryPanel", () => {
     expect(alert).toHaveTextContent("512 KB");
 
     await session.destroy();
-  });
-
-  it("renders Description history panel with Current pill, Former member badge, preview banner, and hides Restore for Guests", async () => {
-    const now = Date.UTC(2026, 11, 10, 12, 0);
-    const revisions: readonly CollabRevisionSummary[] = [
-      {
-        id: "rev-2",
-        roomId: formatTaskDescriptionRoomId(SAMPLE_TASK.id),
-        entityType: "task",
-        entityId: SAMPLE_TASK.id,
-        revisionNumber: 2,
-        byteLength: 120,
-        schemaVersion: 1,
-        name: null,
-        restoredFromId: null,
-        cause: "edit",
-        changes: { added: 0, modified: 1, deleted: 0, moved: false, titleChanged: false },
-        editors: [{ kind: "member", accountId: "acc-mei", name: "Mei" }],
-        createdAt: Date.UTC(2026, 11, 10, 10, 42),
-      },
-      {
-        id: "rev-1",
-        roomId: formatTaskDescriptionRoomId(SAMPLE_TASK.id),
-        entityType: "task",
-        entityId: SAMPLE_TASK.id,
-        revisionNumber: 1,
-        byteLength: 80,
-        schemaVersion: 1,
-        name: null,
-        restoredFromId: null,
-        cause: "start",
-        changes: null,
-        editors: [{ kind: "member", accountId: "acc-departed", name: "Alex" }],
-        createdAt: Date.UTC(2026, 11, 9, 9, 0),
-      },
-    ];
-
-    const onSelect = vi.fn();
-    const onClose = vi.fn();
-    render(
-      <TaskDescriptionHistoryPanel
-        taskId={SAMPLE_TASK.id}
-        revisions={revisions}
-        loading={false}
-        error={null}
-        selectedRevisionId="rev-1"
-        members={MEMBERS}
-        currentAccountId="acc-leen"
-        now={now}
-        onSelectRevision={onSelect}
-        onClose={onClose}
-      />,
-    );
-
-    expect(screen.getByRole("complementary", { name: "Description history" })).toBeVisible();
-    expect(screen.getByText("Current")).toBeVisible();
-    expect(screen.getByText("Former member")).toBeVisible();
-    expect(
-      screen.getByText("Restoring creates a new revision. History is never rewritten."),
-    ).toBeVisible();
-
-    const options = screen.getAllByRole("option");
-    expect(options).toHaveLength(2);
-    expect(options[1]).toHaveAttribute("aria-selected", "true");
-    fireEvent.click(options[0]!);
-    expect(onSelect).toHaveBeenCalledWith(revisions[0]);
-
-    const namedFormerMeta = formatRevisionAuthors(revisions[1]!.editors, MEMBERS, "acc-leen");
-    expect(namedFormerMeta).toEqual({
-      label: "Alex \u00B7 Former member",
-      firstLetter: "A",
-      hasFormerMember: true,
-    });
-
-    // Stacked layout renders cleanly for narrow viewports with preserved departed editor name.
-    cleanup();
-    render(
-      <TaskDescriptionHistoryPanel
-        taskId={SAMPLE_TASK.id}
-        revisions={[revisions[1]!]}
-        loading={false}
-        error={null}
-        selectedRevisionId={null}
-        members={MEMBERS}
-        currentAccountId="acc-leen"
-        now={now}
-        stacked
-        onSelectRevision={onSelect}
-        onClose={onClose}
-      />,
-    );
-    const stackedPanel = screen.getByRole("complementary", { name: "Description history" });
-    expect(stackedPanel).toHaveAttribute("data-layout", "stacked");
-    expect(stackedPanel).toHaveTextContent("Alex \u00B7 Former member");
-
-    // Guest history preview hides Restore this version button.
-    cleanup();
-    const detail: CollabRevisionDetail = {
-      ...revisions[1]!,
-      title: null,
-      body: {
-        type: "doc",
-        content: [
-          {
-            type: "heading",
-            attrs: { level: 2 },
-            content: [{ type: "text", text: "Older description body" }],
-          },
-        ],
-      },
-    };
-    const meta = buildRevisionPreviewMeta(detail, MEMBERS, "acc-leen");
-    render(
-      <TaskCollabDescriptionEditor
-        workspaceId="ws-pay"
-        serviceOrigin="https://api.sigo.test"
-        task={SAMPLE_TASK}
-        isClosedTask={false}
-        isOffline={false}
-        readOnly
-        getToken={async () => "token"}
-        historyPreview={{
-          revision: detail,
-          ...meta,
-          isCurrent: false,
-          restoring: false,
-          onRestore: vi.fn(),
-        }}
-      />,
-    );
-    expect(screen.getByRole("status")).toHaveTextContent("Viewing revision 1");
-    expect(screen.queryByRole("button", { name: "Restore this version" })).toBeNull();
-    const heading = await screen.findByRole("heading", {
-      name: "Older description body",
-      level: 2,
-    });
-    expect(heading.closest("[contenteditable]")).toHaveAttribute("contenteditable", "false");
   });
 });

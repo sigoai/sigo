@@ -27,9 +27,11 @@ Manifest records (`docs/design/manifest.json`):
 | state=planned / blocked / running / failed / reviewer / teammate / changes / accepted / offline / menu, platform=desktop, width=wide | desktop | partial | 1 |
 | state=planned / blocked / running / failed / reviewer / teammate / changes / accepted / offline / menu, platform=web, width=wide | web | partial | 1 |
 | state=deleted / guest, platform=desktop, width=wide | desktop | partial | 1 |
-| state=co-editing / history / slash / uploading, platform=desktop, width=wide | desktop | partial | 1 |
+| state=co-editing / slash / uploading, platform=desktop, width=wide | desktop | partial | 1 |
+| state=history, platform=desktop, width=wide | desktop | implemented | 0 |
 | state=deleted / guest, platform=web, width=wide | web | partial | 1 |
-| state=co-editing / history / slash / uploading, platform=web, width=wide | web | partial | 1 |
+| state=co-editing / slash / uploading, platform=web, width=wide | web | partial | 1 |
+| state=history, platform=web, width=wide | web | implemented | 0 |
 | state=reviewer / running / planned, platform=desktop, width=narrow | desktop | partial | 1 |
 | state=all-done / closed, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=paste-preview / paste-created, width=wide / narrow, platform=desktop | desktop | partial | 2 |
@@ -71,12 +73,12 @@ Manifest records (`docs/design/manifest.json`):
 | state=working / confirm-unassign / confirm-assign, platform=desktop, width=wide / narrow | desktop | partial | 1 |
 | state=unassigned / former-member / assignee-picker, platform=web, width=wide / narrow | web | partial | 1 |
 | state=working / confirm-unassign / confirm-assign, platform=web, width=wide / narrow | web | partial | 1 |
-| state=history-open / history-name / history-name-now / history-restored, platform=desktop, width=wide | desktop | not-started | 0 |
-| state=history, platform=desktop, width=narrow | desktop | not-started | 0 |
-| state=history / history-open, platform=desktop, width=small | desktop | not-started | 0 |
-| state=history-open / history-name / history-name-now / history-restored, platform=web, width=wide | web | not-started | 0 |
-| state=history, platform=web, width=narrow | web | not-started | 0 |
-| state=history / history-open, platform=web, width=small | web | not-started | 0 |
+| state=history-open / history-name / history-name-now / history-restored, platform=desktop, width=wide | desktop | partial | 1 |
+| state=history, platform=desktop, width=narrow | desktop | implemented | 0 |
+| state=history / history-open, platform=desktop, width=small | desktop | implemented | 0 |
+| state=history-open / history-name / history-name-now / history-restored, platform=web, width=wide | web | partial | 1 |
+| state=history, platform=web, width=narrow | web | implemented | 0 |
+| state=history / history-open, platform=web, width=small | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):
 
@@ -128,24 +130,24 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=desktop, state=guest, width=wide | light | `DeskTaskDetail/platform-desktop__state-guest__width-wide.light.png` |
 | platform=desktop, state=co-editing, width=wide | dark | `DeskTaskDetail/platform-desktop__state-co-editing__width-wide.dark.png` |
 | platform=desktop, state=co-editing, width=wide | light | `DeskTaskDetail/platform-desktop__state-co-editing__width-wide.light.png` |
-| platform=desktop, state=history, width=wide | dark | `DeskTaskDetail/platform-desktop__state-history__width-wide.dark.png` |
-| platform=desktop, state=history, width=wide | light | `DeskTaskDetail/platform-desktop__state-history__width-wide.light.png` |
 | platform=desktop, state=slash, width=wide | dark | `DeskTaskDetail/platform-desktop__state-slash__width-wide.dark.png` |
 | platform=desktop, state=slash, width=wide | light | `DeskTaskDetail/platform-desktop__state-slash__width-wide.light.png` |
 | platform=desktop, state=uploading, width=wide | dark | `DeskTaskDetail/platform-desktop__state-uploading__width-wide.dark.png` |
 | platform=desktop, state=uploading, width=wide | light | `DeskTaskDetail/platform-desktop__state-uploading__width-wide.light.png` |
+| platform=desktop, state=history, width=wide | dark | `DeskTaskDetail/platform-desktop__state-history__width-wide.dark.png` |
+| platform=desktop, state=history, width=wide | light | `DeskTaskDetail/platform-desktop__state-history__width-wide.light.png` |
 | platform=web, state=deleted, width=wide | dark | `DeskTaskDetail/platform-web__state-deleted__width-wide.dark.png` |
 | platform=web, state=deleted, width=wide | light | `DeskTaskDetail/platform-web__state-deleted__width-wide.light.png` |
 | platform=web, state=guest, width=wide | dark | `DeskTaskDetail/platform-web__state-guest__width-wide.dark.png` |
 | platform=web, state=guest, width=wide | light | `DeskTaskDetail/platform-web__state-guest__width-wide.light.png` |
 | platform=web, state=co-editing, width=wide | dark | `DeskTaskDetail/platform-web__state-co-editing__width-wide.dark.png` |
 | platform=web, state=co-editing, width=wide | light | `DeskTaskDetail/platform-web__state-co-editing__width-wide.light.png` |
-| platform=web, state=history, width=wide | dark | `DeskTaskDetail/platform-web__state-history__width-wide.dark.png` |
-| platform=web, state=history, width=wide | light | `DeskTaskDetail/platform-web__state-history__width-wide.light.png` |
 | platform=web, state=slash, width=wide | dark | `DeskTaskDetail/platform-web__state-slash__width-wide.dark.png` |
 | platform=web, state=slash, width=wide | light | `DeskTaskDetail/platform-web__state-slash__width-wide.light.png` |
 | platform=web, state=uploading, width=wide | dark | `DeskTaskDetail/platform-web__state-uploading__width-wide.dark.png` |
 | platform=web, state=uploading, width=wide | light | `DeskTaskDetail/platform-web__state-uploading__width-wide.light.png` |
+| platform=web, state=history, width=wide | dark | `DeskTaskDetail/platform-web__state-history__width-wide.dark.png` |
+| platform=web, state=history, width=wide | light | `DeskTaskDetail/platform-web__state-history__width-wide.light.png` |
 | platform=desktop, state=reviewer, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-reviewer__width-narrow.dark.png` |
 | platform=desktop, state=reviewer, width=narrow | light | `DeskTaskDetail/platform-desktop__state-reviewer__width-narrow.light.png` |
 | platform=desktop, state=running, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-running__width-narrow.dark.png` |

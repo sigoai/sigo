@@ -14,6 +14,7 @@ import { connectorCardEntries } from "./entries/connector-card.tsx";
 import { connectorDialogEntries } from "./entries/connector-dialog.tsx";
 import { connectorsPageEntries } from "./entries/connectors-page.tsx";
 import { connectorEntries } from "./entries/connectors.tsx";
+import { earlierVersionsEntries } from "./entries/earlier-versions.tsx";
 import { formEntries } from "./entries/forms.tsx";
 import { layoutEntries } from "./entries/layout.tsx";
 import { lendingEntries } from "./entries/lending.tsx";
@@ -47,6 +48,7 @@ export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...connectorDialogEntries,
   ...connectorEntries,
   ...connectorsPageEntries,
+  ...earlierVersionsEntries,
   ...formEntries,
   ...layoutEntries,
   ...lendingEntries,

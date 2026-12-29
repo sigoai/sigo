@@ -6,7 +6,6 @@ export interface TaskDetailDescriptionSlotProps {
   readonly task: TaskRow;
   readonly readOnly: boolean;
   readonly historyOpen: boolean;
-  readonly onCloseHistory: () => void;
   readonly onShowSubTasks: (ids: readonly string[]) => void;
 }
 
@@ -27,7 +26,7 @@ export interface TaskDetailViewProps {
   readonly initialMenuOpen?: boolean | undefined;
   /** SIGO-655 seam: swap in collaborative Tiptap 3 + Yjs description editor. */
   readonly renderDescription?: ((props: TaskDetailDescriptionSlotProps) => ReactNode) | undefined;
-  /** SIGO-655 seam: Description history panel toggled from More actions (right column on wide, stacked on narrow). */
+  /** Earlier versions occupies the right column or overlays a narrow page. */
   readonly renderHistoryPanel?:
     | ((props: {
         readonly task: TaskRow;
@@ -35,6 +34,7 @@ export interface TaskDetailViewProps {
         readonly onClose: () => void;
       }) => ReactNode)
     | undefined;
-  /** Optional callback fired when Description history opens or closes. */
+  /** Show the list again over a narrow preview. */
+  readonly onShowHistory?: (() => void) | undefined;
   readonly onHistoryOpenChange?: ((open: boolean) => void) | undefined;
 }

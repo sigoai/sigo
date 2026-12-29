@@ -117,7 +117,7 @@ async function readTaskMarkdownFromWorkspaceStore(
 test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", () => {
   test.setTimeout(180_000);
 
-  test("supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Description history + restore, and 512 KB cap", async ({
+  test("supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap", async ({
     browser,
     page,
   }) => {
@@ -381,30 +381,39 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
         )
         .toContain("Second revision marker");
 
-      // 6. `Show description history` lists merged revisions, previews Revision 1, and restoring creates Revision 3!
+      // Earlier versions keeps the live description available alongside every saved version.
       await page.getByText("Fix Safari pay click").first().click();
       await expect(leenEditor).toBeVisible({ timeout: 15_000 });
       await page.getByRole("button", { name: "More actions" }).click();
-      await page.getByRole("menuitem", { name: "Show description history" }).click();
+      await page.getByRole("menuitem", { name: "Earlier versions" }).click();
 
-      const historyPanel = page.getByRole("complementary", { name: "Description history" });
+      const historyPanel = page.getByRole("complementary", { name: "Earlier versions" });
       await expect(historyPanel).toBeVisible({ timeout: 10_000 });
-      const revisionOptions = historyPanel.getByRole("option");
-      await expect(revisionOptions).toHaveCount(2, { timeout: 10_000 });
-      await expect(historyPanel.getByText("Current")).toBeVisible();
+      const revisionOptions = historyPanel.getByRole("listitem");
+      await expect(revisionOptions).toHaveCount(3, { timeout: 10_000 });
+      await expect(historyPanel.getByRole("button", { name: /^Now/, pressed: true })).toBeVisible();
 
+      await expect(revisionOptions.last()).toContainText("Leen and Mei");
+      await revisionOptions.nth(1).getByRole("button").first().click();
+      await page.getByRole("button", { name: "Restore this version" }).click();
+      await expect(page.getByText("Nothing to restore.", { exact: false })).toBeVisible();
+      await expect(revisionOptions).toHaveCount(3);
       // Keep Mei's cursor in a paragraph that did not change between revisions.
       await meiPage.getByText("Fix Safari pay click").first().click();
       await expect(meiEditor).toContainText("Second revision marker");
       await meiEditor.locator("p", { hasText: "The pay button fails on Safari 17." }).click();
       await meiPage.keyboard.press("End");
 
-      // Select Revision 1 (older revision) -> preview banner + Restore this version button.
-      await revisionOptions.nth(1).click();
-      const previewBanner = page.locator('[data-slot="task-history-preview-banner"]');
-      await expect(previewBanner).toBeVisible({ timeout: 10_000 });
-      await expect(previewBanner).toContainText("Viewing revision 1");
-      const preview = page.getByRole("document", { name: "Description preview" });
+      await revisionOptions.first().getByRole("button", { name: /^Now/ }).press("ArrowDown");
+      await expect(page.getByRole("document", { name: "Version preview" })).toContainText(
+        "Second revision marker",
+      );
+      await page.getByRole("button", { name: "Back to now" }).click();
+      await expect(leenEditor).toBeVisible();
+      await revisionOptions.last().getByRole("button").first().click();
+      const previewBanner = page.getByRole("region", { name: "Selected version" });
+      await expect(previewBanner).toContainText("This is how it was");
+      const preview = page.getByRole("document", { name: "Version preview" });
       await expect(preview).toHaveAttribute("contenteditable", "false");
       await expect(preview.getByRole("checkbox").first()).toBeChecked();
       await expect(preview.locator('img[data-slot="task-attachment-image"]')).toBeVisible();
@@ -416,8 +425,21 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
         theme: "light",
       });
 
+      await page.route(
+        "**/revisions/*/restore",
+        (route) => route.fulfill({ status: 413, json: { type: "size_limit_exceeded" } }),
+        { times: 1 },
+      );
       await previewBanner.getByRole("button", { name: "Restore this version" }).click();
-      await expect(historyPanel).toBeHidden({ timeout: 10_000 });
+      await expect(previewBanner).toContainText("512 KB limit");
+      await expect(meiEditor).toContainText("Second revision marker");
+      await page.route("**/revisions/*/restore", (route) => route.fulfill({ status: 503 }), {
+        times: 1,
+      });
+      await previewBanner.getByRole("button", { name: "Retry" }).click();
+      await expect(previewBanner).toContainText("The text is as it was.");
+      await previewBanner.getByRole("button", { name: "Retry" }).click();
+      await expect(historyPanel.getByRole("button", { name: /^Now/, pressed: true })).toBeVisible();
       await expect(leenEditor).not.toContainText("Second revision marker", { timeout: 10_000 });
       await expect(leenEditor).toContainText("The pay button fails on Safari 17.");
 
@@ -425,11 +447,11 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
       await meiPage.keyboard.type(" Still here");
       await expect(leenEditor).toContainText("The pay button fails on Safari 17. Still here");
 
-      // Reopen history -> Revision 3 now exists alongside Revision 2 and Revision 1 (history never rewritten).
-      await page.getByRole("button", { name: "More actions" }).click();
-      await page.getByRole("menuitem", { name: "Show description history" }).click();
-      await expect(historyPanel.getByRole("option")).toHaveCount(3, { timeout: 10_000 });
-      await historyPanel.getByRole("button", { name: "Close description history" }).click();
+      await expect(historyPanel.getByRole("button", { name: /^Restored from/ })).toBeVisible();
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+      await expect(leenEditor).toContainText("Second revision marker");
+      await page.keyboard.press("Escape");
+      await expect(historyPanel).toBeHidden();
 
       // 7. 512 KB size limit warning shown immediately without silent drop.
       await leenEditor.evaluate((el) => {
@@ -548,6 +570,10 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
       await editor.click();
       await page.keyboard.press("Enter");
       await page.keyboard.type("Edited open task offline");
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Earlier versions" }).click();
+      await expect(page.getByText("Earlier versions need a connection")).toBeVisible();
+      await page.getByRole("button", { name: "Close earlier versions" }).click();
       await expect(editor).toContainText("Edited open task offline");
       await page.getByRole("button", { name: "Payments", exact: true }).click();
 
@@ -606,6 +632,68 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
       const guestEditor = guestPage.getByRole("textbox", { name: "Description" });
       await expect(guestEditor).toBeVisible({ timeout: 20_000 });
       await expect(guestEditor).toHaveAttribute("contenteditable", "false");
+
+      await guestPage.setViewportSize({ width: 800, height: 720 });
+      await guestPage.route("**/revisions", (route) => route.fulfill({ status: 503 }), {
+        times: 1,
+      });
+      await guestPage.getByRole("button", { name: "More actions" }).click();
+      await guestPage.getByRole("menuitem", { name: "Earlier versions" }).click();
+      const panel = guestPage.getByRole("complementary", { name: "Earlier versions" });
+      await expect(panel).toContainText("Earlier versions did not load");
+      // Insert one full page at the public HTTP boundary. The next cursor reads the real start.
+      await guestPage.route(
+        "**/revisions",
+        (route) =>
+          route.fulfill({
+            json: {
+              revisions: Array.from({ length: 50 }, (_, i) => ({
+                id: "older-" + String(i),
+                roomId: "task-description:demo",
+                entityId: "demo",
+                entityType: "task",
+                revisionNumber: 100 - i,
+                byteLength: 100,
+                schemaVersion: 1,
+                createdAt: Date.now() - i * 60000,
+                editors: [{ kind: "member", accountId: "departed", name: "Noor" }],
+                cause: "edit",
+                restoredFromId: null,
+                restoredFromCreatedAt: null,
+                name: i === 0 ? "Before checkout" : null,
+                changes: null,
+              })),
+              nextCursor: 51,
+            },
+          }),
+        { times: 1 },
+      );
+      await panel.getByRole("button", { name: "Retry" }).click();
+      await expect(
+        panel.getByRole("button", { name: /Before checkout Noor .Former member./ }),
+      ).toBeVisible();
+      await expect(panel.getByRole("listitem")).toHaveCount(51);
+      await panel.getByRole("listitem").last().scrollIntoViewIfNeeded();
+
+      await panel.getByRole("button", { name: /^Versions start here/ }).click();
+      await expect(panel).toBeHidden();
+      await expect(guestPage.getByText(/Guests can look at versions/)).toBeVisible();
+      await expect(guestPage.getByRole("button", { name: "Restore this version" })).toHaveCount(0);
+      await guestPage.getByRole("button", { name: "Earlier versions", exact: true }).click();
+      await expect(panel).toBeVisible();
+      await guestPage.keyboard.press("Escape");
+      await expect(guestEditor).toBeVisible();
+      await guestPage.route(
+        "**/revisions",
+        (route) =>
+          route.fulfill({ status: 426, json: { type: "upgrade_required", requiredVersion: 999 } }),
+        { times: 1 },
+      );
+      await guestPage.getByRole("button", { name: "More actions" }).click();
+      await guestPage.getByRole("menuitem", { name: "Earlier versions" }).click();
+      await expect(panel).toContainText("Update Sigo to see earlier versions");
+      await expect(panel.getByRole("button", { name: "Reload" })).toBeVisible();
+      await panel.getByRole("button", { name: "Close earlier versions" }).click();
 
       // Owner opens PAY-1 and types a live edit -> Guest sees it in real time!
       await page.getByText("Open prefetched task").click();

@@ -5,18 +5,11 @@ import {
   type CollabDocumentSession,
   type CollabSessionError,
 } from "@sigo/collab/client";
-import {
-  createCollabExtensions,
-  formatProjectBriefRoomId,
-  formatTaskDescriptionRoomId,
-  type CollabRevisionDetail,
-} from "@sigo/collab/schema";
+import { formatProjectBriefRoomId, formatTaskDescriptionRoomId } from "@sigo/collab/schema";
 import type { TaskRow } from "@sigo/tasks/contract";
-import { EditorContent, useEditor } from "@tiptap/react";
 import { CloudOff } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { withCollabBlockViews } from "../documents/collab-block-views.tsx";
 import { pickCollabPresenceColor } from "./task-attachments.ts";
 import { sizeLimitWarningFor } from "./task-collab-description-helpers.ts";
 import type { PendingAttachmentUpload } from "./task-collab-image.tsx";
@@ -26,15 +19,6 @@ import { MarkdownPreview, TaskDescriptionSection } from "./task-description-sect
 // Live Yjs + Tiptap 3 collaborative description editor matching DeskTaskDetail
 // (`co-editing`, `slash`, `uploading`, `history`, `guest`; Decision 0075, 0124; ADR-0060; SIGO-655).
 // All Yjs / awareness / IndexedDB internals remain quarantined inside `@sigo/collab/client`.
-
-export interface TaskDescriptionHistoryPreview {
-  readonly revision: CollabRevisionDetail;
-  readonly authorsLabel: string;
-  readonly dateLabel: string;
-  readonly isCurrent: boolean;
-  readonly restoring: boolean;
-  readonly onRestore: () => void;
-}
 
 export interface TaskCollabDescriptionEditorProps {
   readonly workspaceId: string;
@@ -46,7 +30,8 @@ export interface TaskCollabDescriptionEditorProps {
   readonly readOnly: boolean;
   readonly getToken: () => Promise<string>;
   readonly currentUser?: { readonly accountId: string | null; readonly name: string } | undefined;
-  readonly historyPreview?: TaskDescriptionHistoryPreview | null | undefined;
+  readonly preview?: import("react").ReactNode;
+  readonly onSessionChange?: ((room: CollabDocumentSession | null) => void) | undefined;
   readonly onActiveRoomChange?: ((roomId: string, active: boolean) => void) | undefined;
   /** Optional externally provided collaboration session for unit tests and Gallery fixtures. */
   readonly sessionOverride?: CollabDocumentSession | undefined;
@@ -69,15 +54,10 @@ type SessionGateState =
 export function TaskCollabDescriptionEditor({
   task,
   isClosedTask,
-  historyPreview,
+
   ...props
 }: TaskCollabDescriptionEditorProps) {
-  return (
-    <CollabBodyEditor
-      {...props}
-      body={{ kind: "description", task, isClosedTask, historyPreview }}
-    />
-  );
+  return <CollabBodyEditor {...props} body={{ kind: "description", task, isClosedTask }} />;
 }
 
 type CollabBody =
@@ -85,14 +65,12 @@ type CollabBody =
       readonly kind: "description";
       readonly task: TaskRow;
       readonly isClosedTask: boolean;
-      readonly historyPreview?: TaskDescriptionHistoryPreview | null | undefined;
     }
   | { readonly kind: "brief"; readonly projectId: string; readonly markdown: string };
 
-type CollabBodyEditorProps = Omit<
-  TaskCollabDescriptionEditorProps,
-  "task" | "isClosedTask" | "historyPreview"
-> & { readonly body: CollabBody };
+type CollabBodyEditorProps = Omit<TaskCollabDescriptionEditorProps, "task" | "isClosedTask"> & {
+  readonly body: CollabBody;
+};
 
 export function CollabBodyEditor({
   workspaceId,
@@ -103,6 +81,8 @@ export function CollabBodyEditor({
   getToken,
   currentUser,
   onActiveRoomChange,
+  onSessionChange,
+  preview: versionPreview,
   sessionOverride,
   initialUploads,
   initialSlashOpen,
@@ -286,44 +266,12 @@ export function CollabBodyEditor({
         ...(userAccountId ? { accountId: userAccountId } : {}),
       };
 
-  // Historical Description revision preview mode (`DeskTaskDetail` `history` state).
-  if (body.kind === "description" && body.historyPreview) {
-    const { historyPreview } = body;
-    return (
-      <section
-        aria-label="Description"
-        data-slot="task-description"
-        className="relative flex flex-col gap-2.5"
-      >
-        <div
-          role="status"
-          data-slot="task-history-preview-banner"
-          className="flex items-center gap-2.5 rounded-inner bg-fill-regular py-2 pr-2 pl-3 text-body leading-5"
-        >
-          <span className="min-w-0 flex-1 text-fg-muted">
-            Viewing revision {String(historyPreview.revision.revisionNumber)} by{" "}
-            {historyPreview.authorsLabel}, {historyPreview.dateLabel}
-          </span>
-          {!effectiveReadOnly && !historyPreview.isCurrent && (
-            <button
-              type="button"
-              disabled={historyPreview.restoring}
-              onClick={historyPreview.onRestore}
-              className="inline-flex h-7 flex-none cursor-pointer items-center rounded-capsule border-0 bg-fill-primary px-3 text-label font-semibold text-fg-on-primary outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:opacity-60"
-            >
-              {historyPreview.restoring ? "Restoring..." : "Restore this version"}
-            </button>
-          )}
-        </div>
-        <RevisionPreview
-          key={historyPreview.revision.id}
-          revision={historyPreview.revision}
-          serviceOrigin={serviceOrigin}
-          getToken={getToken}
-        />
-      </section>
-    );
-  }
+  const activeSession = sessionOverride ?? (gate.kind === "ready" ? gate.session : null);
+  useEffect(() => {
+    onSessionChange?.(activeSession);
+    return () => onSessionChange?.(null);
+  }, [activeSession, onSessionChange]);
+  if (versionPreview) return versionPreview;
 
   const preview =
     body.kind === "description" ? (
@@ -370,7 +318,6 @@ export function CollabBodyEditor({
     );
   }
 
-  const activeSession = sessionOverride ?? (gate.kind === "ready" ? gate.session : null);
   const baseSessionKey = sessionOverride
     ? `override:${workspaceId}:${roomId}`
     : gate.kind === "ready"
@@ -399,21 +346,4 @@ export function CollabBodyEditor({
       focusRestoreKey={`${workspaceId}:${roomId}:description`}
     />
   );
-}
-
-function RevisionPreview({
-  revision,
-  serviceOrigin,
-  getToken,
-}: Pick<TaskCollabDescriptionEditorProps, "serviceOrigin" | "getToken"> & {
-  readonly revision: CollabRevisionDetail;
-}) {
-  const editor = useEditor({
-    immediatelyRender: false,
-    editable: false,
-    content: revision.body,
-    extensions: withCollabBlockViews(createCollabExtensions(), { serviceOrigin, getToken }),
-    editorProps: { attributes: { role: "document", "aria-label": "Description preview" } },
-  });
-  return <EditorContent className="sigo-collab-editor" editor={editor} />;
 }

@@ -1,0 +1,259 @@
+import {
+  CollabRevisionError,
+  getCollabRevision,
+  listCollabRevisions,
+  restoreCollabRevision,
+  type CollabDocumentSession,
+} from "@sigo/collab/client";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+
+import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-context.tsx";
+import { EarlierVersions } from "./earlier-versions.tsx";
+import { versionTime } from "./version-labels.ts";
+import { VersionCard, VersionPreview } from "./version-preview.tsx";
+
+function restoreBlock(room: CollabDocumentSession | null, desktop: boolean) {
+  if (!room) return "Waiting for a connection. Try again when the text has loaded.";
+  const { saveError, syncError, pendingChangesCount: n, status } = room.getSyncState();
+  const device = desktop ? "computer" : "browser";
+  if (saveError)
+    return saveError.code === "quota_exceeded"
+      ? `This ${device} has no space left. Make room, then restore.`
+      : `This ${device} could not save your changes. Try again before restoring.`;
+  if (n)
+    return `${String(n)} ${n === 1 ? "change is" : "changes are"} only ${desktop ? "on this computer" : "in this browser"}. Send ${n === 1 ? "it" : "them"} first, then restore.`;
+  if (syncError || status !== "synced" || room.isReadOnly())
+    return "The text could not sync. Try again before restoring.";
+  return null;
+}
+
+type Restore = { id: string; undo: boolean };
+function failure(error: Error, undo: boolean) {
+  if (undo) return "Not undone. What was there before is still in the list.";
+  if (error instanceof CollabRevisionError) {
+    if (error.status === 413)
+      return "Not restored. The text would be over the 512 KB limit. Remove some content from it now, then restore again.";
+    if (error.status === 404)
+      return "This version is no longer kept. Choose another one from the list.";
+    if (error.status === 403) return "Not restored. Ask a member to restore it.";
+    return "Not restored. The text is as it was.";
+  }
+  return "The connection was lost. Check the text before trying again.";
+}
+
+export function useEarlierVersions(
+  roomId: string,
+  current: { at: number; authorId: string | null },
+  now: number,
+) {
+  const {
+    workspace,
+    serviceOrigin,
+    getAuthToken,
+    members,
+    isDesktop,
+    isOffline,
+    canMutate,
+    syncStatus,
+    session,
+  } = useWorkspaceTasksSession();
+  const api = { serviceOrigin, workspaceId: workspace.id, roomId, getToken: getAuthToken };
+  const queryClient = useQueryClient();
+  const key = [
+    "service",
+    serviceOrigin,
+    "workspaces",
+    workspace.id,
+    "collab-rooms",
+    roomId,
+    "revisions",
+  ] as const;
+  const [open, setOpen] = useState(false);
+  const [overlay, setOverlay] = useState(false);
+  const [selected, select] = useState<string | null>(null);
+  const [room, setRoom] = useState<CollabDocumentSession | null>(null);
+  const [notice, setNotice] = useState<{ message: string; undoId: string | null } | null>(null);
+  const [blocked, setBlocked] = useState<string | null>(() => restoreBlock(null, isDesktop));
+  useEffect(() => {
+    const refresh = () => setBlocked(restoreBlock(room, isDesktop));
+    refresh();
+    return room?.subscribe(refresh);
+  }, [room, isDesktop]);
+  const disabled = isOffline
+    ? "You are offline. You can restore it when you are online again."
+    : (blocked ??
+      (syncStatus === "error" || syncStatus === "service-behind"
+        ? "The workspace could not sync. Try again before restoring."
+        : null));
+  const list = useInfiniteQuery({
+    queryKey: key,
+    initialPageParam: null as number | null,
+    queryFn: ({ signal, pageParam }) =>
+      listCollabRevisions({ ...api, signal, ...(pageParam !== null && { before: pageParam }) }),
+    getNextPageParam: (page) => page.nextCursor,
+    enabled: open && !isOffline,
+    retry: false,
+    staleTime: 0,
+  });
+  const detail = useQuery({
+    queryKey: [...key, selected],
+    queryFn: ({ signal }) => getCollabRevision({ ...api, signal, revisionId: selected! }),
+    enabled: open && !isOffline && selected !== null,
+    retry: false,
+  });
+  const restore = useMutation({
+    mutationFn: ({ id }: Restore) => restoreCollabRevision({ ...api, revisionId: id }),
+    retry: false,
+    networkMode: "always",
+    onSuccess: (result, { undo }) => {
+      const when = detail.data ? versionTime(detail.data.createdAt, now).notice : "";
+      select(null);
+      setNotice({
+        message: undo
+          ? "The restore is undone"
+          : result.revision
+            ? "Restored the version from " + when
+            : "Nothing to restore. This version is the same as now.",
+        undoId: undo ? null : result.undoRevisionId,
+      });
+      void queryClient.invalidateQueries({ queryKey: key, exact: true });
+    },
+    onError: (error) => {
+      if (error instanceof CollabRevisionError && error.status === 404) void list.refetch();
+    },
+  });
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 10000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  function choose(id: string | null) {
+    if (restore.isPending) return;
+    restore.reset();
+    select(id);
+    setNotice(null);
+    setOverlay(false);
+  }
+  function changeOpen(next: boolean) {
+    setOpen(next);
+    setOverlay(next);
+    if (!next) select(null);
+  }
+  function run(input: Restore) {
+    if (!canMutate || disabled || restore.isPending) return;
+    setNotice(null);
+    restore.mutate(input);
+  }
+  const update =
+    syncStatus === "upgrade-required" ||
+    [list.error, detail.error, restore.error].some(
+      (error) => error instanceof CollabRevisionError && error.status === 426,
+    );
+  const versions = list.data?.pages.flatMap((p) => p.revisions) ?? [];
+  const version = detail.data;
+  const error = !update && restore.error ? failure(restore.error, restore.variables.undo) : null;
+  const preview =
+    open && selected && !update ? (
+      <VersionPreview
+        key={selected}
+        revision={version}
+        serviceOrigin={serviceOrigin}
+        getToken={getAuthToken}
+        failed={detail.isError || isOffline}
+        retry={() => void detail.refetch()}
+        back={() => choose(null)}
+      />
+    ) : null;
+  const card = (
+    <VersionCard
+      version={preview ? version : undefined}
+      now={now}
+      members={members}
+      canMutate={canMutate}
+      blocked={disabled}
+      pending={restore.isPending}
+      error={error}
+      notice={notice}
+      dismiss={() => {
+        restore.reset();
+        setNotice(null);
+      }}
+      undo={(id) => run({ id, undo: true })}
+      restore={() => {
+        if (version) run({ id: version.id, undo: false });
+      }}
+      retry={restore.isError && !update ? () => run(restore.variables) : undefined}
+      retrySync={
+        isOffline
+          ? undefined
+          : () => {
+              if (room?.getSaveError()) void room.retrySave();
+              else if (blocked) void room?.retrySync();
+              else session.reconnect();
+            }
+      }
+      back={() => choose(null)}
+    />
+  );
+  function panel(narrow: boolean, close: () => void) {
+    if (narrow && !overlay && !update) return null;
+    return (
+      <>
+        {narrow && (
+          <button
+            type="button"
+            aria-label="Hide versions list"
+            className="absolute inset-0 z-10 border-0 bg-fill-scrim"
+            onClick={() => (selected ? setOverlay(false) : close())}
+          />
+        )}
+        <EarlierVersions
+          versions={versions}
+          selected={selected}
+          members={members}
+          now={now}
+          current={{
+            ...current,
+            authorId: current.authorId ?? versions[0]?.editors.at(-1)?.accountId ?? null,
+          }}
+          state={
+            update
+              ? "update"
+              : isOffline
+                ? "offline"
+                : list.isFetchNextPageError
+                  ? "more-failed"
+                  : list.isError
+                    ? "failed"
+                    : list.isPending
+                      ? "loading"
+                      : list.isFetchingNextPage
+                        ? "more"
+                        : "ready"
+          }
+          narrow={narrow}
+          onSelect={choose}
+          onClose={close}
+          onRetry={() => {
+            if (list.isFetchNextPageError) void list.fetchNextPage();
+            else void list.refetch();
+          }}
+          loadMore={
+            list.hasNextPage && !list.isFetching ? () => void list.fetchNextPage() : undefined
+          }
+        />
+      </>
+    );
+  }
+  return {
+    panel,
+    preview,
+    card,
+    changeOpen,
+    setRoom,
+    showList: () => setOverlay(true),
+    selected: preview ? version : undefined,
+  };
+}

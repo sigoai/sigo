@@ -7532,7 +7532,7 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Assignee, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Show description history, Cancel Task, Delete Task). Post-v1 sections and menu actions (Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
+          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Earlier versions), Activity system events with collapse and Former member labels, Properties (Status, Priority, Assignee, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Earlier versions, Cancel Task, Delete Task). Post-v1 sections and menu actions (Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
           "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Sub-tasks, and Relations are deferred past v1.",
           "ticket": "SIGO-647"
         }
@@ -7558,7 +7558,7 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Assignee, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Show description history, Cancel Task, Delete Task). Post-v1 sections and menu actions (Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
+          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Earlier versions), Activity system events with collapse and Former member labels, Properties (Status, Priority, Assignee, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Earlier versions, Cancel Task, Delete Task). Post-v1 sections and menu actions (Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
           "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Sub-tasks, and Relations are deferred past v1.",
           "ticket": "SIGO-647"
         }
@@ -7593,7 +7593,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "co-editing|history|slash|uploading",
+        "state": "co-editing|slash|uploading",
         "platform": "desktop",
         "width": "wide"
       },
@@ -7601,20 +7601,34 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-collab-description-editor.tsx#TaskCollabDescriptionEditor"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Description history + restore, and 512 KB cap",
+      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap",
       "status": "partial",
       "exceptions": [
         {
           "state": {
-            "state": "co-editing|history|slash|uploading",
+            "state": "co-editing|slash|uploading",
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "Collaborative Tiptap 3 + Yjs description editor delivers live co-editing carets/selections, `/` slash block insert menu, interactive checklists, authenticated R2 image upload placeholders, and Description history with restore; post-v1 Bot/Sub-tasks/Relations sections on the surrounding detail frame are omitted.",
+          "what": "Collaborative Tiptap 3 + Yjs description editor delivers live co-editing carets/selections, `/` slash block insert menu, interactive checklists, authenticated R2 image upload placeholders, and Earlier versions with restore; post-v1 Bot/Sub-tasks/Relations sections on the surrounding detail frame are omitted.",
           "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, and Relations past v1.",
           "ticket": "SIGO-647"
         }
       ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "history",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "implemented"
     },
     {
       "board": "DeskTaskDetail",
@@ -7645,7 +7659,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "co-editing|history|slash|uploading",
+        "state": "co-editing|slash|uploading",
         "platform": "web",
         "width": "wide"
       },
@@ -7653,20 +7667,34 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-collab-description-editor.tsx#TaskCollabDescriptionEditor"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Description history + restore, and 512 KB cap",
+      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap",
       "status": "partial",
       "exceptions": [
         {
           "state": {
-            "state": "co-editing|history|slash|uploading",
+            "state": "co-editing|slash|uploading",
             "platform": "web",
             "width": "wide"
           },
-          "what": "Collaborative Tiptap 3 + Yjs description editor delivers live co-editing carets/selections, `/` slash block insert menu, interactive checklists, authenticated R2 image upload placeholders, and Description history with restore; post-v1 Bot/Sub-tasks/Relations sections on the surrounding detail frame are omitted.",
+          "what": "Collaborative Tiptap 3 + Yjs description editor delivers live co-editing carets/selections, `/` slash block insert menu, interactive checklists, authenticated R2 image upload placeholders, and Earlier versions with restore; post-v1 Bot/Sub-tasks/Relations sections on the surrounding detail frame are omitted.",
           "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, and Relations past v1.",
           "ticket": "SIGO-647"
         }
       ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "history",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap",
+      "status": "implemented"
     },
     {
       "board": "DeskTaskDetail",
@@ -16899,8 +16927,21 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/versions/earlier-versions.tsx#EarlierVersions"
+      },
+      "status": "partial",
+      "fixture": "gallery:earlier-versions",
+      "exceptions": [
+        {
+          "state": {
+            "state": "name|rename|name-now|name-failed"
+          },
+          "what": "The inline naming controls are not present yet.",
+          "reason": "The room naming endpoint and editor ship together.",
+          "ticket": "SIGO-1440"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -16932,8 +16973,21 @@
         "width": "wide"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "history-name|history-name-now"
+          },
+          "what": "The list opens and restores versions. It does not yet name them.",
+          "reason": "The room naming endpoint and editor ship together.",
+          "ticket": "SIGO-1440"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -16943,8 +16997,11 @@
         "width": "narrow"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskTaskDetail",
@@ -16954,8 +17011,11 @@
         "width": "small"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskProjectDetail",
@@ -16986,8 +17046,21 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/versions/earlier-versions.tsx#EarlierVersions"
+      },
+      "status": "partial",
+      "fixture": "gallery:earlier-versions",
+      "exceptions": [
+        {
+          "state": {
+            "state": "name|rename|name-now|name-failed"
+          },
+          "what": "The inline naming controls are not present yet.",
+          "reason": "The room naming endpoint and editor ship together.",
+          "ticket": "SIGO-1440"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -17019,8 +17092,21 @@
         "width": "wide"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap",
+      "exceptions": [
+        {
+          "state": {
+            "state": "history-name|history-name-now"
+          },
+          "what": "The list opens and restores versions. It does not yet name them.",
+          "reason": "The room naming endpoint and editor ship together.",
+          "ticket": "SIGO-1440"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -17030,8 +17116,11 @@
         "width": "narrow"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap"
     },
     {
       "board": "DeskTaskDetail",
@@ -17041,8 +17130,11 @@
         "width": "small"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap"
     },
     {
       "board": "DeskProjectDetail",

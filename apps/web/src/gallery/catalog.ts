@@ -119,6 +119,7 @@ export const GALLERY_ENTRIES = [
   { id: "task-activity-deleted", title: "TaskActivity: Deleted" },
   { id: "task-list-views", title: "Task List Views" },
   { id: "workspace-sync-stopped", title: "Workspace Sync Stopped" },
+  { id: "earlier-versions", title: "Earlier versions" },
   { id: "task-sub-tasks", title: "Task Sub-tasks" },
   { id: "task-sub-task-dialog", title: "Task Sub-task Dialog" },
   { id: "textarea", title: "Textarea" },
