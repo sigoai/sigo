@@ -18,7 +18,7 @@ import {
 import { WaitingMentionCard } from "./waiting-mention-card.tsx";
 import { useAccountWorkspaceInbox } from "./workspace-inbox-items.tsx";
 import { useWorkspacesApi } from "./workspaces-api.ts";
-import { taskLink } from "./workspaces-links.ts";
+import { taskLink, documentLink } from "./workspaces-links.ts";
 
 /** Cards that the person closed with `Later`. They are back when Sigo starts again, or somebody writes again. */
 const laterStore = createStore<{ readonly closed: ReadonlySet<string> }>(() => ({
@@ -88,8 +88,8 @@ function useInboxFollowsReplica(
       workspacesQueryKeys.inbox(origin),
       (inbox = EMPTY_WORKSPACE_INBOX) => ({
         ...inbox,
-        mentions: [
-          ...(inbox.mentions ?? []).filter(({ workspace }) => workspace.id !== workspaceId),
+        waitingMentions: [
+          ...(inbox.waitingMentions ?? []).filter(({ workspace }) => workspace.id !== workspaceId),
           ...(longest ? [longest] : []),
         ],
       }),
@@ -134,7 +134,13 @@ function OneCard({
         mention={next}
         elsewhere={next.workspace.id !== openId}
         now={now}
-        onOpen={() => void navigate(taskLink(next.workspace.id, next.taskKey))}
+        onOpen={() =>
+          void navigate(
+            next.subject.kind === "task"
+              ? taskLink(next.workspace.id, next.subject.key)
+              : documentLink(next.workspace.id, next.subject.id),
+          )
+        }
         onLater={() => {
           focusNext();
           laterStore.setState({ closed: new Set([...closed, keyOf(next)]) });

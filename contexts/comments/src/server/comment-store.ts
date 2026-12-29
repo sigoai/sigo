@@ -21,7 +21,9 @@ import {
 } from "../contract/comments.ts";
 import { recordCommentMentions } from "./comment-mentions.ts";
 import { emitPurgedReactions } from "./comment-reactions.ts";
+import { followSubject, purgeSubjectNews } from "./followers.ts";
 import type { CommentContext } from "./subject.ts";
+import { watchUpdates, recordCommentNews } from "./updates.ts";
 // Comment threads and comments of subjects in `WorkspaceStore` (ADR-0112).
 
 const THREAD_COLUMNS =
@@ -130,7 +132,7 @@ export function handlePostComment(ctx: CommentContext, rawPayload: unknown): Pos
     ? { id: input.id, subject: input.subject, resolution: null }
     : requireThread(ctx.tx, input.threadId);
   ctx.subjects.requireLive(ctx, thread.subject);
-  const announceUpdates = ctx.subjects.watchUpdates(ctx, thread.subject);
+  const announceUpdates = watchUpdates(ctx, thread.subject);
   if (ctx.tx.get("SELECT 1 FROM comments WHERE id = ?", input.id)) {
     throw new WorkspaceStoreError("CONFLICT", "Comment already exists.");
   }
@@ -178,8 +180,8 @@ export function handlePostComment(ctx: CommentContext, rawPayload: unknown): Pos
   );
   syncCommentReferences(ctx, comment.id, comment.body);
   emitComment(ctx, comment);
-  ctx.subjects.follow(ctx, thread.subject, ctx.actorAccountId);
-  ctx.subjects.posted(ctx, comment, recordCommentMentions(ctx, comment).memberIds);
+  followSubject(ctx, thread.subject, ctx.actorAccountId);
+  recordCommentNews(ctx, comment, recordCommentMentions(ctx, comment).memberIds);
   announceUpdates();
   return { comment };
 }
@@ -261,6 +263,7 @@ export function requireThread(tx: SqliteExecutor, id: string): CommentThread {
 
 /** Tells every replica to drop the discussion of a subject that is about to be purged. */
 export function purgeDiscussion(ctx: WorkspaceSystemTxContext, subject: CommentSubject): void {
+  purgeSubjectNews(ctx, subject);
   emitPurgedReactions(ctx, subject);
   const idSchema = z.object({ id: z.string() });
   const drop = (collection: string, rows: readonly Record<string, unknown>[]) => {

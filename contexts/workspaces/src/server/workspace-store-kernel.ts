@@ -178,6 +178,13 @@ export class WorkspaceStoreKernel {
     this.sync.ensureMigrated();
   }
 
+  /** Migrations queue immediate work at zero. Arm it on a cold read even without a subsequent write. */
+  async migrateAndSyncAlarms(): Promise<void> {
+    this.ensureMigrated();
+    if (this.store.get("SELECT 1 FROM ws_alarms WHERE scheduled_at = 0 LIMIT 1"))
+      await this.sync.syncDurableAlarm();
+  }
+
   get rooms(): WorkspaceRoomRegistry {
     return this.roomsRegistry;
   }

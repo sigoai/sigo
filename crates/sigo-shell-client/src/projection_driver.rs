@@ -516,7 +516,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_mention_lights_workspaces_and_what_the_page_says_wins_over_an_older_answer() {
-        const WAITS: &str = r#"{"items":[],"notifications":[],"mentions":[{"taskKey":"PAY-1"}]}"#;
+        const WAITS: &str = r#"{"items":[],"notifications":[],"waitingMentions":[{"subject":{"kind":"task","id":"t","key":"PAY-1","title":"Pay"}}]}"#;
         let projection = WorkbenchProjection::new();
         projection.set_shell_flags("connected", true, false);
         let mut bots = projection.subscribe_sidebar_bots();

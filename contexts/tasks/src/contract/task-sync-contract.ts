@@ -25,13 +25,6 @@ import {
   updateManyTasksInputSchema,
 } from "./task-disposition.ts";
 import {
-  SET_TASK_FOLLOWING_MUTATION,
-  TASK_FOLLOWERS_COLLECTION,
-  setTaskFollowingInputSchema,
-  setTaskFollowingResultSchema,
-  taskFollowerSchema,
-} from "./task-followers.ts";
-import {
   EDIT_TASK_LABEL_GROUPS_MUTATION,
   TASK_LABEL_GROUPS_COLLECTION,
   editTaskLabelGroupsInputSchema,
@@ -93,14 +86,6 @@ import {
   updateTaskStatusResultSchema,
 } from "./task-status-settings.ts";
 import {
-  MARK_TASK_UPDATES_READ_MUTATION,
-  TASK_UPDATES_COLLECTION,
-  UNDO_MARK_TASK_UPDATES_READ_MUTATION,
-  markTaskUpdatesReadInputSchema,
-  taskUpdateSchema,
-  undoMarkTaskUpdatesReadInputSchema,
-} from "./task-updates.ts";
-import {
   CREATE_TASK_VIEW_MUTATION,
   DELETE_TASK_VIEW_MUTATION,
   RESTORE_TASK_VIEW_MUTATION,
@@ -156,8 +141,7 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
     [TASK_STATUSES_COLLECTION]: taskStatusRowSchema,
     [TASK_COMPLETIONS_COLLECTION]: taskCompletionSchema,
     ...COMMENT_COLLECTIONS,
-    [TASK_FOLLOWERS_COLLECTION]: taskFollowerSchema,
-    [TASK_UPDATES_COLLECTION]: taskUpdateSchema,
+
     [TASK_LABELS_COLLECTION]: taskLabelRowSchema,
     [TASK_LABEL_GROUPS_COLLECTION]: taskLabelGroupRowSchema,
     [TASK_VIEWS_COLLECTION]: taskViewRowSchema,
@@ -222,24 +206,6 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
       result: restoreTaskResultSchema,
     },
     ...commentMutations(attribution),
-    [SET_TASK_FOLLOWING_MUTATION]: {
-      minimumRole: "guest",
-      input: setTaskFollowingInputSchema,
-      attribution,
-      result: setTaskFollowingResultSchema,
-    },
-    [MARK_TASK_UPDATES_READ_MUTATION]: {
-      minimumRole: "guest",
-      input: markTaskUpdatesReadInputSchema,
-      attribution,
-      result: z.null(),
-    },
-    [UNDO_MARK_TASK_UPDATES_READ_MUTATION]: {
-      minimumRole: "guest",
-      input: undoMarkTaskUpdatesReadInputSchema,
-      attribution,
-      result: z.null(),
-    },
     [CREATE_TASK_LABEL_MUTATION]: {
       input: createTaskLabelInputSchema,
       attribution,

@@ -1,3 +1,22 @@
+import { COMMENT_FOLLOWERS_COLLECTION, SET_FOLLOWING_MUTATION } from "./contract/followers.ts";
+import { MARK_UPDATES_READ_MUTATION, UNDO_MARK_UPDATES_READ_MUTATION } from "./contract/updates.ts";
+import { readFollowers } from "./server/followers.ts";
+import { handleSetFollowing } from "./server/following.ts";
+import { handleMarkUpdatesRead, handleUndoMarkUpdatesRead } from "./server/updates-reading.ts";
+export { followSubject, forgetFollower } from "./server/followers.ts";
+export {
+  announceSubjectTitle,
+  setUpdatesHidden,
+  recordTaskChangeNews,
+  readUpdates,
+  forgetUpdates,
+} from "./server/updates.ts";
+export {
+  markAllMentionSummaries,
+  publishMentionSummaries,
+  type PublishMentionSummaries,
+  type MentionSummary,
+} from "./server/mention-summary.ts";
 import type { WorkspaceMutationHandler, WorkspaceSnapshotReader } from "@sigo/workspaces/server";
 
 import {
@@ -33,6 +52,9 @@ export function commentHandlers(
   via: (ctx: Parameters<WorkspaceMutationHandler>[0]) => string | null,
 ): Readonly<Record<string, WorkspaceMutationHandler>> {
   const handlers: Record<string, (ctx: CommentContext, payload: unknown) => unknown> = {
+    [SET_FOLLOWING_MUTATION]: handleSetFollowing,
+    [MARK_UPDATES_READ_MUTATION]: handleMarkUpdatesRead,
+    [UNDO_MARK_UPDATES_READ_MUTATION]: handleUndoMarkUpdatesRead,
     [POST_COMMENT_MUTATION]: handlePostComment,
     [EDIT_COMMENT_MUTATION]: handleEditComment,
     [DELETE_COMMENT_MUTATION]: handleDeleteComment,
@@ -51,4 +73,5 @@ export const readCommentCollections: WorkspaceSnapshotReader = (tx) => [
   { collection: COMMENT_THREADS_COLLECTION, items: readCommentThreads(tx) },
   { collection: COMMENTS_COLLECTION, items: readComments(tx) },
   { collection: COMMENT_REACTIONS_COLLECTION, items: readCommentReactions(tx) },
+  { collection: COMMENT_FOLLOWERS_COLLECTION, items: readFollowers(tx) },
 ];

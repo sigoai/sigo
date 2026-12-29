@@ -1,6 +1,6 @@
 import { setCommentReactionOptimistically } from "@sigo/comments/client";
+import { setFollowingOptimistically } from "@sigo/comments/client";
 import type { CommentRow } from "@sigo/comments/contract";
-import { setTaskFollowingOptimistically } from "@sigo/tasks/client";
 import type { TaskActivityEntry, TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
 import { useTaskDiscussion, useTaskFollowers } from "@sigo/tasks/headless";
 import { useRef } from "react";
@@ -107,8 +107,8 @@ export function TaskActivityTimeline({
   function follow(following: boolean) {
     if (currentAccountId === null) return;
     // A refusal is reported through `onMutationRejected`.
-    void setTaskFollowingOptimistically(session, {
-      taskId: task.id,
+    void setFollowingOptimistically(session, {
+      subject: { kind: "task", id: task.id },
       accountId: currentAccountId,
       following,
     }).catch(() => undefined);

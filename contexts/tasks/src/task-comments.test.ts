@@ -110,7 +110,7 @@ it("starts a thread on a Task and replies to it, and sends both to every replica
     mode: "delta",
     changes: [
       { collection: "comments", op: "upsert", entityId: "because", payload: answer },
-      { collection: "task_followers", op: "upsert", entityId: "task:bea" },
+      { collection: "comment_followers", op: "upsert", entityId: "task:task:bea" },
       // That it is news for the author of the Task is not for others.
       { collection: "withheld", op: "delete", entityId: "withheld" },
     ],
@@ -168,7 +168,7 @@ it("sends the Tasks first and names the comments as what may arrive later", asyn
   const collections = await f.snapshot();
   expect(
     collections.filter(({ deferred }) => deferred).map(({ collection }) => collection),
-  ).toEqual(["comment_threads", "comments", "comment_reactions", "task_followers"]);
+  ).toEqual(["comment_threads", "comments", "comment_reactions", "comment_followers"]);
   expect(collections.findIndex(({ collection }) => collection === "tasks")).toBeLessThan(
     collections.findIndex(({ deferred }) => deferred),
   );
@@ -240,7 +240,13 @@ it("takes the discussion off every replica when its Task is purged", async () =>
   expect(
     delta.mode === "delta" &&
       delta.changes.map(({ op, entityId }) => `${op} ${entityId}`).toSorted(),
-  ).toEqual(["delete because", "delete task:ada", "delete task:bea", "delete why", "delete why"]);
+  ).toEqual([
+    "delete because",
+    "delete task:task:ada",
+    "delete task:task:bea",
+    "delete why",
+    "delete why",
+  ]);
 });
 
 it("turns each old comment into a thread of one, with its text, author and time", async () => {

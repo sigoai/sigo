@@ -105,17 +105,26 @@ export async function listWaitingMentions(
       ),
     );
   if (rows.length === 0) return [];
-  const waiting = rows.map(({ mention, ...workspace }) => ({
-    workspace,
-    mention: waitingMentionSchema.parse(JSON.parse(mention ?? "null")),
-  }));
+  // Old summaries are transient until the Workspace alarm republishes them.
+  const waiting = rows.flatMap(({ mention, ...workspace }) => {
+    const parsed = waitingMentionSchema.safeParse(JSON.parse(mention ?? "null"));
+    return parsed.success ? [{ workspace, mention: parsed.data }] : [];
+  });
+  if (!waiting.length) return [];
   const people = await profiles([...new Set(waiting.map(({ mention }) => mention.actorId))]);
   const nameById = new Map(people.map(({ id, name }) => [id, name]));
   return waiting
     .map(({ workspace: { id, name, key, color }, mention }) => ({
       workspace: { id, name, color: workspaceColorSchema.parse(color) },
-      taskKey: `${key}-${mention.taskNumber}`,
-      taskTitle: mention.taskTitle,
+      subject:
+        mention.subject.kind === "task"
+          ? {
+              kind: "task" as const,
+              id: mention.subject.id,
+              title: mention.subject.title,
+              key: `${key}-${mention.subject.number}`,
+            }
+          : mention.subject,
       commentId: mention.commentId,
       actorName: nameById.get(mention.actorId) ?? null,
       via: mention.via,

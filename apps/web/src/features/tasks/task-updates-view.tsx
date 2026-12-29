@@ -1,4 +1,4 @@
-import { markTaskUpdatesReadOptimistically } from "@sigo/tasks/client";
+import { markUpdatesReadOptimistically } from "@sigo/comments/client";
 import { ALL_TASKS_VIEW, type SubTaskProgress } from "@sigo/tasks/contract";
 import { useTaskUpdates, useWorkspaceTaskStatuses } from "@sigo/tasks/headless";
 import { useRef, useState } from "react";
@@ -85,7 +85,7 @@ export function TaskUpdatesView({
   });
 
   function markAllAsRead() {
-    const { mutationId, confirmed, undo } = markTaskUpdatesReadOptimistically(
+    const { mutationId, confirmed, undo } = markUpdatesReadOptimistically(
       session,
       listed.map(({ update }) => update),
     );

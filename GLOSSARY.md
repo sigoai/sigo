@@ -423,12 +423,12 @@ _Avoid_: Conversation (which is a coding agent's), discussion, nested reply
 One emoji that a person adds to a Task comment. A person adds each emoji once to a comment and can take it back. It goes and comes back with its comment.
 _Avoid_: Like, vote
 
-**Task follower**:
-A Workspace member or Guest who hears about a Workspace Task. Whoever creates, owns, comments on, or is mentioned in a Task follows it until they stop, and only they can then follow it again. Every member sees who follows a Task.
+**Follower**:
+A Workspace member or Guest who hears about a subject (a Task or Document). Its creator, anyone who comments or is mentioned, and a Task's Assignee follow it until they stop. Only they can then follow it again. Every member sees who follows the subject.
 _Avoid_: Subscriber, watcher
 
-**Task update**:
-Something new on a Task a person follows, unread until that person opens the Task on any device. A mention is the only Task update that waits for the person; the others are quiet.
+**Update**:
+Something new on a subject (a Task or Document), unread until the person reads it on any device. A mention is the only update that waits for the person. It reaches them even after they stop following the subject.
 _Avoid_: Notification (as the name of the unread item), Inbox item
 
 **Task status**:

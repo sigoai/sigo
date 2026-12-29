@@ -1,3 +1,4 @@
+import type { SubjectUpdate } from "@sigo/comments/contract";
 import {
   resolveTaskStatus,
   type ManualOrderEdge,
@@ -7,7 +8,6 @@ import {
   type TaskPriority,
   type TaskRow,
   type TaskStatusRow,
-  type TaskUpdate,
 } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import { memo } from "react";
@@ -38,7 +38,7 @@ export interface TaskListRowView {
     readonly progressByParent: ReadonlyMap<string, SubTaskProgress>;
     readonly statusById: ReadonlyMap<string, TaskStatusRow>;
     readonly isProjectList: boolean;
-    readonly updates: ReadonlyMap<string, TaskUpdate>;
+    readonly updates: ReadonlyMap<string, SubjectUpdate>;
     readonly resolveActive: (selected: string | null) => ActiveTaskRow | null;
   };
   readonly actions: {

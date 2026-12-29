@@ -49,7 +49,7 @@ export async function listAccountWorkspaceInbox(
     ...accessRequests,
     ...transfers,
   ]);
-  return { items, notifications, ...(mentions.length > 0 && { mentions }) };
+  return { items, notifications, ...(mentions.length > 0 && { waitingMentions: mentions }) };
 }
 
 export type MarkNotificationReadResult =

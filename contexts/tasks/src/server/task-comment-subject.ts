@@ -2,11 +2,8 @@ import type { CommentSubjects } from "@sigo/comments/server";
 import { WorkspaceStoreError, type WorkspaceMutationContext } from "@sigo/workspaces/server";
 
 import { formatTaskIdentifier } from "../contract.ts";
-import { TASK_UPDATES_COLLECTION } from "../contract/task-updates.ts";
-import { followTask } from "./task-followers.ts";
 import { emitTask, projectForTask, buildDeletedTaskConflictError } from "./task-store-records.ts";
 import { readStoredTask, toTaskRow } from "./task-store-schema.ts";
-import { watchTaskUpdates, recordCommentNews, recordEditNews } from "./task-updates.ts";
 export function requireLiveTask(
   ctx: WorkspaceMutationContext,
   taskId: string,
@@ -32,11 +29,6 @@ export const taskCommentSubjects: CommentSubjects = {
       subject.id,
     );
   },
-  follow: (ctx, subject, id) => followTask(ctx, subject.id, id),
-  watchUpdates: (ctx, subject) => watchTaskUpdates(ctx, subject.id),
-  posted: recordCommentNews,
-  edited: recordEditNews,
-  updatesCollection: TASK_UPDATES_COLLECTION,
   taskExists: (ctx, id) => !!readStoredTask(ctx.tx, id),
   announceTask,
 };

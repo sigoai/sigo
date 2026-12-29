@@ -1,19 +1,19 @@
-import { commentIdSchema } from "@sigo/comments/contract";
 import { z } from "zod";
 
-import { taskAccountIdSchema, taskIdSchema } from "./tasks.ts";
+import { commentIdSchema, commentSubjectSchema } from "./comments.ts";
+import { subjectKey } from "./followers.ts";
 
-// What is new for one person on one Task (ADR-0112). A row is there while something is unread, and it
+// What is new for one person on one subject (ADR-0112). A row is there while something is unread, and it
 // reaches only the replica of its person (ADR-0113).
 
-export const TASK_UPDATES_COLLECTION = "task_updates";
-export const MARK_TASK_UPDATES_READ_MUTATION = "tasks.markUpdatesRead";
-export const UNDO_MARK_TASK_UPDATES_READ_MUTATION = "tasks.undoMarkUpdatesRead";
+export const COMMENT_UPDATES_COLLECTION = "comment_updates";
+export const MARK_UPDATES_READ_MUTATION = "comments.markUpdatesRead";
+export const UNDO_MARK_UPDATES_READ_MUTATION = "comments.undoMarkUpdatesRead";
 
-/** The most Tasks that one mutation reads. */
-export const MAX_TASK_UPDATES_READ_AT_ONCE = 500;
+/** The most subjects that one mutation reads. */
+export const MAX_UPDATES_READ_AT_ONCE = 500;
 /** The start of a comment in a row, in characters. */
-export const MAX_TASK_UPDATE_EXCERPT_LENGTH = 160;
+export const MAX_UPDATE_EXCERPT_LENGTH = 160;
 
 type NewsActor = {
   actorId: z.ZodString;
@@ -21,13 +21,13 @@ type NewsActor = {
   via: z.ZodNullable<z.ZodString>;
 };
 const actor: NewsActor = {
-  actorId: taskAccountIdSchema,
+  actorId: z.string().min(1).max(128),
   actorName: z.string().nullable(),
   via: z.string().nullable(),
 };
 
 /** The latest thing that is new, or the latest mention while one waits. */
-const taskNewsSchema: z.ZodDiscriminatedUnion<
+const updateNewsSchema: z.ZodDiscriminatedUnion<
   [
     z.ZodObject<
       NewsActor & { kind: z.ZodLiteral<"comment">; commentId: z.ZodString; excerpt: z.ZodString }
@@ -48,29 +48,32 @@ const taskNewsSchema: z.ZodDiscriminatedUnion<
   /** The Task was given to the person. */
   z.object({ kind: z.literal("owner"), ...actor }),
 ]);
-export type TaskNews = z.infer<typeof taskNewsSchema>;
+export type UpdateNews = z.infer<typeof updateNewsSchema>;
 
-export const taskUpdateSchema: z.ZodObject<{
+export const subjectUpdateSchema: z.ZodObject<{
   id: z.ZodString;
+  subject: typeof commentSubjectSchema;
   mentionedAt: z.ZodNullable<z.ZodNumber>;
-  news: typeof taskNewsSchema;
+  news: typeof updateNewsSchema;
   at: z.ZodNumber;
   firstCommentId: z.ZodNullable<z.ZodString>;
   through: z.ZodNumber;
-}> = z.object({
-  /** The Task. */
-  id: taskIdSchema,
-  /** Since when somebody waits who named the person. Null when nobody does. */
-  mentionedAt: z.number().int().nonnegative().nullable(),
-  news: taskNewsSchema,
-  /** When the news came. */
-  at: z.number().int().nonnegative(),
-  /** The first unread comment in the order of the discussion. Null when no comment is new. */
-  firstCommentId: commentIdSchema.nullable(),
-  /** Everything that is new so far. What comes later has a higher number, so reading never covers it. */
-  through: z.number().int().positive(),
-});
-export type TaskUpdate = z.infer<typeof taskUpdateSchema>;
+}> = z
+  .object({
+    id: z.string().min(1),
+    subject: commentSubjectSchema,
+    /** Since when somebody waits who named the person. Null when nobody does. */
+    mentionedAt: z.number().int().nonnegative().nullable(),
+    news: updateNewsSchema,
+    /** When the news came. */
+    at: z.number().int().nonnegative(),
+    /** The first unread comment in the order of the discussion. Null when no comment is new. */
+    firstCommentId: commentIdSchema.nullable(),
+    /** Everything that is new so far. What comes later has a higher number, so reading never covers it. */
+    through: z.number().int().positive(),
+  })
+  .refine((row) => row.id === subjectKey(row.subject));
+export type SubjectUpdate = z.infer<typeof subjectUpdateSchema>;
 
 const isId = (value: unknown, longest = 64) =>
   typeof value === "string" && value.length > 0 && value.length <= longest;
@@ -80,42 +83,48 @@ const isCount = (value: unknown): value is number =>
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
-function isTaskNews(raw: unknown): boolean {
+function isUpdateNews(raw: unknown): boolean {
   if (!isRecord(raw) || !isId(raw["actorId"], 128)) return false;
   if (!isNullableText(raw["actorName"]) || !isNullableText(raw["via"])) return false;
   if (raw["kind"] !== "comment") return raw["kind"] === "status" || raw["kind"] === "owner";
   return isId(raw["commentId"]) && typeof raw["excerpt"] === "string";
 }
 
-/** Says yes to what `taskUpdateSchema` accepts. The first view reads every row, so it does not pay for Zod. */
-export function isTaskUpdate(raw: unknown): raw is TaskUpdate {
+function validSubject(raw: unknown, id: unknown) {
+  const parsed = commentSubjectSchema.safeParse(raw);
+  return parsed.success && subjectKey(parsed.data) === id;
+}
+
+/** Validate the subject once and use a fast path for the rest of the first view. */
+export function isSubjectUpdate(raw: unknown): raw is SubjectUpdate {
   return (
     isRecord(raw) &&
-    isId(raw["id"]) &&
+    isId(raw["id"], 128) &&
+    validSubject(raw["subject"], raw["id"]) &&
     (raw["mentionedAt"] === null || isCount(raw["mentionedAt"])) &&
     isCount(raw["at"]) &&
     isCount(raw["through"]) &&
     raw["through"] > 0 &&
     (raw["firstCommentId"] === null || isId(raw["firstCommentId"])) &&
-    isTaskNews(raw["news"])
+    isUpdateNews(raw["news"])
   );
 }
 
-export const markTaskUpdatesReadInputSchema: z.ZodObject<
-  { taskIds: z.ZodArray<z.ZodString>; through: z.ZodNumber },
+export const markUpdatesReadInputSchema: z.ZodObject<
+  { subjects: z.ZodArray<typeof commentSubjectSchema>; through: z.ZodNumber },
   z.core.$strict
 > = z.strictObject({
-  taskIds: z.array(taskIdSchema).min(1).max(MAX_TASK_UPDATES_READ_AT_ONCE),
+  subjects: z.array(commentSubjectSchema).min(1).max(MAX_UPDATES_READ_AT_ONCE),
   /** The highest `through` that the person was shown. */
   through: z.number().int().positive(),
 });
-export type MarkTaskUpdatesReadInput = z.infer<typeof markTaskUpdatesReadInputSchema>;
+export type MarkUpdatesReadInput = z.infer<typeof markUpdatesReadInputSchema>;
 
-export const undoMarkTaskUpdatesReadInputSchema: z.ZodObject<
+export const undoMarkUpdatesReadInputSchema: z.ZodObject<
   { operationId: z.ZodString },
   z.core.$strict
 > = z.strictObject({
   /** The id of the mutation that read them. */
   operationId: z.string().min(1).max(128),
 });
-export type UndoMarkTaskUpdatesReadInput = z.infer<typeof undoMarkTaskUpdatesReadInputSchema>;
+export type UndoMarkUpdatesReadInput = z.infer<typeof undoMarkUpdatesReadInputSchema>;

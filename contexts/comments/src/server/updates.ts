@@ -1,17 +1,19 @@
 import { markdownExcerpt } from "@sigo/collab/schema";
-import type { CommentRow } from "@sigo/comments/contract";
 import type { SqliteExecutor } from "@sigo/sqlite-store";
 import type { WorkspaceMutationContext, WorkspaceSystemTxContext } from "@sigo/workspaces/server";
 import { z } from "zod";
 
+import type { CommentRow, CommentSubject } from "../contract/comments.ts";
+import { subjectKey, subjectFromKey } from "../contract/followers.ts";
 import {
-  MAX_TASK_UPDATE_EXCERPT_LENGTH,
-  TASK_UPDATES_COLLECTION,
-  type TaskNews,
-  type TaskUpdate,
-} from "../contract/task-updates.ts";
-import { markMentionSummary } from "./task-mention-outbox.ts";
-import type { TaskEventContext } from "./task-write-attribution.ts";
+  MAX_UPDATE_EXCERPT_LENGTH,
+  COMMENT_UPDATES_COLLECTION,
+  type UpdateNews,
+  type SubjectUpdate,
+} from "../contract/updates.ts";
+import { followSubject } from "./followers.ts";
+import { markMentionSummary } from "./mention-outbox.ts";
+import type { CommentContext } from "./subject.ts";
 
 // What is new for whom (ADR-0112). A row is written to the change log for its person only, and nobody
 // else is told that it is theirs (ADR-0113).
@@ -19,7 +21,7 @@ import type { TaskEventContext } from "./task-write-attribution.ts";
 const itemSchema = z.object({
   seq: z.number(),
   account_id: z.string(),
-  task_id: z.string(),
+  subject_key: z.string(),
   kind: z.enum(["comment", "status", "owner"]),
   comment_id: z.string(),
   mentions: z.number(),
@@ -32,7 +34,7 @@ const itemSchema = z.object({
 type Item = z.infer<typeof itemSchema>;
 
 const accountSchema = z.object({ account_id: z.string() });
-const touchedSchema = z.object({ task_id: z.string(), is_mention: z.number() });
+const touchedSchema = z.object({ subject_key: z.string(), is_mention: z.number() });
 
 /** A comment that names somebody still does so, and nobody took it away. */
 const IS_MENTION = `(i.is_mention = 1 AND EXISTS (
@@ -43,45 +45,44 @@ const IS_MENTION = `(i.is_mention = 1 AND EXISTS (
 
 // In the order of the discussion, so that the first comment of a person is the first one they read.
 const unreadItemsSql = (where: string) => `
-  SELECT i.seq, i.account_id, i.task_id, i.kind, i.comment_id, ${IS_MENTION} AS mentions,
+  SELECT i.seq, i.account_id, i.subject_key, i.kind, i.comment_id, ${IS_MENTION} AS mentions,
          coalesce(c.author_id, i.actor_id) AS actor_id,
          CASE WHEN c.id IS NULL THEN i.actor_name ELSE c.author_name END AS actor_name,
          CASE WHEN c.id IS NULL THEN i.via ELSE c.via END AS via, c.excerpt, i.at
-  FROM task_update_items i
-  JOIN tasks t ON t.id = i.task_id AND t.deleted_at IS NULL
+  FROM comment_update_items i
   LEFT JOIN comments c ON c.id = i.comment_id
   LEFT JOIN comments opening ON opening.id = c.thread_id
-  WHERE ${where} AND i.read_by IS NULL
+  WHERE ${where} AND i.read_by IS NULL AND i.hidden=0
     AND (i.comment_id = '' OR (c.id IS NOT NULL AND c.deleted_at IS NULL))
     AND (i.follows = 1 OR ${IS_MENTION})
-  ORDER BY i.account_id, i.task_id, opening.created_at, opening.id, c.created_at, c.id`;
+  ORDER BY i.account_id, i.subject_key, opening.created_at, opening.id, c.created_at, c.id`;
 
-function newsOf(item: Item): TaskNews {
+function newsOf(item: Item): UpdateNews {
   const by = { actorId: item.actor_id, actorName: item.actor_name, via: item.via };
   return item.kind === "comment"
     ? { kind: "comment", ...by, commentId: item.comment_id, excerpt: item.excerpt ?? "" }
     : { kind: item.kind, ...by };
 }
 
-/** One row for each person and Task from their unread items. */
+/** One row for each person and subject from their unread items. */
 function rowsOf(raw: readonly Record<string, unknown>[]) {
-  const rows: { readonly accountId: string; readonly update: TaskUpdate }[] = [];
+  const rows: { readonly accountId: string; readonly update: SubjectUpdate }[] = [];
   let latest: Item | undefined;
   let through = 0;
   let mentionedAt: number | null = null;
   let firstCommentId: string | null = null;
   function finish() {
     if (!latest) return;
-    const { account_id: accountId, task_id: id, at } = latest;
+    const { account_id: accountId, subject_key: id, at } = latest;
     const news = newsOf(latest);
     rows.push({
       accountId,
-      update: { id, mentionedAt, news, at, firstCommentId, through },
+      update: { id, subject: subjectFromKey(id), mentionedAt, news, at, firstCommentId, through },
     });
   }
   for (const value of raw) {
     const item = itemSchema.parse(value);
-    if (item.account_id !== latest?.account_id || item.task_id !== latest.task_id) {
+    if (item.account_id !== latest?.account_id || item.subject_key !== latest.subject_key) {
       finish();
       latest = undefined;
       through = 0;
@@ -104,12 +105,12 @@ function rowsOf(raw: readonly Record<string, unknown>[]) {
 }
 
 /** What is new for `accountId`, and nobody else's. */
-export function readTaskUpdates(tx: SqliteExecutor, accountId: string): TaskUpdate[] {
+export function readUpdates(tx: SqliteExecutor, accountId: string): SubjectUpdate[] {
   return rowsOf(tx.all(unreadItemsSql("i.account_id = ?"), accountId)).map(({ update }) => update);
 }
 
-function readUpdatesOfTask(tx: SqliteExecutor, taskId: string): ReadonlyMap<string, TaskUpdate> {
-  const rows = rowsOf(tx.all(unreadItemsSql("i.task_id = ?"), taskId));
+function readUpdatesOfSubject(tx: SqliteExecutor, key: string): ReadonlyMap<string, SubjectUpdate> {
+  const rows = rowsOf(tx.all(unreadItemsSql("i.subject_key = ?"), key));
   return new Map(rows.map(({ accountId, update }) => [accountId, update]));
 }
 
@@ -121,13 +122,13 @@ type Emitting = Pick<
 function emitUpdate(
   ctx: Pick<Emitting, "emitChange">,
   accountId: string,
-  taskId: string,
-  update: TaskUpdate | undefined,
+  key: string,
+  update: SubjectUpdate | undefined,
 ): void {
   ctx.emitChange({
-    collection: TASK_UPDATES_COLLECTION,
+    collection: COMMENT_UPDATES_COLLECTION,
     op: update ? "upsert" : "delete",
-    entityId: taskId,
+    entityId: key,
     payload: update ?? null,
     audienceAccountId: accountId,
     neverShared: true,
@@ -135,41 +136,43 @@ function emitUpdate(
 }
 
 /**
- * Call it before a write that may change what is new on a Task, and call what it returns after the write:
+ * Call it before a write that may change what is new on a subject, and call what it returns after the write:
  * everyone whose row is another one gets it.
  */
-export function watchTaskUpdates(ctx: Emitting, taskId: string): () => void {
-  const before = readUpdatesOfTask(ctx.tx, taskId);
-  return () => emitTaskUpdates(ctx, taskId, before);
+export function watchUpdates(ctx: Emitting, subject: CommentSubject): () => void {
+  const key = subjectKey(subject);
+  const before = readUpdatesOfSubject(ctx.tx, key);
+  return () => emitUpdates(ctx, key, before);
 }
 
-/** Gives everyone their row of a Task, except those who have the same one already. */
-export function emitTaskUpdates(
+/** Gives everyone their row of a subject, except those who have the same one already. */
+function emitUpdates(
   ctx: Emitting,
-  taskId: string,
-  before: ReadonlyMap<string, TaskUpdate> = new Map(),
+  key: string,
+  before: ReadonlyMap<string, SubjectUpdate> = new Map(),
 ): void {
-  const after = readUpdatesOfTask(ctx.tx, taskId);
+  const after = readUpdatesOfSubject(ctx.tx, key);
   for (const accountId of new Set([...before.keys(), ...after.keys()])) {
     const update = after.get(accountId);
     const known = before.get(accountId);
     if (JSON.stringify(update) === JSON.stringify(known)) continue;
-    emitUpdate(ctx, accountId, taskId, update);
+    emitUpdate(ctx, accountId, key, update);
     if (isWaiting(known) || isWaiting(update)) markMentionSummary(ctx, accountId);
   }
 }
 
-const isWaiting = (update: TaskUpdate | undefined) => typeof update?.mentionedAt === "number";
+const isWaiting = (update: SubjectUpdate | undefined) => typeof update?.mentionedAt === "number";
 
-/** The summary of a mention names its Task, so a new title is for everyone who is waited for there. */
-export function announceTaskTitle(ctx: Emitting, taskId: string): void {
-  for (const [accountId, update] of readUpdatesOfTask(ctx.tx, taskId))
+/** The summary of a mention names its subject, so a new title is for everyone who is waited for there. */
+export function announceSubjectTitle(ctx: Emitting, subject: CommentSubject): void {
+  const key = subjectKey(subject);
+  for (const [accountId, update] of readUpdatesOfSubject(ctx.tx, key))
     if (isWaiting(update)) markMentionSummary(ctx, accountId);
 }
 
 interface NewItem {
   readonly accountId: string;
-  readonly taskId: string;
+  readonly key: string;
   readonly kind: Item["kind"];
   readonly commentId?: string;
   readonly follows: boolean;
@@ -178,24 +181,24 @@ interface NewItem {
 }
 
 /** An item that is there already comes again as a new one. */
-function addItem(ctx: WorkspaceMutationContext & TaskEventContext, item: NewItem): void {
-  const { accountId, taskId, kind, commentId = "" } = item;
+function addItem(ctx: WorkspaceMutationContext, item: NewItem, via: string | null = null): void {
+  const { accountId, key, kind, commentId = "" } = item;
   const isChange = kind !== "comment";
   dropItem(ctx.tx, item);
   ctx.tx.run(
-    `INSERT INTO task_update_items
-       (account_id, task_id, kind, comment_id, follows, is_mention, actor_id, actor_name, via,
+    `INSERT INTO comment_update_items
+       (account_id, subject_key, kind, comment_id, follows, is_mention, actor_id, actor_name, via,
         known_status_id, at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     accountId,
-    taskId,
+    key,
     kind,
     commentId,
     item.follows ? 1 : 0,
     item.isMention ? 1 : 0,
     isChange ? ctx.actorAccountId : null,
     isChange ? ctx.actorName : null,
-    isChange ? (ctx.taskWriteAttribution?.via ?? null) : null,
+    isChange ? via : null,
     item.knownStatusId ?? null,
     ctx.now,
   );
@@ -203,21 +206,21 @@ function addItem(ctx: WorkspaceMutationContext & TaskEventContext, item: NewItem
 
 function dropItem(
   tx: SqliteExecutor,
-  { accountId, taskId, kind, commentId = "" }: Omit<NewItem, "follows">,
+  { accountId, key, kind, commentId = "" }: Omit<NewItem, "follows">,
 ): void {
   tx.run(
-    "DELETE FROM task_update_items WHERE account_id = ? AND task_id = ? AND kind = ? AND comment_id = ?",
+    "DELETE FROM comment_update_items WHERE account_id = ? AND subject_key = ? AND kind = ? AND comment_id = ?",
     accountId,
-    taskId,
+    key,
     kind,
     commentId,
   );
 }
 
-function followersOf(tx: SqliteExecutor, taskId: string): ReadonlySet<string> {
+function followersOf(tx: SqliteExecutor, key: string): ReadonlySet<string> {
   const rows = tx.all(
-    "SELECT account_id FROM task_followers WHERE task_id = ? AND following = 1",
-    taskId,
+    "SELECT account_id FROM comment_followers WHERE subject_key = ? AND following = 1",
+    key,
   );
   return new Set(rows.map((raw) => accountSchema.parse(raw).account_id));
 }
@@ -225,15 +228,15 @@ function followersOf(tx: SqliteExecutor, taskId: string): ReadonlySet<string> {
 /** Keeps how a comment starts beside its text. */
 function writeExcerpt(tx: SqliteExecutor, { id, body }: CommentRow): void {
   const characters = Array.from(markdownExcerpt(body ?? ""));
-  const isLong = characters.length > MAX_TASK_UPDATE_EXCERPT_LENGTH;
+  const isLong = characters.length > MAX_UPDATE_EXCERPT_LENGTH;
   const excerpt = isLong
-    ? `${characters.slice(0, MAX_TASK_UPDATE_EXCERPT_LENGTH - 1).join("")}…`
+    ? `${characters.slice(0, MAX_UPDATE_EXCERPT_LENGTH - 1).join("")}…`
     : characters.join("");
   tx.run("UPDATE comments SET excerpt = ? WHERE id = ?", excerpt, id);
 }
 
 /**
- * A new comment is news for everyone who follows the Task and everyone it names. What a person writes is
+ * A new comment is news for everyone who follows the subject and everyone it names. What a person writes is
  * no news to them, except when a coding agent wrote it for them.
  */
 export function recordCommentNews(
@@ -241,18 +244,15 @@ export function recordCommentNews(
   comment: CommentRow,
   namedIds: readonly string[],
 ): void {
-  const {
-    subject: { id: taskId },
-    authorId,
-    via,
-  } = comment;
-  const followers = followersOf(ctx.tx, taskId);
+  const { subject, authorId, via } = comment;
+  const key = subjectKey(subject);
+  const followers = followersOf(ctx.tx, key);
   writeExcerpt(ctx.tx, comment);
   for (const accountId of new Set([...followers, ...namedIds])) {
     if (accountId === authorId && via === null) continue;
     addItem(ctx, {
       accountId,
-      taskId,
+      key,
       kind: "comment",
       commentId: comment.id,
       follows: followers.has(accountId),
@@ -262,35 +262,32 @@ export function recordCommentNews(
   // Whoever answers a thread has dealt with what was said in it.
   if (via === null)
     ctx.tx.run(
-      `UPDATE task_update_items SET read_by = ?, read_at = ?
-       WHERE account_id = ? AND task_id = ? AND read_by IS NULL
+      `UPDATE comment_update_items SET read_by = ?, read_at = ?
+       WHERE account_id = ? AND subject_key = ? AND read_by IS NULL
          AND comment_id IN (SELECT id FROM comments WHERE thread_id = ?)`,
       ctx.mutationId,
       ctx.now,
       authorId,
-      taskId,
+      key,
       comment.threadId,
     );
 }
 
 /** An edit is news only for the people it names for the first time. */
 export function recordEditNews(
-  ctx: WorkspaceMutationContext & TaskEventContext,
+  ctx: CommentContext,
   comment: CommentRow,
   namedIds: readonly string[],
 ): void {
-  const {
-    id,
-    subject: { id: taskId },
-    authorId,
-  } = comment;
+  const { id, subject, authorId } = comment;
+  const key = subjectKey(subject);
   writeExcerpt(ctx.tx, comment);
-  const followers = followersOf(ctx.tx, taskId);
+  const followers = followersOf(ctx.tx, key);
   for (const accountId of namedIds) {
-    if (accountId === authorId && !ctx.taskWriteAttribution?.via) continue;
+    if (accountId === authorId && !ctx.via) continue;
     addItem(ctx, {
       accountId,
-      taskId,
+      key,
       kind: "comment",
       commentId: id,
       follows: followers.has(accountId),
@@ -307,58 +304,73 @@ export function recordTaskChangeNews(
     readonly status?: { readonly from: string; readonly to: string } | undefined;
     readonly owner?: { readonly from: string | null; readonly to: string | null } | undefined;
   },
+  via: string | null,
 ): void {
+  const subject = { kind: "task", id: taskId } as const;
+  const key = subjectKey(subject);
   const { status, owner } = change;
   if (!status && !owner) return;
-  const announce = watchTaskUpdates(ctx, taskId);
-  const followers = followersOf(ctx.tx, taskId);
+  if (owner?.to) followSubject(ctx, subject, owner.to);
+  const announce = watchUpdates(ctx, subject);
+  const followers = followersOf(ctx.tx, key);
   for (const accountId of status ? followers : []) {
-    const known = knownStatus(ctx.tx, accountId, taskId) ?? status?.from;
+    const known = knownStatus(ctx.tx, accountId, key) ?? status?.from;
     // Whoever changes the status knows it, and one that is back where it was is no news.
     if (accountId === ctx.actorAccountId || known === status?.to || known === undefined)
-      dropItem(ctx.tx, { accountId, taskId, kind: "status" });
-    else addItem(ctx, { accountId, taskId, kind: "status", follows: true, knownStatusId: known });
+      dropItem(ctx.tx, { accountId, key, kind: "status" });
+    else addItem(ctx, { accountId, key, kind: "status", follows: true, knownStatusId: known }, via);
   }
-  if (owner?.from) dropItem(ctx.tx, { accountId: owner.from, taskId, kind: "owner" });
+  if (owner?.from) dropItem(ctx.tx, { accountId: owner.from, key, kind: "owner" });
   if (owner?.to && owner.to !== ctx.actorAccountId && followers.has(owner.to))
-    addItem(ctx, { accountId: owner.to, taskId, kind: "owner", follows: true });
+    addItem(ctx, { accountId: owner.to, key, kind: "owner", follows: true }, via);
   announce();
 }
 
 /** The status that a person saw last, while a change of it is still unread. */
-function knownStatus(tx: SqliteExecutor, accountId: string, taskId: string): string | undefined {
+function knownStatus(tx: SqliteExecutor, accountId: string, key: string): string | undefined {
   const raw = tx.get(
-    `SELECT known_status_id FROM task_update_items
-     WHERE account_id = ? AND task_id = ? AND kind = 'status' AND read_by IS NULL`,
+    `SELECT known_status_id FROM comment_update_items
+     WHERE account_id = ? AND subject_key = ? AND kind = 'status' AND read_by IS NULL`,
     accountId,
-    taskId,
+    key,
   );
   return raw && z.object({ known_status_id: z.string() }).parse(raw).known_status_id;
 }
 
-/** Tells a person what is left of the rows of these Tasks, after `rawItems` of theirs were touched. */
+/** Tells a person what is left of the rows of these subjects, after `rawItems` of theirs were touched. */
 export function emitUpdatesOf(
   ctx: Emitting,
   accountId: string,
   rawItems: readonly Record<string, unknown>[],
 ): void {
   const touched = rawItems.map((raw) => touchedSchema.parse(raw));
-  const taskIds = [...new Set(touched.map(({ task_id }) => task_id))];
+  const keys = [...new Set(touched.map(({ subject_key }) => subject_key))];
   const rows = ctx.tx.all(
-    unreadItemsSql("i.account_id = ? AND i.task_id IN (SELECT value FROM json_each(?))"),
+    unreadItemsSql("i.account_id = ? AND i.subject_key IN (SELECT value FROM json_each(?))"),
     accountId,
-    JSON.stringify(taskIds),
+    JSON.stringify(keys),
   );
   const left = new Map(rowsOf(rows).map(({ update }) => [update.id, update]));
-  for (const taskId of taskIds) emitUpdate(ctx, accountId, taskId, left.get(taskId));
+  for (const key of keys) emitUpdate(ctx, accountId, key, left.get(key));
   if (touched.some(({ is_mention }) => is_mention === 1)) markMentionSummary(ctx, accountId);
 }
 
 /** Nothing waits for a person who left, also when they come back. */
-export function forgetTaskUpdates(ctx: WorkspaceSystemTxContext, accountId: string): void {
+export function forgetUpdates(ctx: WorkspaceSystemTxContext, accountId: string): void {
   const forgotten = ctx.tx.all(
-    "DELETE FROM task_update_items WHERE account_id = ? RETURNING task_id, is_mention",
+    "DELETE FROM comment_update_items WHERE account_id = ? RETURNING subject_key, is_mention",
     accountId,
   );
   emitUpdatesOf(ctx, accountId, forgotten);
+}
+
+/** Keep unread items in the trash but remove them from replicas until restoration. */
+export function setUpdatesHidden(ctx: Emitting, subject: CommentSubject, hidden: boolean): void {
+  const announce = watchUpdates(ctx, subject);
+  ctx.tx.run(
+    "UPDATE comment_update_items SET hidden=? WHERE subject_key=?",
+    hidden ? 1 : 0,
+    subjectKey(subject),
+  );
+  announce();
 }

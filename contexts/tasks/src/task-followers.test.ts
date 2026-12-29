@@ -1,5 +1,6 @@
+import { followerSchema } from "@sigo/comments/contract";
 import { openNodeSqliteStore, runNamespaceMigrations, type SqliteStore } from "@sigo/sqlite-store";
-import { WorkspaceStoreKernel } from "@sigo/workspaces/server";
+import { WorkspaceStoreKernel, WORKSPACE_STORE_KERNEL_MIGRATIONS } from "@sigo/workspaces/server";
 import { expect, it, onTestFinished } from "vitest";
 
 import { createTasksWorkspaceModule } from "./server.ts";
@@ -49,14 +50,19 @@ async function openWorkspace(store = openStore()) {
         body: "Why?",
       }),
     setFollowing: (accountId: string, following: boolean) =>
-      mutate(accountId, "tasks.setFollowing", { taskId: "task", following }),
+      mutate(accountId, "comments.setFollowing", {
+        subject: { kind: "task", id: "task" },
+        following,
+      }),
     /** Who follows which Task, as a Guest's new replica has it. */
     async followers(taskId = "task") {
       const pulled = await kernel.pull({ accountId: "gus", sinceSeq: 0 });
       if (pulled.mode !== "snapshot") throw new Error("Expected a snapshot.");
       return pulled.collections
-        .find(({ collection }) => collection === "task_followers")
-        ?.items.flatMap((row) => (row["taskId"] === taskId ? [row["accountId"]] : []));
+        .find(({ collection }) => collection === "comment_followers")
+        ?.items.flatMap((row) =>
+          followerSchema.parse(row).subject.id === taskId ? [row["accountId"]] : [],
+        );
     },
     advance: (ms: number) => {
       now += ms;
@@ -85,11 +91,13 @@ it("makes the creator, every owner and everyone who comments follow a Task", asy
   // Everyone hears of a new follower once, and of nothing else that changed.
   const pulled = await f.kernel.pull({ accountId: "bea", sinceSeq: seq });
   if (pulled.mode !== "delta") throw new Error("Expected a delta.");
-  expect(pulled.changes.filter(({ collection }) => collection === "task_followers")).toMatchObject([
+  expect(
+    pulled.changes.filter(({ collection }) => collection === "comment_followers"),
+  ).toMatchObject([
     {
       op: "upsert",
-      entityId: "task:gus",
-      payload: { id: "task:gus", taskId: "task", accountId: "gus" },
+      entityId: "task:task:gus",
+      payload: { id: "task:task:gus", subject: { kind: "task", id: "task" }, accountId: "gus" },
     },
   ]);
 });
@@ -170,8 +178,8 @@ it("tells a replica that is behind who follows and who stopped", async () => {
   expect(await f.kernel.pull({ accountId: "bea", sinceSeq: seq })).toMatchObject({
     mode: "delta",
     changes: [
-      { collection: "task_followers", op: "upsert", entityId: "task:gus" },
-      { collection: "task_followers", op: "delete", entityId: "task:ada" },
+      { collection: "comment_followers", op: "upsert", entityId: "task:task:gus" },
+      { collection: "comment_followers", op: "delete", entityId: "task:task:ada" },
     ],
   });
 });
@@ -190,10 +198,10 @@ it("follows nothing for a person who left, also after they come back", async () 
   expect(await f.followers("other")).toEqual([]);
   const pulled = await f.kernel.pull({ accountId: "gus", sinceSeq: seq });
   if (pulled.mode !== "delta") throw new Error("Expected a delta.");
-  const dropped = pulled.changes.filter(({ collection }) => collection === "task_followers");
+  const dropped = pulled.changes.filter(({ collection }) => collection === "comment_followers");
   expect(dropped.map(({ op, entityId }) => `${op} ${entityId}`).toSorted()).toEqual([
-    "delete other:bea",
-    "delete task:bea",
+    "delete task:other:bea",
+    "delete task:task:bea",
   ]);
 
   await f.roster("ada", "bea", "cem", "gus");
@@ -211,10 +219,17 @@ it("refuses to follow a deleted Task, and brings its followers back with it", as
   await f.mutate("ada", "tasks.restore", { id: "task" });
   expect(await f.followers()).toEqual(["ada"]);
   await expect(
-    f.mutate("bea", "tasks.setFollowing", { taskId: "nowhere", following: true }),
+    f.mutate("bea", "comments.setFollowing", {
+      subject: { kind: "task", id: "nowhere" },
+      following: true,
+    }),
   ).rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect(
-    f.mutate("bea", "tasks.setFollowing", { taskId: "task", following: true, accountId: "ada" }),
+    f.mutate("bea", "comments.setFollowing", {
+      subject: { kind: "task", id: "task" },
+      following: true,
+      accountId: "ada",
+    }),
   ).rejects.toMatchObject({ code: "INVALID_MUTATION" });
 });
 
@@ -232,9 +247,9 @@ it("drops the followers of a Task that is purged", async () => {
   expect(await f.kernel.pull({ accountId: "bea", sinceSeq: seq })).toMatchObject({
     changes: expect.arrayContaining([
       expect.objectContaining({
-        collection: "task_followers",
+        collection: "comment_followers",
         op: "delete",
-        entityId: "task:ada",
+        entityId: "task:task:ada",
       }),
     ]),
   });
@@ -255,8 +270,13 @@ it("makes creators, owners and commenters of existing Tasks follow them, except 
   // As it was before anybody could follow a Task.
   store.exec(`
     CREATE TEMP VIEW task_comment_threads AS SELECT id,subject_id AS task_id FROM comment_threads;
-    CREATE TEMP VIEW task_comments AS SELECT * FROM comments;
-    DROP TABLE task_followers;
+    DROP TABLE comment_followers;
+    DROP TABLE comment_update_items;
+    DROP TABLE comment_mention_outbox;
+    DELETE FROM schema_migrations WHERE namespace='comments' AND version=2;
+    DELETE FROM ws_counters WHERE name='comment_mention_summary';
+    DELETE FROM schema_migrations WHERE namespace='tasks' AND version IN (37,38);
+    CREATE TABLE task_comments AS SELECT id,thread_id,author_id FROM comments;
     UPDATE tasks SET assignee = json_extract(assignee, '$.accountId');
     ALTER TABLE tasks RENAME COLUMN assignee TO owner_id;
   `);
@@ -264,7 +284,7 @@ it("makes creators, owners and commenters of existing Tasks follow them, except 
   runNamespaceMigrations(store, [TASKS_DO_MIGRATIONS], { allowUnregisteredObjects: true });
   store.exec(`
     DROP VIEW task_comment_threads;
-    DROP VIEW task_comments;
+    DROP TABLE task_comments;
     ALTER TABLE tasks RENAME COLUMN owner_id TO assignee;
     UPDATE tasks SET assignee = json_object('kind', 'member', 'accountId', assignee)
       WHERE assignee IS NOT NULL;
@@ -273,4 +293,71 @@ it("makes creators, owners and commenters of existing Tasks follow them, except 
   const after = await openWorkspace(store);
   expect(await after.followers()).toEqual(["ada", "bea", "gus"]);
   expect(await after.followers("other")).toEqual([]);
+});
+
+it("keeps followers and unread mentions across the subject migration and republishes summaries", async () => {
+  const store = openStore();
+  runNamespaceMigrations(store, [WORKSPACE_STORE_KERNEL_MIGRATIONS, TASKS_DO_MIGRATIONS]);
+  store.exec(`
+    INSERT INTO ws_counters VALUES ('task_mention_summary',8);
+    INSERT INTO task_mention_outbox VALUES ('bea',8);
+    INSERT INTO ws_alarms VALUES ('tasks:mention-summary',1000);
+    INSERT INTO tasks(id,number,title,created_by,created_at,updated_at) VALUES ('task',1,'Pay','ada',1,1);
+    INSERT INTO task_followers VALUES ('task','ada',1), ('task','bea',0);
+    INSERT INTO task_comment_threads(id,task_id) VALUES ('reply','task');
+    INSERT INTO task_comments(id,thread_id,body,author_id,created_at,excerpt)
+      VALUES ('reply','reply','Hello','gus',2,'Hello');
+    INSERT INTO task_comment_mentions VALUES ('reply','member','ada',2,1);
+    INSERT INTO task_update_items(seq,account_id,task_id,kind,comment_id,follows,is_mention,at)
+      VALUES (42,'ada','task','comment','reply',1,1,2);
+  `);
+  const published: unknown[] = [];
+  let alarm: number | null = null;
+  const kernel = new WorkspaceStoreKernel({
+    store,
+    verifyOutgoing: true,
+    alarmScheduler: {
+      setAlarm: (at) => Promise.resolve(void (alarm = at)),
+      deleteAlarm: () => Promise.resolve(void (alarm = null)),
+      getAlarm: () => Promise.resolve(alarm),
+    },
+    modules: [
+      createTasksWorkspaceModule({
+        publishMentions: (_, rows) => {
+          published.push(...rows);
+          return Promise.resolve();
+        },
+      }),
+    ],
+  });
+  await kernel.migrateAndSyncAlarms();
+  expect(alarm).toBe(0);
+  await kernel.applyRosterSnapshot({
+    workspaceId: "payments",
+    workspaceKey: "PAY",
+    deletedAt: null,
+    rosterVersion: 1,
+    members: PEOPLE,
+  });
+  const snapshot = await kernel.pull({ accountId: "ada", sinceSeq: 0 });
+  if (snapshot.mode !== "snapshot") throw new Error("Expected a snapshot.");
+  const items = (name: string) =>
+    snapshot.collections.find((row) => row.collection === name)?.items;
+  const subject = { kind: "task", id: "task" };
+  expect(items("comment_followers")).toMatchObject([{ subject, accountId: "ada" }]);
+  expect(items("comment_updates")).toMatchObject([{ subject, through: 42, mentionedAt: 2 }]);
+  await kernel.onAlarm();
+  expect(published).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ accountId: "bea", revision: 8, mention: null }),
+      expect.objectContaining({
+        accountId: "ada",
+        revision: 9,
+        mention: expect.objectContaining({
+          subject: { ...subject, title: "Pay", number: 1 },
+          commentId: "reply",
+        }),
+      }),
+    ]),
+  );
 });

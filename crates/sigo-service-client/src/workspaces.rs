@@ -404,13 +404,13 @@ impl ServiceClient {
     pub async fn mention_waits(&self, bearer: &str) -> ServiceResult<bool> {
         #[derive(Deserialize)]
         struct Inbox {
-            #[serde(default)]
-            mentions: Vec<serde::de::IgnoredAny>,
+            #[serde(default, rename = "waitingMentions")]
+            waiting_mentions: Vec<serde::de::IgnoredAny>,
         }
         let url = self.endpoint(WORKSPACE_INBOX_PATH)?;
         let response = self.http().get(url).bearer_auth(bearer).send().await?;
         let inbox: Inbox = parse_rest_response(response).await?;
-        Ok(!inbox.mentions.is_empty())
+        Ok(!inbox.waiting_mentions.is_empty())
     }
 
     pub async fn list_workspaces(&self, bearer: &str) -> ServiceResult<Vec<Workspace>> {

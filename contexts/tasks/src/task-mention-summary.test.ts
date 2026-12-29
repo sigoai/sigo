@@ -1,9 +1,10 @@
+import type { PublishMentionSummaries } from "@sigo/comments/server";
 import { openNodeSqliteStore } from "@sigo/sqlite-store";
 import type { WaitingMention } from "@sigo/workspaces/contract";
 import { WorkspaceStoreKernel } from "@sigo/workspaces/server";
 import { expect, it, onTestFinished } from "vitest";
 
-import { createTasksWorkspaceModule, type PublishMentionSummaries } from "./server.ts";
+import { createTasksWorkspaceModule } from "./server.ts";
 
 const PEOPLE = [
   { accountId: "ada", name: "Ada", role: "owner" },
@@ -101,8 +102,7 @@ it("publishes a mention after the comment is posted, and nothing for other news"
   expect(w.published.size).toBe(0);
   await w.ring();
   expect(w.published.get("ada")).toEqual({
-    taskNumber: 1,
-    taskTitle: "Pay task",
+    subject: { kind: "task", id: "task", number: 1, title: "Pay task" },
     commentId: "you",
     actorId: "bea",
     via: null,
@@ -152,7 +152,10 @@ it("publishes the Task that waits longest, and the next one when the first is re
   });
   await w.ring();
   expect(w.published.get("ada")).toMatchObject({ commentId: "c", since: 4_000, at: 6_000 });
-  await w.send("ada", "tasks.markUpdatesRead", { taskIds: ["task"], through: 100 });
+  await w.send("ada", "comments.markUpdatesRead", {
+    subjects: [{ kind: "task", id: "task" }],
+    through: 100,
+  });
   await w.ring();
   expect(w.published.get("ada")).toMatchObject({ commentId: "b" });
   await w.send("ada", "comments.post", { id: "d", threadId: "b", body: "Yes" });
@@ -195,7 +198,7 @@ it("follows an edit of the comment and of the title of its Task", async () => {
   expect(w.published.get("ada")).toMatchObject({ excerpt: "@Ada better" });
   await w.send("bea", "tasks.update", { id: "task", title: "Pay everyone" });
   await w.ring();
-  expect(w.published.get("ada")).toMatchObject({ taskTitle: "Pay everyone" });
+  expect(w.published.get("ada")).toMatchObject({ subject: { title: "Pay everyone" } });
   await w.send("bea", "comments.edit", { id: "you", body: "Never mind" });
   await w.ring();
   expect(w.published.get("ada")).toBeNull();
@@ -230,7 +233,10 @@ it("publishes what changed while it was writing", async () => {
   const w = await openWorkspace();
   w.publishWith(async (...input) => {
     w.publishWith(undefined);
-    await w.send("ada", "tasks.markUpdatesRead", { taskIds: ["task"], through: 100 });
+    await w.send("ada", "comments.markUpdatesRead", {
+      subjects: [{ kind: "task", id: "task" }],
+      through: 100,
+    });
     await w.publishAsNow(...input);
   });
   await w.send("bea", "comments.post", {

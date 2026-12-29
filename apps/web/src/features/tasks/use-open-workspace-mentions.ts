@@ -31,7 +31,7 @@ export function useOpenWorkspaceMentions({
   // Task draws nothing.
   const rows = useStore(
     tasks,
-    useShallow(() => mentions.map(({ id: taskId }) => tasks.get(taskId))),
+    useShallow(() => mentions.map(({ subject }) => tasks.get(subject.id))),
   );
   const waiting = mentions
     .flatMap(({ mentionedAt, news, at }, index) => {
@@ -44,8 +44,12 @@ export function useOpenWorkspaceMentions({
       return [
         {
           workspace: { id, name, color },
-          taskKey: task.identifier ?? task.id,
-          taskTitle: task.title,
+          subject: {
+            kind: "task" as const,
+            id: task.id,
+            key: task.identifier ?? task.id,
+            title: task.title,
+          },
           commentId,
           actorName: member?.name ?? news.actorName,
           via,

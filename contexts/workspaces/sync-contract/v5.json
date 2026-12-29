@@ -1,5 +1,47 @@
 {
   "collections": {
+    "comment_followers": {
+      "properties": {
+        "accountId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "subject": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "task",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "id"
+              ],
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "subject",
+        "accountId"
+      ],
+      "type": "object"
+    },
     "comment_reactions": {
       "properties": {
         "accountId": {
@@ -148,6 +190,191 @@
         "id",
         "subject",
         "resolution"
+      ],
+      "type": "object"
+    },
+    "comment_updates": {
+      "properties": {
+        "at": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "firstCommentId": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "mentionedAt": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "news": {
+          "oneOf": [
+            {
+              "properties": {
+                "actorId": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "actorName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "commentId": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "excerpt": {
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "comment",
+                  "type": "string"
+                },
+                "via": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "actorId",
+                "actorName",
+                "via",
+                "commentId",
+                "excerpt"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "actorId": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "actorName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "const": "status",
+                  "type": "string"
+                },
+                "via": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "actorId",
+                "actorName",
+                "via"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "actorId": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "actorName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "const": "owner",
+                  "type": "string"
+                },
+                "via": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "actorId",
+                "actorName",
+                "via"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "subject": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "task",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "id"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "through": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "subject",
+        "mentionedAt",
+        "news",
+        "at",
+        "firstCommentId",
+        "through"
       ],
       "type": "object"
     },
@@ -734,30 +961,6 @@
       ],
       "type": "object"
     },
-    "task_followers": {
-      "properties": {
-        "accountId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "type": "string"
-        },
-        "id": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "taskId": {
-          "maxLength": 64,
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "taskId",
-        "accountId"
-      ],
-      "type": "object"
-    },
     "task_label_groups": {
       "properties": {
         "id": {
@@ -1019,168 +1222,6 @@
         "roles",
         "mergedIntoId",
         "deletedAt"
-      ],
-      "type": "object"
-    },
-    "task_updates": {
-      "properties": {
-        "at": {
-          "maximum": 9007199254740991,
-          "minimum": 0,
-          "type": "integer"
-        },
-        "firstCommentId": {
-          "anyOf": [
-            {
-              "maxLength": 64,
-              "minLength": 1,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "id": {
-          "maxLength": 64,
-          "minLength": 1,
-          "type": "string"
-        },
-        "mentionedAt": {
-          "anyOf": [
-            {
-              "maximum": 9007199254740991,
-              "minimum": 0,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "news": {
-          "oneOf": [
-            {
-              "properties": {
-                "actorId": {
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "actorName": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "commentId": {
-                  "maxLength": 64,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "excerpt": {
-                  "type": "string"
-                },
-                "kind": {
-                  "const": "comment",
-                  "type": "string"
-                },
-                "via": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                }
-              },
-              "required": [
-                "kind",
-                "actorId",
-                "actorName",
-                "via",
-                "commentId",
-                "excerpt"
-              ],
-              "type": "object"
-            },
-            {
-              "properties": {
-                "actorId": {
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "actorName": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "kind": {
-                  "const": "status",
-                  "type": "string"
-                },
-                "via": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                }
-              },
-              "required": [
-                "kind",
-                "actorId",
-                "actorName",
-                "via"
-              ],
-              "type": "object"
-            },
-            {
-              "properties": {
-                "actorId": {
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "actorName": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "kind": {
-                  "const": "owner",
-                  "type": "string"
-                },
-                "via": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                }
-              },
-              "required": [
-                "kind",
-                "actorId",
-                "actorName",
-                "via"
-              ],
-              "type": "object"
-            }
-          ]
-        },
-        "through": {
-          "exclusiveMinimum": 0,
-          "maximum": 9007199254740991,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "id",
-        "mentionedAt",
-        "news",
-        "at",
-        "firstCommentId",
-        "through"
       ],
       "type": "object"
     },
@@ -2225,6 +2266,67 @@
         "type": "object"
       }
     },
+    "comments.markUpdatesRead": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "subjects": {
+            "items": {
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "kind": {
+                      "const": "task",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "type": "array"
+          },
+          "through": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "subjects",
+          "through"
+        ],
+        "type": "object"
+      },
+      "minimumRole": "guest",
+      "result": {
+        "type": "null"
+      }
+    },
     "comments.post": {
       "attribution": {
         "properties": {
@@ -2563,6 +2665,68 @@
         "type": "object"
       }
     },
+    "comments.setFollowing": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "following": {
+            "type": "boolean"
+          },
+          "subject": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 64,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "const": "task",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "id"
+                ],
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "required": [
+          "subject",
+          "following"
+        ],
+        "type": "object"
+      },
+      "minimumRole": "guest",
+      "result": {
+        "properties": {
+          "following": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "following"
+        ],
+        "type": "object"
+      }
+    },
     "comments.setReaction": {
       "attribution": {
         "properties": {
@@ -2753,6 +2917,38 @@
           "thread"
         ],
         "type": "object"
+      }
+    },
+    "comments.undoMarkUpdatesRead": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "operationId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "operationId"
+        ],
+        "type": "object"
+      },
+      "minimumRole": "guest",
+      "result": {
+        "type": "null"
       }
     },
     "documents.create": {
@@ -12272,49 +12468,6 @@
         "type": "object"
       }
     },
-    "tasks.markUpdatesRead": {
-      "attribution": {
-        "properties": {
-          "reason": {
-            "type": "string"
-          },
-          "via": {
-            "maxLength": 100,
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "input": {
-        "additionalProperties": false,
-        "properties": {
-          "taskIds": {
-            "items": {
-              "maxLength": 64,
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 500,
-            "minItems": 1,
-            "type": "array"
-          },
-          "through": {
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "taskIds",
-          "through"
-        ],
-        "type": "object"
-      },
-      "minimumRole": "guest",
-      "result": {
-        "type": "null"
-      }
-    },
     "tasks.move": {
       "attribution": {
         "properties": {
@@ -12993,50 +13146,6 @@
         },
         "required": [
           "task"
-        ],
-        "type": "object"
-      }
-    },
-    "tasks.setFollowing": {
-      "attribution": {
-        "properties": {
-          "reason": {
-            "type": "string"
-          },
-          "via": {
-            "maxLength": 100,
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "input": {
-        "additionalProperties": false,
-        "properties": {
-          "following": {
-            "type": "boolean"
-          },
-          "taskId": {
-            "maxLength": 64,
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "taskId",
-          "following"
-        ],
-        "type": "object"
-      },
-      "minimumRole": "guest",
-      "result": {
-        "properties": {
-          "following": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "following"
         ],
         "type": "object"
       }
@@ -14518,38 +14627,6 @@
           "tasks"
         ],
         "type": "object"
-      }
-    },
-    "tasks.undoMarkUpdatesRead": {
-      "attribution": {
-        "properties": {
-          "reason": {
-            "type": "string"
-          },
-          "via": {
-            "maxLength": 100,
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "input": {
-        "additionalProperties": false,
-        "properties": {
-          "operationId": {
-            "maxLength": 128,
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "operationId"
-        ],
-        "type": "object"
-      },
-      "minimumRole": "guest",
-      "result": {
-        "type": "null"
       }
     },
     "tasks.update": {
