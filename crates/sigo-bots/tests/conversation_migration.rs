@@ -355,7 +355,7 @@ async fn main_is_selected_by_scope_even_when_an_outside_conversation_has_the_bot
     let store = BotStore::open_path(sample.path.clone()).await.unwrap();
     let turns = TurnStore::new(store.sqlite().clone());
     let bot = "cc".parse().unwrap();
-    assert!(store.list_items(&bot).await.unwrap().is_empty());
+    assert_eq!(store.list_items(&bot).await.unwrap(), []);
     let state = turns.load_bot_durable_state(&bot).await.unwrap().unwrap();
     assert_eq!(state.conversation_id.as_str(), "main_cc");
     assert!(!state.context_tainted());

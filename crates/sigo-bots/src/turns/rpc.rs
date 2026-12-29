@@ -145,17 +145,16 @@ impl TurnEngine {
 
         let answer: Value = serde_json::from_str(&req.answer_json)
             .map_err(|_| invalid_request("answer_json must be valid JSON."))?;
-        let outcome = self
-            .settle_decision(
-                bot_id,
-                card_id,
-                req.expected_version,
-                answer,
-                &req.device_label,
-                crate::MessageSource::TrustedDevice,
-            )
-            .await
-            .map_err(|error| Trailer::from(error.into_domain_error()))?;
+        let outcome = Box::pin(self.settle_decision(
+            bot_id,
+            card_id,
+            req.expected_version,
+            answer,
+            &req.device_label,
+            crate::MessageSource::TrustedDevice,
+        ))
+        .await
+        .map_err(|error| Trailer::from(error.into_domain_error()))?;
         match outcome {
             CardAnswer::Rejected {
                 reason,
