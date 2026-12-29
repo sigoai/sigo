@@ -25,8 +25,8 @@ The images and files of one message with a Bot, in a Bot conversation, the conve
 - `platform`: desk / ios / android
 - `state`: picture / pictures / picturesTen / file / skipped / viaLark / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / away / outside / outsideFile / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee
 
-- Built: picture, pictures, picturesTen, file, skipped, viaLark, cannotSee, outside, outsideFile, removedByYou, removedForRoom, notMoved, and the states above the field with pictures only (files: SIGO-1508).
-- Not built yet: onItsWay / away (SIGO-1504 and later). Until then a picture that cannot be read while the computer is offline has its place and its name.
+- Built: picture, pictures, picturesTen, file, skipped, viaLark, cannotSee, outside, outsideFile, removedByYou, removedForRoom, notMoved, away, and the states above the field with pictures only (files: SIGO-1508).
+- Not built yet: onItsWay (its words are there, nothing makes the state yet).
 - Above the field, not on the board: `Images do not go with an answer. They wait for your next message.`, and `This could not be opened. Choose another one.` in the place of a picture.
 - Not on the board: a picture that did not load shows its name and `Try again`, and a press reads it again. A file that was not saved says so in the place of its size.
 
