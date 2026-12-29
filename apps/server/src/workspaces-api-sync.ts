@@ -97,7 +97,7 @@ export async function handleWorkspaceSyncApi(
     const contractVersion = readServedSyncContractVersion(offeredProtocol);
     if (contractVersion === undefined) return rejectSyncSocket(offeredProtocol);
 
-    return withWorkspaceRequest(
+    const admitted = await withWorkspaceRequest(
       deps.grants,
       request,
       cors,
@@ -114,6 +114,7 @@ export async function handleWorkspaceSyncApi(
       },
       contractVersion,
     );
+    return admitted.status === 426 ? rejectSyncSocket(offeredProtocol) : admitted;
   }
 
   // HTTP oRPC sync route (`/v1/workspaces/:id/sync/rpc/*`).
@@ -146,7 +147,7 @@ export async function handleWorkspaceSyncApi(
     );
   }
 
-  return withWorkspaceRequest(
+  const admitted = await withWorkspaceRequest(
     deps.grants,
     request,
     cors,
@@ -166,4 +167,10 @@ export async function handleWorkspaceSyncApi(
     },
     contractVersion,
   );
+  return admitted.status === 426
+    ? cors.apply(
+        request,
+        Response.json(UPGRADE_REQUIRED, { status: 426, headers: { "Cache-Control": "no-store" } }),
+      )
+    : admitted;
 }

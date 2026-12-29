@@ -64,6 +64,7 @@ export async function enqueuePersistentMutation(
     return completion;
   }
   const count = await outboxStore.count();
+  if (runtime.mutationWaiters.get(input.mutationId) !== waiter) return completion;
   runtime.setPendingCount(count);
   runtime.tabCoordinator?.broadcast({
     type: "outbox_enqueued",
@@ -121,6 +122,15 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
       const now = Date.now();
       const nextEntry = entries[0];
       if (!nextEntry) break;
+      const recovery = runtime.options.transport.recovery;
+      if (
+        recovery &&
+        (recovery.resetting ||
+          nextEntry.recoveryGeneration !== recovery.generation ||
+          nextEntry.contractVersion !== runtime.options.contractVersion)
+      )
+        break;
+      const socket = runtime.activeSocket;
       if (nextEntry.nextAttemptAt > now) {
         if (runtime.retryDrainTimer === null) {
           runtime.retryDrainTimer = setTimeout(
@@ -142,16 +152,18 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
 
       try {
         const ack = await runtime.sendOverSocket(input);
-        if (runtime.closed || runtime.revoked) break;
+        if (runtime.closed || runtime.revoked || socket !== runtime.activeSocket) break;
         const changes = ack.deduplicated && ack.seq <= runtime.seq ? [] : ack.changes;
         runtime.applyMutationAck(nextEntry.mutationId, changes);
         await Promise.all(changes.map((change) => storeDelta(runtime, change.seq, change)));
-        if (runtime.closed || runtime.revoked) break;
+        if (runtime.closed || runtime.revoked || socket !== runtime.activeSocket) break;
         await runtime.outboxStore.remove(nextEntry.mutationId);
+        if (socket !== runtime.activeSocket) break;
         if (ack.seq > runtime.seq) {
           runtime.seq = ack.seq;
         }
         const remaining = await runtime.outboxStore.count();
+        if (socket !== runtime.activeSocket) break;
         runtime.setPendingCount(remaining);
         runtime.tabCoordinator?.broadcast({
           type: "outbox_settled",
@@ -169,7 +181,7 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
         runtime.notifySession();
         runtime.notifyMutationAcknowledged(input.type, ack);
       } catch (error) {
-        if (runtime.closed || runtime.revoked) break;
+        if (runtime.closed || runtime.revoked || socket !== runtime.activeSocket) break;
         if (error instanceof SyncRowError) {
           // The Service committed this write but returned rows this client cannot read. Keep the
           // entry: replaying it is idempotent once a readable sync succeeds.
@@ -187,6 +199,7 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
             ? runtime.outboxStore.archive(rejection)
             : runtime.outboxStore.remove(nextEntry.mutationId));
           const remaining = await runtime.outboxStore.count();
+          if (socket !== runtime.activeSocket) break;
           runtime.setPendingCount(remaining);
           runtime.tabCoordinator?.broadcast({
             type: "outbox_rejected",

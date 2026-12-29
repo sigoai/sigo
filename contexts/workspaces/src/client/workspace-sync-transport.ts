@@ -9,6 +9,7 @@ import {
 } from "@sigo/sync-client";
 import { z } from "zod";
 
+import { workspaceRecoveryPath, workspaceRecoveryStatusSchema } from "../contract/recovery.ts";
 import {
   WORKSPACE_SYNC_MISMATCH_CLOSE_CODE,
   WORKSPACE_SYNC_PROTOCOL,
@@ -16,7 +17,11 @@ import {
   workspaceSyncPath,
   type WorkspaceSyncContract,
 } from "../sync-contract.ts";
-import { createWorkspaceHttpClient, parseUpgradeRequired } from "./workspace-http-client.ts";
+import {
+  pinWorkspaceClient,
+  createWorkspaceHttpClient,
+  parseUpgradeRequired,
+} from "./workspace-http-client.ts";
 import type {
   OpenWorkspaceSyncSessionOptions,
   WorkspaceSyncWebSocket,
@@ -94,8 +99,30 @@ export function parseCloseReason(rawEvent: unknown): string {
 export function createWorkspaceSyncTransport(
   options: OpenWorkspaceSyncSessionOptions,
 ): SyncTransport {
-  const createHttpClient = () => createWorkspaceHttpClient(options);
+  const recovery: NonNullable<SyncTransport["recovery"]> = {
+    generation: 1,
+    changed: options.onRecoveryGenerationChanged,
+    async authorize() {
+      const request = new Request(
+        new URL(workspaceRecoveryPath(options.workspaceId), options.serviceOrigin),
+        {
+          headers: { Authorization: `Bearer ${await options.getToken()}` },
+          cache: "no-store",
+          redirect: "error",
+        },
+      );
+      const response = await (options.fetch ?? globalThis.fetch)(request);
+      if (response.status === 404) return "revoked";
+      if (!response.ok) throw new Error("Could not confirm Workspace access. Reconnect to retry.");
+      const status = workspaceRecoveryStatusSchema.parse(await response.json());
+      if (status.phase !== "open") throw new Error("Workspace is recovering. Retry later.");
+      return status.recoveryGeneration;
+    },
+  };
+  const createHttpClient = () =>
+    createWorkspaceHttpClient({ ...options, recoveryGeneration: recovery.generation });
   return {
+    recovery,
     createHttpClient,
     async connect() {
       const {
@@ -104,19 +131,23 @@ export function createWorkspaceSyncTransport(
         getToken,
         connectWebSocket = defaultConnectWebSocket,
       } = options;
+      const generation = recovery.generation;
       const token = await getToken();
       const socket = await connectWebSocket(
-        toWebSocketUrl(serviceOrigin, workspaceSyncPath(workspaceId)),
+        toWebSocketUrl(
+          serviceOrigin,
+          workspaceSyncPath(workspaceId) + "?recoveryGeneration=" + String(generation),
+        ),
         [WORKSPACE_SYNC_PROTOCOL, encodeWebSocketSubprotocolToken(token)],
         { Authorization: `Bearer ${token}` },
       );
       const client: ContractRouterClient<WorkspaceSyncContract> = createORPCClient(
         new RPCLink({ websocket: hideRefusalFromRpc(socket) }),
       );
-      return { socket, client };
+      return { socket, client: pinWorkspaceClient(client, generation) };
     },
     decodeEvent(raw) {
-      const event = decodeWorkspaceEvent(raw);
+      const event = decodeWorkspaceEvent(raw, recovery.generation);
       if (event?.type === "metadata_updated" || event?.type === "caught_up") {
         options.onRosterUpdated?.();
       }
@@ -177,9 +208,11 @@ const WORKSPACE_EVENT_TYPES: ReadonlySet<string> = new Set(
   workspaceSyncEventSchema.options.map((event) => event.shape.type.value),
 );
 
-function decodeWorkspaceEvent(raw: unknown): SyncEvent | undefined {
+function decodeWorkspaceEvent(raw: unknown, generation: number): SyncEvent | undefined {
   const event = parseSyncStreamEvent(workspaceSyncEventSchema, WORKSPACE_EVENT_TYPES, raw);
   if (!event) return undefined;
+  if (event.type !== "upgrade_required" && event.recoveryGeneration !== generation)
+    return undefined;
   switch (event.type) {
     case "snapshot_start":
     case "caught_up": {

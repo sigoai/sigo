@@ -27,6 +27,7 @@ import {
 } from "./sync-outbox.ts";
 import { SyncRowError } from "./sync-row-error.ts";
 import { rememberSyncReplica, syncDbName } from "./sync-scope.ts";
+import { initializeGeneration, refreshGeneration } from "./sync-session-lifecycle.ts";
 import { enqueuePersistentMutation } from "./sync-session-outbox.ts";
 import {
   findPartition,
@@ -101,7 +102,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
   const storage: SyncStoragePort | null = options.storage ?? idbStore;
   const outboxStore: SyncOutboxStore = createSyncOutboxStore(
     idbStore ? idbStore.outboxStorage : createMemoryOutboxStorage(),
-    { contractVersion: options.contractVersion },
+    { recovery: options.transport.recovery, contractVersion: options.contractVersion },
   );
 
   const collectionsByName = new Map<string, InternalCollectionState>();
@@ -164,12 +165,18 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
   for (const entry of options.collections) createCollection(entry);
 
   async function start(): Promise<void> {
+    const recovery = options.transport.recovery;
+    await initializeGeneration(runtime);
     await runtime.hydrateFromStorage(true);
     if (runtime.closed || runtime.revoked) return;
 
     if (idbStore && options.broadcastChannel !== null) {
       const coordinator: SyncTabCoordinator = createSyncTabCoordinator({
         channelName: runtime.channelName,
+        recovery,
+        onNewGeneration: () => {
+          void refreshGeneration(runtime).catch(() => undefined);
+        },
         idbStore,
         ...(options.broadcastChannel !== undefined && {
           broadcastChannelFactory: options.broadcastChannel,
@@ -288,7 +295,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
     getPartition: (partition) => getPartition(runtime, partition),
     findPartition: (descriptor, id) => findPartition(runtime, descriptor, id),
     async mutate(input: SyncClientMutateInput): Promise<SyncMutateOutput> {
-      if (runtime.closed || runtime.revoked) {
+      if (runtime.closed || runtime.revoked || options.transport.recovery?.resetting) {
         throw new SyncMutationNotQueuedError("Sync session is closed.");
       }
       if (runtime.status === "upgrade-required") throw new SyncUpgradeRequiredError();

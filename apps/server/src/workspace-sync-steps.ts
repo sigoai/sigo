@@ -15,7 +15,11 @@ import { COMMENT_SUBJECTS_STEP } from "./workspace-sync-step-v4.ts";
  * breaking change adds one step here; `pnpm check:sync-contract` says what the step has to cover and
  * when an old one may go.
  */
-export const WORKSPACE_SYNC_STEPS: readonly SyncContractStep[] = [COMMENT_SUBJECTS_STEP];
+export const WORKSPACE_SYNC_STEPS: readonly SyncContractStep[] = [
+  COMMENT_SUBJECTS_STEP,
+  // v5 only differs in its envelope. The router omits stamps on the original binding.
+  { from: 5, collections: {}, mutations: {} },
+];
 
 const adapters = new Map<number, WorkspaceSyncAdapter>();
 for (

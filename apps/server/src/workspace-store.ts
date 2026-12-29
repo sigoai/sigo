@@ -366,6 +366,7 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
         executeMutation: this.executeMutation,
         accountId,
         adapter: workspaceSyncAdapter(contractVersion),
+        recoveryGeneration: contractVersion >= 6 ? this.recoveryGeneration : undefined,
       },
     });
     return result.matched ? result.response : new Response(null, { status: 404 });
@@ -398,6 +399,7 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
         executeMutation: this.executeMutation,
         accountId: attachment.accountId,
         adapter: workspaceSyncAdapter(attachment.contractVersion),
+        recoveryGeneration: attachment.contractVersion >= 6 ? this.recoveryGeneration : undefined,
         socketId: attachment.socketId,
         onSyncStreamOpened: (streamId, initial) => {
           this.sockets.subscribe(ws, streamId, attachment, buildInitialSyncEvents(initial));

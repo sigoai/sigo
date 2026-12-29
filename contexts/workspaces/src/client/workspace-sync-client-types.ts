@@ -80,6 +80,7 @@ export interface WorkspaceSyncOutboxPort {
 }
 
 export interface OpenWorkspaceSyncSessionOptions {
+  readonly onRecoveryGenerationChanged?: ((generation: number) => void) | undefined;
   readonly workspaceId: string;
   readonly serviceOrigin: string;
   /** Account confirmed by the Access lifecycle before opening browser storage. */
@@ -129,6 +130,7 @@ export interface OpenWorkspaceSyncSessionOptions {
 }
 
 export interface WorkspaceSyncSession {
+  getRecoveryGeneration?(): number;
   readonly workspaceId: string;
   /** Resolves once the local IndexedDB replica and persisted outbox overlays are hydrated (works offline). */
   readonly localReady: Promise<void>;

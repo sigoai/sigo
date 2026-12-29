@@ -162,6 +162,7 @@ test.each(["transfer", "demotion", "removal"] as const)(
         await service.dispatchApi(workspaceSyncPath(id), {
           headers: {
             Upgrade: "websocket",
+            "x-sigo-recovery-generation": "1",
             "Sec-WebSocket-Protocol": `${WORKSPACE_SYNC_PROTOCOL}, ${actor.sessionToken}`,
           },
         })
@@ -215,6 +216,7 @@ test("an interrupted transfer fences both sides, a warm socket and an old file U
   const { webSocket } = await service.dispatchApi(workspaceSyncPath(id), {
     headers: {
       Upgrade: "websocket",
+      "x-sigo-recovery-generation": "1",
       "Sec-WebSocket-Protocol": `${WORKSPACE_SYNC_PROTOCOL}, ${owner.sessionToken}`,
     },
   });

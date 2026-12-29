@@ -140,6 +140,16 @@ it("answers an old client in its own shapes while the store sees current ones", 
     accountId: "ada",
     adapter: createWorkspaceSyncAdapter(1, steps),
   };
+  for (const recoveryGeneration of [1, undefined]) {
+    await expect(
+      call(
+        workspaceSyncRouter.mutate,
+        { recoveryGeneration, mutationId: "late", type: "notes.add", payload: { name: "Stale" } },
+        { context: { ...context, recoveryGeneration: 2 } },
+      ),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+  }
+  expect(executeMutation).not.toHaveBeenCalled();
   const output = await call(
     workspaceSyncRouter.mutate,
     { mutationId: "m1", type: "notes.add", payload: { name: "Plan" } },
@@ -156,4 +166,24 @@ it("answers an old client in its own shapes while the store sees current ones", 
   expect(await call(workspaceSyncRouter.pull, { sinceSeq: 6 }, { context })).toMatchObject({
     changes: [{ seq: 7, payload: { name: "Plan" } }],
   });
+});
+
+it("advertises the recovery protocol and preserves the stamp on every initial frame", async () => {
+  const { WORKSPACE_SYNC_PROTOCOL, workspacePullInputSchema } = await import("../sync-contract.ts");
+  const { buildInitialSyncEvents } = await import("./workspace-sync-router.ts");
+  expect(WORKSPACE_SYNC_PROTOCOL).toBe("sigo-workspace-sync.v6");
+  expect(workspacePullInputSchema.parse({ sinceSeq: 92, recoveryGeneration: 2 })).toHaveProperty(
+    "recoveryGeneration",
+    2,
+  );
+  const events = buildInitialSyncEvents({
+    mode: "snapshot",
+    seq: 70,
+    workspaceKey: "ABC",
+    role: "owner",
+    recoveryGeneration: 2,
+    collections: [{ collection: "items", items: [{ id: "a" }] }],
+  });
+  expect(events).toHaveLength(4);
+  for (const event of events) expect(event).toHaveProperty("recoveryGeneration", 2);
 });
