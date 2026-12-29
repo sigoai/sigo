@@ -232,7 +232,7 @@ impl TurnEngine {
             &work,
             &self.core.state_dir,
             bot,
-            call_id.as_str(),
+            (turn_id, call_id.as_str()),
             tool_name,
             args,
         )

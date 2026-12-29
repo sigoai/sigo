@@ -117,6 +117,10 @@ impl BotsServiceState {
         self.core
             .emit_changed_items(std::slice::from_ref(&item))
             .await;
+        // An agent may have waited for it.
+        if let Ok(work) = self.local_tasks() {
+            work.attempts.look_again();
+        }
         let record = item.attachments.into_iter().find(|one| one.id == id);
         Ok(wire::RemoveBotAttachmentResponse {
             attachments: record.into_iter().map(Into::into).collect(),

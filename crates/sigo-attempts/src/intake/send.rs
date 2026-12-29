@@ -206,7 +206,9 @@ impl AnswerSender {
                 })
             }
             Err(NotSent::Store(error)) => Err(error),
-            Err(NotSent::NotUtf8(_) | NotSent::TakenBack) => Ok(Pressed::NotYet),
+            Err(NotSent::Files(_) | NotSent::NotUtf8(_) | NotSent::TakenBack) => {
+                Ok(Pressed::NotYet)
+            }
         }
     }
 

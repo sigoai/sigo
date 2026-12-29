@@ -976,7 +976,9 @@ async fn the_oldest_images_make_room_except_what_an_open_task_needs() {
     setup.change(&format!(
         "INSERT INTO task_tasks (id, requirements_version, outcome, created_at, updated_at)
              VALUES ('task_1', 1, 'open', 1, 1);
-         INSERT INTO bot_task_attachments VALUES ('task_1', 0, '{task}');"
+         INSERT INTO bot_task_attachments VALUES ('task_1', 0, '{task}');
+         -- A Workspace Task on which nobody works here.
+         INSERT INTO bot_task_attachments VALUES ('task_2', 0, '{old}');"
     ));
     // Exactly at the bound nothing goes, and the next one is over it.
     for id in [&unsent, &task, &old, &new] {

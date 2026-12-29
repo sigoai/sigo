@@ -184,7 +184,8 @@ struct MadeRoom {
 }
 
 /// Lets go of the oldest until the Bot is within the bound that `conversation` counts for. What is
-/// not sent yet stays, and what a Task names that is not known to be finished.
+/// not sent yet stays, and what a Task names that is open here or that an agent works on. Whether a
+/// Workspace Task is finished is not known here.
 fn make_room_tx(
     conn: &Connection,
     bot: &BotId,
@@ -214,9 +215,11 @@ fn make_room_tx(
          JOIN bot_conversations AS c ON c.id = a.conversation_id
          WHERE a.bot_id = ?1 AND a.bytes = 'kept' AND a.item_id IS NOT NULL AND c.kind = ?2
            AND NOT EXISTS (
-               SELECT 1 FROM bot_task_attachments AS named
-               LEFT JOIN task_tasks AS task ON task.id = named.task_id
-               WHERE named.attachment_id = a.id AND COALESCE(task.outcome, 'open') = 'open')
+               SELECT 1 FROM bot_task_attachments AS named WHERE named.attachment_id = a.id AND (
+                   EXISTS (SELECT 1 FROM task_tasks AS task
+                           WHERE task.id = named.task_id AND task.outcome = 'open')
+                   OR EXISTS (SELECT 1 FROM attempt_history AS attempt
+                              WHERE attempt.task_id = named.task_id AND attempt.ended_at IS NULL)))
          ORDER BY a.created_at, a.rowid",
     )?;
     let mut rows = stmt.query([bot.as_str(), &kind])?;

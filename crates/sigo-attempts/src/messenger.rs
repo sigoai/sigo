@@ -16,9 +16,9 @@ use super::terminals::{AttemptTerminalsPort, BotsTerminal, TerminalCallError};
 use crate::SupervisorProfile;
 use crate::attempt_machine::{AttemptEffect, AttemptId};
 use crate::attempts::{
-    AttemptExecutor, Attempts, AttemptsError, CONTINUE_OPENING, EffectOutcome, FEEDBACK_OPENING,
-    NUDGE_OPENING, PendingEffect, ReportToken, continue_text, correction_text, feedback_text,
-    nudge_text,
+    AttemptExecutor, AttemptFiles, Attempts, AttemptsError, CONTINUE_OPENING, EffectOutcome,
+    FEEDBACK_OPENING, Handed, NUDGE_OPENING, NotHanded, PendingEffect, ReportToken, continue_text,
+    correction_text, feedback_text, nudge_text,
 };
 use crate::record::Records;
 
@@ -34,6 +34,7 @@ pub struct Messenger {
     pub state_dir: PathBuf,
     /// The `sigo` that agents report with.
     pub sigo_program: PathBuf,
+    pub files: AttemptFiles,
     pub next: Arc<dyn AttemptExecutor>,
 }
 
@@ -44,6 +45,8 @@ pub(super) enum NotSent {
     Terminal(#[from] TerminalCallError),
     #[error(transparent)]
     Store(#[from] AttemptsError),
+    #[error(transparent)]
+    Files(#[from] NotHanded),
     #[error("{} is not valid UTF-8", .0.display())]
     NotUtf8(PathBuf),
     #[error("the owner took this terminal back")]
@@ -70,10 +73,10 @@ enum Words {
 }
 
 impl Words {
-    fn with(&self, report: &ReportCommand) -> String {
+    fn with(&self, files: &Handed, report: &ReportCommand) -> String {
         match self {
             Self::Feedback { feedback, changed } => {
-                feedback_text(feedback, changed.as_ref(), report)
+                feedback_text(feedback, changed.as_ref(), files, report)
             }
             Self::Nudge => nudge_text(report),
             Self::Continue => continue_text(report),
@@ -97,7 +100,10 @@ impl AttemptExecutor for Messenger {
         match told(&effect.effect) {
             // The watcher stores what a lent agent does, which has this asked again.
             Some(attempt) => Box::pin(async move {
+                let is_waiting = matches!(effect.effect, AttemptEffect::SendFeedback { .. })
+                    && self.files.is_waiting(&effect.task).await;
                 self.terminals.is_some()
+                    && !is_waiting
                     && self
                         .attempts
                         .lent_agent(&effect.task, attempt)
@@ -163,6 +169,12 @@ impl Messenger {
         if told.await? {
             return Ok(true);
         }
+        // This Attempt is new in a terminal whose agent had the copies of the one before. The others
+        // go on with an Attempt that has its own.
+        let files = match &letter.words {
+            Words::Feedback { .. } => self.files.hand(&effect.task, attempt).await?,
+            _ => Handed::default(),
+        };
         let mut report = ReportCommand {
             program: utf8(&self.sigo_program)?,
             state_dir: utf8(&self.state_dir)?,
@@ -170,7 +182,7 @@ impl Messenger {
         };
         let write = |token: &ReportToken| {
             token.as_str().clone_into(&mut report.token);
-            letter.words.with(&report)
+            letter.words.with(&files, &report)
         };
         send_with_token(
             &self.attempts,

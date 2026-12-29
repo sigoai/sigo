@@ -257,8 +257,13 @@ impl LocalTaskWork {
             ResultBranch::Missing(problem) => Branch::ResultBranchProblem(problem),
         });
         Ok(LocalTask {
-            // SIGO-1507 lets a Bot name some.
-            attachments: Vec::new(),
+            attachments: crate::attachments::named_by_task(conn, id)?
+                .into_iter()
+                .map(|named| sigo_protocol::bots::v1::TaskAttachment {
+                    conversation_id: named.conversation.into_inner(),
+                    attachment: Some(named.attachment.into()),
+                })
+                .collect(),
             id: id.to_string(),
             outside_origin: conn
                 .query_row(

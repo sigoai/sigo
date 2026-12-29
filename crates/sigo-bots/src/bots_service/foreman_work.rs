@@ -7,7 +7,10 @@ use sigo_store::StoreError;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use crate::attempts::{AttemptExecutor, AttemptLauncher, EffectRunner, TerminalGuard};
+use crate::attachments::AttachedFiles;
+use crate::attempts::{
+    AttemptExecutor, AttemptFiles, AttemptLauncher, EffectRunner, TerminalGuard,
+};
 use crate::config::Config;
 use crate::core::BotCore;
 use crate::core_sessions::CoreSessions;
@@ -33,6 +36,12 @@ pub(super) fn start(
         config.state_dir.to_string_lossy().into_owned(),
     );
     let stop = &config.attempts_token;
+    let attached = AttachedFiles {
+        sqlite: core.store.sqlite().clone(),
+        files: core.files.clone(),
+    };
+    let files = AttemptFiles::new(work.attempts.clone(), Arc::new(attached));
+    config.tracker.spawn(files.clone().run(stop.clone()));
     let executor = if let Some(executor) = &config.attempt_executor {
         Arc::clone(executor)
     } else {
@@ -50,6 +59,7 @@ pub(super) fn start(
             terminals: config.attempt_terminals.clone(),
             state_dir: config.state_dir.clone(),
             sigo_program: sigo_program.clone(),
+            files: files.clone(),
             next: Arc::new(SupervisorWaker {
                 work: work.clone(),
                 turns: turns.clone(),
@@ -62,6 +72,7 @@ pub(super) fn start(
             terminals: config.attempt_terminals.clone(),
             state_dir: config.state_dir.clone(),
             sigo_program: sigo_program.clone(),
+            files: files.clone(),
             next: Arc::new(lender),
         };
         let answers = AnswerSender {
@@ -76,6 +87,7 @@ pub(super) fn start(
             cores,
             state_dir: config.state_dir.clone(),
             sigo_program,
+            files,
             next: Arc::new(answers),
         })
     };
