@@ -108,9 +108,7 @@ export async function gatewayCredentialFor(
       return null;
     }
     const issued = pushCredentialIssuedSchema.safeParse(await response.json());
-    return issued.success
-      ? { gateway: gateway.origin, credential: issued.data.credential }
-      : null;
+    return issued.success ? { gateway: gateway.origin, credential: issued.data.credential } : null;
   } catch (error) {
     if (signal?.aborted) throw error;
     return null;
