@@ -443,7 +443,20 @@ test("streams a formatted reply without rendering the timeline and announces set
         outsideConversations: [],
         decisionCards: [],
         documents: [],
-        conversations: [],
+        conversations: [
+          {
+            id: botId,
+            scope: "main",
+            title: "",
+            titleSource: null,
+            lastMessagePreview: iris.lastMessagePreview,
+            lastMessageSeq: iris.lastMessageSeq,
+            readSeq: iris.readSeq,
+            unread: iris.unread,
+            lastActivityAt: iris.lastActivityAt,
+            archivedAt: null,
+          },
+        ],
         activeTurns: [
           {
             conversationId: botId,

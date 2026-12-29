@@ -330,3 +330,57 @@ test("Start fresh in a Side conversation leaves the context of Main", async () =
     await close();
   }
 });
+
+test("a turn that fails in a Side conversation is tried again there", async () => {
+  const fixture = await reporter();
+  const { owner, botId, requests, model, close } = fixture;
+  const { main, open, sent, transcript, answer } = conversations(fixture);
+  const cards = async () =>
+    z
+      .object({
+        decisionCards: z.array(
+          z.object({
+            id: z.string(),
+            kind: z.string(),
+            status: z.string(),
+            version: z.number(),
+            conversationId: z.string(),
+          }),
+        ),
+      })
+      .parse(await (await owner(BOT_API_PATHS.get, { botId })).json()).decisionCards;
+  const kinds = async (conversationId: string) =>
+    (await transcript(conversationId)).items.map((item) => item.kind);
+  try {
+    model.setFailureMode("model_unavailable");
+    const side = open("Weigh the brass scale");
+    await sent(side.response);
+    await expect
+      .poll(cards, { timeout: 15_000 })
+      .toMatchObject([{ kind: "error", status: "pending", conversationId: side.id }]);
+    // The card is in the conversation whose turn failed, and Main shows none.
+    expect(await kinds(side.id)).toContain("decision_card");
+    expect(await kinds(main)).not.toContain("decision_card");
+    expect(requests).toHaveLength(0);
+
+    model.setFailureMode("none");
+    const [card] = await cards();
+    const retried = await owner(BOT_API_PATHS.answerDecision, {
+      botId,
+      cardId: card!.id,
+      expectedVersion: card!.version,
+      answer: { decision: "retry" },
+    });
+    expect(await retried.json()).toMatchObject({ ok: true });
+    await expect.poll(() => requests.length).toBe(1);
+    expect(requests[0]!.body).toContain("Weigh the brass scale");
+    await answer(0, "It weighs two pounds.");
+    await expect
+      .poll(async () => JSON.stringify((await transcript(side.id)).items))
+      .toContain("It weighs two pounds.");
+    expect(JSON.stringify((await transcript(main)).items)).not.toContain("brass");
+    expect(await cards()).toMatchObject([{ status: "answered", conversationId: side.id }]);
+  } finally {
+    await close();
+  }
+});

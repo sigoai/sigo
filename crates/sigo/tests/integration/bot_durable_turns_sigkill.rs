@@ -9,6 +9,7 @@
 //! 3. While parked awaiting human approval on a `guardrail` Decision card (including idle-exit & taint non-escape)
 //! 4. During context compaction (zero message loss, atomic checkpoint, taint preservation across compaction + restart)
 //! 5. Between Routine hit recording and turn admission, and between model completion and report commit.
+//! 6. Before and after a tool of a turn in a Side conversation, while Main waits for its owner.
 //!
 //! Boundaries 1 and 2 are covered for built-in tools and for approved connector actions.
 
@@ -1458,3 +1459,4 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
 }
 
 mod routine;
+mod side;

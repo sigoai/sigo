@@ -90,4 +90,6 @@ pub(crate) fn compute_cli_cursor_prefix_hash(
 }
 
 #[cfg(test)]
+mod side_tests;
+#[cfg(test)]
 mod tests;
