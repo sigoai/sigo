@@ -22,10 +22,10 @@ Built for the iPhone only, as `TerminalsScreen` in `apps/mobile/src/inbox/termin
 ## States
 
 - `platform`: ios / android
-- `state`: open / idleOpen / calm / people / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / long
+- `state`: open / idleOpen / calm / people / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long
 - `scroll`: top / scrolled
 
-`people` has rows of persons under `Needs you`; `invitation`, `accessRequest` and `explainerRequest` are the sheet that such a row opens. `space`, `spaceMenu`, `spaceEmpty`, `outside` and `spaceOffline` show one chosen Space. `offline` is one computer that cannot be reached, `noConnection` the phone itself: it says how old the page is, and nothing moves. `loading` shows after 300 ms, `waitingLong` after 10 seconds. `answered` is an answer from the long press ([IOSQuickReply](../../design/IOSQuickReply.dc.html)) that can still be taken back.
+`people` has rows of persons under `Needs you`; `invitation`, `accessRequest` and `explainerRequest` are the sheet that such a row opens. `space`, `spaceMenu`, `spaceEmpty`, `outside` and `spaceOffline` show one chosen Space. `askNotify` is the row at the end of the list that asks once for notifications (`inbox/notify-offer.tsx`). `offline` is one computer that cannot be reached, `noConnection` the phone itself: it says how old the page is, and nothing moves. `loading` shows after 300 ms, `waitingLong` after 10 seconds. `answered` is an answer from the long press ([IOSQuickReply](../../design/IOSQuickReply.dc.html)) that can still be taken back.
 
 ## Props mapping
 
@@ -37,7 +37,7 @@ Built for the iPhone only, as `TerminalsScreen` in `apps/mobile/src/inbox/termin
 | `lent`     | -    | Pending (decision 0209): the line of an agent whose terminal is lent to a Bot, under `Working`  |
 | `h`        | -    | Drawing only: the height of the column and the space for the system above it                    |
 | `top`      | -    | Drawing only: the height of the column and the space for the system above it                    |
-| `open`     | -    | Pending (decision 0235): the row whose page is beside the list, on `fill-selected`              |
+| `open`     | -    | The row whose page is beside the list, on `fill-selected`                                       |
 | `tabs`     | -    | False on iPhone Duo, where the system has them in its column ([DuoColumn](./DuoColumn.spec.md)) |
 | `plus`     | -    | False on iPhone Duo, where the system has them in its column ([DuoColumn](./DuoColumn.spec.md)) |
 
