@@ -445,8 +445,7 @@ impl Platform {
     /// The bytes of a file that came with a message. [`Context::fetch`] is the one that asks.
     pub(crate) async fn download(&self, file: &SentFile) -> Result<Download> {
         match self {
-            // No message from there names a file yet.
-            Self::Telegram(_) => Ok(Download::Never(SkipReason::NotAccepted)),
+            Self::Telegram(session) => session.download(file).await,
             Self::Lark(session) => session.download(file).await,
         }
     }

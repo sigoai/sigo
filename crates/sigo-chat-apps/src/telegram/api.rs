@@ -2,7 +2,7 @@
 //! a transport error nor an untrusted Telegram error description may leave this module.
 
 use super::format::Entity;
-use crate::{Error, http};
+use crate::{Error, http, platform::LARGEST_FILE};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sigo_types::secret::SecretString;
@@ -50,6 +50,8 @@ pub(super) enum Failure {
     /// The group became a supergroup with this id.
     Upgraded(i64),
     MissingReply,
+    /// It lets a bot download 20 MB.
+    TooLarge,
     Refused(u16),
 }
 
@@ -64,7 +66,10 @@ impl From<Failure> for Error {
         match failure {
             Failure::Core(error) => error,
             Failure::Refused(status) => Self::Http(status),
-            Failure::Conflict | Failure::Upgraded(_) | Failure::MissingReply => Self::Unavailable,
+            Failure::Conflict
+            | Failure::Upgraded(_)
+            | Failure::MissingReply
+            | Failure::TooLarge => Self::Unavailable,
         }
     }
 }
@@ -140,12 +145,14 @@ impl Telegram {
         let bytes = http::body(response, 8 * 1024 * 1024).await?;
         if status == 400 || status == 429 {
             let error: Refusal = serde_json::from_slice(&bytes).map_err(|_| Error::Unavailable)?;
-            if !error.ok
-                && error.error_code == 400
-                && error.description.as_deref()
-                    == Some("Bad Request: message to be replied not found")
-            {
-                return Err(Failure::MissingReply);
+            if !error.ok && error.error_code == 400 {
+                match error.description.as_deref() {
+                    Some("Bad Request: message to be replied not found") => {
+                        return Err(Failure::MissingReply);
+                    }
+                    Some("Bad Request: file is too big") => return Err(Failure::TooLarge),
+                    _ => {}
+                }
             }
             if !error.ok
                 && error.error_code == status
@@ -260,6 +267,32 @@ impl Telegram {
         }
         let sent: SentMessage = self.call(token, "sendMessage", body).await?;
         Ok(sent.message_id)
+    }
+
+    /// Where the bytes of a file are for the next hour.
+    pub(super) async fn file_path(&self, token: &SecretString, id: &str) -> Result<String> {
+        #[derive(Deserialize)]
+        struct File {
+            file_path: String,
+        }
+        let file: File = self.call(token, "getFile", json!({"file_id": id})).await?;
+        Ok(file.file_path)
+    }
+
+    /// `None` when it is larger than a Bot takes. The address holds the token.
+    pub(super) async fn file(
+        &self,
+        token: &SecretString,
+        path: &str,
+    ) -> crate::Result<Option<Vec<u8>>> {
+        let url = format!("{}/file/bot{}/{path}", self.origin, token.expose_secret());
+        let sent = self.http.get(url).send().await;
+        let response = sent.map_err(|error| http::transport(&error))?;
+        match response.status().as_u16() {
+            200 => http::body_within(response, LARGEST_FILE).await,
+            // Also a path that is no longer good, which says nothing about the token.
+            status => Err(Error::Http(status)),
+        }
     }
 
     pub(super) async fn poll(

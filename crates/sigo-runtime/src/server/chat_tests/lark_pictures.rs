@@ -8,9 +8,9 @@ use sigo_protocol::chat_apps::v1::chat_account::App;
 
 use super::attachments::png;
 use super::lark_direct::{MESSAGE, OWNER, Paired, Setup, words};
+use super::log::Log;
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
-use std::sync::Mutex;
 
 const ANSWER: &str = "Hello from Ada.";
 const NOT_DOWNLOADED: &str = "I could not get that from Lark. Send it again.";
@@ -547,31 +547,9 @@ async fn a_lost_network_is_no_failed_try() {
     paired.end().await;
 }
 
-#[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<u8>>>);
-
-impl std::io::Write for Log {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 #[tokio::test]
 async fn no_part_of_a_picture_reaches_the_log() {
-    let log = Log::default();
-    let writer = log.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::TRACE)
-        .with_writer(move || writer.clone())
-        .finish();
-    // For every thread, since a picture is also handled beside the Runtime's own.
-    tracing::subscriber::set_global_default(subscriber).unwrap();
-
+    let log = Log::begin();
     let (paired, mut asked, _) = seeing(Hold::For(Duration::ZERO)).await;
     let app = paired.lark();
     let original = png(64, 48);
@@ -594,11 +572,9 @@ async fn no_part_of_a_picture_reaches_the_log() {
         given[40..80].into(),
     ];
     paired.end().await;
-    let log = log.0.lock().unwrap();
-    let holds = |form: &[u8]| log.windows(form.len()).any(|bytes| bytes == form);
-    assert!(holds(b"A file of a message did not arrive"));
-    assert!(holds(b"A picture could not be decoded"));
+    assert!(log.holds(b"A file of a message did not arrive"));
+    assert!(log.holds(b"A picture could not be decoded"));
     for form in forms {
-        assert!(!holds(&form), "{}", String::from_utf8_lossy(&form));
+        assert!(!log.holds(&form), "{}", String::from_utf8_lossy(&form));
     }
 }
