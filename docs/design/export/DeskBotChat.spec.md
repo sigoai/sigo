@@ -66,7 +66,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, panel=connectors, state=guardrail, width=wide, fresh=none | desktop | partial | 0 |
 | platform=web, panel=closed, state=longText / outsideText / reviewNote / agentAsks / agentGuardrail / agentTerminal / paused, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=connectors, state=guardrail, width=wide, fresh=none | web | partial | 0 |
-| platform=desktop, panel=closed, state=picture / pictures / picturesTen / pictureOpen / file / skipped / viaLark | desktop | partial | 0 |
+| platform=desktop, panel=closed, state=picture / pictures / picturesTen / pictureOpen / file / skipped / viaLark | desktop | partial | 1 |
 | platform=desktop, panel=closed, state=onItsWay / awayPictures | desktop | not-started | 0 |
 | platform=desktop, panel=closed, state=cannotSee | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=pictureRemove / removedByYou / removedForRoom / notMoved | desktop | partial | 0 |

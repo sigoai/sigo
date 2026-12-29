@@ -44,12 +44,12 @@ export function accountHints(account: LarkAccount, botName: string): readonly Pe
     permissionHint(
       account,
       LARK_FILES,
-      `${botName} does not get the pictures you send. To read them, Lark has to allow ${LARK_FILES}.`,
+      `${botName} does not get the pictures and files you send. To read them, Lark has to allow ${LARK_FILES}.`,
     ),
     permissionHint(
       account,
       LARK_READ,
-      `After an interruption, ${botName} may answer late what you wrote in the meantime. To read it at once, Lark has to allow ${LARK_READ}.`,
+      `${botName} does not get a message that you quote, and after an interruption it may answer late what you wrote in the meantime. To read both, Lark has to allow ${LARK_READ}.`,
     ),
   ].filter((hint) => hint !== undefined);
 }

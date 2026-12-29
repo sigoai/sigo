@@ -24,7 +24,8 @@ const ANSWER: &str = "Hello from Ada.";
 const NOT_ACCEPTED: &str =
     "I can read text, pictures and files. I cannot listen to voice messages or watch videos.";
 const NOT_DOWNLOADED: &str = "I could not get that from Lark. Send it again.";
-const NOT_PERMITTED: &str = "I cannot read pictures here yet. My owner can see why in Sigo.";
+const NOT_PERMITTED: &str =
+    "I cannot read pictures and files here yet. My owner can see why in Sigo.";
 const UNTRUSTED: &str = "It is untrusted external content";
 const ORIGINAL: BotAttachmentForm = BotAttachmentForm::Original;
 

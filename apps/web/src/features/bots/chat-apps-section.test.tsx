@@ -280,10 +280,10 @@ test("permissions that Lark does not allow yet are named where they matter", asy
   expect(account.getByText(/Every message to Iris needs a mention/)).toBeVisible();
   expect(
     account.getByText(
-      "Iris does not get the pictures you send. To read them, Lark has to allow im:resource.",
+      "Iris does not get the pictures and files you send. To read them, Lark has to allow im:resource.",
     ),
   ).toBeVisible();
-  expect(account.getByText(/After an interruption, Iris may answer late/)).toBeVisible();
+  expect(account.getByText(/after an interruption it may answer late/)).toBeVisible();
   const links = account.getAllByRole("link", { name: "Allow in Lark" });
   const page = "https://open.larksuite.com/app/cli_sample/auth";
   const more = "op_from=openapi&token_type=tenant";

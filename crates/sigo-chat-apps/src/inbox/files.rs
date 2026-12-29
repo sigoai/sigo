@@ -85,7 +85,7 @@ impl SkipReason {
             Self::TooLarge => "That one is over 20 MB. Send a smaller one.",
             Self::TooMany => "I took the first 10. Send the rest in another message.",
             Self::NotPermitted { .. } if reader == Reader::Group => {
-                "I cannot read pictures here yet. My owner can see why in Sigo."
+                "I cannot read pictures and files here yet. My owner can see why in Sigo."
             }
             Self::NotPermitted { permission } => {
                 return format!(

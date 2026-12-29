@@ -16964,7 +16964,16 @@
         "component": "apps/web/src/features/bots/bot-message-attachments.tsx#MessageAttachments"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/bot-attachments.spec.ts#a picture that came with a message shows in the conversation, opens in full and is saved"
+      "fixture": "e2e:tooling/tests/bot-attachments.spec.ts#a picture that came with a message shows in the conversation, opens in full and is saved",
+      "exceptions": [
+        {
+          "state": {
+            "state": "pictureOpen"
+          },
+          "what": "An opened picture covers the Web page and not the native sidebar and tabs beside it.",
+          "reason": "The conversation and the picture are one Web page. Decision 0197 covers the window by borrowing the only Web view for a page that draws nothing but its dialog, so the conversation behind the picture would be gone. It needs a second Web view or a native picture view."
+        }
+      ]
     },
     {
       "board": "DeskBotChat",

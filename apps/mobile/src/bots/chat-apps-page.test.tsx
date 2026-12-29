@@ -179,7 +179,7 @@ test.each([
   },
   {
     permission: "im:resource",
-    text: "Iris does not get the pictures you send. To read them, Lark has to allow im:resource.",
+    text: "Iris does not get the pictures and files you send. To read them, Lark has to allow im:resource.",
     query: "im%3Aresource",
   },
 ])(
