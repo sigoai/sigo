@@ -26,14 +26,17 @@ const PLACE = { botId: "iris", conversationId: "iris" };
 const TARGET = { environmentKey: "gallery", environmentId: "gallery" } as BotActionTarget;
 const cache = createSigoQueryClient();
 
-function picture(id: string, name: string, art: keyof typeof ART) {
-  const data = { data: toByteArray(ART[art]), mediaType: "image/png" };
+function keep(id: string, data: Uint8Array, mediaType: string) {
   for (const conversationId of [PLACE.conversationId, "0"])
     for (const form of ["preview", "original"] as const)
       cache.setQueryData(
         botAttachmentQueryOptions({ ...PLACE, conversationId, target: TARGET }, id, form).queryKey,
-        data,
+        { data, mediaType },
       );
+}
+
+function picture(id: string, name: string, art: keyof typeof ART) {
+  keep(id, toByteArray(ART[art]), "image/png");
   return {
     id,
     name,
@@ -46,6 +49,7 @@ function picture(id: string, name: string, art: keyof typeof ART) {
 }
 
 function file(id: string, name: string, size: number): BotAttachment {
+  keep(id, new TextEncoder().encode("id,amount\n1,20\n"), "text/csv");
   return {
     id,
     name,
@@ -144,13 +148,15 @@ export const attachmentGalleryEntries: readonly GalleryEntry[] = [
         label: "state=pictureOpen",
         render: () => (
           <QueryClientProvider client={cache}>
-            <BotPictureViewer
-              place={{ ...PLACE, target: TARGET }}
-              pictures={[pay, log, chrome]}
-              first={pay.id}
-              live
-              onClose={noop}
-            />
+            <View className="h-[800px]">
+              <BotPictureViewer
+                place={{ ...PLACE, target: TARGET }}
+                pictures={[pay, log, chrome]}
+                first={pay.id}
+                live
+                onClose={noop}
+              />
+            </View>
           </QueryClientProvider>
         ),
       },

@@ -194,12 +194,16 @@ export function BotOutsideConversation({
                     {line}
                   </Text>
                 ))}
-                <BotAttachments
-                  attachments={item.attachments}
-                  botId={bot.id}
-                  conversationId={outside.id}
-                  side="start"
-                />
+                {item.attachments.length > 0 && (
+                  <View className="my-1.5">
+                    <BotAttachments
+                      attachments={item.attachments}
+                      botId={bot.id}
+                      conversationId={outside.id}
+                      side="start"
+                    />
+                  </View>
+                )}
                 {item.text !== "" && <Text className="text-title text-fg">{item.text}</Text>}
                 <BotSkippedAttachments
                   skipped={item.skippedAttachments}
