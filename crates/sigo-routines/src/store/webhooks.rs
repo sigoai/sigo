@@ -613,6 +613,30 @@ impl RoutineStore {
             .await
     }
 
+    /// The conversations of the newest hits of a Bot, newest first.
+    pub(crate) async fn hit_conversations(
+        &self,
+        bot: BotId,
+        limit: u32,
+    ) -> Result<Vec<crate::HitConversation>, StoreError> {
+        self.sqlite
+            .read_async(move |conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT conversation_id, name, created_at FROM routine_hits
+                     WHERE bot_id = ?1 ORDER BY created_at DESC, rowid DESC LIMIT ?2",
+                )?;
+                let rows = stmt.query_map(params![bot.as_str(), limit], |row| {
+                    Ok(crate::HitConversation {
+                        conversation_id: sigo_store::row_id(row, 0)?,
+                        name: row.get(1)?,
+                        created_at: row.get(2)?,
+                    })
+                })?;
+                Ok(rows.collect::<Result<_, _>>()?)
+            })
+            .await
+    }
+
     pub(crate) async fn previous_report(
         &self,
         id: RoutineId,

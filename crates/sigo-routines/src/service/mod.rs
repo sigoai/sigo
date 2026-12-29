@@ -138,6 +138,18 @@ impl RoutinesServiceState {
             .map_err(|err| RoutineError::from(err).into_domain_error())
     }
 
+    /// The conversations of the newest hits of a Bot, newest first.
+    pub async fn hit_conversations(
+        &self,
+        bot: &BotId,
+        limit: u32,
+    ) -> Result<Vec<crate::HitConversation>, DomainError> {
+        self.store
+            .hit_conversations(bot.clone(), limit)
+            .await
+            .map_err(|err| RoutineError::from(err).into_domain_error())
+    }
+
     pub async fn is_bot_routine_muted(&self, bot_id: &BotId) -> Result<bool, DomainError> {
         self.store
             .is_bot_muted(bot_id)

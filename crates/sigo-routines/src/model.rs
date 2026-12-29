@@ -193,6 +193,15 @@ pub struct RoutineHit {
     pub created_at: i64,
 }
 
+/// The conversation of one Routine hit, as the Bot names it to its model: the name of the Routine
+/// and when the hit was made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HitConversation {
+    pub conversation_id: sigo_types::id::ConversationId,
+    pub name: String,
+    pub created_at: i64,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct RecentReport {
     pub name: String,
