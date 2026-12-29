@@ -52,8 +52,6 @@ export function attachmentTrouble(error: unknown, computerName: string): Attachm
   switch (isDaemonRpcError(error) ? error.domainCode : undefined) {
     case DOMAIN_CODES.ATTACHMENT_TOO_LARGE:
       return { text: ATTACHMENT_OVER_SIZE, again: false };
-    case DOMAIN_CODES.ATTACHMENT_NOT_READABLE:
-      return { text: "This could not be opened. Choose another one.", again: false };
     case DOMAIN_CODES.ATTACHMENT_NO_ROOM:
       return { text: outOfSpace(computerName), again: true };
     default:
