@@ -42,6 +42,20 @@ A Bot's Tasks are Local Tasks, kept on one computer. Web and Mobile read them th
 
 While the computer cannot be reached, all three say `Computer offline` and take no answer. Nothing is kept to be sent later.
 
+### A Bot's conversations
+
+A Bot has its Main conversation and any number of Side conversations with its owner, each with its own content ([ADR-0116](./adr/0116-work-on-a-task-is-answered-on-the-task.md), [decision 0238](./design/decisions/0238-a-bot-has-more-conversations-with-its-owner.md)). The computer keeps them, so a conversation begun on one client is in the list of the others.
+
+| What                                                 | Web                                   | Mobile             | Desktop                            |
+| ---------------------------------------------------- | ------------------------------------- | ------------------ | ---------------------------------- |
+| The list, `New conversation`, a Side conversation    | Yes, `Conversations` in Bot home      | Not yet            | Yes, the Web page                  |
+| An address for each conversation                     | `?conversation=<id>`, reload and Back | Not yet            | Kept in the route of the Bot's tab |
+| A draft for each conversation                        | Yes, on this device                   | Not yet            | Yes, on this device                |
+| Not read, for each conversation and on the Bot's row | Yes                                   | The Bot's row only | Yes                                |
+| Rename, archive and delete                           | Not yet                               | Not yet            | Not yet                            |
+
+The sidebar keeps one row for each Bot on every client. A link to a decision opens the conversation that its card is in. An address that names a conversation the Bot does not have leads to the Main conversation and says so.
+
 ### Lending a terminal to a Bot
 
 The computer decides whether a terminal can be lent and holds the loan; every client asks it and shows the same words ([decision 0209](./design/decisions/0209-lent-terminals-stay-with-agents.md), [ADR-0104](./adr/0104-bot-as-foreman-attempts-on-the-computer.md)).
