@@ -9,6 +9,8 @@ date: 2026-12-24
 
 > 2026-12-24, decided by the owner on the boards [DeskSidebarMenus](../DeskSidebarMenus.dc.html) and [MainUndoClose](../MainUndoClose.dc.html), with herdr-app as the example. Desktop only. It changes what closing does in [0181](./0181-every-row-can-be-renamed-closed-and-ended.md) and how long a close can be undone in [0153](./0153-close-keys-and-repeatable-undo.md).
 
+> Partly superseded by [0230](./0230-a-row-of-agents-has-no-delete-under-the-pointer.md) (2026-12-29): a row has no `Delete` button under the pointer.
+
 ## Background
 
 - The list said `Agents 41`, and 35 of them were idle. No tab showed any of them: every one was left behind by a closed tab, or was started without one.

@@ -23,22 +23,23 @@ const clickWith = async (app: App, key: string, target: string) => {
   await app.keyboard.up(key);
 };
 
-test("sidebar selection: the time of an agent gives way to Delete under the pointer", async () => {
+test("sidebar selection: an agent keeps its time under the pointer and is deleted from its menu", async () => {
   const app = await openSidebar();
-  const trash = "id:sidebar-delete-agent:terminal:local:core:review";
+  const time = "id:sidebar-extra-agent:terminal:local:core:review";
+  await app.waitFor(time);
+  await app.hover(SPACE);
+  await app.waitFor("id:sidebar-add-space:local:core-fixture:space-1");
   await app.hover(agent("review"));
-  await app.waitFor(trash);
-  expect(app.shows("id:sidebar-extra-agent:terminal:local:core:review")).toBe(false);
-  await app.press(trash);
+  // The pointer has moved on once the `+` of the Space is gone.
+  await app.waitUntil(() => !app.shows("id:sidebar-add-space:local:core-fixture:space-1"));
+  expect(app.shows(time)).toBe(true);
+  expect(app.shows("label:Delete Review MR 769")).toBe(false);
+  await app.rightClick(agent("review"));
+  await app.chooseMenuItem("Delete…");
   await app.waitFor("Delete Review MR 769?");
   const lost = "It is still working. What it shows is lost, and the files it changed stay.";
   expect(app.shows(lost)).toBe(true);
   await cancel(app);
-  // What a Bot works on goes with its Bot.
-  const ofBot = "agent:botConversation:env-local:bot-iris:1";
-  await app.hover(`id:sidebar-row-${ofBot}`);
-  await app.waitUntil(() => !app.shows(trash));
-  expect(app.shows(`id:sidebar-delete-${ofBot}`)).toBe(false);
 });
 
 test("sidebar selection: several agents are deleted after one question", async () => {

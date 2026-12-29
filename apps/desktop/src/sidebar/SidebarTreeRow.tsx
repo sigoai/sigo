@@ -29,7 +29,7 @@ import {
   Tooltip,
 } from "../ui/index.ts";
 import { opensOnPressDown } from "./sidebar-open-row.ts";
-import { canDelete, rowKeyAction, type SidebarRow, withoutState } from "./sidebar-row.ts";
+import { rowKeyAction, type SidebarRow, withoutState } from "./sidebar-row.ts";
 
 /** The row a command elsewhere is about: it scrolls into view, and may take the keyboard. */
 export interface RevealedRow {
@@ -50,7 +50,6 @@ export interface SidebarTreeRowProps {
   readonly onOpen: (row: SidebarRow, modifiers?: Modifiers) => boolean;
   readonly onFold: (row: SidebarRow, open: boolean) => void;
   readonly onAdd: (row: SidebarRow) => void;
-  readonly onDelete: (row: SidebarRow) => void;
   readonly onRetry: (row: SidebarRow) => void;
   readonly onMenu: (row: SidebarRow, at: Point, view: ViewRef | null) => void;
   readonly onRename: (row: SidebarRow, name: string) => void;
@@ -204,7 +203,8 @@ const wholeName = ({ lead, name }: SidebarRow) => (lead ? `${lead} · ${name}` :
 /**
  * One row of the sidebar (`DeskShell.dc.html`, rules M3 and M4): a 16px mark, the name with the
  * place before it, and one thing at the right end. The `+` of a computer always shows; the one of
- * a Space shows while the pointer is on its row.
+ * a Space shows while the pointer is on its row. An agent keeps its time and state there: it is
+ * deleted from its menu.
  */
 export function SidebarTreeRow(props: SidebarTreeRowProps) {
   const hovered = signal(false);
@@ -232,14 +232,9 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
   const showAdd = computed(
     () => row().addLabel !== "" && !props.renaming() && (computer() || hovered()),
   );
-  const showDelete = computed(() => {
-    const { target } = row();
-    if (!hovered() || props.renaming() || props.picked() !== null) return false;
-    return target.kind === "agent" && canDelete(target.agent);
-  });
   const showRetry = computed(() => row().retryLabel !== "" && !props.renaming() && hovered());
   /** A button is where the end of the row was. */
-  const covered = computed(() => (showAdd() && !computer()) || showDelete() || showRetry());
+  const covered = computed(() => (showAdd() && !computer()) || showRetry());
 
   return (
     <View
@@ -317,22 +312,6 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
         )
       }
       {() => (covered() ? null : <RowEnd row={row} front={props.front} />)}
-      {() =>
-        showDelete() ? (
-          <View class="-mr-1.5">
-            <IconButton
-              testID={`sidebar-delete-${row().key}`}
-              icon="trash-2"
-              size="sm"
-              iconSize="sm"
-              tone="muted"
-              accessibilityLabel={`Delete ${row().name}`}
-              tooltip={<Tooltip>Delete…</Tooltip>}
-              onPress={() => props.onDelete(row())}
-            />
-          </View>
-        ) : null
-      }
       {() =>
         showRetry() ? (
           <View class="-mr-1.5">
