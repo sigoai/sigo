@@ -577,6 +577,7 @@ impl TurnEngine {
                 model_id,
                 cli_session_id,
                 compaction_epoch,
+                pictures,
             }) = cli_session
                 && let Ok(Some(kind)) = self
                     .core
@@ -599,16 +600,20 @@ impl TurnEngine {
                 let _ = self
                     .core
                     .turn_store
-                    .upsert_cli_cursor(CliCursorRecord {
-                        conversation_id: conversation_id.clone(),
-                        bot_id: bot_id.to_owned(),
-                        adapter: adapter.to_owned(),
-                        compaction_epoch: post_epoch,
-                        cli_session_id,
-                        synced_message_count: u32::try_from(post_history.len()).unwrap_or(u32::MAX),
-                        prefix_hash,
-                        updated_at: finished_at,
-                    })
+                    .upsert_cli_cursor(
+                        CliCursorRecord {
+                            conversation_id: conversation_id.clone(),
+                            bot_id: bot_id.to_owned(),
+                            adapter: adapter.to_owned(),
+                            compaction_epoch: post_epoch,
+                            cli_session_id,
+                            synced_message_count: u32::try_from(post_history.len())
+                                .unwrap_or(u32::MAX),
+                            prefix_hash,
+                            updated_at: finished_at,
+                        },
+                        pictures,
+                    )
                     .await;
             }
 

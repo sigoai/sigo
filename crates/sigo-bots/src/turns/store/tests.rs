@@ -1,4 +1,5 @@
 use super::*;
+use crate::attachments::PicturesSeen;
 use crate::store::{BotStore, InsertBotRecord};
 use crate::turn_machine::{
     CardStatus, ToolCallStatus, TurnEffect, TurnError, TurnEvent, TurnStatus, step,
@@ -62,16 +63,19 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
             &messages_turn1,
         );
         turn_store
-            .upsert_cli_cursor(CliCursorRecord {
-                conversation_id: "bot_1".parse().unwrap(),
-                bot_id: "bot_1".parse().unwrap(),
-                adapter: "claude-agent-sdk".to_owned(),
-                compaction_epoch: 0,
-                cli_session_id: "sess_alpha".parse().unwrap(),
-                synced_message_count: u32::try_from(messages_turn1.len()).unwrap(),
-                prefix_hash,
-                updated_at: 2_000,
-            })
+            .upsert_cli_cursor(
+                CliCursorRecord {
+                    conversation_id: "bot_1".parse().unwrap(),
+                    bot_id: "bot_1".parse().unwrap(),
+                    adapter: "claude-agent-sdk".to_owned(),
+                    compaction_epoch: 0,
+                    cli_session_id: "sess_alpha".parse().unwrap(),
+                    synced_message_count: u32::try_from(messages_turn1.len()).unwrap(),
+                    prefix_hash,
+                    updated_at: 2_000,
+                },
+                PicturesSeen::default(),
+            )
             .await
             .unwrap();
         bot_store.close().await;
@@ -133,16 +137,19 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
         &messages_turn1,
     );
     turn_store
-        .upsert_cli_cursor(CliCursorRecord {
-            conversation_id: "bot_1".parse().unwrap(),
-            bot_id: "bot_1".parse().unwrap(),
-            adapter: "claude-agent-sdk".to_owned(),
-            compaction_epoch: 0,
-            cli_session_id: "sess_beta".parse().unwrap(),
-            synced_message_count: u32::try_from(messages_turn1.len()).unwrap(),
-            prefix_hash,
-            updated_at: 3_000,
-        })
+        .upsert_cli_cursor(
+            CliCursorRecord {
+                conversation_id: "bot_1".parse().unwrap(),
+                bot_id: "bot_1".parse().unwrap(),
+                adapter: "claude-agent-sdk".to_owned(),
+                compaction_epoch: 0,
+                cli_session_id: "sess_beta".parse().unwrap(),
+                synced_message_count: u32::try_from(messages_turn1.len()).unwrap(),
+                prefix_hash,
+                updated_at: 3_000,
+            },
+            PicturesSeen::default(),
+        )
         .await
         .unwrap();
 
@@ -168,16 +175,19 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
         &messages_turn1,
     );
     turn_store
-        .upsert_cli_cursor(CliCursorRecord {
-            conversation_id: "bot_1".parse().unwrap(),
-            bot_id: "bot_1".parse().unwrap(),
-            adapter: "codex-app-server".to_owned(),
-            compaction_epoch: 0,
-            cli_session_id: "thread_1".parse().unwrap(),
-            synced_message_count: u32::try_from(messages_turn1.len()).unwrap(),
-            prefix_hash,
-            updated_at: 4_000,
-        })
+        .upsert_cli_cursor(
+            CliCursorRecord {
+                conversation_id: "bot_1".parse().unwrap(),
+                bot_id: "bot_1".parse().unwrap(),
+                adapter: "codex-app-server".to_owned(),
+                compaction_epoch: 0,
+                cli_session_id: "thread_1".parse().unwrap(),
+                synced_message_count: u32::try_from(messages_turn1.len()).unwrap(),
+                prefix_hash,
+                updated_at: 4_000,
+            },
+            PicturesSeen::default(),
+        )
         .await
         .unwrap();
     let started = turn_store
@@ -496,16 +506,19 @@ async fn session_cursors_survive_another_conversations_reset() {
         .unwrap();
     for (conversation, session) in [(&owner, "one"), (&group, "two")] {
         store
-            .upsert_cli_cursor(CliCursorRecord {
-                conversation_id: conversation.clone(),
-                bot_id: bot.clone(),
-                adapter: "codex".into(),
-                compaction_epoch: 0,
-                cli_session_id: session.parse().unwrap(),
-                synced_message_count: 1,
-                prefix_hash: "hash".into(),
-                updated_at: 2_000,
-            })
+            .upsert_cli_cursor(
+                CliCursorRecord {
+                    conversation_id: conversation.clone(),
+                    bot_id: bot.clone(),
+                    adapter: "codex".into(),
+                    compaction_epoch: 0,
+                    cli_session_id: session.parse().unwrap(),
+                    synced_message_count: 1,
+                    prefix_hash: "hash".into(),
+                    updated_at: 2_000,
+                },
+                PicturesSeen::default(),
+            )
             .await
             .unwrap();
     }

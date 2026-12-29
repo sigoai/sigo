@@ -17,7 +17,7 @@ pub use picture::{
 };
 pub use storage::StageAttachment;
 pub(crate) use storage::{
-    Attachments, ModelPicture, attach_tx, item_attachments_column, named_attachments,
+    Attachments, ModelPicture, PicturesSeen, attach_tx, item_attachments_column, named_attachments,
     read_item_attachments,
 };
 

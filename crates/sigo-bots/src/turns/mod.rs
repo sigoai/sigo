@@ -250,6 +250,7 @@ struct FinishedCliSession<'a> {
     model_id: &'a ModelId,
     cli_session_id: CliSessionId,
     compaction_epoch: u32,
+    pictures: crate::attachments::PicturesSeen,
 }
 
 /// What came of waking a Bot.

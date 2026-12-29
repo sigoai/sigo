@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
@@ -256,6 +257,23 @@ pub(crate) struct ModelPicture {
     pub bytes: Vec<u8>,
 }
 
+/// Whether bytes were removed since a turn read its messages. The session of a CLI holds the pictures
+/// that it was sent, so one from before a removal must not be resumed.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PicturesSeen {
+    removals: Arc<AtomicU64>,
+    before: u64,
+}
+
+impl PicturesSeen {
+    /// Ask inside the write that saves the session. Writes run one after the other, and a removal is
+    /// counted at the end of its own: it is either seen here, or finds the saved session and deletes
+    /// it.
+    pub(crate) fn still_there(&self) -> bool {
+        self.removals.load(Ordering::Acquire) == self.before
+    }
+}
+
 /// What is left of an Attachment that was removed.
 enum Left {
     /// It was not sent yet, so nothing names it.
@@ -275,6 +293,7 @@ pub(crate) struct Attachments {
     pictures: Arc<dyn PicturePort>,
     /// Held from the first file to the record, so that two of the same operation do not mix.
     storing: Mutex<()>,
+    removals: Arc<AtomicU64>,
 }
 
 impl Attachments {
@@ -288,6 +307,15 @@ impl Attachments {
             files,
             pictures,
             storing: Mutex::new(()),
+            removals: Arc::default(),
+        }
+    }
+
+    /// Take it before the messages of a turn are read.
+    pub(crate) fn pictures_seen(&self) -> PicturesSeen {
+        PicturesSeen {
+            removals: Arc::clone(&self.removals),
+            before: self.removals.load(Ordering::Acquire),
         }
     }
 
@@ -422,6 +450,7 @@ impl Attachments {
     ) -> Result<MadeRoom, StoreError> {
         let (bot, conversation) = (bot.clone(), conversation.clone());
         let attachment = attachment.clone();
+        let removals = Arc::clone(&self.removals);
         let (width, height) = match attachment.kind {
             AttachmentKind::Image { width, height } => (Some(width), Some(height)),
             AttachmentKind::File => (None, None),
@@ -452,6 +481,7 @@ impl Attachments {
                 )?;
                 let made = make_room_tx(&tx, &bot, &conversation)?;
                 tx.commit()?;
+                removals.fetch_add(made.ids.len() as u64, Ordering::AcqRel);
                 Ok(made)
             })
             .await
@@ -545,6 +575,7 @@ impl Attachments {
         let _storing = self.storing.lock().await;
         let left = {
             let (bot, conversation, id) = (bot.clone(), conversation.clone(), id.clone());
+            let removals = Arc::clone(&self.removals);
             self.sqlite
                 .write_async(move |conn| {
                     let tx = conn.transaction()?;
@@ -568,6 +599,7 @@ impl Attachments {
                         }
                     };
                     tx.commit()?;
+                    removals.fetch_add(1, Ordering::AcqRel);
                     Ok(Some(left))
                 })
                 .await?

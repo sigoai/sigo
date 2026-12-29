@@ -1,5 +1,6 @@
 mod parked;
 mod summary;
+use crate::attachments::PicturesSeen;
 use sigo_types::sync::MutexExt;
 
 use super::http_tools::{name_calls, reason_not_to_run};
@@ -194,6 +195,7 @@ impl TurnEngine {
         compaction_epoch: u32,
         system_prompt: &str,
         messages: &[BrainMessage],
+        pictures: &PicturesSeen,
     ) {
         if let (
             ResolvedBrainTarget::SubscriptionCli {
@@ -208,16 +210,19 @@ impl TurnEngine {
             let _ = self
                 .core
                 .turn_store
-                .upsert_cli_cursor(CliCursorRecord {
-                    bot_id: turn.bot_id.clone(),
-                    conversation_id: turn.conversation_id.clone(),
-                    adapter: adapter.clone(),
-                    compaction_epoch,
-                    cli_session_id: sid,
-                    synced_message_count: u32::try_from(messages.len()).unwrap_or(u32::MAX),
-                    prefix_hash,
-                    updated_at: self.core.now_ms(),
-                })
+                .upsert_cli_cursor(
+                    CliCursorRecord {
+                        bot_id: turn.bot_id.clone(),
+                        conversation_id: turn.conversation_id.clone(),
+                        adapter: adapter.clone(),
+                        compaction_epoch,
+                        cli_session_id: sid,
+                        synced_message_count: u32::try_from(messages.len()).unwrap_or(u32::MAX),
+                        prefix_hash,
+                        updated_at: self.core.now_ms(),
+                    },
+                    pictures.clone(),
+                )
                 .await;
         }
     }
@@ -348,6 +353,7 @@ impl TurnEngine {
                     return;
                 }
             };
+            let pictures = self.core.attachments.pictures_seen();
             let prepared = async {
                 let turn = self.turn_progress(&turn_id).await?;
                 let prompt = self
@@ -426,6 +432,7 @@ impl TurnEngine {
                         epoch,
                         &system_prompt,
                         &messages,
+                        &pictures,
                     )
                     .await;
                 }
@@ -492,8 +499,12 @@ impl TurnEngine {
                         if !answers {
                             final_reply.clear();
                         }
-                        let cursor_update =
-                            finished_session(&target, cli_session_id.filter(|_| answers), epoch);
+                        let cursor_update = finished_session(
+                            &target,
+                            cli_session_id.filter(|_| answers),
+                            epoch,
+                            pictures,
+                        );
                         self.finish_done(
                             &bot_id,
                             &turn_id,
@@ -513,6 +524,7 @@ impl TurnEngine {
                         epoch,
                         &system_prompt,
                         &messages,
+                        &pictures,
                     )
                     .await;
 
@@ -932,6 +944,7 @@ fn finished_session(
     target: &ResolvedBrainTarget,
     session: Option<CliSessionId>,
     compaction_epoch: u32,
+    pictures: PicturesSeen,
 ) -> Option<FinishedCliSession<'_>> {
     let ResolvedBrainTarget::SubscriptionCli {
         adapter, model_id, ..
@@ -945,6 +958,7 @@ fn finished_session(
         model_id,
         cli_session_id,
         compaction_epoch,
+        pictures,
     })
 }
 

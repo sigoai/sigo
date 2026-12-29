@@ -7,7 +7,7 @@ use super::{
     Value, append_turn_message_tx, compute_cli_cursor_prefix_hash, map_item_row, map_turn_row,
     query_bot_by_id, query_compaction_mirror, query_turn_by_id, query_turn_by_op, truncate_preview,
 };
-use crate::attachments::{attach_tx, named_attachments, preview_of_names};
+use crate::attachments::{PicturesSeen, attach_tx, named_attachments, preview_of_names};
 use crate::turns::{reply::TurnReply, taint::sha256_hex};
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_store::{row_id, row_optional_id};
@@ -834,9 +834,18 @@ impl TurnStore {
         Ok(CliCursorResolution::Seed)
     }
 
-    pub async fn upsert_cli_cursor(&self, cursor: CliCursorRecord) -> Result<(), StoreError> {
+    /// Does nothing when a picture that the session may hold was removed meanwhile. The next turn
+    /// then starts a new session.
+    pub(crate) async fn upsert_cli_cursor(
+        &self,
+        cursor: CliCursorRecord,
+        pictures: PicturesSeen,
+    ) -> Result<(), StoreError> {
         self.sqlite
             .write_async(move |conn| {
+                if !pictures.still_there() {
+                    return Ok(());
+                }
                 let tx = conn.transaction()?;
                 // Purge cursors belonging to other adapters or superseded compaction epochs for this conversation.
                 tx.execute(
