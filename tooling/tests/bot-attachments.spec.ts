@@ -208,6 +208,14 @@ test("a file that came with a message is a row, and a press saves the bytes that
       }
       expect(await page.title()).not.toBe("opened");
       await expect(page.getByRole("img", { name: "shot.png" })).toHaveCount(0);
+
+      // A log can hold a secret, so it goes as a picture does.
+      await rows.filter({ hasText: "app.log" }).hover();
+      await page.getByRole("button", { name: "Remove app.log" }).click();
+      const question = page.getByRole("alertdialog", { name: "Remove this file?" });
+      await question.getByRole("button", { name: "Remove" }).click();
+      await expect(page.getByRole("button", { name: "app.log. Removed by you" })).toBeDisabled();
+      expect(kept(state, bot.id)).not.toContain(attachmentIds[1]);
     } finally {
       daemon.close();
     }

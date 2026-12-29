@@ -134,7 +134,7 @@ test.describe("native Desktop Bot attachments @desktop-native", () => {
     await shows(`return page.textContent.includes("The file says:") &&
       page.textContent.includes("502 upstream closed");`).toBe(true);
     await picture("timeline-file");
-    await page(`page.querySelector('[data-slot="message-file"]').click(); return true;`);
+    await page(`page.querySelector('[data-slot="message-file"] button').click(); return true;`);
     await expect
       .poll(() => readdirSync(downloads).sort(), { timeout: 25_000 })
       .toEqual(["app.log", "safari-pay.png"]);
