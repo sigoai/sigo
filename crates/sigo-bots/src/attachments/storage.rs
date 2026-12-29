@@ -16,6 +16,8 @@ use super::{
     PicturePort, PictureRefusal, RemovedReason, attachment_id, kept_name,
 };
 use crate::files::{AttachmentForm, BotFileStore};
+use crate::records::BotConversationItem;
+use crate::store::{item_columns, map_item_row};
 use crate::turns::taint::sha256_hex;
 
 /// How long an Attachment waits for the message it was uploaded for.
@@ -141,6 +143,41 @@ pub(crate) fn attach_tx(
     Ok(true)
 }
 
+/// Takes the bytes of a sent Attachment out of its record, and returns its message. One that is
+/// removed already keeps its first reason.
+fn let_go_tx(
+    conn: &Connection,
+    conversation: &ConversationId,
+    id: &AttachmentId,
+    reason: RemovedReason,
+) -> Result<BotConversationItem, StoreError> {
+    let reason = match reason {
+        RemovedReason::ByOwner => "by_owner",
+        RemovedReason::NoRoom => "no_room",
+        RemovedReason::NotMoved => "not_moved",
+    };
+    conn.execute(
+        "UPDATE bot_attachments SET bytes = 'removed', removed_reason = ?2, stored_size = 0,
+             awaited_environment = NULL, awaited_computer = NULL
+         WHERE id = ?1 AND bytes <> 'removed'",
+        [id.as_str(), reason],
+    )?;
+    // The session of a CLI still holds the picture, so the next turn starts a new one.
+    conn.execute(
+        "DELETE FROM bot_cli_cursors WHERE conversation_id = ?1",
+        [conversation.as_str()],
+    )?;
+    Ok(conn.query_row(
+        &format!(
+            "SELECT {} FROM bot_conversation_items WHERE conversation_id = ?1
+               AND id = (SELECT item_id FROM bot_attachments WHERE id = ?2)",
+            item_columns()
+        ),
+        [conversation.as_str(), id.as_str()],
+        map_item_row,
+    )?)
+}
+
 /// Bytes that arrived for a message that is not there yet.
 pub struct StageAttachment<'a> {
     /// The operation and the position make the id, so a repeat finds what it stored.
@@ -157,6 +194,14 @@ pub struct StageAttachment<'a> {
 pub(crate) struct ModelPicture {
     pub media_type: &'static str,
     pub bytes: Vec<u8>,
+}
+
+/// What is left of an Attachment that was removed.
+enum Left {
+    /// It was not sent yet, so nothing names it.
+    Nothing,
+    /// The message that it came with, as it is now.
+    Message(Box<BotConversationItem>),
 }
 
 struct Known {
@@ -222,7 +267,7 @@ impl Attachments {
             self.files
                 .write_attachment(bot, &id, form, bytes)
                 .await
-                .map_err(AttachmentError::NotSaved)?;
+                .map_err(AttachmentError::from_write)?;
         }
         let attachment = Attachment {
             id,
@@ -416,6 +461,8 @@ impl Attachments {
         let bytes = if let Some(bytes) = stored.map_err(StoreError::Io)? {
             bytes
         } else {
+            // One that is removed meanwhile must not get a file again.
+            let _storing = self.storing.lock().await;
             let original = files
                 .read_attachment(bot, id, AttachmentForm::Original)
                 .await;
@@ -436,6 +483,58 @@ impl Attachments {
             media_type: format.media_type(),
             bytes,
         }))
+    }
+
+    /// The owner removes one. A staged one is deleted, and nothing is returned. One of a message
+    /// loses its bytes and keeps its record, and its message is returned as it is now. Doing it
+    /// again deletes the files again, when they could not be deleted before.
+    pub(crate) async fn remove(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        id: &AttachmentId,
+    ) -> Result<Option<BotConversationItem>, AttachmentError> {
+        let _storing = self.storing.lock().await;
+        let left = {
+            let (bot, conversation, id) = (bot.clone(), conversation.clone(), id.clone());
+            self.sqlite
+                .write_async(move |conn| {
+                    let tx = conn.transaction()?;
+                    let staged: Option<bool> = tx
+                        .query_row(
+                            "SELECT item_id IS NULL FROM bot_attachments
+                             WHERE id = ?1 AND conversation_id = ?2 AND bot_id = ?3",
+                            [id.as_str(), conversation.as_str(), bot.as_str()],
+                            |row| row.get(0),
+                        )
+                        .optional()?;
+                    let left = match staged {
+                        None => return Ok(None),
+                        Some(true) => {
+                            tx.execute("DELETE FROM bot_attachments WHERE id = ?1", [id.as_str()])?;
+                            Left::Nothing
+                        }
+                        Some(false) => {
+                            let by_owner = RemovedReason::ByOwner;
+                            Left::Message(Box::new(let_go_tx(&tx, &conversation, &id, by_owner)?))
+                        }
+                    };
+                    tx.commit()?;
+                    Ok(Some(left))
+                })
+                .await?
+        };
+        let left = left.ok_or(AttachmentError::NotFound)?;
+        // After the record, so that a kept one always has its files. The next start deletes what a
+        // crash leaves here.
+        self.files
+            .delete_attachment(bot, id)
+            .await
+            .map_err(AttachmentError::NotDeleted)?;
+        Ok(match left {
+            Left::Nothing => None,
+            Left::Message(item) => Some(*item),
+        })
     }
 
     /// Deletes what was uploaded a day ago and never sent.

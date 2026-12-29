@@ -27,7 +27,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | platform=desk, state=picture / pictures / file / skipped / viaLark | desktop | partial | 0 |
 | platform=desk, state=picturesTen / outside / outsideFile | desktop | partial | 0 |
-| platform=desk, state=cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / away / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee | desktop | not-started | 0 |
+| platform=desk, state=cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / away | desktop | not-started | 0 |
+| platform=desk, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee | desktop | partial | 1 |
 | platform=ios, state=picture / pictures / picturesTen / file / skipped / viaLark / outside / outsideFile | ios | partial | 0 |
 | platform=ios, state=cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / away / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee | ios | not-started | 0 |
 | platform=android, state=picture / pictures / picturesTen / file / skipped / viaLark / outside / outsideFile | android | partial | 0 |

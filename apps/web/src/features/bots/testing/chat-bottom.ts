@@ -1,7 +1,22 @@
 import type { BotChatComposerProps } from "../bot-chat-composer.tsx";
+import type { BotMessageImages } from "../use-message-images.ts";
 import { iris } from "./iris.ts";
 
 const nothing = () => undefined;
+
+/** The field takes images, and there are none. */
+const noImages: BotMessageImages = {
+  images: [],
+  accept: "image/png",
+  some: false,
+  waiting: false,
+  problem: undefined,
+  cannotSee: false,
+  add: () => false,
+  remove: nothing,
+  retry: nothing,
+  send: () => Promise.resolve(),
+};
 
 /** The bottom of the conversation of Iris, whose computer is connected and who asks nothing. */
 export const quietBottom: BotChatComposerProps = {
@@ -28,7 +43,8 @@ export const quietBottom: BotChatComposerProps = {
   claimedWebhookUrl: null,
   onDraftChange: nothing,
   onChangesTo: nothing,
-  onSend: nothing,
+  images: noImages,
+  onSend: () => Promise.resolve("sent"),
   onReplyCard: nothing,
   onStop: nothing,
   onAnswerCard: nothing,

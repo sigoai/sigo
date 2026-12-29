@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import type { ChatAccount, LarkAccount, PairingCode } from "../contract.ts";
-import { LARK_READ, LARK_WHOLE_GROUP } from "../lark-console.ts";
+import { LARK_FILES, LARK_READ, LARK_WHOLE_GROUP } from "../lark-console.ts";
 import type { BotChatAccounts } from "./index.ts";
 import type { LarkConnectProblem, LarkPairingCode } from "./lark-setup.ts";
 import { retry } from "./telegram-token.ts";
@@ -103,7 +103,7 @@ export function lacksLarkPermission(account: ChatAccount): boolean {
   const missing = account.app === "lark" ? account.setup?.missingPermissions : undefined;
   return (
     account.status === "connected" &&
-    [LARK_WHOLE_GROUP, LARK_READ].some((permission) => missing?.includes(permission))
+    [LARK_WHOLE_GROUP, LARK_FILES, LARK_READ].some((permission) => missing?.includes(permission))
   );
 }
 

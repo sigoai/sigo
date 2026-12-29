@@ -85,6 +85,8 @@ test("a private Routine shows the reply and its question with a scoped reply fie
             state: { kind: "reported", report: "There are no new issues." },
           },
         }}
+        computerName="Studio"
+        onChangeModel={vi.fn()}
         onShow={vi.fn()}
       />
     </QueryClientProvider>,

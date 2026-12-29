@@ -40,7 +40,7 @@ export type { RatioSliderProps } from "./ratio-slider.tsx";
 export { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "./resizable.tsx";
 export { RailScrollArea, ScrollArea, ScrollBar } from "./scroll-area.tsx";
 export { MessageComposer } from "./message-composer.tsx";
-export type { MessageComposerProps } from "./message-composer.tsx";
+export type { MessageComposerProps, MessageImages } from "./message-composer.tsx";
 export { SegmentedToggleGroup, SegmentedToggleGroupItem } from "./segmented-toggle-group.tsx";
 export {
   Select,

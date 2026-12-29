@@ -20,7 +20,7 @@ fn history_text(item: BotConversationItem) -> String {
         return item.text;
     };
     if let Some(quote) = payload.get("quote").and_then(Value::as_str) {
-        let wrapped = super::wrap_untrusted_content(quote, Some("quoted message"));
+        let wrapped = super::wrap_untrusted_content(quote, Some(super::taint::QUOTED_MESSAGE));
         return format!("{}\n{}", item.text, wrapped.wrapped);
     }
     if let Some(crate::MessageSource::Untrusted { label }) = payload

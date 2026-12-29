@@ -217,6 +217,9 @@ export interface SendBotMessageRequest {
   readonly attachmentIds?: readonly string[] | undefined;
 }
 
+/** What the owner writes in a conversation: words, Attachments that are staged for it, or both. */
+export type BotMessageInput = Pick<SendBotMessageRequest, "text" | "attachmentIds">;
+
 export const sendBotMessageRequestSchema: z.ZodType<SendBotMessageRequest> = z
   .object({
     conversationId: conversationIdSchema,
@@ -244,6 +247,12 @@ export interface ReadBotAttachmentRequest {
   readonly attachmentId: string;
   /** Only an image has a preview. */
   readonly form: "preview" | "original";
+}
+
+export interface RemoveBotAttachmentRequest {
+  readonly botId: string;
+  readonly conversationId: string;
+  readonly attachmentId: string;
 }
 
 export interface BotAttachmentData {

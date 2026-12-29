@@ -6,7 +6,7 @@ board: BotAttachments
 
 The images and files of one message with a Bot: in the text of a Bot conversation or an Outside conversation, and above the message field while the message is written. Board [BotAttachments](../../design/BotAttachments.dc.html), mounted by [DeskBotChat](../../design/DeskBotChat.dc.html), [IOSBotChat](../../design/IOSBotChat.dc.html) and [OutsideConversation](../../design/OutsideConversation.dc.html), [decision 0237](../../design/decisions/0237-images-and-files-stand-with-their-message.md), [ADR-0124](../../adr/0124-a-bot-conversation-takes-images-and-files.md).
 
-In code, Web and Desktop have what is in the text and has its bytes: `apps/web/src/ui/bot-attachments.tsx`, read by `apps/web/src/features/bots/bot-message-attachments.tsx`. The words, sizes and kept reads for every device are in `@sigo/bots` (`attachment-view.ts`, `bot-attachments.ts`).
+In code, Web and Desktop have what is in the text and has its bytes (`apps/web/src/ui/bot-attachments.tsx`, read by `apps/web/src/features/bots/bot-message-attachments.tsx`), and what is above the field (`apps/web/src/ui/bot-attachment-tray.tsx`, uploaded by `apps/web/src/features/bots/use-message-images.ts`). The field itself is `MessageComposer`, whose `images` holds the tray. The words, sizes and kept reads for every device are in `@sigo/bots` (`attachment-view.ts`, `bot-attachments.ts`).
 
 ## Structure
 
@@ -26,6 +26,8 @@ In code, Web and Desktop have what is in the text and has its bytes: `apps/web/s
 
 `picture` to `outsideFile` are in the text, `attached` to `attachedCannotSee` above the field. The opened picture, `Remove…`, the menu of `+` and the drop belong to the conversation boards.
 
+Above the field on Web and Desktop, while the words answer something: `Images do not go with an answer. They wait for your next message.` A file of another type that is dropped or chosen: `Iris does not take this type.` An image that cannot be opened: `This could not be opened. Choose another one.`
+
 Not on the board: a picture that was not read yet has its name in its place, and one that did not load says `Did not load. Try again` there. A file says `Saving…`, or `Not saved. Try again`, in the place of its size.
 
 ## Props mapping
@@ -33,7 +35,7 @@ Not on the board: a picture that was not read yet has its name in its place, and
 | Board      | Code                   | Notes                                                       |
 | ---------- | ---------------------- | ----------------------------------------------------------- |
 | `platform` | -                      | Separate Web and Mobile components                          |
-| `state`    | `attachments`, `lines` | From the records of the message; above the field pending    |
+| `state`    | `attachments`, `lines` | From the records of the message; above the field `images`   |
 | `computer` | Pending                | The computer that is named in a reason                      |
 | `bare`     | -                      | Board only: the conversation has the ground and the margins |
 

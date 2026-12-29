@@ -3,6 +3,7 @@ import {
   useChatAppsPage,
   type AccountBlock,
   type ChatAppsPageState,
+  type PermissionHint,
 } from "@sigo/chat-apps/headless";
 import type { DaemonRpcClient } from "@sigo/daemon-protocol";
 import { ChevronsUpDown } from "lucide-react";
@@ -143,6 +144,10 @@ function NextStep({
   );
 }
 
+function Hint({ hint: { text, label, url } }: { readonly hint: PermissionHint }) {
+  return <NextStep row={{ help: text, label, url }} busy={false} />;
+}
+
 /** One account: its state, its groups, and what ends it, by name and last. */
 function Account({
   account,
@@ -155,7 +160,7 @@ function Account({
   readonly botName: string;
   readonly onOpenModel: () => void;
 }) {
-  const { row, groups, groupsHint, editGroup, remove } = account;
+  const { row, hints, groups, groupsHint, editGroup, remove } = account;
   return (
     <section
       aria-label={account.label}
@@ -179,16 +184,14 @@ function Account({
           </span>
         </div>
         <NextStep row={row} busy={page.busy} />
+        {hints.map((hint) => (
+          <Hint key={hint.url} hint={hint} />
+        ))}
         {account.notice && <NoticeLine>{account.notice}</NoticeLine>}
       </div>
       {groups.length > 0 && (
         <BotSettingsSection label="Allowed groups" lined>
-          {groupsHint && (
-            <NextStep
-              row={{ help: groupsHint.text, label: groupsHint.label, url: groupsHint.url }}
-              busy={page.busy}
-            />
-          )}
+          {groupsHint && <Hint hint={groupsHint} />}
           {groups.map((group) => {
             const access = group.access === "read" ? "Can read" : "Answer only";
             return (

@@ -255,17 +255,24 @@ impl FakeLark {
                 next_event: 1,
             }),
         });
-        let server = Arc::clone(&api);
-        let task = tokio::spawn(async move {
-            while let Ok((socket, _)) = listener.accept().await {
-                tokio::spawn(Arc::clone(&server).serve(socket));
-            }
-        });
         Self {
+            task: listen(&api, listener),
             api,
             checkpoints: Checkpoints::default(),
-            task,
         }
+    }
+
+    /// The computer has no network: no connection comes about.
+    pub async fn leave_network(&mut self) {
+        self.task.abort();
+        // The address is free once the task is gone.
+        let _ = (&mut self.task).await;
+        self.disconnect().await;
+    }
+
+    pub async fn return_to_network(&mut self) {
+        let listener = TcpListener::bind(self.api.address).await.unwrap();
+        self.task = listen(&self.api, listener);
     }
 
     pub fn client(&self) -> crate::Lark {
@@ -642,6 +649,15 @@ impl FakeLark {
     }
 }
 
+fn listen(api: &Arc<Api>, listener: TcpListener) -> tokio::task::JoinHandle<()> {
+    let server = Arc::clone(api);
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            tokio::spawn(Arc::clone(&server).serve(socket));
+        }
+    })
+}
+
 impl Drop for FakeLark {
     fn drop(&mut self) {
         self.task.abort();
@@ -923,7 +939,8 @@ impl State {
                 json!({"code": 0, "msg": "success", "data": {"items": [listed_from_bot(sent)]}})
             }
             _ if path.starts_with(SEND) => {
-                let mut said = self.in_groups.iter().map(|(message, _)| message);
+                let in_groups = self.in_groups.iter().map(|(message, _)| message);
+                let mut said = in_groups.chain(&self.history);
                 match said.find(|message| path.rsplit('/').next() == message["message_id"].as_str()) {
                     Some(message) => {
                         json!({"code": 0, "msg": "success", "data": {"items": [message]}})

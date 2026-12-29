@@ -57,8 +57,9 @@ pub(crate) fn compute_cli_cursor_prefix_hash(
     let mut hasher = Sha256::new();
     // Sessions started with the owner's configuration may already contain private
     // instructions and tool results, and those of Claude Code before SIGO-1513 files that a
-    // message named. Re-seed them under the restricted launch policy.
-    hasher.update(b"sigo-cli-cursor-v3\0");
+    // message named. Those of Codex before SIGO-1496 may hold the text of a skill. Re-seed them
+    // under the restricted launch policy.
+    hasher.update(b"sigo-cli-cursor-v4\0");
     hasher.update(adapter.as_bytes());
     hasher.update(b"\0");
     hasher.update(model_id.as_str().trim().as_bytes());
