@@ -319,7 +319,7 @@ export function CommentComposer({
     <div
       ref={container}
       data-slot="comment-composer"
-      className="relative"
+      className="@container/composer relative"
       onKeyDownCapture={onFirstKey}
       onFocus={() => setFocused(true)}
       onBlur={onBlur}
@@ -355,7 +355,11 @@ export function CommentComposer({
             {files && <AttachButton onPress={pick} />}
             <span className="flex-1" />
             {onCancel && (
-              <Button variant="ghost" className={BUTTON_CLASS} onClick={onCancel}>
+              <Button
+                variant="ghost"
+                className={cn(BUTTON_CLASS, "@max-56/composer:px-2")}
+                onClick={onCancel}
+              >
                 Cancel
               </Button>
             )}
@@ -372,7 +376,14 @@ export function CommentComposer({
               }}
             >
               {submitLabel}
-              <span aria-hidden="true" className={cn("text-label", sendable && "text-fg-muted")}>
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "text-label",
+                  onCancel && "@max-56/composer:hidden",
+                  sendable && "text-fg-muted",
+                )}
+              >
                 {usesAppleKeyboard ? "\u2318\u23ce" : "Ctrl\u23ce"}
               </span>
             </Button>

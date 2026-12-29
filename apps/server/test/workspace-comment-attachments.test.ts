@@ -4,9 +4,11 @@ import {
   workspaceAttachmentR2Key,
 } from "@sigo/collab/schema";
 import { COLLAB_REVISIONS_MIGRATIONS } from "@sigo/collab/server";
+import { createDocumentId } from "@sigo/documents/contract";
+import { createWorkspaceDocumentsModule, documentComments } from "@sigo/documents/server";
 import { openNodeSqliteStore, runNamespaceMigrations } from "@sigo/sqlite-store";
 import { createTasksWorkspaceModule, TASKS_DO_MIGRATIONS } from "@sigo/tasks/server";
-import { WorkspaceStoreKernel } from "@sigo/workspaces/server";
+import { createProjectsWorkspaceModule, WorkspaceStoreKernel } from "@sigo/workspaces/server";
 import { expect, it, onTestFinished } from "vitest";
 
 import {
@@ -32,7 +34,9 @@ async function openStore(store = openNodeSqliteStore(":memory:")) {
     store,
     now: () => now,
     modules: [
-      createTasksWorkspaceModule(),
+      createProjectsWorkspaceModule(),
+      createTasksWorkspaceModule({ documentComments }),
+      createWorkspaceDocumentsModule(),
       createCollabRoomsWorkspaceModule({
         collabRooms: {} as DurableObjectNamespace<never>,
         cloudStorage: bucket,
@@ -83,15 +87,35 @@ async function openStore(store = openNodeSqliteStore(":memory:")) {
   };
 }
 
-it("keeps what a comment or a reply refers to, and sweeps what nothing refers to", async () => {
+const subjects = ["task", "document"] as const;
+
+async function createSubject(
+  s: Awaited<ReturnType<typeof openStore>>,
+  kind: (typeof subjects)[number],
+) {
+  const id = kind === "task" ? "task" : createDocumentId();
+  await s.send(`${kind}s.create`, { id, title: "Pay" }, "ada");
+  const subject = { kind, id };
+  const anchor = {
+    start: "AAEA",
+    end: "AAEB",
+    blockId: "p",
+    generation: 1,
+    quote: "Hello",
+    state: "anchored",
+  };
+  return { subject, ...(kind === "document" && { anchor }) };
+}
+
+it.each(subjects)("keeps referenced files through the weekly sweep on a %s", async (kind) => {
   const s = await openStore();
-  await s.send("tasks.create", { id: "task", title: "Pay" }, "ada");
+  const start = await createSubject(s, kind);
   const said = await s.upload("file-in-comment");
   const answered = await s.upload("file-in-reply");
   await s.upload("file-in-nothing");
   await s.send("comments.post", {
     id: "why",
-    subject: { kind: "task", id: "task" },
+    ...start,
     body: `Look:\n\n${said}`,
   });
   await s.send("comments.post", { id: "because", threadId: "why", body: answered });
@@ -193,3 +217,73 @@ it("counts what comments from before this version refer to", async () => {
   expect(s.has("file-of-old")).toBe(true);
   expect(s.has("file-of-deleted")).toBe(false);
 });
+
+it.each(subjects)(
+  "applies the same permissions, resolution, deletion and retention on a %s",
+  async (kind) => {
+    const s = await openStore();
+    const start = await createSubject(s, kind);
+    const post = { id: "why", ...start, body: "Private question" };
+    await expect(s.send("comments.post", post, "outsider")).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    const { seq } = await s.send("comments.post", post);
+    const snapshot = async (accountId = "ada") => {
+      const value = await s.kernel.pull({ accountId, sinceSeq: 0 });
+      if (value.mode !== "snapshot") throw new Error("Expected snapshot");
+      return (collection: string) =>
+        value.collections.find((c) => c.collection === collection)?.items;
+    };
+    await expect(
+      s.send("comments.edit", { id: "why", body: "Changed" }, "ada"),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await s.send("comments.edit", { id: "why", body: "Revised question" });
+    expect((await snapshot())("comments")).toMatchObject([{ id: "why", body: "Revised question" }]);
+    await s.send("comments.post", { id: "answer", body: "Because", threadId: "why" }, "ada");
+    await expect(s.send("comments.edit", { id: "answer", body: "No" })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    await expect(s.send("comments.delete", { id: "answer" })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    const settle = (resolution: object | null) =>
+      s.send("comments.setThreadResolution", { threadId: "why", resolution });
+    await expect(settle({ conclusionId: "why" })).rejects.toMatchObject({
+      code: "INVALID_MUTATION",
+    });
+    await settle({ conclusionId: "answer" });
+    expect((await snapshot())("comment_threads")).toMatchObject([
+      { resolution: { resolvedBy: "gus", conclusionId: "answer" } },
+    ]);
+    await settle(null);
+    expect((await snapshot())("comment_threads")).toMatchObject([{ resolution: null }]);
+    await settle({ conclusionId: null });
+    await s.send("comments.post", { id: "again", body: "But", threadId: "why" });
+    expect((await snapshot())("comment_threads")).toMatchObject([{ resolution: null }]);
+    const reaction = { commentId: "why", emoji: "👍", reacted: true };
+    await s.send("comments.setReaction", reaction);
+    await s.send("comments.setReaction", reaction);
+    expect((await snapshot())("comment_reactions")).toHaveLength(1);
+    await s.send("comments.delete", { id: "why" }, "ada");
+    const gone = await snapshot("gus");
+    expect(gone("comments")).toContainEqual(expect.objectContaining({ id: "why", body: null }));
+    expect(gone("comment_reactions")).toEqual([]);
+    await s.send("comments.restore", { id: "why" }, "ada");
+    expect((await snapshot())("comment_reactions")).toHaveLength(1);
+    await s.send("comments.delete", { id: "why" });
+    await s.send("comments.delete", { id: "again" });
+    await s.send("comments.delete", { id: "answer" }, "ada");
+    for (const accountId of ["gus", "ada"]) {
+      const current = await snapshot(accountId);
+      expect(current("comment_threads")).toEqual([]);
+      expect(current("comments")).toEqual([]);
+      const changes = await s.kernel.pull({ accountId, sinceSeq: seq });
+      expect(changes.mode).toBe("delta");
+      expect(JSON.stringify(changes)).not.toMatch(/Private question|Revised question|Because/);
+    }
+    await s.pass(31);
+    await expect(s.send("comments.restore", { id: "why" })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+  },
+);

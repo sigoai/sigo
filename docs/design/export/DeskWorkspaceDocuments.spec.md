@@ -39,14 +39,18 @@ Manifest records (`docs/design/manifest.json`):
 | state=backlinks, platform=desktop | desktop | partial | 1 |
 | state=backlinks, platform=web | web | partial | 1 |
 | state=suggestion, platform=desktop | desktop | not-started | 0 |
-| state=comments / comments-select / comments-new, platform=desktop, width=wide | desktop | partial | 1 |
-| state=comments-selected / comments-menu / comments-offline / comments-resolved / comments-end / comments-guest / comments-empty / tree-unread, platform=desktop, width=wide | desktop | not-started | 0 |
+| state=comments / comments-select / comments-new, platform=desktop, width=wide | desktop | partial | 0 |
+| state=comments-selected / comments-menu / comments-offline / comments-resolved / comments-guest / comments-empty, platform=desktop, width=wide | desktop | partial | 0 |
+| state=comments-end, platform=desktop, width=wide | desktop | partial | 0 |
+| state=tree-unread, platform=desktop, width=wide | desktop | not-started | 0 |
 | state=comments / comments-selected / comments-new, platform=desktop, width=narrow | desktop | not-started | 0 |
 | state=history, platform=desktop | desktop | implemented | 1 |
 | state=info, platform=desktop | desktop | partial | 1 |
 | state=suggestion, platform=web | web | not-started | 0 |
-| state=comments / comments-select / comments-new, platform=web, width=wide | web | partial | 1 |
-| state=comments-selected / comments-menu / comments-offline / comments-resolved / comments-end / comments-guest / comments-empty / tree-unread, platform=web, width=wide | web | not-started | 0 |
+| state=comments / comments-select / comments-new, platform=web, width=wide | web | implemented | 0 |
+| state=comments-selected / comments-menu / comments-offline / comments-resolved / comments-guest / comments-empty, platform=web, width=wide | web | implemented | 0 |
+| state=comments-end, platform=web, width=wide | web | partial | 0 |
+| state=tree-unread, platform=web, width=wide | web | not-started | 0 |
 | state=comments / comments-selected / comments-new, platform=web, width=narrow | web | not-started | 0 |
 | state=history, platform=web | web | implemented | 1 |
 | state=info, platform=web | web | partial | 1 |
@@ -118,12 +122,12 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 | platform=desktop, state=comments-offline, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-offline__width-wide.light.png` |
 | platform=desktop, state=comments-resolved, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-resolved__width-wide.dark.png` |
 | platform=desktop, state=comments-resolved, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-resolved__width-wide.light.png` |
-| platform=desktop, state=comments-end, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-end__width-wide.dark.png` |
-| platform=desktop, state=comments-end, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-end__width-wide.light.png` |
 | platform=desktop, state=comments-guest, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-guest__width-wide.dark.png` |
 | platform=desktop, state=comments-guest, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-guest__width-wide.light.png` |
 | platform=desktop, state=comments-empty, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-empty__width-wide.dark.png` |
 | platform=desktop, state=comments-empty, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-empty__width-wide.light.png` |
+| platform=desktop, state=comments-end, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-end__width-wide.dark.png` |
+| platform=desktop, state=comments-end, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-end__width-wide.light.png` |
 | platform=desktop, state=tree-unread, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-tree-unread__width-wide.dark.png` |
 | platform=desktop, state=tree-unread, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-tree-unread__width-wide.light.png` |
 | platform=desktop, state=comments, width=narrow | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments__width-narrow.dark.png` |
@@ -152,12 +156,12 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 | platform=web, state=comments-offline, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-offline__width-wide.light.png` |
 | platform=web, state=comments-resolved, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-resolved__width-wide.dark.png` |
 | platform=web, state=comments-resolved, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-resolved__width-wide.light.png` |
-| platform=web, state=comments-end, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-end__width-wide.dark.png` |
-| platform=web, state=comments-end, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-end__width-wide.light.png` |
 | platform=web, state=comments-guest, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-guest__width-wide.dark.png` |
 | platform=web, state=comments-guest, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-guest__width-wide.light.png` |
 | platform=web, state=comments-empty, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-empty__width-wide.dark.png` |
 | platform=web, state=comments-empty, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-empty__width-wide.light.png` |
+| platform=web, state=comments-end, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-end__width-wide.dark.png` |
+| platform=web, state=comments-end, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-end__width-wide.light.png` |
 | platform=web, state=tree-unread, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-tree-unread__width-wide.dark.png` |
 | platform=web, state=tree-unread, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-tree-unread__width-wide.light.png` |
 | platform=web, state=comments, width=narrow | dark | `DeskWorkspaceDocuments/platform-web__state-comments__width-narrow.dark.png` |
