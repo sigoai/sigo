@@ -112,7 +112,7 @@ where
         let detail = self.state.get_routine(&id).await.map_err(trailer)?;
         Ok(GetRoutineResponse {
             routine: Some(detail.routine.into()),
-            outputs: detail.outputs.into_iter().map(Into::into).collect(),
+            hits: detail.hits.into_iter().map(Into::into).collect(),
         })
     }
 

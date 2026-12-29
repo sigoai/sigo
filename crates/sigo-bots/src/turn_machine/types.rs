@@ -312,9 +312,11 @@ pub enum ConversationKind {
 #[serde(rename_all = "snake_case")]
 pub enum OwnerScope {
     Main,
+    Routine,
 }
 
 impl ConversationKind {
+    pub const ROUTINE: Self = Self::Owner(OwnerScope::Routine);
     pub const MAIN: Self = Self::Owner(OwnerScope::Main);
 
     pub fn is_outside(self) -> bool {

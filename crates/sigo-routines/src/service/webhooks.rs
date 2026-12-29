@@ -201,7 +201,7 @@ impl RoutinesServiceState {
             });
         }
 
-        // 6. Persist as `queued` first, then execute and atomically commit output + `processed`.
+        // 6. Persist as `queued` first, then execute and atomically commit hit + `processed`.
 
         let received_at = delivery.received_at;
         let summary_clone = compact_summary.clone();
@@ -239,7 +239,7 @@ impl RoutinesServiceState {
             outcome: WebhookOutcome::Processed,
             routine_id: Some(routine.id),
             turn_id: match run_result {
-                RunResult::Executed(output) => output.turn_id,
+                RunResult::Executed(hit) => Some(hit.turn_id),
                 RunResult::Paused | RunResult::Duplicate => None,
             },
             coalesced_count: None,

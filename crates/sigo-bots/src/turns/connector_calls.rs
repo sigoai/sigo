@@ -249,10 +249,10 @@ impl TurnEngine {
         };
         let found = connectors
             .search_tools(ToolSearch {
-                conversation: if kind == crate::ConversationKind::MAIN {
-                    ConversationKind::Owner
-                } else {
+                conversation: if kind.is_outside() {
                     ConversationKind::OutsideRead
+                } else {
+                    ConversationKind::Owner
                 },
                 bot_id: bot_id.clone(),
                 query: text("query").unwrap_or_default().to_owned(),
@@ -499,7 +499,7 @@ impl TurnEngine {
         let kind = match store.get_turn(turn_id).await {
             Ok(Some(turn)) if &turn.bot_id == bot_id => {
                 match store.conversation_kind(&turn.conversation_id).await {
-                    Ok(Some(crate::ConversationKind::MAIN)) => ConversationKind::Owner,
+                    Ok(Some(crate::ConversationKind::Owner(_))) => ConversationKind::Owner,
                     Ok(Some(crate::ConversationKind::Outside(crate::OutsideAccess::Read))) => {
                         ConversationKind::OutsideRead
                     }

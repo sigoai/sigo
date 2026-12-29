@@ -10,9 +10,9 @@ import {
   type RoutineTriggerInput,
 } from "./contract-triggers.ts";
 import {
-  routineOutputRecordSchema,
+  routineHitSchema,
   routineSummarySchema,
-  type RoutineOutputRecord,
+  type RoutineHit,
   type RoutineSummary,
 } from "./contract-types.ts";
 
@@ -46,11 +46,11 @@ export const getRoutineRequestSchema: z.ZodType<GetRoutineRequest> = z.object({
 
 export interface GetRoutineResponse {
   readonly routine: RoutineSummary;
-  readonly outputs: readonly RoutineOutputRecord[];
+  readonly hits: readonly RoutineHit[];
 }
 export const getRoutineResponseSchema: z.ZodType<GetRoutineResponse> = z.object({
   routine: routineSummarySchema,
-  outputs: z.array(routineOutputRecordSchema),
+  hits: z.array(routineHitSchema),
 });
 
 export interface CreateRoutineRequest {
@@ -170,14 +170,14 @@ export interface RunRoutineNowResponse {
   readonly executed: boolean;
   readonly queued: boolean;
   readonly turnId?: string | undefined;
-  readonly output?: RoutineOutputRecord | undefined;
+  readonly hit?: RoutineHit | undefined;
   readonly reason?: string | undefined;
 }
 export const runRoutineNowResponseSchema: z.ZodType<RunRoutineNowResponse> = z.object({
   executed: z.boolean(),
   queued: z.boolean(),
   turnId: z.string().min(1).max(128).optional(),
-  output: routineOutputRecordSchema.optional(),
+  hit: routineHitSchema.optional(),
   reason: z.string().max(400).optional(),
 });
 

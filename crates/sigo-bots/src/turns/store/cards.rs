@@ -264,8 +264,17 @@ impl TurnStore {
                     None,
                     false,
                 )?;
-                let main = super::machine::kind_for(&tx, &bot_id, &act_item.conversation_id)?
-                    == crate::ConversationKind::MAIN;
+                let kind = super::machine::kind_for(&tx, &bot_id, &act_item.conversation_id)?;
+                let main = kind == crate::ConversationKind::MAIN;
+                if kind == crate::ConversationKind::ROUTINE {
+                    sigo_routines::report_turn_tx(
+                        &tx,
+                        &bot_id,
+                        &turn_id,
+                        &reply_text,
+                        finished_at,
+                    )?;
+                }
                 appended.push(act_item);
 
                 if !reply_text.is_empty() {

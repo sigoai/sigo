@@ -27,6 +27,20 @@ pub trait BotDirectoryPort: Send + Sync + 'static {
     ) -> sigo_types::BoxFuture<'a, Result<bool, DomainError>>;
 }
 
+/// A first turn in a new private owner conversation. Both IDs are reserved before dispatch.
+pub struct RoutineTurn {
+    pub operation_id: sigo_types::id::OperationId,
+    pub bot_id: BotId,
+    pub turn_id: sigo_types::id::TurnId,
+    pub conversation_id: sigo_types::id::ConversationId,
+    pub instructions: String,
+    pub context: String,
+}
+
+pub trait RoutineTurnPort: Send + Sync {
+    fn start(&self, turn: RoutineTurn) -> sigo_types::BoxFuture<'_, Result<(), DomainError>>;
+}
+
 /// Immutable dependencies and configuration for `RoutinesServiceState`.
 #[derive(Clone)]
 pub struct Config {

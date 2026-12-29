@@ -245,6 +245,7 @@ impl Computer {
         let turns = &self.bots.core.turn_store;
         let admission = turns
             .insert_user_turn_and_message(InsertUserTurnInput {
+                routine_context: None,
                 conversation_id: sigo_types::id::ConversationId::owner(bot_id),
                 speaker: None,
                 bot_id: bot_id.clone(),

@@ -14,7 +14,7 @@ import {
 } from "./contract-triggers.ts";
 
 /** Migration namespace for the `@sigo/routines` bounded context (ADR-0031). */
-// ---- Condition State, Routine Summary & Output Records ----
+// ---- Condition State, Routine Summary & Hits ----
 
 export interface ConditionStateSnapshot {
   readonly state: ConditionStateKind;
@@ -84,27 +84,51 @@ export const routineSummarySchema: z.ZodType<RoutineSummary> = z.object({
   disabledReason: z.string().max(1000).nullable(),
 });
 
-export interface RoutineOutputRecord {
+export interface RoutineHit {
   readonly id: string;
   readonly routineId: string;
   readonly botId: string;
-  readonly turnId: string | null;
+  readonly turnId: string;
+  readonly conversationId: string;
   readonly triggerKind: RoutineTriggerKind;
   readonly triggerSummary: string;
-  readonly outputText: string;
+  readonly scheduledFor: number;
+  readonly manual: boolean;
   readonly tainted: boolean;
   readonly pushSuppressedReason: "cooldown" | "bot_muted" | "paused" | null;
   readonly createdAt: number;
+  readonly finishedAt: number | null;
+  readonly state:
+    | { readonly kind: "working" | "nothingToReport" | "superseded" }
+    | { readonly kind: "reported"; readonly report: string }
+    | {
+        readonly kind: "waiting";
+        readonly reason: "model" | "capacity" | "paused" | "offline" | "decision" | "quota";
+      }
+    | { readonly kind: "failed"; readonly reason: string; readonly nextStep: string };
 }
-
-export const routineOutputRecordSchema: z.ZodType<RoutineOutputRecord> = z.object({
+export const routineHitSchema: z.ZodType<RoutineHit> = z.object({
   id: z.string().min(1).max(128),
   routineId: z.string().regex(routineIdPattern),
   botId: z.string().regex(botIdPattern),
-  turnId: z.string().min(1).max(128).nullable(),
+  turnId: z.string().min(1).max(128),
+  conversationId: z.string().min(1).max(128),
+  scheduledFor: z.number().int(),
+  manual: z.boolean(),
+  finishedAt: z.number().int().nullable(),
   triggerKind: routineTriggerKindSchema,
   triggerSummary: z.string().max(1000),
-  outputText: z.string().max(16_000),
+  state: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("working") }),
+    z.object({
+      kind: z.literal("waiting"),
+      reason: z.enum(["model", "capacity", "paused", "offline", "decision", "quota"]),
+    }),
+    z.object({ kind: z.literal("reported"), report: z.string() }),
+    z.object({ kind: z.literal("nothingToReport") }),
+    z.object({ kind: z.literal("failed"), reason: z.string(), nextStep: z.string() }),
+    z.object({ kind: z.literal("superseded") }),
+  ]),
   tainted: z.boolean(),
   pushSuppressedReason: z.enum(["cooldown", "bot_muted", "paused"]).nullable(),
   createdAt: z.number().int(),

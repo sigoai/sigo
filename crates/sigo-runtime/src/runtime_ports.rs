@@ -238,6 +238,23 @@ impl ConnectorsPort for ConnectorsAdapter {
     }
 }
 
+pub(crate) struct RoutineStarter(pub std::sync::Weak<sigo_bots::BotsServiceState>);
+
+impl sigo_routines::RoutineTurnPort for RoutineStarter {
+    fn start(&self, turn: sigo_routines::RoutineTurn) -> BoxFuture<'_, Result<(), DomainError>> {
+        Box::pin(async move {
+            let bots = self.0.upgrade().ok_or_else(|| {
+                DomainError::new(
+                    sigo_types::error::ErrorKind::Unavailable,
+                    "runtime_unavailable",
+                    "Restart Sigo to resume this Routine.",
+                )
+            })?;
+            bots.turns.start_routine_turn(turn).await
+        })
+    }
+}
+
 /// Adapts `RoutinesServiceState` to the Bots `RoutinesPort`.
 pub(crate) struct RoutinesAdapter {
     state: Arc<RoutinesServiceState>,

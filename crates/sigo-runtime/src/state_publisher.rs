@@ -278,7 +278,7 @@ impl RuntimeStatePublisher {
             &bots_by_id,
             cards,
             tasks,
-            &routines_snapshot.pushable_outputs,
+            &routines_snapshot.pushable_reports,
         );
         let mut chat_demand = false;
         for account in accounts {

@@ -438,7 +438,7 @@ impl TurnEngine {
         kind: crate::ConversationKind,
     ) -> Result<ResolvedBrainTarget, BrainTargetError> {
         let target = self.resolve_brain_target(bot).await?;
-        if kind != crate::ConversationKind::MAIN && !target.isolated_for_outside() {
+        if kind.is_outside() && !target.isolated_for_outside() {
             return Err(super::OutsideError::ModelNotIsolated.into());
         }
         Ok(target)

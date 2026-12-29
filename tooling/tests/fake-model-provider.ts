@@ -23,10 +23,11 @@ export interface AnthropicReply {
   disconnected(): boolean;
   send(text: string): void;
   finish(): void;
+  call(name: string, input: object): void;
 }
 
 export interface FakeModelProviderOptions {
-  readonly onAnthropicReply?: (reply: AnthropicReply) => void;
+  readonly onAnthropicReply?: (reply: AnthropicReply, body: unknown) => void;
   readonly validApiKeys: readonly string[];
   readonly replyText?:
     | ((input: { readonly model: string; readonly body: unknown }) => string)
@@ -95,6 +96,24 @@ function startAnthropicReply(
     disconnected: () => response.destroyed,
     send(text) {
       emit("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
+    },
+    call(name, input) {
+      emit("content_block_stop", { index: 0 });
+      emit("content_block_start", {
+        index: 1,
+        content_block: { type: "tool_use", id: crypto.randomUUID(), name, input: {} },
+      });
+      emit("content_block_delta", {
+        index: 1,
+        delta: { type: "input_json_delta", partial_json: JSON.stringify(input) },
+      });
+      emit("content_block_stop", { index: 1 });
+      emit("message_delta", {
+        delta: { stop_reason: "tool_use", stop_sequence: null },
+        usage: { output_tokens: 8 },
+      });
+      emit("message_stop");
+      response.end();
     },
     finish() {
       emit("content_block_stop", { index: 0 });
@@ -288,7 +307,7 @@ export async function startFakeModelProvider(
         typeof replyText === "function" ? replyText({ model, body: parsedBody }) : replyText;
       if (isAnthropic) {
         const reply = startAnthropicReply(res, model, parsedBody.stream === true);
-        if (options.onAnthropicReply) return options.onAnthropicReply(reply);
+        if (options.onAnthropicReply) return options.onAnthropicReply(reply, parsedBody);
         reply.send(text);
         return reply.finish();
       }

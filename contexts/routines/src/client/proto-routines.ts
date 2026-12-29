@@ -31,7 +31,7 @@ import {
   type UpdateRoutineResponse,
 } from "../contract.ts";
 import {
-  decodeProtoRoutineOutput,
+  decodeProtoRoutineHit,
   decodeProtoRoutineSummary,
   encodeProtoSealedDelivery,
   encodeProtoTriggerInput,
@@ -67,7 +67,7 @@ export async function getRoutine(
   if (!resp.routine) throw new Error("Missing routine in GetRoutineResponse.");
   return {
     routine: decodeProtoRoutineSummary(resp.routine),
-    outputs: resp.outputs.map(decodeProtoRoutineOutput),
+    hits: resp.hits.map(decodeProtoRoutineHit),
   };
 }
 
@@ -190,7 +190,7 @@ export async function runRoutineNow(
     executed: resp.executed,
     queued: resp.queued,
     ...(resp.turnId.length > 0 && { turnId: resp.turnId }),
-    ...(resp.output && { output: decodeProtoRoutineOutput(resp.output) }),
+    ...(resp.hit && { hit: decodeProtoRoutineHit(resp.hit) }),
     ...(resp.reason.length > 0 && { reason: resp.reason }),
   });
 }

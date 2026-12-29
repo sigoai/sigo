@@ -624,7 +624,7 @@ A persistent digital teammate owned by one account, with a name, avatar, soul (`
 _Avoid_: Local bot, cloud bot (as distinct bot types), robot, owner bot
 
 **Bot conversation**:
-A conversation between a bot and its owner. A Bot has one **Main conversation**, a **Task conversation** for each Task assigned to it, and any number of **Side conversations**. Each keeps its own context and runs its own turns, and none waits for another. A Bot conversation need not belong to a Task, but work always does: in every one of them the Bot causes work only by creating, changing or assigning a Task. Other people talk to the bot in **Outside conversations** ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet: today a Bot has a single conversation with its owner, and the decisions about every Task appear in it).
+A conversation between a bot and its owner. A Bot has one **Main conversation**, a **Routine conversation** for each started hit, a **Task conversation** for each Task assigned to it, and any number of **Side conversations**. Each keeps its own context and runs its own turns, and none waits for another. A Bot conversation need not belong to a Task, but work always does: in every one of them the Bot causes work only by creating, changing or assigning a Task. Other people talk to the bot in **Outside conversations** ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), Task conversations are still proposed).
 _Avoid_: Thread (comments and chat apps have threads), bot session, chat room, home conversation (**Bot home** is the panel beside it)
 
 **Main conversation**:
@@ -745,6 +745,12 @@ _Avoid_: Skill list
 **Routine**:
 A standing job owned by a bot pairing one trigger with natural-language instructions for the bot to evaluate and act on when the trigger fires. User-facing settings group these under **`Triggers and automations`** ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md)).
 _Avoid_: Cron job, strategy, background script
+
+**Routine hit**:
+One occurrence of a Routine, due to a Trigger or `Start now`. A hit keeps its original due time and the outcome of its first turn.
+
+**Routine conversation**:
+A private Bot conversation for one Routine hit. Its first turn is the **Routine turn**. The Bot reads the owner's instructions and Sigo's trigger details. The final reply becomes the report ([ADR-0122](./docs/adr/0122-routine-conversations.md)).
 
 **Trigger**:
 The event source that wakes a routine: a `Schedule`, a deterministic `Condition` (evaluated without calling a model and armed with hysteresis), or an inbound `Webhook`.

@@ -323,7 +323,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         other => panic!("expected webhook trigger, got {other:?}"),
     };
 
-    // 2. Run now records one output.
+    // 2. Start now records one hit.
     let run_now = client
         .run_routine_now(
             &RunRoutineNowRequest {
@@ -335,7 +335,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         .await
         .unwrap();
     assert!(run_now.executed);
-    assert!(run_now.output.is_some());
+    assert!(run_now.hit.is_some());
     let detail1 = client
         .get_routine(
             &GetRoutineRequest {
@@ -345,7 +345,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         )
         .await
         .unwrap();
-    assert_eq!(detail1.outputs.len(), 1);
+    assert_eq!(detail1.hits.len(), 1);
 
     // 3. Public endpoint DTO exposes ingress public key; seal invalid and valid deliveries.
     let endpoint = state
@@ -452,7 +452,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         )
         .await
         .unwrap();
-    assert_eq!(detail2.outputs.len(), 2);
+    assert_eq!(detail2.hits.len(), 2);
 
     // 4. Condition routine arms, version CAS rejects stale update, then fires when dirty.
     let created_cond = client
@@ -580,7 +580,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         cond_after.routine.unwrap().condition_state.unwrap().state,
         "triggered"
     );
-    assert_eq!(cond_after.outputs.len(), 1);
+    assert_eq!(cond_after.hits.len(), 1);
 
     // 5. Reopen the service shell on the same SQLite database; dedup survives restart.
     drop(client);
@@ -629,7 +629,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         )
         .await
         .unwrap();
-    assert_eq!(wh_after.outputs.len(), 2);
+    assert_eq!(wh_after.hits.len(), 2);
 
     // 6. Toggle, delete, and missing get.
     let sched = client
@@ -658,6 +658,67 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         .unwrap();
     let sched_id = sched.routine.as_ref().unwrap().id.clone();
     assert!(sched.routine.as_ref().unwrap().has_next_run_at);
+    let due = sched.routine.unwrap().next_run_at;
+    let starts = Arc::new(FakeStarter::default());
+    restarted.set_turn_starter(Arc::<FakeStarter>::clone(&starts));
+    clock.set(UnixMs(due + 3_600_000));
+    tokio::join!(restarted.tick_due_work(), restarted.tick_due_work());
+    let detail = client
+        .get_routine(
+            &GetRoutineRequest {
+                routine_id: sched_id.clone(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(detail.hits.len(), 1);
+    assert_eq!(detail.hits[0].scheduled_for, due);
+    assert!(detail.routine.unwrap().next_run_at > clock.now().0);
+    {
+        let calls = starts.0.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].instructions, "Run every 5 min.");
+        assert_eq!(calls[0].turn_id.as_str(), detail.hits[0].turn_id);
+        assert_eq!(
+            calls[0].conversation_id.as_str(),
+            detail.hits[0].conversation_id
+        );
+    }
+    client
+        .set_bot_routine_mute(
+            &SetBotRoutineMuteRequest {
+                bot_id: bot_id.clone(),
+                muted: false,
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    let mut connection = rusqlite::Connection::open(state_dir.join("bots.sqlite")).unwrap();
+    let id = detail.hits[0].turn_id.parse().unwrap();
+    let bot = bot_id.parse().unwrap();
+    let tx = connection.transaction().unwrap();
+    sigo_routines::report_turn_tx(&tx, &bot, &id, "Lost reply", clock.now().0).unwrap();
+    tx.rollback().unwrap();
+    assert_eq!(
+        restarted
+            .runtime_snapshot(clock.now().0)
+            .await
+            .pushable_reports,
+        []
+    );
+    let tx = connection.transaction().unwrap();
+    sigo_routines::report_turn_tx(&tx, &bot, &id, "Committed reply", clock.now().0).unwrap();
+    sigo_routines::report_turn_tx(&tx, &bot, &id, "Duplicate", clock.now().0).unwrap();
+    tx.commit().unwrap();
+    let reports = restarted
+        .runtime_snapshot(clock.now().0)
+        .await
+        .pushable_reports;
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0].report, "Committed reply");
+    assert_eq!(reports[0].turn_id, id);
     let toggled = client
         .toggle_routine(
             &ToggleRoutineRequest {
@@ -1048,4 +1109,16 @@ async fn a_moved_webhook_routine_rejects_deliveries_until_its_secret_is_entered_
         "{accepted}"
     );
     let _ = fs::remove_dir_all(&state_dir);
+}
+
+#[derive(Default)]
+struct FakeStarter(Mutex<Vec<sigo_routines::RoutineTurn>>);
+
+impl sigo_routines::RoutineTurnPort for FakeStarter {
+    fn start(&self, turn: sigo_routines::RoutineTurn) -> BoxFuture<'_, Result<(), DomainError>> {
+        Box::pin(async move {
+            self.0.lock().unwrap().push(turn);
+            Ok(())
+        })
+    }
 }

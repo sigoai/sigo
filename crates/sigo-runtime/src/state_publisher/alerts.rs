@@ -2,10 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 use sigo_bots::DecisionCardView;
-use sigo_routines::PushableRoutineOutput;
-use sigo_types::id::{
-    BotId, DecisionCardId, EnvironmentId, RoutineId, RoutineOutputId, TaskId, TurnId,
-};
+use sigo_routines::PushableRoutineReport;
+use sigo_types::id::{BotId, DecisionCardId, EnvironmentId, RoutineId, TaskId, TurnId};
 
 use super::Bot;
 
@@ -18,7 +16,6 @@ pub(super) enum AlertSource {
     /// The second part names the decision within its Task, so that the next one is another alert.
     Task(TaskId, String),
     RoutineTurn(RoutineId, TurnId),
-    RoutineOutput(RoutineId, RoutineOutputId),
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -207,7 +204,7 @@ pub(super) fn build_alerts(
     bots: &HashMap<&BotId, &Bot>,
     cards: &[DecisionCardView],
     tasks: &[ShownTask],
-    outputs: &[PushableRoutineOutput],
+    reports: &[PushableRoutineReport],
 ) -> Vec<Alert> {
     let mut alerts = Vec::new();
     for card in cards {
@@ -245,20 +242,18 @@ pub(super) fn build_alerts(
         });
     }
     alerts.extend(build_task_alerts(environment_id, bots, tasks));
-    for output in outputs {
+    for output in reports {
         let Some(bot) = bots.get(&output.bot_id) else {
             continue;
         };
-        let source = match &output.turn_id {
-            Some(turn) => AlertSource::RoutineTurn(output.routine_id.clone(), turn.clone()),
-            None => AlertSource::RoutineOutput(output.routine_id.clone(), output.output_id.clone()),
-        };
-        let trimmed = output.output_text.trim();
-        let tail_line = if trimmed.is_empty() {
-            "Routine completed.".to_owned()
-        } else {
-            trimmed.to_owned()
-        };
+        let source = AlertSource::RoutineTurn(output.routine_id.clone(), output.turn_id.clone());
+        let tail_line = output
+            .report
+            .trim()
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .to_owned();
         let created_at = u64::try_from(output.created_at).unwrap_or(0);
         alerts.push(Alert {
             category: "delivery",
@@ -269,7 +264,7 @@ pub(super) fn build_alerts(
             card_version: 1,
             task_id: None,
             task_number: None,
-            message: format!("{} · {}", output.routine_name, output.trigger_summary),
+            message: output.routine_name.clone(),
             tail: vec![tail_line],
             options: Vec::new(),
             created_at,

@@ -2,11 +2,12 @@ import {
   ConditionSourceSchema,
   ConditionTriggerSchema,
   createProto,
+  RoutineWaitReason,
   ScheduleTriggerSchema,
   WebhookTriggerInputSchema,
   type MessageInit,
   type ConditionStateSnapshot as ProtoConditionStateSnapshot,
-  type RoutineOutputRecord as ProtoRoutineOutputRecord,
+  type RoutineHit as ProtoRoutineHit,
   type RoutineSummary as ProtoRoutineSummary,
   type RoutineTrigger as ProtoRoutineTrigger,
   type RoutineTriggerInput as ProtoRoutineTriggerInput,
@@ -17,10 +18,10 @@ import {
   conditionOperatorSchema,
   conditionStateSnapshotSchema,
   repositoryConditionMetricSchema,
-  routineOutputRecordSchema,
+  routineHitSchema,
   routineSummarySchema,
   type ConditionStateSnapshot,
-  type RoutineOutputRecord,
+  type RoutineHit,
   type RoutineSummary,
   type RoutineTrigger,
   type RoutineTriggerInput,
@@ -177,17 +178,36 @@ export function decodeProtoRoutineSummary(proto: ProtoRoutineSummary): RoutineSu
   });
 }
 
-export function decodeProtoRoutineOutput(proto: ProtoRoutineOutputRecord): RoutineOutputRecord {
-  return routineOutputRecordSchema.parse({
+export function decodeProtoRoutineHit(proto: ProtoRoutineHit): RoutineHit {
+  const state = proto.state;
+  const reasons: Readonly<Record<number, string | null>> = {
+    [RoutineWaitReason.UNSPECIFIED]: null,
+    [RoutineWaitReason.MODEL]: "model",
+    [RoutineWaitReason.CAPACITY]: "capacity",
+    [RoutineWaitReason.PAUSED]: "paused",
+    [RoutineWaitReason.OFFLINE]: "offline",
+    [RoutineWaitReason.DECISION]: "decision",
+    [RoutineWaitReason.QUOTA]: "quota",
+  };
+  return routineHitSchema.parse({
     id: proto.id,
     routineId: proto.routineId,
     botId: proto.botId,
-    turnId: proto.hasTurnId ? proto.turnId : null,
+    turnId: proto.turnId,
+    conversationId: proto.conversationId,
+    scheduledFor: proto.scheduledFor,
+    manual: proto.manual,
+    finishedAt: proto.finishedAt || null,
     triggerKind: proto.triggerKind,
     triggerSummary: proto.triggerSummary,
-    outputText: proto.outputText,
+    state: {
+      kind: state.case,
+      ...(state.case === "reported" && { report: state.value }),
+      ...(state.case === "waiting" && { reason: reasons[state.value] }),
+      ...(state.case === "failed" && state.value),
+    },
     tainted: proto.tainted,
-    pushSuppressedReason: proto.hasPushSuppressedReason ? proto.pushSuppressedReason : null,
+    pushSuppressedReason: proto.pushSuppressedReason || null,
     createdAt: proto.createdAt,
   });
 }

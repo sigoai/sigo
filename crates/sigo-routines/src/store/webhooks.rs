@@ -1,10 +1,9 @@
 use super::{
     ConditionStateSnapshot, InboundDeliveryRecord, InsertRoutineProposal, OptionalExtension,
-    PushableRoutineOutput, RoutineOutputRecord, RoutineProposalRecord, RoutineStore,
-    RoutineTrigger, StoreError, WebhookEndpointRecord, create_uninitialized_condition_state,
-    decrypt_webhook_row, encode_trigger_json, map_delivery_row, map_output_row,
-    map_raw_webhook_row, params, query_condition_state, query_routine_by_id,
-    query_webhook_endpoint,
+    PushableRoutineReport, RoutineHit, RoutineProposalRecord, RoutineStore, RoutineTrigger,
+    StoreError, WebhookEndpointRecord, create_uninitialized_condition_state, decrypt_webhook_row,
+    encode_trigger_json, map_delivery_row, map_hit_row, map_raw_webhook_row, params,
+    query_condition_state, query_routine_by_id, query_webhook_endpoint,
 };
 use sigo_types::id::{
     BotId, DecisionCardId, OperationId, RoutineId, RoutineProposalId, WebhookDeliveryId,
@@ -397,119 +396,91 @@ impl RoutineStore {
         }).await
     }
 
-    /// Atomically deduplicates `operation_id` in `routine_execution_ledger`, records the output
-    /// row in `routine_outputs`, updates `routine_routines.last_fired_at`/`last_notified_at`/
-    /// `next_run_at`, and optionally marks a webhook delivery as `processed`.
-    ///
-    /// Returns `Ok(true)` if newly committed, or `Ok(false)` if `operation_id` already ran
-    /// (preventing cross-restart double-firing).
-    pub(crate) async fn record_execution_atomic(
+    pub(crate) async fn record_hit(
         &self,
-        operation_id: &OperationId,
-        output: RoutineOutputRecord,
-        fired_at: i64,
-        notified_at: Option<i64>,
+        operation_id: OperationId,
+        hit: RoutineHit,
+        routine: crate::RoutineSummary,
+        trigger_input: String,
         next_run_at: Patch<Option<i64>>,
         delivery_id: Option<WebhookDeliveryId>,
     ) -> Result<bool, StoreError> {
-        let operation_id = operation_id.to_owned();
         self.sqlite.write_async(move |conn| {
             let tx = conn.transaction()?;
             let inserted = tx.execute(
                 "INSERT OR IGNORE INTO routine_execution_ledger (operation_id, routine_id, trigger_kind, created_at)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![operation_id.as_str(), output.routine_id.as_str(), output.trigger_kind, fired_at],
+                 SELECT ?1, id, trigger_kind, ?2 FROM routine_routines WHERE id = ?3 AND version = ?4
+                   AND (?5 OR (enabled AND (trigger_kind != 'schedule' OR next_run_at = ?6)))",
+                params![operation_id.as_str(), hit.created_at, hit.routine_id.as_str(), routine.version, hit.manual, hit.scheduled_for],
             )?;
             if inserted == 0 {
-                // Already executed prior to restart: advance next_run_at if needed without double-recording!
-                if let Patch::Set(next_at) = next_run_at {
-                    tx.execute(
-                        "UPDATE routine_routines SET next_run_at = ?1, updated_at = ?2 WHERE id = ?3",
-                        params![next_at, fired_at, output.routine_id.as_str()],
-                    )?;
-                }
-                if let Some(ref did) = delivery_id {
-                    tx.execute(
-                        "UPDATE routine_inbound_deliveries SET status = 'processed', processed_at = ?1 WHERE delivery_id = ?2",
-                        params![fired_at, did.as_str()],
-                    )?;
-                }
-                tx.commit()?;
                 return Ok(false);
             }
-
             tx.execute(
-                "INSERT INTO routine_outputs (
-                    id, routine_id, bot_id, turn_id, trigger_kind, trigger_summary,
-                    output_text, tainted, push_suppressed_reason, created_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                params![
-                    output.id.as_str(),
-                    output.routine_id.as_str(),
-                    output.bot_id.as_str(),
-                    output.turn_id.as_ref().map(sigo_types::id::TurnId::as_str),
-                    output.trigger_kind,
-                    output.trigger_summary,
-                    output.output_text,
-                    i32::from(output.tainted),
-                    output.push_suppressed_reason,
-                    output.created_at,
-                ],
+                "INSERT INTO routine_hits (
+                    id, operation_id, routine_id, bot_id, turn_id, conversation_id, name, instructions,
+                    trigger_kind, trigger_summary, trigger_input, manual, scheduled_for, created_at, tainted, status
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 'waiting')",
+                params![hit.id.as_str(), operation_id.as_str(), hit.routine_id.as_str(), hit.bot_id.as_str(),
+                    hit.turn_id.as_str(), hit.conversation_id.as_str(), routine.name,
+                    routine.instructions, hit.trigger_kind, hit.trigger_summary, trigger_input, hit.manual, hit.scheduled_for, hit.created_at, hit.tainted],
             )?;
-
-            match next_run_at {
-                Patch::Set(next_at) => {
-                    tx.execute(
-                        "UPDATE routine_routines
-                         SET last_fired_at = ?1,
-                             last_notified_at = COALESCE(?2, last_notified_at),
-                             next_run_at = ?3,
-                             updated_at = ?1
-                         WHERE id = ?4",
-                        params![fired_at, notified_at, next_at, output.routine_id.as_str()],
-                    )?;
-                }
-                Patch::Keep => {
-                    tx.execute(
-                        "UPDATE routine_routines
-                         SET last_fired_at = ?1,
-                             last_notified_at = COALESCE(?2, last_notified_at),
-                             updated_at = ?1
-                         WHERE id = ?3",
-                        params![fired_at, notified_at, output.routine_id.as_str()],
-                    )?;
-                }
-            }
-
-            if let Some(ref did) = delivery_id {
+            let (advance, next) = match next_run_at {
+                Patch::Set(next) => (true, next),
+                Patch::Keep => (false, None),
+            };
+            tx.execute(
+                "UPDATE routine_routines SET last_fired_at = ?1, updated_at = ?1,
+                 next_run_at = CASE WHEN ?2 THEN ?3 ELSE next_run_at END WHERE id = ?4",
+                params![hit.created_at, advance, next, hit.routine_id.as_str()],
+            )?;
+            if let Some(did) = delivery_id {
                 tx.execute(
                     "UPDATE routine_inbound_deliveries SET status = 'processed', processed_at = ?1 WHERE delivery_id = ?2",
-                    params![fired_at, did.as_str()],
+                    params![hit.created_at, did.as_str()],
                 )?;
             }
-
             tx.commit()?;
             Ok(true)
         }).await
     }
 
-    pub(crate) async fn list_recent_outputs(
+    pub(crate) async fn started(&self, id: sigo_types::id::RoutineHitId) -> Result<(), StoreError> {
+        self.sqlite.write_async(move |conn| {
+            conn.execute("UPDATE routine_hits SET status = 'working' WHERE id = ?1 AND status = 'waiting'", [id.as_str()])?;
+            Ok(())
+        }).await
+    }
+
+    pub(crate) async fn previous_report(
+        &self,
+        id: RoutineId,
+    ) -> Result<Option<(i64, String)>, StoreError> {
+        self.sqlite.read_async(move |conn| {
+            Ok(conn.query_row(
+                "SELECT finished_at, report FROM routine_hits WHERE routine_id = ?1 AND status = 'reported' ORDER BY finished_at DESC, rowid DESC LIMIT 1",
+                [id.as_str()], |row| Ok((row.get(0)?, row.get(1)?)),
+            ).optional()?)
+        }).await
+    }
+
+    pub(crate) async fn list_recent_hits(
         &self,
         routine_id: &RoutineId,
         limit: u32,
-    ) -> Result<Vec<RoutineOutputRecord>, StoreError> {
+    ) -> Result<Vec<RoutineHit>, StoreError> {
         let routine_id = routine_id.to_owned();
         self.sqlite
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
                     "SELECT id, routine_id, bot_id, turn_id, trigger_kind, trigger_summary,
-                        output_text, tainted, push_suppressed_reason, created_at
-                 FROM routine_outputs
+                        report, tainted, push_suppressed_reason, created_at, conversation_id, scheduled_for, manual, status, finished_at
+                 FROM routine_hits
                  WHERE routine_id = ?1
                  ORDER BY created_at DESC
                  LIMIT ?2",
                 )?;
-                let rows = stmt.query_map(params![routine_id.as_str(), limit], map_output_row)?;
+                let rows = stmt.query_map(params![routine_id.as_str(), limit], map_hit_row)?;
                 let mut out = Vec::new();
                 for r in rows {
                     out.push(r?);
@@ -590,32 +561,28 @@ impl RoutineStore {
             .await
     }
 
-    /// Non-suppressed Routine outputs retained for Bot push alerts (newest first).
-    pub(crate) async fn list_pushable_outputs(
+    /// Non-suppressed Routine reports retained for Bot push alerts (newest first).
+    pub(crate) async fn list_pushable_reports(
         &self,
         limit: i64,
-    ) -> Result<Vec<PushableRoutineOutput>, StoreError> {
+    ) -> Result<Vec<PushableRoutineReport>, StoreError> {
         self.sqlite
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
-                    "SELECT o.id, o.routine_id, o.bot_id, o.turn_id, r.name,
-                        o.trigger_summary, o.output_text, o.created_at
-                 FROM routine_outputs o
-                 INNER JOIN routine_routines r ON r.id = o.routine_id
-                 WHERE o.push_suppressed_reason IS NULL
-                 ORDER BY o.created_at DESC, o.id DESC
+                    "SELECT routine_id, bot_id, turn_id, name, report, finished_at
+                 FROM routine_hits
+                 WHERE status = 'reported' AND push_suppressed_reason IS NULL
+                 ORDER BY finished_at DESC, id DESC
                  LIMIT ?1",
                 )?;
                 let rows = stmt.query_map(params![limit], |row| {
-                    Ok(PushableRoutineOutput {
-                        output_id: sigo_store::row_id(row, 0)?,
-                        routine_id: sigo_store::row_id(row, 1)?,
-                        bot_id: sigo_store::row_id(row, 2)?,
-                        turn_id: sigo_store::row_optional_id(row, 3)?,
-                        routine_name: row.get(4)?,
-                        trigger_summary: row.get(5)?,
-                        output_text: row.get(6)?,
-                        created_at: row.get(7)?,
+                    Ok(PushableRoutineReport {
+                        routine_id: sigo_store::row_id(row, 0)?,
+                        bot_id: sigo_store::row_id(row, 1)?,
+                        turn_id: sigo_store::row_id(row, 2)?,
+                        routine_name: row.get(3)?,
+                        report: row.get(4)?,
+                        created_at: row.get(5)?,
                     })
                 })?;
                 let mut out = Vec::new();

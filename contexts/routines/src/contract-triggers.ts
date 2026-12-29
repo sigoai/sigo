@@ -13,9 +13,6 @@ export const DEFAULT_CONDITION_POLL_INTERVAL_MS = 60_000;
 export const MIN_ROUTINE_INTERVAL_MS = 1_000;
 export const MIN_SCHEDULE_MINUTES = 5;
 
-/** Maximum outputs retained per Routine for `RoutineView` narrow context (last 3 used in prompt). */
-export const ROUTINE_VIEW_OUTPUT_LIMIT = 3;
-
 export const ROUTINE_TRIGGER_KINDS = ["schedule", "condition", "webhook"] as const;
 export type RoutineTriggerKind = (typeof ROUTINE_TRIGGER_KINDS)[number];
 

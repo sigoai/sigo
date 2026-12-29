@@ -1,7 +1,7 @@
 use super::{
-    ConditionStateSnapshot, Connection, InboundDeliveryRecord, OptionalExtension,
-    RoutineOutputRecord, RoutineSummary, RoutineTrigger, RoutineVault, Row, StoreError,
-    UpsertWebhookEndpoint, WebhookEndpointRecord, create_uninitialized_condition_state, params,
+    ConditionStateSnapshot, Connection, InboundDeliveryRecord, OptionalExtension, RoutineHit,
+    RoutineSummary, RoutineTrigger, RoutineVault, Row, StoreError, UpsertWebhookEndpoint,
+    WebhookEndpointRecord, create_uninitialized_condition_state, params,
 };
 use crate::ConditionSource;
 use sigo_types::id::{BotId, EnvironmentId, RoutineId, WebhookRouteId};
@@ -250,16 +250,25 @@ pub(super) fn map_delivery_row(row: &Row<'_>) -> rusqlite::Result<InboundDeliver
     })
 }
 
-pub(super) fn map_output_row(row: &Row<'_>) -> rusqlite::Result<RoutineOutputRecord> {
+pub(super) fn map_hit_row(row: &Row<'_>) -> rusqlite::Result<RoutineHit> {
     let tainted: i32 = row.get(7)?;
-    Ok(RoutineOutputRecord {
+    Ok(RoutineHit {
         id: sigo_store::row_id(row, 0)?,
         routine_id: sigo_store::row_id(row, 1)?,
         bot_id: sigo_store::row_id(row, 2)?,
-        turn_id: sigo_store::row_optional_id(row, 3)?,
+        turn_id: sigo_store::row_id(row, 3)?,
         trigger_kind: row.get(4)?,
         trigger_summary: row.get(5)?,
-        output_text: row.get(6)?,
+        state: match row.get::<_, String>(13)?.as_str() {
+            "reported" => crate::model::HitState::Reported(row.get(6)?),
+            "working" => crate::model::HitState::Working,
+            "waiting" => crate::model::HitState::WaitingForModel,
+            _ => return Err(rusqlite::Error::InvalidQuery),
+        },
+        conversation_id: sigo_store::row_id(row, 10)?,
+        scheduled_for: row.get(11)?,
+        manual: row.get(12)?,
+        finished_at: row.get(14)?,
         tainted: tainted == 1,
         push_suppressed_reason: row.get(8)?,
         created_at: row.get(9)?,

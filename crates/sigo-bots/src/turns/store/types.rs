@@ -278,6 +278,7 @@ pub struct InsertUserTurnOutcome {
 /// Parameters for creating a user turn and appending its `user_message` atomically.
 #[derive(Debug, Clone)]
 pub struct InsertUserTurnInput {
+    pub routine_context: Option<String>,
     pub conversation_id: sigo_types::id::ConversationId,
     pub speaker: Option<String>,
     pub bot_id: BotId,

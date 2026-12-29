@@ -5,8 +5,8 @@ use sigo_types::id::{RoutineId, TurnId};
 
 use crate::model::{
     ConditionCheck, ConditionInput, ConditionSource, ConditionStateSnapshot, CreateRoutine,
-    RoutineOutputRecord, RoutineSummary, RoutineTrigger, RoutineTriggerInput, RunResult,
-    ScheduleTrigger, UpdateRoutine, WebhookReceipt, WebhookTriggerInput,
+    RoutineHit, RoutineSummary, RoutineTrigger, RoutineTriggerInput, RunResult, ScheduleTrigger,
+    UpdateRoutine, WebhookReceipt, WebhookTriggerInput,
 };
 use crate::{DEFAULT_ROUTINE_COOLDOWN_MS, RoutineError};
 
@@ -209,21 +209,29 @@ impl From<RoutineSummary> for wire::RoutineSummary {
     }
 }
 
-impl From<RoutineOutputRecord> for wire::RoutineOutputRecord {
-    fn from(output: RoutineOutputRecord) -> Self {
+impl From<RoutineHit> for wire::RoutineHit {
+    fn from(hit: RoutineHit) -> Self {
         Self {
-            id: output.id.into_inner(),
-            routine_id: output.routine_id.into_inner(),
-            bot_id: output.bot_id.into_inner(),
-            has_turn_id: output.turn_id.is_some(),
-            turn_id: output.turn_id.map_or_else(String::new, TurnId::into_inner),
-            trigger_kind: output.trigger_kind,
-            trigger_summary: output.trigger_summary,
-            output_text: output.output_text,
-            tainted: output.tainted,
-            has_push_suppressed_reason: output.push_suppressed_reason.is_some(),
-            push_suppressed_reason: output.push_suppressed_reason.unwrap_or_default(),
-            created_at: output.created_at,
+            id: hit.id.into_inner(),
+            routine_id: hit.routine_id.into_inner(),
+            bot_id: hit.bot_id.into_inner(),
+            conversation_id: hit.conversation_id.into_inner(),
+            turn_id: hit.turn_id.into_inner(),
+            trigger_kind: hit.trigger_kind,
+            trigger_summary: hit.trigger_summary,
+            scheduled_for: hit.scheduled_for,
+            manual: hit.manual,
+            finished_at: hit.finished_at.unwrap_or_default(),
+            state: Some(match hit.state {
+                crate::model::HitState::Working => wire::routine_hit::State::Working(true),
+                crate::model::HitState::WaitingForModel => {
+                    wire::routine_hit::State::Waiting(wire::RoutineWaitReason::Model as i32)
+                }
+                crate::model::HitState::Reported(text) => wire::routine_hit::State::Reported(text),
+            }),
+            tainted: hit.tainted,
+            push_suppressed_reason: hit.push_suppressed_reason.unwrap_or_default(),
+            created_at: hit.created_at,
         }
     }
 }
@@ -231,13 +239,10 @@ impl From<RoutineOutputRecord> for wire::RoutineOutputRecord {
 impl From<RunResult> for wire::RunRoutineNowResponse {
     fn from(result: RunResult) -> Self {
         match result {
-            RunResult::Executed(output) => Self {
+            RunResult::Executed(hit) => Self {
                 executed: true,
-                turn_id: output
-                    .turn_id
-                    .as_ref()
-                    .map_or_else(String::new, ToString::to_string),
-                output: Some(output.into()),
+                turn_id: hit.turn_id.to_string(),
+                hit: Some((*hit).into()),
                 ..Default::default()
             },
             RunResult::Paused => Self {

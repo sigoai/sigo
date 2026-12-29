@@ -227,6 +227,18 @@ pub async fn serve_runtime_unix_stream(
     serve_runtime_unix_stream_with_lifecycle(stream, config, RuntimeLifecycle::new()).await
 }
 
+async fn resume_schedules(
+    bots: Option<&BotsServices>,
+    routines: Option<&Arc<RoutinesServiceState>>,
+) {
+    if let (Some(bots), Some(routines)) = (bots, routines) {
+        routines.set_turn_starter(Arc::new(crate::runtime_ports::RoutineStarter(
+            Arc::downgrade(&bots.state),
+        )));
+        routines.resume_schedules().await;
+    }
+}
+
 async fn open_bots_services(
     config: BotsConfig,
     host: Arc<HostClient>,
@@ -453,6 +465,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         connectors.map(Arc::as_ref),
         database.chat_apps.ready().map(|()| sqlite.clone()),
     );
+    resume_schedules(bots_services.ready(), routines_state.ready()).await;
     let (drain_tx, mut drain_rx) = watch::channel(false);
     let chat_apps = database
         .chat_apps

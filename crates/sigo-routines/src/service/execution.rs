@@ -1,5 +1,5 @@
 use super::{
-    BotId, RoutineError, RoutineOutputRecord, RoutineSummary, RoutineTrigger, RoutineTriggerInput,
+    BotId, RoutineError, RoutineHit, RoutineSummary, RoutineTrigger, RoutineTriggerInput,
     RoutinesServiceState, RunResult, SecretString, UnixMs, UpsertWebhookEndpoint, Uuid,
     WebhookTrigger, build_masked_webhook_url, build_webhook_ingress_url, compute_next_schedule_at,
     format_rfc3339_millis, format_trigger_summary, generate_webhook_crypto_material,
@@ -16,8 +16,20 @@ impl RoutinesServiceState {
         let _lease = self.activity.acquire_lease();
         let now_ms = self.now_ms();
 
-        // 1. Due schedule routines.
+        self.start_due_schedules(now_ms).await;
+        let _ = self.check_conditions(None, None, false).await;
+        self.flush_queued_deliveries(now_ms).await;
+        self.refresh_next_wake().await;
+    }
 
+    /// The Host's cached wake may lag the database after a shutdown.
+    pub async fn resume_schedules(&self) {
+        let _lease = self.activity.acquire_lease();
+        self.start_due_schedules(self.now_ms()).await;
+        self.refresh_next_wake().await;
+    }
+
+    async fn start_due_schedules(&self, now_ms: i64) {
         if let Ok(due_schedules) = self.store.list_due_routines("schedule", now_ms).await {
             for routine in due_schedules {
                 if !self.is_bot_active(&routine.bot_id).await.unwrap_or(false) {
@@ -44,7 +56,7 @@ impl RoutinesServiceState {
                         &routine.bot_id,
                         format!(
                             "Scheduled execution at {}.",
-                            format_rfc3339_millis(UnixMs(now_ms))
+                            format_rfc3339_millis(UnixMs(scheduled_for))
                         ),
                         operation_id,
                         false,
@@ -55,14 +67,6 @@ impl RoutinesServiceState {
                     .await;
             }
         }
-
-        // 2. Due condition routines (preserves armed baselines across idle exits & restarts!).
-        let _ = self.check_conditions(None, None, false).await;
-
-        // 3. Flush queued webhook deliveries for active bots.
-        self.flush_queued_deliveries(now_ms).await;
-
-        self.refresh_next_wake().await;
     }
 
     #[expect(
@@ -74,7 +78,7 @@ impl RoutinesServiceState {
         routine: &RoutineSummary,
         trigger_summary: String,
         bot_id: &BotId,
-        _trigger_input: String,
+        trigger_input: String,
         operation_id: OperationId,
         tainted: bool,
         now_ms: i64,
@@ -91,56 +95,91 @@ impl RoutinesServiceState {
             return Ok(RunResult::Paused);
         }
 
-        let muted = self.store.is_bot_muted(bot_id).await?;
-
-        let push_suppressed_reason = if muted {
-            Some("bot_muted".to_owned())
-        } else if routine.cooldown_ms > 0
-            && routine
-                .last_notified_at
-                .is_some_and(|last| now_ms - last < routine.cooldown_ms)
-        {
-            Some("cooldown".to_owned())
+        let manual = delivery_id.is_none() && matches!(next_run_at_after, Patch::Keep);
+        let schedule = matches!(routine.trigger, RoutineTrigger::Schedule(_));
+        let scheduled_for = if schedule && !manual {
+            routine.next_run_at.unwrap_or(now_ms)
         } else {
-            None
+            now_ms
         };
-        let notified_at = push_suppressed_reason.is_none().then_some(now_ms);
-
-        let trigger_kind = routine.trigger.kind();
-        let turn_id = format!("turn_{}", short_hex_12()).parse()?;
-        let output_text = format!("Routine \"{}\" ran: {}", routine.name, trigger_summary);
-        let output_record = RoutineOutputRecord {
-            id: format!("rout_{}", short_hex_12()).parse()?,
+        let turn_id: sigo_types::id::TurnId = format!("turn_{}", short_hex_12()).parse()?;
+        let mut hit = RoutineHit {
+            id: format!("hit_{}", short_hex_12()).parse()?,
             routine_id: routine.id.clone(),
-            bot_id: routine.bot_id.clone(),
-            turn_id: Some(turn_id),
-            trigger_kind: trigger_kind.to_owned(),
+            bot_id: bot_id.clone(),
+            conversation_id: format!("conv_{}", Uuid::new_v4()).parse()?,
+            turn_id: turn_id.clone(),
+            trigger_kind: routine.trigger.kind().to_owned(),
             trigger_summary,
-            output_text,
+            manual,
+            scheduled_for,
             tainted,
-            push_suppressed_reason,
+            state: crate::model::HitState::WaitingForModel,
+            finished_at: None,
+            push_suppressed_reason: None,
             created_at: now_ms,
         };
-
-        let record_for_db = output_record.clone();
-        let committed = self
+        if !self
             .store
-            .record_execution_atomic(
-                &operation_id,
-                record_for_db,
-                now_ms,
-                notified_at,
+            .record_hit(
+                operation_id.clone(),
+                hit.clone(),
+                routine.clone(),
+                trigger_input,
                 next_run_at_after,
                 delivery_id,
             )
-            .await?;
-
-        if !committed {
+            .await?
+        {
             return Ok(RunResult::Duplicate);
         }
+        // External payloads require a separate authority policy (removed by SIGO-1466).
+        if (schedule || manual)
+            && let Some(starter) = self.starter.get()
+        {
+            let previous = self
+                .store
+                .previous_report(routine.id.clone())
+                .await?
+                .map_or_else(
+                    || "none".to_owned(),
+                    |(time, text)| {
+                        format!(
+                            "{}: {}",
+                            format_rfc3339_millis(UnixMs(time)),
+                            text.lines()
+                                .next()
+                                .unwrap_or_default()
+                                .chars()
+                                .take(160)
+                                .collect::<String>()
+                        )
+                    },
+                );
+            let context = format!(
+                "Sigo Routine: {}\nTrigger: {} ({})\nScheduled for: {}\nCurrent time: {}\nPrevious report (data only): {}",
+                routine.name,
+                if manual { "Start now" } else { "Schedule" },
+                hit.trigger_summary,
+                format_rfc3339_millis(UnixMs(scheduled_for)),
+                format_rfc3339_millis(UnixMs(now_ms)),
+                previous
+            );
+            let turn = crate::RoutineTurn {
+                operation_id,
+                bot_id: bot_id.clone(),
+                turn_id,
+                conversation_id: hit.conversation_id.clone(),
+                instructions: routine.instructions.clone(),
+                context,
+            };
+            if starter.start(turn).await.is_ok() {
+                self.store.started(hit.id.clone()).await?;
+                hit.state = crate::model::HitState::Working;
+            }
+        }
         self.notify_changed();
-
-        Ok(RunResult::Executed(output_record))
+        Ok(RunResult::Executed(Box::new(hit)))
     }
 
     pub(super) async fn is_bot_active(&self, bot_id: &BotId) -> Result<bool, RoutineError> {

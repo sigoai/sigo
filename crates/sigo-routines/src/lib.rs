@@ -17,7 +17,9 @@ mod schedule;
 mod service;
 mod store;
 
-pub use config::{ActivityLease, BotDirectoryPort, Config, RoutineActivityPort};
+pub use config::{
+    ActivityLease, BotDirectoryPort, Config, RoutineActivityPort, RoutineTurn, RoutineTurnPort,
+};
 pub use crypto::{
     GeneratedWebhookCrypto, RoutineCryptoError, SealedBoxWire, WebhookPlaintextEnvelope,
     generate_webhook_crypto_material, scrub_webhook_tokens, seal_webhook_payload,
@@ -28,9 +30,8 @@ pub use migration::{
     WebhookRouteMigrationRecord,
 };
 pub use model::{
-    ConditionSource, ConditionStateSnapshot, ConditionTrigger, RelayDelivery, RelaySync,
-    RoutineOutputRecord, RoutineSummary, RoutineTrigger, ScheduleTrigger, WebhookOutcome,
-    WebhookTrigger,
+    ConditionSource, ConditionStateSnapshot, ConditionTrigger, HitState, RelayDelivery, RelaySync,
+    RoutineHit, RoutineSummary, RoutineTrigger, ScheduleTrigger, WebhookOutcome, WebhookTrigger,
 };
 pub use schedule::{
     DEFAULT_CONDITION_POLL_INTERVAL_MS, DEFAULT_ROUTINE_COOLDOWN_MS,
@@ -44,7 +45,7 @@ pub use service::{
     RoutineChangeHook, RoutineRuntimeSnapshot, RoutinesRpc, RoutinesServiceState,
     routine_trigger_kind,
 };
-pub use store::{PushableRoutineOutput, WebhookEndpointRecord};
+pub use store::{PushableRoutineReport, WebhookEndpointRecord, report_turn_tx};
 
 /// Copy-rehearsed schema migration plan for the `routines` namespace inside `bots.sqlite`.
 pub const fn schema_plan() -> sigo_store::SchemaPlan {

@@ -51,6 +51,18 @@ impl TurnEngine {
         tainted: bool,
         kind: ConversationKind,
     ) -> tools::ExecutedToolOutcome {
+        if kind == ConversationKind::ROUTINE && tool_name.starts_with("propose_routine_") {
+            return tools::ExecutedToolOutcome {
+                result: ToolExecutionResult {
+                    text: "Ask the owner to manage Routines in Main.".to_owned(),
+                    is_error: true,
+                    details: None,
+                },
+                memory_receipt: None,
+                documents_updated: false,
+                tainted_output: false,
+            };
+        }
         if tool_name == super::reply::DECIDE_REPLY {
             return self.decide_reply(turn_id, args).await;
         }
@@ -149,7 +161,7 @@ impl TurnEngine {
             Ok(work) => work.clone(),
             Err(drift) => return failed(drift.message.clone()),
         };
-        if tool_name == "bot_read_tasks" && kind != ConversationKind::MAIN {
+        if tool_name == "bot_read_tasks" && kind.is_outside() {
             return match foreman::read_outside_tasks(&work, bot, args).await {
                 Ok(text) => finished(text, false, None, true),
                 Err(refused) => failed(refused.to_string()),
@@ -448,10 +460,13 @@ impl TurnEngine {
             return vec![super::proposals::tool()];
         }
         let mut specs = builtin_tool_specs();
+        if kind == ConversationKind::ROUTINE {
+            specs.retain(|spec| !spec.name.starts_with("propose_routine_"));
+        }
         if self.ports.connectors.is_some() {
             specs.extend(connector_tool_specs());
         }
-        if kind != ConversationKind::MAIN {
+        if kind.is_outside() {
             specs.retain(|spec| {
                 matches!(
                     spec.name.as_str(),
@@ -482,14 +497,14 @@ impl TurnEngine {
             .read_document(bot_id, "soul")
             .await?
             .unwrap_or_default();
-        let memory = if kind == ConversationKind::MAIN {
+        let memory = if kind.is_outside() {
+            String::new()
+        } else {
             self.core
                 .files
                 .read_document(bot_id, "memory")
                 .await?
                 .unwrap_or_default()
-        } else {
-            String::new()
         };
         let mirror = self
             .core
@@ -500,6 +515,9 @@ impl TurnEngine {
         let after_seq = mirror.as_ref().map_or(0, |m| m.compacted_through_seq);
 
         let mut sys_sections = Vec::new();
+        if kind == ConversationKind::ROUTINE {
+            sys_sections.push(self.core.turn_store.routine_context(conversation).await?);
+        }
         if !soul.trim().is_empty() {
             sys_sections.push(format!("<soul>\n{}\n</soul>", soul.trim()));
         }
@@ -520,7 +538,7 @@ impl TurnEngine {
                 "<skill_catalog>\n{skill_catalog}\n</skill_catalog>"
             ));
         }
-        if kind == ConversationKind::MAIN
+        if !kind.is_outside()
             && let Some(connectors) = &self.ports.connectors
         {
             sys_sections.push(format!(

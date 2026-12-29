@@ -256,7 +256,7 @@ define_ids! {
     RoutineProposalId: 128, is_opaque;
     WebhookRouteId: 128, is_opaque;
     WebhookDeliveryId: 128, is_opaque;
-    RoutineOutputId: 128, is_opaque;
+    RoutineHitId: 128, is_opaque;
     SkillVersionId: 128, is_opaque;
     SkillRevocationId: 128, is_opaque;
     SnapshotKeyId: 128, is_opaque;

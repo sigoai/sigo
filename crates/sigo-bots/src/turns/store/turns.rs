@@ -369,6 +369,10 @@ impl TurnStore {
                 if bot.status != "active" {
                     return Ok(super::UserTurnAdmission::Paused(bot.name));
                 }
+                if let Some(context) = &input.routine_context {
+                    tx.execute("INSERT INTO bot_conversations(id,bot_id,kind,scope,routine_context) VALUES (?1,?2,'owner','routine',?3)",
+                       params![conversation.as_str(), input.bot_id.as_str(),context])?;
+                }
                 let Some(kind) = tx.query_row(
                     "SELECT kind, access_level, scope FROM bot_conversations
                      WHERE id = ?1 AND bot_id = ?2 AND ended = 0",
@@ -388,7 +392,7 @@ impl TurnStore {
                 ).optional()?;
                 let steered = active.is_some();
                 let turn_id = active.unwrap_or(input.turn_id);
-                let effective_tainted = outside || input.tainted || context_tainted_conn(&tx, &input.bot_id)?;
+                let effective_tainted = outside || input.tainted || (main && context_tainted_conn(&tx, &input.bot_id)?);
 
                 if steered {
                     let now: TurnReply = tx.query_row(
@@ -410,7 +414,7 @@ impl TurnStore {
                     id, bot_id, conversation_id, operation_id, kind, status, tainted, taint_source,
                     started_at, finished_at, steering_count, parked_card_id, parked_call_id,
                     prompt_text, updated_at, reply
-                 ) VALUES (?1, ?2, ?8, ?3, 'user', ?9, ?4, ?5, ?6, NULL, 0, NULL, NULL, ?7, ?6, ?10)",
+                 ) VALUES (?1, ?2, ?8, ?3, ?11, ?9, ?4, ?5, ?6, NULL, 0, NULL, NULL, ?7, ?6, ?10)",
                     params![
                         turn_id.as_str(),
                         input.bot_id.as_str(),
@@ -422,6 +426,7 @@ impl TurnStore {
                         conversation.as_str(),
                         if queued { "queued" } else { "running" },
                         input.reply,
+                        if input.routine_context.is_some() { "routine" } else { "user" },
                     ],
                 )?;
 

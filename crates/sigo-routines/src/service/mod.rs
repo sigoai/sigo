@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use crate::RoutineError;
 use crate::model::{
     ConditionCheck, ConditionInput, ConditionSource, ConditionTrigger, CreateRoutine,
-    RelayDelivery, RelaySync, RoutineChange, RoutineDetail, RoutineList, RoutineOutputRecord,
+    RelayDelivery, RelaySync, RoutineChange, RoutineDetail, RoutineHit, RoutineList,
     RoutineSummary, RoutineTrigger, RoutineTriggerInput, RunResult, ScheduleTrigger, UpdateRoutine,
     WebhookOutcome, WebhookReceipt, WebhookTrigger, WebhookTriggerInput,
 };
@@ -42,14 +42,14 @@ use crate::schedule::{
 };
 use crate::store::{
     CONDITION_SOURCE_REMOVED_REASON, CasFailure, InsertRoutineParams, InsertRoutineProposal,
-    PushableRoutineOutput, RoutineStore, UpdateRoutineParams, UpsertWebhookEndpoint,
+    PushableRoutineReport, RoutineStore, UpdateRoutineParams, UpsertWebhookEndpoint,
     WebhookEndpointRecord,
 };
 
 const MAX_ROUTINE_NAME_CHARS: usize = 120;
 const MAX_ROUTINE_INSTRUCTIONS_CHARS: usize = 4_000;
 const MAX_TRIGGER_SUMMARY_CHARS: usize = 400;
-const MAX_PUSHABLE_ROUTINE_OUTPUTS: i64 = 100;
+const MAX_PUSHABLE_ROUTINE_REPORTS: i64 = 100;
 
 /// Compact Routine state projected into `<state_dir>/runtime-state.pb` (ADR-0082).
 #[derive(Debug, Clone, Default)]
@@ -59,10 +59,10 @@ pub struct RoutineRuntimeSnapshot {
     pub next_wake_at_ms: Option<i64>,
     pub has_webhook_endpoints: bool,
     pub muted_bot_ids: Vec<BotId>,
-    pub pushable_outputs: Vec<PushableRoutineOutput>,
+    pub pushable_reports: Vec<PushableRoutineReport>,
 }
 
-/// Callback notified whenever Routine outputs or Bot mute preferences change.
+/// Callback notified whenever Routine reports or Bot mute preferences change.
 pub type RoutineChangeHook = Arc<dyn Fn() + Send + Sync>;
 
 /// Shared state backing `sigo.routines.v1.RoutinesService` inside `sigo-runtime`.
@@ -75,6 +75,7 @@ pub struct RoutinesServiceState {
     bots: Arc<dyn BotDirectoryPort>,
     relay: RelayWebhookHttpClient,
     pending_proposal_urls: Arc<Mutex<HashMap<DecisionCardId, (String, RoutineId)>>>,
+    starter: Arc<std::sync::OnceLock<Arc<dyn crate::RoutineTurnPort>>>,
     on_change: Arc<Mutex<Option<RoutineChangeHook>>>,
 }
 
@@ -95,10 +96,15 @@ impl RoutinesServiceState {
             bots: config.bots,
             relay,
             pending_proposal_urls: Arc::new(Mutex::new(HashMap::new())),
+            starter: Arc::default(),
             on_change: Arc::new(Mutex::new(None)),
         };
         state.refresh_next_wake().await;
         Ok(state)
+    }
+
+    pub fn set_turn_starter(&self, starter: Arc<dyn crate::RoutineTurnPort>) {
+        assert!(self.starter.set(starter).is_ok());
     }
 
     fn now_ms(&self) -> i64 {
@@ -188,7 +194,7 @@ impl RoutinesServiceState {
         false
     }
 
-    /// Projects all Routine demand, webhook endpoints, mute preferences, and pushable outputs
+    /// Projects all Routine demand, webhook endpoints, mute preferences, and pushable reports
     /// for the Runtime state snapshot.
     pub async fn runtime_snapshot(&self, now_ms: i64) -> RoutineRuntimeSnapshot {
         let routines = self.store.list_routines(None).await.unwrap_or_default();
@@ -223,9 +229,9 @@ impl RoutinesServiceState {
             next_wake_at_ms,
             has_webhook_endpoints: self.store.has_webhook_endpoints().await.unwrap_or(false),
             muted_bot_ids: self.store.list_muted_bot_ids().await.unwrap_or_default(),
-            pushable_outputs: self
+            pushable_reports: self
                 .store
-                .list_pushable_outputs(MAX_PUSHABLE_ROUTINE_OUTPUTS)
+                .list_pushable_reports(MAX_PUSHABLE_ROUTINE_REPORTS)
                 .await
                 .unwrap_or_default(),
         }
@@ -260,8 +266,8 @@ impl RoutinesServiceState {
         let Some(routine) = self.store.get_routine(routine_id).await? else {
             return Err(RoutineError::NotFound);
         };
-        let outputs = self.store.list_recent_outputs(routine_id, 10).await?;
-        Ok(RoutineDetail { routine, outputs })
+        let hits = self.store.list_recent_hits(routine_id, 100).await?;
+        Ok(RoutineDetail { routine, hits })
     }
 
     async fn create_routine(&self, req: CreateRoutine) -> Result<RoutineChange, RoutineError> {

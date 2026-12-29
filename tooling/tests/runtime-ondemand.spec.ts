@@ -24,7 +24,7 @@ const routineDetailResponseSchema = z.object({
       })
       .optional(),
   }),
-  outputs: z.array(z.object({ id: z.string(), routineId: z.string() })),
+  hits: z.array(z.object({ id: z.string(), routineId: z.string() })),
 });
 
 function idleStopCount(output: string): number {
@@ -206,7 +206,7 @@ test("on-demand Runtime wakes for requests, Relay webhooks, schedules, and condi
     await expect.poll(stops, { timeout: 15_000 }).toBeGreaterThan(stopsBeforeWebhook);
     const pidsBeforeWebhook = runtimePids().length;
 
-    // 5. Real Relay Webhook wakes stopped Runtime, records output, deduplicates across exit AND Host daemon restart!
+    // 5. Real Relay Webhook wakes stopped Runtime, records a hit, deduplicates across exit AND Host daemon restart!
     const sendWebhook = (deliveryHeader: string) =>
       linked!.site.service.fetch(`/wh/${rawWebhookToken}`, {
         method: "POST",
@@ -223,7 +223,7 @@ test("on-demand Runtime wakes for requests, Relay webhooks, schedules, and condi
       .poll(() => runtimePids().length, { timeout: 15_000 })
       .toBeGreaterThan(pidsBeforeWebhook);
     await expect
-      .poll(async () => (await fetchRoutineDetail(owner, webhookRoutineId)).outputs.length, {
+      .poll(async () => (await fetchRoutineDetail(owner, webhookRoutineId)).hits.length, {
         timeout: 15_000,
       })
       .toBe(1);
@@ -232,12 +232,12 @@ test("on-demand Runtime wakes for requests, Relay webhooks, schedules, and condi
     const stopsAfterWh1 = stops();
     await expect.poll(stops, { timeout: 15_000 }).toBeGreaterThan(stopsAfterWh1);
 
-    // Replay the exact same webhook delivery after Runtime exited -> deduplicated (still 1 output!).
+    // Replay the exact same webhook delivery after Runtime exited -> deduplicated (still one hit).
     const wh1Replay = await sendWebhook("wh-e2e-dedup-1");
     expect(wh1Replay.status).toBe(202);
     const stopsAfterReplay = stops();
     await expect.poll(stops, { timeout: 15_000 }).toBeGreaterThan(stopsAfterReplay);
-    expect((await fetchRoutineDetail(owner, webhookRoutineId)).outputs.length).toBe(1);
+    expect((await fetchRoutineDetail(owner, webhookRoutineId)).hits.length).toBe(1);
 
     // 6. Restart the entire Host daemon: Runtime drains/syncs webhook endpoints cleanly, returns to idle,
     //    and still deduplicates the previously processed delivery across Host daemon restart!
@@ -249,15 +249,15 @@ test("on-demand Runtime wakes for requests, Relay webhooks, schedules, and condi
     expect(wh1AfterRestart.status).toBe(202);
     const stopsAfterRestartReplay = stops();
     await expect.poll(stops, { timeout: 15_000 }).toBeGreaterThan(stopsAfterRestartReplay);
-    expect((await fetchRoutineDetail(owner, webhookRoutineId)).outputs.length).toBe(1);
+    expect((await fetchRoutineDetail(owner, webhookRoutineId)).hits.length).toBe(1);
     const stopsBeforeWh2 = stops();
     await expect.poll(stops, { timeout: 15_000 }).toBeGreaterThan(stopsBeforeWh2);
 
-    // A brand-new webhook delivery after Host daemon restart wakes Runtime and IS processed (outputs -> 2).
+    // A brand-new webhook delivery after Host daemon restart wakes Runtime and IS processed (hits -> 2).
     const wh2 = await sendWebhook("wh-e2e-new-2");
     expect(wh2.status).toBe(202);
     await expect
-      .poll(async () => (await fetchRoutineDetail(owner, webhookRoutineId)).outputs.length, {
+      .poll(async () => (await fetchRoutineDetail(owner, webhookRoutineId)).hits.length, {
         timeout: 15_000,
       })
       .toBe(2);

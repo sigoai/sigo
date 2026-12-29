@@ -228,6 +228,7 @@ pub(super) fn conversation_kind(
         row.get::<_, Option<String>>(column + 1)?.as_deref(),
         row.get::<_, Option<String>>(column + 2)?.as_deref(),
     ) {
+        ("owner", None, Some("routine")) => Ok(ConversationKind::ROUTINE),
         ("owner", None, Some("main")) => Ok(ConversationKind::MAIN),
         ("outside", Some("answer_only"), None) => {
             Ok(ConversationKind::Outside(OutsideAccess::AnswerOnly))
@@ -852,6 +853,17 @@ fn insert_turn_if_missing_update(conn: &Connection, turn: &TurnState) -> Result<
 }
 
 impl TurnStore {
+    pub(crate) async fn routine_context(
+        &self,
+        conversation: &ConversationId,
+    ) -> Result<String, StoreError> {
+        let id = conversation.clone();
+        self.sqlite.read_async(move |conn| {
+            Ok(conn.query_row("SELECT routine_context FROM bot_conversations WHERE id = ?1 AND scope = 'routine'",
+              [id.as_str()], |row| row.get(0))?)
+        }).await
+    }
+
     pub(crate) async fn conversation_kind(
         &self,
         conversation: &ConversationId,

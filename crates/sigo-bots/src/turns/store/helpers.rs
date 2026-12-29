@@ -50,7 +50,7 @@ pub(super) fn update_conversation_activity(
     mark_read: bool,
     now: i64,
 ) -> Result<(), StoreError> {
-    if super::machine::kind_for(conn, bot_id, conversation)? != crate::ConversationKind::MAIN {
+    if super::machine::kind_for(conn, bot_id, conversation)?.is_outside() {
         conn.execute(
              "UPDATE bot_conversations SET last_activity_at = MAX(last_activity_at, ?1) WHERE id = ?2",
              params![now, conversation.as_str()],

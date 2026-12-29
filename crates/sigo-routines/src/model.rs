@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sigo_types::id::{
-    BotId, EnvironmentId, RoutineId, RoutineOutputId, TurnId, WebhookDeliveryId, WebhookRouteId,
+    BotId, EnvironmentId, RoutineHitId, RoutineId, TurnId, WebhookDeliveryId, WebhookRouteId,
 };
 
 use crate::RoutineError;
@@ -176,17 +176,28 @@ pub struct ConditionStateSnapshot {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct RoutineOutputRecord {
-    pub id: RoutineOutputId,
+pub struct RoutineHit {
+    pub id: RoutineHitId,
     pub routine_id: RoutineId,
     pub bot_id: BotId,
-    pub turn_id: Option<TurnId>,
+    pub turn_id: TurnId,
     pub trigger_kind: String,
     pub trigger_summary: String,
-    pub output_text: String,
+    pub conversation_id: sigo_types::id::ConversationId,
+    pub scheduled_for: i64,
+    pub manual: bool,
+    pub finished_at: Option<i64>,
+    pub state: HitState,
     pub tainted: bool,
     pub push_suppressed_reason: Option<String>,
     pub created_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum HitState {
+    Working,
+    WaitingForModel,
+    Reported(String),
 }
 
 pub(crate) struct CreateRoutine {
@@ -222,11 +233,11 @@ pub(crate) struct RoutineList {
 
 pub(crate) struct RoutineDetail {
     pub routine: RoutineSummary,
-    pub outputs: Vec<RoutineOutputRecord>,
+    pub hits: Vec<RoutineHit>,
 }
 
 pub(crate) enum RunResult {
-    Executed(RoutineOutputRecord),
+    Executed(Box<RoutineHit>),
     Paused,
     Duplicate,
 }

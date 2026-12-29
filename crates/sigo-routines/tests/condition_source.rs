@@ -575,3 +575,35 @@ async fn upgraded_schedules_stay_off_until_the_owner_fixes_the_trigger() {
         );
     }
 }
+
+#[test]
+fn copy_upgrade_removes_placeholder_outputs_and_rejects_hit_schema_drift() {
+    let store = TestStore::new();
+    let plan = sigo_routines::schema_plan();
+    let previous = SchemaPlan {
+        namespace: plan.namespace,
+        migrations: &plan.migrations[..4],
+    };
+    drop(store.sqlite(&previous).unwrap());
+    store.insert_condition("rtn_old", &repository_source());
+    let mut conn = store.conn();
+    conn.execute_batch("INSERT INTO routine_outputs (id, routine_id, bot_id, trigger_kind, trigger_summary, output_text, created_at)
+        VALUES ('old','rtn_old','bot_test1','condition','test','Routine X ran: test', 1);").unwrap();
+    let path = store.dir.join("bots.sqlite");
+    sigo_store::rehearse_and_apply(&path, &mut conn, &plan).unwrap();
+    assert!(conn.prepare("SELECT * FROM routine_outputs").is_err());
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM routine_hits", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        conn.query_row("SELECT id FROM routine_routines", [], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        "rtn_old"
+    );
+    conn.execute("UPDATE schema_migrations SET checksum = 'changed' WHERE namespace = 'routines' AND version = 5",[]).unwrap();
+    assert!(sigo_store::rehearse_and_apply(&path, &mut conn, &plan).is_err());
+}

@@ -417,6 +417,7 @@ impl TurnEngine {
         let prompt = format!("[Reply to {title}]: {text}");
         let ts = &self.core.turn_store;
         let input = InsertUserTurnInput {
+            routine_context: None,
             conversation_id: self
                 .core
                 .bot_store

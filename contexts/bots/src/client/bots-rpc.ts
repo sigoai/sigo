@@ -102,18 +102,38 @@ export async function getBot(
   }
 }
 
-export async function getOutsideConversation(
+export function getOutsideConversation(
+  rpc: DaemonRpcClient,
+  botId: string,
+  conversationId: string,
+  signal?: AbortSignal,
+): Promise<OutsideTranscript> {
+  return getTranscript("getOutsideConversation", rpc, botId, conversationId, signal);
+}
+
+export function getRoutineConversation(
+  rpc: DaemonRpcClient,
+  botId: string,
+  conversationId: string,
+  signal?: AbortSignal,
+): Promise<OutsideTranscript> {
+  return getTranscript("getRoutineConversation", rpc, botId, conversationId, signal);
+}
+
+async function getTranscript(
+  method: "getOutsideConversation" | "getRoutineConversation",
   rpc: DaemonRpcClient,
   botId: string,
   conversationId: string,
   signal?: AbortSignal,
 ): Promise<OutsideTranscript> {
   try {
-    const reply = await rpc.unary(
-      BotsService.method.getOutsideConversation,
-      { botId, conversationId },
-      signal && { signal },
-    );
+    const request = { botId, conversationId };
+    const options = signal && { signal };
+    const reply =
+      method === "getRoutineConversation"
+        ? await rpc.unary(BotsService.method.getRoutineConversation, request, options)
+        : await rpc.unary(BotsService.method.getOutsideConversation, request, options);
     const transcript = outsideTranscriptSchema.parse({
       ...reply,
       items: reply.items.map(decodeBotConversationItem),

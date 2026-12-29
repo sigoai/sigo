@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
+import { listLocalTasks } from "../../contexts/bots/src/client.ts";
 import { sealWebhookPayload } from "../../contexts/cloud-environments/src/contract.ts";
 import {
   checkConditionsResponseSchema,
@@ -19,12 +20,14 @@ import {
   toggleRoutineResponseSchema,
   updateRoutineResponseSchema,
 } from "../../contexts/routines/src/contract.ts";
+import { createDaemonRpcClient } from "../../packages/daemon-protocol/src/index.ts";
 import { cleanUp } from "./core-fixture.ts";
+import { startFakeModelProvider, type AnthropicReply } from "./fake-model-provider.ts";
 import { compiledSigo, runHostDaemon } from "./host-daemon-fixture.ts";
 import { detectBinaryRuntime } from "./host-daemon-memory-benchmark-helpers.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { localOwnerFetch, type LocalOwnerFetch } from "./local-environment.ts";
-import { isProtoTestBackend } from "./proto-backend/index.ts";
+import { connectProtoLocalDaemon, isProtoTestBackend } from "./proto-backend/index.ts";
 import { activeWorkerPids } from "./worker-upgrade-fixture.ts";
 
 async function requireRustProtoDaemon(): Promise<string> {
@@ -167,7 +170,7 @@ test("Rust on-demand Runtime wakes for schedules, conditions, and Relay webhooks
         timeout: 15_000,
       })
       .toMatchObject({ state: "triggered", lastValue: 1 });
-    expect((await fetchRoutineDetail(owner, condRoutineId)).outputs.length).toBe(1);
+    expect((await fetchRoutineDetail(owner, condRoutineId)).hits.length).toBe(1);
 
     // Disable condition routine and wait for Runtime idle exit.
     await owner("/api/routines/toggle", { routineId: condRoutineId, enabled: false });
@@ -201,7 +204,7 @@ test("Rust on-demand Runtime wakes for schedules, conditions, and Relay webhooks
         timeout: 15_000,
       })
       .toBeGreaterThan(initialNextRunAt ?? 0);
-    expect((await fetchRoutineDetail(owner, schedRoutine.id)).outputs.length).toBe(1);
+    expect((await fetchRoutineDetail(owner, schedRoutine.id)).hits.length).toBe(1);
 
     // Disable schedule routine so computer is fully idle except for the Webhook Routine.
     await owner("/api/routines/toggle", { routineId: schedRoutine.id, enabled: false });
@@ -209,7 +212,7 @@ test("Rust on-demand Runtime wakes for schedules, conditions, and Relay webhooks
     await expect.poll(stops, { timeout: 15_000 }).toBeGreaterThan(stopsBeforeWebhook);
     const pidsBeforeWebhook = runtimePids().length;
 
-    // 5. Real Relay Webhook wakes stopped Runtime, decrypts Worker-sealed box, records 1 output,
+    // 5. Real Relay Webhook wakes stopped Runtime, decrypts Worker-sealed box, records one hit,
     //    acks Relay, and deduplicates across idle exit AND full Host daemon restart!
     const sendWebhook = (deliveryHeader: string) =>
       linked!.site.service.fetch(`/wh/${rawWebhookToken}`, {
@@ -227,12 +230,12 @@ test("Rust on-demand Runtime wakes for schedules, conditions, and Relay webhooks
       .poll(() => runtimePids().length, { timeout: 15_000 })
       .toBeGreaterThan(pidsBeforeWebhook);
     await expect
-      .poll(async () => (await fetchRoutineDetail(owner, webhookRoutineId)).outputs.length, {
+      .poll(async () => (await fetchRoutineDetail(owner, webhookRoutineId)).hits.length, {
         timeout: 15_000,
       })
       .toBe(1);
 
-    // Wait for Runtime idle exit, then replay the exact same delivery -> deduplicated (still 1 output!).
+    // Wait for Runtime idle exit, then replay the exact same delivery -> deduplicated (still one hit).
     const stopsAfterWh1 = stops();
     await expect.poll(stops, { timeout: 15_000 }).toBeGreaterThan(stopsAfterWh1);
 
@@ -240,7 +243,7 @@ test("Rust on-demand Runtime wakes for schedules, conditions, and Relay webhooks
     expect(wh1Replay.status).toBe(202);
     const stopsAfterReplay = stops();
     await expect.poll(stops, { timeout: 15_000 }).toBeGreaterThan(stopsAfterReplay);
-    expect((await fetchRoutineDetail(owner, webhookRoutineId)).outputs.length).toBe(1);
+    expect((await fetchRoutineDetail(owner, webhookRoutineId)).hits.length).toBe(1);
 
     // 6. Restart the entire Rust Host daemon: Relay reconnects, sends webhook:drain + sync,
     //    Runtime returns to idle, and dedup survives full daemon restart!
@@ -265,13 +268,13 @@ test("Rust on-demand Runtime wakes for schedules, conditions, and Relay webhooks
     expect(wh1AfterRestart.status).toBe(202);
     const stopsAfterRestartReplay = stops();
     await expect.poll(stops, { timeout: 15_000 }).toBeGreaterThan(stopsAfterRestartReplay);
-    expect((await fetchRoutineDetail(owner, webhookRoutineId)).outputs.length).toBe(1);
+    expect((await fetchRoutineDetail(owner, webhookRoutineId)).hits.length).toBe(1);
 
-    // Brand-new webhook delivery after Host daemon restart IS processed (outputs -> 2).
+    // Brand-new webhook delivery after Host daemon restart IS processed (hits -> 2).
     const wh2 = await sendWebhook("wh-e2e-new-2");
     expect(wh2.status).toBe(202);
     await expect
-      .poll(async () => (await fetchRoutineDetail(owner, webhookRoutineId)).outputs.length, {
+      .poll(async () => (await fetchRoutineDetail(owner, webhookRoutineId)).hits.length, {
         timeout: 15_000,
       })
       .toBe(2);
@@ -338,10 +341,10 @@ test("run-now and local webhook/ingest each record exactly one run and all 11 Ro
     const runNow = runRoutineNowResponseSchema.parse(await runNowRes.json());
     expect(runNow.executed).toBe(true);
     expect(runNow.queued).toBe(false);
-    expect(runNow.output?.triggerSummary).toBe("Immediate test run");
+    expect(runNow.hit?.triggerSummary).toBe("Immediate test run");
 
     const afterRunNow = await fetchRoutineDetail(owner, routineId);
-    expect(afterRunNow.outputs).toHaveLength(1);
+    expect(afterRunNow.hits).toHaveLength(1);
 
     // 2. Local `/api/routines/webhook/ingest` with a real X25519 sealed box records EXACTLY ONE run.
     const d1 = await linked.site.service.d1();
@@ -380,9 +383,9 @@ test("run-now and local webhook/ingest each record exactly one run and all 11 Ro
     expect(ingested.routineId).toBe(routineId);
 
     const afterIngest = await fetchRoutineDetail(owner, routineId);
-    expect(afterIngest.outputs).toHaveLength(2);
+    expect(afterIngest.hits).toHaveLength(2);
 
-    // Replaying the same delivery header locally deduplicates and does NOT add a 3rd output.
+    // Replaying the same delivery header locally deduplicates and does NOT add a third hit.
     const dupRes = await owner("/api/routines/webhook/ingest", {
       delivery: { deliveryId: crypto.randomUUID(), routeId, botId, receivedAt: now, box },
     });
@@ -390,7 +393,7 @@ test("run-now and local webhook/ingest each record exactly one run and all 11 Ro
     const dup = ingestSealedWebhookResponseSchema.parse(await dupRes.json());
     expect(dup.outcome).toBe("duplicate");
     expect(dup.ack).toBe(true);
-    expect((await fetchRoutineDetail(owner, routineId)).outputs).toHaveLength(2);
+    expect((await fetchRoutineDetail(owner, routineId)).hits).toHaveLength(2);
 
     // 3. Exercise remaining routes: list, update (+ CAS 409), toggle, check-conditions, mute, claim-url, delete.
     const listed = listRoutinesResponseSchema.parse(
@@ -454,6 +457,151 @@ test("run-now and local webhook/ingest each record exactly one run and all 11 Ro
   } finally {
     await cleanUp(
       () => linked?.dispose(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
+});
+
+test("an overdue Schedule gets its own model turn while Main answers independently", async () => {
+  test.setTimeout(60_000);
+  const root = mkdtempSync("/tmp/sigo-routine-turn-");
+  const stateDirectory = join(root, "state");
+  const apiKey = "sk-ant-e2e-routine";
+  const requests: { reply: AnthropicReply; body: string }[] = [];
+  const model = await startFakeModelProvider({
+    validApiKeys: [apiKey],
+    onAnthropicReply(reply, body) {
+      requests.push({ reply, body: JSON.stringify(body) });
+    },
+  });
+  const env = {
+    ...process.env,
+    HOME: root,
+    SIGO_STATE_DIR: stateDirectory,
+    HC_SOCKET: join(root, "absent-core.sock"),
+    SIGO_TEST_MODE: "1",
+    SIGO_MODEL_PROVIDER_BASE_URLS: JSON.stringify({ anthropic: model.baseUrl }),
+  };
+  let daemon = runHostDaemon(env);
+  try {
+    let owner = await localOwnerFetch(stateDirectory, await daemon.origin);
+    const created = await owner("/api/bots/create", {
+      name: "Reporter",
+      preset: "blank",
+      avatar: { seed: 2, tone: 2 },
+    });
+    const { bot } = z
+      .object({
+        bot: z.object({
+          id: z.string(),
+          ownerConversationId: z.string(),
+          needsYouCount: z.number(),
+        }),
+      })
+      .parse(await created.json());
+    const botId = bot.id;
+    expect(
+      (
+        await owner("/api/models/credentials/connect", {
+          botId,
+          provider: "anthropic",
+          modelId: "claude-haiku-4-5",
+          apiKey,
+        })
+      ).ok,
+    ).toBe(true);
+    const { routine } = createRoutineResponseSchema.parse(
+      await (
+        await owner("/api/routines/create", {
+          botId,
+          name: "Morning brief",
+          instructions: "Review the amber ledger.",
+          trigger: { kind: "schedule", scheduleKind: "interval", intervalMs: 3600000 },
+          cooldownMs: 3600000,
+        })
+      ).json(),
+    );
+    await daemon.stop();
+    const due = Date.now() - 7_200_000;
+    execFileSync("sqlite3", [
+      join(stateDirectory, "bots.sqlite"),
+      `UPDATE routine_routines SET next_run_at = ${due};`,
+    ]);
+    daemon = runHostDaemon(env);
+    owner = await localOwnerFetch(stateDirectory, await daemon.origin);
+    const hits = async () => (await fetchRoutineDetail(owner, routine.id)).hits;
+    await expect.poll(hits, { timeout: 12000 }).toHaveLength(1);
+    await expect.poll(() => requests.length, { timeout: 12000 }).toBe(1);
+    const scheduled = requests[0]!;
+    expect(scheduled.body).toContain(new Date(due).toISOString());
+    expect(scheduled.body).toContain("Review the amber ledger.");
+    expect(scheduled.body).toContain("bot_create_task");
+    expect(scheduled.body).not.toContain("propose_routine_");
+    const main = await owner("/api/bots/message", {
+      botId,
+      conversationId: bot.ownerConversationId,
+      text: "What is violet?",
+      operationId: crypto.randomUUID(),
+    });
+    expect(await main.json()).toMatchObject({ steered: false });
+    await expect.poll(() => requests.length).toBe(2);
+    expect(requests[1]!.body).toContain("What is violet?");
+    expect(requests[1]!.body).not.toContain("amber ledger");
+    requests[1]!.reply.send("Violet is a color.");
+    requests[1]!.reply.finish();
+    const snapshot = async () => (await owner("/api/bots/get", { botId })).json();
+    await expect.poll(async () => JSON.stringify(await snapshot())).toContain("Violet is a color.");
+    const report = "Three changes.\nDetails follow.";
+    scheduled.reply.send(report);
+    scheduled.reply.finish();
+    await expect
+      .poll(hits)
+      .toMatchObject([{ scheduledFor: due, manual: false, state: { kind: "reported", report } }]);
+    const { conversationId } = (await hits())[0]!;
+    expect(conversationId).not.toBe(bot.ownerConversationId);
+    const transcript = await (
+      await owner("/api/bots/routine-conversation", { botId, conversationId })
+    ).json();
+    expect(JSON.stringify(transcript)).toContain("Three changes.");
+    expect(JSON.stringify(transcript)).not.toContain("violet");
+    const after = await snapshot();
+    expect(after).toMatchObject({ bot: { unread: true, needsYouCount: bot.needsYouCount } });
+    expect(JSON.stringify(after)).not.toContain("Three changes.");
+    const startNow = async () =>
+      runRoutineNowResponseSchema.parse(
+        await (await owner("/api/routines/run-now", { routineId: routine.id })).json(),
+      );
+    const manual = await startNow();
+    expect(manual.hit?.manual).toBe(true);
+    expect(manual.hit?.conversationId).not.toBe(conversationId);
+    await expect.poll(() => requests.length).toBe(3);
+    expect(requests[2]!.body).toContain("Three changes.");
+    expect(requests[2]!.body).not.toContain("Details follow.");
+    requests[2]!.reply.send("Second report");
+    requests[2]!.reply.finish();
+    await expect.poll(async () => (await hits())[0]?.pushSuppressedReason).toBe("cooldown");
+    expect((await owner("/api/routines/notifications/mute", { botId, muted: true })).ok).toBe(true);
+    await startNow();
+    await expect.poll(() => requests.length).toBe(4);
+    requests[3]!.reply.call("bot_create_task", { title: "Review ledger entries" });
+    await expect.poll(() => requests.length).toBe(5);
+    expect(requests[4]!.body).toContain("Created Task");
+    requests[4]!.reply.send("Muted report");
+    requests[4]!.reply.finish();
+    const client = await connectProtoLocalDaemon(stateDirectory);
+    try {
+      const rpc = createDaemonRpcClient(client.session, { acceptServerStreams: false });
+      const listed = await listLocalTasks(rpc, botId);
+      expect(listed.tasks).toMatchObject([{ botId, title: "Review ledger entries" }]);
+      expect(listed.proposals).toHaveLength(0);
+    } finally {
+      client.close();
+    }
+    await expect.poll(async () => (await hits())[0]?.pushSuppressedReason).toBe("bot_muted");
+  } finally {
+    await cleanUp(
+      () => daemon.stop(),
+      () => model.close(),
       () => rmSync(root, { recursive: true, force: true }),
     );
   }

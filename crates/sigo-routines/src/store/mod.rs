@@ -6,17 +6,17 @@
 //! - `routine_condition_states`
 //! - `routine_webhook_endpoints`
 //! - `routine_inbound_deliveries`
-//! - `routine_outputs`
+//! - `routine_hits`
 //! - `routine_bot_preferences`
 //! - `routine_proposals`
 //! - `routine_execution_ledger` (cross-restart idempotent operation ledger)
 
 use sigo_types::id::{
-    BotId, DecisionCardId, EnvironmentId, RoutineId, RoutineOutputId, RoutineProposalId, TurnId,
-    WebhookDeliveryId, WebhookRouteId,
+    BotId, DecisionCardId, EnvironmentId, RoutineId, RoutineProposalId, TurnId, WebhookDeliveryId,
+    WebhookRouteId,
 };
 
-use crate::model::{ConditionStateSnapshot, RoutineOutputRecord, RoutineSummary, RoutineTrigger};
+use crate::model::{ConditionStateSnapshot, RoutineHit, RoutineSummary, RoutineTrigger};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreError};
 use sigo_types::patch::Patch;
@@ -29,21 +29,44 @@ mod rows;
 mod webhooks;
 use rows::{
     attach_condition_state_if_needed, decrypt_webhook_row, encode_trigger_json,
-    invalidate_proposals_tx, map_delivery_row, map_output_row, map_raw_webhook_row,
-    map_routine_row, query_condition_state, query_routine_by_id, query_webhook_endpoint,
-    upsert_webhook_tx,
+    invalidate_proposals_tx, map_delivery_row, map_hit_row, map_raw_webhook_row, map_routine_row,
+    query_condition_state, query_routine_by_id, query_webhook_endpoint, upsert_webhook_tx,
 };
 
-/// Non-suppressed Routine output retained for Bot push alerts.
+/// Called in the Bots transaction that appends the final reply. A later reply
+/// in the same conversation cannot replace the first turn's report.
+pub fn report_turn_tx(
+    tx: &rusqlite::Transaction<'_>,
+    bot: &BotId,
+    turn: &TurnId,
+    text: &str,
+    at: i64,
+) -> Result<(), StoreError> {
+    let changed = tx.execute(
+        "UPDATE routine_hits AS h SET status = 'reported', report = ?1, finished_at = ?2,
+         push_suppressed_reason = CASE
+           WHEN EXISTS (SELECT 1 FROM routine_bot_preferences p WHERE p.bot_id = h.bot_id AND notifications_muted = 1) THEN 'bot_muted'
+           WHEN EXISTS (SELECT 1 FROM routine_routines r WHERE r.id = h.routine_id AND cooldown_ms > 0 AND ?2 - last_notified_at < cooldown_ms) THEN 'cooldown'
+         END
+         WHERE turn_id = ?3 AND bot_id = ?4 AND status IN ('working','waiting')",
+        params![text, at, turn.as_str(), bot.as_str()],
+    )?;
+    if changed == 1 {
+        tx.execute("UPDATE routine_routines SET last_notified_at = ?1
+             WHERE id IN (SELECT routine_id FROM routine_hits WHERE turn_id = ?2 AND push_suppressed_reason IS NULL)",
+             params![at, turn.as_str()])?;
+    }
+    Ok(())
+}
+
+/// Non-suppressed Routine report retained for Bot push alerts.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PushableRoutineOutput {
-    pub output_id: RoutineOutputId,
+pub struct PushableRoutineReport {
     pub routine_id: RoutineId,
     pub bot_id: BotId,
-    pub turn_id: Option<TurnId>,
+    pub turn_id: TurnId,
     pub routine_name: String,
-    pub trigger_summary: String,
-    pub output_text: String,
+    pub report: String,
     pub created_at: i64,
 }
 
@@ -233,6 +256,28 @@ const ROUTINES_MIGRATIONS: &[Migration] = &[
                 WHERE json_type(proposal_json, '$.input.modelSlot') IS NOT NULL;
             UPDATE routine_routines SET disabled_reason = 'schedule_pending_validation'
                 WHERE trigger_kind = 'schedule' AND disabled_reason IS NULL;
+        ",
+    },
+    Migration {
+        version: 5,
+        name: "routine_hits",
+        sql: "
+            DROP TABLE routine_outputs;
+            UPDATE routine_routines SET last_notified_at = NULL;
+            CREATE TABLE routine_hits (
+                id TEXT PRIMARY KEY NOT NULL,
+                operation_id TEXT NOT NULL UNIQUE,
+                routine_id TEXT NOT NULL REFERENCES routine_routines(id) ON DELETE CASCADE,
+                bot_id TEXT NOT NULL, turn_id TEXT NOT NULL UNIQUE, conversation_id TEXT NOT NULL UNIQUE,
+                name TEXT NOT NULL, instructions TEXT NOT NULL,
+                trigger_kind TEXT NOT NULL, trigger_summary TEXT NOT NULL, trigger_input TEXT NOT NULL,
+                manual INTEGER NOT NULL, scheduled_for INTEGER NOT NULL, created_at INTEGER NOT NULL,
+                tainted INTEGER NOT NULL, push_suppressed_reason TEXT,
+                status TEXT NOT NULL CHECK(status IN ('working','waiting','reported')),
+                report TEXT, finished_at INTEGER,
+                CHECK ((status = 'reported') = (report IS NOT NULL AND finished_at IS NOT NULL))
+            );
+            CREATE INDEX routine_hits_recent ON routine_hits(routine_id, created_at DESC);
         ",
     },
 ];

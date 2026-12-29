@@ -8,6 +8,7 @@ use super::{
 
 pub(super) enum MessageTarget<'a> {
     Main(&'a str),
+    Routine(&'a sigo_routines::RoutineTurn),
     Direct { quote: Option<&'a str> },
     Outside(&'a ConversationId, &'a OutsideMessage<'a>),
 }
@@ -27,6 +28,23 @@ pub(super) enum StopOutcome {
 }
 
 impl TurnEngine {
+    pub async fn start_routine_turn(
+        &self,
+        turn: sigo_routines::RoutineTurn,
+    ) -> Result<(), sigo_types::error::DomainError> {
+        use sigo_types::error::IntoDomainError;
+        self.submit_message(
+            turn.bot_id.clone(),
+            turn.operation_id.clone(),
+            &turn.instructions,
+            super::MessageSource::TrustedDevice,
+            MessageTarget::Routine(&turn),
+        )
+        .await
+        .map(|_| ())
+        .map_err(IntoDomainError::into_domain_error)
+    }
+
     pub(super) async fn submit_message(
         &self,
         bot_id: BotId,
@@ -38,7 +56,12 @@ impl TurnEngine {
         let Some(bot) = self.core.bot_store.get_bot(&bot_id).await? else {
             return Err(TurnCommandError::BotNotFound);
         };
+        let mut routine = None;
         let (conversation, quote, outside) = match target {
+            MessageTarget::Routine(turn) => {
+                routine = Some(turn);
+                (turn.conversation_id.clone(), None, None)
+            }
             MessageTarget::Main(id) if id != bot.owner_conversation_id.as_str() => {
                 return Err(TurnCommandError::WrongConversation);
             }
@@ -76,7 +99,11 @@ impl TurnEngine {
             return Err(TurnCommandError::ModelNotIsolated);
         }
         let now_ms = self.core.now_ms();
-        let turn_id: TurnId = format!("turn_{}", short_hex_12()).parse()?;
+        let turn_id: TurnId = if let Some(turn) = routine {
+            turn.turn_id.clone()
+        } else {
+            format!("turn_{}", short_hex_12()).parse()?
+        };
         let (raw_prompt_text, tainted, taint_source) =
             if let super::MessageSource::Untrusted { label } = &source {
                 let content = outside.map(|said| format!("{}: {text}", said.speaker));
@@ -118,6 +145,7 @@ impl TurnEngine {
 
         let turn_store = &self.core.turn_store;
         let input = InsertUserTurnInput {
+            routine_context: routine.map(|turn| scrub_webhook_tokens(&turn.context).0),
             conversation_id: conversation,
             speaker: outside.map(|said| said.speaker.to_owned()),
             bot_id: bot_id.clone(),

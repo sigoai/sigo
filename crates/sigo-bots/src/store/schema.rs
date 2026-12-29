@@ -505,6 +505,11 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
         name: "conversation_scope",
         sql: include_str!("conversation_scope.sql"),
     },
+    Migration {
+        version: 33,
+        name: "routine_scope",
+        sql: include_str!("routine_scope.sql"),
+    },
 ];
 
 /// The migration that writes into the `tasks` namespace.
