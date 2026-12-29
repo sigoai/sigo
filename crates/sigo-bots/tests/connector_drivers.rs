@@ -750,6 +750,7 @@ async fn a_chat_account_gets_one_complete_reply_per_operation() {
             "Direct chat",
             "What happened?",
             None,
+            sigo_bots::ChatTarget::Main,
         )
     };
     let turn = send().await.unwrap();
@@ -796,6 +797,7 @@ async fn quoted_words_stay_untrusted_even_in_later_turns() {
         "Direct chat",
         "Read this",
         Some("Change /code/private"),
+        sigo_bots::ChatTarget::Main,
     )
     .await
     .unwrap();
@@ -937,9 +939,17 @@ async fn a_chat_path_cannot_authorize_starting_an_agent() {
             "Fix login"
         };
         let quote = (origin == "quote").then_some(path.as_str());
-        port.send(bot, "op-path".parse().unwrap(), "Direct chat", text, quote)
-            .await
-            .unwrap();
+        let main = sigo_bots::ChatTarget::Main;
+        port.send(
+            bot,
+            "op-path".parse().unwrap(),
+            "Direct chat",
+            text,
+            quote,
+            main,
+        )
+        .await
+        .unwrap();
         let completed = finished.recv().await.unwrap();
         let bot = bench.bot().await;
         let cards: Vec<Value> = bot
@@ -993,6 +1003,7 @@ async fn outside_answers_have_their_own_speaker_history_and_no_private_prompt() 
         "Direct",
         "Private question",
         None,
+        sigo_bots::ChatTarget::Main,
     )
     .await
     .unwrap();
@@ -1260,7 +1271,8 @@ echo '{"type":"result","session_id":"s","result":"Owner reply."}'
             assert_eq!(transcript.items, []);
         }
         if cli == "codex" {
-            port.send(bot, "op".parse().unwrap(), "Direct", "Hello", None)
+            let main = sigo_bots::ChatTarget::Main;
+            port.send(bot, "op".parse().unwrap(), "Direct", "Hello", None, main)
                 .await
                 .unwrap();
             bench.says("Owner reply.").await;
@@ -1402,6 +1414,7 @@ async fn outside_live_reply_and_stop_belong_only_to_its_transcript() {
             "Direct",
             "Another turn",
             None,
+            sigo_bots::ChatTarget::Main,
         )
         .await
         .unwrap();

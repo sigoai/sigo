@@ -21,6 +21,7 @@ fn waits_for(conflict: Conflict) -> ConnectionState {
 impl Session {
     pub(crate) async fn receive(&self, context: &Context, connection: &Connection) -> Result<()> {
         let mut offset = None;
+        let mut new_topic = None;
         let mut state = ConnectionState::Connecting(None);
         let mut retry = Backoff::new(FIRST_RETRY, LONGEST_RETRY);
         context.set_state(connection, state).await?;
@@ -28,7 +29,8 @@ impl Session {
             if context.is_gone(&connection.bot).await {
                 return Ok(());
             }
-            let (next, delay) = match self.poll_once(context, connection, offset).await {
+            let polled = self.poll_once(context, connection, offset, &mut new_topic);
+            let (next, delay) = match polled.await {
                 Ok(confirmed) => {
                     offset = confirmed;
                     retry.reset();
@@ -69,6 +71,7 @@ impl Session {
         context: &Context,
         connection: &Connection,
         offset: Option<i64>,
+        new_topic: &mut Option<inbound::NewTopic>,
     ) -> std::result::Result<Option<i64>, Failure> {
         context.store.current(connection).await?;
         let updates = self.api.poll(&self.token, offset).await?;
@@ -77,14 +80,20 @@ impl Session {
         let next = updates.last().and_then(|u| u.id.checked_add(1));
         for update in updates {
             context.store.current(connection).await?;
-            self.take(context, connection, update).await?;
+            self.take(context, connection, update, new_topic).await?;
         }
         Ok(next)
     }
 
-    async fn take(&self, context: &Context, connection: &Connection, update: Update) -> Result<()> {
+    async fn take(
+        &self,
+        context: &Context,
+        connection: &Connection,
+        update: Update,
+        new_topic: &mut Option<inbound::NewTopic>,
+    ) -> Result<()> {
         let event = EventId::new(update.id.to_string());
-        match inbound::read(update, self.bot, &self.username) {
+        match inbound::read(update, self.bot, &self.username, new_topic) {
             Some(inbound::Update::Upgrade { from, to }) => {
                 context.readdress_group(connection, &from, &to).await
             }

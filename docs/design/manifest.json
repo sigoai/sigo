@@ -15984,6 +15984,14 @@
           "what": "The token disclosure explains how to enable mentions and how the computer discards unrelated group messages",
           "reason": "ADR-0109 requires the disclosure after the Telegram privacy probe in SIGO-1342.",
           "ticket": "SIGO-1349"
+        },
+        {
+          "state": {
+            "view": "token|checking|invalid|replace|offlineToken"
+          },
+          "what": "The token disclosure says that topics in private chats, turned on in BotFather, make each topic a conversation of its own",
+          "reason": "ADR-0116 makes a topic of the owner's private chat a Side conversation, and Telegram has topics there only after the owner turns them on for the bot.",
+          "ticket": "SIGO-1483"
         }
       ]
     },
@@ -16057,6 +16065,14 @@
           "what": "The token disclosure explains how to enable mentions and how the computer discards unrelated group messages",
           "reason": "ADR-0109 requires the disclosure after the Telegram privacy probe in SIGO-1342.",
           "ticket": "SIGO-1349"
+        },
+        {
+          "state": {
+            "view": "token|checking|invalid|replace|offlineToken"
+          },
+          "what": "The token disclosure says that topics in private chats, turned on in BotFather, make each topic a conversation of its own",
+          "reason": "ADR-0116 makes a topic of the owner's private chat a Side conversation, and Telegram has topics there only after the owner turns them on for the bot.",
+          "ticket": "SIGO-1483"
         }
       ]
     },
@@ -16147,6 +16163,14 @@
           "what": "The token disclosure explains how to enable mentions and how the computer discards unrelated group messages",
           "reason": "ADR-0109 requires the disclosure after the Telegram privacy probe in SIGO-1342.",
           "ticket": "SIGO-1349"
+        },
+        {
+          "state": {
+            "view": "token|checking|invalid|replace|offlineToken"
+          },
+          "what": "The token disclosure says that topics in private chats, turned on in BotFather, make each topic a conversation of its own",
+          "reason": "ADR-0116 makes a topic of the owner's private chat a Side conversation, and Telegram has topics there only after the owner turns them on for the bot.",
+          "ticket": "SIGO-1483"
         }
       ]
     },
@@ -16257,6 +16281,14 @@
           "what": "The token disclosure explains how to enable mentions and how the computer discards unrelated group messages",
           "reason": "ADR-0109 requires the disclosure after the Telegram privacy probe in SIGO-1342.",
           "ticket": "SIGO-1349"
+        },
+        {
+          "state": {
+            "view": "token|checking|invalid|replace|offlineToken"
+          },
+          "what": "The token disclosure says that topics in private chats, turned on in BotFather, make each topic a conversation of its own",
+          "reason": "ADR-0116 makes a topic of the owner's private chat a Side conversation, and Telegram has topics there only after the owner turns them on for the bot.",
+          "ticket": "SIGO-1483"
         }
       ]
     },

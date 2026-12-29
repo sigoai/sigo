@@ -229,14 +229,19 @@ impl Telegram {
         Ok(())
     }
 
-    pub(super) async fn typing(&self, token: &SecretString, chat: i64) -> Result<()> {
-        let _: bool = self
-            .call(
-                token,
-                "sendChatAction",
-                json!({"chat_id": chat, "action": "typing"}),
-            )
-            .await?;
+    pub(super) async fn typing(
+        &self,
+        token: &SecretString,
+        chat: i64,
+        topic: Option<i64>,
+    ) -> Result<()> {
+        let mut body = json!({"chat_id": chat, "action": "typing"});
+        if let Some(topic) = topic {
+            body.as_object_mut()
+                .ok_or(Error::Storage)?
+                .insert("message_thread_id".to_owned(), json!(topic));
+        }
+        let _: bool = self.call(token, "sendChatAction", body).await?;
         Ok(())
     }
 

@@ -89,9 +89,9 @@ pub use turns::adapters::minimum_isolated_cli_version;
 pub use turns::provider::ResolvedBrainTarget;
 pub use turns::store::{DecisionCardView, TurnStore};
 pub use turns::{
-    DecisionEvents, DecisionOpened, DirectReply, FailureCause, FinishedTurn, MessageSource,
-    OutsideError, OutsideMessage, OutsideReply, Overheard, OwnerMessages, ProposalLine,
-    QuestionAccess, StreamEventEnvelope, TurnEngine, TurnFailure, TurnSnapshotError,
+    ChatTarget, DecisionEvents, DecisionOpened, DirectReply, FailureCause, FinishedTurn,
+    MessageSource, OutsideError, OutsideMessage, OutsideReply, Overheard, OwnerMessages,
+    ProposalLine, QuestionAccess, StreamEventEnvelope, TurnEngine, TurnFailure, TurnSnapshotError,
     TurnSupervisor,
 };
 

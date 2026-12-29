@@ -46,6 +46,18 @@ pub struct FinishedTurn {
     pub reply: String,
 }
 
+/// The conversation that a message of the owner from a chat app is for.
+#[derive(Clone, Copy)]
+pub enum ChatTarget<'a> {
+    /// The Main conversation.
+    Main,
+    /// A conversation that is there: the one of a message that they quoted, such as a Routine
+    /// report, or the one of a topic.
+    Known(&'a ConversationId),
+    /// The Side conversation that this message opens, unless it did so before.
+    Opens(&'a ConversationId),
+}
+
 /// Something said in an Outside conversation.
 #[derive(Clone, Copy)]
 pub struct OutsideMessage<'a> {
@@ -331,6 +343,7 @@ impl OwnerMessages {
                 bot_id.clone(),
                 operation_id,
                 text,
+                None,
                 MessageSource::Untrusted { label },
                 MessageTarget::Outside(conversation_id, &message),
             )
@@ -385,51 +398,27 @@ impl OwnerMessages {
             .map_err(IntoDomainError::into_domain_error)
     }
 
-    /// The owner wrote in a chat app to one conversation: the one of a message that they quoted,
-    /// such as a Routine report, or the one of a topic. With `opens` it is the first message of a
-    /// Side conversation, which it creates unless it did so before. This is an owner message with
-    /// chat provenance, never another Routine turn.
-    pub async fn send_in(
+    /// The owner wrote in a chat app. This is an owner message with chat provenance, never another
+    /// Routine turn. `quote` is what they passed on of somebody else's words, which any of their
+    /// conversations takes.
+    pub async fn send(
         &self,
         bot: BotId,
-        conversation: &ConversationId,
-        opens: bool,
         operation: OperationId,
         label: &str,
         text: &str,
-    ) -> Result<TurnId, DomainError> {
-        let text = text.trim();
-        let source = chat_source(label.trim(), text, None, 32_000)?;
-        let target = if opens {
-            MessageTarget::NewSide(conversation.as_str())
-        } else {
-            MessageTarget::Owner(conversation.as_str())
-        };
-        self.0
-            .submit_message(bot, operation, text, source, target)
-            .await
-            .map(|sent| sent.turn_id)
-            .map_err(IntoDomainError::into_domain_error)
-    }
-
-    pub async fn send(
-        &self,
-        bot_id: BotId,
-        operation_id: OperationId,
-        label: &str,
-        text: &str,
         quote: Option<&str>,
+        target: ChatTarget<'_>,
     ) -> Result<TurnId, DomainError> {
         let text = text.trim();
         let source = chat_source(label.trim(), text, quote, 32_000)?;
+        let target = match target {
+            ChatTarget::Main => MessageTarget::Main,
+            ChatTarget::Known(conversation) => MessageTarget::Owner(conversation.as_str()),
+            ChatTarget::Opens(conversation) => MessageTarget::NewSide(conversation.as_str()),
+        };
         self.0
-            .submit_message(
-                bot_id,
-                operation_id,
-                text,
-                source,
-                MessageTarget::Direct { quote },
-            )
+            .submit_message(bot, operation, text, quote, source, target)
             .await
             .map(|sent| sent.turn_id)
             .map_err(IntoDomainError::into_domain_error)
