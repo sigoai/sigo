@@ -1,6 +1,7 @@
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sigo_connectors::{ProposalGrant, ProposalRequest};
 use sigo_types::id::{BotId, TurnId};
 use std::io;
 
@@ -15,13 +16,22 @@ pub(super) const PROPOSE_BOT: &str = "bot_propose_bot";
 pub(super) fn tool() -> BrainToolSpec {
     BrainToolSpec {
         name: PROPOSE_BOT.to_owned(),
-        description: "Propose one new Bot on this computer. Ask only for missing information costly to guess, one question at a time, at most three. If clear, propose directly. Give the whole job, including all necessary context, and a one-sentence summary. The Bot starts when the owner messages it. Only the owner can create it in Sigo. If they request changes, propose again. Do not make a second confirmation.".to_owned(),
+        description: "Propose one new Bot on this computer. Ask only for missing information costly to guess, one question at a time, at most three. If clear, propose directly. Give the whole job, including all necessary context, and a one-sentence summary. The Bot starts when the owner messages it. Only the owner can create it in Sigo. List only the services its job needs in uses, at the lowest level that does the job. Use read for reading and write only for changes. Choose from the connections available for a proposal. If there are several accounts, ask the owner which one and give its connectionId. If they request changes, propose again. Do not make a second confirmation.".to_owned(),
         parameters: json!({
             "type":"object","additionalProperties":false,
             "properties":{
                 "name":{"type":"string","minLength":1,"maxLength":80},
                 "summary":{"type":"string","minLength":1,"maxLength":400},
-                "responsibility":{"type":"string","minLength":1,"maxLength":2000}
+                "responsibility":{"type":"string","minLength":1,"maxLength":2000},
+                "uses":{"type":"array","items":{
+                    "type":"object","additionalProperties":false,
+                    "properties":{
+                        "connectorId":{"type":"string","minLength":1,"maxLength":128},
+                        "connectionId":{"type":"string","minLength":1,"maxLength":128},
+                        "level":{"type":"string","enum":["read","write"]}
+                    },
+                    "required":["connectorId","level"]
+                }}
             },
             "required":["name","summary","responsibility"]
         }),
@@ -34,6 +44,8 @@ struct Draft {
     name: String,
     summary: String,
     responsibility: String,
+    #[serde(default)]
+    uses: Vec<ProposalRequest>,
 }
 
 impl Draft {
@@ -67,7 +79,7 @@ struct Proposal {
     summary: String,
     responsibility: String,
     start: Start,
-    uses: Vec<Grant>,
+    uses: Vec<ProposalGrant>,
     skills: Vec<Skill>,
     model_id: Option<String>,
     computer: String,
@@ -87,26 +99,6 @@ enum Start {
 enum Trigger {
     Schedule(sigo_routines::ScheduleTrigger),
     Condition(sigo_routines::ConditionTrigger),
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Grant {
-    connector_id: String,
-    service: String,
-    level: Level,
-    sign_in: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    connection_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    account: Option<String>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Level {
-    Read,
-    Write,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -186,12 +178,31 @@ impl TurnEngine {
         }
         let Some(draft) = Draft::parse(args) else {
             return result(
-                "Give only a name of up to 80 characters, a one-sentence summary of up to 400, and the whole job of up to 2000.",
+                "Give a name of up to 80 characters, a one-sentence summary of up to 400, and the whole job of up to 2000. For each service, give connectorId and level (read or write).",
                 true,
             );
         };
         let Ok(bot_id) = format!("bot_{}", store::short_hex_12()).parse() else {
             return result("Sigo could not prepare this proposal. Try again.", true);
+        };
+        let uses = if draft.uses.is_empty() {
+            Vec::new()
+        } else {
+            let Some(connectors) = &self.ports.connectors else {
+                return result("Choose a signed-in connection on this computer.", true);
+            };
+            match connectors.resolve_proposal_grants(&draft.uses).await {
+                Ok(grants) => grants,
+                Err(sigo_connectors::ConnectorsError::InvalidRequest(message)) => {
+                    return result(&message, true);
+                }
+                Err(_) => {
+                    return result(
+                        "Check the connections on this computer and try again.",
+                        true,
+                    );
+                }
+            }
         };
         let seed = uuid::Uuid::new_v4().as_fields().0;
         let proposal = Proposal {
@@ -205,7 +216,7 @@ impl TurnEngine {
             summary: draft.summary,
             responsibility: draft.responsibility,
             start: Start::OnMessage,
-            uses: Vec::new(),
+            uses,
             skills: Vec::new(),
             model_id: None,
             computer: self
@@ -306,10 +317,7 @@ impl TurnEngine {
         let Ok(proposal) = Proposal::deserialize(&card.payload) else {
             return Ok(reject("invalid_answer", "Ask the Bot to propose again."));
         };
-        if !matches!(proposal.start, Start::OnMessage)
-            || !proposal.uses.is_empty()
-            || !proposal.skills.is_empty()
-        {
+        if !matches!(proposal.start, Start::OnMessage) || !proposal.skills.is_empty() {
             return Ok(reject(
                 "invalid_answer",
                 "Ask the Bot to propose a Bot that starts when you message it.",
@@ -353,6 +361,7 @@ impl TurnEngine {
                     imports: None,
                 };
                 let opening = format!("{}\n\nI start when you message me.", proposal.summary);
+                let connectors = self.ports.connectors.clone();
                 let model_access = self.ports.model_access.clone();
                 let new_bot = bot.clone();
                 let name = draft.name.clone();
@@ -364,6 +373,24 @@ impl TurnEngine {
                         Some(port) => port.assign_proposal_model(tx, &new_bot, requested.as_deref(), now)?,
                         None => None,
                     };
+                    for grant in &proposal.uses {
+                        if let Some(port) = &connectors
+                            && port.grant_proposal_tx(tx, &new_bot, grant, now)? {
+                            continue;
+                        }
+                        let service = match &grant.account {
+                            Some(account) => format!("{} ({account})", grant.service),
+                            None => grant.service.clone(),
+                        };
+                        let text = format!("I need access to {service}. Check Connectors and turn it on for me.");
+                        let message = json!({
+                            "kind":"assistant_message","turnId":format!("turn_{}",store::short_hex_12()),
+                            "parts":[{"id":"reply","kind":"text","text":text}]
+                        });
+                        store::append_conversation_item_tx(
+                            tx, &new_bot, "assistant_message", None, &message, now, Some(&text), true,
+                        )?;
+                    }
                     if selected.is_none() {
                         let text = "I need a model. Choose one in Bot settings.";
                         let message = json!({

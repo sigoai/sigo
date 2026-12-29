@@ -626,6 +626,12 @@ impl TurnEngine {
                 "<connections>\nServices this Bot may use. Find a tool with {SEARCH_TOOLS}, then run it with {CALL_TOOL}. For a service that is not here, {REQUEST_CONNECTION} asks the owner for it.\n{}\n</connections>",
                 connectors.describe_connections(bot_id).await?
             ));
+            if kind == ConversationKind::MAIN {
+                sys_sections.push(format!(
+                    "Connections available for a new Bot proposal only. These do not grant this Bot access.\n{}",
+                    connectors.describe_proposal_connections().await?
+                ));
+            }
         }
         let history = mirror
             .filter(|m| !m.summary.is_empty())
