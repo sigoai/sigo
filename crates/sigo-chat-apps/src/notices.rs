@@ -104,6 +104,14 @@ struct Sent {
     version: u32,
 }
 
+/// What a quote points to, as far as is saved.
+enum Quoted {
+    Notice(Sent),
+    /// Nothing that is known, while of some notice it is not saved which message it is.
+    PerhapsLost,
+    Unknown,
+}
+
 impl NoticeSource {
     fn key(self) -> &'static str {
         match self {
@@ -186,26 +194,50 @@ fn is_used_last(db: &Db, bot: &str, account: &str) -> rusqlite::Result<bool> {
     Ok(used.as_deref() == Some(account))
 }
 
+fn notice_in(
+    db: &Db,
+    account: &str,
+    person: &PersonId,
+    message: &MessageId,
+) -> rusqlite::Result<Option<Sent>> {
+    db.query_row(
+        "SELECT source, card_id, version FROM chatapp_decision_notices
+         WHERE account_id = ?1 AND owner = ?2 AND message = ?3",
+        params![account, person, message],
+        Sent::read,
+    )
+    .optional()
+}
+
 impl Context {
-    async fn notice_in(
+    async fn quoted(
         &self,
         connection: &Connection,
         person: &PersonId,
         message: &MessageId,
-    ) -> Result<Option<Sent>> {
+    ) -> Result<Quoted> {
         let (account, person, message) = (connection.id.clone(), person.clone(), message.clone());
         Ok(self
             .store
             .sqlite
             .read_async(move |db| {
-                Ok(db
-                    .query_row(
-                        "SELECT source, card_id, version FROM chatapp_decision_notices
-                         WHERE account_id = ?1 AND owner = ?2 AND message = ?3",
-                        params![account, person, message],
-                        Sent::read,
-                    )
-                    .optional()?)
+                // Both reads see the same state. A notice whose message was saved between them would
+                // be neither known nor lost, and the answer to it would become a word for the Bot.
+                let db = db.unchecked_transaction()?;
+                if let Some(sent) = notice_in(&db, &account, &person, &message)? {
+                    return Ok(Quoted::Notice(sent));
+                }
+                let is_one_lost: bool = db.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM chatapp_decision_notices
+                         WHERE account_id = ?1 AND owner = ?2 AND message IS NULL)",
+                    params![account, person],
+                    |row| row.get(0),
+                )?;
+                Ok(if is_one_lost {
+                    Quoted::PerhapsLost
+                } else {
+                    Quoted::Unknown
+                })
             })
             .await?)
     }
@@ -222,17 +254,19 @@ impl Context {
         let Some(quote) = &words.quote else {
             return Ok(false);
         };
-        let target = self
-            .notice_in(connection, &owner.person, &quote.message)
+        let quoted = self
+            .quoted(connection, &owner.person, &quote.message)
             .await?;
-        let Some(sent) = target else {
+        let Quoted::Notice(sent) = quoted else {
             // A chat app can deliver a notice before its message ID is committed. An older copy
             // must never become a command, and its text alone cannot authorize an answer.
             let lost = if quote.by_bot {
                 quote.may_be_a_notice()
             } else {
-                self.quotes_a_lost_notice(connection, words, &quote.message, owner)
-                    .await?
+                matches!(quoted, Quoted::PerhapsLost)
+                    && self
+                        .quotes_a_lost_notice(connection, words, &quote.message)
+                        .await?
             };
             if lost {
                 self.point_to_sigo(connection, event, owner, None).await?;
@@ -288,22 +322,8 @@ impl Context {
         connection: &Connection,
         words: &Words,
         quoted: &MessageId,
-        owner: &Owner,
     ) -> Result<bool> {
-        let (account, person) = (connection.id.clone(), owner.person.clone());
-        let is_one_lost: bool = self
-            .store
-            .sqlite
-            .read_async(move |db| {
-                Ok(db.query_row(
-                    "SELECT EXISTS (SELECT 1 FROM chatapp_decision_notices
-                         WHERE account_id = ?1 AND owner = ?2 AND message IS NULL)",
-                    params![account, person],
-                    |row| row.get(0),
-                )?)
-            })
-            .await?;
-        if !is_one_lost || connection.platform.wrote(quoted).await == Some(false) {
+        if connection.platform.wrote(quoted).await == Some(false) {
             return Ok(false);
         }
         let since_ms = words.sent_at_ms.max(connection.since_ms);
@@ -347,10 +367,13 @@ impl Context {
         if owner.is_none_or(|owner| owner.person != *person) {
             return Ok(Chosen::NotOwner);
         }
-        let sent = self.notice_in(connection, person, message).await?;
-        let Some(sent) = sent.filter(Sent::is_decision) else {
+        let quoted = self.quoted(connection, person, message).await?;
+        let Quoted::Notice(sent) = quoted else {
             return Ok(Chosen::NoChoice);
         };
+        if !sent.is_decision() {
+            return Ok(Chosen::NoChoice);
+        }
         let ask = || self.host.question(&connection.bot, &sent.card);
         let Some(question) = ask().await? else {
             return Ok(Chosen::NoChoice);
