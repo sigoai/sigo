@@ -24,7 +24,7 @@ export function createR2CollabBlobStorage(bucket: R2Bucket): CollabBlobStoragePo
   return {
     async put(key, value) {
       await bucket.put(key, value, {
-        httpMetadata: { contentType: "text/markdown; charset=utf-8" },
+        httpMetadata: { contentType: "application/json" },
       });
     },
     async get(key) {

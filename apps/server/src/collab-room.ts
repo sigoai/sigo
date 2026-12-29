@@ -7,7 +7,9 @@ import {
 } from "@sigo/collab/room";
 import {
   COLLAB_ROOM_PROTOCOL,
+  collabRevisionDetailSchema,
   type CollabRevisionDetail,
+  type CollabRevisionInput,
   type CollabRevisionSummary,
 } from "@sigo/collab/schema";
 
@@ -222,21 +224,17 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
 
   protected override async recordRevision(
     identity: CollabRoomIdentity,
-    input: {
-      readonly markdown: string;
-      readonly editorAccountIds: readonly string[];
-      readonly editorNames?: Readonly<Record<string, string>> | undefined;
-    },
-  ): Promise<CollabRevisionSummary> {
+    input: CollabRevisionInput,
+  ): Promise<CollabRevisionSummary | null> {
     return this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).recordCollabRevision(
       identity.workspaceId,
       {
         roomId: identity.roomId,
         entityType: identity.entityType,
         entityId: identity.entityId,
-        markdown: input.markdown,
+        ...input,
         editorAccountIds: [...input.editorAccountIds],
-        ...(input.editorNames !== undefined && { editorNames: { ...input.editorNames } }),
+        editorNames: { ...input.editorNames },
       },
     );
   }
@@ -245,10 +243,9 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     identity: CollabRoomIdentity,
     revisionId: string,
   ): Promise<CollabRevisionDetail | null> {
-    return this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).getCollabRevision(
+    const result: unknown = await this.roomEnv.WORKSPACE_STORE.getByName(
       identity.workspaceId,
-      revisionId,
-      identity.roomId,
-    );
+    ).getCollabRevision(identity.workspaceId, revisionId, identity.roomId);
+    return collabRevisionDetailSchema.nullable().parse(result);
   }
 }

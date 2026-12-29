@@ -3,7 +3,7 @@ import { HibernationPlugin } from "@orpc/server/hibernation";
 import { RPCHandler as WebSocketRPCHandler } from "@orpc/server/websocket";
 import { readAccountProfiles } from "@sigo/accounts/server";
 import type { CollabAdmissionResult, CollabRoomIdentity } from "@sigo/collab/room";
-import { type CollabRevisionDetail, type CollabRevisionSummary } from "@sigo/collab/schema";
+import type { CollabRevisionDetail, CollabRevisionSummary } from "@sigo/collab/schema";
 import type { CollabAttachmentRefStore, CollabRevisionStore } from "@sigo/collab/server";
 import { openDurableObjectSqliteStore, type SqliteStore } from "@sigo/sqlite-store";
 import { UPDATE_TASK_MUTATION } from "@sigo/tasks/contract";
@@ -318,11 +318,11 @@ export class WorkspaceStore extends WorkspaceStoreWithExplainers {
     });
   }
 
-  /** Persists a closed Description revision in `collab_revisions` (offloading oversized bodies to R2). */
+  /** Persists a closed Document revision in `collab_revisions` (offloading oversized bodies to R2). */
   async recordCollabRevision(
     workspaceId: string,
     input: RecordCollabRevisionInput,
-  ): Promise<CollabRevisionSummary> {
+  ): Promise<CollabRevisionSummary | null> {
     await this.ensureReady(workspaceId);
     return recordCollabRevisionWithMemberNames(
       this.kernel,
@@ -333,21 +333,17 @@ export class WorkspaceStore extends WorkspaceStoreWithExplainers {
     );
   }
 
-  /** Lists Description revisions for a room (newest first). */
-  async listCollabRevisions(
-    workspaceId: string,
-    roomId: string,
-    limit?: number,
-  ): Promise<CollabRevisionSummary[]> {
+  /** Lists Document revisions for a room (newest first). */
+  async listCollabRevisions(workspaceId: string, roomId: string, before?: number) {
     await this.ensureReady(workspaceId);
-    return this.revisions.listRevisions(roomId, limit);
+    return this.revisions.listRevisions(roomId, before);
   }
 
-  /** Reads a single Description revision (including R2-stored bodies). */
+  /** Reads a single Document revision (including R2-stored bodies). */
   async getCollabRevision(
     workspaceId: string,
     revisionId: string,
-    roomId?: string,
+    roomId: string,
   ): Promise<CollabRevisionDetail | null> {
     await this.ensureReady(workspaceId);
     return this.revisions.getRevision(revisionId, roomId);

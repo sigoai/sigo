@@ -1,5 +1,7 @@
 import { WebCors, type AccountService, type AccountServiceConfig } from "@sigo/accounts/server";
 import {
+  COLLAB_CONTRACT_HEADER,
+  COLLAB_CONTRACT_VERSION,
   COLLAB_ROOM_PROTOCOL,
   COLLAB_ROOM_SYNC_MAX_REQUEST_BYTES,
   DOCUMENT_EDIT_REQUEST_MAX_BYTES,
@@ -11,6 +13,7 @@ import {
   type CollabRoomRouteMatch,
 } from "@sigo/collab/schema";
 import { readWorkspaceRosterSnapshot } from "@sigo/workspaces/server";
+import { z } from "zod";
 
 import {
   bearerAuthRequest,
@@ -29,6 +32,13 @@ import {
 
 // Collab room routes: hibernating WebSocket admission for the editor, plus HTTP document edit reads/writes
 // and revision list/restore. Membership is checked in D1 before any `CollabRoom` DO is instantiated.
+
+const revisionCursor = z
+  .string()
+  .regex(/^[1-9]\d*$/)
+  .transform(Number)
+  .pipe(z.int())
+  .optional();
 
 async function readBoundedJsonBody(request: Request, maxBytes: number): Promise<unknown> {
   const reader = request.body?.getReader();
@@ -234,16 +244,40 @@ export async function handleCollabRoomApi(
     return respond({ error: result.code, message: result.message }, statuses[result.code]);
   }
 
-  if (parsedRoom.entityType === "document") {
+  if (
+    parsedRoom.entityType !== "task" ||
+    (route.mode !== "list_revisions" &&
+      route.mode !== "get_revision" &&
+      route.mode !== "restore_revision")
+  ) {
     return cors.apply(request, new Response(null, { status: 405 }));
   }
 
-  if (route.mode === "list_revisions" && request.method === "GET") {
-    const revisions = await store.listCollabRevisions(route.workspaceId, route.roomId);
+  if (request.headers.get(COLLAB_CONTRACT_HEADER) !== String(COLLAB_CONTRACT_VERSION)) {
     return cors.apply(
       request,
-      Response.json({ revisions }, { headers: { "Cache-Control": "no-store" } }),
+      Response.json(
+        { type: "upgrade_required", requiredVersion: COLLAB_CONTRACT_VERSION },
+        { status: 426, headers: { "Cache-Control": "no-store" } },
+      ),
     );
+  }
+
+  if (route.mode === "list_revisions" && request.method === "GET") {
+    const before = revisionCursor.safeParse(
+      new URL(request.url).searchParams.get("before") ?? undefined,
+    );
+    if (!before.success) {
+      return cors.apply(
+        request,
+        Response.json(
+          { error: "invalid_cursor", message: "Use a positive revision number." },
+          { status: 400 },
+        ),
+      );
+    }
+    const page = await store.listCollabRevisions(route.workspaceId, route.roomId, before.data);
+    return cors.apply(request, Response.json(page, { headers: { "Cache-Control": "no-store" } }));
   }
 
   if (route.mode === "get_revision" && request.method === "GET") {
@@ -294,7 +328,7 @@ export async function handleCollabRoomApi(
     return cors.apply(
       request,
       Response.json(
-        { revision: restored.revision, markdown: restored.markdown },
+        { revision: restored.revision, undoRevisionId: restored.undoRevisionId },
         { headers: { "Cache-Control": "no-store" } },
       ),
     );

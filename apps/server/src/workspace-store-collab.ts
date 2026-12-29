@@ -5,6 +5,7 @@ import {
   formatCollabRoomObjectName,
   formatTaskDescriptionRoomId,
   redactExplainerMentionMarkdown,
+  type CollabRevisionInput,
   type CollabRevisionSummary,
   type DescriptionConversionWriteAdmission,
 } from "@sigo/collab/schema";
@@ -83,13 +84,10 @@ export async function registerCollabAttachmentUpload(
   );
 }
 
-export interface RecordCollabRevisionInput {
+export interface RecordCollabRevisionInput extends CollabRevisionInput {
   readonly roomId: string;
   readonly entityType: string;
   readonly entityId: string;
-  readonly markdown: string;
-  readonly editorAccountIds: readonly string[];
-  readonly editorNames?: Readonly<Record<string, string>> | undefined;
 }
 
 export function recordCollabRevisionWithMemberNames(
@@ -98,7 +96,7 @@ export function recordCollabRevisionWithMemberNames(
   workspaceId: string,
   input: RecordCollabRevisionInput,
   now: number,
-): Promise<CollabRevisionSummary> {
+): Promise<CollabRevisionSummary | null> {
   const editorNames: Record<string, string> = { ...input.editorNames };
   for (const accountId of input.editorAccountIds) {
     if (editorNames[accountId]?.trim()) continue;
@@ -108,13 +106,9 @@ export function recordCollabRevisionWithMemberNames(
     }
   }
   return revisions.recordRevision({
+    ...input,
     workspaceId,
-    roomId: input.roomId,
-    entityType: input.entityType,
-    entityId: input.entityId,
-    markdown: input.markdown,
-    editorAccountIds: input.editorAccountIds,
-    ...(Object.keys(editorNames).length > 0 && { editorNames }),
+    editorNames,
     now,
   });
 }

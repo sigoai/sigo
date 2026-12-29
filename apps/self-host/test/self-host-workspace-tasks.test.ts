@@ -356,15 +356,18 @@ describe("self-host single-Worker Workspace Tasks smoke", () => {
       "Concurrent reply from Mei.",
     );
 
-    const revisions = await listCollabRevisions({
+    const { revisions } = await listCollabRevisions({
       workspaceId: workspace.id,
       roomId,
       serviceOrigin: origin.origin,
       getToken: () => owner.sessionToken,
     });
     expect(revisions.length).toBeGreaterThanOrEqual(1);
-    expect(revisions[0]?.editorAccountIds).toEqual(
-      expect.arrayContaining([owner.accountId, member.accountId]),
+    expect(revisions[0]?.editors).toEqual(
+      expect.arrayContaining([
+        { kind: "member", accountId: owner.accountId, name: "Leen" },
+        { kind: "member", accountId: member.accountId, name: "Mei" },
+      ]),
     );
   });
 });
