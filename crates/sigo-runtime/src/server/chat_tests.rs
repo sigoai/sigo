@@ -563,6 +563,7 @@ async fn only_a_fresh_private_start_can_pair_and_removing_stops_the_lease() {
 }
 
 struct HttpModelAccess {
+    sees_images: bool,
     protocol: &'static str,
     base_url: String,
 }
@@ -593,6 +594,7 @@ impl ModelAccessPort for HttpModelAccess {
                 base_url: self.base_url.clone(),
                 api_key: SecretString::new("test-key".to_owned()),
                 model_id: "test-model".parse().unwrap(),
+                sees_images: self.sees_images,
             })
         })
     }
@@ -687,7 +689,9 @@ async fn read_request(stream: &mut tokio::net::TcpStream) -> Option<Value> {
     loop {
         let n = stream.read(&mut chunk).await.ok().filter(|n| *n > 0)?;
         received.extend_from_slice(&chunk[..n]);
-        if let Some(end) = received.windows(4).position(|w| w == b"\r\n\r\n")
+        // With pictures it is several megabytes, so only the end of a whole one is tried.
+        if received.ends_with(b"}")
+            && let Some(end) = received.windows(4).position(|w| w == b"\r\n\r\n")
             && let Ok(body) = serde_json::from_slice(&received[end + 4..])
         {
             return Some(body);
@@ -706,11 +710,30 @@ async fn respond(stream: &mut tokio::net::TcpStream, answer: &Value) {
 }
 
 async fn brain_after(
+    request: Option<Value>,
+    hold: Hold,
+    capture: Option<tokio::sync::mpsc::UnboundedSender<Value>>,
+) -> (
+    Arc<dyn ModelAccessPort>,
+    tokio::task::JoinHandle<()>,
+    tokio::sync::oneshot::Receiver<()>,
+) {
+    let (base_url, task, requested) = brain_endpoint(request, hold, capture).await;
+    let model = HttpModelAccess {
+        sees_images: false,
+        protocol: "openai-completions",
+        base_url,
+    };
+    (Arc::new(model), task, requested)
+}
+
+/// Its address comes first.
+async fn brain_endpoint(
     mut request: Option<Value>,
     mut hold: Hold,
     capture: Option<tokio::sync::mpsc::UnboundedSender<Value>>,
 ) -> (
-    Arc<dyn ModelAccessPort>,
+    String,
     tokio::task::JoinHandle<()>,
     tokio::sync::oneshot::Receiver<()>,
 ) {
@@ -740,14 +763,7 @@ async fn brain_after(
             respond(&mut stream, &answer).await;
         }
     });
-    (
-        Arc::new(HttpModelAccess {
-            protocol: "openai-completions",
-            base_url,
-        }),
-        task,
-        requested,
-    )
+    (base_url, task, requested)
 }
 
 async fn pair(runtime: &Runtime, telegram: &FakeTelegram) -> (String, ChatAccount, String) {

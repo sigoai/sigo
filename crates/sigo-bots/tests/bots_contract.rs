@@ -388,7 +388,7 @@ async fn an_attachment_that_is_never_sent_is_gone_after_a_day() {
         let mut names: Vec<_> = std::fs::read_dir(dir)
             .unwrap()
             .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .filter(|name| !name.ends_with(".preview"))
+            .filter(|name| !name.contains('.'))
             .collect();
         names.sort();
         names

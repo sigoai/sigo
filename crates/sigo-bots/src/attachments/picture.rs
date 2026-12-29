@@ -28,9 +28,17 @@ const MAX_PIXELS: u64 = 50_000_000;
 const MAX_DECODED_BYTES: u64 = 400_000_000;
 const PREVIEW_SIDE: u32 = 512;
 const PREVIEW_QUALITY: u8 = 85;
+/// What the form for a model takes at most: providers refuse a picture of 5 MB, which this is in the
+/// base64 of a request.
+const MODEL_SIDE: u32 = 2_000;
+const MAX_MODEL_BYTES: usize = 3_932_160;
+/// Letters stay sharp in it.
+const MODEL_QUALITY: u8 = 90;
+/// A larger one is left out. It would count against what a model takes, and no camera or screen has it.
+const MAX_PROFILE_BYTES: usize = 512 * 1024;
 /// For one picture, without the ones before it.
 const TIME_LIMIT: Duration = Duration::from_secs(20);
-/// Far more than a preview can take.
+/// Far more than the two smaller forms can take.
 const MAX_ANSWER_BYTES: u64 = 8 * 1024 * 1024;
 
 /// An image that Sigo decoded, in the size that a person sees.
@@ -40,11 +48,16 @@ pub struct Picture {
     pub width: u32,
     pub height: u32,
     pub preview: Preview,
+    pub for_model: ForModel,
 }
 
 /// At most 512 pixels on its longer side, without the metadata of a camera.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preview(pub Vec<u8>);
+
+/// At most 2,000 pixels on its longer side and 3.75 MiB, without the metadata of a camera.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForModel(pub Vec<u8>);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(rename_all = "snake_case")]
@@ -100,14 +113,18 @@ fn decode(bytes: &[u8], format: ImageFormat) -> image::ImageResult<Picture> {
     }
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
     // It describes the colours, and only those of the three channels that are written again.
-    let profile = decoder
-        .icc_profile()
-        .ok()
-        .flatten()
-        .filter(|_| writes_as_read(decoder.original_color_type()));
+    let profile = decoder.icc_profile().ok().flatten().filter(|profile| {
+        profile.len() <= MAX_PROFILE_BYTES && writes_as_read(decoder.original_color_type())
+    });
     let decoded = DynamicImage::from_decoder(decoder)?;
-    let mut small = shrink(decoded, PREVIEW_SIDE);
-    small.apply_orientation(orientation);
+    let mut seen = shrink(decoded, MODEL_SIDE);
+    seen.apply_orientation(orientation);
+    let preview = encode(
+        &shrink(seen.clone(), PREVIEW_SIDE),
+        profile.as_deref(),
+        PREVIEW_QUALITY,
+    )?;
+    let for_model = encode_for_model(seen, format, profile.as_deref())?;
     let (width, height) = if turns(orientation) {
         (height, width)
     } else {
@@ -117,7 +134,8 @@ fn decode(bytes: &[u8], format: ImageFormat) -> image::ImageResult<Picture> {
         format,
         width,
         height,
-        preview: Preview(encode(&small, profile)?),
+        preview: Preview(preview),
+        for_model: ForModel(for_model),
     })
 }
 
@@ -175,30 +193,64 @@ fn scaled(value: u8, by: u8, of: u8) -> u8 {
     u8::try_from(scaled).unwrap_or(u8::MAX)
 }
 
-fn encode(image: &DynamicImage, profile: Option<Vec<u8>>) -> image::ImageResult<Vec<u8>> {
-    let mut out = Vec::new();
-    if image.color().has_alpha() {
-        write(PngEncoder::new(&mut out), image, profile)?;
-    } else {
-        let encoder = JpegEncoder::new_with_quality(&mut out, PREVIEW_QUALITY);
-        write(encoder, image, profile)?;
+/// A screenshot stays exact when that fits. What does not fit is made smaller until it does.
+fn encode_for_model(
+    mut image: DynamicImage,
+    format: ImageFormat,
+    profile: Option<&[u8]>,
+) -> image::ImageResult<Vec<u8>> {
+    loop {
+        if format != ImageFormat::Jpeg && !image.color().has_alpha() {
+            let exact = encode_png(&image, profile)?;
+            if exact.len() <= MAX_MODEL_BYTES {
+                return Ok(exact);
+            }
+        }
+        let bytes = encode(&image, profile, MODEL_QUALITY)?;
+        if bytes.len() <= MAX_MODEL_BYTES {
+            return Ok(bytes);
+        }
+        // The bytes go with the area, so one more round is nearly always enough. A round starts with
+        // fewer of them than the one before.
+        let thousandths = (MAX_MODEL_BYTES * 900_000 / bytes.len()).isqrt();
+        let side = image.width().max(image.height()) as usize * thousandths / 1_000;
+        image = shrink(image, u32::try_from(side).unwrap_or(MODEL_SIDE));
     }
+}
+
+fn encode(
+    image: &DynamicImage,
+    profile: Option<&[u8]>,
+    quality: u8,
+) -> image::ImageResult<Vec<u8>> {
+    if image.color().has_alpha() {
+        return encode_png(image, profile);
+    }
+    let mut out = Vec::new();
+    let encoder = JpegEncoder::new_with_quality(&mut out, quality);
+    write(encoder, image, profile)?;
+    Ok(out)
+}
+
+fn encode_png(image: &DynamicImage, profile: Option<&[u8]>) -> image::ImageResult<Vec<u8>> {
+    let mut out = Vec::new();
+    write(PngEncoder::new(&mut out), image, profile)?;
     Ok(out)
 }
 
 fn write(
     mut encoder: impl ImageEncoder,
     image: &DynamicImage,
-    profile: Option<Vec<u8>>,
+    profile: Option<&[u8]>,
 ) -> image::ImageResult<()> {
     if let Some(profile) = profile {
         // Without it the colours are only a little off.
-        let _ = encoder.set_icc_profile(profile);
+        let _ = encoder.set_icc_profile(profile.to_vec());
     }
     image.write_with_encoder(encoder)
 }
 
-/// The first line that the program answers with. The preview follows it.
+/// The first line that the program answers with. The preview follows it, and then the form for a model.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Answer {
@@ -206,6 +258,7 @@ enum Answer {
         format: ImageFormat,
         width: u32,
         height: u32,
+        preview_size: usize,
     },
     Refused(PictureRefusal),
 }
@@ -221,14 +274,15 @@ pub fn run_picture_worker() -> i32 {
     {
         return 1;
     }
-    let (answer, preview) = match prepare_picture(&bytes) {
+    let (answer, forms) = match prepare_picture(&bytes) {
         Ok(picture) => (
             Answer::Picture {
                 format: picture.format,
                 width: picture.width,
                 height: picture.height,
+                preview_size: picture.preview.0.len(),
             },
-            picture.preview.0,
+            [picture.preview.0, picture.for_model.0].concat(),
         ),
         Err(refusal) => (Answer::Refused(refusal), Vec::new()),
     };
@@ -236,7 +290,7 @@ pub fn run_picture_worker() -> i32 {
         return 1;
     };
     out.push(b'\n');
-    out.extend(preview);
+    out.extend(forms);
     i32::from(std::io::stdout().write_all(&out).is_err())
 }
 
@@ -293,19 +347,24 @@ impl ProgramPictures {
 
 fn read_answer(answer: &[u8]) -> Option<Result<Picture, PictureRefusal>> {
     let end = answer.iter().position(|&byte| byte == b'\n')?;
-    let (line, preview) = answer.split_at_checked(end)?;
+    let (line, forms) = answer.split_at_checked(end)?;
     Some(match serde_json::from_slice(line).ok()? {
         Answer::Refused(refusal) => Err(refusal),
         Answer::Picture {
             format,
             width,
             height,
-        } => Ok(Picture {
-            format,
-            width,
-            height,
-            preview: Preview(preview.get(1..)?.to_vec()),
-        }),
+            preview_size,
+        } => {
+            let (preview, for_model) = forms.get(1..)?.split_at_checked(preview_size)?;
+            Ok(Picture {
+                format,
+                width,
+                height,
+                preview: Preview(preview.to_vec()),
+                for_model: ForModel(for_model.to_vec()),
+            })
+        }
     })
 }
 
@@ -415,7 +474,48 @@ mod tests {
             (small(&picture).width(), small(&picture).height()),
             (20, 40)
         );
-        assert!(!picture.preview.0.windows(4).any(|bytes| bytes == b"Exif"));
+        for form in [&picture.preview.0, &picture.for_model.0] {
+            assert!(!form.windows(4).any(|bytes| bytes == b"Exif"));
+        }
+        let given = image::load_from_memory(&picture.for_model.0).unwrap();
+        assert_eq!((given.width(), given.height()), (20, 40));
+    }
+
+    /// Bytes that no encoder makes smaller.
+    fn noise(width: u32, height: u32) -> Vec<u8> {
+        let mut state = 1_u32;
+        let bytes = std::iter::repeat_with(|| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state.to_le_bytes()[0]
+        });
+        bytes.take((width * height * 4) as usize).collect()
+    }
+
+    #[test]
+    fn a_model_gets_at_most_2000_pixels_and_3_75_mib() {
+        // A screenshot stays exact, with its letters.
+        let screenshot =
+            RgbImage::from_fn(2400, 1200, |x, _| Rgb([if x < 1200 { 9 } else { 240 }; 3]));
+        let picture = prepare_picture(&encoded(screenshot, image::ImageFormat::Png)).unwrap();
+        let given = &picture.for_model.0;
+        assert_eq!(ImageHeader::read(given).unwrap().format, ImageFormat::Png);
+        let given = image::load_from_memory(given).unwrap().into_rgb8();
+        assert_eq!(given.dimensions(), (2000, 1000));
+        assert_eq!(given.get_pixel(10, 10), &Rgb([9; 3]));
+
+        let see_through = RgbaImage::from_raw(1800, 1800, noise(1800, 1800)).unwrap();
+        let png = encoded(see_through, image::ImageFormat::Png);
+        assert!(png.len() > 12 * 1024 * 1024, "{}", png.len());
+        let picture = prepare_picture(&png).unwrap();
+        assert!(picture.for_model.0.len() <= MAX_MODEL_BYTES);
+        let given = image::load_from_memory(&picture.for_model.0).unwrap();
+        assert!(
+            given.color().has_alpha() && given.width() >= 900,
+            "{}",
+            given.width()
+        );
     }
 
     #[test]
@@ -457,11 +557,12 @@ mod tests {
             std::fs::remove_file(path).unwrap();
         }
         let (path, pictures) = program(
-            r#"/bin/cat > /dev/null; printf '{"picture":{"format":"png","width":64,"height":32}}\nsmall'"#,
+            r#"/bin/cat > /dev/null; printf '{"picture":{"format":"png","width":64,"height":32,"preview_size":5}}\nsmallmodel'"#,
         );
         let picture = pictures.read(&png).await.unwrap();
         assert_eq!((picture.width, picture.height), (64, 32));
         assert_eq!(picture.preview, Preview(b"small".to_vec()));
+        assert_eq!(picture.for_model, ForModel(b"model".to_vec()));
         std::fs::remove_file(path).unwrap();
     }
 

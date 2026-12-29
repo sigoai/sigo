@@ -22,6 +22,7 @@ fn runtime_provider_target_secret_never_renders() {
         base_url: "http://127.0.0.1".to_owned(),
         api_key: sentinel(),
         model_id: "m".parse().unwrap(),
+        sees_images: false,
     });
 }
 

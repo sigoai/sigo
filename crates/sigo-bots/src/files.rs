@@ -26,15 +26,18 @@ pub(crate) enum AttachmentForm {
     Original,
     /// Made from the original, and can be made again.
     Preview,
+    /// The same, for a model that sees images.
+    Model,
 }
 
 impl AttachmentForm {
-    const ALL: [Self; 2] = [Self::Original, Self::Preview];
+    const ALL: [Self; 3] = [Self::Original, Self::Preview, Self::Model];
 
     fn file_name(self, id: &AttachmentId) -> String {
         match self {
             Self::Original => id.to_string(),
             Self::Preview => format!("{id}.preview"),
+            Self::Model => format!("{id}.model"),
         }
     }
 }

@@ -2321,7 +2321,7 @@ async fn a_message_with_an_image_survives_a_crash_at_every_point() {
             .unwrap()
             .flat_map(|id| {
                 let id = id.unwrap();
-                [format!("{id}.preview"), id]
+                [format!("{id}.model"), format!("{id}.preview"), id]
             })
             .collect();
         recorded.sort();
@@ -2347,7 +2347,7 @@ async fn a_message_with_an_image_survives_a_crash_at_every_point() {
         assert_eq!(messages.len(), expected, "{polls}");
         assert!(messages.iter().all(|item| item.attachments.len() == 1));
         assert_eq!(messages.last().unwrap().attachments, [stored]);
-        assert_eq!(attachment_files(&state_dir, &bot).len(), 2 * expected);
+        assert_eq!(attachment_files(&state_dir, &bot).len(), 3 * expected);
         state.shutdown();
         state.close().await;
     }

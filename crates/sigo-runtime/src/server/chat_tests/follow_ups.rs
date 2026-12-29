@@ -31,6 +31,7 @@ impl Brain {
         });
         Self {
             model: Arc::new(HttpModelAccess {
+                sees_images: false,
                 protocol: "openai-completions",
                 base_url,
             }),

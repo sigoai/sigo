@@ -474,6 +474,7 @@ impl TurnEngine {
                 base_url,
                 api_key,
                 model_id,
+                sees_images,
             } => ResolvedBrainTarget::HttpApi {
                 credential_id,
                 provider,
@@ -481,6 +482,7 @@ impl TurnEngine {
                 base_url,
                 api_key,
                 model_id,
+                sees_images,
             },
         })
     }

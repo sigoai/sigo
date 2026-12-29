@@ -13,7 +13,7 @@ use serde_json::Value;
 use sigo_types::secret::SecretString;
 use tokio::sync::{mpsc, watch};
 
-use crate::attachments::{Attachment, SkippedAttachment};
+use crate::attachments::{Attachment, Attachments, ModelPicture, SkippedAttachment};
 
 use super::adapters::mcp_bridge::McpToolExecutor;
 use super::adapters::{invoke_coding_plan_cli, is_quota_text};
@@ -43,10 +43,22 @@ impl BrainMessage {
         }
     }
 
-    /// The text as every model reads it: the words, and after them what Sigo says of each Attachment.
+    /// The text for a model that gets no picture: the words, and after them what Sigo says of each
+    /// Attachment.
     pub(crate) fn announced_text(&self) -> String {
-        crate::attachments::announce(&self.text, &self.attachments, &self.skipped_attachments)
+        crate::attachments::announce(
+            &self.text,
+            &self.attachments,
+            &self.skipped_attachments,
+            &[],
+        )
     }
+}
+
+/// A message as the model of one request gets it: the text, and after it the pictures in order.
+pub(crate) struct ShownMessage {
+    pub text: String,
+    pub pictures: Vec<ModelPicture>,
 }
 
 /// Tool schema advertised to providers and the ephemeral MCP bridge.
@@ -162,10 +174,19 @@ pub enum ResolvedBrainTarget {
         base_url: String,
         api_key: SecretString,
         model_id: ModelId,
+        sees_images: bool,
     },
 }
 
 impl ResolvedBrainTarget {
+    /// The one place that says whether the model of a Bot sees images (ADR-0123).
+    pub(crate) fn sees_images(&self) -> bool {
+        match self {
+            Self::HttpApi { sees_images, .. } => *sees_images,
+            Self::SubscriptionCli { .. } => false,
+        }
+    }
+
     /// ADR-0105. The resolved target has no verified installed CLI version. Until one is
     /// available, even an adapter that declares a minimum cannot establish isolation.
     pub(super) fn isolated_for_outside(&self) -> bool {
@@ -188,6 +209,36 @@ pub(crate) struct ProviderInvokeRequest {
     pub cli_session_id: Option<CliSessionId>,
     pub mode_delta: bool,
     pub mcp_executor: Option<Arc<dyn McpToolExecutor>>,
+    pub attachments: Arc<Attachments>,
+}
+
+impl ProviderInvokeRequest {
+    /// A picture that cannot be loaded is announced as one that the model does not see, and the turn
+    /// goes on.
+    pub(crate) async fn shown(&self, message: &BrainMessage) -> ShownMessage {
+        let (mut pictures, mut seen) = (Vec::new(), Vec::new());
+        if self.target.sees_images() {
+            for one in &message.attachments {
+                match self.attachments.load_for_model(&self.bot_id, one).await {
+                    Ok(Some(picture)) => {
+                        pictures.push(picture);
+                        seen.push(one.id.clone());
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        tracing::warn!(%error, id = %one.id, "A model does not get a picture");
+                    }
+                }
+            }
+        }
+        let text = crate::attachments::announce(
+            &message.text,
+            &message.attachments,
+            &message.skipped_attachments,
+            &seen,
+        );
+        ShownMessage { text, pictures }
+    }
 }
 
 /// Runs one model generation step (Coding plan CLI subprocess or direct HTTP API), streaming
@@ -276,18 +327,22 @@ async fn invoke_http_provider(
     } else {
         HttpApi::OpenAiCompletions
     };
-    let mut messages: Vec<Value> = req
-        .messages
-        .iter()
-        .map(|m| {
-            let role = if m.role == "assistant" {
-                "assistant"
-            } else {
-                "user"
-            };
-            serde_json::json!({ "role": role, "content": message_text(m) })
-        })
-        .collect();
+    let mut messages: Vec<Value> = Vec::with_capacity(req.messages.len());
+    for message in &req.messages {
+        let role = if message.role == "assistant" {
+            "assistant"
+        } else {
+            "user"
+        };
+        let shown = tokio::select! {
+            _ = cancel_rx.wait_for(|&v| v) => {
+                return ProviderStepOutcome::Aborted { partial_text: String::new() };
+            }
+            shown = req.shown(message) => shown,
+        };
+        let content = api.content(message_text(message, shown.text), &shown.pictures);
+        messages.push(serde_json::json!({ "role": role, "content": content }));
+    }
     let (url, mut body) = if is_anthropic {
         let endpoint = if trimmed_base.ends_with("/v1") {
             format!("{trimmed_base}/messages")

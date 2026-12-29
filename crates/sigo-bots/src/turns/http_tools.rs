@@ -3,9 +3,13 @@
 
 use std::collections::BTreeMap;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use sigo_types::id::ToolCallId;
 use uuid::Uuid;
+
+use crate::attachments::ModelPicture;
 
 use super::provider::{BrainMessage, BrainToolSpec, ModelToolCall};
 use super::store::ToolIdempotencyRecord;
@@ -18,6 +22,29 @@ pub(crate) enum HttpApi {
 }
 
 impl HttpApi {
+    /// The value of `content` in a message: plain text, or parts when pictures follow it.
+    pub(crate) fn content(self, text: String, pictures: &[ModelPicture]) -> Value {
+        if pictures.is_empty() {
+            return text.into();
+        }
+        let pictures = pictures.iter().map(|picture| {
+            let (media_type, data) = (picture.media_type, STANDARD.encode(&picture.bytes));
+            match self {
+                Self::AnthropicMessages => json!({
+                    "type": "image",
+                    "source": {"type": "base64", "media_type": media_type, "data": data},
+                }),
+                Self::OpenAiCompletions => json!({
+                    "type": "image_url",
+                    "image_url": {"url": format!("data:{media_type};base64,{data}")},
+                }),
+            }
+        });
+        std::iter::once(json!({"type": "text", "text": text}))
+            .chain(pictures)
+            .collect()
+    }
+
     /// The value of `tools` in a request.
     pub(crate) fn declare(self, tools: &[BrainToolSpec]) -> Value {
         tools
@@ -130,11 +157,11 @@ fn text<'a>(value: &'a Value, at: &str) -> &'a str {
         .unwrap_or_default()
 }
 
-/// What the endpoint reads of a message. The results of tools are text, as they are for a CLI: the
+/// What the endpoint reads of a message, whose own words are `words`. The results of tools are text, as they are for a CLI: the
 /// conversation holds no request that a structured result could answer.
-pub(crate) fn message_text(message: &BrainMessage) -> String {
+pub(crate) fn message_text(message: &BrainMessage, words: String) -> String {
     if matches!(message.role.as_str(), "user" | "assistant") {
-        return message.announced_text();
+        return words;
     }
     let name = message.tool_name.as_deref().unwrap_or("tool");
     format!("[ToolResult {name}]: {}", message.text)
