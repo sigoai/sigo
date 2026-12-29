@@ -22,6 +22,7 @@ use crate::{
     Connection, Context, DirectReply, Error, GroupReply, Result,
     backoff::Backoff,
     ids::{ChatId, MessageId, PersonId, ThreadId},
+    inbox::Topic,
     platform::{CardLimits, Outbound, SendKey},
 };
 
@@ -71,7 +72,8 @@ struct Turn {
 }
 
 enum Place {
-    Direct,
+    /// The owner's direct chat, or the topic of it that the turn was spoken to in.
+    Direct { topic: Option<Topic> },
     Group {
         conversation: ConversationId,
         chat_thread: Option<ThreadId>,
@@ -204,7 +206,7 @@ impl Context {
 
     async fn stand(&self, connection: &Connection, turn: &Turn) -> Result<Stand> {
         match &turn.place {
-            Place::Direct => {
+            Place::Direct { .. } => {
                 let reply = self.host.direct_reply(&connection.bot, &turn.id).await?;
                 Ok(match reply {
                     Some(DirectReply::Working { step }) => Stand::Working(Face::Step(step)),
@@ -364,7 +366,7 @@ impl<'a> Follower<'a> {
                     let name = platform.person_name(&self.turn.chat, &person).await;
                     match (name, &self.turn.place, owner) {
                         (Some(name), _, _) => StoppedBy::Name(name),
-                        (None, Place::Direct, _) => StoppedBy::You,
+                        (None, Place::Direct { .. }, _) => StoppedBy::You,
                         (None, Place::Group { .. }, true) => StoppedBy::Owner,
                         (None, Place::Group { .. }, false) => StoppedBy::Asker,
                     }
@@ -438,7 +440,13 @@ impl<'a> Follower<'a> {
                 return self.give_up().await;
             };
             let (thread, reply) = match &self.turn.place {
-                Place::Direct => (None, None),
+                Place::Direct { topic } => {
+                    let topic = topic.as_ref();
+                    (
+                        topic.map(|topic| &topic.thread),
+                        topic.map(|topic| &topic.message),
+                    )
+                }
                 Place::Group {
                     chat_thread,
                     answers,

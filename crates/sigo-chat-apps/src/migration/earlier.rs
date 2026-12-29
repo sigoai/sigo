@@ -120,7 +120,8 @@ impl From<TelegramAccount> for ChatAccounts {
                     }),
                 events: started.chain(declined).collect(),
                 replies: old.replies,
-                reports: Vec::new(),
+                sent_parts: Vec::new(),
+                topics: Vec::new(),
                 notices: old
                     .notices
                     .into_iter()

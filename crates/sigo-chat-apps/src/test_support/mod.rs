@@ -4,8 +4,8 @@ mod lark;
 mod telegram;
 
 pub use lark::{
-    APP_ID, APP_SECRET, Edit, FakeLark, InGroup, NEW_APP_SECRET, Sent, direct_message, listed,
-    status,
+    APP_ID, APP_SECRET, Edit, FakeLark, InGroup, NEW_APP_SECRET, Sent, direct_message, in_thread,
+    listed, status, thread_of,
 };
 pub use telegram::{Conflict, FakeTelegram, NEW_TOKEN, TOKEN};
 

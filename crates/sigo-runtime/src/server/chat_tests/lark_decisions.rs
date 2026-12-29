@@ -4,7 +4,9 @@ use super::{
     lark_direct::{MESSAGE, OWNER, code, press, toast},
     *,
 };
-use sigo_chat_apps::test_support::{APP_ID, APP_SECRET, FakeLark, Sent, direct_message};
+use sigo_chat_apps::test_support::{
+    APP_ID, APP_SECRET, FakeLark, Sent, direct_message, in_thread, listed,
+};
 use sigo_protocol::bots::v1::AnswerDecisionCardRequest;
 use sigo_service_client::RuntimeRelay;
 
@@ -711,5 +713,48 @@ async fn lark_quotes_reach_the_routine_and_ordinary_messages_stay_in_main() {
             .iter()
             .any(|item| item.kind == "user_message" && item.text == "Another topic")
     );
+    chats.end(runtime).await;
+}
+
+#[tokio::test]
+async fn a_topic_under_a_routine_report_reaches_the_routine_and_is_answered_in_the_topic() {
+    use sigo_protocol::bots::v1::ListBotConversationsRequest;
+
+    let chats = Chats::new().await;
+    chats.clock.set(sigo_types::time::SystemClock.now());
+    let (runtime, bot) = chats.paired().await;
+    let routine = routines::schedule(&runtime, &bot).await;
+    let conversation = routines::start(&runtime, &routine).await;
+    let report = chats.lark.wait_until_sent(2).await.remove(1).id;
+
+    let at = chats.clock.now().0;
+    let kept = listed("om_follow", OWNER, "Which changes?", at);
+    chats.lark.keep(in_thread(kept, &report)).await;
+    let mut follow = direct_message(
+        "om_follow",
+        OWNER,
+        "text",
+        &json!({"text": "Which changes?"}),
+    );
+    follow["message"]["create_time"] = json!(at.to_string());
+    chats.lark.push(MESSAGE, in_thread(follow, &report)).await;
+    let sent = chats.lark.wait_until_sent(3).await;
+    chats.settled(&runtime).await;
+    assert_eq!(sent[2].words(), "Hello from Ada.");
+    assert_eq!(sent[2].thread.as_deref(), Some(report.as_str()));
+    assert_eq!(sent[2].answers.as_deref(), Some("om_follow"));
+    routines::assert_follow_up(&runtime, &bot, &conversation, "Lark").await;
+    // Neither Main nor a new conversation has it.
+    let request = ListBotConversationsRequest {
+        bot_id: bot.clone(),
+    };
+    let listed = BotsServiceClient::new(runtime.rpc.clone())
+        .list_bot_conversations(&request, RpcCallOptions::default())
+        .await
+        .unwrap()
+        .conversations;
+    assert!(listed.iter().all(|listed| listed.scope != "side"));
+    let main = runtime.main(&bot).await.items;
+    assert!(main.iter().all(|item| item.text != "Which changes?"));
     chats.end(runtime).await;
 }

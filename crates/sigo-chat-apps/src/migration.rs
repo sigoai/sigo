@@ -15,7 +15,7 @@ use sigo_types::id::{BotId, ConversationId, DecisionCardId, TurnId};
 use crate::{
     GroupReply,
     account::Identity,
-    ids::{ChatId, EventId, MessageId, PersonId},
+    ids::{ChatId, EventId, MessageId, PersonId, ThreadId},
     inbox::Work,
 };
 
@@ -38,10 +38,22 @@ struct Account {
     events: Vec<Event>,
     replies: Vec<Delivery>,
     notices: Vec<Notice>,
+    /// Up to bundle version 12 these are `reports`, and only the parts of Routine reports.
+    #[serde(default, alias = "reports", skip_serializing_if = "Vec::is_empty")]
+    sent_parts: Vec<SentPart>,
+    /// Since bundle version 13.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    reports: Vec<ReportPart>,
+    topics: Vec<SavedTopic>,
     groups: Vec<groups::SavedGroup>,
     cards: Vec<WorkingCard>,
+}
+
+/// A topic of the owner's direct chat, and the Side conversation that it is.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SavedTopic {
+    thread: ThreadId,
+    conversation: ConversationId,
 }
 
 /// A card that still says that a turn works. The turn does not move, so the destination says on the
@@ -75,9 +87,10 @@ struct Event {
     work: Option<Work>,
 }
 
+/// A part of a reply that reached the direct chat, and the conversation that it came from.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ReportPart {
+struct SentPart {
     turn: TurnId,
     conversation: ConversationId,
     part: u32,
@@ -103,6 +116,12 @@ struct Delivery {
     sent: bool,
     parts: Option<String>,
     next_part: i64,
+    /// The topic that the reply goes into, and the message there that it answers. Since bundle
+    /// version 13, and absent for a reply that is a message of the direct chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    thread: Option<ThreadId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    answers: Option<MessageId>,
 }
 
 impl ChatAccounts {
@@ -146,7 +165,8 @@ pub fn export(
                 events: Vec::new(),
                 replies: Vec::new(),
                 notices: Vec::new(),
-                reports: Vec::new(),
+                sent_parts: Vec::new(),
+                topics: Vec::new(),
                 groups: Vec::new(),
                 cards: Vec::new(),
             })
@@ -177,8 +197,8 @@ fn read_records(
         .collect::<rusqlite::Result<_>>()?;
     account.replies = conn
         .prepare(
-            "SELECT turn_id, reply, sent, parts, next_part FROM chatapp_replies
-             WHERE account_id = ?1 ORDER BY rowid",
+            "SELECT turn_id, reply, sent, parts, next_part, chat_thread, answers
+             FROM chatapp_replies WHERE account_id = ?1 ORDER BY rowid",
         )?
         .query_map([&account.id], |row| {
             Ok(Delivery {
@@ -187,6 +207,8 @@ fn read_records(
                 sent: row.get(2)?,
                 parts: row.get(3)?,
                 next_part: row.get(4)?,
+                thread: row.get(5)?,
+                answers: row.get(6)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -207,15 +229,28 @@ fn read_records(
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
-    account.reports = conn
+    account.topics = conn
+        .prepare(
+            "SELECT t.chat_thread, t.conversation_id FROM chatapp_topics t
+             JOIN chatapp_accounts a ON a.id = t.account_id AND a.owner = t.owner
+             WHERE t.account_id = ?1 ORDER BY t.rowid",
+        )?
+        .query_map([&account.id], |row| {
+            Ok(SavedTopic {
+                thread: row.get(0)?,
+                conversation: sigo_store::row_id(row, 1)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    account.sent_parts = conn
         .prepare(
             "SELECT r.turn_id, r.conversation_id, r.part, r.message, r.last_part
-             FROM chatapp_routine_reports r
+             FROM chatapp_sent_parts r
              JOIN chatapp_accounts a ON a.id = r.account_id AND a.owner = r.owner
              WHERE r.account_id = ?1 ORDER BY r.rowid",
         )?
         .query_map([&account.id], |row| {
-            Ok(ReportPart {
+            Ok(SentPart {
                 turn: sigo_store::row_id(row, 0)?,
                 conversation: sigo_store::row_id(row, 1)?,
                 part: row.get(2)?,
@@ -307,20 +342,27 @@ fn import_account(conn: &Connection, bot: &BotId, account: &Account) -> Result<(
             params![account.id, owner, notice.source, notice.card.as_str(), notice.version, notice.message, notice.waits],
         )?;
     }
-    for report in &account.reports {
+    for part in &account.sent_parts {
         conn.execute(
-            "INSERT INTO chatapp_routine_reports
+            "INSERT INTO chatapp_sent_parts
              (account_id, owner, turn_id, conversation_id, part, message, last_part)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 account.id,
                 owner,
-                report.turn.as_str(),
-                report.conversation.as_str(),
-                report.part,
-                report.message,
-                report.last
+                part.turn.as_str(),
+                part.conversation.as_str(),
+                part.part,
+                part.message,
+                part.last
             ],
+        )?;
+    }
+    for topic in &account.topics {
+        conn.execute(
+            "INSERT INTO chatapp_topics (account_id, owner, chat_thread, conversation_id)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![account.id, owner, topic.thread, topic.conversation.as_str()],
         )?;
     }
     for event in &account.events {
@@ -336,15 +378,18 @@ fn import_account(conn: &Connection, bot: &BotId, account: &Account) -> Result<(
     }
     for reply in &account.replies {
         conn.execute(
-            "INSERT INTO chatapp_replies (account_id, turn_id, reply, sent, parts, next_part)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO chatapp_replies
+             (account_id, turn_id, reply, sent, parts, next_part, chat_thread, answers)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 account.id,
                 reply.turn_id.as_str(),
                 reply.reply,
                 reply.sent,
                 reply.parts,
-                reply.next_part
+                reply.next_part,
+                reply.thread,
+                reply.answers
             ],
         )?;
     }

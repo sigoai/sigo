@@ -367,10 +367,12 @@ impl Host for Ports {
                 .turns
                 .owner_messages();
             let (body, quote) = match source {
-                DirectSource::Report(conversation) => {
-                    return messages
-                        .reply_to_report(bot.clone(), conversation, operation, app.label(), text)
-                        .await;
+                DirectSource::Conversation(conversation) | DirectSource::Opens(conversation) => {
+                    let opens = matches!(source, DirectSource::Opens(_));
+                    let label = app.label();
+                    let sent =
+                        messages.send_in(bot.clone(), conversation, opens, operation, label, text);
+                    return sent.await;
                 }
                 DirectSource::Forwarded => ("Forwarded message", Some(text)),
                 DirectSource::Owner => (text, None),
@@ -405,6 +407,17 @@ impl Host for Ports {
                     card: failure.card,
                 }),
             }))
+        })
+    }
+
+    fn conversation_of<'a>(
+        &'a self,
+        bot: &'a BotId,
+        turn: &'a TurnId,
+    ) -> BoxFuture<'a, Result<Option<ConversationId>, Error>> {
+        Box::pin(async move {
+            let conversation = self.messages()?.conversation_of(bot, turn).await;
+            conversation.map_err(|e| Error::Bot(e.kind))
         })
     }
 

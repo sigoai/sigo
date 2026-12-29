@@ -9,6 +9,7 @@ mod lark_decisions;
 mod lark_direct;
 mod lark_groups;
 mod lark_recovery;
+mod lark_topics;
 mod notices;
 mod routines;
 
@@ -237,7 +238,7 @@ impl Runtime {
         let plaintext = bundle.to_string();
         assert!(!plaintext.contains(TOKEN));
         assert!(!plaintext.contains("credential_envelope"));
-        assert_eq!(bundle["version"], 12);
+        assert_eq!(bundle["version"], 13);
         request
     }
 

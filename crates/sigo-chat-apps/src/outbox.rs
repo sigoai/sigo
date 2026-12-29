@@ -13,9 +13,10 @@ use crate::{
     backoff::Backoff,
     groups::Held,
     ids::{ChatId, EventId, MessageId},
+    inbox::Topic,
     notices::Refusals,
     platform::{Outbound, Part, SendKey},
-    store::Owner,
+    store::{Owner, ReturnAddress},
 };
 
 const RETRY: Duration = Duration::from_millis(500);
@@ -75,13 +76,15 @@ impl Context {
         &self,
         connection: &'a Connection,
         chat: &ChatId,
+        topic: Option<&Topic>,
         part: &Part,
         key: &SendKey,
     ) -> Result<Delivered<'a>> {
+        // In a topic it answers the message that was said there, and never leaves the topic.
         let message = Outbound {
             chat,
-            thread: None,
-            reply: None,
+            thread: topic.map(|topic| &topic.thread),
+            reply: topic.map(|topic| &topic.message),
             part,
             key,
         };
@@ -133,6 +136,7 @@ impl Context {
         &self,
         connection: &Connection,
         owner: &Owner,
+        topic: Option<&Topic>,
         now: i64,
         text: &str,
         event: &EventId,
@@ -144,20 +148,21 @@ impl Context {
         {
             return Ok(());
         }
-        self.tell(connection, &owner.chat, text, event).await
+        self.tell(connection, &owner.chat, topic, text, event).await
     }
 
-    /// Says one line in a direct chat, at most once.
+    /// Says one line in a direct chat, at most once: in the topic that it answers, if there is one.
     pub(crate) async fn tell(
         &self,
         connection: &Connection,
         chat: &ChatId,
+        topic: Option<&Topic>,
         text: &str,
         event: &EventId,
     ) -> Result<()> {
         let part = connection.platform.plain(text);
         let key = SendKey::line(event);
-        match self.send_direct(connection, chat, &part, &key).await {
+        match self.send_direct(connection, chat, topic, &part, &key).await {
             Err(error @ (Error::Rejected | Error::Missing)) => Err(error),
             // A private refusal is best effort, with one reservation per hour.
             _ => Ok(()),
@@ -278,28 +283,48 @@ impl Context {
                 parts
             };
             let owner = self.paired_owner(connection).await?;
+            let topic = pending.topic.as_ref();
+            // Asked before anything is sent, so that nothing can fail between a part that the
+            // chat app has and the note of it.
+            let came_from = if parts.len() > pending.next_part {
+                self.host.conversation_of(&connection.bot, &turn).await?
+            } else {
+                None
+            };
             for (index, part) in parts.iter().enumerate().skip(pending.next_part) {
                 let key = SendKey::reply(&turn, index);
-                let _sent = self.send_direct(connection, &owner, part, &key).await?;
+                let sent = self.send_direct(connection, &owner.chat, topic, part, &key);
+                let sent = match sent.await {
+                    Ok(sent) => Some(sent),
+                    // The topic is gone and takes nothing more. The reply is in Sigo, and must
+                    // not hold up what is said elsewhere.
+                    Err(Error::Refused) if topic.is_some() => None,
+                    Err(error) => return Err(error),
+                };
                 #[cfg(feature = "test-support")]
                 connection.pause(Boundary::Sent(index)).await;
+                let address = sent.as_ref().zip(came_from.clone());
+                let address = address.map(|(sent, conversation)| ReturnAddress {
+                    owner: owner.person.clone(),
+                    conversation,
+                    message: sent.id.clone(),
+                });
+                let last = sent.is_none() || index + 1 == parts.len();
                 self.store
-                    .confirm(
-                        connection.id.clone(),
-                        turn.clone(),
-                        index,
-                        index + 1 == parts.len(),
-                    )
+                    .confirm(connection.id.clone(), turn.clone(), index, last, address)
                     .await?;
                 #[cfg(feature = "test-support")]
                 connection.pause(Boundary::Confirmed(index)).await;
+                if last {
+                    break;
+                }
             }
         }
         if !waiting {
             // The next turn shows at once that it works.
             *next_typing = Instant::now();
         } else if Instant::now() >= *next_typing {
-            let owner = self.paired_owner(connection).await?;
+            let owner = self.paired_owner(connection).await?.chat;
             self.store.current(connection).await?;
             *next_typing = Instant::now() + Duration::from_secs(4);
             // A failed indicator must never hold up a completed reply.
@@ -332,8 +357,8 @@ impl Context {
         }
     }
 
-    async fn paired_owner(&self, connection: &Connection) -> Result<ChatId> {
+    async fn paired_owner(&self, connection: &Connection) -> Result<Owner> {
         let owner = self.store.owner(connection.id.clone()).await?;
-        owner.map(|owner| owner.chat).ok_or(Error::Missing)
+        owner.ok_or(Error::Missing)
     }
 }
