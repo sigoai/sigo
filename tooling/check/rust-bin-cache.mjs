@@ -25,7 +25,13 @@ const DEFAULT_TIMEOUT_MS = 120_000;
 const HASH_CHUNK_BYTES = 64 * 1024;
 const RUST_TARGET_RE = /^[a-z0-9_-]{1,64}$/;
 
-const ROOT_MANIFEST_FILES = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "herdr.lock.toml"];
+const ROOT_MANIFEST_FILES = [
+  ".cargo/config.toml",
+  "Cargo.toml",
+  "Cargo.lock",
+  "rust-toolchain.toml",
+  "herdr.lock.toml",
+];
 const SOURCE_DIRECTORIES = ["crates", "proto"];
 const EXCLUDED_DIRECTORIES = new Set(["target", ".git"]);
 

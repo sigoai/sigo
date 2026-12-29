@@ -1,3 +1,13 @@
 # `cargo xtask <command>` runs the repository's Rust invariants tool (ADR-0097 section 4).
 [alias]
 xtask = "run --locked --quiet --package xtask --"
+
+# The bundled SQLite leaves out the modules that no Sigo database uses (ADR-0072). A flag here comes
+# after the ones `libsqlite3-sys` sets. Remove one to use its module.
+[env]
+LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB"
+
+# LLVM moves repeated instruction sequences into shared functions. It does this by default for size
+# optimized code on arm64, but not on x86_64 (ADR-0072).
+[target.x86_64-unknown-linux-musl]
+rustflags = ["-C", "llvm-args=-enable-machine-outliner=always"]

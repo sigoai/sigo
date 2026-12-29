@@ -35,6 +35,8 @@ use std::{
     time::Duration,
 };
 
+use sigo_types::BoxFuture;
+
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use serde::Deserialize;
 use serde_json::json;
@@ -304,22 +306,25 @@ impl Session {
     }
 
     /// An access token, other than `stale`.
-    async fn token(&self, stale: Option<&SecretString>) -> Result<SecretString> {
-        let mut saved = self.token.lock().await;
-        if let Some(token) = &*saved
-            && token.until > Instant::now()
-            && stale.is_none_or(|stale| stale.expose_secret() != token.value.expose_secret())
-        {
-            return Ok(token.value.clone());
-        }
-        let token = self.api.token(self.region, &self.app, &self.secret).await?;
-        let life = Duration::from_secs(token.expire.min(7200));
-        let value = SecretString::new(token.value);
-        *saved = Some(SavedToken {
-            value: value.clone(),
-            until: Instant::now() + life.saturating_sub((life / 5).min(Duration::from_secs(300))),
-        });
-        Ok(value)
+    fn token<'a>(&'a self, stale: Option<&'a SecretString>) -> BoxFuture<'a, Result<SecretString>> {
+        Box::pin(async move {
+            let mut saved = self.token.lock().await;
+            if let Some(token) = &*saved
+                && token.until > Instant::now()
+                && stale.is_none_or(|stale| stale.expose_secret() != token.value.expose_secret())
+            {
+                return Ok(token.value.clone());
+            }
+            let token = self.api.token(self.region, &self.app, &self.secret).await?;
+            let life = Duration::from_secs(token.expire.min(7200));
+            let value = SecretString::new(token.value);
+            *saved = Some(SavedToken {
+                value: value.clone(),
+                until: Instant::now()
+                    + life.saturating_sub((life / 5).min(Duration::from_secs(300))),
+            });
+            Ok(value)
+        })
     }
 
     /// The link opens the direct chat with the Bot, where the code has to be typed: Lark has no

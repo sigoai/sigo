@@ -9,6 +9,7 @@ use crate::{
     store::Store,
 };
 use rusqlite::{Connection, OptionalExtension, params};
+use sigo_types::BoxFuture;
 use sigo_types::id::{ConversationId, DecisionCardId, TurnId};
 
 #[derive(PartialEq, Copy, Clone)]
@@ -78,29 +79,31 @@ fn forget_inflight(db: &Connection, account: &str, event: &EventId) -> rusqlite:
 }
 
 impl Store {
-    pub(super) async fn group(
-        &self,
-        account: &str,
-        chat: &ChatId,
+    pub(super) fn group<'a>(
+        &'a self,
+        account: &'a str,
+        chat: &'a ChatId,
         now: i64,
-    ) -> Result<Option<Group>> {
-        let (account, chat) = (account.to_owned(), chat.clone());
-        let id: Option<String> = self
-            .sqlite
-            .read_async(move |db| {
-                Ok(db
-                    .query_row(
-                        "SELECT id FROM chatapp_groups WHERE account_id=?1 AND chat=?2",
-                        params![account, chat],
-                        |row| row.get(0),
-                    )
-                    .optional()?)
-            })
-            .await?;
-        match id {
-            Some(id) => self.group_by_id(&id, now).await,
-            None => Ok(None),
-        }
+    ) -> BoxFuture<'a, Result<Option<Group>>> {
+        Box::pin(async move {
+            let (account, chat) = (account.to_owned(), chat.clone());
+            let id: Option<String> = self
+                .sqlite
+                .read_async(move |db| {
+                    Ok(db
+                        .query_row(
+                            "SELECT id FROM chatapp_groups WHERE account_id=?1 AND chat=?2",
+                            params![account, chat],
+                            |row| row.get(0),
+                        )
+                        .optional()?)
+                })
+                .await?;
+            match id {
+                Some(id) => self.group_by_id(&id, now).await,
+                None => Ok(None),
+            }
+        })
     }
 
     pub(super) async fn group_by_id(&self, id: &str, now: i64) -> Result<Option<Group>> {

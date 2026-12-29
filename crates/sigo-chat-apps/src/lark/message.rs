@@ -5,6 +5,7 @@ use reqwest::Method;
 use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
+use sigo_types::BoxFuture;
 
 use super::{
     Session,
@@ -91,32 +92,34 @@ impl Session {
 
     /// When Lark refuses a card, its words go as text, and when it refuses the words, a line says
     /// where to read them. An answer that stays in a thread never leaves it for the chat.
-    pub(crate) async fn send(&self, message: Outbound<'_>) -> Result<MessageId> {
-        let mut content: Message = message.part.decode()?;
-        let mut form = Form::Whole;
-        loop {
-            let failure = match self.post(&message, &content, form).await {
-                Ok(id) => return Ok(id),
-                Err(failure) => failure,
-            };
-            let words = match failure {
-                Failure::Refused(code) if is_out_of_reach(code) => return Err(Error::Refused),
-                Failure::Refused(_) => content.words(),
-                Failure::WordsRefused => None,
-                failure => return Err(failure.into()),
-            };
-            (content, form) = match words {
-                Some(words) => (words, Form::Words),
-                None if form != Form::Pointer => {
-                    let line = match message.thread {
-                        Some(_) => REFUSED_IN_GROUP,
-                        None => REFUSED,
-                    };
-                    (Message::Text(line.to_owned()), Form::Pointer)
-                }
-                None => return Err(Error::Refused),
-            };
-        }
+    pub(crate) fn send<'a>(&'a self, message: Outbound<'a>) -> BoxFuture<'a, Result<MessageId>> {
+        Box::pin(async move {
+            let mut content: Message = message.part.decode()?;
+            let mut form = Form::Whole;
+            loop {
+                let failure = match self.post(&message, &content, form).await {
+                    Ok(id) => return Ok(id),
+                    Err(failure) => failure,
+                };
+                let words = match failure {
+                    Failure::Refused(code) if is_out_of_reach(code) => return Err(Error::Refused),
+                    Failure::Refused(_) => content.words(),
+                    Failure::WordsRefused => None,
+                    failure => return Err(failure.into()),
+                };
+                (content, form) = match words {
+                    Some(words) => (words, Form::Words),
+                    None if form != Form::Pointer => {
+                        let line = match message.thread {
+                            Some(_) => REFUSED_IN_GROUP,
+                            None => REFUSED,
+                        };
+                        (Message::Text(line.to_owned()), Form::Pointer)
+                    }
+                    None => return Err(Error::Refused),
+                };
+            }
+        })
     }
 
     /// Sends the card of a turn. Unlike an answer it is not worth another form, and a card that

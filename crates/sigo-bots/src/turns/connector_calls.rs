@@ -12,6 +12,7 @@ use super::{
 use crate::approval_text::ApprovalText;
 use crate::turn_machine::ConnectionWaitKind;
 use sigo_connectors::{ConnectorFailureKind, WantedAccess};
+use sigo_types::BoxFuture;
 use sigo_types::id::{BotId, ConnectionId, ToolCallId, TurnId};
 
 pub(super) const SEARCH_TOOLS: &str = "connectors_search_tools";
@@ -113,62 +114,64 @@ impl ConnectorCall {
 
 impl TurnEngine {
     /// Runs one tool call of a model, whichever driver asked for it.
-    pub(super) async fn run_model_call(
-        &self,
-        bot_id: &BotId,
-        turn_id: &TurnId,
+    pub(super) fn run_model_call<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+        turn_id: &'a TurnId,
         call: ModelToolCall,
-        preapproved_call_id: Option<&ToolCallId>,
-    ) -> Result<ToolCallFlow, ToolRunError> {
-        let state = self
-            .conversation_for_turn(bot_id, turn_id)
-            .await
-            .map_err(|reason| ToolRunError::NotRun {
-                tool: call.name.clone(),
-                reason,
-            })?;
-        if state.conversation_kind != crate::ConversationKind::Owner {
-            let reply = self
-                .turn_progress(turn_id)
+        preapproved_call_id: Option<&'a ToolCallId>,
+    ) -> BoxFuture<'a, Result<ToolCallFlow, ToolRunError>> {
+        Box::pin(async move {
+            let state = self
+                .conversation_for_turn(bot_id, turn_id)
                 .await
                 .map_err(|reason| ToolRunError::NotRun {
                     tool: call.name.clone(),
-                    reason: reason.into(),
-                })?
-                .reply;
-            let refusal = super::reply::reason_to_wait(reply, &call.name).or_else(|| {
-                let offered = self.turn_tools(state.conversation_kind, reply);
-                (!offered.iter().any(|spec| spec.name == call.name))
-                    .then_some("This tool is unavailable in this conversation.")
-            });
-            if let Some(refusal) = refusal {
+                    reason,
+                })?;
+            if state.conversation_kind != crate::ConversationKind::Owner {
+                let reply = self
+                    .turn_progress(turn_id)
+                    .await
+                    .map_err(|reason| ToolRunError::NotRun {
+                        tool: call.name.clone(),
+                        reason: reason.into(),
+                    })?
+                    .reply;
+                let refusal = super::reply::reason_to_wait(reply, &call.name).or_else(|| {
+                    let offered = self.turn_tools(state.conversation_kind, reply);
+                    (!offered.iter().any(|spec| spec.name == call.name))
+                        .then_some("This tool is unavailable in this conversation.")
+                });
+                if let Some(refusal) = refusal {
+                    return self
+                        .answer_model_call(bot_id, turn_id, &call, refusal.to_owned(), true)
+                        .await;
+                }
+            }
+            if call.name == REQUEST_CONNECTION
+                && let Some(connectors) = self.ports.connectors.as_ref()
+            {
                 return self
-                    .answer_model_call(bot_id, turn_id, &call, refusal.to_owned(), true)
+                    .request_connection(&**connectors, bot_id, turn_id, &call)
                     .await;
             }
-        }
-        if call.name == REQUEST_CONNECTION
-            && let Some(connectors) = self.ports.connectors.as_ref()
-        {
-            return self
-                .request_connection(&**connectors, bot_id, turn_id, &call)
-                .await;
-        }
-        if call.name != CALL_TOOL {
-            return self
-                .handle_tool_call(bot_id, turn_id, call, preapproved_call_id, state)
-                .await;
-        }
-        match ConnectorCall::parse(&call) {
-            Ok(call) => {
-                self.handle_connector_call(bot_id, turn_id, &call, state.context_tainted())
-                    .await
+            if call.name != CALL_TOOL {
+                return self
+                    .handle_tool_call(bot_id, turn_id, call, preapproved_call_id, state)
+                    .await;
             }
-            Err(why) => {
-                self.answer_model_call(bot_id, turn_id, &call, why.to_string(), true)
-                    .await
+            match ConnectorCall::parse(&call) {
+                Ok(call) => {
+                    self.handle_connector_call(bot_id, turn_id, &call, state.context_tainted())
+                        .await
+                }
+                Err(why) => {
+                    self.answer_model_call(bot_id, turn_id, &call, why.to_string(), true)
+                        .await
+                }
             }
-        }
+        })
     }
 
     /// Records a call that runs nothing, with what the model reads instead.

@@ -481,14 +481,16 @@ async fn request_daemon_prepare_restart(
     u32::try_from(resp).map_err(|_| CutoverError::InvalidPid)
 }
 
-pub(crate) async fn probe_daemon_hello(
+pub(crate) fn probe_daemon_hello(
     state_dir: &Path,
     timeout: Duration,
-) -> Result<(u32, String), LocalClientError> {
-    let client = LocalDaemonClient::connect(state_dir, timeout).await?;
-    let identity = client.daemon_identity(timeout).await;
-    client.close();
-    identity
+) -> BoxFuture<'_, Result<(u32, String), LocalClientError>> {
+    Box::pin(async move {
+        let client = LocalDaemonClient::connect(state_dir, timeout).await?;
+        let identity = client.daemon_identity(timeout).await;
+        client.close();
+        identity
+    })
 }
 
 pub(crate) async fn wait_for_healthy_daemon(

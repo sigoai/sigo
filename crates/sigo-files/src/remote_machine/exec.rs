@@ -1,5 +1,6 @@
 //! Hardened remote exec and core file-read helpers.
 
+use sigo_types::BoxFuture;
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -20,106 +21,113 @@ use super::{
 };
 use crate::error::FilesError;
 
-pub(crate) async fn exec_on_machine(
-    machine: &ConnectedRemoteMachine,
-    argv: &[String],
-    cwd: Option<&str>,
+pub(crate) fn exec_on_machine<'a>(
+    machine: &'a ConnectedRemoteMachine,
+    argv: &'a [String],
+    cwd: Option<&'a str>,
     git_env: bool,
-    stdin_bytes: Option<&[u8]>,
+    stdin_bytes: Option<&'a [u8]>,
     timeout_secs: u32,
-    cancel: &mut watch::Receiver<bool>,
-) -> Result<DecodedExecResult, FilesError> {
-    check_cancelled(cancel)?;
-    let mut params = serde_json::Map::new();
-    params.insert("argv".to_owned(), json!(argv));
-    params.insert("on".to_owned(), json!(machine.machine_name));
-    if let Some(dir) = cwd {
-        params.insert("cwd".to_owned(), json!(dir));
-    }
-    if git_env {
-        let env: serde_json::Map<String, Value> = [
-            ("GIT_OPTIONAL_LOCKS", "0"),
-            ("GIT_TERMINAL_PROMPT", "0"),
-            ("GIT_PAGER", "cat"),
-        ]
-        .iter()
-        .chain(NO_FETCH_ENV)
-        .map(|&(name, value)| (name.to_owned(), json!(value)))
-        .collect();
-        params.insert("env".to_owned(), Value::Object(env));
-    }
-    if let Some(input) = stdin_bytes {
-        params.insert("input".to_owned(), json!(BASE64_STD.encode(input)));
-    }
-    let timeout_secs = timeout_secs.max(1);
-    params.insert("timeout".to_owned(), json!(timeout_secs));
-
-    let payload = Value::Object(params);
-    let rpc_fut = machine.session.call_typed::<Value, WireExecResult>(
-        "machine.exec",
-        &payload,
-        CoreRpcCallOptions {
-            write: true,
-            timeout: Some(Duration::from_secs(u64::from(timeout_secs) + 2)),
-        },
-    );
-
-    let res = tokio::select! {
-        biased;
-        _ = cancel.wait_for(|&c| c) => return Err(FilesError::cancelled()),
-        r = rpc_fut => r,
-    };
-
-    let wire = match res {
-        Ok(w) => w,
-        Err(err) if is_machine_unavailable_core_error(&err) => {
-            return Err(FilesError::unavailable("Remote machine is disconnected.").with_source(err));
+    cancel: &'a mut watch::Receiver<bool>,
+) -> BoxFuture<'a, Result<DecodedExecResult, FilesError>> {
+    Box::pin(async move {
+        check_cancelled(cancel)?;
+        let mut params = serde_json::Map::new();
+        params.insert("argv".to_owned(), json!(argv));
+        params.insert("on".to_owned(), json!(machine.machine_name));
+        if let Some(dir) = cwd {
+            params.insert("cwd".to_owned(), json!(dir));
         }
-        Err(err) => {
-            return Err(FilesError::unavailable(format!(
-                "Failed to execute remote command: {err}"
-            ))
-            .with_source(err));
+        if git_env {
+            let env: serde_json::Map<String, Value> = [
+                ("GIT_OPTIONAL_LOCKS", "0"),
+                ("GIT_TERMINAL_PROMPT", "0"),
+                ("GIT_PAGER", "cat"),
+            ]
+            .iter()
+            .chain(NO_FETCH_ENV)
+            .map(|&(name, value)| (name.to_owned(), json!(value)))
+            .collect();
+            params.insert("env".to_owned(), Value::Object(env));
         }
-    };
+        if let Some(input) = stdin_bytes {
+            params.insert("input".to_owned(), json!(BASE64_STD.encode(input)));
+        }
+        let timeout_secs = timeout_secs.max(1);
+        params.insert("timeout".to_owned(), json!(timeout_secs));
 
-    check_cancelled(cancel)?;
-    Ok(DecodedExecResult {
-        code: wire.code,
-        stdout: BASE64_STD.decode(&wire.stdout).unwrap_or_default(),
-        stderr: BASE64_STD.decode(&wire.stderr).unwrap_or_default(),
-        timed_out: wire.timed_out,
-        truncated: wire.truncated,
+        let payload = Value::Object(params);
+        let rpc_fut = machine.session.call_typed::<Value, WireExecResult>(
+            "machine.exec",
+            &payload,
+            CoreRpcCallOptions {
+                write: true,
+                timeout: Some(Duration::from_secs(u64::from(timeout_secs) + 2)),
+            },
+        );
+
+        let res = tokio::select! {
+            biased;
+            _ = cancel.wait_for(|&c| c) => return Err(FilesError::cancelled()),
+            r = rpc_fut => r,
+        };
+
+        let wire = match res {
+            Ok(w) => w,
+            Err(err) if is_machine_unavailable_core_error(&err) => {
+                return Err(
+                    FilesError::unavailable("Remote machine is disconnected.").with_source(err)
+                );
+            }
+            Err(err) => {
+                return Err(FilesError::unavailable(format!(
+                    "Failed to execute remote command: {err}"
+                ))
+                .with_source(err));
+            }
+        };
+
+        check_cancelled(cancel)?;
+        Ok(DecodedExecResult {
+            code: wire.code,
+            stdout: BASE64_STD.decode(&wire.stdout).unwrap_or_default(),
+            stderr: BASE64_STD.decode(&wire.stderr).unwrap_or_default(),
+            timed_out: wire.timed_out,
+            truncated: wire.truncated,
+        })
     })
 }
 
 /// Runs a hardened read-only Git command on a Remote machine. Commands and filters that the
 /// repository config names do not run (ADR-0009).
-pub(crate) async fn exec_hardened_remote_git(
-    machine: &ConnectedRemoteMachine,
-    args: &[&str],
-    cwd: &str,
-    stdin_bytes: Option<&[u8]>,
+pub(crate) fn exec_hardened_remote_git<'a>(
+    machine: &'a ConnectedRemoteMachine,
+    args: &'a [&'a str],
+    cwd: &'a str,
+    stdin_bytes: Option<&'a [u8]>,
     timeout_secs: u32,
-    cancel: &mut watch::Receiver<bool>,
-) -> Result<DecodedExecResult, FilesError> {
-    if !reads_file_content(args) {
-        return exec_remote_git(machine, &[], args, cwd, stdin_bytes, timeout_secs, cancel).await;
-    }
-    let started = Instant::now();
-    let overrides = remote_command_overrides(machine, cwd, timeout_secs, cancel).await?;
-    let spent = u32::try_from(started.elapsed().as_secs()).unwrap_or(u32::MAX);
-    let remaining = timeout_secs.saturating_sub(spent);
-    exec_remote_git(
-        machine,
-        &overrides,
-        args,
-        cwd,
-        stdin_bytes,
-        remaining,
-        cancel,
-    )
-    .await
+    cancel: &'a mut watch::Receiver<bool>,
+) -> BoxFuture<'a, Result<DecodedExecResult, FilesError>> {
+    Box::pin(async move {
+        if !reads_file_content(args) {
+            return exec_remote_git(machine, &[], args, cwd, stdin_bytes, timeout_secs, cancel)
+                .await;
+        }
+        let started = Instant::now();
+        let overrides = remote_command_overrides(machine, cwd, timeout_secs, cancel).await?;
+        let spent = u32::try_from(started.elapsed().as_secs()).unwrap_or(u32::MAX);
+        let remaining = timeout_secs.saturating_sub(spent);
+        exec_remote_git(
+            machine,
+            &overrides,
+            args,
+            cwd,
+            stdin_bytes,
+            remaining,
+            cancel,
+        )
+        .await
+    })
 }
 
 async fn remote_command_overrides(

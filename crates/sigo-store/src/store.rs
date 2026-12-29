@@ -4,6 +4,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags};
+use sigo_types::BoxFuture;
 use sigo_types::sync::MutexExt;
 use tokio::sync::{Semaphore, mpsc as async_mpsc, oneshot};
 
@@ -471,16 +472,28 @@ impl SqliteStore {
         R: Send + 'static,
         F: FnOnce(&mut Connection) -> Result<R, StoreError> + Send + 'static,
     {
-        let slot = Arc::clone(&self.inner.write_slots)
-            .acquire_owned()
-            .await
-            .map_err(|_| StoreError::WriterClosed)?;
         let (reply, result) = oneshot::channel();
-        self.submit_write(Box::new(move |conn| {
+        self.queue_write(Box::new(move |conn| {
             let _ = reply.send(f(conn));
-            drop(slot);
-        }))?;
+        }))
+        .await?;
         result.await.map_err(|_| StoreError::WriterClosed)?
+    }
+
+    /// The part of [`Self::write_async`] that does not depend on the caller's types, so the
+    /// executable holds it once instead of once per query. The future is boxed because every crate
+    /// that awaits a plain one compiles its own copy.
+    fn queue_write(&self, task: WriterTask) -> BoxFuture<'_, Result<(), StoreError>> {
+        Box::pin(async move {
+            let slot = Arc::clone(&self.inner.write_slots)
+                .acquire_owned()
+                .await
+                .map_err(|_| StoreError::WriterClosed)?;
+            self.submit_write(Box::new(move |conn| {
+                task(conn);
+                drop(slot);
+            }))
+        })
     }
 
     /// Blocks on a pooled `query_only` connection. Reserved for zero-Tokio CLI paths
@@ -499,27 +512,36 @@ impl SqliteStore {
         R: Send + 'static,
         F: FnOnce(&Connection) -> Result<R, StoreError> + Send + 'static,
     {
-        let sender = {
-            let mut workers = self.inner.reader_workers.lock_unpoisoned();
-            if workers.is_none() {
-                *workers = Some(ReaderWorkers::start(&self.inner.readers)?);
-            }
-            workers
-                .as_ref()
-                .ok_or(StoreError::ReaderClosed)?
-                .sender
-                .clone()
-        };
         let (reply, result) = oneshot::channel();
-        sender
-            .send(Box::new(move |pool| {
-                if !reply.is_closed() {
-                    let _ = reply.send(pool.read(f));
-                }
-            }))
-            .await
-            .map_err(|_| StoreError::ReaderClosed)?;
+        self.queue_read(Box::new(move |pool| {
+            if !reply.is_closed() {
+                let _ = reply.send(pool.read(f));
+            }
+        }))
+        .await?;
         result.await.map_err(|_| StoreError::ReaderClosed)?
+    }
+
+    /// The part of [`Self::read_async`] that does not depend on the caller's types, boxed like
+    /// [`Self::queue_write`].
+    fn queue_read(&self, task: ReaderTask) -> BoxFuture<'_, Result<(), StoreError>> {
+        Box::pin(async move {
+            let sender = {
+                let mut workers = self.inner.reader_workers.lock_unpoisoned();
+                if workers.is_none() {
+                    *workers = Some(ReaderWorkers::start(&self.inner.readers)?);
+                }
+                workers
+                    .as_ref()
+                    .ok_or(StoreError::ReaderClosed)?
+                    .sender
+                    .clone()
+            };
+            sender
+                .send(task)
+                .await
+                .map_err(|_| StoreError::ReaderClosed)
+        })
     }
 
     /// Rejects new writes and waits for the writer to finish every submitted write.

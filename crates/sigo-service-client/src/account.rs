@@ -1,6 +1,7 @@
 //! Account discovery, session lookup, sign-out, and account JWT minting.
 
 use serde::{Deserialize, Serialize};
+use sigo_types::BoxFuture;
 use sigo_types::id::{
     AccountId, OAuthClientId, PersonalAccessTokenId, ServiceSigningKeyId, WorkspaceId,
     WorkspaceTransferId,
@@ -345,30 +346,35 @@ impl ServiceClient {
     ///
     /// Returns `Ok(None)` when the endpoint replies `200 null` (signed out / expired),
     /// `Err(ServiceError::Unauthorized)` on HTTP 401, and `Err(ServiceError::RateLimited)` on HTTP 429.
-    pub async fn get_session(&self, bearer: &str) -> ServiceResult<Option<AccountSession>> {
-        let url = self.endpoint(&format!("{ACCOUNT_AUTH_PATH}/get-session"))?;
-        let response = self.http().get(url).bearer_auth(bearer).send().await?;
-        let status = response.status();
-        if status.as_u16() == 401 {
-            return Err(ServiceError::Unauthorized);
-        }
-        if status.as_u16() == 429 {
-            return Err(ServiceError::RateLimited);
-        }
-        if !status.is_success() {
-            return Err(ServiceError::Status {
-                status: status.as_u16(),
-                code: None,
-                message: None,
-            });
-        }
-        let text = response.text().await?;
-        if text.trim().is_empty() || text.trim() == "null" {
-            return Ok(None);
-        }
-        let session: Option<AccountSession> =
-            serde_json::from_str(&text).map_err(ServiceError::InvalidJson)?;
-        Ok(session)
+    pub fn get_session<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, ServiceResult<Option<AccountSession>>> {
+        Box::pin(async move {
+            let url = self.endpoint(&format!("{ACCOUNT_AUTH_PATH}/get-session"))?;
+            let response = self.http().get(url).bearer_auth(bearer).send().await?;
+            let status = response.status();
+            if status.as_u16() == 401 {
+                return Err(ServiceError::Unauthorized);
+            }
+            if status.as_u16() == 429 {
+                return Err(ServiceError::RateLimited);
+            }
+            if !status.is_success() {
+                return Err(ServiceError::Status {
+                    status: status.as_u16(),
+                    code: None,
+                    message: None,
+                });
+            }
+            let text = response.text().await?;
+            if text.trim().is_empty() || text.trim() == "null" {
+                return Ok(None);
+            }
+            let session: Option<AccountSession> =
+                serde_json::from_str(&text).map_err(ServiceError::InvalidJson)?;
+            Ok(session)
+        })
     }
 
     /// Signs out a Bearer session (`POST /api/auth/sign-out`).

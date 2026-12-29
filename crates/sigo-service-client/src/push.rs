@@ -4,6 +4,7 @@
 //! Reuses `sigo-service-client`'s `reqwest` + `rustls` (`aws-lc-rs`) stack with redirects disabled
 //! so `sigo-daemon` never pulls a second HTTP/TLS implementation.
 
+use sigo_types::BoxFuture;
 use sigo_types::id::EnvironmentId;
 use std::time::Duration;
 
@@ -241,46 +242,48 @@ impl PushHttpClient {
             .await
     }
 
-    async fn send_gateway(
-        &self,
-        origin: &Url,
+    fn send_gateway<'a>(
+        &'a self,
+        origin: &'a Url,
         method: Method,
-        path: &str,
-        body_json: Option<&str>,
-        auth_header: &str,
+        path: &'a str,
+        body_json: Option<&'a str>,
+        auth_header: &'a str,
         timeout: Option<Duration>,
-    ) -> Result<GatewayHttpReply, PushError> {
-        let url = origin.join(path)?;
-        let mut req = self
-            .http
-            .request(method, url)
-            .header("Authorization", auth_header);
-        if let Some(body) = body_json {
-            req = req
-                .header("Content-Type", "application/json")
-                .body(body.to_owned());
-        }
-        if let Some(t) = timeout {
-            req = req.timeout(t);
-        }
-        let resp = req.send().await?;
-        let status = resp.status();
-        let parsed: Option<Value> = resp.json::<Value>().await.ok();
-        if status.is_success() {
-            return Ok(GatewayHttpReply::Ok(parsed.unwrap_or(Value::Null)));
-        }
-        let gateway_error = parsed
-            .as_ref()
-            .and_then(|v| v.get("error"))
-            .and_then(Value::as_str)
-            .filter(|code| KNOWN_GATEWAY_ERRORS.contains(code))
-            .map(ToOwned::to_owned);
-        if status.as_u16() == 404 && gateway_error.is_none() {
-            return Ok(GatewayHttpReply::Unsupported);
-        }
-        Ok(GatewayHttpReply::Error {
-            status: status.as_u16(),
-            error: gateway_error,
+    ) -> BoxFuture<'a, Result<GatewayHttpReply, PushError>> {
+        Box::pin(async move {
+            let url = origin.join(path)?;
+            let mut req = self
+                .http
+                .request(method, url)
+                .header("Authorization", auth_header);
+            if let Some(body) = body_json {
+                req = req
+                    .header("Content-Type", "application/json")
+                    .body(body.to_owned());
+            }
+            if let Some(t) = timeout {
+                req = req.timeout(t);
+            }
+            let resp = req.send().await?;
+            let status = resp.status();
+            let parsed: Option<Value> = resp.json::<Value>().await.ok();
+            if status.is_success() {
+                return Ok(GatewayHttpReply::Ok(parsed.unwrap_or(Value::Null)));
+            }
+            let gateway_error = parsed
+                .as_ref()
+                .and_then(|v| v.get("error"))
+                .and_then(Value::as_str)
+                .filter(|code| KNOWN_GATEWAY_ERRORS.contains(code))
+                .map(ToOwned::to_owned);
+            if status.as_u16() == 404 && gateway_error.is_none() {
+                return Ok(GatewayHttpReply::Unsupported);
+            }
+            Ok(GatewayHttpReply::Error {
+                status: status.as_u16(),
+                error: gateway_error,
+            })
         })
     }
 }

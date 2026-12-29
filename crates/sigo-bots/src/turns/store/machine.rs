@@ -15,6 +15,7 @@ use crate::turn_machine::{
     TurnStatus, decide_expire_card_effect,
 };
 use sigo_store::{row_id, row_optional_id};
+use sigo_types::BoxFuture;
 use sigo_types::id::{BotId, ConversationId, DecisionCardId, TaskId, ToolCallId, TurnId};
 use std::sync::Arc;
 
@@ -865,16 +866,21 @@ impl TurnStore {
     }
 
     /// Applies one [`TurnEffect`] atomically to `bots.sqlite`.
-    pub async fn apply_turn_effect(&self, effect: &TurnEffect) -> Result<(), StoreError> {
-        let effect = effect.clone();
-        self.sqlite
-            .write_async(move |conn| {
-                let tx = conn.transaction()?;
-                apply_effect_tx(&tx, &effect)?;
-                tx.commit()?;
-                Ok(())
-            })
-            .await
+    pub fn apply_turn_effect<'a>(
+        &'a self,
+        effect: &'a TurnEffect,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        Box::pin(async move {
+            let effect = effect.clone();
+            self.sqlite
+                .write_async(move |conn| {
+                    let tx = conn.transaction()?;
+                    apply_effect_tx(&tx, &effect)?;
+                    tx.commit()?;
+                    Ok(())
+                })
+                .await
+        })
     }
 
     /// Persists a Coding plan CLI session cursor for the durable state machine.

@@ -1,6 +1,7 @@
 //! What changed in the directory of an Attempt: the difference between a snapshot from the start and
 //! one from the end. So it has what the agent committed, what it did not, and new files.
 
+use sigo_types::BoxFuture;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -76,35 +77,37 @@ pub async fn patch(changes: &CapturedChanges, path: &str) -> Result<String, NoPa
 }
 
 /// Records what `directory` holds now under `refs/sigo/<name>`.
-pub async fn snapshot(
-    state_dir: &Path,
-    directory: &Path,
-    name: &str,
+pub fn snapshot<'a>(
+    state_dir: &'a Path,
+    directory: &'a Path,
+    name: &'a str,
     timeout: Duration,
-) -> Baseline {
-    let scratch = state_dir.join(SCRATCH_FOLDER);
-    if let Err(error) = sigo_store::ensure_private_dir(&scratch) {
-        return Baseline::NotTaken {
-            why: format!("Sigo could not make a folder for it: {error}."),
-        };
-    }
-    let limits = SnapshotLimits::default();
-    match snapshot_worktree(directory, name, &scratch, limits, timeout).await {
-        Ok(taken) => Baseline::Taken(Snapshot {
-            repository: taken.repository,
-            commit: taken.commit,
-            tree: taken.tree,
-            head: taken.head,
-            left_out: taken.left_out,
-        }),
-        Err(SnapshotError::NoRepository) => Baseline::NoRepository,
-        Err(error) => {
-            tracing::warn!(%error, name, "A snapshot was not taken");
-            Baseline::NotTaken {
-                why: error.to_string(),
+) -> BoxFuture<'a, Baseline> {
+    Box::pin(async move {
+        let scratch = state_dir.join(SCRATCH_FOLDER);
+        if let Err(error) = sigo_store::ensure_private_dir(&scratch) {
+            return Baseline::NotTaken {
+                why: format!("Sigo could not make a folder for it: {error}."),
+            };
+        }
+        let limits = SnapshotLimits::default();
+        match snapshot_worktree(directory, name, &scratch, limits, timeout).await {
+            Ok(taken) => Baseline::Taken(Snapshot {
+                repository: taken.repository,
+                commit: taken.commit,
+                tree: taken.tree,
+                head: taken.head,
+                left_out: taken.left_out,
+            }),
+            Err(SnapshotError::NoRepository) => Baseline::NoRepository,
+            Err(error) => {
+                tracing::warn!(%error, name, "A snapshot was not taken");
+                Baseline::NotTaken {
+                    why: error.to_string(),
+                }
             }
         }
-    }
+    })
 }
 
 /// What changed in `directory` since `base`. `name` is a new name for the snapshot of the end.

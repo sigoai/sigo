@@ -35,6 +35,7 @@ function createWorkspaceFixture(extraFiles = {}) {
   const root = mkdtempSync(join(tmpdir(), "sigo-rust-bin-cache-"));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const files = {
+    ".cargo/config.toml": '[env]\nLIBSQLITE3_FLAGS = ""\n',
     "Cargo.toml": '[workspace]\nmembers = ["crates/sigo"]\n',
     "Cargo.lock": 'version = 4\n[[package]]\nname = "sigo"\n',
     "rust-toolchain.toml": `[toolchain]\nchannel = "${RUST_VERSION}"\n`,
@@ -185,6 +186,7 @@ describe("computeRustBinaryFingerprint", () => {
     ).not.toBe(baseline);
 
     for (const relPath of [
+      ".cargo/config.toml",
       "Cargo.toml",
       "Cargo.lock",
       "rust-toolchain.toml",

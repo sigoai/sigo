@@ -3,7 +3,7 @@
 //! Everything here that does not name a message type is shared by all methods, which keeps the
 //! generated code small.
 
-use crate::server::{RpcRequestReader, RpcResponseWriter};
+use crate::server::{RpcHandlerFuture, RpcRequestReader, RpcResponseWriter};
 use crate::trace::run_to_completion;
 use crate::wire::Trailer;
 use sigo_types::BoxFuture;
@@ -16,15 +16,48 @@ pub async fn read_request(requests: &RpcRequestReader) -> Result<Vec<u8>, Traile
     requests.recv_single_bytes().await
 }
 
-/// Sends the only response message of a unary or client-streaming call.
-pub async fn send_response(responses: &RpcResponseWriter, reply: &[u8]) -> Result<(), Trailer> {
-    responses.send_single_bytes(reply).await
+/// Checks the capability again, decodes the request, and returns the future of the handler.
+///
+/// Both the function and its future are boxed. A call pays one more allocation, and the executable
+/// holds the code around the handler once instead of once per method.
+pub type StartHandler<R> =
+    Box<dyn FnOnce(Vec<u8>) -> Result<BoxFuture<'static, Result<R, Trailer>>, Trailer> + Send>;
+
+/// Serves a unary call. The handler returns the encoded response.
+pub fn unary(
+    requests: RpcRequestReader,
+    responses: RpcResponseWriter,
+    start: StartHandler<Vec<u8>>,
+) -> RpcHandlerFuture {
+    Box::pin(async move {
+        let request = read_request(&requests).await?;
+        let reply = start(request)?.await?;
+        responses.send_single_bytes(&reply).await
+    })
 }
 
-/// Runs a handler with `runs_to_completion`. It takes a boxed future so that only one task type
-/// exists for all such methods.
-pub async fn complete(
-    work: BoxFuture<'static, Result<Vec<u8>, Trailer>>,
-) -> Result<Vec<u8>, Trailer> {
-    run_to_completion(work).await
+/// Serves a unary call whose handler has `runs_to_completion`.
+pub fn unary_to_completion(
+    requests: RpcRequestReader,
+    responses: RpcResponseWriter,
+    start: StartHandler<Vec<u8>>,
+) -> RpcHandlerFuture {
+    Box::pin(async move {
+        let request = read_request(&requests).await?;
+        let reply = run_to_completion(start(request)?).await?;
+        responses.send_single_bytes(&reply).await
+    })
+}
+
+/// Serves a server-streaming call. The handler sends its own responses.
+pub fn server_stream(requests: RpcRequestReader, start: StartHandler<()>) -> RpcHandlerFuture {
+    Box::pin(async move {
+        let request = read_request(&requests).await?;
+        start(request)?.await
+    })
+}
+
+/// Sends the only response message of a client-streaming call.
+pub async fn send_response(responses: &RpcResponseWriter, reply: &[u8]) -> Result<(), Trailer> {
+    responses.send_single_bytes(reply).await
 }

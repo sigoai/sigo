@@ -301,46 +301,56 @@ fn write_dispatch_arm(
             "                authorizer.authorize_remote_write(caller)?;"
         )?;
     }
+    let name = &method.name;
     writeln!(
         out,
-        "                let service = ::std::sync::Arc::clone(&self.0);
-                ::std::boxed::Box::pin(async move {{"
+        "                let service = ::std::sync::Arc::clone(&self.0);"
     )?;
-
-    let requests = if method.client_streaming {
-        "::sigo_rpc::RequestStream::new(requests)"
-    } else {
-        writeln!(
-            out,
-            "                    let request = ::sigo_rpc::generated::read_request(&requests).await?;
-                    ::sigo_rpc::RpcCapability::revalidate(&capability)?;
-                    let request = ::sigo_rpc::generated::decode_request(&request)?;"
-        )?;
-        "request"
-    };
-    let name = &method.name;
-    if method.server_streaming {
-        writeln!(
-            out,
-            "                    service.{name}(capability, {requests}, ::sigo_rpc::ResponseSink::new(responses)).await"
-        )?;
-    } else if options.runs_to_completion {
-        writeln!(
-            out,
-            "                    let reply = ::sigo_rpc::generated::complete(::std::boxed::Box::pin(async move {{
-                        let reply = service.{name}(capability, {requests}).await?;
-                        ::core::result::Result::Ok(::sigo_rpc::generated::Message::encode_to_vec(&reply))
-                    }})).await?;
-                    ::sigo_rpc::generated::send_response(&responses, &reply).await"
-        )?;
-    } else {
-        writeln!(
-            out,
-            "                    let reply = service.{name}(capability, {requests}).await?;
+    if method.client_streaming {
+        writeln!(out, "                ::std::boxed::Box::pin(async move {{")?;
+        if method.server_streaming {
+            writeln!(
+                out,
+                "                    service.{name}(capability, ::sigo_rpc::RequestStream::new(requests), ::sigo_rpc::ResponseSink::new(responses)).await"
+            )?;
+        } else {
+            writeln!(
+                out,
+                "                    let reply = service.{name}(capability, ::sigo_rpc::RequestStream::new(requests)).await?;
                     ::sigo_rpc::generated::send_response(&responses, &::sigo_rpc::generated::Message::encode_to_vec(&reply)).await"
-        )?;
+            )?;
+        }
+        return writeln!(out, "                }})\n            }}");
     }
-    writeln!(out, "                }})\n            }}")
+
+    let (serve, handler) = if method.server_streaming {
+        (
+            "server_stream(requests, ",
+            format!(
+                "service.{name}(capability, request, ::sigo_rpc::ResponseSink::new(responses)).await"
+            ),
+        )
+    } else {
+        (
+            if options.runs_to_completion {
+                "unary_to_completion(requests, responses, "
+            } else {
+                "unary(requests, responses, "
+            },
+            format!(
+                "service.{name}(capability, request).await.map(|reply| ::sigo_rpc::generated::Message::encode_to_vec(&reply))"
+            ),
+        )
+    };
+    writeln!(
+        out,
+        "                ::sigo_rpc::generated::{serve}::std::boxed::Box::new(move |request| {{
+                    ::sigo_rpc::RpcCapability::revalidate(&capability)?;
+                    let request = ::sigo_rpc::generated::decode_request(&request)?;
+                    ::core::result::Result::Ok(::std::boxed::Box::pin(async move {{ {handler} }}))
+                }}))
+            }}"
+    )
 }
 
 fn write_client(

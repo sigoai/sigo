@@ -34,7 +34,7 @@ inputs:
     description: Read-only R2 S3 secret access key for sccache.
     default: ""
   check-size-budget:
-    description: Set to "true" to enforce the <= 22 MiB executable size budget after preparing the binary.
+    description: Set to "true" to enforce the <= 20 MiB executable size budget after preparing the binary.
     default: "true"
   require-bloat:
     description: Set to "true" to require the isolated [profile.bloat] cargo-bloat breakdown.

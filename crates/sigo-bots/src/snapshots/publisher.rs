@@ -1,5 +1,6 @@
 //! E2E-encrypted Bot snapshot publisher (hot window + generational R2 cold archive pages +
 //! offline migration snapshots) with zero plaintext on Service/Relay (ADR-0030, ADR-0072, SIGO-867).
+use sigo_types::BoxFuture;
 use sigo_types::id::{ArchivePageId, BotId, SnapshotKeyId};
 
 use std::collections::HashMap;
@@ -57,7 +58,7 @@ const UNPUBLISHED_RETRY: Duration = Duration::from_secs(60);
 /// Narrow port over Access: tells when a device lost its trust, so a key it holds is replaced.
 pub trait RevocationEpochPort: Send + Sync + 'static {
     /// Changes with every revocation, also one made while the Runtime was not running.
-    fn revocation_epoch(&self) -> sigo_types::BoxFuture<'_, Result<i64, DomainError>>;
+    fn revocation_epoch(&self) -> BoxFuture<'_, Result<i64, DomainError>>;
 }
 
 /// Why the current snapshot key could not be determined. Nothing is published then.
@@ -583,198 +584,200 @@ impl BotSnapshotPublisher {
         ok.then_some(seq)
     }
 
-    async fn publish_for_bot(
-        &self,
-        client: &RuntimeRelayClient<'_>,
-        key: &SnapshotKeyMaterial,
-        bot_id: &BotId,
-    ) -> BotPublished {
-        let mut published = BotPublished::default();
-        if !self.inner.bots.turns.active_turn_json(bot_id).is_empty() {
-            return published;
-        }
-        let Ok(Some(bot)) = self.inner.bots.core.bot_store.get_bot(bot_id).await else {
-            return published;
-        };
-        let Ok(items) = self.inner.bots.core.bot_store.list_items(bot_id).await else {
-            return published;
-        };
-        let Ok(docs) = self.inner.bots.build_documents(bot_id, &bot).await else {
-            return published;
-        };
-        let Ok(cards) = self
-            .inner
-            .bots
-            .core
-            .turn_store
-            .list_decision_cards(bot_id)
-            .await
-        else {
-            return published;
-        };
-        let env_id = client.environment_id().clone();
-        let env_name = self
-            .inner
-            .bots
-            .environment_name
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or("This computer");
-        let updated_at = self.inner.bots.core.now_ms();
-
-        let items_json: Vec<Value> = items.iter().map(bot_item_to_json).collect();
-        let split = split_conversation_archive_pages(
-            &items_json,
-            self.inner.config.hot_window_size,
-            self.inner.config.archive_page_size,
-        );
-
-        published.pages = true;
-        let mut archive_pages = Vec::new();
-        for chunk in split.archive_chunks {
-            let cache_key = format!("{bot_id}:{}", chunk.page_id);
-            let cached_hash = {
-                self.inner
-                    .seqs
-                    .lock_unpoisoned()
-                    .uploaded_archive_hashes
-                    .get(&cache_key)
-                    .cloned()
-            };
-            if let Some(existing_hash) = cached_hash {
-                archive_pages.push(BotReadArchivePageRef {
-                    page_id: chunk.page_id,
-                    from_seq: chunk.from_seq,
-                    to_seq: chunk.to_seq,
-                    item_count: chunk.items.len(),
-                    content_hash: existing_hash,
-                });
-                continue;
+    fn publish_for_bot<'a>(
+        &'a self,
+        client: &'a RuntimeRelayClient<'a>,
+        key: &'a SnapshotKeyMaterial,
+        bot_id: &'a BotId,
+    ) -> BoxFuture<'a, BotPublished> {
+        Box::pin(async move {
+            let mut published = BotPublished::default();
+            if !self.inner.bots.turns.active_turn_json(bot_id).is_empty() {
+                return published;
             }
-
-            let archive_payload = json!({
-                "version": BOT_CONVERSATION_PROTOCOL_VERSION,
-                "environmentId": env_id,
-                "botId": bot_id,
-                "pageId": chunk.page_id,
-                "fromSeq": chunk.from_seq,
-                "toSeq": chunk.to_seq,
-                "items": chunk.items,
-            });
-            let aad = bot_archive_page_aad(&env_id, bot_id, &chunk.page_id);
-            let Ok(page_ct) =
-                encrypt_e2e_json(key.key_base64_url.expose_secret(), &aad, &archive_payload)
-            else {
-                published.pages = false;
-                continue;
+            let Ok(Some(bot)) = self.inner.bots.core.bot_store.get_bot(bot_id).await else {
+                return published;
             };
-            let page_hash = sha256_hex_str(&page_ct);
-            let upload = BotReadArchivePageUpload {
-                content_hash: page_hash.clone(),
-                ciphertext: page_ct,
-                updated_at,
+            let Ok(items) = self.inner.bots.core.bot_store.list_items(bot_id).await else {
+                return published;
             };
-            let uploaded = client
-                .put_bot_read_archive_page(bot_id, &chunk.page_id, &upload)
+            let Ok(docs) = self.inner.bots.build_documents(bot_id, &bot).await else {
+                return published;
+            };
+            let Ok(cards) = self
+                .inner
+                .bots
+                .core
+                .turn_store
+                .list_decision_cards(bot_id)
                 .await
-                .unwrap_or(false);
-            if uploaded {
-                self.inner
-                    .seqs
-                    .lock_unpoisoned()
-                    .uploaded_archive_hashes
-                    .insert(cache_key, page_hash.clone());
-                archive_pages.push(BotReadArchivePageRef {
-                    page_id: chunk.page_id,
-                    from_seq: chunk.from_seq,
-                    to_seq: chunk.to_seq,
-                    item_count: chunk.items.len(),
-                    content_hash: page_hash,
+            else {
+                return published;
+            };
+            let env_id = client.environment_id().clone();
+            let env_name = self
+                .inner
+                .bots
+                .environment_name
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("This computer");
+            let updated_at = self.inner.bots.core.now_ms();
+
+            let items_json: Vec<Value> = items.iter().map(bot_item_to_json).collect();
+            let split = split_conversation_archive_pages(
+                &items_json,
+                self.inner.config.hot_window_size,
+                self.inner.config.archive_page_size,
+            );
+
+            published.pages = true;
+            let mut archive_pages = Vec::new();
+            for chunk in split.archive_chunks {
+                let cache_key = format!("{bot_id}:{}", chunk.page_id);
+                let cached_hash = {
+                    self.inner
+                        .seqs
+                        .lock_unpoisoned()
+                        .uploaded_archive_hashes
+                        .get(&cache_key)
+                        .cloned()
+                };
+                if let Some(existing_hash) = cached_hash {
+                    archive_pages.push(BotReadArchivePageRef {
+                        page_id: chunk.page_id,
+                        from_seq: chunk.from_seq,
+                        to_seq: chunk.to_seq,
+                        item_count: chunk.items.len(),
+                        content_hash: existing_hash,
+                    });
+                    continue;
+                }
+
+                let archive_payload = json!({
+                    "version": BOT_CONVERSATION_PROTOCOL_VERSION,
+                    "environmentId": env_id,
+                    "botId": bot_id,
+                    "pageId": chunk.page_id,
+                    "fromSeq": chunk.from_seq,
+                    "toSeq": chunk.to_seq,
+                    "items": chunk.items,
                 });
-            } else {
-                published.pages = false;
-            }
-        }
-
-        let next_seq = {
-            let mut st = self.inner.seqs.lock_unpoisoned();
-            let prev = st.read_seq_by_bot.get(bot_id).copied().unwrap_or(0);
-            let next = (prev + 1).max(updated_at);
-            st.read_seq_by_bot.insert(bot_id.clone(), next);
-            next
-        };
-
-        let docs_json: Vec<Value> = docs.iter().map(bot_document_to_json).collect();
-        let mut snapshot_payload = json!({
-            "version": BOT_CONVERSATION_PROTOCOL_VERSION,
-            "environmentId": env_id,
-            "environmentName": env_name,
-            "updatedAt": updated_at,
-            "bot": bot_summary_to_json(&bot),
-            "items": split.hot_items,
-            "archivePages": archive_pages,
-            "documents": docs_json,
-            "outsideConversations": [],
-            "decisionCards": cards,
-        });
-        let id = bot_id.clone();
-        let limit = self.inner.config.hot_window_size.max(1);
-        let Ok(snapshot_payload) = self
-            .inner
-            .bots
-            .core
-            .store
-            .sqlite()
-            .read_async(move |conn| {
-                add_outside_windows(conn, &id, limit, &mut snapshot_payload)?;
-                Ok(snapshot_payload)
-            })
-            .await
-        else {
-            return published;
-        };
-        let aad = bot_read_snapshot_aad(&env_id, bot_id, next_seq);
-        let Ok(ciphertext) =
-            encrypt_e2e_json(key.key_base64_url.expose_secret(), &aad, &snapshot_payload)
-        else {
-            return published;
-        };
-        let content_hash = sha256_hex_str(&ciphertext);
-        let read_upload = BotReadSnapshotUpload {
-            snapshot_seq: next_seq,
-            content_hash,
-            ciphertext,
-            updated_at,
-        };
-        published.read = client
-            .put_bot_read_snapshot(bot_id, &read_upload)
-            .await
-            .unwrap_or(false);
-
-        // Also publish E2E-encrypted Bot migration snapshot for zero-wake offline migration.
-
-        if let Ok(Some(mig_bundle)) =
-            build_migration_bundle(&self.inner.bots, bot_id, updated_at).await
-        {
-            let mig_aad = bot_migration_snapshot_aad(&env_id, bot_id, next_seq);
-            if let Ok(mig_ct) =
-                encrypt_e2e_json(key.key_base64_url.expose_secret(), &mig_aad, &mig_bundle)
-            {
-                let mig_hash = sha256_hex_str(&mig_ct);
-                let mig_upload = BotMigrationSnapshotUpload {
-                    snapshot_seq: next_seq,
-                    content_hash: mig_hash,
-                    ciphertext: mig_ct,
+                let aad = bot_archive_page_aad(&env_id, bot_id, &chunk.page_id);
+                let Ok(page_ct) =
+                    encrypt_e2e_json(key.key_base64_url.expose_secret(), &aad, &archive_payload)
+                else {
+                    published.pages = false;
+                    continue;
+                };
+                let page_hash = sha256_hex_str(&page_ct);
+                let upload = BotReadArchivePageUpload {
+                    content_hash: page_hash.clone(),
+                    ciphertext: page_ct,
                     updated_at,
                 };
-                published.migration = client
-                    .put_bot_migration_snapshot(bot_id, &mig_upload)
+                let uploaded = client
+                    .put_bot_read_archive_page(bot_id, &chunk.page_id, &upload)
                     .await
                     .unwrap_or(false);
+                if uploaded {
+                    self.inner
+                        .seqs
+                        .lock_unpoisoned()
+                        .uploaded_archive_hashes
+                        .insert(cache_key, page_hash.clone());
+                    archive_pages.push(BotReadArchivePageRef {
+                        page_id: chunk.page_id,
+                        from_seq: chunk.from_seq,
+                        to_seq: chunk.to_seq,
+                        item_count: chunk.items.len(),
+                        content_hash: page_hash,
+                    });
+                } else {
+                    published.pages = false;
+                }
             }
-        }
 
-        published
+            let next_seq = {
+                let mut st = self.inner.seqs.lock_unpoisoned();
+                let prev = st.read_seq_by_bot.get(bot_id).copied().unwrap_or(0);
+                let next = (prev + 1).max(updated_at);
+                st.read_seq_by_bot.insert(bot_id.clone(), next);
+                next
+            };
+
+            let docs_json: Vec<Value> = docs.iter().map(bot_document_to_json).collect();
+            let mut snapshot_payload = json!({
+                "version": BOT_CONVERSATION_PROTOCOL_VERSION,
+                "environmentId": env_id,
+                "environmentName": env_name,
+                "updatedAt": updated_at,
+                "bot": bot_summary_to_json(&bot),
+                "items": split.hot_items,
+                "archivePages": archive_pages,
+                "documents": docs_json,
+                "outsideConversations": [],
+                "decisionCards": cards,
+            });
+            let id = bot_id.clone();
+            let limit = self.inner.config.hot_window_size.max(1);
+            let Ok(snapshot_payload) = self
+                .inner
+                .bots
+                .core
+                .store
+                .sqlite()
+                .read_async(move |conn| {
+                    add_outside_windows(conn, &id, limit, &mut snapshot_payload)?;
+                    Ok(snapshot_payload)
+                })
+                .await
+            else {
+                return published;
+            };
+            let aad = bot_read_snapshot_aad(&env_id, bot_id, next_seq);
+            let Ok(ciphertext) =
+                encrypt_e2e_json(key.key_base64_url.expose_secret(), &aad, &snapshot_payload)
+            else {
+                return published;
+            };
+            let content_hash = sha256_hex_str(&ciphertext);
+            let read_upload = BotReadSnapshotUpload {
+                snapshot_seq: next_seq,
+                content_hash,
+                ciphertext,
+                updated_at,
+            };
+            published.read = client
+                .put_bot_read_snapshot(bot_id, &read_upload)
+                .await
+                .unwrap_or(false);
+
+            // Also publish E2E-encrypted Bot migration snapshot for zero-wake offline migration.
+
+            if let Ok(Some(mig_bundle)) =
+                build_migration_bundle(&self.inner.bots, bot_id, updated_at).await
+            {
+                let mig_aad = bot_migration_snapshot_aad(&env_id, bot_id, next_seq);
+                if let Ok(mig_ct) =
+                    encrypt_e2e_json(key.key_base64_url.expose_secret(), &mig_aad, &mig_bundle)
+                {
+                    let mig_hash = sha256_hex_str(&mig_ct);
+                    let mig_upload = BotMigrationSnapshotUpload {
+                        snapshot_seq: next_seq,
+                        content_hash: mig_hash,
+                        ciphertext: mig_ct,
+                        updated_at,
+                    };
+                    published.migration = client
+                        .put_bot_migration_snapshot(bot_id, &mig_upload)
+                        .await
+                        .unwrap_or(false);
+                }
+            }
+
+            published
+        })
     }
 }
 

@@ -18,11 +18,11 @@ mod sync_contract;
 mod webhooks;
 mod workspaces;
 
-use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use reqwest::redirect::Policy;
+use sigo_types::BoxFuture;
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::{self, handshake::client::Response};
 use tokio_tungstenite::{
@@ -130,13 +130,12 @@ fn rustls_client_config() -> ServiceResult<Arc<rustls::ClientConfig>> {
 type WebSocketConnection = (WebSocketStream<MaybeTlsStream<TcpStream>>, Response);
 
 /// Opens a WebSocket with this crate's TLS roots. The TLS handshake future is boxed because it is
-/// larger than the workspace `large_futures` limit and would otherwise be inlined into each caller.
+/// larger than the workspace `large_futures` limit. Its type is erased, or every crate that connects
+/// would compile the handshake again.
 pub(crate) fn connect_websocket(
     request: http::Request<()>,
     disable_nagle: bool,
-) -> ServiceResult<
-    Pin<Box<impl Future<Output = Result<WebSocketConnection, tungstenite::Error>> + Send>>,
-> {
+) -> ServiceResult<BoxFuture<'static, Result<WebSocketConnection, tungstenite::Error>>> {
     let connector = Connector::Rustls(rustls_client_config()?);
     Ok(Box::pin(connect_async_tls_with_config(
         request,
