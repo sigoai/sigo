@@ -5,6 +5,7 @@ import { useIsNarrowDetail } from "../tasks/use-task-detail-layout.ts";
 import { useEarlierVersions } from "../workspaces/versions/use-earlier-versions.tsx";
 import { useVersionsEscape } from "../workspaces/versions/use-versions-escape.ts";
 import { useOpenLinkedComment, useDocumentReading } from "./document-comment-navigation.ts";
+import { DocumentThreadControls } from "./document-comment-rail.tsx";
 import {
   DocumentCommentsContext,
   useDocumentComments,
@@ -29,11 +30,11 @@ export function DocumentVersions({
   ...header
 }: Props) {
   const { document, now } = header;
-  const comments = useDocumentComments(commentScope, document.id, now);
-  useOpenLinkedComment(comments);
-  const enabled = !deleted && !!commentScope.accountId;
   const container = useRef<HTMLDivElement>(null);
   const narrow = useIsNarrowDetail(container, undefined);
+  const comments = useDocumentComments(commentScope, document.id, now, narrow);
+  useOpenLinkedComment(comments);
+  const enabled = !deleted && !!commentScope.accountId;
   const history = useEarlierVersions(
     roomId,
     {
@@ -63,6 +64,9 @@ export function DocumentVersions({
         comments={
           enabled
             ? {
+                controls: narrow && comments.open && !history.open && (
+                  <DocumentThreadControls comments={comments} />
+                ),
                 count: comments.count,
                 open: comments.open && !history.open,
                 toggle: () => {

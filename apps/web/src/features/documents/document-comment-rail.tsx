@@ -3,10 +3,10 @@ import { createFollowers } from "@sigo/comments/client";
 import { useStore } from "@sigo/state/react";
 import { taskStatusesCollectionDescriptor } from "@sigo/tasks/client";
 import type { Editor } from "@tiptap/core";
-import { Check } from "lucide-react";
-import { useLayoutEffect, useRef, useMemo } from "react";
+import { Check, MessageSquare } from "lucide-react";
+import { useLayoutEffect, useRef, useState, useMemo } from "react";
 
-import { cn } from "../../ui/index.ts";
+import { cn, Popover, PopoverTrigger, PopoverContent } from "../../ui/index.ts";
 import { CommentReferencesContext } from "../comments/comment-references.ts";
 import { TaskCommentField } from "../tasks/task-comment-field.tsx";
 import type { TaskCommentReader } from "../tasks/task-comment-thread.tsx";
@@ -30,12 +30,16 @@ function DocumentThread({
   comments,
   reader,
   lit,
+  portal,
+  onPopup,
   range,
 }: {
   card: DocumentCard;
   comments: DocumentComments;
   reader: TaskCommentReader;
   lit: string | undefined;
+  portal: HTMLElement | null;
+  onPopup: (node: HTMLDivElement | null) => void;
   range: ResolvedDocumentComment | undefined;
 }) {
   const { id, thread, target } = card;
@@ -55,20 +59,21 @@ function DocumentThread({
       {thread?.resolution ? "Reopen" : <Check className="size-3.5" />}
     </button>
   );
-  return (
+  const label = thread
+    ? `Comments, started by ${thread.comments[0]?.authorName ?? "Member"}`
+    : "New comment";
+  const content = (
     <section
-      aria-label={
-        thread
-          ? `Comments, started by ${thread.comments[0]?.authorName ?? "Member"}`
-          : "New comment"
-      }
+      aria-label={label}
       data-card={id}
+      data-place={comments.narrow ? undefined : id}
       aria-current={selected}
       onFocus={() => comments.select(id)}
       onClick={() => comments.select(id)}
       className={cn(
-        "absolute left-0 w-full rounded-card border bg-surface-popover p-3 text-body text-fg shadow-rest",
-        selected ? "z-10 border-line-control shadow-composer" : "border-line",
+        !comments.narrow &&
+          "absolute left-0 w-full rounded-card border bg-surface-popover p-3 text-body text-fg shadow-rest",
+        !comments.narrow && (selected ? "z-10 border-line-control shadow-composer" : "border-line"),
       )}
     >
       {range && range.state !== "anchored" && (
@@ -130,6 +135,42 @@ function DocumentThread({
       />
     </section>
   );
+  if (!comments.narrow) return content;
+  return (
+    <Popover
+      open={selected}
+      onOpenChange={(open) => {
+        if (open || selected) comments.select(open ? id : null);
+      }}
+    >
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          data-place={id}
+          aria-label={label}
+          aria-current={selected}
+          className="absolute left-0 grid size-7 cursor-pointer place-items-center rounded-capsule text-fg-muted hover:bg-fill-hover aria-expanded:bg-fill-selected aria-expanded:text-fg"
+        >
+          <MessageSquare aria-hidden className="size-3.5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        ref={onPopup}
+        portalContainer={portal}
+        aria-label={label}
+        align="end"
+        sideOffset={6}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          if (!lit && !comments.linked && event.target instanceof HTMLElement)
+            event.target.querySelector<HTMLElement>('[role="textbox"]')?.focus();
+        }}
+        className="thin-scroll max-h-(--radix-popover-content-available-height) w-58 overflow-y-auto rounded-card p-3 text-body"
+      >
+        {content}
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 export function DocumentCommentRail({ comments, editor, ranges }: RailProps) {
@@ -147,18 +188,20 @@ export function DocumentCommentRail({ comments, editor, ranges }: RailProps) {
   const accountIds = useStore(followers, (state) => state.accountIds);
   const references = useTaskCommentReferences(undefined, comments.threads, statuses, accountIds);
   const rail = useRef<HTMLElement>(null);
-  const { selected } = comments;
+  const [portal, setPortal] = useState<HTMLDivElement | null>(null);
+  const [popup, setPopup] = useState<HTMLDivElement | null>(null);
+  const { selected, narrow } = comments;
   useLayoutEffect(() => {
     const root = rail.current;
     if (!root || editor.isDestroyed) return;
-    const cards = Array.from(root.querySelectorAll<HTMLElement>("[data-card]"));
+    const cards = Array.from(root.querySelectorAll<HTMLElement>("[data-place]"));
     const layout = () => {
       if (editor.isDestroyed) return;
       const origin = root.getBoundingClientRect().top;
       const end = editor.view.dom.getBoundingClientRect().bottom - origin + 12;
       const entries = cards
         .map((card) => {
-          const id = card.dataset.card ?? "";
+          const id = card.dataset.place ?? "";
           const range = ranges.get(id);
           const at =
             range && range.state !== "detached" && range.from <= editor.state.doc.content.size
@@ -170,7 +213,7 @@ export function DocumentCommentRail({ comments, editor, ranges }: RailProps) {
       // Equal end positions retain the discussion's creation order. Selecting a detached
       // card must not pull earlier detached cards back into the body.
       const active =
-        selected && ranges.get(selected)?.state !== "detached"
+        !narrow && selected && ranges.get(selected)?.state !== "detached"
           ? entries.findIndex((entry) => entry.id === selected)
           : -1;
       // Fit earlier cards above the selected words, then push neighbors down only as far as needed.
@@ -192,50 +235,64 @@ export function DocumentCommentRail({ comments, editor, ranges }: RailProps) {
     if (root.previousElementSibling) observer.observe(root.previousElementSibling);
     cards.forEach((card) => observer.observe(card));
     return () => observer.disconnect();
-  }, [editor, ranges, selected, comments.cards]);
+  }, [editor, ranges, selected, narrow, comments.cards]);
   useLayoutEffect(() => {
     if (!selected) return;
     rail.current
-      ?.querySelector<HTMLElement>('[aria-current="true"]')
+      ?.querySelector<HTMLElement>('[data-place][aria-current="true"]')
       ?.scrollIntoView({ block: "nearest" });
-  }, [selected]);
-  const lit = useDocumentCommentNavigation(rail, comments, session);
+  }, [selected, narrow]);
+  const lit = useDocumentCommentNavigation(narrow ? popup : portal, comments, session);
   return (
     <CommentReferencesContext value={references}>
-      <aside ref={rail} aria-label="Comments" className="relative w-58 shrink-0">
-        <div role="group" aria-label="Show threads" className="flex gap-0.5">
-          {[false, true].map((resolved) => (
-            <button
-              type="button"
-              key={String(resolved)}
-              aria-pressed={comments.resolved === resolved}
-              onClick={() => {
-                comments.select(null);
-                comments.setResolved(resolved);
-              }}
-              className="h-7 cursor-pointer rounded-capsule px-2.5 text-label text-fg-muted hover:bg-fill-hover aria-pressed:bg-fill-selected aria-pressed:font-semibold aria-pressed:text-fg"
-            >
-              {resolved ? "Resolved" : "Open"}
-            </button>
+      <aside
+        ref={rail}
+        aria-label="Comments"
+        className={cn("relative shrink-0", narrow ? "w-7" : "w-58")}
+      >
+        <div ref={setPortal} className="contents">
+          {!comments.narrow && <DocumentThreadControls comments={comments} />}
+          {!comments.cards.length && (
+            <div className={cn("mt-3 text-body text-fg-muted", narrow && "absolute right-0 w-58")}>
+              {comments.resolved ? "No resolved threads." : "Select text or a block to comment."}
+            </div>
+          )}
+          {comments.cards.map((card) => (
+            <DocumentThread
+              portal={portal}
+              onPopup={setPopup}
+              lit={lit}
+              reader={reader}
+              key={card.id}
+              card={card}
+              comments={comments}
+              range={ranges.get(card.id)}
+            />
           ))}
-          <DocumentFollowButton documentId={comments.documentId} />
         </div>
-        {!comments.cards.length && (
-          <div className="mt-3 text-body text-fg-muted">
-            {comments.resolved ? "No resolved threads." : "Select text or a block to comment."}
-          </div>
-        )}
-        {comments.cards.map((card) => (
-          <DocumentThread
-            lit={lit}
-            reader={reader}
-            key={card.id}
-            card={card}
-            comments={comments}
-            range={ranges.get(card.id)}
-          />
-        ))}
       </aside>
     </CommentReferencesContext>
+  );
+}
+
+export function DocumentThreadControls({ comments }: { comments: DocumentComments }) {
+  return (
+    <div role="group" aria-label="Show threads" className="flex gap-0.5">
+      {[false, true].map((resolved) => (
+        <button
+          type="button"
+          key={String(resolved)}
+          aria-pressed={comments.resolved === resolved}
+          onClick={() => {
+            comments.select(null);
+            comments.setResolved(resolved);
+          }}
+          className="h-7 cursor-pointer rounded-capsule px-2.5 text-label text-fg-muted hover:bg-fill-hover aria-pressed:bg-fill-selected aria-pressed:font-semibold aria-pressed:text-fg"
+        >
+          {resolved ? "Resolved" : "Open"}
+        </button>
+      ))}
+      <DocumentFollowButton documentId={comments.documentId} />
+    </div>
   );
 }

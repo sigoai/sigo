@@ -6,7 +6,10 @@ import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 
-async function capture(page: Page, state: "comments" | "comments-select" | "comments-new") {
+async function capture(
+  page: Page,
+  state: "comments" | "comments-selected" | "comments-select" | "comments-new",
+) {
   if (!process.env.SIGO_DESIGN_SHOTS) return;
   for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme });
@@ -15,7 +18,11 @@ async function capture(page: Page, state: "comments" | "comments-select" | "comm
     );
     await recordDesignShot(page, {
       board: "DeskWorkspaceDocuments",
-      state: { platform: "web", width: "wide", state },
+      state: {
+        platform: "web",
+        width: page.viewportSize()?.width === 720 ? "narrow" : "wide",
+        state,
+      },
       theme,
     });
   }
@@ -108,10 +115,38 @@ test("Select words or a block, keep drafts local and see a live Document discuss
     await expect(thread).toContainText("Review this");
     await expect(meiBody.getByRole("mark").first()).toBeVisible();
     await capture(meiPage, "comments");
+    await meiPage.setViewportSize({ width: 720, height: 900 });
+    const marker = thread.getByRole("button", { name: "Comments, started by Leen" });
+    await expect(marker).toBeVisible();
+    await expect(meiBody).toBeVisible();
+    expect(await meiBody.evaluate((el) => el.clientWidth)).toBeGreaterThan(450);
+    const controls = meiPage.getByRole("group", { name: "Show threads" });
+    const follow = controls.getByRole("button", { name: "Follow", exact: true });
+    await follow.click();
+    await capture(meiPage, "comments");
+    await controls.getByRole("button", { name: "Following", exact: true }).click();
+    await expect(follow).toBeVisible();
+    await controls.getByRole("button", { name: "Resolved" }).click();
+    await expect(marker).toHaveCount(0);
+    await controls.getByRole("button", { name: "Open" }).click();
+    await marker.press("Enter");
+    const popup = thread.getByRole("dialog");
+    await expect(popup).toContainText("Review this");
+    await capture(meiPage, "comments-selected");
     const reply = thread.getByRole("textbox", { name: "Reply" });
     await reply.pressSequentially("Agreed");
+    await meiPage.setViewportSize({ width: 1440, height: 900 });
+    await expect(marker).toHaveCount(0);
+    await expect(reply).toHaveText("Agreed");
+    await meiPage.setViewportSize({ width: 720, height: 900 });
+    await expect(popup).toContainText("Agreed");
+    await reply.press("Escape");
+    await expect(marker).toBeFocused();
+    await marker.press("Enter");
+    await expect(reply).toHaveText("Agreed");
     await thread.getByRole("button", { name: "Reply", exact: true }).click();
     await expect(leenPage.getByRole("complementary", { name: "Comments" })).toContainText("Agreed");
+    await meiPage.setViewportSize({ width: 1440, height: 900 });
     const toggle = meiPage.getByRole("button", { name: "Comments, 1 open" });
     await toggle.click();
     await meiPage.reload();
@@ -131,6 +166,7 @@ test("Select words or a block, keep drafts local and see a live Document discuss
     await meiPage.getByRole("menuitem", { name: "Comment" }).click();
     await expect(draft).toBeVisible();
     const guestPage = await openAuthedPage(guest.sessionToken, docUrl);
+    await guestPage.setViewportSize({ width: 720, height: 900 });
     const guestBody = guestPage.getByRole("textbox", { name: "Document body" });
     await expect(guestBody).toContainText("Alpha block");
     await guestBody
@@ -139,10 +175,77 @@ test("Select words or a block, keep drafts local and see a live Document discuss
       .dblclick({ position: { x: 14, y: 9 } });
     await guestPage.getByRole("button", { name: "Comment", exact: true }).click();
     const guestField = guestPage.getByRole("textbox", { name: "Add a comment" });
-    await guestField.click();
+    await expect(guestField).toBeFocused();
     await guestPage.keyboard.insertText("好主意");
+    await capture(guestPage, "comments-new");
     await guestPage.getByRole("button", { name: "Comment", exact: true }).click();
     await expect(thread).toContainText("好主意");
+    const guestPopup = guestPage.getByRole("dialog");
+    await guestPopup.getByRole("button", { name: /React to/ }).click();
+    await guestPage.getByRole("menuitemcheckbox", { name: "Thumbs up" }).click();
+    await expect(thread.getByRole("button", { name: /^👍 1/ })).toBeVisible();
+    await guestPopup.getByRole("button", { name: /More actions/ }).click();
+    await guestPage.getByRole("menuitem", { name: "Edit" }).click();
+    const editing = guestPopup.getByRole("textbox", { name: "Edit comment" });
+    await editing.press("End");
+    await guestPage.keyboard.insertText("。");
+    await guestPopup.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(thread).toContainText("好主意。");
+    await guestPopup.getByRole("button", { name: /More actions/ }).click();
+    await guestPage.getByRole("menuitem", { name: "Delete" }).click();
+    await expect(thread).not.toContainText("好主意。");
+
+    await leenPage.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            document.documentElement.dataset.copied = text;
+          },
+        },
+      });
+    });
+    async function menu(text: string) {
+      const row = leenPage.getByRole("article", { name: /^Comment by/ }).filter({ hasText: text });
+      await row.hover();
+      await row.getByRole("button", { name: /More actions/ }).click();
+    }
+    async function copy(text: string) {
+      await menu(text);
+      await leenPage.getByRole("menuitem", { name: "Copy link" }).click();
+      const href = new URL((await leenPage.locator("html").getAttribute("data-copied")) ?? "");
+      expect(href.searchParams.get("service")).toBe(service.origin.origin);
+      expect(href.searchParams.get("documentComment")).toBeTruthy();
+      return href.href;
+    }
+    const rootLink = await copy("Review this");
+    const replyLink = await copy("Agreed");
+    await guestPage.getByRole("button", { name: "Comments, 1 open" }).click();
+    await guestPage.goto(replyLink);
+    const linked = guestPage.getByRole("dialog").getByRole("article").filter({ hasText: "Agreed" });
+    await expect(linked).toBeInViewport();
+    await expect(linked).toBeFocused();
+    await expect(linked).toHaveAttribute("data-lit");
+    await expect(linked).not.toHaveAttribute("data-lit");
+    await guestPage.getByRole("dialog").getByRole("button", { name: "Resolve thread" }).click();
+    await expect(leenPage.getByRole("button", { name: "Comments", exact: true })).toBeVisible();
+    await meiPage.goto(rootLink);
+    await expect(meiPage.getByRole("button", { name: "Resolved", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(thread).toContainText("Review this");
+    await leenPage.getByRole("button", { name: "Resolved", exact: true }).click();
+    await menu("Agreed");
+    await leenPage.getByRole("menuitem", { name: "Delete" }).click();
+    await expect(thread).not.toContainText("Agreed");
+    await guestPage.goto(replyLink);
+    await expect(guestPage.getByRole("dialog")).toContainText("Review this");
+    await menu("Review this");
+    await leenPage.getByRole("menuitem", { name: "Delete" }).click();
+    await expect(thread).not.toContainText("Review this");
+    await guestPage.goto(rootLink);
+    await expect(guestPage.getByText("This comment was deleted")).toBeVisible();
   } finally {
     await Promise.allSettled(contexts.map((ctx) => ctx.close()));
     await site.dispose();

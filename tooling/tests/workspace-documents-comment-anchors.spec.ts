@@ -142,6 +142,19 @@ test("Document comments follow edits, moves, deletions and Undo for both members
         });
       }
     }
+    await leenPage.setViewportSize({ width: 720, height: 900 });
+    const markers = rail.getByRole("button", { name: /Comments, started by/ });
+    await expect(markers).toHaveCount(2);
+    await expect
+      .poll(async () => {
+        const body = (await leenBody.boundingBox())!;
+        const first = (await markers.first().boundingBox())!;
+        const next = (await markers.last().boundingBox())!;
+        return first.y >= body.y + body.height && next.y >= first.y + first.height;
+      })
+      .toBe(true);
+    await leenPage.setViewportSize({ width: 1440, height: 900 });
+    await expect(cards).toHaveCount(2);
     await cards.first().getByRole("textbox", { name: "Reply" }).pressSequentially("Still relevant");
     await cards.first().getByRole("button", { name: "Reply", exact: true }).click();
     await expect(peerRail).toContainText("Still relevant");

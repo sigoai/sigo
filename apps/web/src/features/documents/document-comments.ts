@@ -28,7 +28,12 @@ export interface DocumentCard {
 export type DocumentComments = ReturnType<typeof useDocumentComments>;
 export const DocumentCommentsContext = createContext<DocumentComments | null>(null);
 
-export function useDocumentComments(scope: DocumentCommentScope, documentId: string, now: number) {
+export function useDocumentComments(
+  scope: DocumentCommentScope,
+  documentId: string,
+  now: number,
+  narrow: boolean,
+) {
   const { sync, accountId, workspaceId, serviceOrigin, name } = scope;
   const discussion = useMemo(
     () => createDiscussion(sync, documentId, "document"),
@@ -45,6 +50,7 @@ export function useDocumentComments(scope: DocumentCommentScope, documentId: str
   const { threads, known } = useStore(discussion, (state) => state);
   const rows = useStore(anchors, (state) => state);
   const local = useStore(store, (state) => state);
+  const [linked, point] = useState<string>();
   const [resolved, setResolved] = useState(false);
   const [selected, select] = useState<string | null>(null);
   const byId = new Map(rows.map((row) => [row.id, row.anchor]));
@@ -85,6 +91,9 @@ export function useDocumentComments(scope: DocumentCommentScope, documentId: str
   }
   return {
     now,
+    narrow,
+    linked,
+    point,
     known,
     resolved,
     setResolved,

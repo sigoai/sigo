@@ -288,7 +288,15 @@ export function DocumentCollabSurface({
       aria-label={title}
       className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pt-5 pb-12"
     >
-      <div className={visible ? "mx-auto flex w-full max-w-261 items-start gap-12" : "contents"}>
+      <div
+        className={
+          visible
+            ? comments.narrow
+              ? "mx-auto flex w-full max-w-194 items-start gap-2"
+              : "mx-auto flex w-full max-w-261 items-start gap-12"
+            : "contents"
+        }
+      >
         <div className="mx-auto flex w-full max-w-185 min-w-0 flex-col pl-11">
           {bannerSlot}
 

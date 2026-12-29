@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildTaskShareUrl,
+  buildWorkspaceResourceShareUrl,
   formatTaskDetailDate,
   formatTaskDetailRelativeTime,
   parseInlineMarkdown,
@@ -174,6 +175,21 @@ describe("task-detail-helpers", () => {
       ),
     ).toBe(
       "http://127.0.0.1:4173/?service=http%3A%2F%2F127.0.0.1%3A8787&workspaces=ws-pay&task=PAY-41",
+    );
+  });
+
+  it("shares a Document reply from Desktop and clears it when sharing a Task", () => {
+    const link = buildWorkspaceResourceShareUrl(
+      "sigo-app://web/",
+      "ws-pay",
+      { kind: "document", id: "checkout" },
+      { serviceOrigin: "https://api.sigo.sh", documentComment: "first.reply" },
+    );
+    expect(link).toBe(
+      "https://sigo.sh/?workspaces=ws-pay&document=checkout&documentComment=first.reply",
+    );
+    expect(buildTaskShareUrl(link, "ws-pay", "PAY-41")).toBe(
+      "https://sigo.sh/?workspaces=ws-pay&task=PAY-41",
     );
   });
 

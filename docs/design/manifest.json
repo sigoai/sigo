@@ -12294,8 +12294,11 @@
         "width": "narrow"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/documents/document-comment-rail.tsx#DocumentCommentRail"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -12414,8 +12417,11 @@
         "width": "narrow"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/documents/document-comment-rail.tsx#DocumentCommentRail"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/workspace-documents-comments.spec.ts#Select words or a block, keep drafts local and see a live Document discussion"
     },
     {
       "board": "DeskWorkspaceDocuments",

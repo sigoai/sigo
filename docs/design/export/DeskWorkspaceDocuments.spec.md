@@ -43,7 +43,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=comments-selected / comments-menu / comments-offline / comments-resolved / comments-guest / comments-empty, platform=desktop, width=wide | desktop | partial | 0 |
 | state=comments-end, platform=desktop, width=wide | desktop | partial | 0 |
 | state=tree-unread, platform=desktop, width=wide | desktop | not-started | 0 |
-| state=comments / comments-selected / comments-new, platform=desktop, width=narrow | desktop | not-started | 0 |
+| state=comments / comments-selected / comments-new, platform=desktop, width=narrow | desktop | partial | 0 |
 | state=history, platform=desktop | desktop | implemented | 1 |
 | state=info, platform=desktop | desktop | partial | 1 |
 | state=suggestion, platform=web | web | not-started | 0 |
@@ -51,7 +51,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=comments-selected / comments-menu / comments-offline / comments-resolved / comments-guest / comments-empty, platform=web, width=wide | web | implemented | 0 |
 | state=comments-end, platform=web, width=wide | web | partial | 0 |
 | state=tree-unread, platform=web, width=wide | web | not-started | 0 |
-| state=comments / comments-selected / comments-new, platform=web, width=narrow | web | not-started | 0 |
+| state=comments / comments-selected / comments-new, platform=web, width=narrow | web | implemented | 0 |
 | state=history, platform=web | web | implemented | 1 |
 | state=info, platform=web | web | partial | 1 |
 | state=loading, platform=desktop, width=wide | desktop | not-started | 0 |

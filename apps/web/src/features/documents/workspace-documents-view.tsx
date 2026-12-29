@@ -32,7 +32,7 @@ import { buildDocumentTrashItems } from "./document-trash-model.ts";
 import { DocumentTrashView } from "./document-trash-view.tsx";
 import { activeDocuments, buildDocumentTree, documentAncestorIds } from "./document-tree-model.ts";
 import { readExpandedDocumentIds, writeExpandedDocumentIds } from "./document-tree-storage.ts";
-import { DocumentTree } from "./document-tree.tsx";
+import { DocumentsLayout } from "./document-tree.tsx";
 import { useDocumentOffline } from "./use-document-offline.ts";
 import {
   WorkspaceDocumentDialogs,
@@ -326,32 +326,33 @@ function WorkspaceDocumentsLoaded({
   const offlineNote = formatOfflineTreeNote(isOffline, isDesktop);
 
   return (
-    <div data-slot="workspace-documents-view" className="relative flex min-h-0 flex-1">
-      <DocumentTree
-        unread={unread}
-        nodes={treeNodes}
-        activeDocuments={visibleDocuments}
-        selectedDocumentId={
-          selectedDocument && !view.isSelectedDeleted ? selectedDocument.id : null
-        }
-        trashOpen={trashOpen}
-        canMutate={canMutate}
-        offlineNote={offlineNote}
-        onSelectDocument={handleSelectDocument}
-        onToggleExpand={handleToggleExpand}
-        onCreateRoot={() => createDocument()}
-        onAddChild={(parent) => createDocument(parent)}
-        onMoveDocument={handleMoveDocument}
-        onRenameDocument={handleRenameDocument}
-        onOpenMoveDialog={(doc) => setMoveDialogDocId(doc.id)}
-        onCopyDocumentLink={(doc) => void handleCopyDocumentLink(doc)}
-        onOpenIconDialog={(doc) => setIconDialogDocId(doc.id)}
-        isDocumentAvailableOffline={resolveAvailableOffline}
-        onToggleDocumentAvailableOffline={resolveToggleAvailableOffline}
-        onDeleteDocument={onDeleteDocument ?? handleDeleteDocument}
-        onToggleTrash={() => setTrashOpen((open) => !open)}
-      />
-
+    <DocumentsLayout
+      documentId={
+        view.isSelectedOfflineUnavailable || (selectedReference && !linkedDocumentAny)
+          ? undefined
+          : selectedDocument?.id
+      }
+      unread={unread}
+      nodes={treeNodes}
+      activeDocuments={visibleDocuments}
+      selectedDocumentId={selectedDocument && !view.isSelectedDeleted ? selectedDocument.id : null}
+      trashOpen={trashOpen}
+      canMutate={canMutate}
+      offlineNote={offlineNote}
+      onSelectDocument={handleSelectDocument}
+      onToggleExpand={handleToggleExpand}
+      onCreateRoot={() => createDocument()}
+      onAddChild={(parent) => createDocument(parent)}
+      onMoveDocument={handleMoveDocument}
+      onRenameDocument={handleRenameDocument}
+      onOpenMoveDialog={(doc) => setMoveDialogDocId(doc.id)}
+      onCopyDocumentLink={(doc) => void handleCopyDocumentLink(doc)}
+      onOpenIconDialog={(doc) => setIconDialogDocId(doc.id)}
+      isDocumentAvailableOffline={resolveAvailableOffline}
+      onToggleDocumentAvailableOffline={resolveToggleAvailableOffline}
+      onDeleteDocument={onDeleteDocument ?? handleDeleteDocument}
+      onToggleTrash={() => setTrashOpen((open) => !open)}
+    >
       {trashOpen ? (
         <DocumentTrashView
           items={trashItems}
@@ -431,6 +432,6 @@ function WorkspaceDocumentsLoaded({
       {toastNotice && (
         <TaskUndoToast notice={toastNotice} onUndo={undoLast} onDismiss={dismissToast} />
       )}
-    </div>
+    </DocumentsLayout>
   );
 }

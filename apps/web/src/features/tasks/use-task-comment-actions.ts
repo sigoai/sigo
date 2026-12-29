@@ -12,7 +12,11 @@ import { formatTaskIdentifier } from "@sigo/tasks/contract";
 import { pageHrefOr } from "../account/page-location.ts";
 import { formatCommentAddress } from "./comment-address.ts";
 import type { TaskCommentActions } from "./task-comment-menu.tsx";
-import { buildTaskShareUrl, copyTextToClipboard } from "./task-detail-helpers.ts";
+import {
+  buildTaskShareUrl,
+  buildWorkspaceResourceShareUrl,
+  copyTextToClipboard,
+} from "./task-detail-helpers.ts";
 import type { TaskCommentEditing } from "./use-task-comment-editing.ts";
 import { useTaskThreadResolution } from "./use-task-thread-resolution.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
@@ -48,13 +52,22 @@ export function useTaskCommentActions(
     showInfoToast(copied ? "Text copied" : "Could not copy the text");
   }
 
-  async function copyLink({ id, threadId }: CommentRow, number: number) {
-    const url = buildTaskShareUrl(
-      pageHrefOr("https://sigo.sh/"),
-      workspace.id,
-      formatTaskIdentifier(workspaceKey, number),
-      { commentId: formatCommentAddress(threadId, id), serviceOrigin },
-    );
+  async function copyLink({ id, threadId, subject }: CommentRow) {
+    const commentId = formatCommentAddress(threadId, id);
+    const href = pageHrefOr("https://sigo.sh/");
+    let url: string;
+    if (subject.kind === "document") {
+      url = buildWorkspaceResourceShareUrl(href, workspace.id, subject, {
+        documentComment: commentId,
+        serviceOrigin,
+      });
+    } else {
+      if (task.number == null) return;
+      url = buildTaskShareUrl(href, workspace.id, formatTaskIdentifier(workspaceKey, task.number), {
+        commentId,
+        serviceOrigin,
+      });
+    }
     const copied = await copyTextToClipboard(url).catch(() => false);
     showInfoToast(copied ? "Copied link to the comment" : "Could not copy the link");
   }
@@ -101,14 +114,13 @@ export function useTaskCommentActions(
     if (body === null) return [];
     const { number } = task;
     // Nobody else could open the link of a comment that only this device has.
-    const hasLink = number != null && !thread.unsentIds.includes(id);
+    const hasLink =
+      (thread.subject.kind === "document" || number != null) && !thread.unsentIds.includes(id);
     const isMine = comment.authorId === currentAccountId;
     return [
       [
         ...(canPost && isMine ? [{ label: "Edit", onSelect: () => editing.open(comment.id) }] : []),
-        ...(hasLink
-          ? [{ label: "Copy link", onSelect: () => void copyLink(comment, number) }]
-          : []),
+        ...(hasLink ? [{ label: "Copy link", onSelect: () => void copyLink(comment) }] : []),
         { label: "Copy text", onSelect: () => void copyText(body) },
       ],
       resolutionActions(comment, thread),
