@@ -2,7 +2,7 @@ import { getCollabRevision, listCollabRevisions, restoreCollabRevision } from "@
 import { formatTaskDescriptionRoomId, type CollabRevisionSummary } from "@sigo/collab/schema";
 import { resolveTaskStatus, type TaskRow } from "@sigo/tasks/contract";
 import { useWorkspaceTaskStatuses } from "@sigo/tasks/headless";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import {
@@ -111,16 +111,19 @@ export function TaskDetailCollabShell(props: TaskDetailCollabShellProps) {
   }, [fixedNow]);
 
   const listQueryKey = revisionsListQueryKey(serviceOrigin, workspace.id, roomId);
-  const revisionsQuery = useQuery({
+  const revisionsQuery = useInfiniteQuery({
     queryKey: listQueryKey,
-    queryFn: ({ signal }) =>
+    initialPageParam: null as number | null,
+    queryFn: ({ signal, pageParam }) =>
       listCollabRevisions({
+        ...(pageParam !== null && { before: pageParam }),
         serviceOrigin,
         workspaceId: workspace.id,
         roomId,
         getToken: getAuthToken,
         signal,
       }),
+    getNextPageParam: (page) => page.nextCursor,
     enabled: historyOpen && Boolean(serviceOrigin),
     retry: false,
   });
@@ -154,7 +157,11 @@ export function TaskDetailCollabShell(props: TaskDetailCollabShellProps) {
       setHistoryOpen(false);
       variables.onCloseHistory();
       void queryClient.invalidateQueries({ queryKey: listQueryKey });
-      showInfoToast(`Restored description as revision ${String(restored.revision.revisionNumber)}`);
+      showInfoToast(
+        restored.revision
+          ? `Restored description as revision ${String(restored.revision.revisionNumber)}`
+          : "Description is already up to date.",
+      );
     },
     onError: (error: unknown) => {
       showInfoToast(
@@ -163,7 +170,7 @@ export function TaskDetailCollabShell(props: TaskDetailCollabShellProps) {
     },
   });
 
-  const revisions = revisionsQuery.data ?? [];
+  const revisions = revisionsQuery.data?.pages.flatMap((page) => page.revisions) ?? [];
   const revisionsError = revisionsQuery.isError
     ? revisionsQuery.error instanceof Error
       ? revisionsQuery.error.message
@@ -262,6 +269,9 @@ export function TaskDetailCollabShell(props: TaskDetailCollabShellProps) {
           stacked={isNarrow}
           onSelectRevision={handleSelectRevision}
           onClose={onClose}
+          onLoadMore={
+            revisionsQuery.hasNextPage ? () => void revisionsQuery.fetchNextPage() : undefined
+          }
           onRetry={() => {
             if (revisionsQuery.isError) void revisionsQuery.refetch();
             if (detailQuery.isError) void detailQuery.refetch();

@@ -20,12 +20,11 @@ export interface FormattedRevisionAuthors {
 
 /** Formats revision editor account IDs against the active Workspace roster, preserving departed editors' names. */
 export function formatRevisionAuthors(
-  editorAccountIds: readonly string[],
+  editors: CollabRevisionSummary["editors"],
   members: readonly WorkspaceMember[],
   currentAccountId: string | null,
-  editorNames?: Readonly<Record<string, string>>,
 ): FormattedRevisionAuthors {
-  if (editorAccountIds.length === 0) {
+  if (editors.length === 0) {
     return { label: "System", firstLetter: "S", hasFormerMember: false };
   }
 
@@ -38,14 +37,14 @@ export function formatRevisionAuthors(
   let hasFormerMember = false;
   let firstDisplayName: string | undefined;
   const names: string[] = [];
-  for (const accountId of editorAccountIds) {
+  for (const { accountId, name } of editors) {
     const member = memberById.get(accountId);
     if (member) {
       if (firstDisplayName === undefined) firstDisplayName = member.name;
       names.push(member.you || accountId === currentAccountId ? "You" : member.name);
     } else {
       if (hasRoster) hasFormerMember = true;
-      const savedName = editorNames?.[accountId]?.trim();
+      const savedName = name.trim();
       if (savedName) {
         if (firstDisplayName === undefined) firstDisplayName = savedName;
         names.push(`${savedName} \u00B7 Former member`);
@@ -99,6 +98,7 @@ export interface TaskDescriptionHistoryPanelProps {
   readonly stacked?: boolean | undefined;
   readonly onSelectRevision: (revision: CollabRevisionSummary) => void;
   readonly onClose: () => void;
+  readonly onLoadMore?: (() => void) | undefined;
   readonly onRetry?: (() => void) | undefined;
 }
 
@@ -114,6 +114,7 @@ export function TaskDescriptionHistoryPanel({
   stacked = false,
   onSelectRevision,
   onClose,
+  onLoadMore,
   onRetry,
 }: TaskDescriptionHistoryPanelProps) {
   const roomId = formatTaskDescriptionRoomId(taskId);
@@ -178,12 +179,7 @@ export function TaskDescriptionHistoryPanel({
           {revisions.map((revision) => {
             const isCurrent = revision.id === latestRevisionId;
             const isSelected = revision.id === selectedRevisionId;
-            const authors = formatRevisionAuthors(
-              revision.editorAccountIds,
-              members,
-              currentAccountId,
-              revision.editorNames,
-            );
+            const authors = formatRevisionAuthors(revision.editors, members, currentAccountId);
             const when = formatRevisionTimestamp(revision.createdAt, now);
 
             return (
@@ -230,6 +226,16 @@ export function TaskDescriptionHistoryPanel({
         </div>
       )}
 
+      {onLoadMore && !error && (
+        <button
+          type="button"
+          onClick={onLoadMore}
+          disabled={loading}
+          className="mx-4 mt-2 self-start rounded-capsule border-0 bg-fill-regular px-3 py-1 text-label font-medium text-fg hover:bg-fill-hover"
+        >
+          Load older revisions
+        </button>
+      )}
       <div className="flex-none px-4 pt-2.5 pb-3.5 text-label leading-4 text-fg-subtle">
         Restoring creates a new revision. History is never rewritten.
       </div>
@@ -243,12 +249,7 @@ export function buildRevisionPreviewMeta(
   members: readonly WorkspaceMember[],
   currentAccountId: string | null,
 ): { readonly authorsLabel: string; readonly dateLabel: string } {
-  const authors = formatRevisionAuthors(
-    revision.editorAccountIds,
-    members,
-    currentAccountId,
-    revision.editorNames,
-  );
+  const authors = formatRevisionAuthors(revision.editors, members, currentAccountId);
   return {
     authorsLabel: authors.label,
     dateLabel: formatTaskDetailDate(revision.createdAt),

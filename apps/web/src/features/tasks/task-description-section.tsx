@@ -16,7 +16,7 @@ import {
 // Read-only Markdown Description section matching DeskTaskDetail (Decision 0075):
 // renders paragraphs, headings, acceptance checklists (`- [ ]` / `- [x]`), lists, blockquotes,
 // code blocks, and Workspace attachment images with NO visible "Description" heading.
-// Used for historical revision previews and offline unprefetched closed Task fallback (SIGO-655).
+// Used for offline unprefetched closed Task fallback (SIGO-655).
 
 export interface TaskDescriptionSectionProps {
   readonly task: TaskRow;

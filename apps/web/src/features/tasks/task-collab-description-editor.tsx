@@ -6,14 +6,17 @@ import {
   type CollabSessionError,
 } from "@sigo/collab/client";
 import {
+  createCollabExtensions,
   formatProjectBriefRoomId,
   formatTaskDescriptionRoomId,
   type CollabRevisionDetail,
 } from "@sigo/collab/schema";
 import type { TaskRow } from "@sigo/tasks/contract";
+import { EditorContent, useEditor } from "@tiptap/react";
 import { CloudOff } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
+import { withCollabBlockViews } from "../documents/collab-block-views.tsx";
 import { pickCollabPresenceColor } from "./task-attachments.ts";
 import { sizeLimitWarningFor } from "./task-collab-description-helpers.ts";
 import type { PendingAttachmentUpload } from "./task-collab-image.tsx";
@@ -286,10 +289,6 @@ export function CollabBodyEditor({
   // Historical Description revision preview mode (`DeskTaskDetail` `history` state).
   if (body.kind === "description" && body.historyPreview) {
     const { historyPreview } = body;
-    const previewTask: TaskRow = {
-      ...body.task,
-      descriptionMarkdown: historyPreview.revision.markdown,
-    };
     return (
       <section
         aria-label="Description"
@@ -316,12 +315,11 @@ export function CollabBodyEditor({
             </button>
           )}
         </div>
-        <TaskDescriptionSection
-          task={previewTask}
-          readOnly
+        <RevisionPreview
+          key={historyPreview.revision.id}
+          revision={historyPreview.revision}
           serviceOrigin={serviceOrigin}
           getToken={getToken}
-          embedded
         />
       </section>
     );
@@ -401,4 +399,21 @@ export function CollabBodyEditor({
       focusRestoreKey={`${workspaceId}:${roomId}:description`}
     />
   );
+}
+
+function RevisionPreview({
+  revision,
+  serviceOrigin,
+  getToken,
+}: Pick<TaskCollabDescriptionEditorProps, "serviceOrigin" | "getToken"> & {
+  readonly revision: CollabRevisionDetail;
+}) {
+  const editor = useEditor({
+    immediatelyRender: false,
+    editable: false,
+    content: revision.body,
+    extensions: withCollabBlockViews(createCollabExtensions(), { serviceOrigin, getToken }),
+    editorProps: { attributes: { role: "document", "aria-label": "Description preview" } },
+  });
+  return <EditorContent className="sigo-collab-editor" editor={editor} />;
 }

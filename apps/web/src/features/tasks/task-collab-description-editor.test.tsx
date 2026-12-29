@@ -211,7 +211,7 @@ describe("TaskCollabDescriptionEditor & TaskDescriptionHistoryPanel", () => {
     await session.destroy();
   });
 
-  it("renders Description history panel with Current pill, Former member badge, preview banner, and hides Restore for Guests", () => {
+  it("renders Description history panel with Current pill, Former member badge, preview banner, and hides Restore for Guests", async () => {
     const now = Date.UTC(2026, 11, 10, 12, 0);
     const revisions: readonly CollabRevisionSummary[] = [
       {
@@ -221,7 +221,12 @@ describe("TaskCollabDescriptionEditor & TaskDescriptionHistoryPanel", () => {
         entityId: SAMPLE_TASK.id,
         revisionNumber: 2,
         byteLength: 120,
-        editorAccountIds: ["acc-mei"],
+        schemaVersion: 1,
+        name: null,
+        restoredFromId: null,
+        cause: "edit",
+        changes: { added: 0, modified: 1, deleted: 0, moved: false, titleChanged: false },
+        editors: [{ kind: "member", accountId: "acc-mei", name: "Mei" }],
         createdAt: Date.UTC(2026, 11, 10, 10, 42),
       },
       {
@@ -231,7 +236,12 @@ describe("TaskCollabDescriptionEditor & TaskDescriptionHistoryPanel", () => {
         entityId: SAMPLE_TASK.id,
         revisionNumber: 1,
         byteLength: 80,
-        editorAccountIds: ["acc-departed"],
+        schemaVersion: 1,
+        name: null,
+        restoredFromId: null,
+        cause: "start",
+        changes: null,
+        editors: [{ kind: "member", accountId: "acc-departed", name: "Alex" }],
         createdAt: Date.UTC(2026, 11, 9, 9, 0),
       },
     ];
@@ -266,13 +276,7 @@ describe("TaskCollabDescriptionEditor & TaskDescriptionHistoryPanel", () => {
     fireEvent.click(options[0]!);
     expect(onSelect).toHaveBeenCalledWith(revisions[0]);
 
-    const formerMeta = formatRevisionAuthors(["acc-departed"], MEMBERS, "acc-leen");
-    expect(formerMeta.hasFormerMember).toBe(true);
-
-    // Departed editor with persisted editorNames renders "<Name> · Former member" and uses their initial.
-    const namedFormerMeta = formatRevisionAuthors(["acc-departed"], MEMBERS, "acc-leen", {
-      "acc-departed": "Alex",
-    });
+    const namedFormerMeta = formatRevisionAuthors(revisions[1]!.editors, MEMBERS, "acc-leen");
     expect(namedFormerMeta).toEqual({
       label: "Alex \u00B7 Former member",
       firstLetter: "A",
@@ -284,12 +288,7 @@ describe("TaskCollabDescriptionEditor & TaskDescriptionHistoryPanel", () => {
     render(
       <TaskDescriptionHistoryPanel
         taskId={SAMPLE_TASK.id}
-        revisions={[
-          {
-            ...revisions[1]!,
-            editorNames: { "acc-departed": "Alex" },
-          },
-        ]}
+        revisions={[revisions[1]!]}
         loading={false}
         error={null}
         selectedRevisionId={null}
@@ -309,7 +308,17 @@ describe("TaskCollabDescriptionEditor & TaskDescriptionHistoryPanel", () => {
     cleanup();
     const detail: CollabRevisionDetail = {
       ...revisions[1]!,
-      markdown: "Older description body",
+      title: null,
+      body: {
+        type: "doc",
+        content: [
+          {
+            type: "heading",
+            attrs: { level: 2 },
+            content: [{ type: "text", text: "Older description body" }],
+          },
+        ],
+      },
     };
     const meta = buildRevisionPreviewMeta(detail, MEMBERS, "acc-leen");
     render(
@@ -332,6 +341,10 @@ describe("TaskCollabDescriptionEditor & TaskDescriptionHistoryPanel", () => {
     );
     expect(screen.getByRole("status")).toHaveTextContent("Viewing revision 1");
     expect(screen.queryByRole("button", { name: "Restore this version" })).toBeNull();
-    expect(screen.getByText("Older description body")).toBeVisible();
+    const heading = await screen.findByRole("heading", {
+      name: "Older description body",
+      level: 2,
+    });
+    expect(heading.closest("[contenteditable]")).toHaveAttribute("contenteditable", "false");
   });
 });

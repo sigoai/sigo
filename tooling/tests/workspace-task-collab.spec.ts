@@ -368,7 +368,7 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
       await taskViewTab(page, "All tasks").click();
       await page.getByText("Fix Safari pay click").first().click();
       await expect(leenEditor).toBeVisible({ timeout: 15_000 });
-      await leenEditor.click();
+      await leenEditor.press(MOD === "Meta" ? "Meta+ArrowDown" : "Control+End");
       await page.keyboard.press("Enter");
       await page.keyboard.type("Second revision marker");
       await expect(leenEditor).toContainText("Second revision marker");
@@ -393,14 +393,22 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
       await expect(revisionOptions).toHaveCount(2, { timeout: 10_000 });
       await expect(historyPanel.getByText("Current")).toBeVisible();
 
+      // Keep Mei's cursor in a paragraph that did not change between revisions.
+      await meiPage.getByText("Fix Safari pay click").first().click();
+      await expect(meiEditor).toContainText("Second revision marker");
+      await meiEditor.locator("p", { hasText: "The pay button fails on Safari 17." }).click();
+      await meiPage.keyboard.press("End");
+
       // Select Revision 1 (older revision) -> preview banner + Restore this version button.
       await revisionOptions.nth(1).click();
       const previewBanner = page.locator('[data-slot="task-history-preview-banner"]');
       await expect(previewBanner).toBeVisible({ timeout: 10_000 });
       await expect(previewBanner).toContainText("Viewing revision 1");
-      await expect(page.getByRole("region", { name: "Description" })).not.toContainText(
-        "Second revision marker",
-      );
+      const preview = page.getByRole("document", { name: "Description preview" });
+      await expect(preview).toHaveAttribute("contenteditable", "false");
+      await expect(preview.getByRole("checkbox").first()).toBeChecked();
+      await expect(preview.locator('img[data-slot="task-attachment-image"]')).toBeVisible();
+      await expect(preview).not.toContainText("Second revision marker");
 
       await recordDesignShot(page, {
         board: "DeskTaskDetail",
@@ -412,6 +420,10 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
       await expect(historyPanel).toBeHidden({ timeout: 10_000 });
       await expect(leenEditor).not.toContainText("Second revision marker", { timeout: 10_000 });
       await expect(leenEditor).toContainText("The pay button fails on Safari 17.");
+
+      await expect(meiEditor).not.toContainText("Second revision marker");
+      await meiPage.keyboard.type(" Still here");
+      await expect(leenEditor).toContainText("The pay button fails on Safari 17. Still here");
 
       // Reopen history -> Revision 3 now exists alongside Revision 2 and Revision 1 (history never rewritten).
       await page.getByRole("button", { name: "More actions" }).click();
