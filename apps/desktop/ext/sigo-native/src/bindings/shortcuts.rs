@@ -5,7 +5,7 @@ pub(crate) mod snapshot;
 use palette::{Favorites, PaletteMemory};
 use preferences::KeyboardPreferences;
 
-use super::signals::mapped_signal;
+use super::signals::{latest, mapped_signal};
 use crate::binding_id::{JsId, OptionalJsId};
 use crate::composition::{CompositionRoot, root};
 use crate::{
@@ -40,6 +40,12 @@ impl SigoShortcuts {
     /// Returns workbench commands pressed while a native terminal owned the keyboard.
     pub fn terminal_commands(_cx: &mut ModuleCx) -> Signal<TerminalCommandQueue> {
         mapped_signal(|active| active.shortcuts.client().subscribe_terminal_commands())
+    }
+
+    /// 0 while Command is not held alone in the workbench window, else a number that changes with
+    /// every key pressed during the hold.
+    pub fn command_hold(_cx: &mut ModuleCx) -> Signal<u32> {
+        latest(|active| active.command_hold.subscribe(), 0)
     }
 
     /// Drops terminal commands up to `sequence` once TSX has run them.

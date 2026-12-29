@@ -7,6 +7,7 @@ mod navigation;
 mod platform;
 pub(crate) use navigation::dispatch_desktop_layout_intent;
 
+use crate::command_hold::CommandHold;
 use crate::live_preview::{controller::LivePreviewController, port::DesktopPreviewPort};
 use crate::{
     AccountController, ChatController, ComputerController, ComputersManager,
@@ -35,6 +36,7 @@ pub(crate) struct CompositionRoot {
     pub(crate) updater: UpdaterStore,
     pub(crate) computer: ComputerController,
     pub(crate) shortcuts: ShortcutsController,
+    pub(crate) command_hold: CommandHold,
     pub(crate) scratch: ScratchController,
     pub(crate) sidebar_chrome: SidebarChromeController,
     pub(crate) explainer_ready: ExplainerReadyController,
@@ -207,7 +209,15 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
     let window_foreground = workbench.window_foreground();
     inbox.start_seen_watcher(&runtime, window_foreground.subscribe(), handoff.subscribe());
     #[cfg(target_os = "macos")]
-    appkit::window_focus::observe_window_foreground(window_foreground);
+    appkit::window_focus::observe_window_foreground(window_foreground.clone());
+    let command_hold = CommandHold::new();
+    runtime.spawner().spawn_tracked(
+        command_hold
+            .clone()
+            .end_behind(window_foreground.subscribe()),
+    );
+    #[cfg(target_os = "macos")]
+    appkit::command_key::observe_command_key(command_hold.clone(), window_foreground.subscribe());
     let snapshots = files::FilesSnapshotStore::new(&workbench.state_dir());
     let files = FilesController::new(
         runtime.spawner(),
@@ -239,6 +249,7 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
         updater,
         computer,
         shortcuts,
+        command_hold,
         scratch,
         sidebar_chrome,
         explainer_ready,

@@ -27,7 +27,7 @@ import { AgentNotifications } from "./src/notifications/index.ts";
 import { PaletteVisitRecorder } from "./src/palette/index.ts";
 import { NativeTrayBridge } from "./src/platform/index.ts";
 import { openSettings, SettingsWindow } from "./src/settings/index.ts";
-import { DesktopShortcutsBootstrap } from "./src/shortcuts/index.ts";
+import { createTabKeys, DesktopShortcutsBootstrap } from "./src/shortcuts/index.ts";
 import { dialogOverMain, OutOfFocus } from "./src/ui/index.ts";
 import { UpdateHandoff } from "./src/updater/UpdateHandoff.tsx";
 import { UpdateNotices } from "./src/updater/UpdateNotices.tsx";
@@ -56,6 +56,7 @@ const computerSnapshot = await SigoComputer.snapshot();
 const trayProjection = await SigoComputer.trayProjection();
 const shortcuts = await SigoShortcuts.snapshot();
 const terminalCommands = await SigoShortcuts.terminalCommands();
+const tabKeys = createTabKeys(await SigoShortcuts.commandHold(), shortcuts);
 const scratch = await SigoScratch.snapshot();
 const webSurface = await SigoWebSurface.snapshot();
 const livePreviews = await SigoLivePreview.snapshot();
@@ -179,6 +180,7 @@ mount(() => (
               updaterSnapshot={updaterSnapshot}
               computerSnapshot={computerSnapshot}
               shortcuts={shortcuts}
+              tabKeys={tabKeys}
               scratch={scratch}
               webSurface={webSurface}
               windowWidth={windowWidth}

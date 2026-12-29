@@ -88,6 +88,12 @@ pub(super) async fn dispatch(id: Value, method: &str, params: Value) -> RpcRespo
             .await;
             RpcResponse::ok(id, json!({ "pressed": pressed }))
         }
+        "test.window.modifiers" => {
+            let test_id = required_id!(id, &params, "testId", TestSelector);
+            let modifiers = crate::appkit::pane::automation::modifiers(&params);
+            let sent = crate::appkit::ui_automation::change_modifiers(test_id, modifiers).await;
+            RpcResponse::ok(id, json!({ "sent": sent }))
+        }
         "test.window.clickWebPage" => {
             let coordinate = |name| params.get(name).and_then(Value::as_f64);
             let Some((x, y)) = coordinate("x").zip(coordinate("y")) else {

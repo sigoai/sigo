@@ -113,6 +113,8 @@ const CAPABILITIES: &[&str] = &[
     "test.window.clickElement",
     #[cfg(target_os = "macos")]
     "test.window.pressKey",
+    #[cfg(target_os = "macos")]
+    "test.window.modifiers",
     "test.window.clickWebPage",
     "test.window.composeInWebPage",
     #[cfg(target_os = "macos")]

@@ -6,7 +6,11 @@ import type { FilesView } from "../../files/index.ts";
 import { makeFixtureInboxEntry, makeFixtureSidebarInbox } from "../../shell/fixture-snapshots.ts";
 import { makeFixtureTabBar } from "../../shell/fixture-tabs.ts";
 import { terminalKey } from "../../shell/terminal-ref.ts";
-import { runComponentCommand } from "../../shortcuts/index.ts";
+import {
+  createTabKeys,
+  DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+  runComponentCommand,
+} from "../../shortcuts/index.ts";
 import {
   Button,
   getLastPopupMenuSnapshot,
@@ -37,6 +41,14 @@ const inbox = signal(
 );
 const filesView = signal<FilesView | null>(null);
 const last = signal("");
+/** Command goes down or a key is pressed with it: always a new number, as from the native side. */
+let presses = 0;
+const hold = signal(0);
+const paletteOpen = signal(false);
+const tabKeys = createTabKeys(hold, () => ({
+  palette: { open: paletteOpen(), actionsOpen: false },
+  preferences: DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+}));
 
 function withFront(tabs: readonly TabItemSliceVm[], id: string | undefined): TabItemSliceVm[] {
   return tabs.map((tab) =>
@@ -94,6 +106,7 @@ mount(() => (
             changes: () => null,
           }}
           inbox={inbox}
+          keys={tabKeys}
           onOpenNewTerminal={() => last.set("newTerminal")}
           skipNativePopup
           actions={{
@@ -128,6 +141,27 @@ mount(() => (
                 size="sm"
                 label="Rename command"
                 onPress={() => runComponentCommand("rename-tab")}
+              />
+              <Button
+                testID="btn-command-down"
+                size="sm"
+                label="Command down"
+                onPress={() => {
+                  presses += 1;
+                  hold.set(presses);
+                }}
+              />
+              <Button
+                testID="btn-command-up"
+                size="sm"
+                label="Command up"
+                onPress={() => hold.set(0)}
+              />
+              <Button
+                testID="btn-palette"
+                size="sm"
+                label="Palette"
+                onPress={() => paletteOpen.set(!paletteOpen())}
               />
               {[
                 "create-agent-codex",

@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:6b2d3fd1d93eaa75`
+- Source hash: `sha256:89fa727d3feae8cf`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -24,7 +24,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `sidebarCollapsed` | boolean | true / false | false |
 | `width` | enum | wide / medium / narrow | "wide" |
 | `sidebarOver` | boolean | true / false | false |
-| `keys` | enum | none / sidebar / list | "none" |
+| `keys` | enum | none / sidebar / list / command | "none" |
 | `tucked` | boolean | true / false | false |
 | `tabs` | enum | several / one / many / list | "several" |
 | `agentSort` | enum | need / space | "need" |
@@ -87,6 +87,7 @@ Manifest records (`docs/design/manifest.json`):
 | width=medium / narrow, platform=desktop | desktop | partial | 0 |
 | width=narrow, sidebarOver=true, platform=desktop | desktop | partial | 0 |
 | keys=sidebar / list, platform=desktop | desktop | not-started | 0 |
+| keys=command, platform=desktop | desktop | partial | 0 |
 | tabs=several / one / many / list, platform=desktop | desktop | partial | 1 |
 | agentSort=need / space, platform=desktop | desktop | partial | 1 |
 
@@ -196,6 +197,8 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 | platform=desktop, keys=sidebar | light | `DeskShell/platform-desktop__keys-sidebar.light.png` |
 | platform=desktop, keys=list | dark | `DeskShell/platform-desktop__keys-list.dark.png` |
 | platform=desktop, keys=list | light | `DeskShell/platform-desktop__keys-list.light.png` |
+| platform=desktop, keys=command | dark | `DeskShell/platform-desktop__keys-command.dark.png` |
+| platform=desktop, keys=command | light | `DeskShell/platform-desktop__keys-command.light.png` |
 | platform=desktop, tabs=several | dark | `DeskShell/platform-desktop__tabs-several.dark.png` |
 | platform=desktop, tabs=several | light | `DeskShell/platform-desktop__tabs-several.light.png` |
 | platform=desktop, tabs=one | dark | `DeskShell/platform-desktop__tabs-one.dark.png` |
@@ -367,6 +370,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{t.on}}`
             - component **TabLight**
           - button role=“tab” aria-selected=“{{t.selected}}” type=“button” title=“{{t.tip}}”
+            - if `{{t.key}}` “{{t.key}}”
             - if `{{t.img}}`
               - img
             - if `{{t.glyph}}`

@@ -4,6 +4,7 @@
 //! under `src/appkit/` (and designated AppKit surface modules) may contain `unsafe` code.
 
 pub(crate) mod alert;
+pub(crate) mod command_key;
 pub(crate) mod divider;
 pub(crate) mod glyph_cache;
 #[cfg(feature = "automation")]

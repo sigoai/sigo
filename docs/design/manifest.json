@@ -1285,6 +1285,19 @@
     {
       "board": "DeskShell",
       "state": {
+        "keys": "command",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/workbench/tabs/TabStrip.tsx#TabStrip"
+      },
+      "fixture": "desktop-native:apps/desktop/src/workbench/tabs/TabStrip.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
         "tabs": "several|one|many|list",
         "platform": "desktop"
       },

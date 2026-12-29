@@ -22,6 +22,7 @@ import type {
 
 import type { DeskShellSlots, ShellChromeActions } from "./shell/index.ts";
 import type { ShellSignals } from "./shell/shell-signals.ts";
+import type { TabKeys } from "./shortcuts/index.ts";
 
 export interface DesktopShellProps {
   readonly snapshot: ShellSignals;
@@ -42,6 +43,8 @@ export interface DesktopShellProps {
   readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
   readonly computerSnapshot?: Accessor<ComputerSnapshot>;
   readonly shortcuts?: Accessor<ShortcutsSnapshot>;
+  /** The keys of the tabs while Command is held, else null. */
+  readonly tabKeys?: Accessor<TabKeys | null>;
   readonly scratch?: Accessor<ScratchSnapshot>;
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
   readonly windowWidth?: Accessor<number>;

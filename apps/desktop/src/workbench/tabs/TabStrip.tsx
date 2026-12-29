@@ -19,7 +19,7 @@ import type {
 
 import { type FilesView, FilesViewButtons } from "../../files/index.ts";
 import { sameTerminal } from "../../shell/terminal-ref.ts";
-import { registerComponentCommand } from "../../shortcuts/index.ts";
+import { registerComponentCommand, tabKeyAt, type TabKeys } from "../../shortcuts/index.ts";
 import { markRows } from "../../sidebar/sidebar-agent-menus.ts";
 import {
   FoldTail,
@@ -66,6 +66,8 @@ export interface TabStripProps {
   readonly inbox?: Accessor<SidebarInboxSliceVm>;
   /** Files of the Space. No buttons without it. */
   readonly files?: StripFiles;
+  /** The keys of the tabs while Command is held, else null. */
+  readonly keys?: Accessor<TabKeys | null>;
   readonly onOpenNewTerminal: () => void;
   /** Replaces the native controllers, for tests and fixtures. */
   readonly actions?: TabStripActions;
@@ -91,6 +93,12 @@ export function TabStrip(props: TabStripProps): JSX.Element {
 
   const tabs = computed(() => props.tabBar().tabs);
   const spaceId = computed(() => props.tabBar().spaceId);
+  const shortcutKey = (tabId: string) => {
+    const keys = props.keys?.();
+    if (!keys) return null;
+    const index = tabs().findIndex((tab) => tab.id === tabId);
+    return tabKeyAt(keys, index, tabs().length);
+  };
   const spaceName = computed(() => props.tabBar().spaceName);
   const inset = computed(() => props.leadInset() || OPEN_SIDEBAR_INSET);
   // Before the first layout nobody knows the room.
@@ -231,6 +239,7 @@ export function TabStrip(props: TabStripProps): JSX.Element {
               spaceId={spaceId}
               crowded={() => tabs().length > 3}
               renaming={() => renamingId() === tab().id}
+              shortcutKey={() => shortcutKey(tab().id)}
               onSelect={() => select(tab().id)}
               onClose={() => close(tab().id)}
               onStartRename={() => renamingId.set(tab().id)}

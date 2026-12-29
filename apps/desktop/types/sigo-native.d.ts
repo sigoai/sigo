@@ -3409,6 +3409,8 @@ export interface SigoShortcutsModule {
   snapshot(): Promise<Accessor<ShortcutsSnapshot>>;
   /** Returns workbench commands pressed while a native terminal owned the keyboard. */
   terminalCommands(): Promise<Accessor<TerminalCommandQueue>>;
+  /** 0 while Command is not held alone in the workbench window, else a number that changes with every key pressed during the hold. */
+  commandHold(): Promise<Accessor<number>>;
   /** Drops terminal commands up to `sequence` once TSX has run them. */
   ackTerminalCommands(sequence: number): Promise<void>;
   /** Validates and persists keyboard preferences (`0600`). */
