@@ -421,12 +421,7 @@ export {
   type CollabOfflineSyncResult,
   type SyncOfflineCollabDocumentOptions,
 } from "./client-offline-sync.ts";
-export {
-  getCollabRevision,
-  listCollabRevisions,
-  restoreCollabRevision,
-  type CollabRevisionApiOptions,
-} from "./client-revisions.ts";
+export * from "./client-revisions.ts";
 export {
   createCollabBindingExtensions,
   persistLocalCollabMarkdown,

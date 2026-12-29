@@ -1,4 +1,4 @@
-// Client revision API: list, read, and restore Description revisions over HTTP.
+// Document revision requests share a versioned HTTP contract.
 import { z } from "zod";
 
 import {
@@ -6,7 +6,10 @@ import {
   collabRevisionSummarySchema,
   collabRoomPath,
   type CollabRevisionDetail,
+  type CollabRevisionPage,
   type CollabRevisionSummary,
+  COLLAB_CONTRACT_HEADER,
+  COLLAB_CONTRACT_VERSION,
 } from "./schema.ts";
 
 export interface CollabRevisionApiOptions {
@@ -18,75 +21,82 @@ export interface CollabRevisionApiOptions {
   readonly signal?: AbortSignal | undefined;
 }
 
-const revisionsListResponseSchema = z.object({
+const pageSchema = z.object({
   revisions: z.array(collabRevisionSummarySchema),
+  nextCursor: z.number().int().positive().nullable(),
+});
+const detailSchema = z.object({ revision: collabRevisionDetailSchema });
+const restoreSchema = z.object({
+  revision: collabRevisionSummarySchema.nullable(),
+  undoRevisionId: z.string().nullable(),
+});
+const upgradeSchema = z.object({
+  type: z.literal("upgrade_required"),
+  requiredVersion: z.number().int().positive(),
 });
 
-const revisionDetailResponseSchema = z.object({
-  revision: collabRevisionDetailSchema,
-});
+export class CollabRevisionError extends Error {
+  readonly status: number;
+  readonly requiredVersion: number | undefined;
 
-const restoreRevisionResponseSchema = z.object({
-  revision: collabRevisionSummarySchema,
-  markdown: z.string(),
-});
+  constructor(status: number, requiredVersion?: number) {
+    super(
+      status === 426
+        ? "Update Sigo to see earlier versions."
+        : `Could not access earlier versions (${String(status)}). Try again.`,
+    );
+    this.status = status;
+    this.requiredVersion = requiredVersion;
+  }
+}
 
-/** Lists Description revisions for a room from the API origin. */
-export async function listCollabRevisions(
+async function requestRevision(
   options: CollabRevisionApiOptions,
-): Promise<readonly CollabRevisionSummary[]> {
+  suffix: string,
+  method: "GET" | "POST",
+): Promise<unknown> {
   const token = await options.getToken();
   const fetcher = options.fetch ?? globalThis.fetch;
   const response = await fetcher(
-    `${options.serviceOrigin}${collabRoomPath(options.workspaceId, options.roomId)}/revisions`,
+    `${options.serviceOrigin}${collabRoomPath(options.workspaceId, options.roomId)}/revisions${suffix}`,
     {
-      method: "GET",
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      method,
+      headers: {
+        [COLLAB_CONTRACT_HEADER]: String(COLLAB_CONTRACT_VERSION),
+        ...(token && { Authorization: `Bearer ${token}` }),
+      },
       ...(options.signal !== undefined && { signal: options.signal }),
     },
   );
   if (!response.ok) {
-    throw new Error(`Failed to list revisions (${String(response.status)}).`);
+    const upgrade =
+      response.status === 426
+        ? upgradeSchema.safeParse(await response.json().catch(() => null))
+        : undefined;
+    throw new CollabRevisionError(response.status, upgrade?.data?.requiredVersion);
   }
-  return revisionsListResponseSchema.parse(await response.json()).revisions;
+  return response.json();
 }
 
-/** Reads a single Description revision (including its markdown body) from the API origin. */
+export async function listCollabRevisions(
+  options: CollabRevisionApiOptions & { readonly before?: number },
+): Promise<CollabRevisionPage> {
+  const query = options.before === undefined ? "" : `?before=${String(options.before)}`;
+  return pageSchema.parse(await requestRevision(options, query, "GET"));
+}
+
 export async function getCollabRevision(
   options: CollabRevisionApiOptions & { readonly revisionId: string },
 ): Promise<CollabRevisionDetail> {
-  const token = await options.getToken();
-  const fetcher = options.fetch ?? globalThis.fetch;
-  const response = await fetcher(
-    `${options.serviceOrigin}${collabRoomPath(options.workspaceId, options.roomId)}/revisions/${encodeURIComponent(options.revisionId)}`,
-    {
-      method: "GET",
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      ...(options.signal !== undefined && { signal: options.signal }),
-    },
-  );
-  if (!response.ok) {
-    throw new Error(`Failed to read revision (${String(response.status)}).`);
-  }
-  return revisionDetailResponseSchema.parse(await response.json()).revision;
+  return detailSchema.parse(
+    await requestRevision(options, `/${encodeURIComponent(options.revisionId)}`, "GET"),
+  ).revision;
 }
 
-/** Restores a Description revision as a new forward Yjs edit without rewriting history. */
 export async function restoreCollabRevision(
   options: CollabRevisionApiOptions & { readonly revisionId: string },
-): Promise<{ readonly revision: CollabRevisionSummary; readonly markdown: string }> {
-  const token = await options.getToken();
-  const fetcher = options.fetch ?? globalThis.fetch;
-  const response = await fetcher(
-    `${options.serviceOrigin}${collabRoomPath(options.workspaceId, options.roomId)}/revisions/${encodeURIComponent(options.revisionId)}/restore`,
-    {
-      method: "POST",
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      ...(options.signal !== undefined && { signal: options.signal }),
-    },
+): Promise<{ revision: CollabRevisionSummary | null; undoRevisionId: string | null }> {
+  return restoreSchema.parse(
+    await requestRevision(options, `/${encodeURIComponent(options.revisionId)}/restore`, "POST"),
   );
-  if (!response.ok) {
-    throw new Error(`Failed to restore revision (${String(response.status)}).`);
-  }
-  return restoreRevisionResponseSchema.parse(await response.json());
 }
