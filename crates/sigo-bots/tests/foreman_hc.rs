@@ -1698,3 +1698,6 @@ fn a_message_that_comes_while_the_turn_before_it_is_noted_reaches_the_model() {
         },
     );
 }
+
+#[path = "foreman_hc/files.rs"]
+mod files;

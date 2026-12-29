@@ -96,7 +96,12 @@ impl BotFileStore {
         write_atomic_private_file(&target, content.as_bytes()).await
     }
 
-    fn attachment_path(&self, bot: &BotId, id: &AttachmentId, form: AttachmentForm) -> PathBuf {
+    pub(crate) fn attachment_path(
+        &self,
+        bot: &BotId,
+        id: &AttachmentId,
+        form: AttachmentForm,
+    ) -> PathBuf {
         self.bot_directory(bot)
             .join(ATTACHMENTS)
             .join(form.file_name(id))

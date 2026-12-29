@@ -363,6 +363,9 @@ pub(crate) enum Step {
         path: String,
         content: String,
     },
+    /// Reads the files that the latest message with report commands lists, and writes down what they
+    /// hold and their mode as the event `read`.
+    ReadFiles,
     /// Runs a shell command as the agent's Bash tool, such as the command that reports a result.
     Run(String),
     /// Runs the report command from the latest message that has one, as `Run` does, with these words as the summary.
@@ -450,6 +453,7 @@ impl Step {
             Self::Edit { path, content } => {
                 json!({ "do": "edit", "path": path, "content": content })
             }
+            Self::ReadFiles => json!({ "do": "read_files" }),
             Self::Run(command) => json!({ "do": "run", "command": command }),
             Self::Report { done, summary } => {
                 json!({ "do": "report", "done": done, "summary": summary })

@@ -1,0 +1,240 @@
+//! What a Task names for its agents (ADR-0124). A Task keeps ids and no bytes, so an Attachment that is
+//! removed is removed for every Task too.
+
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use sigo_attempts::{FileBytes, TaskFile, TaskFiles};
+use sigo_store::{SqliteStore, StoreError, row_id};
+use sigo_types::BoxFuture;
+use sigo_types::id::{AttachmentId, BotId, ConversationId, TaskId, TurnId};
+use thiserror::Error;
+
+use super::storage::{RECORD, read_records};
+use super::{Attachment, AttachmentBytes, AttachmentKind};
+use crate::files::{AttachmentForm, BotFileStore};
+
+/// As many as come with one message.
+pub(crate) const MAX_TASK_ATTACHMENTS: usize = super::MAX_MESSAGE_ATTACHMENTS;
+
+const MAX_EXTENSION: usize = 10;
+
+/// An Attachment that a Task names, and where it came in.
+pub(crate) struct Named {
+    pub bot: BotId,
+    pub conversation: ConversationId,
+    pub attachment: Attachment,
+}
+
+/// Why a Task cannot name what it was asked to. The texts are for the model.
+#[derive(Debug, Error)]
+pub(crate) enum NotNamed {
+    #[error(
+        "There is no attachment {0} in this conversation. Give the ids from the lines in which Sigo \
+         says what came with a message here."
+    )]
+    Unknown(AttachmentId),
+    #[error("A Task takes at most {MAX_TASK_ATTACHMENTS} attachments.")]
+    TooMany,
+    #[error(transparent)]
+    Store(#[from] StoreError),
+}
+
+impl From<rusqlite::Error> for NotNamed {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Store(error.into())
+    }
+}
+
+/// The conversation in which `turn` works, the only one whose Attachments it can name.
+pub(crate) fn conversation_of_turn(
+    conn: &Connection,
+    turn: &TurnId,
+) -> Result<Option<ConversationId>, StoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT conversation_id FROM bot_turns WHERE id = ?1",
+            [turn.as_str()],
+            |row| row_id(row, 0),
+        )
+        .optional()?)
+}
+
+/// Has `task` name exactly `ids`, in the transaction that creates or changes it. Each has to have come
+/// with a message of `conversation`.
+pub(crate) fn name_for_task_tx(
+    tx: &Transaction<'_>,
+    task: &TaskId,
+    conversation: &ConversationId,
+    ids: &[AttachmentId],
+) -> Result<(), NotNamed> {
+    tx.execute(
+        "DELETE FROM bot_task_attachments WHERE task_id = ?1",
+        [task.as_str()],
+    )?;
+    let mut named: Vec<&AttachmentId> = Vec::new();
+    for id in ids {
+        if named.contains(&id) {
+            continue;
+        }
+        if named.len() == MAX_TASK_ATTACHMENTS {
+            return Err(NotNamed::TooMany);
+        }
+        let position = i64::try_from(named.len()).unwrap_or(i64::MAX);
+        let added = tx.execute(
+            "INSERT INTO bot_task_attachments (task_id, position, attachment_id)
+             SELECT ?1, ?2, id FROM bot_attachments
+             WHERE id = ?3 AND conversation_id = ?4 AND item_id IS NOT NULL",
+            params![task.as_str(), position, id.as_str(), conversation.as_str()],
+        )?;
+        if added != 1 {
+            return Err(NotNamed::Unknown(id.clone()));
+        }
+        named.push(id);
+    }
+    Ok(())
+}
+
+/// What `task` names, in order.
+pub(crate) fn named_by_task(conn: &Connection, task: &TaskId) -> Result<Vec<Named>, StoreError> {
+    let rows: Vec<(BotId, ConversationId, String)> = conn
+        .prepare_cached(&format!(
+            "SELECT bot_id, conversation_id, json_array(json({RECORD})) FROM bot_task_attachments
+             JOIN bot_attachments ON id = attachment_id
+             WHERE task_id = ?1 ORDER BY bot_task_attachments.position"
+        ))?
+        .query_map([task.as_str()], |row| {
+            Ok((row_id(row, 0)?, row_id(row, 1)?, row.get(2)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    let mut named = Vec::new();
+    for (bot, conversation, record) in rows {
+        for attachment in read_records(&record)? {
+            named.push(Named {
+                bot: bot.clone(),
+                conversation: conversation.clone(),
+                attachment,
+            });
+        }
+    }
+    Ok(named)
+}
+
+/// Shows the Attempts where the files of a Task are.
+pub(crate) struct AttachedFiles {
+    pub sqlite: SqliteStore,
+    pub files: BotFileStore,
+}
+
+impl TaskFiles for AttachedFiles {
+    fn of<'a>(&'a self, task: &'a TaskId) -> BoxFuture<'a, Result<Vec<TaskFile>, StoreError>> {
+        let task = task.clone();
+        Box::pin(async move {
+            let named = self
+                .sqlite
+                .read_async(move |conn| named_by_task(conn, &task))
+                .await?;
+            Ok(named
+                .into_iter()
+                .map(
+                    |Named {
+                         bot, attachment, ..
+                     }| TaskFile {
+                        name: attachment.file_name(),
+                        bytes: match attachment.bytes {
+                            AttachmentBytes::Kept => FileBytes::Here(self.files.attachment_path(
+                                &bot,
+                                &attachment.id,
+                                AttachmentForm::Original,
+                            )),
+                            AttachmentBytes::Awaited { .. } => FileBytes::Awaited,
+                            AttachmentBytes::Removed { .. } => FileBytes::Gone,
+                        },
+                    },
+                )
+                .collect())
+        })
+    }
+}
+
+impl Attachment {
+    /// The name of a copy for an agent. The sender chose it, and an agent types it into a shell and
+    /// reads it in a message, where `@` names a file. An image gets the extension of what it is,
+    /// because an agent goes by that.
+    fn file_name(&self) -> String {
+        let mut name = String::new();
+        for ch in self.spoken_name().chars() {
+            let is_word_start = name.chars().next_back().is_none_or(char::is_whitespace);
+            let is_more = r"$`\/'|&;!*?#~^%:".contains(ch) || (ch == '@' && is_word_start);
+            name.push(if is_more { '_' } else { ch });
+        }
+        let extension = |name: &str| {
+            let (_, last) = name.rsplit_once('.')?;
+            let is_one = (1..=MAX_EXTENSION).contains(&last.len())
+                && last.bytes().all(|byte| byte.is_ascii_alphanumeric());
+            is_one.then(|| last.to_ascii_lowercase())
+        };
+        let has = extension(&name);
+        // A long name was cut.
+        let wanted = match (self.kind, self.media_type.as_str()) {
+            (AttachmentKind::Image { .. }, "image/jpeg") if has.as_deref() == Some("jpeg") => {
+                has.clone()
+            }
+            (AttachmentKind::Image { .. }, "image/jpeg") => Some("jpg".to_owned()),
+            (AttachmentKind::Image { .. }, media_type) => {
+                media_type.strip_prefix("image/").map(ToOwned::to_owned)
+            }
+            (AttachmentKind::File, _) => extension(&self.name),
+        };
+        if name.is_empty() {
+            name.push_str("file");
+        }
+        if let Some(wanted) = wanted.filter(|wanted| Some(wanted) != has.as_ref()) {
+            name.push('.');
+            name.push_str(&wanted);
+        }
+        name
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_has_a_name_that_only_names_a_file() {
+        let name = |name: &str, media_type: &str, kind| {
+            let attachment = Attachment {
+                id: AttachmentId::from_static("att_1"),
+                name: name.to_owned(),
+                media_type: media_type.to_owned(),
+                size: 1,
+                kind,
+                bytes: AttachmentBytes::Kept,
+                quoted: false,
+            };
+            attachment.file_name()
+        };
+        let image = AttachmentKind::Image {
+            width: 1,
+            height: 1,
+        };
+        let png = |given: &str| name(given, "image/png", image);
+        let file = |given: &str| name(given, "application/octet-stream", AttachmentKind::File);
+
+        assert_eq!(png("Screenshot 1@2x.PNG"), "Screenshot 1@2x.PNG");
+        assert_eq!(png("photo"), "photo.png");
+        assert_eq!(png("really.jpg"), "really.jpg.png");
+        assert_eq!(name("a.jpeg", "image/jpeg", image), "a.jpeg");
+        assert_eq!(name("a", "image/jpeg", image), "a.jpg");
+
+        assert_eq!(file("report.pdf"), "report.pdf");
+        assert_eq!(
+            file("a.pdf\"; $(rm -rf ~) `x` '.sh"),
+            "a.pdf_ _rm -rf _ _x_ _.sh"
+        );
+        assert_eq!(file("look @.env\n@b"), "look _.env@b");
+        assert_eq!(file("()"), "file");
+        let long = file(&format!("{}.pdf", "x".repeat(240)));
+        assert!(long.len() < 220 && long.ends_with("x.pdf"));
+        assert_eq!(file("\u{4fee}\u{6b63}.txt"), "\u{4fee}\u{6b63}.txt");
+    }
+}

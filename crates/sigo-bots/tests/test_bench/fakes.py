@@ -222,6 +222,15 @@ class Agent:
         self.used(use, "File written.")
         self.log("edited", path=path)
 
+    def do_read_files(self):
+        files = []
+        for line in self.told.splitlines():
+            if line.startswith("- /"):
+                with open(line[2:], "rb") as file:
+                    held = base64.b64encode(file.read()).decode()
+                files.append({"path": line[2:], "held": held, "mode": os.stat(line[2:]).st_mode & 0o777})
+        self.log("read", files=files)
+
     def do_run(self, command):
         use = self.uses("Bash", {"command": command})
         ran = subprocess.run(["/bin/sh", "-c", command], stdin=subprocess.DEVNULL, capture_output=True, text=True)

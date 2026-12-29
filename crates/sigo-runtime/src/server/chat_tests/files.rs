@@ -117,7 +117,8 @@ impl Bench {
 }
 
 fn log(lines: usize) -> String {
-    (1..=lines).map(|line| format!("entry {line}\n")).collect()
+    let entries: Vec<_> = (1..=lines).map(|line| format!("entry {line}")).collect();
+    entries.join("\n") + "\n"
 }
 
 /// The lines of the log that stand in an answer of the tool.

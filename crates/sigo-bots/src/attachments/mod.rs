@@ -1,6 +1,7 @@
 //! Images and files that come with the messages of a Bot's conversations (ADR-0124).
 
 mod error;
+mod for_tasks;
 mod moved;
 mod picture;
 mod rpc;
@@ -11,6 +12,10 @@ use sigo_types::id::{AttachmentId, EnvironmentId, IdError};
 use unicode_general_category::{GeneralCategory, get_general_category};
 
 pub(crate) use error::AttachmentError;
+pub(crate) use for_tasks::{
+    AttachedFiles, MAX_TASK_ATTACHMENTS, Named, NotNamed, conversation_of_turn, name_for_task_tx,
+    named_by_task,
+};
 pub(crate) use moved::{BytesHere, MovedAttachment};
 pub(crate) use picture::ProgramPictures;
 pub use picture::{

@@ -24,8 +24,9 @@ use sigo_protocol::bots::v1::{
     DismissLendProposalRequest, EditLocalTaskRequest, GetBotInboxRequest, LendProposal,
     LendProposalState, LendTerminalRequest, LentTerminalRef, ListLocalTasksRequest,
     ListLocalTasksResponse, LocalTask, LocalTaskInboxEntry, LocalTaskState, LocalTaskWait,
-    MessageWaitReason, ReportAttemptRequest, RequirementsGiving as Giving, SendBotMessageRequest,
-    TakeBackTerminalRequest, TaskAttemptState,
+    MessageWaitReason, NewBotAttachment, PutBotAttachmentRequest, ReportAttemptRequest,
+    RequirementsGiving as Giving, SendBotMessageRequest, TakeBackTerminalRequest, TaskAttemptState,
+    put_bot_attachment_request::Target as Put,
 };
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_types::BoxFuture;
@@ -585,6 +586,85 @@ fn the_agent_gets_its_task_at_the_next_empty_field() {
                         && it.conversation == Some(CONVERSATION.parse().unwrap())),
                 "{named:?}"
             );
+            office.stop().await;
+        },
+    );
+}
+
+/// The paths are typed with the Task. Nothing else is granted: an agent of the owner asks as always.
+#[test]
+fn a_lent_agent_is_told_where_the_files_of_its_task_are() {
+    isolated(
+        a_lent_agent_is_told_where_the_files_of_its_task_are,
+        async |bench| {
+            let office = Office::open(&bench).await;
+            let mut picture = std::io::Cursor::new(Vec::new());
+            image::RgbImage::new(3, 2)
+                .write_to(&mut picture, image::ImageFormat::Png)
+                .unwrap();
+            let picture = picture.into_inner();
+            let put = PutBotAttachmentRequest {
+                bot_id: office.bot.clone(),
+                target: Some(Put::New(NewBotAttachment {
+                    conversation_id: office.bot.clone(),
+                    operation_id: "up".to_owned(),
+                    name: "shot.png".to_owned(),
+                })),
+                data: picture.clone(),
+            };
+            let put = office.client.put_bot_attachment(&put, options()).await;
+            let id = put.unwrap().attachment.unwrap().id;
+            let seen = bench.brain_replies(&Reply::when("Look at this").say("Seen."));
+            let message = SendBotMessageRequest {
+                conversation_id: office.bot.clone(),
+                bot_id: office.bot.clone(),
+                text: "Look at this".to_owned(),
+                operation_id: "op".to_owned(),
+                untrusted_source: String::new(),
+                attachment_ids: vec![id.clone()],
+            };
+            let sent = office.client.send_bot_message(&message, options()).await;
+            sent.unwrap();
+            seen.event("replied").await;
+
+            office.desk.waits(false);
+            bench.brain_replies(
+                &Reply::when("The owner lent you the terminal")
+                    .call(
+                        "bot_write_task",
+                        json!({
+                            "taskId": { "copy": r"for Task ([^:\s]+):" },
+                            "title": "Add a dark mode",
+                            "checklist": [],
+                            "attachments": [id],
+                        }),
+                    )
+                    .say("I look after the dark mode."),
+            );
+            let lent = office.lend(&office.click("click")).await.unwrap();
+            office.giving(&lent.id, Giving::Given).await;
+            let sent = office.desk.sent();
+            let [text] = sent.as_slice() else {
+                panic!("{sent:?}")
+            };
+            let paths: Vec<_> = text
+                .lines()
+                .filter_map(|line| line.strip_prefix("- /"))
+                .map(|path| std::path::Path::new("/").join(path))
+                .collect();
+            let [path] = paths.as_slice() else {
+                panic!("{text}")
+            };
+            assert!(path.ends_with("1-shot.png"), "{path:?}");
+            assert_eq!(std::fs::read(path).unwrap(), picture);
+            assert_eq!(*office.desk.pressed.lock().unwrap(), [[0; 0]; 0]);
+
+            // The owner takes the terminal back, and the Attempt goes on with its copy.
+            office.take_back("back").await.unwrap();
+            settle().await;
+            assert!(path.exists());
+            office.desk.ended.send_replace(true);
+            eventually("the copy to go", async || (!path.exists()).then_some(())).await;
             office.stop().await;
         },
     );

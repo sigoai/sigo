@@ -20,6 +20,7 @@ use super::bot_terminals::{Launch, Unknown, find_terminals, runs};
 use super::chat_hook::prepare_chat_hook;
 use super::cleanup::clean_up;
 use super::earlier_work::{self, Place};
+use super::files::{AttemptFiles, Handed, NotHanded};
 use super::report::ReportToken;
 use super::result_branch::keep_result;
 use super::rows::json;
@@ -50,6 +51,7 @@ pub struct AttemptLauncher {
     pub state_dir: PathBuf,
     /// The `sigo` that agents report with.
     pub sigo_program: PathBuf,
+    pub files: AttemptFiles,
     pub next: Arc<dyn AttemptExecutor>,
 }
 
@@ -95,9 +97,13 @@ impl AttemptExecutor for AttemptLauncher {
 
     fn takes<'a>(&'a self, effect: &'a PendingEffect) -> BoxFuture<'a, bool> {
         match effect.effect {
-            AttemptEffect::StartTerminal { .. }
-            | AttemptEffect::KeepResult { .. }
-            | AttemptEffect::StopTerminal(_) => Box::pin(async { true }),
+            // It takes no place from an agent that can start.
+            AttemptEffect::StartTerminal { .. } => {
+                Box::pin(async { !self.files.is_waiting(&effect.task).await })
+            }
+            AttemptEffect::KeepResult { .. } | AttemptEffect::StopTerminal(_) => {
+                Box::pin(async { true })
+            }
             _ => self.next.takes(effect),
         }
     }
@@ -119,6 +125,18 @@ enum NotStarted {
 
 fn wait_for(error: impl std::fmt::Display) -> NotStarted {
     NotStarted::NotYet(error.to_string())
+}
+
+impl From<NotHanded> for NotStarted {
+    fn from(error: NotHanded) -> Self {
+        match error {
+            NotHanded::NotCopied(_) => {
+                Self::Failed(format!("{error}. Fix this, then start the Task again."))
+            }
+            NotHanded::NotUtf8(path) => Self::Failed(DirectoryError::NotUtf8(path).to_string()),
+            _ => wait_for(error),
+        }
+    }
 }
 
 impl AttemptLauncher {
@@ -216,12 +234,9 @@ impl AttemptLauncher {
             token: token.as_str().to_owned(),
         };
         let cwd = utf8(&directory)?;
-        let command = agent
-            .command(
-                &self.state_dir,
-                &requirements::text(&task, earlier_work.as_ref(), &feedback, &report),
-            )
-            .await;
+        let files = self.files.hand(&effect.task, attempt).await?;
+        let words = requirements::text(&task, &files, earlier_work.as_ref(), &feedback, &report);
+        let command = agent.command(&self.state_dir, &words, &files).await;
         let core_id = core.core_id().clone();
         let launch = Launch {
             core_id,
@@ -503,7 +518,7 @@ impl Agent {
 
     /// The interactive agent with `prompt` as its first message. It asks before it acts, whatever
     /// the owner's own settings skip: guardrails see only what an agent asks.
-    async fn command(self, state_dir: &Path, prompt: &str) -> AgentCommand {
+    async fn command(self, state_dir: &Path, prompt: &str, files: &Handed) -> AgentCommand {
         let (driver, words): (_, &[&str]) = match self {
             Self::ClaudeCode => ("claude-code", &["claude", "--permission-mode=default"]),
             Self::Codex => (
@@ -525,12 +540,27 @@ impl Agent {
             None => (Vec::new(), None),
         };
         let mut line = words.join(" ");
-        for argument in hook_args.iter().map(String::as_str).chain([prompt]) {
+        let may_read = match self {
+            Self::ClaudeCode => files.readable.as_deref().and_then(may_read),
+            // This sandbox lets it read everything.
+            Self::Codex => None,
+        };
+        let arguments = hook_args.iter().chain(&may_read).map(String::as_str);
+        for argument in arguments.chain([prompt]) {
             line.push(' ');
             line.push_str(&shell_quote(argument));
         }
         AgentCommand { line, label }
     }
+}
+
+/// Has Claude Code read what is in `folder` without asking, and nothing more. `None` when the rule
+/// could mean another place: then it asks, as for any other file.
+fn may_read(folder: &Path) -> Option<String> {
+    let path = folder.to_str()?;
+    let is_plain = !path.contains(|ch: char| ch.is_control() || r"()[]{}*?!\,".contains(ch));
+    // Two slashes begin a path from the root. With one it is a path in the settings folder.
+    is_plain.then(|| format!("--allowedTools=Read(/{path}/**)"))
 }
 
 #[cfg(test)]
@@ -540,14 +570,41 @@ mod tests {
     #[tokio::test]
     async fn agents_ask_before_they_act() {
         let state = Path::new("/state");
-        let claude = Agent::ClaudeCode.command(state, "It's this").await.line;
+        let none = Handed::default();
+        let some = Handed {
+            readable: Some("/state/files".into()),
+            ..Handed::default()
+        };
+        let claude = Agent::ClaudeCode
+            .command(state, "It's this", &none)
+            .await
+            .line;
         assert!(claude.starts_with("claude --permission-mode=default "));
         assert!(claude.ends_with(r" 'It'\''s this'"));
-        let codex = Agent::Codex.command(state, "Do it").await.line;
+        let codex = Agent::Codex.command(state, "Do it", &some).await.line;
         assert!(codex.starts_with(
             "codex --no-daemon --ask-for-approval=on-request --sandbox=workspace-write "
         ));
+        assert!(!codex.contains("/state/files"));
         assert_eq!(Agent::of_driver("opencode"), None);
+    }
+
+    #[tokio::test]
+    async fn claude_may_read_its_files_and_nothing_more() {
+        let command = async |folder: &str| {
+            let files = Handed {
+                readable: Some(folder.into()),
+                ..Handed::default()
+            };
+            let state = Path::new("/state");
+            Agent::ClaudeCode.command(state, "Do it", &files).await.line
+        };
+        let line = command("/state/my files").await;
+        assert!(line.ends_with(" '--allowedTools=Read(//state/my files/**)' 'Do it'"));
+        // A rule that would mean another place is left out, and the agent asks.
+        for odd in ["/a*b", "/a),Bash(b", "/{a,b}"] {
+            assert!(!command(odd).await.contains("--allowedTools"));
+        }
     }
 
     #[test]

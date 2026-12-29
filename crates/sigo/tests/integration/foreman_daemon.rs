@@ -10,9 +10,10 @@ use sigo_protocol::bots::v1::{
     CheckLendableRequest, CheckLendableResponse, CreateBotRequest, CreateBotResponse,
     DeleteBotRequest, DeleteBotResponse, LendTerminalRequest, LendTerminalResponse,
     LentTerminalRef, ListLocalTasksRequest, ListLocalTasksResponse, LocalTask, LocalTaskState,
-    OpenTaskDecision, RequirementsGiving, SendBotMessageRequest, SendBotMessageResponse,
-    TakeBackTerminalRequest, TakeBackTerminalResponse, TaskAttemptState,
-    bots_service::methods as bots_methods, open_task_decision::Decision,
+    NewBotAttachment, OpenTaskDecision, PutBotAttachmentRequest, PutBotAttachmentResponse,
+    RequirementsGiving, SendBotMessageRequest, SendBotMessageResponse, TakeBackTerminalRequest,
+    TakeBackTerminalResponse, TaskAttemptState, bots_service::methods as bots_methods,
+    open_task_decision::Decision, put_bot_attachment_request::Target as Put,
 };
 use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::chat::v1::{
@@ -36,7 +37,9 @@ use sigo_protocol::terminals::v1::{
 };
 use sigo_rpc::{RpcCallOptions, RpcError, ServerResponseStream, StatusCode};
 
-use crate::bot_durable_turns_sigkill::use_codex_brain;
+use crate::bot_durable_turns_sigkill::{
+    runtime_child_pids, sigkill_pid, use_codex_brain, wait_for_runtime_exit,
+};
 use crate::foreman_requests::owner_picks;
 use crate::test_bench::{Reply, Script, Step, TestBench, eventually, isolated, write_program};
 
@@ -942,6 +945,130 @@ fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
                 review.waits_for(),
                 sigo_protocol::bots::v1::LocalTaskWait::Review
             );
+            local.close();
+            daemon.stop();
+        },
+    );
+}
+
+/// The Runtime is killed while the agent works with its files, and later the same agent goes on in a
+/// second Attempt (ADR-0124).
+#[test]
+fn the_files_of_an_agent_outlive_a_kill_of_the_runtime_and_not_its_attempt() {
+    isolated(
+        the_files_of_an_agent_outlive_a_kill_of_the_runtime_and_not_its_attempt,
+        async |bench| {
+            let state_dir = bench.state_dir();
+            let daemon = bench.start_daemon(Path::new(SIGO));
+            let local = connect(&state_dir).await;
+            detect_brain(&local).await;
+            let bot = create_bot(&local).await;
+            let mut picture = std::io::Cursor::new(Vec::new());
+            image::RgbImage::new(3, 2)
+                .write_to(&mut picture, image::ImageFormat::Png)
+                .unwrap();
+            let put = PutBotAttachmentRequest {
+                bot_id: bot.clone(),
+                target: Some(Put::New(NewBotAttachment {
+                    conversation_id: bot.clone(),
+                    operation_id: "up".to_owned(),
+                    name: "shot.png".to_owned(),
+                })),
+                data: picture.into_inner(),
+            };
+            let put: PutBotAttachmentResponse = local
+                .rpc()
+                .unary(
+                    bots_methods::PUT_BOT_ATTACHMENT,
+                    &put,
+                    RpcCallOptions::default(),
+                )
+                .await
+                .unwrap();
+            let picture = put.attachment.unwrap().id;
+            let agent = bench.next_agent([
+                Step::ReadFiles,
+                Step::Quiet,
+                Step::report_done("Fixed it"),
+                Step::Stop,
+                Step::ReadFiles,
+                Step::report_done("Fixed it again"),
+                Step::Stop,
+            ]);
+            bench.brain_replies(
+                &Reply::when("the login page")
+                    .call(
+                        "bot_create_task",
+                        json!({
+                            "title": "Fix the login page",
+                            "repository": bench.repo("app"),
+                            "attachments": [picture],
+                        }),
+                    )
+                    .say("On it."),
+            );
+            let ends = |tool: &str, more: serde_json::Value| {
+                let mut args = json!({
+                    "taskId": { "copy": TASK }, "attemptId": { "copy": ATTEMPT }, "checks": [],
+                });
+                args.as_object_mut()
+                    .unwrap()
+                    .extend(more.as_object().unwrap().clone());
+                Reply::when("its agent reported it done").call(tool, args)
+            };
+            let feedback = json!({ "feedback": "The button is still gray." });
+            bench.brain_replies(&ends("bot_send_back", feedback).say("Not yet."));
+            bench.brain_replies(&ends("bot_present_result", json!({})).say("Have a look."));
+            let message = SendBotMessageRequest {
+                conversation_id: bot.clone(),
+                bot_id: bot.clone(),
+                text: "Fix the login page".to_owned(),
+                operation_id: "op".to_owned(),
+                untrusted_source: String::new(),
+                attachment_ids: vec![picture],
+            };
+            let _: SendBotMessageResponse = local
+                .rpc()
+                .unary(
+                    bots_methods::SEND_BOT_MESSAGE,
+                    &message,
+                    RpcCallOptions::default(),
+                )
+                .await
+                .unwrap();
+
+            let read = async |count: usize| {
+                let files = agent.nth_event("read", count).await["files"].clone();
+                assert_eq!(files.as_array().unwrap().len(), 1, "{files}");
+                std::path::PathBuf::from(files[0]["path"].as_str().unwrap())
+            };
+            let first = read(1).await;
+            agent.event("quiet").await;
+            task(&local, &bot, "the agent at work", |task| {
+                task.attempts[0].state() == TaskAttemptState::Running
+            })
+            .await;
+            let runtime = runtime_child_pids(daemon.pid())[0];
+            sigkill_pid(runtime);
+            wait_for_runtime_exit(runtime).await;
+            eventually("another Runtime", async || {
+                (!runtime_child_pids(daemon.pid()).is_empty()).then_some(())
+            })
+            .await;
+            assert!(first.exists());
+
+            // Its report ends the first Attempt. The Bot sends it back, with copies of its own.
+            agent.wake();
+            let second = read(2).await;
+            assert_ne!(first, second);
+            let told = agent.event("message").await["text"].to_string();
+            assert!(told.contains("earlier paths"), "{told}");
+            task(&local, &bot, "r1", |task| !task.revisions.is_empty()).await;
+            eventually("no copy to be left", async || {
+                (!first.exists() && !second.exists() && !second.parent().unwrap().exists())
+                    .then_some(())
+            })
+            .await;
             local.close();
             daemon.stop();
         },
