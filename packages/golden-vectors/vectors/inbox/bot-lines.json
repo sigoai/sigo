@@ -1,0 +1,104 @@
+{
+  "about": "The second line of a Bot in the list, and what stands at its end (board DeskShell `botLines`, decision 0227): what it asks, else why it cannot work, else what it does. Held by crates/sigo-shell-client/src/projection/bots.rs and apps/web/src/features/bots/bot-row-state.ts.",
+  "bots": [
+    {
+      "name": "it asks, and what waits longest comes first",
+      "status": "active",
+      "runtime": "local",
+      "online": true,
+      "asks": [
+        { "text": "Merge it?", "since": 20 },
+        { "text": "Add an index?", "since": 10 }
+      ],
+      "work": { "title": "Checking error 8F21", "since": 30 },
+      "line": "Add an index?",
+      "state": "needs",
+      "since": 10,
+      "quiet": false
+    },
+    {
+      "name": "it works",
+      "status": "active",
+      "runtime": "local",
+      "online": true,
+      "asks": [],
+      "work": { "title": "Checking error 8F21", "since": 30 },
+      "line": "Checking error 8F21",
+      "state": "working",
+      "since": 30,
+      "quiet": false
+    },
+    {
+      "name": "it has nothing to do",
+      "status": "active",
+      "runtime": "cloud",
+      "online": true,
+      "asks": [],
+      "work": null,
+      "line": "Nothing to do",
+      "state": null,
+      "since": null,
+      "quiet": false
+    },
+    {
+      "name": "its computer is away, and only the page of the Bot says what is queued",
+      "status": "active",
+      "runtime": "local",
+      "online": false,
+      "asks": [],
+      "work": { "title": "Checking error 8F21", "since": 30 },
+      "line": "Studio is offline",
+      "state": null,
+      "since": null,
+      "quiet": true
+    },
+    {
+      "name": "its computer is away and it is paused: the computer is what to look after first",
+      "status": "paused",
+      "runtime": "local",
+      "online": false,
+      "asks": [],
+      "work": null,
+      "line": "Studio is offline",
+      "state": null,
+      "since": null,
+      "quiet": true
+    },
+    {
+      "name": "it was paused",
+      "status": "paused",
+      "runtime": "local",
+      "online": true,
+      "asks": [],
+      "work": null,
+      "line": "Paused by you",
+      "state": null,
+      "since": null,
+      "quiet": true
+    },
+    {
+      "name": "it was paused and still asks",
+      "status": "paused",
+      "runtime": "local",
+      "online": true,
+      "asks": [{ "text": "Add an index?", "since": 10 }],
+      "work": null,
+      "line": "Add an index?",
+      "state": "needs",
+      "since": 10,
+      "quiet": true
+    },
+    {
+      "name": "the time of the Cloud computer is used up, which also turns it off",
+      "status": "quota_exhausted",
+      "runtime": "cloud",
+      "online": false,
+      "asks": [],
+      "work": { "title": "Checking error 8F21", "since": 30 },
+      "line": "Paused, cloud time used up today",
+      "state": null,
+      "since": null,
+      "quiet": true
+    }
+  ]
+}

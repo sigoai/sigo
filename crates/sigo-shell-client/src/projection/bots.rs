@@ -58,10 +58,11 @@ pub(super) const fn shows_bots(state: &ProjectionState, record: &ComputerRecord)
 
 /// Web surface route of the Bot that a Computer offers before it has one.
 fn first_bot_route(environment_id: &EnvironmentId) -> String {
-    bot_page("first", environment_id.as_str())
+    bot_page(sigo_types::page_route::FIRST_BOT, environment_id.as_str())
 }
 
-/// The second line of a Bot. The browser has the same rules in `bot-row-state.ts`.
+/// The second line of a Bot. The browser has the same rules in `bot-row-state.ts`, and
+/// `vectors/inbox/bot-lines.json` holds both to one table.
 fn bot_item(
     state: &ProjectionState,
     environment_id: &EnvironmentId,
@@ -69,10 +70,9 @@ fn bot_item(
     bot: &BotSummaryInfo,
     asks: &[SaidAsk],
 ) -> SidebarBotItemSlice {
-    let is = |status: &str| bot.status.eq_ignore_ascii_case(status);
-    let used_up = is("quota_exhausted") || is("quota");
-    let paused = bot.paused_at.is_some() || is("paused");
-    let offline = !record.meta.online && !bot.runtime.eq_ignore_ascii_case("cloud");
+    let used_up = bot.status == "quota_exhausted";
+    let paused = bot.status == "paused";
+    let offline = !record.meta.online && bot.runtime != "cloud";
     let first_ask = asks
         .iter()
         .filter(|ask| match &ask.thing.subject {
@@ -91,12 +91,7 @@ fn bot_item(
     } else if used_up {
         ("Paused, cloud time used up today".into(), None, None)
     } else if offline {
-        let queued = match bot.in_progress_count.max(bot.needs_you_count) {
-            0 => String::new(),
-            count => format!(", {count} queued"),
-        };
-        let line = format!("{} is offline{queued}", record.meta.name);
-        (line, None, None)
+        (format!("{} is offline", record.meta.name), None, None)
     } else if let Some(work) = work {
         let since = Some(work.since);
         (work.title.clone(), Some(BotActivity::Working), since)
@@ -246,7 +241,8 @@ mod bots_projection_tests {
     use crate::BotAsks;
     use crate::slices::{ComputerFilter, InboxTarget};
     use sigo_environment_client::{
-        BotAvatarInfo, BotWorkInfo, FirstBotInfo, LocalTaskInboxEntryInfo, LocalTaskWaitKind,
+        BotAvatarInfo, BotCardAskInfo, BotWorkInfo, FirstBotInfo, LocalTaskInboxEntryInfo,
+        LocalTaskWaitKind,
     };
 
     fn sample_bot(id: &str, name: &str, status: &str, runtime: &str) -> BotSummaryInfo {
@@ -457,32 +453,66 @@ mod bots_projection_tests {
         assert_eq!(proj.sidebar_bots_notifications(), before);
     }
 
+    /// The browser holds itself to the same table.
     #[test]
-    fn local_offline_bot_shows_offline_computer_and_queue_count() {
-        let proj = WorkbenchProjection::new();
-        proj.set_account(Some(zoe()));
-        proj.upsert_computer(ComputerMetadataInput {
-            environment_id: "env-local".parse().unwrap(),
-            name: "MacBook Pro".into(),
-            is_self: true,
-            status: "offline".into(),
-            online: false,
-            service_online: false,
-            ..ComputerMetadataInput::new("env-local".parse().unwrap())
-        });
-
-        let mut local_bot = sample_bot("bot-local", "PR acceptance", "active", "local");
-        local_bot.in_progress_count = 2;
-        let cloud_bot = sample_bot("bot-cloud", "Sentry on-call", "active", "cloud");
-        proj.set_computer_bots(&"env-local".parse().unwrap(), vec![local_bot, cloud_bot]);
-
-        let bots = proj.sidebar_bots();
-        assert_eq!(bots.bots.len(), 2);
-        assert_eq!(bots.bots[0].line, "MacBook Pro is offline, 2 queued");
-        assert!(bots.bots[0].quiet);
-        // A Cloud Bot is unaffected by it.
-        assert_eq!(bots.bots[1].line, "Nothing to do");
-        assert!(!bots.bots[1].quiet);
+    fn the_lines_of_the_shared_table() {
+        let table: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../packages/golden-vectors/vectors/inbox/bot-lines.json"
+        ))
+        .unwrap();
+        let env: EnvironmentId = "env-local".parse().unwrap();
+        let rows = table["bots"].as_array().unwrap();
+        assert!(!rows.is_empty());
+        for row in rows {
+            let text = |name: &str| row[name].as_str().unwrap();
+            let proj = WorkbenchProjection::new();
+            proj.upsert_computer(ComputerMetadataInput {
+                name: "Studio".into(),
+                is_self: true,
+                online: true,
+                ..ComputerMetadataInput::new(env.clone())
+            });
+            let mut bot = sample_bot("iris", "Iris", text("status"), text("runtime"));
+            // What it works on is no message that waits for its computer.
+            bot.in_progress_count = u32::from(!row["work"].is_null());
+            let cards = row["asks"].as_array().unwrap().iter().enumerate();
+            let cards: Vec<_> = cards
+                .map(|(at, ask)| BotCardAskInfo {
+                    id: format!("c{at}").parse().unwrap(),
+                    since: ask["since"].as_i64().unwrap(),
+                    text: ask["text"].as_str().unwrap().into(),
+                })
+                .collect();
+            bot.needs_you_count = u32::try_from(cards.len()).unwrap();
+            let asks = BotAsks {
+                cards,
+                work: row["work"].as_object().map(|work| BotWorkInfo {
+                    title: work["title"].as_str().unwrap().into(),
+                    since: work["since"].as_i64().unwrap(),
+                }),
+                ..BotAsks::default()
+            };
+            proj.set_computer_bots(&env, vec![bot]);
+            proj.set_bot_asks(&env, [("iris".parse().unwrap(), asks)].into());
+            if row["online"] == false {
+                proj.upsert_computer(ComputerMetadataInput {
+                    name: "Studio".into(),
+                    is_self: true,
+                    ..ComputerMetadataInput::new(env.clone())
+                });
+            }
+            let shown = proj.sidebar_bots().bots.remove(0);
+            let state = shown.activity.map(|activity| match activity {
+                BotActivity::NeedsYou => "needs",
+                BotActivity::Working => "working",
+            });
+            assert_eq!(
+                serde_json::json!([shown.line, state, shown.since_ms, shown.quiet]),
+                serde_json::json!([row["line"], row["state"], row["since"], row["quiet"]]),
+                "{}",
+                text("name")
+            );
+        }
     }
 
     #[test]
