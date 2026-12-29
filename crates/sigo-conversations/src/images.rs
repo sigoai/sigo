@@ -1,18 +1,16 @@
 //! Checks an image for the message field, and quotes the path it was saved at (ADR-0027,
 //! decision 0090).
 
+use sigo_types::image::{ImageFormat, ImageHeader};
+
 /// 8 MiB.
 const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 
 const MAX_SIDE: u32 = 8192;
 const MAX_PIXELS: u64 = 16 * 1024 * 1024;
 
-fn size_ok(width: u32, height: u32) -> bool {
-    width > 0
-        && height > 0
-        && width <= MAX_SIDE
-        && height <= MAX_SIDE
-        && u64::from(width) * u64::from(height) <= MAX_PIXELS
+fn size_ok(header: &ImageHeader) -> bool {
+    header.width <= MAX_SIDE && header.height <= MAX_SIDE && header.pixels() <= MAX_PIXELS
 }
 
 /// Computes IEEE 802.3 CRC-32 (used for PNG chunk verification without adding an extra crate).
@@ -38,22 +36,9 @@ fn read_le_u32(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(slice))
 }
 
-fn read_be_u16(bytes: &[u8], at: usize) -> Option<u16> {
-    let slice: [u8; 2] = bytes.get(at..at + 2)?.try_into().ok()?;
-    Some(u16::from_be_bytes(slice))
-}
-
-fn read_le_u16(bytes: &[u8], at: usize) -> Option<u16> {
-    let slice: [u8; 2] = bytes.get(at..at + 2)?.try_into().ok()?;
-    Some(u16::from_le_bytes(slice))
-}
-
-fn valid_png(bytes: &[u8]) -> bool {
-    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return false;
-    }
+/// Every chunk is whole, up to the end of the file.
+fn complete_png(bytes: &[u8]) -> bool {
     let mut offset = 8usize;
-    let mut index = 0usize;
     let mut has_data = false;
     while offset + 12 <= bytes.len() {
         let Some(length_u32) = read_be_u32(bytes, offset) else {
@@ -78,20 +63,6 @@ fn valid_png(bytes: &[u8]) -> bool {
         if crc32_ieee(crc_input) != expected_crc {
             return false;
         }
-        if index == 0 {
-            if chunk_type != b"IHDR" || length != 13 {
-                return false;
-            }
-            let (Some(w), Some(h)) = (
-                read_be_u32(bytes, offset + 8),
-                read_be_u32(bytes, offset + 12),
-            ) else {
-                return false;
-            };
-            if !size_ok(w, h) {
-                return false;
-            }
-        }
         if chunk_type == b"IDAT" && length > 0 {
             has_data = true;
         }
@@ -99,155 +70,85 @@ fn valid_png(bytes: &[u8]) -> bool {
             return length == 0 && end == bytes.len() && has_data;
         }
         offset = end;
-        index += 1;
     }
     false
 }
 
-fn valid_gif(bytes: &[u8]) -> bool {
-    if bytes.len() < 14 {
-        return false;
-    }
-    if !bytes.starts_with(b"GIF87a") && !bytes.starts_with(b"GIF89a") {
-        return false;
-    }
-    let (Some(w), Some(h)) = (read_le_u16(bytes, 6), read_le_u16(bytes, 8)) else {
-        return false;
-    };
-    if !size_ok(u32::from(w), u32::from(h)) {
-        return false;
-    }
-    if *bytes.last().unwrap_or(&0) != 0x3b {
-        return false;
-    }
-    bytes.get(13..).is_some_and(|rest| rest.contains(&0x2c))
+fn complete_gif(bytes: &[u8]) -> bool {
+    bytes.last() == Some(&0x3b) && bytes.get(13..).is_some_and(|rest| rest.contains(&0x2c))
 }
 
-fn valid_jpeg(bytes: &[u8]) -> bool {
-    if bytes.len() < 4 || !bytes.starts_with(&[0xff, 0xd8]) || !bytes.ends_with(&[0xff, 0xd9]) {
+/// The segments are whole up to the picture, and the file ends as one does.
+fn complete_jpeg(bytes: &[u8]) -> bool {
+    if !bytes.ends_with(&[0xff, 0xd9]) {
         return false;
     }
     let mut offset = 2usize;
-    let mut has_frame = false;
-    while offset + 4 <= bytes.len() {
-        let Some(&[0xff, marker]) = bytes.get(offset..offset + 2) else {
-            return false;
-        };
+    while let Some(&[0xff, marker, high, low]) = bytes.get(offset..offset + 4) {
         if marker == 0xff {
             offset += 1;
             continue;
         }
-        let Some(length_u16) = read_be_u16(bytes, offset + 2) else {
-            return false;
-        };
-        let length = usize::from(length_u16);
+        let length = usize::from(u16::from_be_bytes([high, low]));
         if length < 2 || offset + 2 + length > bytes.len() {
             return false;
         }
-        if (0xc0..=0xcf).contains(&marker) && !matches!(marker, 0xc4 | 0xc8 | 0xcc) {
-            if length < 8 {
-                return false;
-            }
-            let (Some(h), Some(w)) = (
-                read_be_u16(bytes, offset + 5),
-                read_be_u16(bytes, offset + 7),
-            ) else {
-                return false;
-            };
-            if !size_ok(u32::from(w), u32::from(h)) {
-                return false;
-            }
-            has_frame = true;
-        }
         if marker == 0xda {
-            return has_frame;
+            return true;
         }
         offset += 2 + length;
     }
     false
 }
 
-fn valid_webp(bytes: &[u8]) -> bool {
-    if bytes.len() < 30
-        || !bytes.starts_with(b"RIFF")
-        || bytes.get(8..12) != Some(b"WEBP".as_slice())
-    {
-        return false;
-    }
-    let Some(riff_len) = read_le_u32(bytes, 4) else {
+fn complete_webp(bytes: &[u8]) -> bool {
+    let (Some(riff), Some(chunk)) = (read_le_u32(bytes, 4), read_le_u32(bytes, 16)) else {
         return false;
     };
-    if riff_len as usize != bytes.len() - 8 {
-        return false;
-    }
-    let Some(chunk) = bytes.get(12..16) else {
-        return false;
+    let shortest = if bytes.get(12..16) == Some(b"VP8L") {
+        5
+    } else {
+        10
     };
-    let Some(length_u32) = read_le_u32(bytes, 16) else {
-        return false;
-    };
-    let length = length_u32 as usize;
-    if 20usize
-        .checked_add(length)
-        .is_none_or(|end| end > bytes.len())
-    {
-        return false;
-    }
-    if chunk == b"VP8 " {
-        if length < 10 || bytes.get(23..26) != Some([0x9d, 0x01, 0x2a].as_slice()) {
-            return false;
-        }
-        let (Some(w), Some(h)) = (read_le_u16(bytes, 26), read_le_u16(bytes, 28)) else {
-            return false;
-        };
-        return size_ok(u32::from(w & 0x3fff), u32::from(h & 0x3fff));
-    }
-    if chunk == b"VP8L" {
-        if length < 5 || bytes.get(20) != Some(&0x2f) {
-            return false;
-        }
-        let Some(bits) = read_le_u32(bytes, 21) else {
-            return false;
-        };
-        return size_ok((bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1);
-    }
-    if chunk == b"VP8X" {
-        if length < 10 {
-            return false;
-        }
-        let Some(&[w0, w1, w2, h0, h1, h2]) = bytes.get(24..30) else {
-            return false;
-        };
-        let w = u32::from_le_bytes([w0, w1, w2, 0]);
-        let h = u32::from_le_bytes([h0, h1, h2, 0]);
-        return size_ok(w + 1, h + 1);
-    }
-    false
+    let chunk = chunk as usize;
+    bytes.len() >= 30
+        && riff as usize == bytes.len() - 8
+        && chunk >= shortest
+        && 20usize
+            .checked_add(chunk)
+            .is_some_and(|end| end <= bytes.len())
 }
 
-/// Validates the size and the bytes of an image against the declared MIME type (ADR-0027).
+/// Validates the size and the bytes of an image against the declared MIME type (ADR-0027). The Chat
+/// view never decodes one, so it looks at the whole container.
 pub(crate) fn valid_terminal_image(bytes: &[u8], media_type: &str) -> bool {
     if bytes.len() > MAX_IMAGE_BYTES {
         return false;
     }
-    match media_type {
-        "image/png" => valid_png(bytes),
-        "image/gif" => valid_gif(bytes),
-        "image/jpeg" => valid_jpeg(bytes),
-        "image/webp" => valid_webp(bytes),
-        _ => false,
-    }
+    let Some(header) = ImageHeader::read(bytes) else {
+        return false;
+    };
+    header.format.media_type() == media_type
+        && size_ok(&header)
+        && match header.format {
+            ImageFormat::Png => complete_png(bytes),
+            ImageFormat::Gif => complete_gif(bytes),
+            ImageFormat::Jpeg => complete_jpeg(bytes),
+            ImageFormat::Webp => complete_webp(bytes),
+        }
 }
 
 /// Maps a supported image MIME type to its file extension.
 pub fn terminal_image_extension(media_type: &str) -> Option<&'static str> {
-    match media_type {
-        "image/png" => Some("png"),
-        "image/jpeg" => Some("jpg"),
-        "image/gif" => Some("gif"),
-        "image/webp" => Some("webp"),
-        _ => None,
-    }
+    [
+        ImageFormat::Png,
+        ImageFormat::Jpeg,
+        ImageFormat::Gif,
+        ImageFormat::Webp,
+    ]
+    .into_iter()
+    .find(|format| format.media_type() == media_type)
+    .map(ImageFormat::extension)
 }
 
 /// Quotes a saved image path as a shell argument (mirrors `terminal-image-path.ts`).
