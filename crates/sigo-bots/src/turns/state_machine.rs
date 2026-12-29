@@ -4,13 +4,13 @@ use sigo_types::sync::MutexExt;
 
 use super::http_tools::{name_calls, reason_not_to_run};
 use super::{
-    Arc, AsyncMutex, BrainMessage, CliCursorRecord, CliCursorResolution, CompactionMirrorRecord,
-    FinishedCliSession, JUDGE_TURN_KIND, MAX_TOOL_STEPS_PER_TURN, McpToolExecutor, ModelToolCall,
-    ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent,
-    ResolvedBrainTarget, StoreError, ToolCallFlow, ToolRunError, TurnContextError, TurnEngine,
-    TurnMcpToolExecutor, TurnRecord, TurnReply, UnixMs, WAKE_TURN_KIND, compaction_trigger_tokens,
-    compute_cli_cursor_prefix_hash, estimate_tokens, invoke_brain_provider, io,
-    is_session_resume_failure, mpsc, tool_effect_for_name, wait_at_barrier,
+    Arc, AsyncMutex, BrainMessage, CliCursorRecord, CliCursorResolution, FinishedCliSession,
+    JUDGE_TURN_KIND, MAX_TOOL_STEPS_PER_TURN, McpToolExecutor, ModelToolCall, ProviderFailure,
+    ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent, ResolvedBrainTarget,
+    ToolCallFlow, ToolRunError, TurnContextError, TurnEngine, TurnMcpToolExecutor, TurnRecord,
+    TurnReply, UnixMs, WAKE_TURN_KIND, compaction_trigger_tokens, compute_cli_cursor_prefix_hash,
+    estimate_tokens, invoke_brain_provider, io, is_session_resume_failure, mpsc,
+    tool_effect_for_name, wait_at_barrier,
 };
 use crate::turn_machine::{
     ToolCallStatus, ToolExecutionResultState, TurnEffect, TurnEvent, TurnSnapshot,
@@ -34,124 +34,6 @@ impl TurnEngine {
             .load_conversation_state(&turn.conversation_id)
             .await?
             .ok_or_else(|| io::Error::other("Conversation unavailable").into())
-    }
-
-    pub(super) async fn run_compaction_checkpoint(
-        &self,
-        conversation: &sigo_types::id::ConversationId,
-        active_turn_id: Option<&TurnId>,
-        instructions: Option<&str>,
-        budget: usize,
-    ) -> Result<CompactionMirrorRecord, TurnContextError> {
-        let now_ms = self.core.now_ms();
-        let mut snapshot = self
-            .core
-            .turn_store
-            .load_conversation_state(conversation)
-            .await?
-            .ok_or_else(|| io::Error::other("Conversation unavailable"))?;
-        let retain_tokens = budget / 4;
-        let input = crate::turn_machine::compaction_input(&snapshot, retain_tokens);
-        if input.transcript.is_empty() {
-            return Ok(self
-                .core
-                .turn_store
-                .get_conversation_mirror(conversation)
-                .await?
-                .unwrap_or_else(|| CompactionMirrorRecord {
-                    bot_id: snapshot.bot_id.clone(),
-                    compaction_epoch: 0,
-                    summary: String::new(),
-                    constraints: Vec::new(),
-                    compacted_through_seq: 0,
-                    tainted: snapshot.context_tainted(),
-                    updated_at: now_ms,
-                }));
-        }
-        let draft = self
-            .summarize(&snapshot, &input.transcript, instructions)
-            .await?;
-        let (summary, candidates) = draft.map_or_else(
-            || (None, Vec::new()),
-            |draft| {
-                (
-                    Some(draft.summary),
-                    draft
-                        .constraints
-                        .into_iter()
-                        .map(|text| super::compaction::ConstraintCandidate {
-                            id: None,
-                            source_quote: text.clone(),
-                            text,
-                        })
-                        .collect(),
-                )
-            },
-        );
-        let _guard = self.admission(conversation).lock_owned().await;
-        let current = self
-            .core
-            .turn_store
-            .load_conversation_state(conversation)
-            .await?
-            .ok_or_else(|| io::Error::other("Conversation unavailable"))?;
-        if current.compaction_mirror != snapshot.compaction_mirror
-            || current.items != snapshot.items
-            || current.turns != snapshot.turns
-        {
-            return Err(io::Error::other("Conversation changed. Try compacting again.").into());
-        }
-        snapshot = current;
-        if let Some(tid) = active_turn_id {
-            let (next, effects) = machine_step(
-                snapshot,
-                TurnEvent::CompactionRequired {
-                    turn_id: tid.to_owned(),
-                },
-                UnixMs(now_ms),
-            )?;
-            for effect in &effects {
-                self.core.turn_store.apply_turn_effect(effect).await?;
-            }
-            snapshot = next;
-        }
-        let (next, effects) = machine_step(
-            snapshot,
-            TurnEvent::CompactionCommit {
-                turn_id: active_turn_id.map(ToOwned::to_owned),
-                instructions: instructions.map(ToOwned::to_owned),
-                candidates,
-                summary,
-                retain_tokens,
-            },
-            UnixMs(self.core.now_ms()),
-        )?;
-
-        // Deterministic SIGKILL crash-injection boundary #4: during compaction before commit!
-        wait_at_barrier("during_compaction").await;
-
-        let mut committed = None;
-        for effect in &effects {
-            if let TurnEffect::CommitCompactionCheckpoint { record, .. } = effect {
-                committed = Some(record.clone());
-            }
-            self.core.turn_store.apply_turn_effect(effect).await?;
-        }
-        let _ = next;
-        let record = committed.ok_or_else(|| {
-            TurnContextError::Store(StoreError::Io(io::Error::other(
-                "compaction machine produced no checkpoint effect",
-            )))
-        })?;
-        Ok(CompactionMirrorRecord {
-            bot_id: record.bot_id,
-            compaction_epoch: record.compaction_epoch,
-            summary: record.summary,
-            constraints: record.constraints,
-            compacted_through_seq: record.compacted_through_seq,
-            tainted: record.tainted,
-            updated_at: record.updated_at,
-        })
     }
 
     pub(crate) fn start_waiting<'a>(&'a self, bot_id: &'a BotId) -> sigo_types::BoxFuture<'a, ()> {
