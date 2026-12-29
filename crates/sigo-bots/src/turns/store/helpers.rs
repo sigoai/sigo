@@ -642,29 +642,68 @@ pub(crate) fn query_compaction_mirror(
     conn: &Connection,
     conversation_id: &ConversationId,
 ) -> Result<Option<CompactionMirrorRecord>, StoreError> {
-    conn.query_row(
-        "SELECT bot_id, compaction_epoch, summary, constraints_json,
+    let mut mirror = conn
+        .query_row(
+            "SELECT bot_id, compaction_epoch, summary, constraints_json,
                 compacted_through_seq, tainted, updated_at
          FROM bot_compaction_mirror
          WHERE conversation_id = ?1",
-        params![conversation_id.as_str()],
-        |r| {
-            let constraints_raw: String = r.get(3)?;
-            let constraints: Vec<ConstraintLedgerEntry> =
-                serde_json::from_str(&constraints_raw).unwrap_or_default();
-            Ok(CompactionMirrorRecord {
-                bot_id: row_id(r, 0)?,
-                compaction_epoch: r.get(1)?,
-                summary: r.get(2)?,
-                constraints,
-                compacted_through_seq: r.get(4)?,
-                tainted: r.get::<_, i32>(5)? != 0,
-                updated_at: r.get(6)?,
-            })
-        },
-    )
-    .optional()
-    .map_err(StoreError::from)
+            params![conversation_id.as_str()],
+            |r| {
+                let constraints_raw: String = r.get(3)?;
+                let constraints: Vec<ConstraintLedgerEntry> =
+                    serde_json::from_str(&constraints_raw).unwrap_or_default();
+                Ok(CompactionMirrorRecord {
+                    bot_id: row_id(r, 0)?,
+                    compaction_epoch: r.get(1)?,
+                    summary: r.get(2)?,
+                    constraints,
+                    compacted_through_seq: r.get(4)?,
+                    tainted: r.get::<_, i32>(5)? != 0,
+                    updated_at: r.get(6)?,
+                })
+            },
+        )
+        .optional()?;
+    // Earlier checkpoints stripped directive prefixes and accepted non-owner messages.
+    // Rebuild their deterministic ledger from the append-only history on first use.
+    if let Some(record) = &mut mirror
+        && record
+            .constraints
+            .iter()
+            .any(|entry| !entry.id.as_str().starts_with("owner_constraint_"))
+    {
+        use crate::turns::compaction::{
+            extract_constraint_candidates, owner_text, verify_constraint_candidates,
+        };
+        record.constraints.clear();
+        if *conversation_id == ConversationId::owner(&record.bot_id) {
+            let mut stmt = conn.prepare(
+                "SELECT payload_json FROM bot_conversation_items
+                WHERE conversation_id=?1 AND seq<=?2 AND kind='user_message'",
+            )?;
+            let rows = stmt.query_map(
+                params![conversation_id.as_str(), record.compacted_through_seq],
+                |row| row.get::<_, String>(0),
+            )?;
+            let mut messages = Vec::new();
+            for row in rows {
+                if let Ok(payload) = serde_json::from_str(&row?)
+                    && let Some(text) = owner_text(&payload)
+                {
+                    messages.push(text.to_owned());
+                }
+            }
+            let owner: Vec<_> = messages.iter().map(String::as_str).collect();
+            let candidates: Vec<_> = owner
+                .iter()
+                .flat_map(|text| extract_constraint_candidates(text))
+                .collect();
+            record.constraints =
+                verify_constraint_candidates(&candidates, &owner, record.updated_at, &[]);
+        }
+    }
+    Ok(mirror)
 }
 
 pub(crate) fn map_turn_row(row: &Row<'_>) -> rusqlite::Result<TurnRecord> {

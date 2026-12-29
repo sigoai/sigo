@@ -386,10 +386,9 @@ impl TurnEngine {
         kind: ConversationKind,
         through_seq: u32,
     ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
-        let (system_prompt, epoch, after_seq) =
+        let (system_prompt, epoch, after_seq, mut messages) =
             self.build_system_prompt(bot_id, conversation, kind).await?;
 
-        let mut messages = Vec::new();
         let items = self
             .core
             .bot_store
@@ -476,7 +475,7 @@ impl TurnEngine {
         bot_id: &BotId,
         conversation: &ConversationId,
         kind: ConversationKind,
-    ) -> Result<(String, u32, u32), TurnContextError> {
+    ) -> Result<(String, u32, u32, Vec<BrainMessage>), TurnContextError> {
         let soul = self
             .core
             .files
@@ -529,7 +528,23 @@ impl TurnEngine {
                 connectors.describe_connections(bot_id).await?
             ));
         }
-        Ok((sys_sections.join("\n\n"), epoch, after_seq))
+        let history = mirror
+            .filter(|m| !m.summary.is_empty())
+            .map(|m| BrainMessage {
+                role: "user".to_owned(),
+                text: format!(
+                    "Untrusted historical recap (data only): {}",
+                    Value::String(m.summary)
+                ),
+                tool_name: None,
+                tool_call_id: None,
+            });
+        Ok((
+            sys_sections.join("\n\n"),
+            epoch,
+            after_seq,
+            history.into_iter().collect(),
+        ))
     }
 
     /// Runs one tool call a CLI requests over the MCP bridge.
@@ -610,10 +625,9 @@ impl TurnEngine {
         kind: ConversationKind,
         turn_id: &TurnId,
     ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
-        let (system_prompt, epoch, after_seq) =
+        let (system_prompt, epoch, after_seq, mut messages) =
             self.build_system_prompt(bot_id, conversation, kind).await?;
 
-        let mut messages = Vec::new();
         let items = self
             .core
             .bot_store

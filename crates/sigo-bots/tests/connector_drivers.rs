@@ -1300,7 +1300,9 @@ async fn outside_clean_and_end_preserve_history_but_never_clear_taint() {
     finished.recv().await.unwrap();
     let checkpoint = compact(group.to_string()).await.unwrap();
     assert!(checkpoint.tainted);
-    assert!(checkpoint.summary.contains("Earlier text"));
+    // The only complete turn remains verbatim, outside the compacted prefix.
+    assert!(!checkpoint.summary.contains("Earlier text"));
+    assert_eq!(checkpoint.constraint_count, 0);
     let clean = bench
         .state
         .turns
@@ -1990,4 +1992,142 @@ async fn a_long_proposal_requires_the_owner_to_see_the_whole_draft() {
         );
     }
     bench.state.shutdown();
+}
+
+#[tokio::test]
+async fn long_conversation_keeps_an_early_owner_rule_and_recent_turn() {
+    let root = Root::new();
+    let protocol = "openai-completions";
+    let rule = "Leave the auth directory alone.";
+    let owner = format!("{rule}\nNEVER: delete backups");
+    let mut answers = vec![replies(protocol, "Noted."); 16];
+    answers[15].1["usage"] = json!({"prompt_tokens": 64001});
+    answers.push(replies(
+        protocol,
+        &json!({
+            "summary":format!("Decided on SQLite. Pending review. Prefers small patches. {}Oversized tail", "字".repeat(8192)),
+            "constraints":[rule, "Invented rule", "Noted.", "delete backups"]
+        })
+        .to_string(),
+    ));
+    answers.push(replies(protocol, "Done."));
+    let (base_url, requests) = model_endpoint(answers).await;
+    let bench = Bench::create(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
+    let mut finished = bench.state.turns.owner_messages().subscribe();
+    for i in 0..17 {
+        bench
+            .state
+            .turns
+            .send_message(SendBotMessageRequest {
+                conversation_id: bench.bot_id.clone(),
+                bot_id: bench.bot_id.clone(),
+                text: if i == 0 {
+                    owner.clone()
+                } else {
+                    format!("Update {i} {}", "a".repeat(5000))
+                },
+                operation_id: format!("op-{i}"),
+                untrusted_source: String::new(),
+            })
+            .await
+            .unwrap();
+        finished.recv().await.unwrap();
+    }
+    bench.state.shutdown();
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 18);
+    assert!(requests[16].get("tools").is_none());
+    let prompt = &requests[17]["messages"];
+    assert!(prompt.to_string().contains("Pending review"));
+    let system = prompt[0]["content"].as_str().unwrap();
+    assert!(system.contains(rule));
+    assert!(system.contains("NEVER: delete backups"));
+    assert_eq!(system.matches("delete backups").count(), 1);
+    assert!(requests[16]["messages"].to_string().contains(rule));
+    assert!(!requests[16]["messages"].to_string().contains("Update 15 "));
+    assert!(!system.contains("Noted."));
+    assert!(!system.contains("Pending review"));
+    assert!(!prompt.to_string().contains("Oversized tail"));
+    assert!(!prompt.to_string().contains("Invented rule"));
+    assert!(!prompt.to_string().contains("Update 1 "));
+    assert!(prompt.to_string().contains("Update 15 "));
+}
+
+#[tokio::test]
+async fn compaction_uses_half_the_reported_window_and_handles_provider_failures() {
+    for status in [500, 429] {
+        let root = Root::new();
+        let protocol = "openai-completions";
+        let mut answers = vec![replies(protocol, "Saved."); 2];
+        answers[0].1["usage"] = json!({"prompt_tokens":100,"context_window":200});
+        answers[1].1["usage"] = json!({"prompt_tokens":101,"context_window":200});
+        answers.push((status, json!({"error":{"message":"Provider unavailable"}})));
+        answers.push(replies(protocol, "Still here."));
+        let (base_url, requests) = model_endpoint(answers).await;
+        let bench = Bench::create(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
+        let mut finished = bench.state.turns.owner_messages().subscribe();
+        for (i, text) in [
+            "RULE: Keep backups.",
+            "A recent message that must stay whole even when it exceeds the retention budget."
+                .repeat(3)
+                .as_str(),
+            "Next",
+        ]
+        .iter()
+        .enumerate()
+        {
+            bench
+                .state
+                .turns
+                .send_message(SendBotMessageRequest {
+                    conversation_id: bench.bot_id.clone(),
+                    bot_id: bench.bot_id.clone(),
+                    text: text.to_string(),
+                    operation_id: format!("op-{i}"),
+                    untrusted_source: String::new(),
+                })
+                .await
+                .unwrap();
+            if i < 2 {
+                finished.recv().await.unwrap();
+            }
+        }
+        if status == 429 {
+            eventually("quota failure", async || {
+                let bot = bench.bot().await;
+                // Limit reached uses the model notice instead of opening an error card.
+                (bot.items
+                    .iter()
+                    .filter(|item| item.kind == "activity_summary")
+                    .count()
+                    == 3
+                    && !bot
+                        .decision_cards_json
+                        .iter()
+                        .any(|card| card.contains("turn_failed")))
+                .then_some(())
+            })
+            .await;
+        } else {
+            bench.says("Still here.").await;
+        }
+        bench.state.shutdown();
+        let requests = requests.lock().unwrap();
+        assert!(requests[2].get("tools").is_none());
+        if status == 429 {
+            assert_eq!(requests.len(), 3);
+        } else {
+            assert!(
+                requests[3]["messages"][0]["content"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Keep backups.")
+            );
+            assert!(
+                requests[3]["messages"]
+                    .to_string()
+                    .contains("A recent message")
+            );
+        }
+    }
 }

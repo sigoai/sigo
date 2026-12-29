@@ -273,7 +273,11 @@ Every tool call `(conversation_id, tool_call_id)` obeys a strict write-ahead sta
 ## 6. Context Compaction Checkpoint Protocol
 
 1. **Lossless history**: `bot_conversation_items` is append-only and never truncated or deleted by compaction.
-2. **Verbatim constraint verification**: Candidate constraints extracted from compacted messages (explicit `CONSTRAINT:`, `RULE:`, `GUARDRAIL:`, `MUST:`, `NEVER:` directives or model-proposed candidates) are accepted into `ConstraintLedger` **only** if `source_quote` appears verbatim in the compacted transcript text. Unverified candidates are discarded.
+2. **Choosing and summarizing a prefix**
+   - Before the first model step, compare the previous turn's reported input tokens with half the reported context window. The default budget is 64,000 tokens. If usage is missing, including after restart or an epoch change, estimate one token per four Unicode scalar values. Tool steps do not trigger compaction.
+   - Keep roughly one quarter of the budget as unchanged recent turns. Keep at least the last complete turn, even if oversized. Move the cutoff earlier for overlapping or unfinished turns. If no prefix can be removed, leave the checkpoint and CLI cursor alone.
+   - Ask the Bot's own model for a JSON recap of decisions, unfinished work and owner preferences, plus exact owner quotes. Give it the previous recap and the selected transcript. The request has no tools, MCP bridge or resumable session. Use the normal provider quota and Limit reached path. If the model is unavailable, the CLI cannot disable session storage, generation exceeds 30 seconds or the response is invalid, use a deterministic recap of prior context and the final 12 nonempty lines. Both paths cap the recap at 8,192 Unicode scalar values.
+   - The recap enters history as untrusted data. Only the verified ledger supplies instructions. Match each proposed rule to a whole line or sentence in a single trusted owner message in the prefix. Preserve explicit directive prefixes, including NEVER. Log discarded proposals without their contents. Quotes, tool results, Workspace documents, assistant responses and outside conversations cannot authorize rules. Rebuild older ledgers from explicit owner directives before trusting them.
 3. **Atomic checkpoint commit**:
    - The engine computes the new `summary`, merged verified `constraints`, `compacted_through_seq`, `next_epoch = prev_epoch + 1`, and `next_tainted = context_tainted`.
    - In a **single SQLite transaction**:
@@ -281,6 +285,7 @@ Every tool call `(conversation_id, tool_call_id)` obeys a strict write-ahead sta
      2. `DELETE FROM bot_cli_cursors WHERE conversation_id = ? AND compaction_epoch < ?`.
      3. Transition `bot_turns.status` from `compacting` back to `running` (if invoked mid-turn).
 4. **Crash atomicity**:
+   - Generation runs before any checkpoint write. The `generating_summary` and `during_compaction` crash barriers cover in-flight generation and the prepared checkpoint respectively. Discard a draft if the conversation changed while the model worked.
    - `SIGKILL` before the SQLite commit leaves the previous `bot_compaction_mirror` row (or absence thereof) and all `bot_conversation_items` untouched.
    - `SIGKILL` after the SQLite commit preserves the new `compaction_epoch`, `compacted_through_seq`, verified `constraints_json`, and `tainted` latch. Recovery reconstructs context from `bot_compaction_mirror` + all `bot_conversation_items` where `seq > compacted_through_seq`.
 

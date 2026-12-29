@@ -113,6 +113,8 @@ enum BrainTargetError {
 /// Failure while reading or compacting the context a turn sends to its model.
 #[derive(Debug, Error)]
 pub(crate) enum TurnContextError {
+    #[error("Model limit reached: {}", .0.summary)]
+    Limit(Box<ProviderFailure>),
     #[error("{0}")]
     Document(#[from] io::Error),
     #[error("{0}")]
@@ -293,6 +295,8 @@ pub struct TurnEngine {
     finished: broadcast::Sender<FinishedTurn>,
     published_readiness: Arc<Mutex<HashMap<BotId, String>>>,
     active_turns_token: CancellationToken,
+    /// Last provider measurement per conversation. After restart use the local estimate.
+    prompt_usage: Arc<Mutex<HashMap<sigo_types::id::ConversationId, (u32, provider::PromptUsage)>>>,
     /// A CLI gets exclusive access to the Bot's model, including across model changes.
     model_slots: Arc<Mutex<HashMap<BotId, std::sync::Weak<tokio::sync::RwLock<()>>>>>,
     /// Serializes the final reply with new messages in its conversation.
@@ -335,6 +339,7 @@ impl TurnEngine {
             overheard: Arc::default(),
             admissions: Arc::default(),
             model_slots: Arc::default(),
+            prompt_usage: Arc::default(),
         };
         if let Ok(report) = engine.run_startup_reconciliation().await
             && (!report.interrupted_turns.is_empty() || !report.preserved_parked_turns.is_empty())
@@ -544,10 +549,11 @@ fn is_session_resume_failure(failure: &ProviderFailure) -> bool {
         .any(|line| is_session_resume_error_text(line))
 }
 
-fn compaction_trigger_tokens() -> usize {
+fn compaction_trigger_tokens(window: Option<usize>) -> usize {
     std::env::var("SIGO_COMPACTION_TRIGGER_TOKENS")
         .ok()
         .and_then(|v| v.trim().parse::<usize>().ok())
         .filter(|&v| v > 0)
+        .or_else(|| window.map(|tokens| tokens / 2))
         .unwrap_or(COMPACTION_TRIGGER_TOKENS)
 }
