@@ -14,11 +14,116 @@ use crate::turns::compaction::{
 };
 use crate::turns::taint::compute_intent_hash;
 
+pub(crate) struct CompactionInput<'a> {
+    pub transcript: String,
+    pub owner: Vec<&'a str>,
+    pub through: u32,
+}
+
+/// Only cut where no turn spans the boundary, including interleaved and parked turns.
+pub(crate) fn compaction_input(
+    state: &BotDurableState,
+    retain_tokens: usize,
+) -> CompactionInput<'_> {
+    use crate::turns::compaction::estimate_tokens;
+    let prev_mirror = state.compaction_mirror.as_ref();
+    let after_seq = prev_mirror.map_or(0, |mirror| mirror.compacted_through_seq);
+    let mut items: Vec<&ConversationItemState> = state
+        .items
+        .iter()
+        .filter(|item| item.seq > after_seq)
+        .collect();
+    items.sort_by_key(|item| item.seq);
+    let mut spans = std::collections::HashMap::new();
+    let mut lines = Vec::new();
+    for item in items {
+        let Some(id) = item.turn_id.as_ref() else {
+            continue;
+        };
+        let span = spans.entry(id).or_insert((item.seq, item.seq, 0usize));
+        span.1 = item.seq;
+        let (owner, text) = match item.kind.as_str() {
+            "user_message" => {
+                let trusted = state.conversation_kind == ConversationKind::Owner
+                    && crate::turns::compaction::owner_text(&item.payload).is_some();
+                let text = item
+                    .payload
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                (
+                    trusted.then_some(text),
+                    format!("[{}]: {text}", if trusted { "Owner" } else { "Untrusted" }),
+                )
+            }
+            "assistant_message" => {
+                let text = item
+                    .payload
+                    .get("parts")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter(|p| p.get("kind").and_then(Value::as_str) == Some("text"))
+                    .filter_map(|p| p.get("text").and_then(Value::as_str))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                (None, format!("[Assistant]: {text}"))
+            }
+            _ => continue,
+        };
+        span.2 = span.2.saturating_add(estimate_tokens(&text));
+        lines.push((item.seq, owner, text));
+    }
+    let mut keep = u32::MAX;
+    let mut complete = Vec::new();
+    for turn in &state.turns {
+        if let Some(&span) = spans.get(&turn.progress.id) {
+            if turn.progress.status.is_terminal() {
+                complete.push(span);
+            } else {
+                keep = keep.min(span.0);
+            }
+        }
+    }
+    complete.sort_unstable();
+    let mut remaining = retain_tokens;
+    for (i, &(start, _, cost)) in complete.iter().rev().enumerate() {
+        if i > 0 && cost > remaining {
+            break;
+        }
+        remaining = remaining.saturating_sub(cost);
+        keep = keep.min(start);
+    }
+    for &(start, end, _) in complete.iter().rev() {
+        if end >= keep {
+            keep = keep.min(start);
+        }
+    }
+    let through = complete
+        .iter()
+        .filter(|s| s.1 < keep)
+        .map(|s| s.1)
+        .max()
+        .unwrap_or(after_seq);
+    lines.retain(|line| line.0 <= through);
+    CompactionInput {
+        through,
+        owner: lines.iter().filter_map(|line| line.1).collect(),
+        transcript: lines
+            .into_iter()
+            .map(|line| line.2)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    }
+}
+
 pub(crate) fn decide_compaction_commit(
     state: &BotDurableState,
     turn_id: Option<&TurnId>,
     instructions: Option<&str>,
     candidates: &[ConstraintCandidate],
+    summary: Option<String>,
+    retain_tokens: usize,
     now: i64,
 ) -> Result<Vec<TurnEffect>, TurnError> {
     let active_turn = match turn_id {
@@ -30,58 +135,31 @@ pub(crate) fn decide_compaction_commit(
         None => None,
     };
     let prev_mirror = state.compaction_mirror.as_ref();
-    let after_seq = prev_mirror.map_or(0, |mirror| mirror.compacted_through_seq);
-    let mut items: Vec<&ConversationItemState> = state
-        .items
+    let input = compaction_input(state, retain_tokens);
+    let max_seq = input.through;
+    let mut all_candidates: Vec<_> = input
+        .owner
         .iter()
-        .filter(|item| item.seq > after_seq)
+        .flat_map(|text| extract_constraint_candidates(text))
         .collect();
-    items.sort_by_key(|item| item.seq);
-    let mut max_seq = after_seq;
-    let mut lines = Vec::new();
-    for item in items {
-        max_seq = max_seq.max(item.seq);
-        match item.kind.as_str() {
-            "user_message" => {
-                if let Some(text) = item.payload.get("text").and_then(Value::as_str) {
-                    lines.push(format!("[User]: {text}"));
-                }
-            }
-            "assistant_message" => {
-                let text: String = item
-                    .payload
-                    .get("parts")
-                    .and_then(Value::as_array)
-                    .map(|parts| {
-                        parts
-                            .iter()
-                            .filter(|part| part.get("kind").and_then(Value::as_str) == Some("text"))
-                            .filter_map(|part| part.get("text").and_then(Value::as_str))
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                    })
-                    .unwrap_or_default();
-                if !text.is_empty() {
-                    lines.push(format!("[Assistant]: {text}"));
-                }
-            }
-            _ => {}
-        }
-    }
-    let transcript_text = lines.join("\n");
-    let mut all_candidates = extract_constraint_candidates(&transcript_text);
-    all_candidates.extend(candidates.iter().cloned());
-    let existing_constraints = prev_mirror
-        .map(|mirror| mirror.constraints.as_slice())
-        .unwrap_or_default();
-    let verified =
-        verify_constraint_candidates(&all_candidates, &transcript_text, now, existing_constraints);
-    let summary = format_compaction_summary(
-        prev_mirror.map(|mirror| mirror.summary.as_str()),
-        &transcript_text,
-        &verified,
-        instructions,
+    all_candidates.extend_from_slice(candidates);
+    let verified = verify_constraint_candidates(
+        &all_candidates,
+        &input.owner,
+        now,
+        prev_mirror.map_or(&[], |mirror| mirror.constraints.as_slice()),
     );
+    let summary = match summary {
+        Some(s) => s
+            .chars()
+            .take(crate::turns::compaction::SUMMARY_LIMIT)
+            .collect(),
+        None => format_compaction_summary(
+            prev_mirror.map(|m| m.summary.as_str()),
+            &input.transcript,
+            instructions,
+        ),
+    };
     let next_epoch = prev_mirror.map_or(1, |mirror| mirror.compaction_epoch.saturating_add(1));
     let tainted = state.context_tainted();
     let record = CompactionMirrorState {

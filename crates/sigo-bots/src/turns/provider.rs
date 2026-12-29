@@ -64,10 +64,55 @@ pub(crate) struct ProviderFailure {
     pub resets_at: Option<i64>,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct PromptUsage {
+    pub input: Option<usize>,
+    pub window: Option<usize>,
+}
+
+impl PromptUsage {
+    pub(crate) fn observe(&mut self, event: &Value) {
+        let usage = event
+            .get("usage")
+            .or_else(|| event.pointer("/message/usage"))
+            .unwrap_or(event);
+        let count = |value: &Value| {
+            value
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .filter(|n| *n > 0)
+        };
+        self.window = count(&usage["model_context_window"])
+            .or_else(|| count(&usage["context_window"]))
+            .or_else(|| count(&event["model_context_window"]))
+            .or_else(|| count(&event["context_window"]))
+            .or_else(|| {
+                event["modelUsage"]
+                    .as_object()?
+                    .values()
+                    .next()
+                    .and_then(|m| count(&m["contextWindow"]))
+            })
+            .or(self.window);
+        if let Some(input) =
+            count(&usage["prompt_tokens"]).or_else(|| count(&usage["input_tokens"]))
+        {
+            self.input = Some(
+                input
+                    .saturating_add(count(&usage["cache_read_input_tokens"]).unwrap_or_default())
+                    .saturating_add(
+                        count(&usage["cache_creation_input_tokens"]).unwrap_or_default(),
+                    ),
+            );
+        }
+    }
+}
+
 /// Terminal outcome of one model step.
 #[derive(Debug, Clone)]
 pub(crate) enum ProviderStepOutcome {
     Completed {
+        usage: PromptUsage,
         text: String,
         tool_calls: Vec<ModelToolCall>,
         cli_session_id: Option<CliSessionId>,
@@ -112,6 +157,7 @@ impl ResolvedBrainTarget {
 /// Request for a single model generation step.
 #[derive(Clone)]
 pub(crate) struct ProviderInvokeRequest {
+    pub ephemeral: bool,
     pub bot_id: BotId,
     pub target: ResolvedBrainTarget,
     pub system_prompt: String,
@@ -249,6 +295,7 @@ async fn invoke_http_provider(
         let body = serde_json::json!({
             "model": model_id,
             "stream": true,
+            "stream_options": {"include_usage":true},
             "messages": messages,
         });
         (endpoint, body)
@@ -404,6 +451,8 @@ async fn read_answer(
     let mut pending = Vec::new();
     let mut text = String::new();
     let mut calls = StreamedCalls::default();
+    let mut usage = PromptUsage::default();
+    let mut complete = false;
     loop {
         let chunk = tokio::select! {
             _ = cancel_rx.wait_for(|&v| v) => {
@@ -413,6 +462,7 @@ async fn read_answer(
         };
         let chunk = match chunk {
             Ok(Some(chunk)) => chunk,
+            Ok(None) if complete => return finished(text, calls.finish(), usage),
             Ok(None) if !streaming => break,
             Ok(None) | Err(_) => return model_error(provider, "The model response ended early."),
         };
@@ -439,7 +489,7 @@ async fn read_answer(
                 continue;
             };
             if data.trim_ascii() == b"[DONE]" {
-                return finished(text, calls.finish());
+                return finished(text, calls.finish(), usage);
             }
             let Ok(event) = serde_json::from_slice::<Value>(data) else {
                 return model_error(provider, "The model sent an invalid stream event.");
@@ -449,6 +499,7 @@ async fn read_answer(
             {
                 return model_error(provider, "The model reported an error during its reply.");
             }
+            usage.observe(&event);
             calls.record(api, &event);
             if let Some(delta) = text_delta(api, &event) {
                 text.push_str(delta);
@@ -456,13 +507,12 @@ async fn read_answer(
                     .send(ProviderStreamEvent::TextDelta(delta.to_owned()))
                     .await;
             }
-            if event.get("type").and_then(Value::as_str) == Some("message_stop")
-                || event
-                    .pointer("/choices/0/finish_reason")
-                    .is_some_and(Value::is_string)
-            {
-                return finished(text, calls.finish());
+            if event.get("type").and_then(Value::as_str) == Some("message_stop") {
+                return finished(text, calls.finish(), usage);
             }
+            complete |= event
+                .pointer("/choices/0/finish_reason")
+                .is_some_and(Value::is_string);
         }
         pending.drain(..consumed);
     }
@@ -500,11 +550,17 @@ async fn read_answer(
             .await;
     }
 
-    finished(text, api.calls_in(&parsed))
+    usage.observe(&parsed);
+    finished(text, api.calls_in(&parsed), usage)
 }
 
-fn finished(text: String, tool_calls: Vec<ModelToolCall>) -> ProviderStepOutcome {
+fn finished(
+    text: String,
+    tool_calls: Vec<ModelToolCall>,
+    usage: PromptUsage,
+) -> ProviderStepOutcome {
     ProviderStepOutcome::Completed {
+        usage,
         text,
         tool_calls,
         cli_session_id: None,

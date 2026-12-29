@@ -454,6 +454,8 @@ pub enum TurnEvent {
         turn_id: Option<TurnId>,
         instructions: Option<String>,
         candidates: Vec<ConstraintCandidate>,
+        summary: Option<String>,
+        retain_tokens: usize,
     },
     /// The user asked for an empty model context. The only event that ends context taint.
     StartCleanContext,

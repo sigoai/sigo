@@ -1,4 +1,6 @@
 mod parked;
+mod summary;
+use sigo_types::sync::MutexExt;
 
 use super::http_tools::{name_calls, reason_not_to_run};
 use super::{
@@ -39,6 +41,7 @@ impl TurnEngine {
         conversation: &sigo_types::id::ConversationId,
         active_turn_id: Option<&TurnId>,
         instructions: Option<&str>,
+        budget: usize,
     ) -> Result<CompactionMirrorRecord, TurnContextError> {
         let now_ms = self.core.now_ms();
         let mut snapshot = self
@@ -47,6 +50,58 @@ impl TurnEngine {
             .load_conversation_state(conversation)
             .await?
             .ok_or_else(|| io::Error::other("Conversation unavailable"))?;
+        let retain_tokens = budget / 4;
+        let input = crate::turn_machine::compaction_input(&snapshot, retain_tokens);
+        if input.transcript.is_empty() {
+            return Ok(self
+                .core
+                .turn_store
+                .get_conversation_mirror(conversation)
+                .await?
+                .unwrap_or_else(|| CompactionMirrorRecord {
+                    bot_id: snapshot.bot_id.clone(),
+                    compaction_epoch: 0,
+                    summary: String::new(),
+                    constraints: Vec::new(),
+                    compacted_through_seq: 0,
+                    tainted: snapshot.context_tainted(),
+                    updated_at: now_ms,
+                }));
+        }
+        let draft = self
+            .summarize(&snapshot, &input.transcript, instructions)
+            .await?;
+        let (summary, candidates) = draft.map_or_else(
+            || (None, Vec::new()),
+            |draft| {
+                (
+                    Some(draft.summary),
+                    draft
+                        .constraints
+                        .into_iter()
+                        .map(|text| super::compaction::ConstraintCandidate {
+                            id: None,
+                            source_quote: text.clone(),
+                            text,
+                        })
+                        .collect(),
+                )
+            },
+        );
+        let _guard = self.admission(conversation).lock_owned().await;
+        let current = self
+            .core
+            .turn_store
+            .load_conversation_state(conversation)
+            .await?
+            .ok_or_else(|| io::Error::other("Conversation unavailable"))?;
+        if current.compaction_mirror != snapshot.compaction_mirror
+            || current.items != snapshot.items
+            || current.turns != snapshot.turns
+        {
+            return Err(io::Error::other("Conversation changed. Try compacting again.").into());
+        }
+        snapshot = current;
         if let Some(tid) = active_turn_id {
             let (next, effects) = machine_step(
                 snapshot,
@@ -65,7 +120,9 @@ impl TurnEngine {
             TurnEvent::CompactionCommit {
                 turn_id: active_turn_id.map(ToOwned::to_owned),
                 instructions: instructions.map(ToOwned::to_owned),
-                candidates: Vec::new(),
+                candidates,
+                summary,
+                retain_tokens,
             },
             UnixMs(self.core.now_ms()),
         )?;
@@ -399,7 +456,7 @@ impl TurnEngine {
             let prepared = async {
                 let turn = self.turn_progress(&turn_id).await?;
                 let prompt = self
-                    .prepare_turn_prompt(&bot_id, conversation, kind, &turn)
+                    .prepare_turn_prompt(&bot_id, conversation, kind, &turn, step_index == 1)
                     .await?;
                 Ok::<_, TurnContextError>((turn, prompt))
             };
@@ -411,7 +468,7 @@ impl TurnEngine {
                         &turn_id,
                         started_at,
                         retry_item_id.as_ref(),
-                        local_failure("model_error", err.to_string()),
+                        err.into(),
                     )
                     .await;
                     return;
@@ -434,6 +491,7 @@ impl TurnEngine {
             let step_outcome = self
                 .invoke_step(
                     ProviderInvokeRequest {
+                        ephemeral: false,
                         bot_id: bot_id.clone(),
                         target: target.clone(),
                         system_prompt: system_prompt.clone(),
@@ -523,6 +581,7 @@ impl TurnEngine {
                     text,
                     tool_calls,
                     cli_session_id,
+                    ..
                 } => {
                     if !text.is_empty() {
                         final_reply = text;
@@ -689,6 +748,7 @@ impl TurnEngine {
         conversation: &sigo_types::id::ConversationId,
         kind: crate::ConversationKind,
         turn: &TurnRecord,
+        first_step: bool,
     ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
         let turn_id = &turn.id;
         let (mut system_prompt, mut messages, mut epoch) = self
@@ -696,21 +756,36 @@ impl TurnEngine {
             .await?;
         // Automatic context compaction if transcript exceeds budget; rebuild prompt and
         // compaction epoch immediately so stale CLI session cursors are invalidated.
-        let est_tokens = estimate_tokens(&system_prompt)
-            + messages
-                .iter()
-                .map(|m| estimate_tokens(&m.text))
-                .sum::<usize>();
-        if est_tokens > compaction_trigger_tokens()
-            && self
-                .run_compaction_checkpoint(conversation, Some(turn_id), None)
-                .await
-                .is_ok()
-            && let Ok(rebuilt) = self
-                .build_turn_prompt(bot_id, conversation, kind, turn_id)
-                .await
-        {
-            (system_prompt, messages, epoch) = rebuilt;
+        if first_step {
+            let usage = self
+                .prompt_usage
+                .lock_unpoisoned()
+                .remove(conversation)
+                .filter(|(reported_epoch, _)| *reported_epoch == epoch)
+                .map(|(_, usage)| usage)
+                .unwrap_or_default();
+            let budget = compaction_trigger_tokens(usage.window);
+            let tokens = usage.input.unwrap_or_else(|| {
+                estimate_tokens(&system_prompt)
+                    + messages
+                        .iter()
+                        .map(|m| estimate_tokens(&m.text))
+                        .sum::<usize>()
+            });
+            if tokens > budget {
+                match self
+                    .run_compaction_checkpoint(conversation, Some(turn_id), None, budget)
+                    .await
+                {
+                    Ok(_) => {
+                        (system_prompt, messages, epoch) = self
+                            .build_turn_prompt(bot_id, conversation, kind, turn_id)
+                            .await?;
+                    }
+                    Err(err @ TurnContextError::Limit(_)) => return Err(err),
+                    Err(err) => tracing::warn!(%err,"Skipped automatic compaction"),
+                }
+            }
         }
         if turn.reply == TurnReply::Undecided {
             system_prompt.push_str("\n\n");
@@ -875,6 +950,11 @@ impl TurnEngine {
                 retried_after_resume_error = true;
                 continue;
             }
+            if let ProviderStepOutcome::Completed { usage, .. } = &step_outcome {
+                self.prompt_usage
+                    .lock_unpoisoned()
+                    .insert(conversation.clone(), (epoch, *usage));
+            }
             return step_outcome;
         }
     }
@@ -969,6 +1049,15 @@ fn finished_session(
         cli_session_id,
         compaction_epoch,
     })
+}
+
+impl From<TurnContextError> for ProviderFailure {
+    fn from(error: TurnContextError) -> Self {
+        match error {
+            TurnContextError::Limit(failure) => *failure,
+            other => local_failure("model_error", other.to_string()),
+        }
+    }
 }
 
 fn local_failure(code: &str, summary: String) -> ProviderFailure {

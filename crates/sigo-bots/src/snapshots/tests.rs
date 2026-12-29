@@ -719,6 +719,16 @@ async fn a_moved_bot_keeps_the_summary_of_its_compacted_conversation() {
             false,
         )
         .await;
+    // The last complete turn stays verbatim even when it fills the retention budget.
+    source
+        .talk(
+            &bot,
+            &"turn_2".parse().unwrap(),
+            "Show the latest changes",
+            &"a".repeat(64_000),
+            false,
+        )
+        .await;
     source
         .bots
         .turns
@@ -735,7 +745,8 @@ async fn a_moved_bot_keeps_the_summary_of_its_compacted_conversation() {
         .unwrap();
     let prompt = target.next_prompt(&bot, "And now?").await;
     assert!(prompt.contains("<compaction>"), "{prompt}");
-    assert!(prompt.contains("use pnpm"), "{prompt}");
+    assert!(prompt.contains("Rule: use pnpm"));
+    assert!(prompt.contains("Show the latest changes"));
 }
 
 #[tokio::test]

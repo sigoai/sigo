@@ -50,6 +50,7 @@ impl TurnEngine {
         bot_id: &BotId,
         conversation_id: &ConversationId,
     ) -> Result<crate::turn_machine::CompactionMirrorState, super::TurnCommandError> {
+        let _guard = self.admission(conversation_id).lock_owned().await;
         let started = self
             .core
             .turn_store
@@ -96,8 +97,18 @@ impl TurnEngine {
             return Err(super::TurnCommandError::BotNotFound);
         }
         let _lease = self.core.activity.acquire_lease();
+        let window = self
+            .prompt_usage
+            .lock_unpoisoned()
+            .get(conversation_id)
+            .and_then(|(_, usage)| usage.window);
         Ok(self
-            .run_compaction_checkpoint(conversation_id, None, instructions)
+            .run_compaction_checkpoint(
+                conversation_id,
+                None,
+                instructions,
+                super::compaction_trigger_tokens(window),
+            )
             .await?)
     }
 

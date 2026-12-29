@@ -292,6 +292,7 @@ fn classify_error_code(msg: &str) -> (&'static str, bool) {
 
 #[derive(Default)]
 struct CliOutput {
+    usage: super::provider::PromptUsage,
     accumulated_text: String,
     tool_calls: Vec<ModelToolCall>,
     captured_session_id: Option<CliSessionId>,
@@ -345,6 +346,7 @@ impl CliOutput {
                         {
                             self.accumulated_text.push_str(resp_text);
                         }
+                        self.usage.observe(res);
                         if let Some(usage) = parse_usage_object(res.get("usage")) {
                             self.captured_usage = Some(usage);
                         }
@@ -387,6 +389,7 @@ impl CliOutput {
         allowed_tool_names: &HashSet<&str>,
         event_tx: &mpsc::Sender<ProviderStreamEvent>,
     ) -> bool {
+        self.usage.observe(obj);
         let ev_type = obj.get("type").and_then(Value::as_str).unwrap_or("");
         if is_claude && ev_type == "system" {
             let denied = denied_at_start(obj, allowed_tool_names);
@@ -647,7 +650,7 @@ pub(crate) async fn invoke_coding_plan_cli(
         }
     }
     let prompt = format_prompt_payload(req.mode_delta, &req.system_prompt, &req.messages);
-    let args = build_cli_args(
+    let mut args = build_cli_args(
         adapter,
         model_id,
         effort,
@@ -657,6 +660,17 @@ pub(crate) async fn invoke_coding_plan_cli(
         &prompt,
     );
 
+    if req.ephemeral {
+        match adapter {
+            "codex-app-server" => args.insert(1, "--ephemeral".to_owned()),
+            "claude-agent-sdk" => args.push("--no-session-persistence".to_owned()),
+            _ => {
+                return start_failed(std::io::Error::other(
+                    "This CLI cannot disable session persistence.",
+                ));
+            }
+        }
+    }
     let mut cmd = provider_command(executable_path, &args, mcp_bridge.as_ref());
     if adapter == "claude-agent-sdk"
         && let Some(dir) = claude::config_dir()
@@ -980,6 +994,7 @@ impl CliOutput {
         }
 
         ProviderStepOutcome::Completed {
+            usage: self.usage,
             text: accumulated_text,
             tool_calls,
             cli_session_id: captured_session_id,

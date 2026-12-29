@@ -1194,6 +1194,8 @@ impl SimDriver {
                 let event = TurnEvent::CompactionCommit {
                     turn_id,
                     instructions: Some("sim compaction".to_owned()),
+                    summary: None,
+                    retain_tokens: 16000,
                     candidates,
                 };
                 self.execute_event(event, crash_pick).await
@@ -1351,6 +1353,8 @@ impl SimDriver {
                     turn_id: Some(turn_id.clone()),
                     instructions: None,
                     candidates: Vec::new(),
+                    summary: None,
+                    retain_tokens: 16000,
                 },
                 TurnEvent::ModelCompleted {
                     turn_id: turn_id.clone(),
