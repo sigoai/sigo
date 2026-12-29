@@ -14,6 +14,7 @@ import { connectorCardEntries } from "./entries/connector-card.tsx";
 import { connectorDialogEntries } from "./entries/connector-dialog.tsx";
 import { connectorsPageEntries } from "./entries/connectors-page.tsx";
 import { connectorEntries } from "./entries/connectors.tsx";
+import { earlierVersionsEntries } from "./entries/earlier-versions.tsx";
 import { formEntries } from "./entries/forms.tsx";
 import { layoutEntries } from "./entries/layout.tsx";
 import { lendingEntries } from "./entries/lending.tsx";
@@ -28,6 +29,7 @@ import { statusPickerEntries } from "./entries/status-picker.tsx";
 import { subTaskEntries } from "./entries/sub-tasks.tsx";
 import { taskActivityEntries } from "./entries/task-activity.tsx";
 import { taskListViewEntries } from "./entries/task-list-views.tsx";
+import { versionPreviewEntries } from "./entries/version-preview.tsx";
 import { workspaceShareEntries } from "./entries/workspace-share.tsx";
 import { workspaceSyncStoppedEntries } from "./entries/workspace-sync-stopped.tsx";
 import type { GalleryEntry } from "./entry.ts";
@@ -47,6 +49,7 @@ export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...connectorDialogEntries,
   ...connectorEntries,
   ...connectorsPageEntries,
+  ...earlierVersionsEntries,
   ...formEntries,
   ...layoutEntries,
   ...lendingEntries,
@@ -64,5 +67,6 @@ export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...taskActivityEntries,
   ...taskListViewEntries,
   ...workspaceSyncStoppedEntries,
+  ...versionPreviewEntries,
   ...workspaceShareEntries,
 };

@@ -592,7 +592,7 @@ describe("TaskDetailView", () => {
     expect(screen.queryByRole("menuitem", { name: /Cancel Task/ })).toBeNull();
   });
 
-  it("renders Description history panel on narrow viewports and excludes Copy branch name from More actions", async () => {
+  it("renders Earlier versions panel on narrow viewports and excludes Copy branch name from More actions", async () => {
     const task = makeTask({ id: "t-41", title: "Fix Safari pay click" });
     const session = await createSeededSession({ tasks: [task] });
     sessions.push(session);
@@ -604,10 +604,10 @@ describe("TaskDetailView", () => {
       forceNarrow: true,
       eventsOverride: [],
       renderHistoryPanel: ({ isNarrow, onClose }) => (
-        <aside aria-label="Description history" data-narrow={String(isNarrow)}>
-          <h2>Description history</h2>
+        <aside aria-label="Earlier versions" data-narrow={String(isNarrow)}>
+          <h2>Earlier versions</h2>
           <button type="button" onClick={onClose}>
-            Close description history
+            Close earlier versions
           </button>
         </aside>
       ),
@@ -615,14 +615,14 @@ describe("TaskDetailView", () => {
 
     await user.click(screen.getByRole("button", { name: "More actions" }));
     expect(screen.queryByRole("menuitem", { name: /Copy branch name/ })).toBeNull();
-    await user.click(screen.getByRole("menuitem", { name: "Show description history" }));
+    await user.click(screen.getByRole("menuitem", { name: "Earlier versions" }));
 
-    const historyPanel = screen.getByRole("complementary", { name: "Description history" });
+    const historyPanel = screen.getByRole("complementary", { name: "Earlier versions" });
     expect(historyPanel).toBeVisible();
     expect(historyPanel).toHaveAttribute("data-narrow", "true");
 
-    await user.click(screen.getByRole("button", { name: "Close description history" }));
-    expect(screen.queryByRole("complementary", { name: "Description history" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Close earlier versions" }));
+    expect(screen.queryByRole("complementary", { name: "Earlier versions" })).toBeNull();
   });
 
   it("preserves departed assignee display name with Former member badge on assigned Activity events", async () => {
@@ -707,10 +707,10 @@ describe("TaskDetailView", () => {
         </div>
       ),
       renderHistoryPanel: ({ onClose }) => (
-        <aside aria-label="Description history">
-          <h2>Description history</h2>
+        <aside aria-label="Earlier versions">
+          <h2>Earlier versions</h2>
           <button type="button" onClick={onClose}>
-            Close description history
+            Close earlier versions
           </button>
         </aside>
       ),
@@ -721,13 +721,13 @@ describe("TaskDetailView", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "More actions" }));
-    await user.click(screen.getByRole("menuitem", { name: "Show description history" }));
+    await user.click(screen.getByRole("menuitem", { name: "Earlier versions" }));
 
-    expect(screen.getByRole("complementary", { name: "Description history" })).toBeVisible();
+    expect(screen.getByRole("complementary", { name: "Earlier versions" })).toBeVisible();
     expect(screen.queryByRole("complementary", { name: "Properties" })).toBeNull();
     expect(screen.getByTestId("custom-collab-editor")).toHaveTextContent("Previewing revision");
 
-    await user.click(screen.getByRole("button", { name: "Close description history" }));
+    await user.click(screen.getByRole("button", { name: "Close earlier versions" }));
     expect(screen.getByRole("complementary", { name: "Properties" })).toBeVisible();
   });
 

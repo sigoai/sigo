@@ -56,8 +56,8 @@ export interface CollabRoomIdentity {
 export type RestoreCollabRevisionResult =
   | {
       readonly ok: true;
-      readonly revision: CollabRevisionSummary;
-      readonly markdown: string;
+      readonly revision: CollabRevisionSummary | null;
+      readonly undoRevisionId: string | null;
     }
   | {
       readonly ok: false;

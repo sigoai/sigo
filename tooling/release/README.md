@@ -15,6 +15,20 @@ current release path, revert the relevant changes in a new commit on main. The
 `rollback` action reactivates the recorded, verified Worker versions by ID. D1
 migrations stay forward-only.
 
+## Release notes for Earlier versions (SIGO-1434)
+
+Before merging, confirm with the release owner that production Workspaces can lose
+all previous markdown versions. The migration discards these versions and queues
+their R2 bodies for deletion. A Worker rollback cannot recover them. Current content
+stays intact. Each nonempty Document, Task description and Project brief gets a
+starting version on first load.
+
+Publish Desktop before deploying the Service in the same rollout. Coordinate this
+order before the automatic release on main. Older Desktop builds omit
+`Sigo-Collab-Contract` and cannot handle the new response or HTTP 426. Anyone
+seeing a history loading error on an older build should update Desktop.
+See [ADR-0121](../../docs/adr/0121-document-revisions.md).
+
 ## Promotion flow
 
 The Release workflow uses the same path for a green push to `main` and

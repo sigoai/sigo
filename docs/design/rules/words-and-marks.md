@@ -38,6 +38,17 @@ One set of words for people and Bots, on every surface ([0065](../decisions/0065
 
 A Workspace, a computer and a Bot have an owner. A Project has a `Lead`.
 
+## Versions of a text
+
+A Document, the description of a Task and the brief of a Project have **Earlier versions** ([0077](../decisions/0077-workspace-documents-screen.md#earlier-versions-m2), which has every sentence). A version is called by its name, or by what changed: `Edited two parts`. The present one is `Now`. What it added is `Added`, what it took out `Removed`.
+
+| Say                                   | Not                                      |
+| ------------------------------------- | ---------------------------------------- |
+| `Earlier versions`, `version`         | `History`, `revision`, `snapshot`, `#12` |
+| `Restore this version`, `Back to now` | `Revert`, `Roll back`, `Exit preview`    |
+| `Name this version`                   | `Pin`, `Tag`, `Save version`             |
+| `This is how it was 2 hours ago`      | `Viewing`, `Read-only`                   |
+
 ## Connectors
 
 What a Bot may use outside Sigo is a **connector** ([0218](../decisions/0218-connectors.md)). The same words on every platform:

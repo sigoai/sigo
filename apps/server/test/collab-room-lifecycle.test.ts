@@ -8,6 +8,7 @@ import {
   clearAllCollabStorage,
   getCollabRevision,
   listCollabRevisions,
+  nameCollabRevision,
   openCollabDocument,
   restoreCollabRevision,
   type CollabSessionError,
@@ -98,6 +99,14 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
       await Promise.all([botClientA.synced, botClientB.synced]);
       await expect.poll(() => botClientA.getMarkdown()).toBe(seedMarkdown);
       await expect.poll(() => botClientB.getMarkdown()).toBe(seedMarkdown);
+      const history = await listCollabRevisions({
+        workspaceId: workspace.id,
+        roomId: botRoomId,
+        serviceOrigin: service.origin.origin,
+        getToken: () => alice.sessionToken,
+        fetch: createMiniflareFetch(service),
+      });
+      expect(history.revisions).toMatchObject([{ revisionNumber: 1, cause: "start" }]);
       // Confirm no duplicate heading occurred.
       expect(botClientA.getMarkdown().split("# Bot spec").length - 1).toBe(1);
     } finally {
@@ -147,7 +156,151 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
     }
   });
 
-  it("writes back markdown snapshots, closes Description revisions on room empty and idle alarm, restores history as a new revision, and enforces 512 KB cap", async () => {
+  it("closes continuous edits and sweeps old R2 versions without changing live content or recent restores", async () => {
+    const service = await startService({ collabHost: true });
+    activeService = service;
+    const d1 = await service.d1();
+
+    const alice = await createTestAccount(d1, { name: "Alice", email: "alice@example.com" });
+    const workspace = await createWorkspaceViaApi(service, alice.sessionToken, {
+      name: "Revisions",
+      key: "REV",
+    });
+
+    const syncSession = openWorkspaceSyncSession({
+      workspaceId: workspace.id,
+      serviceOrigin: service.origin.origin,
+      getToken: () => alice.sessionToken,
+      collections: [testTasksCollection],
+      connectWebSocket: createMiniflareSyncConnector(service),
+      fetch: createMiniflareFetch(service),
+    });
+    await syncSession.ready;
+
+    const taskId = "task-rev-1";
+    const roomId = formatTaskDescriptionRoomId(taskId);
+    await syncSession.mutate({
+      mutationId: "create-rev-task",
+      type: "collab_test.create",
+      payload: { id: taskId, title: "Revision test task" },
+    });
+
+    const apiFetch = createMiniflareFetch(service);
+    const revApiOpts = {
+      serviceOrigin: service.origin.origin,
+      workspaceId: workspace.id,
+      roomId,
+      getToken: () => alice.sessionToken,
+      fetch: apiFetch,
+    };
+
+    const minute = 60_000;
+    const day = 1440 * minute;
+    const start = Math.ceil(Date.now() / day) * day;
+    const tick = async (elapsed: number) => {
+      const response = await service.fetch(
+        `/__test/tick?workspaceId=${workspace.id}&roomId=${encodeURIComponent(roomId)}&now=${start + elapsed}`,
+        { method: "POST" },
+      );
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const open = () =>
+      openCollabDocument({
+        ...revApiOpts,
+        persistence: false,
+        connectWebSocket: createMiniflareCollabConnector(service),
+      });
+    const writer = open();
+    const reader = open();
+    const history = async () => (await listCollabRevisions(revApiOpts)).revisions;
+    const edit = async (text: string) => {
+      writer.setMarkdown(text);
+      await expect.poll(() => reader.getMarkdown(), { interval: 10 }).toBe(text);
+    };
+    try {
+      await Promise.all([writer.synced, reader.synced]);
+      let written = 0;
+      let read = 0;
+      writer.subscribeRevisions(() => written++);
+      reader.subscribeRevisions(() => read++);
+      expect(await tick(0)).toEqual({ nextSweep: null });
+      for (let i = 0; i < 30; i += 4) {
+        await tick(i * minute);
+        await edit("Draft " + i);
+      }
+      await edit("x".repeat(34_000));
+      await tick(30 * minute - 1);
+      expect(await history()).toHaveLength(0);
+      const due = day + 30 * minute;
+      expect(await tick(30 * minute)).toEqual({ nextSweep: start + due });
+      await expect.poll(() => [written, read]).toEqual([1, 1]);
+      const [first] = await history();
+      if (!first) throw new Error("Missing continuous edit revision.");
+      const key = `workspaces/${workspace.id}/revisions/${first.id}.json`;
+      const bucket = await service.r2();
+      expect(await bucket.head(key)).not.toBeNull();
+      for (let i = 1; i <= 33; i++) {
+        await edit("Checkpoint " + i);
+        await tick((30 + 5 * i) * minute);
+      }
+      await tick(30 * day + 30 * minute);
+      expect(await history()).toHaveLength(34);
+      await edit("Recent");
+      await tick(30 * day + 35 * minute);
+      const [recent] = await history();
+      if (!recent) throw new Error("Missing recent version.");
+      await edit("Current");
+      await tick(30 * day + 40 * minute);
+      const cleanup = 31 * day + 30 * minute;
+      expect(await tick(cleanup)).toEqual({ nextSweep: start + cleanup + 1000 });
+      expect((await history()).map((r) => r.revisionNumber)).toEqual([36, 35, 34, 33]);
+      await syncSession.mutate({
+        mutationId: "between-batches",
+        type: "collab_test.create",
+        payload: { id: "another-task", title: "Created between batches" },
+      });
+      expect(await tick(cleanup + 1000)).toEqual({ nextSweep: start + cleanup + 1000 + day });
+      expect((await history()).map((r) => r.revisionNumber)).toEqual([36, 35, 34]);
+      expect(await bucket.head(key)).toBeNull();
+      expect(reader.getMarkdown()).toBe("Current");
+      const priorCount = read;
+      await restoreCollabRevision({ ...revApiOpts, revisionId: recent.id });
+      await expect.poll(() => reader.getMarkdown()).toBe("Recent");
+      await expect.poll(() => written > priorCount && read > priorCount).toBe(true);
+      const name = (revisionId: string | null, label: string) =>
+        nameCollabRevision({ ...revApiOpts, revisionId, name: label });
+      await expect(name(null, "x".repeat(81))).rejects.toMatchObject({ status: 400 });
+      await edit("Before release");
+      await name(null, "  Before   release ");
+      const [named] = await history();
+      expect(named).toMatchObject({ revisionNumber: 38, name: "Before release" });
+      if (!named) throw new Error("Missing named revision.");
+      await expect(
+        getCollabRevision({ ...revApiOpts, revisionId: named.id }),
+      ).resolves.toMatchObject({
+        body: {
+          content: [
+            expect.objectContaining({ content: [{ type: "text", text: "Before release" }] }),
+          ],
+        },
+      });
+      await name(null, "Release");
+      expect((await history())[0]).toMatchObject({ id: named.id, name: "Release" });
+      await name(named.id, "   ");
+      expect((await history())[0]?.name).toBeNull();
+      const beforeName = read;
+      await name(recent.id, "x".repeat(80));
+      await expect.poll(() => written > beforeName && read > beforeName).toBe(true);
+      expect((await history()).find((v) => v.id === recent.id)?.name).toBe("x".repeat(80));
+    } finally {
+      await writer.destroy();
+      await reader.destroy();
+      syncSession.close();
+    }
+  });
+
+  it("writes back markdown snapshots, closes Document revisions on room empty and idle alarm, restores history as a new revision, and enforces 512 KB cap", async () => {
     const service = await startService({ collabHost: true });
     activeService = service;
     const d1 = await service.d1();
@@ -187,6 +340,32 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
       fetch: apiFetch,
     };
 
+    const path = `${collabRoomPath(workspace.id, roomId)}/revisions`;
+    for (const suffix of ["", "/rev-1", "/rev-1/restore"]) {
+      for (const version of [undefined, "2"]) {
+        const refusal = await service.fetch(path + suffix, {
+          method: suffix.endsWith("/restore") ? "POST" : "GET",
+          headers: {
+            Authorization: `Bearer ${alice.sessionToken}`,
+            ...(version && { "Sigo-Collab-Contract": version }),
+          },
+        });
+        expect(refusal.status).toBe(426);
+        expect(await refusal.json()).toEqual({ type: "upgrade_required", requiredVersion: 1 });
+      }
+    }
+    const preflight = await service.fetch(path, {
+      method: "OPTIONS",
+      headers: {
+        Origin: "sigo-app://web",
+        "Access-Control-Request-Method": "GET",
+        "Access-Control-Request-Headers": "Sigo-Collab-Contract",
+      },
+    });
+    expect(preflight.headers.get("Access-Control-Allow-Headers")?.toLowerCase()).toContain(
+      "sigo-collab-contract",
+    );
+
     // 1. Both Alice and Bob edit -> markdown snapshot back-written and broadcast to Workspace sync client!
     const clientA = openCollabDocument({
       workspaceId: workspace.id,
@@ -217,33 +396,53 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
       .poll(() => tasksCollection.get(taskId)?.descriptionMarkdown, { timeout: 3_000 })
       .toContain("Version one by Bob");
 
-    // 2. Both leave (room empties) -> closes Description revision #1 listing BOTH Alice and Bob!
+    const initialMarkdown = clientA.getMarkdown();
+    // 2. Both leave (room empties) -> closes Document revision #1 listing BOTH Alice and Bob!
     await clientA.destroy();
     await clientB.destroy();
 
     await expect
-      .poll(async () => (await listCollabRevisions(revApiOpts)).length, { timeout: 3_000 })
+      .poll(async () => (await listCollabRevisions(revApiOpts)).revisions.length, {
+        timeout: 3_000,
+      })
       .toBe(1);
     const revsAfterEmpty = await listCollabRevisions(revApiOpts);
-    const rev1 = revsAfterEmpty[0];
+    const rev1 = revsAfterEmpty.revisions[0];
     expect(rev1).toBeDefined();
     if (!rev1) return;
     expect(rev1.revisionNumber).toBe(1);
-    expect([...rev1.editorAccountIds].sort()).toEqual([alice.accountId, bob.accountId].sort());
-    expect(rev1.editorNames).toEqual({
-      [alice.accountId]: "Alice",
-      [bob.accountId]: "Bob",
-    });
+    expect(rev1.cause).toBe("edit");
+    expect(rev1.editors).toHaveLength(2);
+    expect(rev1.editors).toEqual(
+      expect.arrayContaining([
+        { kind: "member", accountId: alice.accountId, name: "Alice" },
+        { kind: "member", accountId: bob.accountId, name: "Bob" },
+      ]),
+    );
 
     const rev1Detail = await getCollabRevision({ ...revApiOpts, revisionId: rev1.id });
-    expect(rev1Detail.markdown).toContain("Version one by Alice");
-    expect(rev1Detail.markdown).toContain("Version one by Bob");
-    expect(rev1Detail.editorNames).toEqual({
-      [alice.accountId]: "Alice",
-      [bob.accountId]: "Bob",
+    expect(rev1Detail).toMatchObject({
+      ...rev1,
+      title: null,
+      body: {
+        type: "doc",
+        content: expect.arrayContaining([
+          expect.objectContaining({
+            type: "paragraph",
+            content: [{ type: "text", text: "Version one by Alice" }],
+          }),
+          expect.objectContaining({
+            type: "paragraph",
+            content: [{ type: "text", text: "Version one by Bob" }],
+          }),
+        ]),
+      },
+    });
+    await expect(listCollabRevisions({ ...revApiOpts, before: 0 })).rejects.toMatchObject({
+      status: 400,
     });
 
-    // 3. Reconnect and edit while STAYING connected -> idle DO alarm closes Description revision #2!
+    // 3. Reconnect and edit while STAYING connected -> idle DO alarm closes Document revision #2!
     const errorsA: CollabSessionError[] = [];
     const clientA2 = openCollabDocument({
       workspaceId: workspace.id,
@@ -260,23 +459,51 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
 
       // Wait for idle alarm (800ms in collab-host test worker) to close revision #2!
       await expect
-        .poll(async () => (await listCollabRevisions(revApiOpts)).length, { timeout: 4_000 })
+        .poll(async () => (await listCollabRevisions(revApiOpts)).revisions.length, {
+          timeout: 4_000,
+        })
         .toBe(2);
-      const revsAfterIdle = await listCollabRevisions(revApiOpts);
-      expect(revsAfterIdle[0]?.revisionNumber).toBe(2);
-      expect(revsAfterIdle[0]?.editorAccountIds).toEqual([alice.accountId]);
+      const {
+        revisions: [second],
+      } = await listCollabRevisions(revApiOpts);
+      expect(second).toMatchObject({
+        revisionNumber: 2,
+        editors: [{ kind: "member", accountId: alice.accountId, name: "Alice" }],
+      });
+      await expect(listCollabRevisions({ ...revApiOpts, before: 2 })).resolves.toEqual({
+        revisions: [rev1],
+        nextCursor: null,
+      });
 
-      // 4. Restore revision #1 -> live client reverts to rev1 text AND rev #3 is appended (rev1 & rev2 untouched)!
-      const restored = await restoreCollabRevision({ ...revApiOpts, revisionId: rev1.id });
-      expect(restored.revision.revisionNumber).toBe(3);
-      expect(restored.markdown).toBe(rev1Detail.markdown);
-      await expect.poll(() => clientA2.getMarkdown()).toBe(rev1Detail.markdown);
+      // Restore the first revision, preserving both originals and the previous revision for Undo.
+      const target = { ...revApiOpts, revisionId: rev1.id };
+      await expect(
+        restoreCollabRevision({ ...target, revisionId: "missing" }),
+      ).rejects.toMatchObject({ status: 404 });
+      const restored = await restoreCollabRevision(target);
+      expect(restored).toMatchObject({
+        revision: { revisionNumber: 3, cause: "restore", restoredFromId: rev1.id },
+        undoRevisionId: second?.id,
+      });
+      await expect.poll(() => clientA2.getMarkdown()).toBe(initialMarkdown);
+      await expect(restoreCollabRevision(target)).resolves.toEqual({
+        revision: null,
+        undoRevisionId: null,
+      });
+      const { revisions } = await listCollabRevisions(revApiOpts);
+      expect(revisions.map((r) => r.revisionNumber)).toEqual([3, 2, 1]);
+      await expect(getCollabRevision(target)).resolves.toEqual(rev1Detail);
 
-      const revsAfterRestore = await listCollabRevisions(revApiOpts);
-      expect(revsAfterRestore.map((r) => r.revisionNumber)).toEqual([3, 2, 1]);
-      expect((await getCollabRevision({ ...revApiOpts, revisionId: rev1.id })).markdown).toBe(
-        rev1Detail.markdown,
-      );
+      // Undo includes the edit that had not settled when the restore was requested.
+      clientA2.appendParagraph("Pending before restore");
+      await expect
+        .poll(() => tasksCollection.get(taskId)?.descriptionMarkdown)
+        .toContain("Pending before restore");
+      const pending = await restoreCollabRevision(target);
+      if (!pending.undoRevisionId) throw new Error("Missing Undo revision.");
+      await expect.poll(() => clientA2.getMarkdown()).toBe(initialMarkdown);
+      await restoreCollabRevision({ ...revApiOpts, revisionId: pending.undoRevisionId });
+      await expect.poll(() => clientA2.getMarkdown()).toContain("Pending before restore");
 
       // 5. Attempting an edit > 512 KB is rejected by server and client receives explicit reason!
       clientA2.appendParagraph("z".repeat(COLLAB_MAX_STATE_BYTES + 8 * 1024));
@@ -513,7 +740,7 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
       connectWebSocket: createMiniflareCollabConnector(service),
     });
     await closedClient.synced;
-    closedClient.appendParagraph("Written before going idle");
+    closedClient.appendParagraph("Written before going idle".repeat(1500));
     await expect.poll(() => roomHasStoredState(service, workspace.id, closedRoomId)).toBe(true);
     await closedClient.destroy();
 
@@ -573,6 +800,30 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
       expect(await readRpcCount(openRoomId)).toBe(1);
       expect(await readRpcCount(closedRoomId)).toBe(0);
 
+      const guest = {
+        serviceOrigin: service.origin.origin,
+        workspaceId: workspace.id,
+        roomId: closedRoomId,
+        getToken: () => member.sessionToken,
+        fetch: createMiniflareFetch(service),
+      };
+      const {
+        revisions: [revision],
+      } = await listCollabRevisions(guest);
+      if (!revision) throw new Error("Expected a saved revision.");
+      const guestTarget = { ...guest, revisionId: revision.id };
+      const detail = await getCollabRevision(guestTarget);
+      expect(detail).toMatchObject(revision);
+      const bucket = await service.r2();
+      const key = `workspaces/${workspace.id}/revisions/${revision.id}.json`;
+      const overflow = await bucket.get(key);
+      expect(overflow?.httpMetadata?.contentType).toBe("application/json");
+      expect(await overflow?.json()).toEqual(detail.body);
+      await expect(nameCollabRevision({ ...guestTarget, name: "Test" })).rejects.toMatchObject({
+        status: 403,
+      });
+      await expect(restoreCollabRevision(guestTarget)).rejects.toMatchObject({ status: 403 });
+
       // Remove member: ONLY openRoomId receives disconnectMember; closedRoomId is STILL untouched (count stays 0).
       const removeRes = await service.fetch(
         `/v1/workspaces/${workspace.id}/members/${member.accountId}`,
@@ -586,6 +837,13 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
       expect(await readRpcCount(openRoomId)).toBe(2);
       expect(await readRpcCount(closedRoomId)).toBe(0);
 
+      await expect(listCollabRevisions(guest)).rejects.toMatchObject({ status: 404 });
+      await expect(getCollabRevision(guestTarget)).rejects.toMatchObject({ status: 404 });
+      await expect(nameCollabRevision({ ...guestTarget, name: "Test" })).rejects.toMatchObject({
+        status: 404,
+      });
+      await expect(restoreCollabRevision(guestTarget)).rejects.toMatchObject({ status: 404 });
+
       // Even after the member departed, the closed revision on closedRoomId still preserves their display name!
       const closedRevs = await listCollabRevisions({
         serviceOrigin: service.origin.origin,
@@ -594,8 +852,10 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
         getToken: () => owner.sessionToken,
         fetch: createMiniflareFetch(service),
       });
-      expect(closedRevs).toHaveLength(1);
-      expect(closedRevs[0]?.editorNames).toEqual({ [member.accountId]: "Departing" });
+      expect(closedRevs.revisions).toHaveLength(1);
+      expect(closedRevs.revisions[0]?.editors).toEqual([
+        { kind: "member", accountId: member.accountId, name: "Departing" },
+      ]);
 
       // Purge the closed task -> closedRoomId IS still purged because onEntityPurged queries ALL registered rooms!
       expect(await roomHasStoredState(service, workspace.id, closedRoomId)).toBe(true);
@@ -605,6 +865,7 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
         payload: { id: closedTaskId },
       });
       expect(await roomHasStoredState(service, workspace.id, closedRoomId)).toBe(false);
+      expect(await bucket.get(key)).toBeNull();
     } finally {
       await openClient.destroy();
       syncSession.close();

@@ -3,7 +3,7 @@ import { HibernationPlugin } from "@orpc/server/hibernation";
 import { RPCHandler as WebSocketRPCHandler } from "@orpc/server/websocket";
 import { readAccountProfiles } from "@sigo/accounts/server";
 import type { CollabAdmissionResult, CollabRoomIdentity } from "@sigo/collab/room";
-import { type CollabRevisionDetail, type CollabRevisionSummary } from "@sigo/collab/schema";
+import type { CollabRevisionDetail, CollabRevisionSummary } from "@sigo/collab/schema";
 import type { CollabAttachmentRefStore, CollabRevisionStore } from "@sigo/collab/server";
 import { openDurableObjectSqliteStore, type SqliteStore } from "@sigo/sqlite-store";
 import { UPDATE_TASK_MUTATION } from "@sigo/tasks/contract";
@@ -39,9 +39,11 @@ import {
   evaluateCollabAdmission,
   executeCollabTaskMutation,
   recordCollabRevisionWithMemberNames,
+  ensureRevisionSweep,
   registerCollabAttachmentUpload,
   reserveCollabTaskDescriptionWrite,
   undoCollabDescriptionConversion,
+  type NameRevisionInput,
   type RecordCollabRevisionInput,
   type TaskDescriptionWrite,
 } from "./workspace-store-collab.ts";
@@ -119,6 +121,8 @@ export class WorkspaceStore extends WorkspaceStoreWithExplainers {
     await this.ctx.blockConcurrencyWhile(async () => {
       if (this.migratedInInstance) return;
       this.kernel.ensureMigrated();
+      // Migration can leave R2 cleanup work even when no new edit ever arrives.
+      if (this.env.COLLAB_ROOM) await ensureRevisionSweep(this.kernel, this.revisions, this.now());
       this.migratedInInstance = true;
     });
   }
@@ -318,11 +322,11 @@ export class WorkspaceStore extends WorkspaceStoreWithExplainers {
     });
   }
 
-  /** Persists a closed Description revision in `collab_revisions` (offloading oversized bodies to R2). */
+  /** Persists a closed Document revision in `collab_revisions` (offloading oversized bodies to R2). */
   async recordCollabRevision(
     workspaceId: string,
     input: RecordCollabRevisionInput,
-  ): Promise<CollabRevisionSummary> {
+  ): Promise<CollabRevisionSummary | null> {
     await this.ensureReady(workspaceId);
     return recordCollabRevisionWithMemberNames(
       this.kernel,
@@ -333,21 +337,22 @@ export class WorkspaceStore extends WorkspaceStoreWithExplainers {
     );
   }
 
-  /** Lists Description revisions for a room (newest first). */
-  async listCollabRevisions(
-    workspaceId: string,
-    roomId: string,
-    limit?: number,
-  ): Promise<CollabRevisionSummary[]> {
+  async nameCollabRevision(workspaceId: string, input: NameRevisionInput) {
     await this.ensureReady(workspaceId);
-    return this.revisions.listRevisions(roomId, limit);
+    return this.revisions.nameRevision(input.roomId, input.revisionId, input.name);
   }
 
-  /** Reads a single Description revision (including R2-stored bodies). */
+  /** Lists Document revisions for a room (newest first). */
+  async listCollabRevisions(workspaceId: string, roomId: string, before?: number) {
+    await this.ensureReady(workspaceId);
+    return this.revisions.listRevisions(roomId, before);
+  }
+
+  /** Reads a single Document revision (including R2-stored bodies). */
   async getCollabRevision(
     workspaceId: string,
     revisionId: string,
-    roomId?: string,
+    roomId: string,
   ): Promise<CollabRevisionDetail | null> {
     await this.ensureReady(workspaceId);
     return this.revisions.getRevision(revisionId, roomId);

@@ -483,10 +483,6 @@ _Avoid_: Sub-tasks (for checklist items), acceptance criteria field
 Who has a Task: a Workspace member with the `Owner` or `Member` role, or a Bot of such a member, and at most one of them. Guests are never Assignees. The Assignee is also the **Supervisor** of the work on the Task. A Bot has one owner, so an assigned Task always has one person behind it, the member or the Bot's owner, who reviews its results. A Task without an Assignee is unassigned, and no work runs on it. When a member leaves the Workspace or becomes a Guest, their live Tasks and those of their Bots are unassigned. A **Local Task** is always assigned, to the owner of its computer or to one of their Bots there. In UI: `Assign to <name>`, `Assign to me`, `Unassign`, `Unassigned` ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), Workspace Tasks support assignment to members. Local Tasks support assignment and supervision by a person or a Bot).
 _Avoid_: Task owner, owner (of a Task: a Workspace, a computer and a Bot have owners), delegate (as a field), responsible
 
-**Description revision**:
-One settled version of a Task's description, listed in `Show description history`. A revision closes when nobody has edited the description for five minutes or everyone has left it, and it is attributed to every person and Bot who edited it since the previous revision.
-_Avoid_: Description version, edit (as a noun)
-
 **Label**:
 A named, colored word from a Workspace's own list that its Owner and Members put on Tasks, for example `Bug` or `Safari`. A Task may have several. A label belongs to the Workspace, not to the Task, so renaming it changes it on every Task. Its optional description says when to use it, for people and agents alike. Labels are only for Tasks ([ADR-0076](./docs/adr/0076-task-labels.md)).
 _Avoid_: Tag, category
@@ -576,8 +572,8 @@ A shared set of **Frames** on one Workspace that Bots generate and members revie
 _Avoid_: Design file, design board (a `.dc.html` file), artboard, canvas
 
 **Document revision**:
-An immutable, numbered (`#12`), optionally named version of a Document that closes when editing settles, before a Suggestion is applied, and before a restore, attributed to every person and Bot who edited since the previous one. Restoring an older revision creates a new revision. Not the same as a **Delivery revision** (`r1`).
-_Avoid_: Version (alone), draft, save
+A saved version of a Document (including its title), a Task description or a Project brief. Its content is immutable. The editors are the people who contributed since the preceding version. A member can name a version or restore it as a new one. The UI calls this history `Earlier versions` and shows no numbers ([ADR-0121](./docs/adr/0121-document-revisions.md)).
+_Avoid_: Description revision, Delivery revision (for document content), revision in UI copy
 
 **Design revision**:
 An immutable, numbered, author-attributed save of a Design. Concurrent saves to different Frames merge; a save that changes the same Frame as a newer revision is rejected as a conflict and the author chooses `Keep mine` or `Keep theirs`.

@@ -12,6 +12,7 @@ import {
   hydrateLocalCollabDoc,
   replayAndBuildRecoveryHandles,
   resolveClientSessionId,
+  sessionListeners,
   swapCollabBundle,
 } from "./client-session-helpers.ts";
 import {
@@ -105,15 +106,10 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
   });
   synced.catch(() => {});
 
-  const listeners = new Set<() => void>();
-  const awarenessListeners = new Set<() => void>();
-  const notify = () => {
-    for (const listener of listeners) listener();
-  };
-
-  const notifyAwareness = () => {
-    for (const listener of awarenessListeners) listener();
-  };
+  const listeners = sessionListeners();
+  const revisionListeners = sessionListeners();
+  const awarenessListeners = sessionListeners();
+  const { notify } = listeners;
 
   let connectionManager: ReturnType<typeof createCollabConnectionManager> | null = null;
 
@@ -143,7 +139,7 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     isDestroyed: () => destroyed,
     socket: () => connectionManager?.getActiveSocket() ?? null,
     notify,
-    notifyAwareness,
+    notifyAwareness: awarenessListeners.notify,
     onLocalEdit: (sent) => syncState.recordLocalEdit(sent),
     onStateBytesChange: (bytes) => syncState.updateStateBytes(bytes),
     onPersistSuccess: (seq) => syncState.recordPersistSuccess(seq),
@@ -211,6 +207,7 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
         options.onError?.(error);
       },
       ...(options.onReadOnlyChange && { onReadOnlyChange: options.onReadOnlyChange }),
+      onRevisionsChanged: revisionListeners.notify,
       onGeneration: (generation) => {
         if (pendingRecovery) {
           pendingRecovery.targetGeneration = generation;
@@ -356,14 +353,9 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     getGeneration: () => currentGeneration,
     isReadOnly: () => readOnly,
     getReadOnlyReason: () => readOnlyReason,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
-    subscribeAwareness: (listener) => {
-      awarenessListeners.add(listener);
-      return () => void awarenessListeners.delete(listener);
-    },
+    subscribe: listeners.subscribe,
+    subscribeRevisions: revisionListeners.subscribe,
+    subscribeAwareness: awarenessListeners.subscribe,
     setLocalUser: (user) => bundle.awareness.setLocalStateField("user", user),
     setLocalSelection: (selection) => bundle.awareness.setLocalStateField("cursor", selection),
     getRemoteStates: () => readRemotePresences(bundle.awareness, bundle.doc.clientID),
@@ -406,6 +398,7 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
       failSynced("closed");
       setStatus("closed");
       listeners.clear();
+      revisionListeners.clear();
       awarenessListeners.clear();
     },
   };
@@ -421,12 +414,7 @@ export {
   type CollabOfflineSyncResult,
   type SyncOfflineCollabDocumentOptions,
 } from "./client-offline-sync.ts";
-export {
-  getCollabRevision,
-  listCollabRevisions,
-  restoreCollabRevision,
-  type CollabRevisionApiOptions,
-} from "./client-revisions.ts";
+export * from "./client-revisions.ts";
 export {
   createCollabBindingExtensions,
   persistLocalCollabMarkdown,

@@ -354,3 +354,120 @@ test("Integrated Project lifecycle, two editors, offline sync and Guest permissi
   test.setTimeout(120_000);
   await verifyProjectAcceptance(browser, "web", info);
 });
+
+async function openVersions(page: Page) {
+  await page.getByRole("button", { name: "Project actions" }).click();
+  await page.getByRole("menuitem", { name: "Earlier versions" }).click();
+  return page.getByRole("complementary", { name: "Earlier versions" });
+}
+
+test("Project brief versions", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const fixture = await startProjectAcceptance(browser);
+  try {
+    const owner = await fixture.openOwner();
+    await createProject(owner, initialName);
+    await owner.getByRole("button", { name: "Project actions" }).click();
+    await captureProjectDesign(owner, "web", "DeskProjectDetail", { state: "menu", width: "wide" });
+    await owner.getByRole("menuitem", { name: "Earlier versions" }).click();
+    const panel = owner.getByRole("complementary", { name: "Earlier versions" });
+    await expect(panel).toContainText("What was here before appears after a change.");
+    const editor = owner.getByRole("textbox", { name: "Project brief editor" });
+    await editor.fill(initialBrief, { timeout: 5000 });
+    const guest = await fixture.openGuest();
+    await projectRow(guest, initialName).getByRole("link").click();
+    await guest.route("**/revisions", (route) => route.abort(), { times: 1 });
+    const watcher = await openVersions(guest);
+    await expect(watcher).toContainText("Earlier versions did not load");
+    await watcher.getByRole("button", { name: "Retry" }).click();
+    await expect(watcher).toContainText("Now");
+    const now = panel.getByRole("listitem").first();
+    await now.hover();
+    await now.getByRole("button", { name: "Name this version" }).click();
+    const field = panel.getByRole("textbox", { name: "Name of this version" });
+    await field.fill("First draft");
+    await field.press("Enter");
+    await expect(watcher).toContainText("First draft");
+    await expect(watcher.getByRole("button", { name: "Name this version" })).toHaveCount(0);
+    await captureProjectDesign(owner, "web", "DeskProjectDetail", {
+      state: "history-open",
+      width: "wide",
+    });
+    await appendBrief(editor, "Ready for approval");
+    const current = async () => (await readProjects(fixture))[0]!;
+    await expect.poll(async () => (await current()).briefMarkdown).toContain("Ready for approval");
+    await renameProject(owner, initialName, renamed);
+    await expect.poll(async () => (await current()).name).toBe(renamed);
+    const before = await current();
+    const member = await fixture.openMember();
+    await expect(projectRow(member, renamed)).toBeVisible();
+    await member.keyboard.press(projectMod === "Meta" ? "Meta+k" : "Control+Shift+K");
+    await member
+      .getByRole("dialog", { name: "Command palette" })
+      .getByRole("combobox")
+      .fill("Ready for approval");
+    const match = member.getByRole("option", { name: renamed });
+    await expect(match).toBeVisible();
+    await watcher.getByRole("button", { name: /^First draft/ }).click();
+    await expect(guest.getByRole("document", { name: "Version preview" })).toContainText(
+      initialBrief,
+    );
+    await expect(guest.getByRole("button", { name: "Restore this version" })).toHaveCount(0);
+    await guest.getByRole("button", { name: "Back to now" }).click();
+    await panel.getByRole("button", { name: /^First draft/ }).click();
+    const preview = owner.getByRole("document", { name: "Version preview" });
+    await expect(preview).toContainText(initialBrief);
+    await expect(preview).not.toContainText("Ready for approval");
+    await captureProjectDesign(owner, "web", "DeskProjectDetail", {
+      state: "history",
+      width: "wide",
+    });
+    await owner.getByRole("button", { name: "Restore this version" }).click();
+    await expect(editor).toHaveText(initialBrief);
+    await expect(match).toHaveCount(0);
+    await expect(guest.getByRole("region", { name: "Project brief" })).not.toContainText(
+      "Ready for approval",
+    );
+    await expect
+      .poll(current)
+      .toEqual({ ...before, briefMarkdown: initialBrief, updatedAt: expect.any(Number) });
+    await expect(
+      owner.getByRole("status").filter({ hasText: "Restored the version" }),
+    ).toBeVisible();
+    await owner.getByText("Undo", { exact: true }).click();
+    await expect(editor).toContainText("Ready for approval");
+    await expect(match).toBeVisible();
+    await expect.poll(current).toEqual({ ...before, updatedAt: expect.any(Number) });
+    await expect(guest.getByRole("region", { name: "Project brief" })).toContainText(
+      "Ready for approval",
+    );
+    await owner.keyboard.press("Escape");
+    await owner.setViewportSize({ width: 720, height: 900 });
+    await openVersions(owner);
+    await expect(panel).toBeVisible();
+    await captureProjectDesign(owner, "web", "DeskProjectDetail", {
+      state: "history-open",
+      width: "small",
+    });
+    await panel.getByRole("button", { name: /^First draft/ }).click();
+    await expect(panel).toBeHidden();
+    await expect(preview).toContainText(initialBrief);
+    await captureProjectDesign(owner, "web", "DeskProjectDetail", {
+      state: "history",
+      width: "small",
+    });
+    await owner.getByRole("button", { name: "Earlier versions", exact: true }).click();
+    await owner.context().setOffline(true);
+    await expect(panel).toContainText("Earlier versions need a connection");
+    await owner.context().setOffline(false);
+    await expect(panel).toContainText("First draft");
+    await guest.keyboard.press("Escape");
+    await guest.route("**/revisions", (route) =>
+      route.continue({ headers: { ...route.request().headers(), "sigo-collab-contract": "0" } }),
+    );
+    await openVersions(guest);
+    await expect(watcher).toContainText("Update Sigo to see earlier versions");
+  } finally {
+    await fixture.dispose();
+  }
+});

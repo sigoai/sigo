@@ -24,6 +24,24 @@ import {
 import type { CollabSyncStateTracker } from "./client-sync-state.ts";
 import { COLLAB_INITIAL_GENERATION, type CollabReadOnlyReason } from "./schema.ts";
 
+export function sessionListeners(): {
+  subscribe: (listener: () => void) => () => void;
+  notify: () => void;
+  clear: () => void;
+} {
+  const listeners = new Set<() => void>();
+  return {
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    notify: () => {
+      for (const listener of listeners) listener();
+    },
+    clear: () => listeners.clear(),
+  };
+}
+
 export function dispatchServerWireMessage(
   rawJson: string,
   options: {
@@ -32,6 +50,7 @@ export function dispatchServerWireMessage(
     readonly onReadOnlyChange?:
       | ((readOnly: boolean, reason?: CollabReadOnlyReason) => void)
       | undefined;
+    readonly onRevisionsChanged: () => void;
     readonly onGeneration: (generation: number) => void;
     readonly onStaleGeneration: (generation: number | undefined) => void;
   },
@@ -49,6 +68,7 @@ export function dispatchServerWireMessage(
       options.onError?.(error);
     },
     ...(options.onReadOnlyChange && { onReadOnlyChange: options.onReadOnlyChange }),
+    onRevisionsChanged: options.onRevisionsChanged,
     onGeneration: options.onGeneration,
     onStaleGeneration: options.onStaleGeneration,
   });

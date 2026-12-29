@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · EarlierVersions versions of a text</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.ws-quiet:hover{background:var(--fill-hover)!important;color:var(--fg)!important}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="{{stageStyle}}">
+  <!-- Earlier versions (decision 0077): the one list behind the text of a Document, the description of a Task and the brief of a Project. The page beside it shows the chosen version, and the card at its bottom restores it. Two lines a row: the name, or what changed; then who and when. No numbers -->
+  <aside aria-label="Earlier versions" aria-busy="{{busy}}" style="{{panelStyle}}">
+    <h2 style="margin: 0 0 4px; padding: 0 2px 0 10px; height: 30px; flex: none; display: flex; align-items: center; font-size: 13px; line-height: 20px; font-weight: 600"><span style="flex: 1">Earlier versions</span><button type="button" class="ws-quiet" aria-label="Close" aria-keyshortcuts="Escape" title="Close (Esc)" style="width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></h2>
+    <sc-if value="{{rows}}" hint-placeholder-val="{{ true }}">
+    <ul aria-label="Versions, newest first" style="margin: 0; padding: 0; list-style: none">
+      <sc-for list="{{rows}}" as="v" hint-placeholder-count="7"><li style="position: relative">
+        <sc-if value="{{v.shown}}" hint-placeholder-val="{{ true }}"><button type="button" aria-pressed="{{v.on}}" aria-label="{{v.aria}}" title="{{v.tip}}" style="{{v.style}}"><span style="{{v.nameStyle}}">{{v.name}}</span><span style="{{v.byStyle}}">{{v.by}}</span></button></sc-if>
+        <!-- The name is written in place, in the room of the row, so the list does not move -->
+        <sc-if value="{{v.edit}}" hint-placeholder-val="{{ false }}"><div style="height: 50px; box-sizing: border-box; padding: 3px 4px"><div role="textbox" aria-label="Name of this version" aria-invalid="{{v.edit.bad}}" aria-describedby="version-name-hint" style="height: 26px; display: flex; align-items: center; padding: 0 6px; border-radius: var(--radius-inner); background: var(--fill-faint); box-shadow: 0 0 0 2px var(--line-focus)"><span style="white-space: nowrap; overflow: hidden">{{v.edit.text}}</span><span aria-hidden="true" style="width: 1.5px; height: 16px; flex: none; background: var(--accent)"></span><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{v.edit.placeholder}}</span></div><p id="version-name-hint" role="{{v.edit.role}}" style="{{v.edit.hintStyle}}">{{v.edit.hint}}</p></div></sc-if>
+        <sc-if value="{{v.pen}}" hint-placeholder-val="{{ false }}"><button type="button" class="ws-quiet" aria-label="{{v.pen}}" title="{{v.pen}}" style="position: absolute; top: 11px; right: 6px; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.750 2.750l2.500 2.500-7.250 7.250-3.250.750.750-3.250zM9 4.500l2.500 2.500"></path></svg></button></sc-if>
+      </li></sc-for>
+    </ul>
+    </sc-if>
+    <sc-if value="{{bars}}" hint-placeholder-val="{{ false }}"><div role="status" aria-label="{{barsLabel}}"><sc-for list="{{bars}}" as="k" hint-placeholder-count="5"><div style="height: 50px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 11px 10px"><span style="{{k.a}}"></span><span style="{{k.b}}"></span></div></sc-for></div></sc-if>
+    <!-- Words only, as in every empty list inside a page (rule M9): what happened, then what to do -->
+    <sc-if value="{{note}}" hint-placeholder-val="{{ false }}"><div role="{{note.role}}" style="padding: 7px 10px"><sc-if value="{{note.title}}" hint-placeholder-val="{{ true }}"><p style="margin: 0; font-weight: 500">{{note.title}}</p></sc-if><p style="margin: 0; font-size: 12px; line-height: 18px; color: var(--fg-muted)">{{note.text}}</p><sc-if value="{{note.button}}" hint-placeholder-val="{{ false }}"><button type="button" style="height: 28px; margin-top: 10px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500">{{note.button}}</button></sc-if></div></sc-if>
+  </aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["chosen","open","name","rename","name-now","name-failed","first","loading","slow","more","more-failed","failed","offline","update","guest","restored"],"default":"chosen"},"of":{"editor":null},"placed":{"editor":null},"over":{"editor":null},"$preview":{"width":336,"height":620}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light', state = this.props.state ?? 'chosen', of = this.props.of ?? 'document', is = (...names) => names.includes(state);
+    // chosen = one version is on the page, open = just opened, so Now is; name, rename, name-now and name-failed = writing a name; first = nothing has changed yet; loading, slow = after 10 seconds, more and more-failed = the next 50;
+    // failed, offline, update = this Sigo is too old for the Service; guest looks and cannot name; restored = the restore is the newest version. of = whose versions; over = a narrow window, the list lies on the page
+    // What changed is counted in parts: a paragraph, a heading, a list, a table. [name or change, who and when, named, everyone in it]
+    const ROWS = {
+      document: [['Now', 'Mei, 5m'], ['Changed four parts', 'Mei and Leen, 2h'], ['Restored from Dec 19, 16:20', 'Leen, 1d'], ['Before the Safari 17 release', 'Leen, 1d', true], ['Added one part, edited two', 'Mei, Leen and 2 others, Dec 19', false, 'Mei, Leen, Ana and Ken'], ['Edited the title', 'Noor (Former member), Dec 4'], ['Versions start here', 'zio-314, Dec 2']],
+      task: [['Now', 'zio-314, 1d'], ['Edited one part', 'zio-314, 1d'], ['Changed three parts', 'Leen, Dec 21'], ['As support reported it', 'Mei, Dec 20', true], ['Versions start here', 'Mei, Dec 19']],
+      project: [['Now', 'zio-314, Dec 18'], ['Added one part', 'zio-314, Dec 18'], ['Edited two parts', 'Mei, Dec 14'], ['Before the ledger moved', 'Leen, Dec 9', true], ['Versions start here', 'zio-314, Nov 28']]
+    }[of];
+    const RESTORED = { document: [['Now', 'zio-314, now'], ['Restored from 7:41', 'zio-314, now'], ['Edited two parts', 'Mei, 5m'], ...ROWS.slice(1)], task: [['Now', 'zio-314, now'], ['Restored from Dec 21, 15:05', 'zio-314, now'], ...ROWS.slice(1)] }[of] ?? ROWS;
+    const chosen = is('chosen', 'name', 'rename', 'name-failed', 'guest') ? (of === 'document' ? 1 : 2) : 0;
+    const named = ROWS.findIndex((r) => r[2]), hover = is('chosen') ? named : -1, on = is('rename') ? named : chosen;
+    const writing = is('name', 'name-failed', 'rename') ? on : is('name-now') ? 0 : -1;
+    const TYPED = { name: '', 'name-now': 'Before the new checkout', rename: 'Before the Safari 17.2 release', 'name-failed': 'Checked with support' }[state];
+    const HINT = { rename: '↵ saves, empty removes the name', 'name-failed': 'Not saved. ↵ tries again.' }[state] ?? '↵ saves, Esc cancels';
+    const list = is('first') ? [['Now', 'zio-314, now']] : is('restored') ? RESTORED : is('loading', 'slow', 'failed', 'offline', 'update') ? null : is('more', 'more-failed') ? ROWS.slice(0, -1) : ROWS;
+    const cut = 'display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
+    const rows = list && list.map(([name, by, isNamed, all], i) => {
+      const isOn = i === on, edit = i === writing;
+      // The button to name a version comes with the pointer or the focus, and stays on the chosen row, so touch has it too
+      const pen = !edit && !is('guest') && writing < 0 && (i === hover || i === on) ? (isNamed ? 'Rename this version' : 'Name this version') : '';
+      return { name, by, on: String(isOn), shown: !edit, pen, aria: name + ', ' + (all ? all + by.slice(by.lastIndexOf(',')) : by), tip: all ?? null,
+        edit: edit ? { text: TYPED, placeholder: TYPED ? '' : 'Name this version', hint: HINT, bad: String(is('name-failed')), role: is('name-failed') ? 'alert' : null, hintStyle: 'margin: 2px 6px 0; font-size: 12px; line-height: 16px; color: ' + (is('name-failed') ? 'var(--danger)' : 'var(--fg-subtle)') + ';' } : null,
+        nameStyle: cut + (isNamed ? ' font-weight: 600;' : ''), byStyle: cut + ' font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
+        style: 'width: 100%; height: 50px; box-sizing: border-box; display: block; padding: 7px ' + (pen ? 40 : 10) + 'px 7px 10px; border: 0; border-radius: var(--radius-row); background: ' + (isOn ? 'var(--fill-selected)' : i === hover ? 'var(--fill-hover)' : 'transparent') + '; color: var(--fg); font: inherit; text-align: left;' }; });
+    const what = { document: 'this Document', task: 'the description', project: 'the brief' }[of];
+    const note = { first: { text: 'What ' + what + ' was before appears here after a change.' }, slow: { role: 'status', title: 'This takes longer than usual', text: 'Your text is safe. You can go on writing.', button: 'Retry' },
+      failed: { role: 'alert', title: 'Earlier versions did not load', text: 'Sigo could not reach the service. Check your connection.', button: 'Retry' }, 'more-failed': { role: 'alert', title: 'Older versions did not load', text: 'Sigo could not reach the service. Check your connection.', button: 'Retry' },
+      offline: { role: 'status', title: 'Earlier versions need a connection', text: 'They appear by themselves when you are online again.' },
+      update: { role: 'status', title: 'Update Sigo to see earlier versions', text: 'This version of Sigo can no longer open them. Your text is safe.', button: this.props.platform === 'web' ? 'Reload' : 'Update' } }[state];
+    const bar = (w, h) => 'width: ' + w + '%; height: ' + h + 'px; flex: none; border-radius: var(--radius-capsule); background: var(--fill-faint);';
+    const placed = !!this.props.placed, over = !!this.props.over;
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', rows, busy: String(is('loading', 'slow', 'more')),
+      bars: is('loading', 'slow') ? [[62, 40], [74, 52], [48, 34], [80, 44], [56, 38]].map(([a, b]) => ({ a: bar(a, 12), b: bar(b, 8) })) : is('more') ? [{ a: bar(62, 12), b: bar(40, 8) }] : null, barsLabel: is('more') ? 'Loading older versions' : 'Loading earlier versions',
+      note: note ? { role: null, title: '', button: '', ...note } : null,
+      stageStyle: (placed ? '' : 'min-height: 620px; box-sizing: border-box; padding: 40px; background: var(--surface-pane); ') + 'width: 100%; font-family: var(--font-sans); font-size: 13px; line-height: 20px; color: var(--fg); -webkit-font-smoothing: antialiased',
+      // 256px beside the page. Over it the same column gets a surface and 8px on both sides
+      panelStyle: 'width: 256px; box-sizing: border-box; ' + (over ? 'padding: 8px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay);' : 'padding: 8px 12px 0 0;')
+    };
+  }
+}
+</script>
+</body>
+</html>

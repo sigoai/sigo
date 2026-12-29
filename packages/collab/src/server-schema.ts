@@ -44,10 +44,19 @@ export const COLLAB_ROOM_DO_MIGRATIONS: NamespaceMigrationSet = {
           ON collab_description_conversions (phase) WHERE phase = 'prepared';
       `,
     },
+    {
+      version: 3,
+      name: "initialize_open_revision_clock",
+      sql: `
+        INSERT INTO collab_meta(key,value)
+        SELECT 'revision_started_at',value FROM collab_meta WHERE key='revision_last_edit_at'
+          AND EXISTS(SELECT 1 FROM collab_meta WHERE key='revision_dirty' AND value='1');
+      `,
+    },
   ],
 };
 
-/** Forward-only SQLite migrations for Description revisions stored inside `WorkspaceStore` (`collab_` prefix). */
+/** Forward-only SQLite migrations for Document revisions stored inside `WorkspaceStore` (`collab_` prefix). */
 export const COLLAB_REVISIONS_MIGRATIONS: NamespaceMigrationSet = {
   namespace: "collab-revisions",
   prefix: "collab_",
@@ -104,6 +113,53 @@ export const COLLAB_REVISIONS_MIGRATIONS: NamespaceMigrationSet = {
           WHERE unreferenced_since IS NOT NULL;
         CREATE INDEX collab_attachment_entity_refs_attachment_idx
           ON collab_attachment_entity_refs (attachment_id);
+      `,
+    },
+    {
+      version: 4,
+      name: "store_json_revisions",
+      sql: `
+        CREATE TABLE collab_revision_deletions (
+          r2_key TEXT PRIMARY KEY, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL
+        );
+        INSERT INTO collab_revision_deletions (r2_key,entity_type,entity_id)
+          SELECT r2_key,entity_type,entity_id FROM collab_revisions WHERE r2_key IS NOT NULL;
+        DROP TABLE collab_revisions;
+        CREATE TABLE collab_revisions (
+          id TEXT PRIMARY KEY, room_id TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL,
+          revision_number INTEGER NOT NULL, schema_version INTEGER NOT NULL,
+          body_json TEXT, r2_key TEXT, title TEXT, byte_length INTEGER NOT NULL,
+          editors_json TEXT NOT NULL, cause TEXT NOT NULL CHECK(cause IN ('start','edit','restore')),
+          restored_from_id TEXT, name TEXT, changes_json TEXT, created_at INTEGER NOT NULL,
+          CHECK((body_json IS NULL) <> (r2_key IS NULL)),
+          CHECK((cause='restore') = (restored_from_id IS NOT NULL))
+        );
+        CREATE UNIQUE INDEX collab_revisions_room_idx ON collab_revisions(room_id,revision_number DESC);
+        CREATE INDEX collab_revisions_entity_idx ON collab_revisions(entity_type,entity_id);
+      `,
+    },
+    {
+      version: 5,
+      name: "retain_restore_source_time",
+      sql: `
+        ALTER TABLE collab_revisions ADD COLUMN restored_from_created_at INTEGER;
+        UPDATE collab_revisions AS r SET restored_from_created_at = (
+          SELECT created_at FROM collab_revisions WHERE id = r.restored_from_id AND room_id = r.room_id
+        ) WHERE r.cause = 'restore';
+      `,
+    },
+    {
+      version: 6,
+      name: "index_daily_revision_retention",
+      sql: `
+        ALTER TABLE collab_revisions ADD COLUMN superseded INTEGER NOT NULL DEFAULT 0;
+        UPDATE collab_revisions SET superseded=1 WHERE (room_id,revision_number) NOT IN (
+          SELECT room_id,MAX(revision_number) FROM collab_revisions GROUP BY room_id,created_at/86400000
+        );
+        CREATE UNIQUE INDEX collab_revision_day_end ON collab_revisions(room_id,created_at/86400000)
+          WHERE superseded=0;
+        CREATE INDEX collab_revision_expiry ON collab_revisions(created_at)
+          WHERE superseded=1 AND name IS NULL AND cause!='restore';
       `,
     },
   ],
@@ -220,6 +276,18 @@ export interface CollabSchemaMigrationResult {
 }
 
 export interface CollabRevisionPendingState {
+  readonly source:
+    | {
+        readonly cause: "restore";
+        readonly restoredFromId: string;
+        readonly restoredFromCreatedAt: number;
+      }
+    | {
+        readonly cause: "edit";
+        readonly restoredFromId: null;
+        readonly restoredFromCreatedAt: null;
+      };
+  readonly startedAt: number | null;
   readonly dirty: boolean;
   readonly snapshotDirty: boolean;
   readonly compactionDirty: boolean;
@@ -228,4 +296,41 @@ export interface CollabRevisionPendingState {
   readonly lastEditAt: number | null;
   readonly lastEditorAccountId: string | null;
   readonly lastActivityAt: number | null;
+}
+
+export function writePendingSource(
+  tx: SqliteExecutor,
+  restore: { readonly id: string; readonly createdAt: number } | undefined,
+): void {
+  // A subsequent peer edit makes the pending content a new edit, not a pure restore.
+  if (restore) {
+    writeMeta(tx, "revision_source_id", restore.id);
+    writeMeta(tx, "revision_source_created_at", String(restore.createdAt));
+  } else {
+    tx.run(
+      "DELETE FROM collab_meta WHERE key IN ('revision_source_id', 'revision_source_created_at')",
+    );
+  }
+}
+
+export function readPendingRevision(tx: SqliteExecutor): CollabRevisionPendingState {
+  const id = readMeta(tx, "revision_source_id");
+  const createdAt = parseOptionalInt(readMeta(tx, "revision_source_created_at"));
+  return {
+    source:
+      id && createdAt !== null
+        ? { cause: "restore", restoredFromId: id, restoredFromCreatedAt: createdAt }
+        : { cause: "edit", restoredFromId: null, restoredFromCreatedAt: null },
+    startedAt: parseOptionalInt(readMeta(tx, "revision_started_at")),
+    dirty: readMeta(tx, "revision_dirty") === "1",
+    snapshotDirty: readMeta(tx, "snapshot_dirty") === "1",
+    compactionDirty: readMeta(tx, "compaction_dirty") === "1",
+    editors: parseEditorsJson(readMeta(tx, "revision_editors_json")),
+    editorNames: parseEditorNamesJson(readMeta(tx, "revision_editor_names_json")),
+    lastEditAt: parseOptionalInt(readMeta(tx, "revision_last_edit_at")),
+    lastEditorAccountId: readMeta(tx, "last_editor_account_id") ?? null,
+    lastActivityAt:
+      parseOptionalInt(readMeta(tx, "last_activity_at")) ??
+      parseOptionalInt(readMeta(tx, "revision_last_edit_at")),
+  };
 }

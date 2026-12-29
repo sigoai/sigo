@@ -163,6 +163,10 @@ const CollabUniqueID = UniqueID.extend({
 
           if (transactions.some((tr) => Boolean(tr.getMeta("y-sync$")))) {
             if (extensionStorage.needsInitialIdGeneration) {
+              // Giving the editor's empty placeholder an ID publishes it as a local
+              // edit before the first Yjs body arrives.
+              const placeholder = newState.doc.type.createAndFill();
+              if (placeholder && newState.doc.eq(placeholder)) return;
               extensionStorage.needsInitialIdGeneration = false;
               const initTr = assignAllMissingOrDuplicateIds(newState, types, attributeName, (ctx) =>
                 String(generateID(ctx)),

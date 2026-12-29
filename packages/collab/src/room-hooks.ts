@@ -6,6 +6,7 @@ import type {
   CollabBodySettledPayload,
   CollabRoomIdentity,
 } from "./room-support.ts";
+import type { CollabRevisionInput } from "./schema.ts";
 import {
   COLLAB_COMPACTION_IDLE_MS,
   COLLAB_COMPACTION_THRESHOLD_BYTES,
@@ -85,17 +86,13 @@ export abstract class CollabRoomHooks<
     settled?: CollabBodySettledPayload,
   ): Promise<void>;
 
-  /** Appends a closed Description revision to `WorkspaceStore` (+ R2 when oversized). */
+  /** Appends a closed Document revision to `WorkspaceStore` (+ R2 when oversized). */
   protected abstract recordRevision(
     identity: CollabRoomIdentity,
-    input: {
-      readonly markdown: string;
-      readonly editorAccountIds: readonly string[];
-      readonly editorNames?: Readonly<Record<string, string>> | undefined;
-    },
-  ): Promise<CollabRevisionSummary>;
+    input: CollabRevisionInput,
+  ): Promise<CollabRevisionSummary | null>;
 
-  /** Reads a historical Description revision (including R2 overflow) for restore. */
+  /** Reads a historical Document revision (including R2 overflow) for restore. */
   protected abstract readRevision(
     identity: CollabRoomIdentity,
     revisionId: string,

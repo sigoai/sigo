@@ -941,6 +941,13 @@
       "title": "Desktop · Explainer sample page",
       "expand": "fill"
     },
+    "EarlierVersions.dc.html": {
+      "x": 18320,
+      "y": -3600,
+      "w": 336,
+      "h": 620,
+      "title": "Component · EarlierVersions versions of a text"
+    },
     "LabelPicker.dc.html": {
       "x": 13440,
       "y": -3600,
@@ -1486,7 +1493,8 @@
     "WebBotChatApps.dc.html",
     "IOSBotChatApps.dc.html",
     "IOSBotRoutine.dc.html",
-    "BotLarkCards.dc.html"
+    "BotLarkCards.dc.html",
+    "EarlierVersions.dc.html"
   ],
   "pages": [],
   "title": "Sigo design boards"

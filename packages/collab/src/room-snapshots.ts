@@ -2,13 +2,16 @@
 import type { Connection } from "partyserver";
 import * as Y from "yjs";
 
+import { revisionContent } from "./revision-update.ts";
+import { TaskRoomWriteQueue } from "./room-description-conversion.ts";
 import type { CollabBodySettledPayload, CollabRoomIdentity } from "./room-support.ts";
+import type { CollabRevisionInput } from "./schema.ts";
 import {
   extractMentionReferences,
   extractWorkspaceAttachmentIds,
   type CollabRoomMetricEvent,
 } from "./schema.ts";
-import type { CollabRoomStorage } from "./server.ts";
+import type { CollabRevisionPendingState, CollabRoomStorage } from "./server.ts";
 import { yDocToMarkdown } from "./server.ts";
 import { deriveCollabBodyStats, yDocReadTitle } from "./title-fragment.ts";
 
@@ -29,14 +32,7 @@ export interface RoomSnapshotHost {
     markdown: string,
     settled?: CollabBodySettledPayload,
   ): Promise<void>;
-  recordRevision(
-    identity: CollabRoomIdentity,
-    input: {
-      readonly markdown: string;
-      readonly editorAccountIds: readonly string[];
-      readonly editorNames?: Readonly<Record<string, string>> | undefined;
-    },
-  ): Promise<unknown>;
+  recordRevision(identity: CollabRoomIdentity, input: CollabRevisionInput): Promise<unknown>;
   compactGenerationIfNeeded(now: number): Promise<boolean>;
   reportRoomMetrics(event: CollabRoomMetricEvent): void;
   getAlarm(): Promise<number | null>;
@@ -49,6 +45,7 @@ export interface RoomSnapshotHost {
 /** Single-flight snapshot flushes, revision closing, and idle compaction for one room instance. */
 export class RoomSnapshots {
   readonly #host: RoomSnapshotHost;
+  readonly revisionWrites: TaskRoomWriteQueue = new TaskRoomWriteQueue();
   #snapshotFlush: Promise<void> | undefined;
 
   constructor(host: RoomSnapshotHost) {
@@ -63,6 +60,14 @@ export class RoomSnapshots {
     await this.scheduleAlarmForPendingWork(now);
   }
 
+  #revisionDeadline(pending: CollabRevisionPendingState): number | null {
+    if (!pending.dirty || pending.lastEditAt === null) return null;
+    return Math.min(
+      pending.lastEditAt + this.#host.revisionIdleMs(),
+      (pending.startedAt ?? pending.lastEditAt) + 30 * 60_000,
+    );
+  }
+
   async alarm(): Promise<void> {
     const now = this.#host.now();
     const pending = this.#host.collabStorage.readPendingState();
@@ -71,12 +76,8 @@ export class RoomSnapshots {
       this.#emitStateMetric(stateBytes);
       await this.flushIfDirty(now);
     }
-    const refreshed = this.#host.collabStorage.readPendingState();
-    if (refreshed.dirty && refreshed.lastEditAt !== null) {
-      if (now >= refreshed.lastEditAt + this.#host.revisionIdleMs()) {
-        await this.closePendingRevision(now);
-      }
-    }
+    const deadline = this.#revisionDeadline(this.#host.collabStorage.readPendingState());
+    if (deadline !== null && now >= deadline) await this.closePendingRevision(now);
     const afterRevision = this.#host.collabStorage.readPendingState();
     if (afterRevision.compactionDirty) {
       const stateBytes = Y.encodeStateAsUpdate(this.#host.getDocument()).byteLength;
@@ -105,9 +106,8 @@ export class RoomSnapshots {
     if (pending.snapshotDirty) {
       consider(now + this.#host.snapshotDebounceMs());
     }
-    if (pending.dirty && pending.lastEditAt !== null) {
-      consider(pending.lastEditAt + this.#host.revisionIdleMs());
-    }
+    const deadline = this.#revisionDeadline(pending);
+    if (deadline !== null) consider(deadline);
     if (pending.compactionDirty && pending.lastActivityAt !== null) {
       const stateBytes = Y.encodeStateAsUpdate(this.#host.getDocument()).byteLength;
       if (stateBytes > this.#host.compactionThresholdBytes()) {
@@ -144,18 +144,61 @@ export class RoomSnapshots {
     return this.#snapshotFlush;
   }
 
+  async recordStart(): Promise<void> {
+    const host = this.#host;
+    const identity = host.resolveIdentity();
+    if (!identity || host.collabStorage.revisionStartProcessed()) return;
+    try {
+      const content = revisionContent(host.getDocument(), identity.entityType === "document");
+      if (content.body.content?.length) {
+        await host.recordRevision(identity, {
+          ...content,
+          cause: "start",
+          restoredFromId: null,
+          restoredFromCreatedAt: null,
+          editorAccountIds: [],
+        });
+      }
+      host.collabStorage.markRevisionStartProcessed();
+    } catch {
+      // A transient WorkspaceStore failure must not prevent loading. Retry on the next load.
+    }
+  }
+
   async closePendingRevision(now: number): Promise<boolean> {
-    const identity = this.#host.resolveIdentity();
+    return this.revisionWrites.enqueue(() => this.#close(now));
+  }
+
+  /** Keep a concurrent restore from becoming the target of Name now. */
+  async nameRevision<T>(current: boolean, save: () => Promise<T>): Promise<T> {
+    return this.revisionWrites.enqueue(async () => {
+      if (current) await this.#close(this.#host.now());
+      return save();
+    });
+  }
+
+  async #close(now: number): Promise<boolean> {
+    const host = this.#host;
+    const identity = host.resolveIdentity();
     if (!identity) return false;
     await this.flushIfDirty(now);
-    const consumed = this.#host.collabStorage.consumePendingRevision(now);
-    if (!consumed) return false;
-    const markdown = yDocToMarkdown(this.#host.getDocument());
-    await this.#host.recordRevision(identity, {
-      markdown,
-      editorAccountIds: consumed.editors,
-      editorNames: consumed.editorNames,
+    const pending = host.collabStorage.readPendingState();
+    if (!pending.dirty || host.isPurged()) return false;
+    const doc = host.getDocument();
+    const content = revisionContent(doc, identity.entityType === "document");
+    await host.recordRevision(identity, {
+      ...content,
+      ...pending.source,
+      editorAccountIds: pending.editors,
+      editorNames: pending.editorNames,
     });
+    if (
+      !host.isPurged() &&
+      JSON.stringify(content) ===
+        JSON.stringify(revisionContent(host.getDocument(), identity.entityType === "document"))
+    ) {
+      host.collabStorage.consumePendingRevision(now);
+    }
     return true;
   }
 

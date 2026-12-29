@@ -17,7 +17,6 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "rea
 import { pickCollabPresenceColor } from "../tasks/task-attachments.ts";
 import { DocumentCollabSurface } from "./document-collab-surface.tsx";
 import { getPendingDocumentCreate } from "./document-create-tracker.ts";
-import { DocumentEditorHeader } from "./document-editor-header.tsx";
 import {
   INITIAL_DOCUMENT_SYNC_STATE,
   applyOptimisticDocumentTitle,
@@ -41,6 +40,7 @@ import {
 import { DocumentSyncBanner } from "./document-sync-banner.tsx";
 import { DocumentDeletedBanner } from "./document-trash-view.tsx";
 import { displayDocumentTitle } from "./document-tree-model.ts";
+import { DocumentVersions } from "./document-versions.tsx";
 
 // Manages the live `CollabDocumentSession` for one open Document, local optimistic title projection
 // (`local-title:<docId>`), remote presence subscription, and header + body composition (ADR-0069).
@@ -368,23 +368,19 @@ export function DocumentEditor({
   }
 
   return (
-    <section
-      aria-label="Document editor"
-      data-slot="document-editor"
-      className="flex min-w-0 flex-1 flex-col"
+    <DocumentVersions
+      key={scopeKey}
+      roomId={roomId}
+      session={active?.session ?? null}
+      deleted={isDeleted}
+      document={document}
+      breadcrumb={breadcrumb}
+      members={members}
+      remotePresence={remotePresence}
+      readOnly={effectiveReadOnly}
+      now={clockNow}
+      onSelectDocument={onSelectDocument}
     >
-      <DocumentEditorHeader
-        document={document}
-        breadcrumb={breadcrumb}
-        members={members}
-        remotePresence={remotePresence}
-        readOnly={effectiveReadOnly}
-        now={clockNow}
-        onSelectDocument={onSelectDocument}
-        getMarkdown={active ? () => active.session.getMarkdown() : undefined}
-        clipboard={undefined}
-      />
-
       {active ? (
         <DocumentCollabSurface
           key={`${active.sessionKey}:g${String(generationEpoch)}`}
@@ -429,6 +425,6 @@ export function DocumentEditor({
       ) : (
         <div className="flex min-h-0 flex-1 flex-col px-6 pt-5 pb-12" />
       )}
-    </section>
+    </DocumentVersions>
   );
 }

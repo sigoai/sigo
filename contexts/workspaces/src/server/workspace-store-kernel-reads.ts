@@ -61,7 +61,7 @@ export function pullWorkspaceChanges(
   });
 }
 
-/** Runs an on-demand module query (e.g. Task timeline, description revisions, number lookup). */
+/** Runs an on-demand module query (e.g. Task timeline, Document revisions, number lookup). */
 export async function runWorkspaceQuery(
   runtime: WorkspaceStoreKernelRuntime,
   input: {

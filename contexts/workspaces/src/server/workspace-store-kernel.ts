@@ -383,7 +383,7 @@ export class WorkspaceStoreKernel {
     return pullWorkspaceChanges(this.runtime, input);
   }
 
-  /** Runs an on-demand module query (e.g. Task timeline, description revisions, number lookup). */
+  /** Runs an on-demand module query (e.g. Task timeline, Document revisions, number lookup). */
   query(input: {
     readonly accountId: string;
     readonly type: string;

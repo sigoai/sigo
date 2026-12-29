@@ -3,7 +3,7 @@
 # Desktop · Workspace · Documents (DeskWorkspaceDocuments)
 
 - Source: [DeskWorkspaceDocuments.dc.html](../DeskWorkspaceDocuments.dc.html)
-- Source hash: `sha256:cc68f5b161962ded`
+- Source hash: `sha256:88d2455588198540`
 - Page title: Desktop · Workspace Documents
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | editing / loading / slash / mention / tree-menu / offline / sync-error / save-error / trash / backlinks / comments / history / suggestion / info / empty | "editing" |
+| `state` | enum | editing / loading / slash / mention / tree-menu / offline / sync-error / save-error / trash / backlinks / comments / history / history-open / history-name / history-name-now / history-loading / history-failed / history-offline / history-update / history-guest / history-unsynced / history-restored / suggestion / info / empty | "editing" |
 | `width` | enum | wide / narrow | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -38,11 +38,19 @@ Manifest records (`docs/design/manifest.json`):
 | state=mention, platform=web | web | partial | 1 |
 | state=backlinks, platform=desktop | desktop | partial | 1 |
 | state=backlinks, platform=web | web | partial | 1 |
-| state=comments / history / suggestion / info, platform=desktop | desktop | not-started | 0 |
-| state=comments / history / suggestion / info, platform=web | web | not-started | 0 |
+| state=comments / suggestion, platform=desktop | desktop | not-started | 0 |
+| state=history, platform=desktop | desktop | implemented | 1 |
+| state=info, platform=desktop | desktop | partial | 1 |
+| state=comments / suggestion, platform=web | web | not-started | 0 |
+| state=history, platform=web | web | implemented | 1 |
+| state=info, platform=web | web | partial | 1 |
 | state=loading, platform=desktop, width=wide | desktop | not-started | 0 |
 | state=loading, platform=web | web | not-started | 0 |
 | state=editing, width=narrow, platform=desktop | desktop | not-started | 0 |
+| state=history-open / history-name / history-name-now / history-loading / history-failed / history-offline / history-update / history-guest / history-unsynced / history-restored, platform=desktop, width=wide | desktop | implemented | 0 |
+| state=history / history-open, platform=desktop, width=narrow | desktop | implemented | 0 |
+| state=history-open / history-name / history-name-now / history-loading / history-failed / history-offline / history-update / history-guest / history-unsynced / history-restored, platform=web, width=wide | web | implemented | 0 |
+| state=history / history-open, platform=web, width=narrow | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/design/export/DeskWorkspaceDocuments/`, 2×, not committed):
 
@@ -90,18 +98,18 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 | platform=web, state=backlinks | light | `DeskWorkspaceDocuments/platform-web__state-backlinks.light.png` |
 | platform=desktop, state=comments | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments.dark.png` |
 | platform=desktop, state=comments | light | `DeskWorkspaceDocuments/platform-desktop__state-comments.light.png` |
-| platform=desktop, state=history | dark | `DeskWorkspaceDocuments/platform-desktop__state-history.dark.png` |
-| platform=desktop, state=history | light | `DeskWorkspaceDocuments/platform-desktop__state-history.light.png` |
 | platform=desktop, state=suggestion | dark | `DeskWorkspaceDocuments/platform-desktop__state-suggestion.dark.png` |
 | platform=desktop, state=suggestion | light | `DeskWorkspaceDocuments/platform-desktop__state-suggestion.light.png` |
+| platform=desktop, state=history | dark | `DeskWorkspaceDocuments/platform-desktop__state-history.dark.png` |
+| platform=desktop, state=history | light | `DeskWorkspaceDocuments/platform-desktop__state-history.light.png` |
 | platform=desktop, state=info | dark | `DeskWorkspaceDocuments/platform-desktop__state-info.dark.png` |
 | platform=desktop, state=info | light | `DeskWorkspaceDocuments/platform-desktop__state-info.light.png` |
 | platform=web, state=comments | dark | `DeskWorkspaceDocuments/platform-web__state-comments.dark.png` |
 | platform=web, state=comments | light | `DeskWorkspaceDocuments/platform-web__state-comments.light.png` |
-| platform=web, state=history | dark | `DeskWorkspaceDocuments/platform-web__state-history.dark.png` |
-| platform=web, state=history | light | `DeskWorkspaceDocuments/platform-web__state-history.light.png` |
 | platform=web, state=suggestion | dark | `DeskWorkspaceDocuments/platform-web__state-suggestion.dark.png` |
 | platform=web, state=suggestion | light | `DeskWorkspaceDocuments/platform-web__state-suggestion.light.png` |
+| platform=web, state=history | dark | `DeskWorkspaceDocuments/platform-web__state-history.dark.png` |
+| platform=web, state=history | light | `DeskWorkspaceDocuments/platform-web__state-history.light.png` |
 | platform=web, state=info | dark | `DeskWorkspaceDocuments/platform-web__state-info.dark.png` |
 | platform=web, state=info | light | `DeskWorkspaceDocuments/platform-web__state-info.light.png` |
 | platform=desktop, state=loading, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-loading__width-wide.dark.png` |
@@ -110,6 +118,54 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 | platform=web, state=loading | light | `DeskWorkspaceDocuments/platform-web__state-loading.light.png` |
 | platform=desktop, state=editing, width=narrow | dark | `DeskWorkspaceDocuments/platform-desktop__state-editing__width-narrow.dark.png` |
 | platform=desktop, state=editing, width=narrow | light | `DeskWorkspaceDocuments/platform-desktop__state-editing__width-narrow.light.png` |
+| platform=desktop, state=history-open, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-history-open__width-wide.dark.png` |
+| platform=desktop, state=history-open, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-history-open__width-wide.light.png` |
+| platform=desktop, state=history-name, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-history-name__width-wide.dark.png` |
+| platform=desktop, state=history-name, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-history-name__width-wide.light.png` |
+| platform=desktop, state=history-name-now, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-history-name-now__width-wide.dark.png` |
+| platform=desktop, state=history-name-now, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-history-name-now__width-wide.light.png` |
+| platform=desktop, state=history-loading, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-history-loading__width-wide.dark.png` |
+| platform=desktop, state=history-loading, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-history-loading__width-wide.light.png` |
+| platform=desktop, state=history-failed, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-history-failed__width-wide.dark.png` |
+| platform=desktop, state=history-failed, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-history-failed__width-wide.light.png` |
+| platform=desktop, state=history-offline, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-history-offline__width-wide.dark.png` |
+| platform=desktop, state=history-offline, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-history-offline__width-wide.light.png` |
+| platform=desktop, state=history-update, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-history-update__width-wide.dark.png` |
+| platform=desktop, state=history-update, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-history-update__width-wide.light.png` |
+| platform=desktop, state=history-guest, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-history-guest__width-wide.dark.png` |
+| platform=desktop, state=history-guest, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-history-guest__width-wide.light.png` |
+| platform=desktop, state=history-unsynced, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-history-unsynced__width-wide.dark.png` |
+| platform=desktop, state=history-unsynced, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-history-unsynced__width-wide.light.png` |
+| platform=desktop, state=history-restored, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-history-restored__width-wide.dark.png` |
+| platform=desktop, state=history-restored, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-history-restored__width-wide.light.png` |
+| platform=desktop, state=history, width=narrow | dark | `DeskWorkspaceDocuments/platform-desktop__state-history__width-narrow.dark.png` |
+| platform=desktop, state=history, width=narrow | light | `DeskWorkspaceDocuments/platform-desktop__state-history__width-narrow.light.png` |
+| platform=desktop, state=history-open, width=narrow | dark | `DeskWorkspaceDocuments/platform-desktop__state-history-open__width-narrow.dark.png` |
+| platform=desktop, state=history-open, width=narrow | light | `DeskWorkspaceDocuments/platform-desktop__state-history-open__width-narrow.light.png` |
+| platform=web, state=history-open, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-history-open__width-wide.dark.png` |
+| platform=web, state=history-open, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-history-open__width-wide.light.png` |
+| platform=web, state=history-name, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-history-name__width-wide.dark.png` |
+| platform=web, state=history-name, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-history-name__width-wide.light.png` |
+| platform=web, state=history-name-now, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-history-name-now__width-wide.dark.png` |
+| platform=web, state=history-name-now, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-history-name-now__width-wide.light.png` |
+| platform=web, state=history-loading, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-history-loading__width-wide.dark.png` |
+| platform=web, state=history-loading, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-history-loading__width-wide.light.png` |
+| platform=web, state=history-failed, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-history-failed__width-wide.dark.png` |
+| platform=web, state=history-failed, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-history-failed__width-wide.light.png` |
+| platform=web, state=history-offline, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-history-offline__width-wide.dark.png` |
+| platform=web, state=history-offline, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-history-offline__width-wide.light.png` |
+| platform=web, state=history-update, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-history-update__width-wide.dark.png` |
+| platform=web, state=history-update, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-history-update__width-wide.light.png` |
+| platform=web, state=history-guest, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-history-guest__width-wide.dark.png` |
+| platform=web, state=history-guest, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-history-guest__width-wide.light.png` |
+| platform=web, state=history-unsynced, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-history-unsynced__width-wide.dark.png` |
+| platform=web, state=history-unsynced, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-history-unsynced__width-wide.light.png` |
+| platform=web, state=history-restored, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-history-restored__width-wide.dark.png` |
+| platform=web, state=history-restored, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-history-restored__width-wide.light.png` |
+| platform=web, state=history, width=narrow | dark | `DeskWorkspaceDocuments/platform-web__state-history__width-narrow.dark.png` |
+| platform=web, state=history, width=narrow | light | `DeskWorkspaceDocuments/platform-web__state-history__width-narrow.light.png` |
+| platform=web, state=history-open, width=narrow | dark | `DeskWorkspaceDocuments/platform-web__state-history-open__width-narrow.dark.png` |
+| platform=web, state=history-open, width=narrow | light | `DeskWorkspaceDocuments/platform-web__state-history-open__width-narrow.light.png` |
 
 ## Shared components
 
@@ -120,11 +176,12 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{m.who.who}}, letter={{m.who.letter}}, size=16)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{m.who.who}}, letter={{m.who.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{next.who.who}}, letter={{next.who.letter}}, size=18)
+- **EarlierVersions** (theme={{theme}}, platform={{platform}}, state={{versions}}, of=document, placed=true, over={{versionsOver}})
 - **EmptyArt** (theme={{theme}}, shape=page)
 
 ## Token
 
-`--accent`, `--elevation-composer`, `--elevation-composer-focus`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-popover`, `--fg-on-presence`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-presence-1`, `--line-presence-2`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`, `--syntax-comment`, `--syntax-function`, `--syntax-keyword`, `--syntax-string`
+`--accent`, `--elevation-composer`, `--elevation-composer-focus`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-presence`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-presence-1`, `--line-presence-2`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`, `--syntax-comment`, `--syntax-function`, `--syntax-keyword`, `--syntax-string`
 
 ## Structure
 
@@ -137,8 +194,9 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{tree}}`
     - nav aria-label=“Documents”
       - “Documents”
-      - button aria-label=“New Document” type=“button” title=“New Document”
-        - svg
+      - if `{{canEdit}}`
+        - button aria-label=“New Document” type=“button” title=“New Document”
+          - svg
       - div role=“tree” aria-label=“Documents”
         - each `{{tree}}` as `n`
           - div role=“treeitem” aria-selected=“{{n.selected}}” aria-expanded=“{{n.expanded}}”
@@ -164,14 +222,16 @@ Only semantic elements, control flow (if / each) and component references are ke
     - section aria-label=“Checkout runbook”
       - header
         - if `{{treeButton}}`
-          - button aria-pressed=“true” type=“button”
+          - button aria-pressed=“{{treeOn}}” type=“button”
             - svg
             - “All Documents”
         - if `{{here}}`
           - span role=“group” aria-label=“Mei and Leen are here”
             - each `{{here}}` as `p`
               - component **MarkIcon**
-        - button aria-expanded=“{{infoOpen}}” type=“button” “Mei wrote, 5m”
+        - if `{{versionsButton}}`
+          - button aria-pressed=“{{versionsOver}}” type=“button” “Earlier versions”
+        - button aria-expanded=“{{infoOpen}}” type=“button” “{{wrote}}”
         - if `{{info}}`
           - div role=“dialog” aria-label=“About this {{kind}}”
             - each `{{info}}` as `f`
@@ -195,45 +255,48 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{b.hover}}`
             - svg
             - svg
-          - if `{{b.box}}`
-            - span role=“checkbox” aria-checked=“{{b.on}}”
-              - if `{{b.on}}`
-                - svg
-          - if `{{b.num}}` “{{b.num}}”
-          - if `{{b.icon}}`
-            - svg
-          - if `{{b.segs}}`
-            - each `{{b.segs}}` as `s`
-              - if `{{s.s}}`
-                - svg
-              - if `{{s.icon}}`
-                - svg
-              - “{{s.text}}”
-              - if `{{s.tag}}` “{{s.tag}}”
-          - if `{{b.table}}`
-            - div role=“table” aria-label=“Who to ask”
-              - each `{{b.table}}` as `c`
-                - span role=“cell” “{{c.text}}”
-          - if `{{b.image}}` “{{b.image}}”
-          - if `{{b.change}}`
-            - “{{b.change.note}}”
-            - button type=“button” “Dismiss”
-            - if `{{b.change.fits}}`
-              - button type=“button” “Apply”
-          - if `{{b.menu}}`
-            - div role=“listbox” aria-label=“{{b.menuLabel}}”
-              - each `{{b.menu}}` as `m`
-                - if `{{m.line}}`
-                  - div role=“separator”
-                - button role=“option” aria-selected=“{{m.on}}” type=“button”
-                  - if `{{m.icon}}`
+          - div role=“{{b.role}}”
+            - if `{{b.box}}`
+              - span role=“checkbox” aria-checked=“{{b.on}}”
+                - if `{{b.on}}`
+                  - svg
+            - if `{{b.num}}` “{{b.num}}”
+            - if `{{b.icon}}`
+              - svg
+            - if `{{b.segs}}`
+              - each `{{b.segs}}` as `s`
+                - span role=“{{s.role}}”
+                  - if `{{s.s}}`
                     - svg
-                  - if `{{m.s}}`
+                  - if `{{s.icon}}`
                     - svg
-                  - if `{{m.who}}`
-                    - component **MarkIcon**
-                  - “{{m.name}}”
-                  - “{{m.note}}”
+                  - “{{s.text}}”
+                  - if `{{s.tag}}` “{{s.tag}}”
+            - if `{{b.table}}`
+              - div role=“table” aria-label=“Who to ask”
+                - each `{{b.table}}` as `c`
+                  - span role=“cell” “{{c.text}}”
+            - if `{{b.image}}` “{{b.image}}”
+            - if `{{b.whole}}` “{{b.whole.word}}”
+            - if `{{b.change}}`
+              - “{{b.change.note}}”
+              - button type=“button” “Dismiss”
+              - if `{{b.change.fits}}`
+                - button type=“button” “Apply”
+            - if `{{b.menu}}`
+              - div role=“listbox” aria-label=“{{b.menuLabel}}”
+                - each `{{b.menu}}` as `m`
+                  - if `{{m.line}}`
+                    - div role=“separator”
+                  - button role=“option” aria-selected=“{{m.on}}” type=“button”
+                    - if `{{m.icon}}`
+                      - svg
+                    - if `{{m.s}}`
+                      - svg
+                    - if `{{m.who}}`
+                      - component **MarkIcon**
+                    - “{{m.name}}”
+                    - “{{m.note}}”
           - if `{{b.thread}}`
             - each `{{b.thread}}` as `t`
               - section aria-label=“Comment”
@@ -271,15 +334,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - each `{{next.buttons}}` as `b`
             - button type=“button” “{{b.name}}”
       - if `{{versions}}`
-        - aside aria-label=“Earlier versions”
-          - h2
-            - “Earlier versions”
-            - button aria-label=“Close” type=“button”
-              - svg
-          - each `{{versions}}` as `v`
-            - button aria-pressed=“{{v.on}}” type=“button”
-              - “{{v.name}}”
-              - “{{v.by}}”
+        - component **EarlierVersions**
   - if `{{trash}}`
     - section aria-label=“Trash”
       - h1 “Trash”
@@ -309,7 +364,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{toast.undo}}`
         - button type=“button”
           - “Undo”
-          - kbd “⌘Z”
+          - if `{{toast.key}}`
+            - kbd “⌘Z”
       - button aria-label=“Close message” type=“button”
         - svg
 
@@ -325,10 +381,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Checkout runbook”
 - “All Documents”
 - “Mei and Leen are here”
-- “Mei wrote, 5m”
+- “Earlier versions”
 - “About this {{kind}}”
 - “Bots read it before they work. They only suggest changes.”
-- “Earlier versions”
 - “2 comments”
 - “2”
 - “Who to ask”
@@ -340,7 +395,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Resolve”
 - “Mentioned in”
 - “Next step”
-- “Close”
 - “Deleted Documents stay here for 30 days, with everything inside them.”
 - “Restore {{r.name}}”
 - “Restore”
@@ -377,6 +431,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M4 1.750h5l3 3v9.500H4zM9 1.750v3h3”
 - “M2.500 4.500h11v7h-11zM2.500 7h11”
 - “M3 2.500h7.500a2 2 0 0 1 2 2v9H5a2 2 0 0 1-2-2zM3 11.500a2 2 0 0 1 2-2h7.500”
+- “Added”
+- “Removed”
 - “M8 2.250a5.750 5.750 0 1 0 0 11.500a5.750 5.750 0 0 0 0-11.500M8 7.250v3.500M8 5h.01”
 - “M6 4l4 4-4 4”
 - “Text”
@@ -440,9 +496,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The pay click works in Safari 17 on staging”
 - “Go back”
 - “Steps to go back”
+- “Rollback”
 - “If the pay button stops working, go back to the release before this one first,”
 - “then look for the cause”
 - “then open a Task”
+- “If the pay button stops working,”
+- “look for the cause”
+- “go back to the release before this one”
 - “then look for the cause.”
 - “If the pay button stops working, go back to the release before this one first”
 - “, then look for the cause.”
@@ -451,6 +511,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Yes. The steps below say it now.”
 - “Run the script from the repository of the Project”
 - “Check that the pay click works in Safari 17”
+- “Wait 10 minutes before you try again.”
 - “M4 6l4 4 4-4”
 - “Release checklist”
 - “Getting started”
@@ -478,24 +539,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mei and Leen edited it. Restoring keeps the versions after it.”
 - “Restore this version”
 - “Back to now”
+- “Mei and Leen edited it. Guests can look at versions, members can restore them.”
+- “in this browser”
+- “on this computer”
+- “. Send them first, then restore.”
+- “zio-314 wrote, now”
+- “Mei wrote, 5m”
 - “Created”
 - “zio-314, Dec 2”
 - “Last change”
 - “Mei, 5m”
 - “read this version”
 - “read it on Dec 21”
-- “Now”
-- “Edited two parts”
-- “Mei and Leen, 2h”
-- “Applied changes from Iris”
-- “Mei, 1d”
-- “Before the Safari 17 release”
-- “Leen, 1d”
-- “Added three parts”
-- “zio-314, Dec 4”
-- “Edited one part”
-- “Mei, Dec 3”
-- “Edited the title”
 - “PAY-41 Fix Safari pay click”
 - “The steps are in Checkout runbook”
 - “Follow Checkout runbook for every release”
@@ -509,3 +564,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “You deleted it on Nov 26. 3 days left”
 - “Release checklist is back”
 - “It is at the top now. Q4 launch, where it was, is deleted.”
+- “Restored the version from 7:41”

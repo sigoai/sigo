@@ -1,9 +1,10 @@
-// Historical Description revision restore for BaseCollabRoom (room.ts).
+// Historical Document revision restore for BaseCollabRoom (room.ts).
 import * as Y from "yjs";
 
+import { buildRevisionUpdate, revisionContent } from "./revision-update.ts";
 import type { CollabRoomIdentity, RestoreCollabRevisionResult } from "./room-support.ts";
-import type { CollabRevisionDetail, CollabRevisionSummary } from "./schema.ts";
-import { buildReplaceDocumentUpdate, yDocToMarkdown, type CollabRoomStorage } from "./server.ts";
+import type { CollabRevisionDetail, CollabRevisionSummary, CollabRevisionInput } from "./schema.ts";
+import type { CollabRoomStorage } from "./server.ts";
 
 export interface RevisionRestoreHost {
   readonly document: Y.Doc;
@@ -14,30 +15,26 @@ export interface RevisionRestoreHost {
     revisionId: string,
   ): Promise<CollabRevisionDetail | null>;
   maxStateBytes(): number;
+  isPurged(): boolean;
   reserveWrite?: ((accountId: string) => Promise<boolean>) | undefined;
   now(): number;
+  scheduleAlarm(now: number): Promise<void>;
   flushMarkdownSnapshotIfDirty(now: number): Promise<void>;
   recordRevision(
     identity: CollabRoomIdentity,
-    input: {
-      readonly markdown: string;
-      readonly editorAccountIds: readonly string[];
-      readonly editorNames?: Readonly<Record<string, string>> | undefined;
-    },
-  ): Promise<CollabRevisionSummary>;
+    input: CollabRevisionInput,
+  ): Promise<CollabRevisionSummary | null>;
 }
 
-/**
- * Restores a historical Description revision by applying a new forward Yjs update that replaces the
- * document's rich-text fragment, without rewriting history, and records a new Description revision.
- */
+export interface RestoreRevisionInput {
+  readonly revisionId: string;
+  readonly actorAccountId: string;
+  readonly actorName?: string | null | undefined;
+}
+
 export async function restoreCollabRevision(
   host: RevisionRestoreHost,
-  input: {
-    readonly revisionId: string;
-    readonly actorAccountId: string;
-    readonly actorName?: string | null | undefined;
-  },
+  input: RestoreRevisionInput,
 ): Promise<RestoreCollabRevisionResult> {
   const identity = host.resolveIdentity();
   if (!identity) {
@@ -46,41 +43,79 @@ export async function restoreCollabRevision(
 
   const target = await host.readRevision(identity, input.revisionId);
   if (!target) {
-    return { ok: false, code: "not_found", message: "Description revision not found." };
+    return { ok: false, code: "not_found", message: "Document revision not found." };
   }
 
-  const replacement = buildReplaceDocumentUpdate(host.document, target.markdown);
-  if (replacement.mergedBytes > host.maxStateBytes()) {
-    return {
-      ok: false,
-      code: "size_limit_exceeded",
-      message: "Restored description exceeds the 512 KB limit.",
-    };
-  }
-
-  if (host.reserveWrite && !(await host.reserveWrite(input.actorAccountId))) {
-    return { ok: false, code: "write_unavailable", message: "Description edits cannot sync yet." };
-  }
+  const unavailable = {
+    ok: false,
+    code: "write_unavailable",
+    message: "Edits cannot sync yet. Reconnect and try again.",
+  } as const;
+  const unchanged = { ok: true, revision: null, undoRevisionId: null } as const;
+  const oversized = {
+    ok: false,
+    code: "size_limit_exceeded",
+    message: "The restored content exceeds 512 KB. Shorten the current body and try again.",
+  } as const;
+  const initial = buildRevisionUpdate(host.document, target);
+  if (!initial.changed) return unchanged;
+  if (initial.mergedBytes > host.maxStateBytes()) return oversized;
+  if (host.isPurged() || (host.reserveWrite && !(await host.reserveWrite(input.actorAccountId))))
+    return unavailable;
+  const document = identity.entityType === "document";
+  const current = () => revisionContent(host.document, document);
+  const before = current();
+  const pending = host.collabStorage.readPendingState();
+  const undo = await host.recordRevision(identity, {
+    ...before,
+    ...pending.source,
+    editorAccountIds: pending.editors,
+    editorNames: pending.editorNames,
+  });
+  // Do not overwrite edits that arrived while closing the pre-restore revision.
+  if (!undo || host.isPurged() || JSON.stringify(before) !== JSON.stringify(current()))
+    return unavailable;
+  const replacement = buildRevisionUpdate(host.document, target);
+  if (!replacement.changed) return unchanged;
+  if (replacement.mergedBytes > host.maxStateBytes()) return oversized;
   const now = host.now();
-  // Write to SQLite log BEFORE applying/broadcasting to connected clients.
+  host.collabStorage.consumePendingRevision(now);
   host.collabStorage.appendUpdate({
     update: replacement.update,
+    restore: target,
     actorAccountId: input.actorAccountId,
     actorName: input.actorName ?? null,
     now,
   });
   Y.applyUpdate(host.document, replacement.update, "collab-restore");
-
-  host.collabStorage.compact(host.document, now);
-  const canonicalMarkdown = yDocToMarkdown(host.document);
-  await host.flushMarkdownSnapshotIfDirty(now);
-  // Clear pending dirty flag and immediately record a new revision entry (preserving all prior revisions).
-  host.collabStorage.consumePendingRevision(now);
-  const trimmedActorName = input.actorName?.trim();
-  const revision = await host.recordRevision(identity, {
-    markdown: canonicalMarkdown,
-    editorAccountIds: [input.actorAccountId],
-    ...(trimmedActorName ? { editorNames: { [input.actorAccountId]: trimmedActorName } } : {}),
+  // The journal and live document have committed. Only retry derived work,
+  // never the Yjs write. Keep Undo available even if WorkspaceStore is down.
+  let revision: CollabRevisionSummary | null = null;
+  try {
+    const restored = current();
+    revision = await host.recordRevision(identity, {
+      ...restored,
+      cause: "restore",
+      restoredFromId: target.id,
+      restoredFromCreatedAt: target.createdAt,
+      editorAccountIds: [input.actorAccountId],
+      ...(input.actorName && { editorNames: { [input.actorAccountId]: input.actorName } }),
+    });
+    if (revision && !host.isPurged() && JSON.stringify(restored) === JSON.stringify(current()))
+      host.collabStorage.consumePendingRevision(now);
+  } catch {
+    // The next close retries from durable pending state.
+  }
+  try {
+    if (!host.isPurged()) {
+      host.collabStorage.compact(host.document, now);
+      await host.flushMarkdownSnapshotIfDirty(now);
+    }
+  } catch {
+    // The journal remains authoritative until snapshot back-write succeeds.
+  }
+  await host.scheduleAlarm(now).catch(() => {
+    // Pending work also survives until the next save or room close.
   });
-  return { ok: true, revision, markdown: canonicalMarkdown };
+  return { ok: true, revision, undoRevisionId: undo.id };
 }

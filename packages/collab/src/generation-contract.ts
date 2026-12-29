@@ -46,6 +46,7 @@ export type CollabReadOnlyReason = z.infer<typeof collabReadOnlyReasonSchema>;
 
 export const collabWireMessageSchema: z.ZodDiscriminatedUnion<
   readonly [
+    z.ZodObject<{ type: z.ZodLiteral<"revisions_changed"> }>,
     z.ZodObject<{
       type: z.ZodLiteral<"error">;
       code: typeof collabErrorCodeSchema;
@@ -70,6 +71,7 @@ export const collabWireMessageSchema: z.ZodDiscriminatedUnion<
   ],
   "type"
 > = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("revisions_changed") }),
   z.object({
     type: z.literal("error"),
     code: collabErrorCodeSchema,

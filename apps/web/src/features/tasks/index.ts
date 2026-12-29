@@ -33,7 +33,6 @@ export {
 export {
   TaskCollabDescriptionEditor,
   type TaskCollabDescriptionEditorProps,
-  type TaskDescriptionHistoryPreview,
 } from "./task-collab-description-editor.tsx";
 export {
   TaskAttachmentImage,
@@ -42,14 +41,6 @@ export {
   type PendingAttachmentUpload,
   type TaskAttachmentImageProps,
 } from "./task-collab-image.tsx";
-export {
-  buildRevisionPreviewMeta,
-  formatRevisionAuthors,
-  formatRevisionTimestamp,
-  TaskDescriptionHistoryPanel,
-  type FormattedRevisionAuthors,
-  type TaskDescriptionHistoryPanelProps,
-} from "./task-description-history.tsx";
 export {
   TaskDetailCollabShell,
   type TaskDetailCollabShellProps,

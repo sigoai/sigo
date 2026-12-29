@@ -5,6 +5,7 @@ import {
   formatCollabRoomObjectName,
   formatTaskDescriptionRoomId,
   redactExplainerMentionMarkdown,
+  type CollabRevisionInput,
   type CollabRevisionSummary,
   type DescriptionConversionWriteAdmission,
 } from "@sigo/collab/schema";
@@ -25,7 +26,11 @@ import {
 } from "@sigo/workspaces/server";
 
 import type { CollabRoom } from "./collab-room.ts";
-import { COLLAB_ATTACHMENT_SWEEP_ALARM_OWNER } from "./collab-rooms-module.ts";
+import {
+  COLLAB_ATTACHMENT_SWEEP_ALARM_OWNER,
+  REVISION_SWEEP,
+  REVISION_SWEEP_INTERVAL_MS,
+} from "./collab-rooms-module.ts";
 
 // Collab admission, body-settled snapshot + attachment sync, attachment upload registration,
 // and revision recording helpers for `WorkspaceStore` (ADR-0060, ADR-0069).
@@ -83,22 +88,34 @@ export async function registerCollabAttachmentUpload(
   );
 }
 
-export interface RecordCollabRevisionInput {
+export interface NameRevisionInput {
+  readonly roomId: string;
+  readonly revisionId: string | null;
+  readonly name: string | null;
+}
+
+export interface RecordCollabRevisionInput extends CollabRevisionInput {
   readonly roomId: string;
   readonly entityType: string;
   readonly entityId: string;
-  readonly markdown: string;
-  readonly editorAccountIds: readonly string[];
-  readonly editorNames?: Readonly<Record<string, string>> | undefined;
 }
 
-export function recordCollabRevisionWithMemberNames(
+export async function ensureRevisionSweep(
+  kernel: WorkspaceStoreKernel,
+  revisions: CollabRevisionStore,
+  now: number,
+): Promise<void> {
+  if (revisions.hasRevisionWork())
+    await kernel.ensureAlarmScheduled(REVISION_SWEEP, now + REVISION_SWEEP_INTERVAL_MS);
+}
+
+export async function recordCollabRevisionWithMemberNames(
   kernel: WorkspaceStoreKernel,
   revisions: CollabRevisionStore,
   workspaceId: string,
   input: RecordCollabRevisionInput,
   now: number,
-): Promise<CollabRevisionSummary> {
+): Promise<CollabRevisionSummary | null> {
   const editorNames: Record<string, string> = { ...input.editorNames };
   for (const accountId of input.editorAccountIds) {
     if (editorNames[accountId]?.trim()) continue;
@@ -107,16 +124,16 @@ export function recordCollabRevisionWithMemberNames(
       editorNames[accountId] = memberName;
     }
   }
-  return revisions.recordRevision({
-    workspaceId,
-    roomId: input.roomId,
-    entityType: input.entityType,
-    entityId: input.entityId,
-    markdown: input.markdown,
-    editorAccountIds: input.editorAccountIds,
-    ...(Object.keys(editorNames).length > 0 && { editorNames }),
-    now,
-  });
+  try {
+    return await revisions.recordRevision({
+      ...input,
+      workspaceId,
+      editorNames,
+      now,
+    });
+  } finally {
+    await ensureRevisionSweep(kernel, revisions, now);
+  }
 }
 
 export interface TaskDescriptionWrite {

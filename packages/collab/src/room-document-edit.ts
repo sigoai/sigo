@@ -18,6 +18,7 @@ export interface DocumentEditHost {
   maxStateBytes(): number;
   now(): number;
   scheduleAlarm(now: number): Promise<void>;
+  closePendingRevision(now: number): Promise<boolean>;
 }
 
 function documentEditScope(
@@ -131,11 +132,14 @@ export async function saveDocumentEdit(
     host.collabStorage.appendUpdate({
       update: result.update,
       actorAccountId: accountId,
+      actorName: admission.displayName ?? null,
       now,
       schemaVersion: COLLAB_SCHEMA_VERSION,
     });
     Y.applyUpdate(host.document, result.update, "document-editor");
     void host.scheduleAlarm(now);
+    // Detached editors have no socket close to mark the end of their edit.
+    await host.closePendingRevision(now);
   }
   return { kind: "saved", markdown: documentEditorMarkdown(host.document) };
 }

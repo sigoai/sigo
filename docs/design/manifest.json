@@ -7352,7 +7352,7 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Assignee, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Show description history, Cancel Task, Delete Task). Post-v1 sections and menu actions (Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
+          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Earlier versions), Activity system events with collapse and Former member labels, Properties (Status, Priority, Assignee, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Earlier versions, Cancel Task, Delete Task). Post-v1 sections and menu actions (Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
           "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Sub-tasks, and Relations are deferred past v1.",
           "ticket": "SIGO-647"
         }
@@ -7378,7 +7378,7 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Assignee, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Show description history, Cancel Task, Delete Task). Post-v1 sections and menu actions (Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
+          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Earlier versions), Activity system events with collapse and Former member labels, Properties (Status, Priority, Assignee, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Earlier versions, Cancel Task, Delete Task). Post-v1 sections and menu actions (Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
           "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Sub-tasks, and Relations are deferred past v1.",
           "ticket": "SIGO-647"
         }
@@ -7413,7 +7413,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "co-editing|history|slash|uploading",
+        "state": "co-editing|slash|uploading",
         "platform": "desktop",
         "width": "wide"
       },
@@ -7421,18 +7421,42 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-collab-description-editor.tsx#TaskCollabDescriptionEditor"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Description history + restore, and 512 KB cap",
+      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap",
       "status": "partial",
       "exceptions": [
         {
           "state": {
-            "state": "co-editing|history|slash|uploading",
+            "state": "co-editing|slash|uploading",
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "Collaborative Tiptap 3 + Yjs description editor delivers live co-editing carets/selections, `/` slash block insert menu, interactive checklists, authenticated R2 image upload placeholders, and Description history with restore; post-v1 Bot/Sub-tasks/Relations sections on the surrounding detail frame are omitted.",
+          "what": "Collaborative Tiptap 3 + Yjs description editor delivers live co-editing carets/selections, `/` slash block insert menu, interactive checklists, authenticated R2 image upload placeholders, and Earlier versions with restore; post-v1 Bot/Sub-tasks/Relations sections on the surrounding detail frame are omitted.",
           "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, and Relations past v1.",
           "ticket": "SIGO-647"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "history",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "state": "history"
+          },
+          "what": "Shared version previews use the diff fills at 70% opacity at every width.",
+          "reason": "With the original fills, light text contrast falls below AA at 4.47:1 for additions and 4.38:1 for deletions. The diff foreground tokens stay unchanged.",
+          "ticket": "SIGO-1439"
         }
       ]
     },
@@ -7465,7 +7489,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "co-editing|history|slash|uploading",
+        "state": "co-editing|slash|uploading",
         "platform": "web",
         "width": "wide"
       },
@@ -7473,18 +7497,42 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-collab-description-editor.tsx#TaskCollabDescriptionEditor"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Description history + restore, and 512 KB cap",
+      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap",
       "status": "partial",
       "exceptions": [
         {
           "state": {
-            "state": "co-editing|history|slash|uploading",
+            "state": "co-editing|slash|uploading",
             "platform": "web",
             "width": "wide"
           },
-          "what": "Collaborative Tiptap 3 + Yjs description editor delivers live co-editing carets/selections, `/` slash block insert menu, interactive checklists, authenticated R2 image upload placeholders, and Description history with restore; post-v1 Bot/Sub-tasks/Relations sections on the surrounding detail frame are omitted.",
+          "what": "Collaborative Tiptap 3 + Yjs description editor delivers live co-editing carets/selections, `/` slash block insert menu, interactive checklists, authenticated R2 image upload placeholders, and Earlier versions with restore; post-v1 Bot/Sub-tasks/Relations sections on the surrounding detail frame are omitted.",
           "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, and Relations past v1.",
           "ticket": "SIGO-647"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "history",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap",
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "state": "history"
+          },
+          "what": "Shared version previews use the diff fills at 70% opacity at every width.",
+          "reason": "With the original fills, light text contrast falls below AA at 4.47:1 for additions and 4.38:1 for deletions. The diff foreground tokens stay unchanged.",
+          "ticket": "SIGO-1439"
         }
       ]
     },
@@ -12138,7 +12186,7 @@
     {
       "board": "DeskWorkspaceDocuments",
       "state": {
-        "state": "comments|history|suggestion|info",
+        "state": "comments|suggestion",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -12148,12 +12196,104 @@
     {
       "board": "DeskWorkspaceDocuments",
       "state": {
-        "state": "comments|history|suggestion|info",
+        "state": "history",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/documents/document-versions.tsx#DocumentVersions"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "history"
+          },
+          "what": "Shared version previews use the diff fills at 70% opacity at every width.",
+          "reason": "With the original fills, light text contrast falls below AA at 4.47:1 for additions and 4.38:1 for deletions. The diff foreground tokens stay unchanged.",
+          "ticket": "SIGO-1439"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "info",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/documents/document-editor-header.tsx#DocumentEditorHeader"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "info",
+            "platform": "desktop"
+          },
+          "what": "The Document information popover omits Bot Read receipts.",
+          "reason": "Bot reads belong to phase three of ADR-0069. This phase shows the creator, last change and Earlier versions."
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "comments|suggestion",
         "platform": "web"
       },
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "history",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/documents/document-versions.tsx#DocumentVersions"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/workspace-documents-history.spec.ts#Document history, live restore and Undo",
+      "exceptions": [
+        {
+          "state": {
+            "state": "history"
+          },
+          "what": "Shared version previews use the diff fills at 70% opacity at every width.",
+          "reason": "With the original fills, light text contrast falls below AA at 4.47:1 for additions and 4.38:1 for deletions. The diff foreground tokens stay unchanged.",
+          "ticket": "SIGO-1439"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "info",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/documents/document-editor-header.tsx#DocumentEditorHeader"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-documents-history.spec.ts#Document history, live restore and Undo",
+      "exceptions": [
+        {
+          "state": {
+            "state": "info",
+            "platform": "web"
+          },
+          "what": "The Document information popover omits Bot Read receipts.",
+          "reason": "Bot reads belong to phase three of ADR-0069. This phase shows the creator, last change and Earlier versions."
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -16965,6 +17105,248 @@
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "EarlierVersions",
+      "state": {
+        "state": "chosen|open|name|rename|name-now|name-failed|first|loading|slow|more|more-failed|failed|offline|update|guest|restored",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/versions/earlier-versions.tsx#EarlierVersions"
+      },
+      "status": "partial",
+      "fixture": "gallery:earlier-versions"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "history-open|history-name|history-name-now|history-loading|history-failed|history-offline|history-update|history-guest|history-unsynced|history-restored",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/documents/document-versions.tsx#DocumentVersions"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "history|history-open",
+        "platform": "desktop",
+        "width": "narrow"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/documents/document-versions.tsx#DocumentVersions"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "history-open|history-name|history-name-now|history-restored",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "history",
+        "platform": "desktop",
+        "width": "narrow"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "history|history-open",
+        "platform": "desktop",
+        "width": "small"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "menu|history-open|history",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "history"
+          },
+          "what": "Shared version previews use the diff fills at 70% opacity at every width.",
+          "reason": "With the original fills, light text contrast falls below AA at 4.47:1 for additions and 4.38:1 for deletions. The diff foreground tokens stay unchanged.",
+          "ticket": "SIGO-1439"
+        }
+      ]
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "history|history-open",
+        "platform": "desktop",
+        "width": "small"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "EarlierVersions",
+      "state": {
+        "state": "chosen|open|name|rename|name-now|name-failed|first|loading|slow|more|more-failed|failed|offline|update|guest|restored",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/versions/earlier-versions.tsx#EarlierVersions"
+      },
+      "status": "partial",
+      "fixture": "gallery:earlier-versions"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "history-open|history-name|history-name-now|history-loading|history-failed|history-offline|history-update|history-guest|history-unsynced|history-restored",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/documents/document-versions.tsx#DocumentVersions"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/workspace-documents-history.spec.ts#Document history, live restore and Undo"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "history|history-open",
+        "platform": "web",
+        "width": "narrow"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/documents/document-versions.tsx#DocumentVersions"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/workspace-documents-history.spec.ts#Document history, live restore and Undo"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "history-open|history-name|history-name-now|history-restored",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "history",
+        "platform": "web",
+        "width": "narrow"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "history|history-open",
+        "platform": "web",
+        "width": "small"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "menu|history-open|history",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Project brief versions",
+      "exceptions": [
+        {
+          "state": {
+            "state": "history"
+          },
+          "what": "Shared version previews use the diff fills at 70% opacity at every width.",
+          "reason": "With the original fills, light text contrast falls below AA at 4.47:1 for additions and 4.38:1 for deletions. The diff foreground tokens stay unchanged.",
+          "ticket": "SIGO-1439"
+        }
+      ]
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "history|history-open",
+        "platform": "web",
+        "width": "small"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Project brief versions"
     }
   ]
 }

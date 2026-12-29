@@ -53,13 +53,13 @@ export const COLLAB_SIZE_WARNING_THRESHOLD_BYTES: number = 400 * 1024;
 /** WebSocket subprotocol negotiated on `/v1/workspaces/:id/rooms/:roomId`. */
 export const COLLAB_ROOM_PROTOCOL: string = "sigo-collab-room.v1";
 
-/** Idle window after which a Description revision closes automatically (5 minutes, ADR-0060). */
+/** Idle window after which a Document revision closes automatically (5 minutes, ADR-0121). */
 export const COLLAB_REVISION_IDLE_MS: number = 5 * 60 * 1000;
 
 /** Default debounce window for markdown snapshot back-writes to `WorkspaceStore`. */
 export const COLLAB_SNAPSHOT_DEBOUNCE_MS: number = 2_000;
 
-/** Revision body size above which markdown is stored in R2 under `workspaces/<id>/revisions/`. */
+/** Revision body size above which JSON is stored in R2 under `workspaces/<id>/revisions/`. */
 export const COLLAB_REVISION_R2_THRESHOLD_BYTES: number = 32 * 1024;
 
 /** Maximum size in bytes of one Workspace attachment, of any type (25 MB, ADR-0112). */
@@ -87,8 +87,14 @@ export {
   COLLAB_ROOM_SYNC_MAX_REQUEST_BYTES,
   collabBodyKindSchema,
   collabEntityTypeSchema,
+  COLLAB_CONTRACT_HEADER,
+  COLLAB_CONTRACT_VERSION,
+  type CollabRevisionInput,
+  type CollabRevisionPage,
+  collabRevisionBodySchema,
   collabRevisionDetailSchema,
   collabRevisionSummarySchema,
+  collabRevisionNameSchema,
   collabRoomSyncRequestSchema,
   collabRoomSyncResponseSchema,
   workspaceAttachmentUploadResponseSchema,

@@ -384,9 +384,9 @@ export class CollabAttachmentRefStore {
 
     if (existingTables.has("collab_revisions")) {
       for (const raw of executor.all(
-        "SELECT markdown FROM collab_revisions WHERE markdown IS NOT NULL AND markdown LIKE '%/attachments/%'",
+        "SELECT body_json FROM collab_revisions WHERE body_json IS NOT NULL AND body_json LIKE '%/attachments/%'",
       )) {
-        addFromText(markdownRowSchema.parse(raw).markdown);
+        addFromText(z.object({ body_json: z.string() }).parse(raw).body_json);
       }
     }
 

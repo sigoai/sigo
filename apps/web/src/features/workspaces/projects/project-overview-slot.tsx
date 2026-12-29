@@ -1,17 +1,19 @@
 import { CircleCheck, Eye, Pencil } from "lucide-react";
-import { useState } from "react";
 
 import { Button } from "../../../ui/index.ts";
 import { CollabBodyEditor } from "../../tasks/task-collab-description-editor.tsx";
 import { MarkdownPreview } from "../../tasks/task-description-section.tsx";
+import type { useEarlierVersions } from "../versions/use-earlier-versions.tsx";
 import { ProjectActivity } from "./project-activity.tsx";
 import type { ProjectDetailSlotProps } from "./project-detail-slot-props.ts";
 
-function ProjectBrief({
-  project,
-  workspaceContext,
-}: Pick<ProjectDetailSlotProps, "project" | "workspaceContext">) {
-  const [editing, setEditing] = useState(false);
+interface BriefProps extends Pick<ProjectDetailSlotProps, "project" | "workspaceContext"> {
+  history: ReturnType<typeof useEarlierVersions>;
+  editing: boolean;
+  edit: () => void;
+}
+
+function ProjectBrief({ project, workspaceContext, history, editing, edit }: BriefProps) {
   const {
     canMutate,
     currentAccountId,
@@ -21,7 +23,7 @@ function ProjectBrief({
     serviceOrigin,
     workspace,
   } = workspaceContext;
-  const liveEditor = editing && canMutate;
+  const liveEditor = (editing && canMutate) || history.open;
   const name = members.find((member) => member.accountId === currentAccountId)?.name ?? "Member";
 
   return (
@@ -32,7 +34,7 @@ function ProjectBrief({
       <div className="flex min-h-6 items-center justify-between gap-2">
         <h2 className="m-0 text-label font-semibold text-fg-subtle">Brief</h2>
         {canMutate && !liveEditor && (
-          <Button variant="ghost" size="small" onClick={() => setEditing(true)}>
+          <Button variant="ghost" size="small" onClick={edit}>
             <Pencil aria-hidden="true" />
             Edit brief
           </Button>
@@ -45,6 +47,9 @@ function ProjectBrief({
           serviceOrigin={serviceOrigin}
           isOffline={isOffline}
           readOnly={!canMutate}
+          preview={history.preview}
+          onSessionChange={history.setRoom}
+          onActiveRoomChange={workspaceContext.setCollabRoomActive}
           currentUser={{ accountId: currentAccountId, name }}
           getToken={getAuthToken}
         />
@@ -64,11 +69,11 @@ function ProjectBrief({
   );
 }
 
-export function ProjectOverviewSlot({ project, workspaceContext }: ProjectDetailSlotProps) {
+export function ProjectOverviewSlot(props: BriefProps) {
   return (
     <div className="flex flex-col gap-7 pt-5 pb-6 @min-[68rem]:flex-row @min-[68rem]:gap-12">
-      <ProjectBrief key={project.id} project={project} workspaceContext={workspaceContext} />
-      <ProjectActivity projectId={project.id} workspaceContext={workspaceContext} />
+      <ProjectBrief {...props} />
+      <ProjectActivity projectId={props.project.id} workspaceContext={props.workspaceContext} />
     </div>
   );
 }

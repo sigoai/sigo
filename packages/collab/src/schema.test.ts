@@ -93,7 +93,7 @@ describe("@sigo/collab/schema", () => {
         revisionId: "rev-1",
       });
       expect(readCollabRoomRoute("/v1/workspaces/ws-abc/sync")).toBeUndefined();
-      expect(collabRevisionR2Key("ws-abc", "rev-1")).toBe("workspaces/ws-abc/revisions/rev-1.md");
+      expect(collabRevisionR2Key("ws-abc", "rev-1")).toBe("workspaces/ws-abc/revisions/rev-1.json");
       expect(COLLAB_MAX_STATE_BYTES).toBe(512 * 1024);
       expect(COLLAB_SIZE_WARNING_THRESHOLD_BYTES).toBe(400 * 1024);
       expect(COLLAB_REVISION_IDLE_MS).toBe(5 * 60 * 1000);
