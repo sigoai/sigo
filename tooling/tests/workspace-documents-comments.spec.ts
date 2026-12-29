@@ -105,7 +105,7 @@ test("Select words or a block, keep drafts local and see a live Document discuss
     await offer.click();
     const field = leenPage.getByRole("textbox", { name: "Add a comment" });
     await field.pressSequentially("Review this");
-    await expect(leenBody.getByRole("mark").first()).toBeVisible();
+    await expect(leenBody.locator('[role="mark"]').first()).toBeVisible();
     await expect(meiPage.getByRole("complementary", { name: "Comments" })).toHaveCount(0);
     await capture(leenPage, "comments-new");
     await leenPage.reload();
@@ -113,7 +113,7 @@ test("Select words or a block, keep drafts local and see a live Document discuss
     await leenPage.getByRole("button", { name: "Comment", exact: true }).click();
     const thread = meiPage.getByRole("complementary", { name: "Comments" });
     await expect(thread).toContainText("Review this");
-    await expect(meiBody.getByRole("mark").first()).toBeVisible();
+    await expect(meiBody.locator('[role="mark"]').first()).toBeVisible();
     await capture(meiPage, "comments");
     await meiPage.setViewportSize({ width: 720, height: 900 });
     const marker = thread.getByRole("button", { name: "Comments, started by Leen" });

@@ -11,11 +11,9 @@ import {
   RESTORE_COMMENT_MUTATION,
   SET_COMMENT_REACTION_MUTATION,
   SET_COMMENT_THREAD_RESOLUTION_MUTATION,
+  SET_FOLLOWING_MUTATION,
 } from "../../contexts/comments/src/contract.ts";
-import {
-  CREATE_TASK_MUTATION,
-  SET_TASK_FOLLOWING_MUTATION,
-} from "../../contexts/tasks/src/contract.ts";
+import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import {
   projectMod,
@@ -341,7 +339,10 @@ test("a Guest, a Member and the Owner each do what their role may, and no more",
         restoreMine: await answer(send(RESTORE_COMMENT_MUTATION, { id: mine })),
         deleteTheirs: await answer(send(DELETE_COMMENT_MUTATION, { id: theirs })),
         follow: await answer(
-          send(SET_TASK_FOLLOWING_MUTATION, { taskId: "pay-click", following: true }),
+          send(SET_FOLLOWING_MUTATION, {
+            subject: { kind: "task", id: "pay-click" },
+            following: true,
+          }),
         ),
         createTask: await answer(send(CREATE_TASK_MUTATION, { id: `t-${name}`, title: "A Task" })),
       };

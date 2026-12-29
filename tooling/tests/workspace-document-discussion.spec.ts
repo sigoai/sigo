@@ -111,16 +111,16 @@ test("Guests manage anchored discussions on a Document they cannot edit", async 
 
     const rail = guestPage.getByRole("complementary", { name: "Comments" });
     await expect(rail).toContainText("好主意");
-    await expect(guestBody.getByRole("mark")).toHaveText("Alpha");
+    await expect(guestBody.locator('[role="mark"]')).toHaveText("Alpha");
     await expect(guestBody).toHaveAttribute("contenteditable", "false");
     const resolve = rail.getByRole("button", { name: "Resolve thread" });
     await expect(resolve).toBeVisible();
     await capture(guestPage, "comments-guest");
     await resolve.click();
-    await expect(guestBody.getByRole("mark")).toHaveCount(0);
+    await expect(guestBody.locator('[role="mark"]')).toHaveCount(0);
     await expect(guestPage.getByRole("button", { name: "Comments", exact: true })).toBeVisible();
     await rail.getByRole("button", { name: "Resolved", exact: true }).click();
-    await expect(guestBody.getByRole("mark")).toHaveText("Alpha");
+    await expect(guestBody.locator('[role="mark"]')).toHaveText("Alpha");
     await rail.getByRole("button", { name: "Reopen thread" }).click();
     await rail.getByRole("button", { name: "Open", exact: true }).click();
     await expect(resolve).toBeVisible();
