@@ -38,7 +38,7 @@ export function useTaskThreadResolution(
   }
 
   function settle(
-    { id, subject: { id: taskId }, resolution: before }: DiscussionThread,
+    { id, subject, resolution: before }: DiscussionThread,
     resolution: { readonly conclusionId: string | null } | null,
     label: string,
   ) {
@@ -46,24 +46,29 @@ export function useTaskThreadResolution(
       discussion.getState().threads.find((thread) => thread.id === id);
     const mutationId = send(id, resolution);
     if (mutationId === undefined) return;
-    const left = read(createDiscussion(session, taskId));
+    const left = read(createDiscussion(session, subject.id, subject.kind));
     // By then another page may be open.
     recordWorkspaceUndo(mutationId, label, () =>
-      withDiscussion(session, taskId, (discussion) => {
-        const now = read(discussion);
-        const known = new Set(left?.comments.map((comment) => comment.id));
-        if (
-          !left ||
-          !now ||
-          !sameResolution(now.resolution, left.resolution) ||
-          now.comments.some((comment) => !known.has(comment.id))
-        ) {
-          // Undoing it now would hide a new reply, or take back what somebody else decided.
-          showInfoToast("Not undone", "The thread has changed since.");
-          return;
-        }
-        send(id, before && { conclusionId: before.conclusionId });
-      }),
+      withDiscussion(
+        session,
+        subject.id,
+        (discussion) => {
+          const now = read(discussion);
+          const known = new Set(left?.comments.map((comment) => comment.id));
+          if (
+            !left ||
+            !now ||
+            !sameResolution(now.resolution, left.resolution) ||
+            now.comments.some((comment) => !known.has(comment.id))
+          ) {
+            // Undoing it now would hide a new reply, or take back what somebody else decided.
+            showInfoToast("Not undone", "The thread has changed since.");
+            return;
+          }
+          send(id, before && { conclusionId: before.conclusionId });
+        },
+        subject.kind,
+      ),
     );
   }
 

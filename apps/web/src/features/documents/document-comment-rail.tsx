@@ -1,11 +1,19 @@
 import type { ResolvedDocumentComment } from "@sigo/collab/schema";
-import { uuidv7 } from "@sigo/workspaces/contract";
+import { useStore } from "@sigo/state/react";
+import { taskStatusesCollectionDescriptor } from "@sigo/tasks/client";
 import type { Editor } from "@tiptap/core";
+import { Check } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 
 import { cn } from "../../ui/index.ts";
-import { CommentBody } from "../comments/comment-body.tsx";
-import { CommentComposer } from "../comments/comment-composer.tsx";
+import { CommentReferencesContext } from "../comments/comment-references.ts";
+import { TaskCommentField } from "../tasks/task-comment-field.tsx";
+import type { TaskCommentReader } from "../tasks/task-comment-thread.tsx";
+import { TaskCommentArticle } from "../tasks/task-comment.tsx";
+import { useCommentReader } from "../tasks/use-comment-reader.ts";
+import { useTaskCommentReferences } from "../tasks/use-task-comment-references.ts";
+import { useTaskThreadResolution } from "../tasks/use-task-thread-resolution.ts";
+import { useWorkspaceTasksSession } from "../tasks/workspace-tasks-sync-context.tsx";
 import type { DocumentComments, DocumentCard } from "./document-comments.ts";
 
 interface RailProps {
@@ -17,15 +25,20 @@ interface RailProps {
 function DocumentThread({
   card,
   comments,
+  reader,
   range,
 }: {
   card: DocumentCard;
   comments: DocumentComments;
+  reader: TaskCommentReader;
   range: ResolvedDocumentComment | undefined;
 }) {
-  const { id, thread, draft } = card;
+  const { id, thread, target } = card;
   const selected = comments.selected === id;
-  const reply = () => draft ?? { id: uuidv7(), threadId: id, anchor: card.anchor, text: "" };
+
+  const actions = useTaskThreadResolution(reader.canPost);
+  const root = thread?.comments[0];
+  const toggle = thread && root && actions(root, thread)[0];
   return (
     <section
       aria-label={
@@ -47,47 +60,67 @@ function DocumentThread({
           These words are gone: {card.anchor.quote}
         </div>
       )}
-      {thread?.comments.map((comment) => (
-        <div key={comment.id} className="mb-2">
-          <div className="mb-1 flex items-center gap-2">
-            <strong className="font-medium">{comment.authorName ?? "Former member"}</strong>
-            <time
-              className="text-label text-fg-muted"
-              dateTime={new Date(comment.createdAt).toISOString()}
-            >
-              {new Date(comment.createdAt).toLocaleTimeString([], {
-                hour: "numeric",
-                minute: "2-digit",
-              })}
-            </time>
-          </div>
-          {comment.body ? <CommentBody markdown={comment.body} /> : "Comment deleted"}
+      {toggle && (
+        <div className="flex items-center justify-between text-label text-fg-subtle">
+          {thread?.resolution && (
+            <span>Resolved by {thread.resolution.resolvedByName ?? "Member"}</span>
+          )}
+          <button
+            type="button"
+            aria-label={toggle.label}
+            title={toggle.label}
+            className="ml-auto flex h-6 min-w-6 cursor-pointer items-center justify-center rounded-capsule text-fg-muted hover:bg-fill-hover"
+            onClick={toggle.onSelect}
+          >
+            {thread?.resolution ? "Reopen" : <Check className="size-3.5" />}
+          </button>
         </div>
-      ))}
-      {thread || draft ? (
-        <CommentComposer
-          key={thread ? "reply" : "new"}
-          label={thread ? "Reply" : "Add a comment"}
-          submitLabel={thread ? "Reply" : "Comment"}
-          value={draft?.text ?? ""}
-          autoFocus={!thread && selected}
-          onValueChange={(text) => {
-            if (thread && !text) {
-              if (draft) comments.discard(draft.id);
-              return;
-            }
-            comments.write({ ...reply(), text });
-          }}
-          onSubmit={(body) => comments.send(reply(), body)}
-          onCancel={draft ? () => comments.discard(draft.id) : undefined}
-          problem={draft?.problem}
+      )}
+      {thread?.comments.map((comment) => (
+        <TaskCommentArticle
+          key={comment.id}
+          comment={comment}
+          thread={thread}
+          reader={reader}
+          pointed={undefined}
+          settledBy={
+            thread.resolution?.conclusionId === comment.id
+              ? (thread.resolution.resolvedByName ?? "Member")
+              : undefined
+          }
         />
-      ) : null}
+      ))}
+      <TaskCommentField
+        key={target}
+        drafts={reader.drafts}
+        target={target}
+        taskId={comments.documentId}
+        label={thread ? "Reply" : "Add a comment"}
+        submitLabel={thread ? "Reply" : "Comment"}
+        canPost={reader.canPost}
+        autoFocus={!thread && selected}
+        onPost={(body) => comments.send(target, body)}
+        onCancel={
+          thread
+            ? undefined
+            : () => {
+                reader.drafts.uploads.stop(target);
+                reader.drafts.discard(target);
+              }
+        }
+      />
     </section>
   );
 }
 
 export function DocumentCommentRail({ comments, editor, ranges }: RailProps) {
+  const reader = useCommentReader({ id: comments.documentId }, comments.now);
+  const { session } = useWorkspaceTasksSession();
+  const statuses = useStore(
+    session.getCollection(taskStatusesCollectionDescriptor),
+    (state) => state,
+  );
+  const references = useTaskCommentReferences(undefined, comments.threads, statuses);
   const rail = useRef<HTMLElement>(null);
   const { selected } = comments;
   useLayoutEffect(() => {
@@ -137,14 +170,39 @@ export function DocumentCommentRail({ comments, editor, ranges }: RailProps) {
       ?.scrollIntoView({ block: "nearest" });
   }, [selected]);
   return (
-    <aside ref={rail} aria-label="Comments" className="relative w-58 shrink-0">
-      <div className="text-label font-medium text-fg-muted">Open</div>
-      {!comments.cards.length && (
-        <div className="mt-3 text-body text-fg-muted">Select text or a block to comment.</div>
-      )}
-      {comments.cards.map((card) => (
-        <DocumentThread key={card.id} card={card} comments={comments} range={ranges.get(card.id)} />
-      ))}
-    </aside>
+    <CommentReferencesContext value={references}>
+      <aside ref={rail} aria-label="Comments" className="relative w-58 shrink-0">
+        <div role="group" aria-label="Show threads" className="flex gap-0.5">
+          {[false, true].map((resolved) => (
+            <button
+              type="button"
+              key={String(resolved)}
+              aria-pressed={comments.resolved === resolved}
+              onClick={() => {
+                comments.select(null);
+                comments.setResolved(resolved);
+              }}
+              className="h-7 cursor-pointer rounded-capsule px-2.5 text-label text-fg-muted hover:bg-fill-hover aria-pressed:bg-fill-selected aria-pressed:font-semibold aria-pressed:text-fg"
+            >
+              {resolved ? "Resolved" : "Open"}
+            </button>
+          ))}
+        </div>
+        {!comments.cards.length && (
+          <div className="mt-3 text-body text-fg-muted">
+            {comments.resolved ? "No resolved threads." : "Select text or a block to comment."}
+          </div>
+        )}
+        {comments.cards.map((card) => (
+          <DocumentThread
+            reader={reader}
+            key={card.id}
+            card={card}
+            comments={comments}
+            range={ranges.get(card.id)}
+          />
+        ))}
+      </aside>
+    </CommentReferencesContext>
   );
 }

@@ -13,6 +13,8 @@ export async function taskOfCommentTarget(
 ): Promise<string | undefined> {
   const { kind, id } = readDraftTarget(target);
   switch (kind) {
+    case "document":
+      return undefined;
     case "task":
       return id;
     case "thread":

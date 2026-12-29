@@ -135,13 +135,14 @@ export function createDiscussion(
   };
 }
 
-/** Does something once everything that was said about a Task is known, also when no page shows it. */
+/** Does something once everything that was said about a subject is known, also when no page shows it. */
 export function withDiscussion(
   session: WorkspaceSyncSession,
   subjectId: string,
   act: (discussion: Discussion) => void,
+  kind: CommentSubject["kind"] = "task",
 ): void {
-  const discussion = createDiscussion(session, subjectId);
+  const discussion = createDiscussion(session, subjectId, kind);
   let close: (() => void) | undefined;
   const check = () => {
     if (!close || !discussion.getState().known) return;

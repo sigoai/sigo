@@ -46,6 +46,7 @@ export function TaskCommentArticle({
 }) {
   const { roster, accountId, now, editing, drafts } = reader;
   const author = commentAuthor(comment, roster, accountId);
+  const compact = thread.subject.kind === "document";
   const isReply = comment.id !== thread.id;
   // It is on this device only, until the Service can be reached.
   const waits = reader.isOffline && thread.unsentIds.includes(comment.id);
@@ -108,13 +109,25 @@ export function TaskCommentArticle({
         "group/comment relative -mr-2.5 flex items-start gap-2.5 rounded-row px-2.5 py-1.5 outline-none",
         !edit &&
           "hover:bg-fill-selected has-[[data-comment-tool]:focus-visible]:bg-fill-selected has-[[data-comment-tool][data-state=open]]:bg-fill-selected",
-        isReply ? "ml-4.5" : "mt-2 -ml-2.5",
+        compact ? "-ml-2.5" : isReply ? "ml-4.5" : "mt-2 -ml-2.5",
       )}
     >
       <PersonMark name={author.name} />
       <div className="min-w-0 flex-1">
-        <div className="flex h-5 items-center gap-2 text-body leading-5">
-          <span className="min-w-0 truncate font-medium text-fg">{author.name}</span>
+        <div
+          className={cn(
+            "flex items-center gap-2 text-body leading-5",
+            compact ? "flex-wrap gap-y-0.5" : "h-5",
+          )}
+        >
+          <span
+            className={cn(
+              "min-w-0 truncate font-medium text-fg",
+              compact && "max-w-full flex-auto",
+            )}
+          >
+            {author.name}
+          </span>
           {via && (
             <span
               title={`Written by ${via} for ${author.name}`}

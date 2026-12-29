@@ -1,5 +1,6 @@
 import { parseDeletedCommentConflict } from "@sigo/comments/client";
 import {
+  documentCommentAnchorSchema,
   DELETE_COMMENT_MUTATION,
   RESTORE_COMMENT_MUTATION,
   EDIT_COMMENT_MUTATION,
@@ -36,6 +37,12 @@ export const TASK_COMMENT_TEXT_MUTATIONS: ReadonlySet<string> = new Set([
 // Loose, because an older or newer version of Sigo may have written it.
 const postedSchema = z.union([
   z.object({
+    id: z.string().min(1),
+    subject: z.object({ kind: z.literal("document"), id: z.string().min(1) }),
+    anchor: documentCommentAnchorSchema,
+    body: z.string().min(1),
+  }),
+  z.object({
     subject: z.object({ kind: z.literal("task"), id: z.string().min(1) }),
     body: z.string().min(1),
   }),
@@ -52,6 +59,13 @@ function writtenIn({ type, payload }: WorkspaceMutationRejection) {
   if (type !== POST_COMMENT_MUTATION) return undefined;
   const posted = postedSchema.safeParse(payload).data;
   if (!posted) return undefined;
+  if ("anchor" in posted)
+    return {
+      target: `document:${posted.id}` as const,
+      taskId: posted.subject.id,
+      anchor: posted.anchor,
+      text: posted.body,
+    };
   return "threadId" in posted
     ? { target: `thread:${posted.threadId}` as const, text: posted.body }
     : { target: `task:${posted.subject.id}` as const, text: posted.body };
@@ -66,6 +80,8 @@ function problemOf(rejection: WorkspaceMutationRejection, target: TaskCommentDra
   const isEdit = kind === "comment";
   const why = () => {
     if (isOutdatedWorkspaceChange(rejection)) return "It was written before Sigo was updated.";
+    if (kind === "document" && rejection.code === "NOT_FOUND")
+      return "This Document no longer exists.";
     if (parseDeletedTaskConflict(rejection)) return "The Task was deleted.";
     if (parseDeletedCommentConflict(rejection)) return "The comment was deleted.";
     if (rejection.code === "NOT_FOUND" && isEdit) return "This comment no longer exists.";
@@ -101,11 +117,13 @@ export function refusedTaskComment(
     ...written,
     mutationId: rejection.mutationId,
     taskId:
-      kind === "task"
-        ? id
-        : gone?.reason === "comment_deleted"
-          ? gone.subject.id
-          : (gone?.taskId ?? null),
+      written.anchor
+        ? written.taskId
+        : kind === "task"
+          ? id
+          : gone?.reason === "comment_deleted"
+            ? gone.subject.id
+            : (gone?.taskId ?? null),
     problem: problemOf(rejection, target),
   };
 }
@@ -176,6 +194,14 @@ function noticeOf(
       message,
       detail,
       aboutTaskId,
+      undoable: false,
+      action: { label: "Copy text", onSelect: copy },
+    };
+  if (comment.anchor)
+    return {
+      kind: "rejected",
+      message,
+      detail: comment.problem,
       undoable: false,
       action: { label: "Copy text", onSelect: copy },
     };

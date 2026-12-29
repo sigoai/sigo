@@ -28,7 +28,7 @@ export function DocumentVersions({
   ...header
 }: Props) {
   const { document, now } = header;
-  const comments = useDocumentComments(commentScope, document.id);
+  const comments = useDocumentComments(commentScope, document.id, now);
   const enabled = !deleted && !!commentScope.accountId;
   const container = useRef<HTMLDivElement>(null);
   const narrow = useIsNarrowDetail(container, undefined);
