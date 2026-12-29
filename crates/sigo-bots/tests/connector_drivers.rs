@@ -810,6 +810,130 @@ async fn quoted_words_stay_untrusted_even_in_later_turns() {
 }
 
 #[tokio::test]
+async fn an_owner_question_ends_the_turn_and_two_devices_can_only_wake_it_once() {
+    let root = Root::new();
+    let protocol = "openai-completions";
+    let (base_url, requests) = model_endpoint(vec![
+        asks(
+            protocol,
+            "bot_ask_owner",
+            &json!({"question":"Which project?", "options":["Atlas","Boreal"]}),
+        ),
+        replies(protocol, "I asked."),
+        replies(protocol, "Opening Atlas."),
+    ])
+    .await;
+    let bench = Bench::start(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
+    bench.says("I asked.").await;
+    let details = bench.bot().await;
+    let card = details
+        .decision_cards_json
+        .iter()
+        .map(|raw| serde_json::from_str::<Value>(raw).unwrap())
+        .find(|card| card["kind"] == "question")
+        .expect("Question in Main");
+    assert_eq!(card["conversationId"], bench.bot_id);
+    assert_eq!(card["status"], "pending");
+    assert_eq!(card["payload"]["prompt"], "Which project?");
+    assert_eq!(card["payload"]["answerableOn"], "typing");
+    let option = &card["payload"]["options"][0];
+    assert_eq!(option["label"], "Atlas");
+    let answer = |device: &str| {
+        bench
+            .state
+            .turns
+            .answer_decision(AnswerDecisionCardRequest {
+                bot_id: bench.bot_id.clone(),
+                card_id: card["id"].as_str().unwrap().to_owned(),
+                expected_version: 1,
+                answer_json: json!({"kind":"option","optionKey":option["key"],"label":"Atlas"})
+                    .to_string(),
+                device_label: device.to_owned(),
+            })
+    };
+    let (first, second) = tokio::join!(answer("Phone"), answer("Mac"));
+    assert_ne!(first.unwrap().ok, second.unwrap().ok);
+    bench.says("Opening Atlas.").await;
+    let late = bench
+        .state
+        .turns
+        .reply_decision(sigo_protocol::bots::v1::ReplyDecisionCardRequest {
+            bot_id: bench.bot_id.clone(),
+            card_id: card["id"].as_str().unwrap().to_owned(),
+            operation_id: "late".to_owned(),
+            text: "Boreal".to_owned(),
+            device_label: "Tablet".to_owned(),
+        })
+        .await;
+    assert!(
+        late.is_err(),
+        "A stale typed answer cannot start another turn"
+    );
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(requests[0]["tools"].to_string().contains("bot_ask_owner"));
+    let prompt = requests[2]["messages"].to_string();
+    assert!(
+        prompt.contains("Which project?") && prompt.contains("Atlas"),
+        "{prompt}"
+    );
+    bench.state.shutdown();
+}
+
+#[tokio::test]
+async fn a_chat_account_answer_continues_the_owner_question_in_main() {
+    let root = Root::new();
+    let protocol = "openai-completions";
+    let (base_url, requests) = model_endpoint(vec![
+        asks(
+            protocol,
+            "bot_ask_owner",
+            &json!({"question":"Which branch?", "options":["Main","Release"]}),
+        ),
+        replies(protocol, "I asked."),
+        replies(protocol, "Using preview."),
+    ])
+    .await;
+    let bench = Bench::start(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
+    bench.says("I asked.").await;
+    let bot: BotId = bench.bot_id.parse().unwrap();
+    let cards = bench
+        .state
+        .turns
+        .turn_store()
+        .list_decision_cards(&bot)
+        .await
+        .unwrap();
+    let question = cards.iter().find(|card| card.kind == "question").unwrap();
+    let port = bench.state.turns.owner_messages();
+    let turn = port
+        .answer(
+            bot.clone(),
+            question.id.clone(),
+            question.version,
+            "Lark",
+            "preview",
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    let saved = bench
+        .state
+        .turns
+        .turn_store()
+        .get_turn(&turn)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.conversation_id, question.conversation_id);
+    bench.says("Using preview.").await;
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(requests[2]["messages"].to_string().contains("preview"));
+    bench.state.shutdown();
+}
+
+#[tokio::test]
 async fn only_typable_questions_accept_chat_account_answers() {
     let root = Root::new();
     let protocol = "openai-completions";
@@ -1071,6 +1195,11 @@ async fn outside_calls_cannot_reach_owner_tools_even_when_the_model_invents_them
             &json!({"title":"Unwanted work"}),
         ),
         asks(protocol, "list_routines", &json!({})),
+        asks(
+            protocol,
+            "bot_ask_owner",
+            &json!({"question":"Which project?", "options":["Atlas","Boreal"]}),
+        ),
         replies(protocol, "Still no access"),
     ])
     .await;
@@ -1112,7 +1241,7 @@ async fn outside_calls_cannot_reach_owner_tools_even_when_the_model_invents_them
     assert_eq!(before.items, after.items);
     assert_eq!(before.decision_cards_json, after.decision_cards_json);
     let requests = requests.lock().unwrap();
-    assert_eq!(requests.len(), 9);
+    assert_eq!(requests.len(), 10);
     for request in &requests[..2] {
         assert_eq!(request["tools"][0]["function"]["name"], "bot_propose_task");
         assert_eq!(request["tools"].as_array().unwrap().len(), 1);
@@ -1138,7 +1267,7 @@ async fn outside_calls_cannot_reach_owner_tools_even_when_the_model_invents_them
             ]
         );
     }
-    for index in [1, 3, 4, 5, 6, 7] {
+    for index in [1, 3, 4, 5, 6, 7, 9] {
         assert!(
             requests[index]
                 .to_string()

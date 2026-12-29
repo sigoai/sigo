@@ -8,38 +8,28 @@ use super::{
 use rusqlite::{Connection, params};
 use sigo_types::id::{BotId, DecisionCardId, TurnId};
 
-/// The owner's words when `answer` settles a question the Bot itself asked about a Local Task.
-fn answer_for_bot<'a>(card: &super::DecisionCardView, answer: &'a Value) -> Option<&'a str> {
-    if card.kind != "question"
-        || (card.payload.get("taskId").is_none()
-            && card
-                .payload
-                .get("directoryQuestion")
-                .and_then(Value::as_bool)
-                != Some(true))
-    {
-        return None;
-    }
-    let text = answer.get("text").or_else(|| answer.get("label"))?;
-    text.as_str()
-}
-
-/// Keep a settled Task answer recoverable even if the Runtime stops before scheduling it.
+/// Queue the continuation in the same transaction that settles the card. Only the device
+/// that wins the card's version check can enqueue it, even if the Runtime stops before dispatch.
 fn queue_answer_tx(
     tx: &Connection,
     card: &super::DecisionCardView,
-    answer: &Value,
     now_ms: i64,
 ) -> Result<Option<TurnId>, StoreError> {
-    let Some(text) = answer_for_bot(card, answer) else {
+    if card.kind != "question" {
+        return Ok(None);
+    }
+    let Some(text) = card.answer_text() else {
         return Ok(None);
     };
-    let field = |name: &str| card.payload.get(name).and_then(Value::as_str);
-    let prompt_text = format!(
-        "[The owner's answer to your question \"{}\" about Task {}]\n{text}",
-        field("title").unwrap_or("Question"),
-        field("taskId").unwrap_or("(none)"),
-    );
+    let title = card.payload["title"].as_str().unwrap_or("Question");
+    let prompt_text = if card.task_id.is_some() || card.payload["directoryQuestion"] == true {
+        let task = card.payload["taskId"].as_str().unwrap_or("(none)");
+        format!("[The owner's answer to your question \"{title}\" about Task {task}]\n{text}")
+    } else if card.is_owner_question() {
+        format!("[The owner's answer to your question \"{title}\"]\n{text}")
+    } else {
+        return Ok(None);
+    };
     let input = super::InsertQuietTurnInput {
         bot_id: card.bot_id.clone(),
         turn_id: super::new_turn_id()?,
@@ -211,7 +201,7 @@ impl TurnStore {
                 recompute_needs_you_count_tx(&tx, &bot_id, now_ms)?;
                 let bot = query_bot_by_id(&tx, &bot_id)?
                     .ok_or_else(|| StoreError::Io(std::io::Error::other("bot disappeared")))?;
-                let queued_answer = queue_answer_tx(&tx, &settled, &answer, now_ms)?;
+                let queued_answer = queue_answer_tx(&tx, &settled, now_ms)?;
                 tx.commit()?;
                 Ok(AnswerCardOutcome::Answered {
                     queued_answer,

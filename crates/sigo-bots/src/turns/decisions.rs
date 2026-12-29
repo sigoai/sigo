@@ -363,6 +363,12 @@ impl TurnEngine {
             return Err(TurnCommandError::InvalidAnswer);
         }
 
+        // A second device can still have the composer open after the first answer won.
+        // Its answer must not fall through to the ordinary message path.
+        if card.is_owner_question() && card.status != "pending" {
+            return Err(TurnCommandError::InvalidAnswer);
+        }
+
         // A reply quoted from an open card can settle it (decision 0141).
         if let Some(answer) = answer_of_reply(&card, text) {
             let user_item_and_bot = self
