@@ -24,25 +24,25 @@ body{margin:0}
     <sc-if value="{{android}}" hint-placeholder-val="{{false}}">
       <button aria-label="Back" style="width:48px;height:48px;border:0;background:none;color:var(--fg)"><svg width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="M19 12H5M11.5 5.5 5 12l6.5 6.5"></path></svg></button>
     </sc-if>
-    <strong>PAY-41</strong>
+    <strong>{{key}}</strong>
   </header>
   <main style="flex:1;overflow:auto;padding:8px 20px">
     <sc-if value="{{offline}}" hint-placeholder-val="{{false}}">
       <div style="font-size:15px;color:var(--fg-muted)">Offline · Last read Dec 30, 10:42</div>
     </sc-if>
     <sc-if value="{{ready}}" hint-placeholder-val="{{true}}">
-      <h1 style="font-size:28px;line-height:34px;margin:0 0 12px">Fix Safari pay click</h1>
-      <div style="font-size:15px;color:var(--fg-muted)">In review · Iris</div>
-      <p>As support reported it</p>
+      <h1 style="font-size:28px;line-height:34px;margin:0 0 12px">{{title}}</h1>
+      <div style="font-size:15px;color:var(--fg-muted)">{{status}}</div>
+      <p>{{description}}</p>
       <section style="border-top:1px solid var(--line);padding:20px 0">
         <strong>Leen</strong>
-        <div style="margin-top:4px">The button works again in Safari 17.</div>
+        <div style="margin-top:4px">{{first}}</div>
       </section>
     </sc-if>
-    <section style="{{comment}}">
+    <sc-if value="{{hasMention}}" hint-placeholder-val="{{true}}"><section style="{{comment}}">
       <strong>Mei</strong>
       <div style="margin-top:4px">{{sentence}}</div>
-    </section>
+    </section></sc-if>
     <sc-if value="{{sending}}" hint-placeholder-val="{{false}}">
       <section style="margin:20px 0 0 20px">
         <strong>Leen</strong> <span style="font-size:15px;color:var(--fg-muted)">{{delivery}}</span>
@@ -68,18 +68,19 @@ body{margin:0}
     <footer style="border-top:1px solid var(--line);padding:12px 16px {{bottom}}px">
       <div style="display:flex;align-items:center;gap:12px">
         <div style="flex:1;padding:{{inputPadding}}px 14px;border-radius:24px;background:var(--fill-strong);color:{{inputColor}}">{{draft}}</div>
-        <button style="{{button}}">Reply</button>
+        <button style="{{button}}">{{action}}</button>
       </div>
       <sc-if value="{{refused}}" hint-placeholder-val="{{false}}"><div style="color:var(--fg-muted);margin-top:8px">This reply is too long.</div></sc-if>
     </footer>
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["mention","loading","sending","offline","refused","unavailable","commentDeleted","taskDeleted","memberRemoved","update"],"default":"mention"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["mention","assignment","loading","sending","offline","refused","unavailable","commentDeleted","taskDeleted","memberRemoved","update"],"default":"mention"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const ios = this.props.platform !== 'android';
     const state = this.props.state ?? 'mention';
+    const assignment = state === 'assignment';
     const loading = state === 'loading', unavailable = state === 'unavailable', refused = state === 'refused';
     const update = state === 'update';
     const offline = state === 'offline';
@@ -95,9 +96,15 @@ class Component extends DCLogic {
       inputPadding: ios ? 11 : 13,
       themeClass: (ios ? 'si-' : 'sa-') + (this.props.theme === 'light' ? 'light' : 'dark'),
       ready, loading, unavailable, update, refused, offline, notice: notice ?? '', removed, sending: state === 'sending' || offline,
+      key: assignment ? 'PAY-46' : 'PAY-41',
+      title: assignment ? 'Apple Pay on web checkout' : 'Fix Safari pay click',
+      status: assignment ? 'Next up · zio-314' : 'In review · Iris',
+      description: assignment ? 'Add Apple Pay to the web checkout.' : 'As support reported it',
+      first: assignment ? 'Does this cover Safari too?' : 'The button works again in Safari 17.',
+      hasMention: !assignment, action: assignment ? 'Send' : 'Reply',
       delivery: offline ? 'Sends when you are online' : 'Sending',
       sentence: state === 'commentDeleted' ? 'This comment was deleted.' : '@Leen can you check this in Safari 17.2?',
-      draft: refused ? 'It works there too.' : 'Leave a reply...',
+      draft: assignment ? 'Start a discussion...' : refused ? 'It works there too.' : 'Leave a reply...',
       inputColor: refused ? 'var(--fg)' : 'var(--fg-muted)',
       comment: 'margin: ' + (ready ? '0 0 0 20px' : '0') + ';padding-left:12px;border-left:2px solid var(--accent)',
       button: 'min-height:' + (ios ? 44 : 48) + 'px;padding:0 16px;border:0;border-radius:24px;background:var(--fill-strong);color:var(--fg);font:inherit;font-weight:600'

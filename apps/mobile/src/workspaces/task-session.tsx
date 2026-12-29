@@ -1,9 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import type { PushInbox } from "../app-signals.ts";
 import { TaskDetail } from "./task-detail.tsx";
 import { TaskOutbox } from "./task-outbox.ts";
+import type { TaskTarget } from "./task-waiting.ts";
 
 export function TaskSession({
   service,
@@ -13,7 +13,7 @@ export function TaskSession({
   onClose,
 }: {
   service: URL;
-  target: PushInbox["task"];
+  target: TaskTarget | undefined;
   active: boolean;
   signedIn?: boolean | undefined;
   onClose: () => void;

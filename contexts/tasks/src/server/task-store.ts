@@ -2,9 +2,9 @@ import { COMMENT_UPDATES_COLLECTION } from "@sigo/comments/contract";
 import {
   COMMENT_MIGRATIONS,
   waitingAlertMigrations,
-  sendDueMentions,
-  stopWorkspaceMentions,
-  type SendMention,
+  sendDueAlerts,
+  stopWorkspaceAlerts,
+  type SendAlert,
   forgetDeletedComments,
   readUpdates,
   markAllMentionSummaries,
@@ -205,13 +205,13 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): U
 export function createTasksWorkspaceModule({
   documentComments,
   resolveEnvironment,
-  sendMention = () => Promise.resolve(),
+  sendAlert = () => Promise.resolve(),
   publishMentions = () => Promise.resolve(),
 }: {
   readonly documentComments?: import("@sigo/comments/server").DocumentComments;
   readonly resolveEnvironment?: ResolveEnvironment;
+  readonly sendAlert?: SendAlert;
   /** Copies who waits for whom to where the account Inbox reads it. */
-  readonly sendMention?: SendMention;
   readonly publishMentions?: PublishMentionSummaries | undefined;
 } = {}): WorkspaceContentModule {
   return {
@@ -376,7 +376,7 @@ export function createTasksWorkspaceModule({
           await ctx.runSystemTransaction((txCtx) => clearAssignments(txCtx, event, true));
         }
       },
-      onWorkspaceDeleted: stopWorkspaceMentions,
+      onWorkspaceDeleted: stopWorkspaceAlerts,
       onWorkspaceRestored: markAllMentionSummaries,
     },
     onClearProjectReferences: (ctx, projectId) => {
@@ -398,9 +398,11 @@ export function createTasksWorkspaceModule({
         const task = readStoredTask(tx, subject.id);
         return task ? { kind: "task", id: task.id, number: task.number, title: task.title } : null;
       });
-      await sendDueMentions(ctx, sendMention, (taskId) => {
+      await sendDueAlerts(ctx, sendAlert, (taskId) => {
         const task = readStoredTask(ctx.store, taskId);
-        return task && task.deleted_at === null ? ctx.workspaceKey + "-" + task.number : null;
+        return task && task.deleted_at === null
+          ? { key: ctx.workspaceKey + "-" + task.number, title: task.title }
+          : null;
       });
       await purgeExpiredTaskLabels(ctx);
       await purgeExpiredTaskBatches(ctx);

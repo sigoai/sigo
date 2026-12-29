@@ -15,7 +15,6 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import type { PushInbox } from "../app-signals.ts";
 import { decodePush } from "../push-notifications.ts";
 import { Button, IconButton, useCopy } from "../ui/index.ts";
 import { TaskOpenError } from "./task-open-error.tsx";
@@ -23,9 +22,10 @@ import { needsUpdate, workspaceClient, type TaskOutbox } from "./task-outbox.ts"
 import { markTaskRead } from "./task-read.ts";
 import { Reply } from "./task-reply.tsx";
 import { readTask, restore, saveTask } from "./task-storage.ts";
+import type { TaskTarget } from "./task-waiting.ts";
 import { mobileWorkspacesApi } from "./workspaces-api.ts";
 
-type Target = NonNullable<PushInbox["task"]>;
+type Target = TaskTarget;
 
 function visibleText(markdown: string) {
   return markdown.replace(/\[([^\]\n]+)\]\(sigo:\/\/[^)]+\)/g, "$1");
@@ -35,7 +35,7 @@ function useTask(
   service: URL,
   target: Target,
   active: boolean,
-  visible: ReadonlySet<string>,
+  visible: ReadonlySet<string | null>,
   outbox: TaskOutbox,
 ) {
   const cache = useQueryClient();
@@ -123,8 +123,13 @@ function useTask(
   const unread =
     query.isFetchedAfterMount && !offline && query.isSuccess ? query.data?.unread : undefined;
   const unseen = unread?.comments.findIndex(({ id }) => !visible.has(id));
+  // The heading can settle an assignment before the first unread comment comes into view.
   const through =
-    unseen === undefined || unseen === -1 ? unread?.through : unread?.comments[unseen - 1]?.through;
+    unseen === undefined || unseen === -1
+      ? unread?.through
+      : unseen === 0 && visible.has(null)
+        ? (unread?.comments[0]?.through ?? 1) - 1
+        : unread?.comments[unseen - 1]?.through;
   useEffect(() => {
     if (!scope || !active || updateRequired || !through || !visible.size) return;
     const http = workspaceClient(service, workspaceId, scope.session);
@@ -162,16 +167,16 @@ export function TaskDetail({
   onClose: () => void;
   outbox: TaskOutbox;
 }) {
-  const [visible, setVisible] = useState<ReadonlySet<string>>(() => new Set());
+  const [visible, setVisible] = useState<ReadonlySet<string | null>>(() => new Set());
   const { query, context, offline, stale, savedAt, removed, drafts, members, updateRequired } =
     useTask(service, target, active, visible, outbox);
-  const positions = useRef(new Map<string, { y: number; height: number }>());
+  const positions = useRef(new Map<string | null, { y: number; height: number }>());
   const viewport = useRef({ y: 0, height: 0 });
   function updateVisible() {
     if (!active) return;
     const { y, height } = viewport.current;
     if (!height) return;
-    const seen = new Set<string>();
+    const seen = new Set<string | null>();
     for (const [id, layout] of positions.current) {
       if (layout.y < y + height && layout.y + layout.height > y) seen.add(id);
     }
@@ -184,12 +189,15 @@ export function TaskDetail({
   const thread = context?.commentThreads.find(({ comments }) =>
     comments.some(({ id }) => id === target.commentId),
   );
+  const starting = target.commentId === null;
   const deleted =
+    !starting &&
     !!context &&
     !stale &&
     (!thread ||
       thread.comments.some(({ id, deletedAt }) => id === target.commentId && deletedAt !== null));
-  const unavailable = removed || context === null || deleted || !thread;
+  const unavailable = removed || !context || deleted || (!starting && !thread);
+  const threadId = thread?.id ?? null;
   const copy = useCopy();
   const unsent = drafts
     .filter(({ thread: item }) => !deleted || !thread || item.threadId === thread.id)
@@ -249,17 +257,27 @@ export function TaskDetail({
             </Text>
           )}
           {task && (
-            <View className="gap-3 py-2">
+            <View
+              className="gap-3 py-2"
+              testID="task-heading"
+              onLayout={({ nativeEvent }) => {
+                if (!starting) return;
+                positions.current.set(null, nativeEvent.layout);
+                updateVisible();
+              }}
+            >
               <Text accessibilityRole="header" className="text-headline font-bold text-fg">
                 {task.title}
               </Text>
               <Text className="text-callout text-fg-muted">
-                {context.status?.name} {assignee ?? (owner ? "" : "Unassigned")}
+                {[context.status?.name, assignee ?? (owner ? "" : "Unassigned")]
+                  .filter(Boolean)
+                  .join(" · ")}
               </Text>
               <Text className="text-body text-fg">{visibleText(task.descriptionMarkdown)}</Text>
             </View>
           )}
-          {!thread && (
+          {!thread && !(starting && task) && (
             <View className="gap-2 border-l-2 border-accent pl-3">
               {task && <Text className="text-body font-semibold text-fg">{target.title}</Text>}
               <Text className="text-body text-fg">{target.message}</Text>
@@ -303,7 +321,7 @@ export function TaskDetail({
           {!updateRequired &&
             !unavailable &&
             drafts.map(({ reply, thread: item, sending }) =>
-              item.threadId === thread?.id && reply.pending ? (
+              item.threadId === threadId && reply.pending ? (
                 <View key={reply.pending.id} className="ml-5 pb-5">
                   <Text className="text-body font-semibold text-fg">
                     {author}
@@ -346,10 +364,10 @@ export function TaskDetail({
             </View>
           )}
         </ScrollView>
-        {thread && !unavailable && (
+        {!unavailable && (
           <Reply
             outbox={outbox}
-            thread={{ workspaceId: target.workspaceId, taskId: target.taskId, threadId: thread.id }}
+            thread={{ workspaceId: target.workspaceId, taskId: target.taskId, threadId }}
             members={members}
             updateRequired={updateRequired}
           />

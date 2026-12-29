@@ -99,12 +99,20 @@ vi.mock("./workspaces-api.ts", () => ({
   }),
 }));
 
-function Page({ commentId = target.commentId }: { commentId?: string }) {
+function Page({ commentId = target.commentId }: { commentId?: string | null }) {
   const service = new URL(target.service);
   return (
     <TaskSession
       service={service}
-      target={{ ...target, commentId }}
+      target={{
+        ...target,
+        commentId,
+        ...(commentId === null && {
+          reason: "assignment",
+          title: "Bea gave you PAY-1",
+          message: "Pay suppliers",
+        }),
+      }}
       active
       onClose={() => undefined}
     />
@@ -426,7 +434,7 @@ it("returns from the Android Task to the same page and queues a reply offline", 
   }
 });
 
-function taskPage(commentId = target.commentId) {
+function taskPage(commentId: string | null = target.commentId) {
   const root = createRoot();
   const client = createTestQueryClient();
   const byId = (id: string) => root.container.queryAll((node) => node.props.testID === id)[0];
@@ -600,6 +608,48 @@ it("keeps separate drafts for two threads of the same Task", async () => {
       page.close();
     }
   } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("opens an assignment at the description and posts the first comment of a new discussion", async () => {
+  const sent: unknown[] = [];
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (request.url.endsWith("/query")) return Response.json({ json: { result } });
+    sent.push(await request.json());
+    return new Promise<Response>(() => undefined);
+  });
+  const page = taskPage(null);
+  try {
+    await page.open();
+    await vi.waitFor(() => expect(page.text()).toContain("Check payments"));
+    expect(page.byId("mentioned-comment")).toBeUndefined();
+    expect(page.text()).not.toContain("This comment was deleted.");
+    expect(page.byId("reply-input")?.props.placeholder).toBe("Start a discussion...");
+    act(() => {
+      page.byId("task-scroll")?.props.onLayout({ nativeEvent: { layout: { height: 200 } } });
+      page.byId("task-heading")?.props.onLayout({ nativeEvent: { layout: { y: 0, height: 90 } } });
+    });
+    await vi.waitFor(() =>
+      expect(sent).toMatchObject([
+        { json: { type: "comments.markUpdatesRead", payload: { through: 7 } } },
+      ]),
+    );
+    await page.send("Which account?");
+    await vi.waitFor(() =>
+      expect(sent).toMatchObject([
+        { json: { type: "comments.markUpdatesRead" } },
+        {
+          json: {
+            type: "comments.post",
+            payload: { id: expect.any(String), subject, body: "Which account?" },
+          },
+        },
+      ]),
+    );
+    expect(JSON.stringify(sent)).not.toContain("threadId");
+  } finally {
+    page.close();
     vi.unstubAllGlobals();
   }
 });

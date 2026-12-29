@@ -91,13 +91,13 @@ export function defaultWorkspaceContentModules(
   return [
     createTasksWorkspaceModule({
       documentComments,
-      sendMention: async ({
+      sendAlert: async ({
         accountId,
         workspaceId,
         taskId,
         commentId,
-        author,
-        key,
+        title,
+        reason,
         text,
         through,
         state,
@@ -113,12 +113,12 @@ export function defaultWorkspaceContentModules(
               workspaceId,
               taskId,
               commentId,
-              reason: "mention",
+              reason,
             },
             through,
             state,
             ...(deviceId && { deviceId }),
-            title: author + " in " + key,
+            title,
             text,
           },
         );

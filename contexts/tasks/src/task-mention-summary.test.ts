@@ -1,4 +1,4 @@
-import type { PublishMentionSummaries } from "@sigo/comments/server";
+import type { PublishMentionSummaries, WaitingAlert } from "@sigo/comments/server";
 import { openNodeSqliteStore } from "@sigo/sqlite-store";
 import type { WaitingMention, WaitingSummary } from "@sigo/workspaces/contract";
 import { WorkspaceStoreKernel } from "@sigo/workspaces/server";
@@ -28,7 +28,7 @@ async function openWorkspace() {
   };
   const publishAsNow = publish;
   let writes = 0;
-  const alerts: unknown[] = [];
+  const alerts: WaitingAlert[] = [];
   let unavailable = false;
   let duringSend: (() => Promise<void>) | undefined;
   const start = () =>
@@ -38,7 +38,8 @@ async function openWorkspace() {
       now: () => now,
       modules: [
         createTasksWorkspaceModule({
-          sendMention: (alert) => {
+          resolveEnvironment: () => Promise.resolve({ accountId: "ada", name: "Ada's Computer" }),
+          sendAlert: (alert) => {
             if (unavailable) return Promise.reject(new Error("Unavailable"));
             alerts.push(alert);
             return duringSend?.() ?? Promise.resolve();
@@ -471,4 +472,118 @@ it("cancels an unread alert for a deleted Workspace and does not revive it on re
   await w.roster();
   await w.ring(10_000);
   expect(w.alerts).toEqual([]);
+});
+
+it("alerts only the final assignee after ten seconds and withdraws on reassignment", async () => {
+  const w = await openWorkspace();
+  const assign = (actor: string, accountId: string) =>
+    w.send(actor, "tasks.update", { id: "task", assignee: { kind: "member", accountId } });
+  await assign("bea", "ada");
+  await w.ring(8_999);
+  await assign("ada", "bea");
+  await w.ring(9_999);
+  expect(w.alerts).toEqual([]);
+  await w.ring(1);
+  expect(w.alerts).toMatchObject([
+    {
+      accountId: "bea",
+      taskId: "task",
+      commentId: null,
+      reason: "assignment",
+      state: "blocked",
+      title: "Ada gave you PAY-1",
+      text: "Pay task",
+    },
+  ]);
+  await assign("ada", "ada");
+  await w.ring(10_000);
+  expect(w.alerts).toMatchObject([
+    { state: "blocked" },
+    { state: "handled", accountId: "bea", taskId: "task" },
+  ]);
+  expect(w.published.get("bea")).toBeNull();
+});
+
+it("rings once for twelve due assignments, separately for mentions, and withdraws the bundle when the last one is read", async () => {
+  const w = await openWorkspace();
+  const tasks = Array.from({ length: 12 }, (_, n) => ({
+    id: "invoice-" + n,
+    title: "Invoice " + n,
+    assignee: { kind: "member", accountId: "ada" },
+  }));
+  await w.send("bea", "tasks.createMany", { tasks });
+  for (const id of ["task", "other"])
+    await w.send("bea", "comments.post", {
+      id: "comment-" + id,
+      subject: { kind: "task", id },
+      body: NAMES_ADA,
+    });
+  await w.ring(10_000);
+  expect(w.alerts).toHaveLength(3);
+  expect(w.alerts).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        accountId: "ada",
+        taskId: null,
+        commentId: null,
+        reason: "assignment",
+        title: "Bea gave you 12 Tasks",
+      }),
+      expect.objectContaining({ taskId: "task", commentId: "comment-task" }),
+      expect.objectContaining({ taskId: "other", commentId: "comment-other" }),
+    ]),
+  );
+  const read = (items: typeof tasks) =>
+    w.send("ada", "comments.markUpdatesRead", {
+      subjects: items.map(({ id }) => ({ kind: "task", id })),
+      through: 100,
+    });
+  await read(tasks.slice(0, 11));
+  await w.ring();
+  expect(w.alerts).toHaveLength(3);
+  await read(tasks.slice(11));
+  await w.ring();
+  expect(w.alerts).toHaveLength(4);
+  expect(w.alerts.at(-1)).toMatchObject({ state: "handled", taskId: null, reason: "assignment" });
+});
+
+it("does not alert for a person's own handover or their agent taking work", async () => {
+  const w = await openWorkspace();
+  await w.send("ada", "tasks.update", {
+    id: "other",
+    assignee: { kind: "member", accountId: "ada" },
+  });
+  await w.send("ada", "tasks.startWork", {
+    taskId: "task",
+    environmentId: "mac",
+    agentName: "Codex",
+    startedAt: 100,
+  });
+  await w.ring(10_000);
+  expect(w.alerts).toEqual([]);
+  expect(w.published.get("ada")).toBeUndefined();
+});
+
+it("keeps the same delivery identity when one Task is read during a bundle retry", async () => {
+  const w = await openWorkspace();
+  await w.send("bea", "tasks.updateMany", {
+    ids: ["task", "other"],
+    patch: { assignee: { kind: "member", accountId: "ada" } },
+  });
+  w.duringSend(() => Promise.reject(new Error("One phone failed")));
+  await w.ring(10_000);
+  expect(w.alerts).toMatchObject([{ taskId: null }]);
+  await w.send("ada", "comments.markUpdatesRead", {
+    subjects: [{ kind: "task", id: "other" }],
+    through: 100,
+  });
+  w.duringSend(() => Promise.resolve());
+  await w.ring();
+  await w.ring(29_000);
+  expect(w.alerts).toHaveLength(2);
+  expect(w.alerts[1]).toMatchObject({
+    taskId: null,
+    state: "blocked",
+    through: w.alerts[0]?.through,
+  });
 });

@@ -3,7 +3,7 @@
 # Component · PhoneTerminals list of terminals (PhoneTerminals)
 
 - Source: [PhoneTerminals.dc.html](../PhoneTerminals.dc.html)
-- Source hash: `sha256:b23a8e28180b61b7`
+- Source hash: `sha256:939b19415cefd76f`
 - Page title: Component · PhoneTerminals
 - Group: Shared components
 - Preview size: 390 × 844
@@ -356,6 +356,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Ken”
 - “Let Ken into Design Crit?”
 - “Let Leen read “How a terminal reaches your phone”?”
+- “M”
+- “Mei gave you PAY-46”
+- “Apple Pay on web checkout”
 - “B”
 - “Bea in PAY-12”
 - “Pay suppliers”

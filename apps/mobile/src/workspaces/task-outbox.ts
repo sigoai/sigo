@@ -196,7 +196,13 @@ export class TaskOutbox {
     const mutation = {
       type: POST_COMMENT_MUTATION,
       mutationId: pending.mutationId,
-      payload: { id: pending.id, threadId: thread.threadId, body: pending.body },
+      payload: {
+        id: pending.id,
+        ...(thread.threadId
+          ? { threadId: thread.threadId }
+          : { subject: { kind: "task", id: thread.taskId } }),
+        body: pending.body,
+      },
     };
     const controller = new AbortController();
     this.requests.add(controller);

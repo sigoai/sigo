@@ -15,7 +15,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Icon, InitialTile } from "../ui/index.ts";
-import type { TaskMentions, TaskTarget } from "../workspaces/task-mentions.ts";
+import type { TaskWaiting, TaskTarget } from "../workspaces/task-waiting.ts";
 import { workspaceInitial } from "../workspaces/workspace-join-state.ts";
 import { elapsed } from "./inbox-view.ts";
 import { AccessRequestCard, InvitationCard, TransferCard } from "./inbox-workspace-cards.tsx";
@@ -51,13 +51,13 @@ export interface WorkspaceInboxHandlers {
   readonly onOpenRemoved: (workspaceName: string) => void;
 }
 
-export function WorkspaceMentionRows({
+export function WorkspaceWaitingRows({
   waiting,
   service,
   now,
   onOpen,
 }: {
-  readonly waiting: TaskMentions;
+  readonly waiting: TaskWaiting;
   readonly service: URL;
   readonly now: number;
   readonly onOpen: (target: TaskTarget) => void;
@@ -73,13 +73,16 @@ export function WorkspaceMentionRows({
         ({ workspace, subject, commentId, reason, actorName, via, excerpt, since }) => {
           const name = actorName ?? "Former member";
           const author = via ? `${name} via ${via}` : name;
-          const title = `${author} in ${subject.key}`;
+          const assignment = reason === "assignment";
+          const title = assignment
+            ? `${author} gave you ${subject.key}`
+            : `${author} in ${subject.key}`;
           const time = elapsed(since, now);
           return (
             <Pressable
               key={JSON.stringify([workspace.id, subject.id])}
               accessibilityRole="button"
-              accessibilityLabel={`${author} mentioned you in ${subject.key}, ${subject.title}, ${excerpt}, ${time} ago`}
+              accessibilityLabel={`${assignment ? title : author + " mentioned you in " + subject.key}, ${subject.title}, ${excerpt ? excerpt + ", " : ""}${time} ago`}
               className="flex-row gap-3.5 px-5 py-2.5"
               onPress={() =>
                 onOpen({
@@ -89,7 +92,7 @@ export function WorkspaceMentionRows({
                   commentId,
                   reason,
                   title,
-                  message: excerpt,
+                  message: assignment ? subject.title : excerpt,
                 })
               }
             >
@@ -109,12 +112,17 @@ export function WorkspaceMentionRows({
                   </Text>
                   <Text className="shrink-0 text-label text-fg-muted">{time}</Text>
                 </View>
-                <Text numberOfLines={1} className="text-callout text-fg-muted">
+                <Text
+                  numberOfLines={1}
+                  className={assignment ? "text-callout text-fg" : "text-callout text-fg-muted"}
+                >
                   {subject.title}
                 </Text>
-                <Text numberOfLines={2} className="mt-0.5 text-callout text-fg">
-                  {excerpt}
-                </Text>
+                {!assignment && (
+                  <Text numberOfLines={2} className="mt-0.5 text-callout text-fg">
+                    {excerpt}
+                  </Text>
+                )}
               </View>
             </Pressable>
           );

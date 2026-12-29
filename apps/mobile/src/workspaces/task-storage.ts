@@ -7,7 +7,7 @@ import { withTaskStorage } from "../storage/offline-snapshot-db.ts";
 
 export type Scope = { origin: string; session: string };
 export type Task = { workspaceId: string; taskId: string };
-export type Thread = Task & { threadId: string };
+export type Thread = Task & { threadId: string | null };
 
 const draftSchema = z.object({
   text: z.string(),
@@ -62,7 +62,7 @@ export function loadReplies(scope: Scope) {
     return rows.map(({ encoded, ...thread }) => {
       const reply = replySchema.parse(JSON.parse(encoded));
       return {
-        thread,
+        thread: { ...thread, threadId: thread.threadId || null },
         reply:
           reply.pending && reply.pending.version !== WORKSPACE_SYNC_CONTRACT_VERSION
             ? restore(reply, "Review this reply before sending it again.")
@@ -74,7 +74,13 @@ export function loadReplies(scope: Scope) {
 
 export function saveReply(scope: Scope, thread: Thread, reply: Reply) {
   return withTaskStorage(true, async (db) => {
-    const key = [scope.origin, scope.session, thread.workspaceId, thread.taskId, thread.threadId];
+    const key = [
+      scope.origin,
+      scope.session,
+      thread.workspaceId,
+      thread.taskId,
+      thread.threadId ?? "",
+    ];
     if (!reply.pending && !reply.draft.text) {
       await db.runAsync(
         "DELETE FROM task_reply WHERE origin = ? AND session = ? AND workspace = ? AND task = ? AND thread = ?",

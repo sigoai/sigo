@@ -3,7 +3,7 @@
 # iOS · Lock screen notifications and live activity (IOSLockScreen)
 
 - Source: [IOSLockScreen.dc.html](../IOSLockScreen.dc.html)
-- Source hash: `sha256:1bac82ba416f0581`
+- Source hash: `sha256:00a89d4692f8830d`
 - Page title: Sigo iOS lock screen notifications
 - Group: iOS
 - Preview size: 390 × 844
@@ -16,14 +16,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | needsYou / done / bots / working / mention / handled / private | "needsYou" |
+| `state` | enum | needsYou / done / bots / working / mention / assignment / assignments / handled / private | "needsYou" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=mention / handled / private, platform=ios | ios | partial | 0 |
-| state=mention / handled / private, platform=android | android | partial | 0 |
+| state=mention / assignment / assignments / handled / private, platform=ios | ios | partial | 0 |
+| state=mention / assignment / assignments / handled / private, platform=android | android | partial | 0 |
 | platform=ios, state=needsYou / working | ios | partial | 1 |
 | platform=ios, state=done | ios | not-started | 0 |
 | platform=ios, state=bots | ios | partial | 1 |
@@ -34,9 +34,13 @@ State screenshots (run `pnpm design:render IOSLockScreen` into `docs/design/expo
 | State | Theme | File |
 | --- | --- | --- |
 | platform=ios, state=mention | fixed | `IOSLockScreen/platform-ios__state-mention.fixed.png` |
+| platform=ios, state=assignment | fixed | `IOSLockScreen/platform-ios__state-assignment.fixed.png` |
+| platform=ios, state=assignments | fixed | `IOSLockScreen/platform-ios__state-assignments.fixed.png` |
 | platform=ios, state=handled | fixed | `IOSLockScreen/platform-ios__state-handled.fixed.png` |
 | platform=ios, state=private | fixed | `IOSLockScreen/platform-ios__state-private.fixed.png` |
 | platform=android, state=mention | fixed | `IOSLockScreen/platform-android__state-mention.fixed.png` |
+| platform=android, state=assignment | fixed | `IOSLockScreen/platform-android__state-assignment.fixed.png` |
+| platform=android, state=assignments | fixed | `IOSLockScreen/platform-android__state-assignments.fixed.png` |
 | platform=android, state=handled | fixed | `IOSLockScreen/platform-android__state-handled.fixed.png` |
 | platform=android, state=private | fixed | `IOSLockScreen/platform-android__state-private.fixed.png` |
 | platform=ios, state=needsYou | fixed | `IOSLockScreen/platform-ios__state-needsYou.fixed.png` |
@@ -95,6 +99,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Content hidden”
 - “Mei in PAY-41”
 - “Handled elsewhere”
+- “Mei gave you PAY-46”
+- “Apple Pay on web checkout”
+- “Leen gave you 12 Tasks”
+- “Open Needs you in PAY.”
 - “@Leen can you check this in Safari 17.2?”
 - “Computer slowdown check”
 - “Reading powermetrics needs sudo.”

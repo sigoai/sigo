@@ -51,7 +51,11 @@ export async function clearStaleWorkspacePresented(
     if (!group) return true;
     return (
       group.total === group.items.length &&
-      !group.items.some(({ subject }) => subject.kind === "task" && subject.id === taskId)
+      !group.items.some(({ subject, reason }) =>
+        taskId === null
+          ? reason === "assignment"
+          : subject.kind === "task" && subject.id === taskId,
+      )
     );
   });
 }

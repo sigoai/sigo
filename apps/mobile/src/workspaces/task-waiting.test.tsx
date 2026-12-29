@@ -39,7 +39,7 @@ it("refreshes the waiting rows on foreground after another device reads a Task",
     ),
   );
   function Home({ active }: { active: boolean }) {
-    const { mentions } = useContainerInbox({
+    const { waiting: rows } = useContainerInbox({
       service,
       active,
       now: 100,
@@ -48,7 +48,7 @@ it("refreshes the waiting rows on foreground after another device reads a Task",
       onOpenJoin: undefined,
       onRemoved: undefined,
     });
-    return mentions.rows.map(({ subject }) => subject.key).join(" ");
+    return rows.rows.map(({ subject }) => subject.key).join(" ");
   }
   const root = createRoot();
   const client = createTestQueryClient();

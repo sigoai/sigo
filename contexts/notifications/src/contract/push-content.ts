@@ -144,15 +144,15 @@ export const botPushTargetSchema: z.ZodType<BotPushTarget> = z.object({
 const workspaceTargetSchema: z.ZodObject<{
   service: z.ZodString;
   workspaceId: z.ZodString;
-  taskId: z.ZodString;
-  commentId: z.ZodString;
+  taskId: z.ZodNullable<z.ZodString>;
+  commentId: z.ZodNullable<z.ZodString>;
   reason: z.ZodString;
   through: z.ZodOptional<z.ZodNumber>;
 }> = z.object({
   service: z.string().min(1),
   workspaceId: z.string().min(1),
-  taskId: z.string().min(1),
-  commentId: z.string().min(1),
+  taskId: z.string().min(1).nullable(),
+  commentId: z.string().min(1).nullable(),
   reason: z.string().min(1),
   through: z.number().int().positive().optional(),
 });

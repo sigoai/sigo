@@ -16,6 +16,7 @@ export function Reply({
   members: readonly { accountId: string; name: string; email?: string | undefined }[];
   updateRequired: boolean;
 }) {
+  const starting = thread.threadId === null;
   const { ready, failed, entries } = useStore(outbox.store, (value) => value);
   const entry = entries.get(threadKey(thread));
   const current = entry?.reply ?? emptyReply;
@@ -67,8 +68,8 @@ export function Reply({
       <View className="flex-row items-end gap-3">
         <Input
           testID="reply-input"
-          accessibilityLabel="Leave a reply"
-          placeholder="Leave a reply..."
+          accessibilityLabel={starting ? "Start a discussion" : "Leave a reply"}
+          placeholder={starting ? "Start a discussion..." : "Leave a reply..."}
           className="android:min-h-12 max-h-32 min-h-11 flex-1 rounded-full bg-fill-strong px-4 text-body text-fg"
           multiline
           submitBehavior="newline"
@@ -82,7 +83,7 @@ export function Reply({
           disabled={updateRequired || !draft.trim() || !!reply.pending || failed || !ready}
           onPress={() => outbox.send(thread)}
         >
-          Reply
+          {starting ? "Send" : "Reply"}
         </Button>
       </View>
       {(failed || reply.reason) && !updateRequired && (

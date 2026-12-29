@@ -110,9 +110,9 @@ beforeEach(async () => {
       workspace: {
         service: origin,
         workspaceId,
-        taskId: identifier,
-        commentId: "comment",
-        reason: "mention",
+        taskId: identifier === "bundle" ? null : identifier,
+        commentId: identifier === "bundle" ? null : "comment",
+        reason: identifier === "bundle" ? "assignment" : "mention",
         through: 8,
       },
     };
@@ -129,6 +129,7 @@ beforeEach(async () => {
   os.presented.mockResolvedValue(
     await Promise.all([
       notification("stale", "pay"),
+      notification("bundle", "pay"),
       notification("live", "pay"),
       notification("truncated", "limited"),
       notification("other", "pay", "https://other.example"),
@@ -159,7 +160,10 @@ it("clears only absent Tasks from a fresh complete Inbox and leaves everything o
       { workspace: { ...workspace, id: "limited" }, total: 2, items: [item] },
     ],
   });
-  expect(os.dismiss.mock.calls).toEqual([["stale"]]);
+  expect(os.dismiss.mock.calls.flat().sort((a, b) => a.localeCompare(b))).toEqual([
+    "bundle",
+    "stale",
+  ]);
 });
 
 it("leaves a newer alert in place until the phone has shown its comment", async () => {

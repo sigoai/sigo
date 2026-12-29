@@ -3,7 +3,7 @@
 # iOS · Workspace Task (IOSTaskDetail)
 
 - Source: [IOSTaskDetail.dc.html](../IOSTaskDetail.dc.html)
-- Source hash: `sha256:53be5fd289cf591b`
+- Source hash: `sha256:8ae0adefb72c9269`
 - Page title: iOS · Workspace Task
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,14 +17,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | mention / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update | "mention" |
+| `state` | enum | mention / assignment / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update | "mention" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=mention / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update | ios | partial | 0 |
-| platform=android, state=mention / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update | android | partial | 0 |
+| platform=ios, state=mention / assignment / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update | ios | partial | 0 |
+| platform=android, state=mention / assignment / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update | android | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSTaskDetail` into `docs/design/export/IOSTaskDetail/`, 2×, not committed):
 
@@ -32,6 +32,8 @@ State screenshots (run `pnpm design:render IOSTaskDetail` into `docs/design/expo
 | --- | --- | --- |
 | platform=ios, state=mention | dark | `IOSTaskDetail/platform-ios__state-mention.dark.png` |
 | platform=ios, state=mention | light | `IOSTaskDetail/platform-ios__state-mention.light.png` |
+| platform=ios, state=assignment | dark | `IOSTaskDetail/platform-ios__state-assignment.dark.png` |
+| platform=ios, state=assignment | light | `IOSTaskDetail/platform-ios__state-assignment.light.png` |
 | platform=ios, state=loading | dark | `IOSTaskDetail/platform-ios__state-loading.dark.png` |
 | platform=ios, state=loading | light | `IOSTaskDetail/platform-ios__state-loading.light.png` |
 | platform=ios, state=sending | dark | `IOSTaskDetail/platform-ios__state-sending.dark.png` |
@@ -52,6 +54,8 @@ State screenshots (run `pnpm design:render IOSTaskDetail` into `docs/design/expo
 | platform=ios, state=update | light | `IOSTaskDetail/platform-ios__state-update.light.png` |
 | platform=android, state=mention | dark | `IOSTaskDetail/platform-android__state-mention.dark.png` |
 | platform=android, state=mention | light | `IOSTaskDetail/platform-android__state-mention.light.png` |
+| platform=android, state=assignment | dark | `IOSTaskDetail/platform-android__state-assignment.dark.png` |
+| platform=android, state=assignment | light | `IOSTaskDetail/platform-android__state-assignment.light.png` |
 | platform=android, state=loading | dark | `IOSTaskDetail/platform-android__state-loading.dark.png` |
 | platform=android, state=loading | light | `IOSTaskDetail/platform-android__state-loading.light.png` |
 | platform=android, state=sending | dark | `IOSTaskDetail/platform-android__state-sending.dark.png` |
@@ -90,19 +94,20 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{android}}`
     - button aria-label=“Back”
       - svg
-  - “PAY-41”
+  - “{{key}}”
 - main
   - if `{{offline}}` “Offline · Last read Dec 30, 10:42”
   - if `{{ready}}`
-    - h1 “Fix Safari pay click”
-    - “In review · Iris”
-    - p “As support reported it”
+    - h1 “{{title}}”
+    - “{{status}}”
+    - p “{{description}}”
     - section
       - “Leen”
-      - “The button works again in Safari 17.”
-  - section
-    - “Mei”
-    - “{{sentence}}”
+      - “{{first}}”
+  - if `{{hasMention}}`
+    - section
+      - “Mei”
+      - “{{sentence}}”
   - if `{{sending}}`
     - section
       - “Leen”
@@ -124,7 +129,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - if `{{ready}}`
   - footer
     - “{{draft}}”
-    - button “Reply”
+    - button “{{action}}”
     - if `{{refused}}` “This reply is too long.”
 
 ## Copy
@@ -133,13 +138,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Close”
 - “Back”
-- “PAY-41”
 - “Offline · Last read Dec 30, 10:42”
-- “Fix Safari pay click”
-- “In review · Iris”
-- “As support reported it”
 - “Leen”
-- “The button works again in Safari 17.”
 - “Mei”
 - “It works there too.”
 - “Copy text”
@@ -148,16 +148,28 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Update Sigo”
 - “Could not open this Task. Check your connection and try again.”
 - “Try again”
-- “Reply”
 - “This reply is too long.”
 
 ### Script (default data and state-switched copy)
 
 - “This Task was deleted.”
 - “You are no longer a member of this Workspace.”
+- “PAY-46”
+- “PAY-41”
+- “Apple Pay on web checkout”
+- “Fix Safari pay click”
+- “Next up · zio-314”
+- “In review · Iris”
+- “Add Apple Pay to the web checkout.”
+- “As support reported it”
+- “Does this cover Safari too?”
+- “The button works again in Safari 17.”
+- “Send”
+- “Reply”
 - “Sends when you are online”
 - “Sending”
 - “This comment was deleted.”
 - “@Leen can you check this in Safari 17.2?”
+- “Start a discussion...”
 - “It works there too.”
 - “Leave a reply...”

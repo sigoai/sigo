@@ -15,7 +15,7 @@ import { useEffect, useEffectEvent } from "react";
 import { Alert } from "react-native";
 
 import type { WorkspaceInboxHandlers } from "../inbox/inbox-workspace-rows.tsx";
-import { taskMentions } from "./task-mentions.ts";
+import { taskWaiting } from "./task-waiting.ts";
 import type { MobileWorkspaceJoinTarget } from "./workspace-join-state.ts";
 import { clearStaleWorkspacePresented } from "./workspace-notifications.ts";
 import { mobileWorkspacesApi } from "./workspaces-api.ts";
@@ -143,7 +143,7 @@ export function useContainerInbox({
 
   return {
     items,
-    mentions: taskMentions(inbox.data?.waiting ?? []),
+    waiting: taskWaiting(inbox.data?.waiting ?? []),
     notifications,
     handlers,
     refetch: () => void inbox.refetch(),

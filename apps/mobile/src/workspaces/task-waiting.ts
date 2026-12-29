@@ -2,15 +2,14 @@ import type { WorkspaceInboxWaiting } from "@sigo/workspaces/contract";
 
 import type { PushInbox } from "../app-signals.ts";
 
-export type TaskTarget = NonNullable<PushInbox["task"]>;
+export type TaskTarget = NonNullable<PushInbox["task"]> & { taskId: string };
 
 /** Documents have no mobile thread yet. Sort after combining groups to interleave Workspaces. */
-export function taskMentions(groups: readonly WorkspaceInboxWaiting[]) {
+export function taskWaiting(groups: readonly WorkspaceInboxWaiting[]) {
   const rows = groups
     .flatMap(({ items }) => items)
     .flatMap((item) => {
-      // Assignment targets join the mobile list in SIGO-1541.
-      if (item.reason !== "mention" || item.subject.kind !== "task") return [];
+      if (item.subject.kind !== "task") return [];
       return [{ ...item, subject: item.subject }];
     })
     .sort((a, b) => a.since - b.since);
@@ -20,4 +19,4 @@ export function taskMentions(groups: readonly WorkspaceInboxWaiting[]) {
   return { rows, overflow, count };
 }
 
-export type TaskMentions = ReturnType<typeof taskMentions>;
+export type TaskWaiting = ReturnType<typeof taskWaiting>;
