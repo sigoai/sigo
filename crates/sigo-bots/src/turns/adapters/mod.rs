@@ -50,6 +50,7 @@ pub fn minimum_isolated_cli_version(adapter: &str) -> Option<[u32; 3]> {
 pub(crate) fn minimum_seeing_cli_version(adapter: &str) -> Option<[u32; 3]> {
     match adapter {
         "claude-agent-sdk" => claude::MINIMUM_SEEING_VERSION,
+        "codex-app-server" => codex::MINIMUM_SEEING_VERSION,
         _ => None,
     }
 }
@@ -128,14 +129,14 @@ pub(crate) fn is_default_model_placeholder(adapter: &str, model_id: &ModelId) ->
     false
 }
 
-pub(crate) fn build_cli_args(
+fn build_cli_args(
     adapter: &str,
     model_id: &ModelId,
     effort: Option<&str>,
     mode_delta: bool,
     cli_session_id: Option<&CliSessionId>,
     mcp_bridge: Option<&CliMcpBridge>,
-    prompt: &str,
+    prompt: &Prompt,
 ) -> Vec<String> {
     match adapter {
         "claude-agent-sdk" => build_claude_args(
@@ -151,8 +152,9 @@ pub(crate) fn build_cli_args(
             mode_delta,
             cli_session_id,
             mcp_bridge.map(|bridge| bridge.url.as_str()),
+            prompt,
         ),
-        _ => build_antigravity_args(model_id, effort, mode_delta, cli_session_id, prompt),
+        _ => build_antigravity_args(model_id, effort, mode_delta, cli_session_id, &prompt.text()),
     }
 }
 
@@ -647,8 +649,14 @@ pub(crate) async fn invoke_coding_plan_cli(
         req.mode_delta,
         req.cli_session_id.as_ref(),
         mcp_bridge.as_ref(),
-        &prompt.text(),
+        &prompt,
     );
+
+    if adapter == "codex-app-server"
+        && let Err(err) = codex::write_pictures(&prompt, &directory.0).await
+    {
+        return start_failed(err);
+    }
 
     if req.ephemeral {
         match adapter {

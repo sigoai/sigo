@@ -1,14 +1,19 @@
 //! Codex (`codex-app-server`) coding-plan CLI adapter: argument builder for `codex exec` /
 //! `codex exec resume`.
 use std::collections::HashSet;
+use std::path::Path;
 
 use serde_json::Value;
 use sigo_types::id::{CliSessionId, ModelId};
 
 use super::is_default_model_placeholder;
 use super::mcp_bridge::{MCP_SERVER_NAME, MCP_TOKEN_ENV};
+use super::prompt::Prompt;
+use crate::attachments::ModelPicture;
 
 pub(super) const MINIMUM_ISOLATED_VERSION: Option<[u32; 3]> = None;
+/// Older ones do not know every argument of [`build_codex_args`].
+pub(super) const MINIMUM_SEEING_VERSION: Option<[u32; 3]> = Some([0, 180, 0]);
 
 pub(super) fn unexpected_tool(event: &Value, allowed: &HashSet<&str>) -> bool {
     if !matches!(
@@ -30,12 +35,28 @@ pub(super) fn unexpected_tool(event: &Value, allowed: &HashSet<&str>) -> bool {
     }
 }
 
-pub(crate) fn build_codex_args(
+/// Codex puts its pictures before the text and tells the model this name. The id in it is the one
+/// that the text gives after the message of the picture.
+fn picture_name(picture: &ModelPicture) -> String {
+    let extension = picture.media_type.trim_start_matches("image/");
+    format!("{}.{extension}", picture.id)
+}
+
+/// Puts the pictures where the arguments name them, in the directory that Codex starts in.
+pub(super) async fn write_pictures(prompt: &Prompt, directory: &Path) -> std::io::Result<()> {
+    for picture in prompt.pictures() {
+        tokio::fs::write(directory.join(picture_name(picture)), &picture.bytes).await?;
+    }
+    Ok(())
+}
+
+pub(super) fn build_codex_args(
     model_id: &ModelId,
     effort: Option<&str>,
     mode_delta: bool,
     cli_session_id: Option<&CliSessionId>,
     mcp_url: Option<&str>,
+    prompt: &Prompt,
 ) -> Vec<String> {
     let include_model = !is_default_model_placeholder("codex-app-server", model_id);
     let resume = mode_delta.then_some(cli_session_id).flatten();
@@ -109,6 +130,13 @@ pub(crate) fn build_codex_args(
             args.push(format!("mcp_servers.{MCP_SERVER_NAME}.{setting}"));
         }
     }
+    // As one argument each: `--image <name>` would also take what comes after it. Codex splits the
+    // value at commas, so it is the name alone and no path.
+    args.extend(
+        prompt
+            .pictures()
+            .map(|picture| format!("--image={}", picture_name(picture))),
+    );
     if let Some(sid) = resume {
         args.push(sid.to_string());
     }
@@ -142,6 +170,7 @@ mod tests {
             false,
             Some(&"thread_1".parse().unwrap()),
             None,
+            &"".into(),
         );
         assert_eq!(
             without_restrictions(seed),
@@ -161,6 +190,7 @@ mod tests {
             true,
             Some(&"thread_1".parse().unwrap()),
             None,
+            &"".into(),
         );
         assert_eq!(
             without_restrictions(delta),
@@ -180,6 +210,7 @@ mod tests {
             true,
             Some(&"thread_2".parse().unwrap()),
             None,
+            &"".into(),
         );
         assert_eq!(
             without_restrictions(explicit_model),
@@ -204,6 +235,7 @@ mod tests {
             false,
             None,
             None,
+            &"".into(),
         );
         assert_eq!(
             without_restrictions(seed),
@@ -227,6 +259,7 @@ mod tests {
             true,
             Some(&"thr_1".parse().unwrap()),
             None,
+            &"".into(),
         );
         assert_eq!(
             without_restrictions(resume),
@@ -251,6 +284,7 @@ mod tests {
             true,
             Some(&"thr_1".parse().unwrap()),
             Some("http://127.0.0.1:5/mcp"),
+            &"".into(),
         );
         assert_eq!(
             without_restrictions(args),

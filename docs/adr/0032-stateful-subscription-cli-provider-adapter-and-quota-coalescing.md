@@ -20,17 +20,19 @@ Sigo Bots treat model access as orthogonal to the runtime environment: users can
 
 Each launch starts in a new private empty directory and keeps the login home. Claude Code keeps another sign-in for each value of `CLAUDE_CONFIG_DIR`, so Sigo passes the variable only when the owner set it. Sigo consumes a resume cursor before the CLI can change the session and saves the next cursor only after a successful step. The new cursor hash invalidates sessions created before these restrictions. CLI text stays private until the turn finishes. An unexpected tool event ends the turn, stops the process group and discards the answer and stderr. The Bot conversation continues to support all three adapters.
 
-Sigo writes the prompt of a turn as texts and the pictures between them, on a fresh session and on a resume alike, and hands it over in the form each CLI reads (amended by SIGO-1488 and SIGO-1495, [ADR-0124](./0124-a-bot-conversation-takes-images-and-files.md)):
+Sigo writes the prompt of a turn as texts and the pictures between them, on a fresh session and on a resume alike, and hands it over in the form each CLI reads (amended by SIGO-1488, SIGO-1495 and SIGO-1496, [ADR-0124](./0124-a-bot-conversation-takes-images-and-files.md)):
 
 | CLI         | How it gets the prompt                                                                                                                                     |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Claude Code | `--input-format stream-json`: one line on stdin with one `user` message, with text blocks and, after each message, an image block for each of its pictures |
-| Codex       | Plain text on stdin                                                                                                                                        |
+| Codex       | Plain text on stdin, and `--image=<name>` for each picture, in order, on `exec` and `exec resume`                                                          |
 | Antigravity | The `--print=<prompt>` argument                                                                                                                            |
 
 The input form changes no isolation flag.
 
 Claude Code gets pictures from version 2.1.0. In 2.1.0 and 2.1.358 each picture was seen to reach the model API at its place. A Bot with an older version, or one that says no version, is told that it cannot see the picture. The version is the one of the last detection. Claude Code writes a copy of each picture to its folder for temporary files and leaves it there, so Sigo sets `CLAUDE_CODE_TMPDIR` to the directory of the turn, which is removed after it. Like every text, the picture also stays in the session file that Claude Code keeps in the owner's home.
+
+Codex gets pictures from version 0.180.0. Versions 0.140.0, 0.170.0, 0.175.0, 0.177.0, 0.178.0 and 0.179.0 were tried and do not start with the arguments of Sigo. Sigo writes each picture into the directory of the turn, where Codex starts, and names it `<Attachment id>.<type>`. Codex puts the pictures before the text and tells the model that name, so the model can match a picture with the line in the text that gives its id. The argument is the name alone, because Codex splits its value at commas. `view_image` stays off. The copies are removed with the directory. The session file that Codex keeps in the owner's home holds the pictures too.
 
 No text of a prompt makes a CLI read a file (SIGO-1513). The prompt holds the words of other people: group messages, quotes, forwarded messages and tool results. Claude Code replaces `@path` in it with that file or a listing of that folder, although no tool is listed. Sigo sets the documented variable `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` over whatever the owner's shell sets, so the model reads the same characters and no file. The text is not rewritten, so `@name` and mail addresses stay as they are. The variable also turns off reminders that Claude Code adds by itself, such as the instructions of MCP servers; Sigo's bridge has none. The cursor hash was changed once more, because an older session can still hold such a file.
 

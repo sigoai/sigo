@@ -155,6 +155,7 @@ pub struct StageAttachment<'a> {
 
 /// An image as a model gets it.
 pub(crate) struct ModelPicture {
+    pub id: AttachmentId,
     pub media_type: &'static str,
     pub bytes: Vec<u8>,
 }
@@ -412,6 +413,7 @@ impl Attachments {
             .ok_or(PictureRefusal::CannotOpen)?
             .format;
         Ok(Some(ModelPicture {
+            id: id.clone(),
             media_type: format.media_type(),
             bytes,
         }))

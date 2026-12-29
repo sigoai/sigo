@@ -406,9 +406,10 @@ def emit(**event):
 class CodexBrain:
     """`codex exec`. It learns of a server by `-c mcp_servers.<name>.<key>=<TOML>`."""
 
-    given = {}
-
     def __init__(self):
+        if ("--disable", "view_image") not in zip(sys.argv, sys.argv[1:]):
+            refuse("the model could open any picture of this computer")
+        self.resumes = sys.argv[-2] if sys.argv[2] == "resume" else None
         self.server = {}
         for flag, value in zip(sys.argv, sys.argv[1:]):
             key, _, value = value.partition("=")
@@ -416,10 +417,22 @@ class CodexBrain:
                 self.server[key.removeprefix("mcp_servers.sigo.")] = json.loads(value)
 
     def prompt(self):
-        return sys.stdin.read()
+        """The log gets what Codex sends: each picture after a label with its name, and then the text."""
+        text, content = sys.stdin.read(), []
+        for argument in sys.argv:
+            if argument.startswith("--image="):
+                name = argument.removeprefix("--image=")
+                if "/" in name or "," in name:
+                    refuse("the picture must be named in the directory of the turn: " + name)
+                with open(name, "rb") as file:
+                    data = base64.b64encode(file.read()).decode()
+                content += [{"type": "text", "text": f'<image path="{name}">'}, {"source": {"data": data}}]
+        content.append({"type": "text", "text": text})
+        self.given = {"content": content, "resumes": self.resumes, "directory": os.getcwd()}
+        return text
 
     def starts(self):
-        emit(type="thread.started", thread_id=str(uuid.uuid4()))
+        emit(type="thread.started", thread_id=self.resumes or str(uuid.uuid4()))
 
     def call(self, name, arguments):
         if "url" not in self.server:

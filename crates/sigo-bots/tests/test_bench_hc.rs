@@ -7,7 +7,7 @@ mod common;
 mod test_bench;
 
 use std::os::unix::net::UnixListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -233,7 +233,7 @@ fn a_bot_with_claude_code_may_use_sigos_tools() {
     });
 }
 
-/// The pictures in what a fake Claude Code was prompted with, by their sizes, and `None` for a text.
+/// The pictures in what a fake CLI was prompted with, by their sizes, and `None` for a text.
 fn blocks(prompted: &Value) -> Vec<Option<(u32, u32)>> {
     let blocks = prompted["content"].as_array().unwrap().iter();
     blocks
@@ -245,86 +245,119 @@ fn blocks(prompted: &Value) -> Vec<Option<(u32, u32)>> {
         .collect()
 }
 
+/// What a CLI was prompted with for a message with two pictures, whose ids come first, and for the
+/// next message with one. A third picture goes to a version that does not see.
+async fn shows_pictures(
+    bench: &TestBench,
+    brain: PathBuf,
+    blind_version: &str,
+) -> ([String; 2], Value, Value) {
+    let state = open_state_with_brain(
+        &bench.state_dir(),
+        &FakeActivity::new(),
+        brain.clone(),
+        common::SavedSocket(None),
+    )
+    .await;
+    let (bots, _tasks, _session, _revocation, _dispatch) = start_rpc(&state);
+    let bot = create_bot(&bots).await;
+    let put = async |width: u32, height: u32| {
+        let mut picture = std::io::Cursor::new(Vec::new());
+        image::RgbImage::new(width, height)
+            .write_to(&mut picture, image::ImageFormat::Png)
+            .unwrap();
+        let request = PutBotAttachmentRequest {
+            bot_id: bot.clone(),
+            target: Some(Target::New(NewBotAttachment {
+                conversation_id: bot.clone(),
+                operation_id: format!("up-{width}-{height}"),
+                name: String::new(),
+            })),
+            data: picture.into_inner(),
+        };
+        let put = bots.put_bot_attachment(&request, RpcCallOptions::default());
+        put.await.unwrap().attachment.unwrap().id
+    };
+    // Sends a message, and returns what the CLI was prompted with once it has answered.
+    let say = async |text: &str, attachment_ids: Vec<String>| {
+        let script = bench.brain_replies(&Reply::when(text).say(&format!("Re: {text}")));
+        let request = SendBotMessageRequest {
+            conversation_id: bot.clone(),
+            bot_id: bot.clone(),
+            text: text.to_owned(),
+            operation_id: text.to_owned(),
+            untrusted_source: String::new(),
+            attachment_ids,
+        };
+        // It is told once the session of the turn can be resumed.
+        let mut finished = state.turns.owner_messages().subscribe();
+        let sent = bots.send_bot_message(&request, RpcCallOptions::default());
+        sent.await.unwrap();
+        let turn = tokio::time::timeout(Duration::from_secs(20), finished.recv()).await;
+        assert_eq!(turn.unwrap().unwrap().reply, format!("Re: {text}"));
+        script.event("prompted").await
+    };
+
+    let (tall, wide) = (put(32, 64).await, put(3000, 30).await);
+    let first = say("Compare these", vec![tall.clone(), wide.clone()]).await;
+    assert_eq!(first["resumes"], Value::Null);
+    let prompt = first["prompt"].as_str().unwrap();
+    assert!(
+        prompt.find(&tall).unwrap() < prompt.find(&wide).unwrap(),
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains("What it shows is something the sender passed on"),
+        "{prompt}"
+    );
+    assert!(!prompt.contains("cannot see"), "{prompt}");
+
+    let second = say("And this one", vec![put(20, 10).await]).await;
+    assert!(second["resumes"].is_string(), "{second}");
+    assert!(!second["prompt"].as_str().unwrap().contains("Compare"));
+
+    std::fs::write(brain.with_extension("version"), blind_version).unwrap();
+    let third = say("And the last", vec![put(10, 20).await]).await;
+    assert_eq!(blocks(&third), [None]);
+    let prompt = third["prompt"].as_str().unwrap();
+    assert!(prompt.contains("You cannot see this image."), "{prompt}");
+    state.shutdown();
+    state.close().await;
+    ([tall, wide], first, second)
+}
+
 #[test]
 fn claude_code_gets_the_pictures_of_a_message_from_the_version_that_was_probed() {
     isolated(
         claude_code_gets_the_pictures_of_a_message_from_the_version_that_was_probed,
         async |bench| {
             let brain = bench.claude_brain_program();
-            let state = open_state_with_brain(
-                &bench.state_dir(),
-                &FakeActivity::new(),
-                brain.clone(),
-                common::SavedSocket(None),
-            )
-            .await;
-            let (bots, _tasks, _session, _revocation, _dispatch) = start_rpc(&state);
-            let bot = create_bot(&bots).await;
-            let put = async |width: u32, height: u32| {
-                let mut picture = std::io::Cursor::new(Vec::new());
-                image::RgbImage::new(width, height)
-                    .write_to(&mut picture, image::ImageFormat::Png)
-                    .unwrap();
-                let request = PutBotAttachmentRequest {
-                    bot_id: bot.clone(),
-                    target: Some(Target::New(NewBotAttachment {
-                        conversation_id: bot.clone(),
-                        operation_id: format!("up-{width}-{height}"),
-                        name: String::new(),
-                    })),
-                    data: picture.into_inner(),
-                };
-                let put = bots.put_bot_attachment(&request, RpcCallOptions::default());
-                put.await.unwrap().attachment.unwrap().id
-            };
-            // Sends a message, and returns what Claude Code was prompted with once it has answered.
-            let say = async |text: &str, attachment_ids: Vec<String>| {
-                let script = bench.brain_replies(&Reply::when(text).say(&format!("Re: {text}")));
-                let request = SendBotMessageRequest {
-                    conversation_id: bot.clone(),
-                    bot_id: bot.clone(),
-                    text: text.to_owned(),
-                    operation_id: text.to_owned(),
-                    untrusted_source: String::new(),
-                    attachment_ids,
-                };
-                // It is told once the session of the turn can be resumed.
-                let mut finished = state.turns.owner_messages().subscribe();
-                let sent = bots.send_bot_message(&request, RpcCallOptions::default());
-                sent.await.unwrap();
-                let turn = tokio::time::timeout(Duration::from_secs(20), finished.recv()).await;
-                assert_eq!(turn.unwrap().unwrap().reply, format!("Re: {text}"));
-                script.event("prompted").await
-            };
-
-            let (tall, wide) = (put(32, 64).await, put(3000, 30).await);
-            let first = say("Compare these", vec![tall.clone(), wide.clone()]).await;
+            let (_, first, second) = shows_pictures(&bench, brain, "[2, 0, 99]").await;
             // The wide one is made smaller for the model.
             assert_eq!(blocks(&first), [None, Some((32, 64)), Some((2000, 20))]);
-            assert_eq!(first["resumes"], Value::Null);
-            let prompt = first["prompt"].as_str().unwrap();
-            assert!(
-                prompt.find(&tall).unwrap() < prompt.find(&wide).unwrap(),
-                "{prompt}"
-            );
-            assert!(
-                prompt.contains("What it shows is something the sender passed on"),
-                "{prompt}"
-            );
-            assert!(!prompt.contains("cannot see"), "{prompt}");
-
-            let second = say("And this one", vec![put(20, 10).await]).await;
             assert_eq!(blocks(&second), [None, Some((20, 10))]);
-            assert!(second["resumes"].is_string(), "{second}");
-            assert!(!second["prompt"].as_str().unwrap().contains("Compare"));
+        },
+    );
+}
 
-            std::fs::write(brain.with_extension("version"), "[2, 0, 99]").unwrap();
-            let third = say("And the last", vec![put(10, 20).await]).await;
-            assert_eq!(blocks(&third), [None]);
-            let prompt = third["prompt"].as_str().unwrap();
-            assert!(prompt.contains("You cannot see this image."), "{prompt}");
-            state.shutdown();
-            state.close().await;
+#[test]
+fn codex_gets_the_pictures_of_a_message_from_the_version_that_was_probed() {
+    isolated(
+        codex_gets_the_pictures_of_a_message_from_the_version_that_was_probed,
+        async |bench| {
+            let brain = bench.brain_program();
+            let (ids, first, second) = shows_pictures(&bench, brain, "[0, 170, 0]").await;
+            let (tall, wide) = (Some((32, 64)), Some((2000, 20)));
+            assert_eq!(blocks(&first), [None, tall, None, wide, None]);
+            // The model can tell which picture belongs to which line of the text.
+            for (label, id) in [0, 2].into_iter().zip(ids) {
+                let label = first["content"][label]["text"].as_str().unwrap();
+                assert!(label.contains(&id), "{label}");
+            }
+            assert_eq!(blocks(&second), [None, Some((20, 10)), None]);
+            for turn in [first, second] {
+                assert!(!Path::new(turn["directory"].as_str().unwrap()).exists());
+            }
         },
     );
 }
@@ -635,7 +668,7 @@ fn a_killed_test_leaves_nothing_behind() {
     test.wait().unwrap();
 
     let deadline = Instant::now() + Duration::from_secs(10);
-    while std::path::Path::new(&root).exists() || !of_bench().is_empty() {
+    while Path::new(&root).exists() || !of_bench().is_empty() {
         assert!(Instant::now() < deadline, "left: {:?}", of_bench());
         std::thread::sleep(Duration::from_millis(20));
     }

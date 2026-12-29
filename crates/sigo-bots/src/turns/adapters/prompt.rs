@@ -56,6 +56,13 @@ impl Prompt {
         &self.0
     }
 
+    pub(super) fn pictures(&self) -> impl Iterator<Item = &ModelPicture> {
+        self.0.iter().filter_map(|part| match part {
+            PromptPart::Picture(picture) => Some(picture),
+            PromptPart::Text(_) => None,
+        })
+    }
+
     /// For a CLI that takes its pictures beside the text, or none.
     pub(super) fn text(&self) -> String {
         let texts = self.0.iter().filter_map(|part| match part {
