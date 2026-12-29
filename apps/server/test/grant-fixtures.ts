@@ -14,6 +14,7 @@ export const grantFixtureWorker = {
   script: `export default {async fetch(request,env){
  const {id,operation,token,actor,subject,applied}=await request.json();
  const journal=env.GRANTS.getByName(id);
+ if(operation==="repair"||operation==="install"){try{return Response.json(await journal[operation](id,JSON.parse(subject)));}catch(error){return new Response(error.message,{status:409});}}
  if(operation==="capture")return Response.json(await journal.capture(id));
  if(operation==="rebuild"){
   const {point,frozen,fault}=JSON.parse(subject);

@@ -45,7 +45,12 @@ import {
   type NameRevisionInput,
   type RecordCollabRevisionInput,
 } from "./workspace-store-collab.ts";
-import { applyVerifiedRoster, assertVerifiedRoster } from "./workspace-store-roster.ts";
+import {
+  installCandidateRoster,
+  verifiedCandidate,
+  applyVerifiedRoster,
+  assertVerifiedRoster,
+} from "./workspace-store-roster.ts";
 import { TaskNumbers } from "./workspace-store-task-numbers.ts";
 import {
   createWorkspaceStoreKernel,
@@ -79,6 +84,19 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
   };
   private readonly numbers: TaskNumbers;
   private recoveryGeneration = 1;
+  async installRecoveryRoster(
+    operationId: string,
+    digest: string,
+    snapshot: WorkspaceRosterSnapshot,
+  ) {
+    if (
+      !(await verifiedCandidate(this.ctx, operationId, digest, snapshot.workspaceId)) ||
+      (await this.hasPermanentPurge(snapshot.workspaceId))
+    )
+      throw new Error("Unverified candidate");
+    await this.ensureMigrated();
+    await installCandidateRoster(this.kernel, this.store, this.env.DB, snapshot);
+  }
   async sealForRecovery(operationId: string) {
     await this.ctx.storage.put("sealed-operation", operationId);
     for (const socket of this.ctx.getWebSockets()) socket.close(1013, "workspace_recovering");

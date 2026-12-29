@@ -164,6 +164,8 @@ export async function recoverWorkspace(
       await env.DB.prepare(`UPDATE workspace_routes SET phase=?,operation_id=?,binding_id=?,recovery_generation=?
    WHERE workspace_id=? AND phase=? AND operation_id IS ? AND binding_id=? AND recovery_generation=?
    AND EXISTS(SELECT 1 FROM workspaces WHERE id=? AND version=? AND roster_version=?)
+   AND NOT EXISTS(SELECT 1 FROM workspace_memberships m LEFT JOIN accounts a ON a.id=m.account_id
+     WHERE m.workspace_id=workspace_routes.workspace_id AND (a.id IS NULL OR a.deleting<>0))
    AND NOT EXISTS(SELECT 1 FROM workspace_purges WHERE workspace_id=?)`)
         .bind(
           next.phase,
