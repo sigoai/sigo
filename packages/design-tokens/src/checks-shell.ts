@@ -113,6 +113,8 @@ const NON_COLOR = new RegExp(
       "cover|contain|fixed|local|scroll|no-repeat|repeat(?:-.+)?|(?:clip|origin|blend)-.+",
       "(?:linear|radial|conic|gradient)(?:-.+)?",
       "from-font",
+      // `box-sizing: border-box`
+      "box",
     ].join("|") +
     ")$",
 );

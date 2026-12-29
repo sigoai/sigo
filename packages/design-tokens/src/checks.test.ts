@@ -365,6 +365,19 @@ test("shell references: SVG attributes in a string are not color classes", () =>
   assert.deepEqual(summary(issues), ["shell-reference fill-gone *"]);
 });
 
+test("shell references: a CSS box size is not a color class", () => {
+  const issues = checkShellReferences(
+    [
+      {
+        path: "apps/web/src/a.css",
+        content: ".x { box-sizing: border-box; } .y { @apply border-gone; }",
+      },
+    ],
+    THEME,
+  );
+  assert.deepEqual(summary(issues), ["shell-reference border-gone *"]);
+});
+
 test("壳引用：var(--x) 指向不存在的 token 时报错，非 token 命名空间和本地定义放行", () => {
   const issues = checkShellReferences(
     [
