@@ -17,6 +17,8 @@ pub(super) struct Files {
     /// What was downloaded, or tried to be.
     downloaded: Vec<String>,
     faults: Vec<u16>,
+    /// Those whose bytes never come.
+    hanging: HashSet<String>,
 }
 
 fn answer(status: u16, kind: &str, body: &[u8]) -> Vec<u8> {
@@ -46,16 +48,20 @@ impl Files {
         Ok(json!({"file_id": id, "file_size": bytes.len(), "file_path": format!("files/{id}")}))
     }
 
-    pub(super) fn download(&mut self, path: &str) -> Vec<u8> {
+    /// `None` when no answer ever comes.
+    pub(super) fn download(&mut self, path: &str) -> Option<Vec<u8>> {
         let id = path.strip_prefix("files/").unwrap_or_default();
         self.downloaded.push(id.to_owned());
-        if !self.faults.is_empty() {
-            return answer(self.faults.remove(0), "application/json", b"{}");
+        if self.hanging.contains(id) {
+            return None;
         }
-        match self.kept.get(id) {
+        if !self.faults.is_empty() {
+            return Some(answer(self.faults.remove(0), "application/json", b"{}"));
+        }
+        Some(match self.kept.get(id) {
             Some(bytes) => answer(200, "application/octet-stream", bytes),
             None => answer(404, "application/json", b"{}"),
-        }
+        })
     }
 }
 
@@ -70,6 +76,12 @@ impl FakeTelegram {
     pub async fn refuse_as_too_big(&self, id: &str) {
         let mut state = self.api.state.lock().await;
         state.files.too_big.insert(id.to_owned());
+    }
+
+    /// From now on the bytes of this file never come.
+    pub async fn hang_download(&self, id: &str) {
+        let mut state = self.api.state.lock().await;
+        state.files.hanging.insert(id.to_owned());
     }
 
     /// The next downloads fail with these, one after the other.

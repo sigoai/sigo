@@ -14,7 +14,7 @@ use crate::{
     Connection, Context, Error, FailureCause, Result, SkipReason,
     account::{Account, App, Identity, Profile, Status},
     ids::{AppAccountId, ChatId, EventId, MessageId, PersonId, ThreadId},
-    inbox::{Quote, SentFile},
+    inbox::SentFile,
     lark::{self, AppCredential, Lark},
     notices::{DecisionNotice, Question, REPLY},
     store::Store,
@@ -433,12 +433,16 @@ impl Platform {
         }
     }
 
-    /// The files of a message that is quoted in this direct chat. An error is worth another try.
-    pub(crate) async fn quoted_files(&self, chat: &ChatId, quote: &Quote) -> Result<Vec<SentFile>> {
+    /// The files of a message of this chat that somebody quotes, where the event does not bring them.
+    /// An error is worth another try.
+    pub(crate) async fn files_of(
+        &self,
+        chat: &ChatId,
+        message: &MessageId,
+    ) -> Result<Vec<SentFile>> {
         match self {
-            // The event brings them.
-            Self::Telegram(_) => Ok(quote.files.clone()),
-            Self::Lark(session) => session.files_of(chat, &quote.message).await,
+            Self::Telegram(_) => Ok(Vec::new()),
+            Self::Lark(session) => session.files_of(chat, message).await,
         }
     }
 

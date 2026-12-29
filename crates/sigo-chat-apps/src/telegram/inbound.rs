@@ -102,6 +102,7 @@ struct Quoted {
     message_id: i64,
     from: Option<User>,
     text: Option<String>,
+    caption: Option<String>,
     #[serde(skip)]
     file: Option<SentFile>,
 }
@@ -126,6 +127,8 @@ struct Posted {
     caption: String,
     #[serde(default)]
     entities: Vec<Entity>,
+    #[serde(default)]
+    caption_entities: Vec<Entity>,
     #[serde(rename = "reply_to_message")]
     quoted: Option<Quoted>,
     #[serde(skip)]
@@ -164,7 +167,13 @@ impl Posted {
         if !self.caption.is_empty() && !next.caption.is_empty() {
             self.caption.push('\n');
         }
+        let before = self.caption.encode_utf16().count();
         self.caption.push_str(&next.caption);
+        let entities = next.caption_entities.into_iter().map(|entity| Entity {
+            offset: entity.offset.saturating_add(before),
+            ..entity
+        });
+        self.caption_entities.extend(entities);
         self.files.extend(next.files);
         self
     }
@@ -217,13 +226,10 @@ fn file(message: &Value) -> Option<SentFile> {
     sent(SentFileKind::File, message.get("document")?, None)
 }
 
-/// The album that a message of a direct chat is an item of.
+/// The album that a message is an item of.
 pub(super) fn album(update: &api::Update) -> Option<AlbumId> {
     let message = update.message.as_ref()?;
     let chat = message.get("chat")?;
-    if chat["type"] != "private" {
-        return None;
-    }
     Some(AlbumId {
         chat: chat["id"].as_i64()?,
         group: message["media_group_id"].as_str()?.to_owned(),
@@ -310,8 +316,7 @@ fn direct(m: Posted, bot: i64) -> Option<Incoming> {
     let sent_at_ms = m.date.saturating_mul(1000);
     // The caption stands in for the text.
     let text = if m.text.is_empty() { m.caption } else { m.text };
-    let taken = |file: &SentFile| file.kind != SentFileKind::NotAccepted;
-    let said = if text.trim().is_empty() && !m.files.iter().any(taken) {
+    let said = if text.trim().is_empty() && !m.files.iter().any(SentFile::is_taken) {
         Said::NotText { sent_at_ms }
     } else {
         Said::Words(Words {
@@ -366,11 +371,30 @@ fn mentions(entities: &[Entity], text: &str, bot: i64, username: &str) -> Addres
     to
 }
 
+/// The text without the mentions of this Bot. A command for it says something, and stays.
+fn without_bot(entities: &[Entity], text: &str, bot: i64, username: &str) -> String {
+    let named: Vec<_> = entities
+        .iter()
+        .filter(|entity| {
+            entity.kind != "bot_command" && names_bot(entity, text, bot, username) == Some(true)
+        })
+        .map(|entity| entity.offset..entity.offset.saturating_add(entity.length))
+        .collect();
+    let units = text.encode_utf16().enumerate();
+    let left = units.filter(|(place, _)| !named.iter().any(|name| name.contains(place)));
+    String::from_utf16_lossy(&left.map(|(_, unit)| unit).collect::<Vec<_>>())
+}
+
 fn group(m: Posted, bot: i64, username: &str) -> Option<Incoming> {
-    // What has a picture or a file is not read there yet, and neither is its caption.
-    if m.message_id <= 0 || !m.files.is_empty() {
+    if m.message_id <= 0 {
         return None;
     }
+    // The caption stands in for the text.
+    let (mut text, entities) = if m.text.is_empty() {
+        (m.caption, m.caption_entities)
+    } else {
+        (m.text, m.entities)
+    };
     let quoted = m
         .quoted
         .filter(|q| q.chat.id == m.chat.id && q.message_id > 0);
@@ -381,13 +405,23 @@ fn group(m: Posted, bot: i64, username: &str) -> Option<Incoming> {
     let to = if reply.is_some() {
         Addressee::Bot
     } else {
-        mentions(&m.entities, &m.text, bot, username)
+        mentions(&entities, &text, bot, username)
     };
     // Outside a topic Telegram has no thread. The General topic is the main chat of the group, where
     // people go on talking about anything, so there the Bot follows nobody either.
     if to != Addressee::Bot && !(m.chat.is_forum && m.message_thread_id.is_some_and(|id| id != 1)) {
         return None;
     }
+    // A mention under a picture only says whom the picture is for.
+    if !m.files.is_empty()
+        && without_bot(&entities, &text, bot, username)
+            .trim()
+            .is_empty()
+    {
+        text.clear();
+    }
+    let (quoted_text, quoted_file) =
+        quoted.map_or((None, None), |q| (q.text.or(q.caption), q.file));
     let message = GroupMessage {
         chat: chat(m.chat.id),
         name: m.chat.title,
@@ -405,11 +439,11 @@ fn group(m: Posted, bot: i64, username: &str) -> Option<Incoming> {
             m.from.first_name.unwrap_or_default(),
             m.from.last_name.unwrap_or_default()
         )),
-        text: m.text,
+        text,
         forwarded: m.forwarded,
-        quoted: quoted.and_then(|q| q.text),
-        files: Vec::new(),
-        quoted_files: Vec::new(),
+        quoted: quoted_text,
+        files: m.files,
+        quoted_files: quoted_file.into_iter().collect(),
         sent_at_ms: m.date.saturating_mul(1000),
     };
     Some(Incoming::Group {

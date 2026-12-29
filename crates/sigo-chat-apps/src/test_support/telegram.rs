@@ -216,7 +216,12 @@ impl Api {
         };
         if let Some(path) = path.strip_prefix(&format!("/file/bot{token}/")) {
             let answer = self.state.lock().await.files.download(path);
-            let _ = reader.into_inner().write_all(&answer).await;
+            match answer {
+                Some(answer) => {
+                    let _ = reader.into_inner().write_all(&answer).await;
+                }
+                None => std::future::pending().await,
+            }
             return;
         }
         let input: Value = serde_json::from_slice(&bytes).unwrap();

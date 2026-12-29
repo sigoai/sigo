@@ -228,11 +228,13 @@ async fn a_slow_start_holds_up_no_confirmation_and_a_repeat_starts_nothing() {
     setup.telegram.push(membership(706, -200, true)).await;
     setup.telegram.push(membership(707, -200, false)).await;
     setup.telegram.wait_for_ack().await;
-    assert_eq!(setup.telegram.sent().await, Vec::<Value>::new());
-    assert_eq!(
-        said_by_the_owner(&runtime, &bot).await,
-        Vec::<String>::new()
-    );
+    // Only what the same group says next waits for it.
+    wait_for_replies(&setup.telegram, 1).await;
+    runtime.answered(&bot, 1).await;
+    assert_eq!(said_by_the_owner(&runtime, &bot).await, ["Direct"]);
+    let sent = setup.telegram.sent().await;
+    assert!(sent.iter().all(|sent| sent["chat_id"] != -100), "{sent:?}");
+    assert!(runtime.has_waiting_events());
     runtime.stop().await;
 
     let runtime = setup.start();
