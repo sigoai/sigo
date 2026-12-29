@@ -239,6 +239,17 @@ export function openBotFromHome(
   };
 }
 
+/** Back from a created Bot returns to the conversation that proposed it. */
+export function openBotFromBot(
+  state: MobileNavigationState,
+  input: OpenBotInput,
+): MobileNavigationState {
+  const current = topMobileDetail(state);
+  if (current?.kind !== "bot") return state;
+  if (sameBotRef(current.ref, input.ref)) return state;
+  return { ...state, stack: [...state.stack, botEntry(undefined, input)] };
+}
+
 export function openSpaceFromHome(
   state: MobileNavigationState,
   target: SpacePageTarget,
@@ -276,22 +287,13 @@ export function openTerminalFromBot(
   state: MobileNavigationState,
   input: OpenTerminalFromBotInput,
 ): MobileNavigationState {
-  const bot = state.stack[0]?.kind === "bot" ? state.stack[0] : undefined;
-  const existingTerminal = bot
-    ? state.stack[1]?.kind === "terminal"
-      ? state.stack[1]
-      : undefined
-    : singleTerminalDetail(state);
+  const top = topMobileDetail(state);
+  const existingTerminal = top?.kind === "terminal" ? top : undefined;
+  const stack = existingTerminal ? state.stack.slice(0, -1) : state.stack;
   const entry = terminalEntry(existingTerminal, input.link, false, input.title, input.place);
-  if (bot) {
-    return {
-      tab: state.tab,
-      stack: [bot, entry],
-    };
-  }
   return {
     tab: state.tab,
-    stack: [entry],
+    stack: stack.at(-1)?.kind === "bot" ? [...stack, entry] : [entry],
   };
 }
 

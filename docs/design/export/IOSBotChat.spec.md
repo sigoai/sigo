@@ -63,8 +63,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, state=model / modelProblem | android | not-started | 0 |
 | platform=android, state=fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed | android | not-started | 0 |
 | platform=android, state=freshDone | android | not-started | 0 |
-| platform=ios, state=newBot / newBotMade / newBotOpened | ios | not-started | 0 |
-| platform=android, state=newBot / newBotMade / newBotOpened | android | not-started | 0 |
+| platform=ios, state=newBot / newBotMade / newBotOpened | ios | partial | 0 |
+| platform=android, state=newBot / newBotMade / newBotOpened | android | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/IOSBotChat/`, 2×, not committed):
 

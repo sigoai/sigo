@@ -163,6 +163,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     selectTerminalFromHome,
     selectTerminalFromBot,
     selectBotFromHome,
+    selectBotFromBot,
     selectSpaceFromHome,
     selectTerminalFromSpace,
     popDetail,
@@ -322,6 +323,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         onGoToInbox={goToInbox}
         onGoToSpaces={goToSpaces}
         terminalDetails={terminalDetails}
+        onOpenBot={(botId, environmentId) => selectBotFromBot({ botId, environmentId })}
         onOpenBotTerminal={(reference, title) =>
           selectTerminalFromBot(terminalLink(service!, reference.environmentId, reference), title)
         }

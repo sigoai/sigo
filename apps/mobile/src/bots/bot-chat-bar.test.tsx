@@ -161,7 +161,9 @@ describe("BotChatScreen (IOSBotChat), who this is", () => {
   });
 
   it("asks what a new Bot should do, and writes the idea that is tapped where it can be changed", async () => {
-    conversation.current = botConversation({ state: { items: CREATED } });
+    conversation.current = botConversation({
+      state: { bot: sampleBot({ responsibility: "" }), items: CREATED },
+    });
     const { sendMessage } = conversation.current;
     const root = render(chat());
     expect(textOf(byTestID(root, "bot-first-page"))).toContain("What should Iris do?");

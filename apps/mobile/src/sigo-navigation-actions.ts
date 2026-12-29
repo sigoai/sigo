@@ -6,6 +6,7 @@ import type { SpacePageTarget } from "./account/space-target.ts";
 import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import {
   dismissMobileDetail,
+  openBotFromBot,
   openBotFromHome,
   openSpaceFromHome,
   openTerminalChanges,
@@ -90,6 +91,10 @@ export function useMobileNavigationActions({
     selectTerminalFromHome,
     selectTerminalFromBot,
     selectBotFromHome,
+    selectBotFromBot: (ref: SelectedBotRef) => {
+      setNav((current) => openBotFromBot(current, { ref }));
+      dismissOverlays();
+    },
     selectSpaceFromHome,
     selectTerminalFromSpace,
     popDetail,
