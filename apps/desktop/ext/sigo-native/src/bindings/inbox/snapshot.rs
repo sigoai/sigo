@@ -2,7 +2,7 @@ use crate::binding_id::{JsId, OptionalJsId};
 use crate::projection::{InboxTargetVm, TerminalTargetVm};
 use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
-use sigo_types::id::{ApprovalRequestId, CoreId, EnvironmentId, PaneId, TerminalId};
+use sigo_types::id::{ApprovalRequestId, CoreId, DeviceId, EnvironmentId, PaneId, TerminalId};
 
 /// Acyclic view-model snapshot of the Desktop Handoff controller state.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -74,8 +74,11 @@ pub enum NextStopVm {
     Nothing,
     /// It is in front.
     Opened,
-    /// The devices that wait to be let in.
-    Devices,
+    /// A new device that waits to be let in.
+    Device {
+        environment_id: JsId<EnvironmentId>,
+        device_id: JsId<DeviceId>,
+    },
     /// An operation that was asked for from outside a terminal.
     Operation {
         environment_id: JsId<EnvironmentId>,
@@ -98,7 +101,10 @@ impl From<Option<sigo_shell_client::inbox_actions::NextStop>> for NextStopVm {
         match stop {
             None => Self::Nothing,
             Some(NextStop::Opened) => Self::Opened,
-            Some(NextStop::Devices) => Self::Devices,
+            Some(NextStop::Device(environment_id, device_id)) => Self::Device {
+                environment_id: environment_id.into(),
+                device_id: device_id.into(),
+            },
             Some(NextStop::Operation(environment_id, request_id)) => Self::Operation {
                 environment_id: environment_id.into(),
                 request_id: request_id.into(),

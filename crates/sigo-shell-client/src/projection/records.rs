@@ -1,9 +1,16 @@
+use sigo_types::id::DeviceId;
+
 use super::{
     ActiveScene, BTreeMap, ComputerMetadataInput, ComputerOfflineState, ComputerRecord, CoreId,
     DirectoryFreshnessKind, EnvironmentDirectoryInfo, EnvironmentStreamEvent, InboxMarkActionKind,
     InboxSnapshotInfo, InboxStreamEvent, OperationApprovalStateKind, ProjectedCoreDirectoryInfo,
     ProjectedMachineTargetInfo, ProjectedTerminalInfo, TargetLayout, TerminalId,
 };
+
+use crate::waiting::{DeviceAnswer, DeviceRequest};
+
+/// More than anybody answers while a card is open.
+const ANSWERED_DEVICES_KEPT: usize = 16;
 
 impl ComputerRecord {
     pub(super) fn new(meta: ComputerMetadataInput) -> Self {
@@ -22,6 +29,7 @@ impl ComputerRecord {
             local_tasks: Vec::new(),
             bot_asks: BTreeMap::new(),
             device_requests: Vec::new(),
+            answered_devices: Vec::new(),
             problems: BTreeMap::new(),
         }
     }
@@ -190,6 +198,33 @@ impl ComputerRecord {
                 changed = true;
             }
         }
+        changed
+    }
+
+    /// Takes what the Computer says about new devices, and keeps how those ended that are gone.
+    pub(super) fn answer_device_requests(&mut self, answer: DeviceAnswer) -> bool {
+        let DeviceAnswer {
+            requests,
+            trusted,
+            refused,
+        } = answer;
+        let asks = |id: &DeviceId| requests.iter().any(|request| request.device_id == *id);
+        let mut answered = self.answered_devices.clone();
+        answered.retain(|(id, _)| !asks(id));
+        for DeviceRequest { device_id, .. } in &self.device_requests {
+            if asks(device_id) {
+                continue;
+            }
+            if trusted.contains(device_id) {
+                answered.push((device_id.clone(), true));
+            } else if refused.contains(device_id) {
+                answered.push((device_id.clone(), false));
+            }
+        }
+        answered.drain(..answered.len().saturating_sub(ANSWERED_DEVICES_KEPT));
+        let changed = self.device_requests != requests || self.answered_devices != answered;
+        self.device_requests = requests;
+        self.answered_devices = answered;
         changed
     }
 

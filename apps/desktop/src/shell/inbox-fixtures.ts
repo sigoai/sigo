@@ -1,4 +1,9 @@
-import type { InboxEntrySliceVm, TerminalTargetVm, OperationApprovalSliceVm } from "sigo-native";
+import type {
+  InboxEntrySliceVm,
+  TerminalTargetVm,
+  OperationApprovalSliceVm,
+  WaitingSliceVm,
+} from "sigo-native";
 
 export function makeFixtureInboxEntry({
   environmentId = "local",
@@ -95,5 +100,39 @@ export function makeFixtureApproval(
     decidedBy: null,
     explainer: null,
     ...over,
+  };
+}
+
+/** What waits, as the native projection says it. */
+export function makeFixtureWaiting(counts: Partial<WaitingSliceVm["counts"]> = {}): WaitingSliceVm {
+  return {
+    counts: { bots: 0, terminals: 0, workspaces: 0, ...counts },
+    things: [],
+    answering: [],
+    answeredDevices: [],
+  };
+}
+
+/** A new device that waits to be let in, for a few minutes more. */
+export function makeWaitingDevice(
+  device: Partial<NonNullable<WaitingSliceVm["things"][number]["device"]>> = {},
+): WaitingSliceVm["things"][number] {
+  const asks = {
+    environmentId: "local",
+    computerName: "Studio",
+    deviceId: "tablet",
+    name: "Ada's iPad",
+    kind: "phone",
+    code: "2222-3333",
+    expiresAtMs: Date.now() + 300_000,
+    ...device,
+  };
+  return {
+    name: asks.name,
+    agent: "",
+    key: `device:${asks.environmentId}:${asks.deviceId}`,
+    place: "terminals",
+    since: 1,
+    device: asks,
   };
 }

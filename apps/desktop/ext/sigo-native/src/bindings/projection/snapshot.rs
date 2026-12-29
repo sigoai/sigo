@@ -382,6 +382,26 @@ pub struct WaitingSliceVm {
     pub things: Vec<WaitingThingVm>,
     /// Key of the thing that `Next that needs you` opened last.
     pub last: Option<String>,
+    /// Computers that answer now. Only what they asked can be over when it is not in `things`.
+    pub answering: Vec<AnsweringComputerVm>,
+    /// How new devices ended that somebody answered.
+    pub answered_devices: Vec<AnsweredDeviceVm>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct AnsweringComputerVm {
+    pub environment_id: JsId<EnvironmentId>,
+    /// Its Inbox is read too, which has the operations.
+    pub inbox: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct AnsweredDeviceVm {
+    pub environment_id: JsId<EnvironmentId>,
+    pub device_id: JsId<DeviceId>,
+    pub approved: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]

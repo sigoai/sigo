@@ -158,8 +158,9 @@ test("the navigation stays with its numbers while the list beside it is hidden",
   await app.waitFor(count);
 });
 
-test("DeskShell shows the two answers of an operation that Next stopped at", async () => {
+test("DeskShell opens the card of an operation that Next stopped at", async () => {
   const fronts: unknown[] = [];
+  const decisions: unknown[] = [];
   const app = await open("./DeskShell.fixture.tsx", {
     platform: "macos",
     modules: {
@@ -168,17 +169,21 @@ test("DeskShell shows the two answers of an operation that Next stopped at", asy
           fronts.push(front);
           return { kind: "operation", environmentId: "local", requestId: "op-9" };
         },
+        "SigoInbox.decideOperationApproval": async (...args: unknown[]) => {
+          decisions.push(args);
+          return "approved";
+        },
       },
     },
   });
   await app.press("id:btn-next");
   await app.waitUntil(() => fronts.length === 1);
-  expect(app.menu()).toBe(null);
-  // Its row comes a moment after the request.
+  expect(app.shows("id:request-card")).toBe(false);
+  // The list says a moment later what it asks.
   await app.press("id:btn-request");
-  await app.waitUntil(() => app.menu() !== null);
-  expect(app.menu()?.map((item) => item.label)).toContain("Approve");
-  expect(app.menu()?.map((item) => item.label)).toContain("Decline");
+  await app.waitFor("id:request-card");
+  expect(app.menu()).toBe(null);
+  expect(decisions).toEqual([]);
 });
 
 test("DeskShell keeps the sidebar and panes mounted across stage switches and collapses", async () => {

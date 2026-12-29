@@ -65,6 +65,18 @@ export interface AgentAvailabilityVm {
 
 export type AgentLabel = "Needs you" | "In progress" | "Done" | "Idle" | "Error";
 
+export interface AnsweredDeviceVm {
+  environmentId: string;
+  deviceId: string;
+  approved: boolean;
+}
+
+export interface AnsweringComputerVm {
+  environmentId: string;
+  /** Its Inbox is read too, which has the operations. */
+  inbox: boolean;
+}
+
 export type ApprovalDecision = "approve" | "decline";
 
 export type ApprovalState = "unspecified" | "pending" | "executing" | "approved" | "declined" | "expired" | "unavailable" | "outcome_unknown";
@@ -1608,8 +1620,8 @@ export type NextStopVm =
   | { kind: "nothing" }
   /** It is in front. */
   | { kind: "opened" }
-  /** The devices that wait to be let in. */
-  | { kind: "devices" }
+  /** A new device that waits to be let in. */
+  | { kind: "device"; environmentId: string; deviceId: string }
   /** An operation that was asked for from outside a terminal. */
   | { kind: "operation"; environmentId: string; requestId: string };
 
@@ -2815,6 +2827,10 @@ export interface WaitingSliceVm {
   things: (WaitingThingVm)[];
   /** Key of the thing that `Next that needs you` opened last. */
   last?: string | null;
+  /** Computers that answer now. Only what they asked can be over when it is not in `things`. */
+  answering: (AnsweringComputerVm)[];
+  /** How new devices ended that somebody answered. */
+  answeredDevices: (AnsweredDeviceVm)[];
 }
 
 export interface WaitingThingVm {
@@ -3273,8 +3289,6 @@ export interface SigoInboxModule {
   openNext(front: InFrontVm): Promise<NextStopVm>;
   /** What `open_next` would open, for `Next: <name>`. */
   nextWaiting(front: InFrontVm): NextNameVm | null;
-  /** Approves one device using the code and expiry shown in the Inbox. */
-  approveDevice(environmentId: string, deviceId: string, code: string, expiresAtMs: number): Promise<boolean>;
   /** Decides an operation approval on the Computer that asked, and returns the state its Host reports. Fails without sending anything when that Computer is not connected. */
   decideOperationApproval(environmentId: string, requestId: string, decision: ApprovalDecision): Promise<ApprovalState>;
   /** Opens an Inbox item: a terminal's pane (or Terminal Peek if unplaced), a Bot's page, or the card of a Local Task. */

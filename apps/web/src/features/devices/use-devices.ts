@@ -23,11 +23,12 @@ export function noticeRefreshMs(computers: number): number {
 }
 
 async function readNewDevices(rpc: DaemonRpcClient, signal: AbortSignal) {
-  const none = { devices: [], approvals: [], answered: false };
+  const none = { devices: [], trusted: [], approvals: [], answered: false };
   try {
     const { currentDeviceId, devices, approvals } = await listTrustedDevices(rpc, signal);
     return {
       devices: devices.filter(({ id, confirmed }) => !confirmed && id !== currentDeviceId),
+      trusted: devices.map(({ id }) => id),
       approvals,
       answered: true,
     };

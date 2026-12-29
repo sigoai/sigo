@@ -28,6 +28,8 @@ export function useApprovalCard(): {
 /** What its computer last said about a request. Only a computer that answers can say that one is over. */
 interface LastSaid {
   readonly ended: boolean;
+  /** The device was let in, here or elsewhere. */
+  readonly approved: boolean;
   /** The operation, which keeps how it ended. */
   readonly approval: OperationApproval | undefined;
 }
@@ -36,20 +38,26 @@ function useLastSaid(thing: ApprovalThing, environmentId: string) {
   const { waiting, view, devices } = useAccountInbox();
   const [before, setBefore] = useState<LastSaid>({
     ended: false,
+    approved: false,
     approval: thing.kind === "operation" ? thing.approval : undefined,
   });
   const connected = view.connected.has(environmentId);
-  const answers =
-    thing.kind === "device"
-      ? devices.some((item) => item.environmentId === environmentId)
-      : connected;
+  const asking = devices.find((item) => item.environmentId === environmentId);
+  const answers = thing.kind === "device" ? asking !== undefined : connected;
   const said: LastSaid = answers
     ? {
         ended: waiting.every(({ key }) => key !== thing.key),
+        approved:
+          thing.kind === "device" && asking?.trusted.includes(thing.request.deviceId) === true,
         approval: view.approvals.find(({ id }) => id === before.approval?.id) ?? before.approval,
       }
     : before;
-  if (said.ended !== before.ended || said.approval !== before.approval) setBefore(said);
+  if (
+    said.ended !== before.ended ||
+    said.approved !== before.approved ||
+    said.approval !== before.approval
+  )
+    setBefore(said);
   return { ...said, connected, held: !answers && !said.ended };
 }
 
@@ -58,7 +66,7 @@ function ApprovalCard({ thing, onClose }: { thing: ApprovalThing; onClose: () =>
   const { view, clientFor, now } = useAccountInbox();
   const environmentId =
     thing.kind === "device" ? thing.environmentId : thing.approval.terminal.environmentId;
-  const { ended, approval, connected, held } = useLastSaid(thing, environmentId);
+  const { ended, approved, approval, connected, held } = useLastSaid(thing, environmentId);
   const computer = view.computerNames.get(environmentId) ?? "this computer";
   return (
     <CardDialog
@@ -74,6 +82,7 @@ function ApprovalCard({ thing, onClose }: { thing: ApprovalThing; onClose: () =>
             computer={computer}
             client={clientFor(environmentId)}
             gone={ended}
+            approved={approved}
             held={held}
             now={now}
           />

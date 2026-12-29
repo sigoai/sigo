@@ -37,6 +37,8 @@ interface DeviceRequests {
   readonly environmentId: string;
   readonly computer: string;
   readonly requests: readonly PendingApproval[];
+  /** Devices that may open it. It does not say which ones were denied. */
+  readonly trusted: readonly string[];
 }
 
 export interface AccountInbox {
@@ -122,7 +124,7 @@ export function useCreateAccountInbox({
   });
   const devices = connected.flatMap((item, index) => {
     const said = notices[index]?.data;
-    return said?.answered ? [{ ...item, requests: said.approvals }] : [];
+    return said?.answered ? [{ ...item, requests: said.approvals, trusted: said.trusted }] : [];
   });
   return {
     inboxes,

@@ -48,6 +48,35 @@ pub struct DeviceRequest {
     pub expires_at_ms: i64,
 }
 
+/// What a Computer said about new devices.
+#[derive(Debug, Clone, Default)]
+pub struct DeviceAnswer {
+    pub requests: Vec<DeviceRequest>,
+    /// Devices that may open it.
+    pub trusted: Vec<DeviceId>,
+    /// Devices that may not, also those that were denied.
+    pub refused: Vec<DeviceId>,
+}
+
+/// A new device that no longer waits because somebody answered, on this client or another one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnsweredDevice {
+    pub environment_id: EnvironmentId,
+    pub device_id: DeviceId,
+    pub approved: bool,
+}
+
+/// A Computer that answers now. What it asked before and is not in the list any more is over; about
+/// every other Computer nobody can say.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnsweringComputer {
+    pub environment_id: EnvironmentId,
+    /// Its Inbox is read too, which has the operations.
+    pub inbox: bool,
+}
+
 /// One question or one Review of a Bot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -300,6 +329,8 @@ pub struct WaitingSlice {
     /// Key of the thing that `Next that needs you` opened last, here also so that whoever shows what
     /// comes next hears of it.
     pub last: Option<String>,
+    pub answering: Vec<AnsweringComputer>,
+    pub answered_devices: Vec<AnsweredDevice>,
 }
 
 impl WaitingSlice {
@@ -317,6 +348,7 @@ impl WaitingSlice {
             things,
             counts,
             last,
+            ..Self::default()
         }
     }
 }

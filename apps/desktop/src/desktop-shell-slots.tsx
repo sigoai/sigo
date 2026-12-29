@@ -16,10 +16,12 @@ import {
   SigoComputer,
   SigoLayout,
   type UpdaterSnapshot,
+  type WaitingSliceVm,
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
 import { FilePeekOverlay, FilesRail, focusTerminal, insertTargetName } from "./files/index.ts";
+import { RequestCardHost } from "./inbox/index.ts";
 import { botRoute, LendDialogHost } from "./lending/index.ts";
 import { CommandPaletteOverlay } from "./palette/index.ts";
 import { openSettings } from "./settings/index.ts";
@@ -179,6 +181,7 @@ export interface DeskOverlayRootProps {
   readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm> | undefined;
   readonly sidebarBots?: Accessor<SidebarBotsSliceVm> | undefined;
   readonly sidebarInbox?: Accessor<SidebarInboxSliceVm> | undefined;
+  readonly waiting?: Accessor<WaitingSliceVm> | undefined;
   readonly paletteIndex?: Accessor<PaletteIndexSliceVm> | undefined;
   readonly filePeek?: Accessor<FilePeekSliceVm> | undefined;
   readonly filesRail?: Accessor<FilesRailSliceVm> | undefined;
@@ -204,6 +207,9 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
   if (props.layout) askBeforeClosing(props.layout);
   // A slice is a new object each time, so reading it below would build the overlay again.
   const overWorkbench = computed(() => stageKind(props.webSurface?.()) === "workbench");
+  const isThisComputer = (id: string) =>
+    props.sidebarSpaces?.().computers.some((one) => one.isSelf && one.environmentId === id) ??
+    false;
   return (
     <View
       testID="desk-overlay-root"
@@ -262,10 +268,7 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
 
       <LendDialogHost
         inbox={() => props.sidebarInbox?.()}
-        isThisComputer={(id) =>
-          props.sidebarSpaces?.().computers.some((one) => one.isSelf && one.environmentId === id) ??
-          false
-        }
+        isThisComputer={isThisComputer}
         onStep={(step, { target }) => {
           if (step === "openTerminal") nativeSidebarActions.openTarget(target);
           else if (step === "newTerminal") props.onNewTerminalOpenChange(true);
@@ -277,6 +280,13 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
               "New Bot",
             );
         }}
+      />
+      <RequestCardHost
+        waiting={() => props.waiting?.()}
+        inbox={() => props.sidebarInbox?.()}
+        isThisComputer={isThisComputer}
+        signedIn={() => props.account?.().phase === "signedIn"}
+        onSignIn={() => openSettings("devices")}
       />
       <QuestionDialog />
     </View>

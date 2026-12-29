@@ -8,7 +8,7 @@ use sigo_environment_client::EnvironmentClient;
 use sigo_types::id::EnvironmentId;
 
 use super::{ComputerWatch, connected};
-use crate::{DeviceRequest, WorkbenchProjection};
+use crate::{DeviceAnswer, DeviceRequest, WorkbenchProjection};
 
 /// The person holds the new device in their hand and looks at this Mac.
 const OWN_INTERVAL: Duration = Duration::from_secs(2);
@@ -46,5 +46,10 @@ async fn read_device_requests(
         code: asked.code,
         expires_at_ms: asked.expires_at_ms,
     });
-    projection.set_device_requests(environment_id, requests.collect());
+    let answer = DeviceAnswer {
+        requests: requests.collect(),
+        trusted: devices.devices.into_iter().map(|one| one.id).collect(),
+        refused: devices.revoked_ids,
+    };
+    projection.set_device_requests(environment_id, answer);
 }

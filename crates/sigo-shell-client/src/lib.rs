@@ -82,6 +82,6 @@ pub use slices::{
     TerminalTarget, ThemePreference, WindowChromeSlice,
 };
 pub use waiting::{
-    AnswerPlace, AskingTask, BotAsk, DEVICE_REQUEST_LIFETIME_MS, DeviceRequest, InFront, Place,
-    PlaceCounts, WaitingSlice, WaitingSubject, WaitingThing,
+    AnswerPlace, AnsweredDevice, AnsweringComputer, AskingTask, BotAsk, DEVICE_REQUEST_LIFETIME_MS,
+    DeviceAnswer, DeviceRequest, InFront, Place, PlaceCounts, WaitingSlice, WaitingSubject, WaitingThing,
 };

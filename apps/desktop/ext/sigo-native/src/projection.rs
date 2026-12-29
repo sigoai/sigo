@@ -388,6 +388,23 @@ impl From<sigo_shell_client::WaitingSlice> for WaitingSliceVm {
             },
             things: s.things.into_iter().map(Into::into).collect(),
             last: s.last,
+            answering: s
+                .answering
+                .into_iter()
+                .map(|computer| AnsweringComputerVm {
+                    environment_id: computer.environment_id.into(),
+                    inbox: computer.inbox,
+                })
+                .collect(),
+            answered_devices: s
+                .answered_devices
+                .into_iter()
+                .map(|device| AnsweredDeviceVm {
+                    environment_id: device.environment_id.into(),
+                    device_id: device.device_id.into(),
+                    approved: device.approved,
+                })
+                .collect(),
         }
     }
 }

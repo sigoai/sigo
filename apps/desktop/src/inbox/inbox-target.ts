@@ -1,6 +1,8 @@
 import type { InboxTargetVm, OperationApprovalSliceVm } from "sigo-native";
 import { z } from "zod";
 
+import type { RequestRef } from "./request-card.ts";
+
 /** Parses an Inbox target that crossed a text boundary: a palette row or a notification id. */
 export const inboxTargetSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -30,15 +32,15 @@ export function inboxTargetKey(target: InboxTargetVm): string {
     : `${target.kind}:${target.environmentId}:${target.botId}:${target.taskId}`;
 }
 
-/** Identity of an operation that was asked for from outside a terminal. */
-export function requestKey(environmentId: string, requestId: string): string {
-  return `approval:${environmentId}:${requestId}`;
+/** Identity of a request that no terminal shows. */
+export function requestKey({ kind, environmentId, id }: RequestRef): string {
+  return `${kind}:${environmentId}:${id}`;
 }
 
 /** Who asks for approval: the agent of a terminal, or the request itself when it has no terminal. */
 export function approvalKey(approval: OperationApprovalSliceVm): string {
   const { environmentId, coreId, terminalId, id } = approval;
   return terminalId === ""
-    ? requestKey(environmentId, id)
+    ? requestKey({ kind: "operation", environmentId, id })
     : inboxTargetKey({ kind: "terminal", environmentId, coreId, terminalId });
 }

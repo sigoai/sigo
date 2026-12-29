@@ -41,7 +41,7 @@ use sigo_layout_client::{
     tab_display_title,
 };
 use sigo_service_client::{AccountEnvironment, AccountIdentity, WorkspaceInbox};
-use sigo_types::id::{BotId, CoreId, EnvironmentId, PaneId, SpaceId, TabId, TerminalId};
+use sigo_types::id::{BotId, CoreId, DeviceId, EnvironmentId, PaneId, SpaceId, TabId, TerminalId};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
@@ -231,6 +231,8 @@ struct ComputerRecord {
     bot_asks: BTreeMap<BotId, BotAsks>,
     /// New devices that wait to be let in.
     device_requests: Vec<DeviceRequest>,
+    /// How the last of them ended, `true` for approved, until the device asks again.
+    answered_devices: Vec<(DeviceId, bool)>,
     /// Features that fail while the Computer is online.
     problems: BTreeMap<Feature, FeatureProblem>,
 }

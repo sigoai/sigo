@@ -10,21 +10,14 @@ use crate::runtime::ShellRuntime;
 use crate::state::ShellError;
 use crate::web_surface::WebSurfaceController;
 use crate::workbench::WorkbenchManager;
-use sigo_daemon_client::LocalHost;
 use sigo_environment_client::{EnvironmentClientError, ReachableComputer};
 use sigo_shell_client::{
     HandoffSnapshot, InFront, InboxTarget, TerminalTarget, WorkbenchProjection,
-    inbox_actions::{
-        InboxActions, InboxPort, Layout, LocalApprovalHost, Peek, ReviewedDevice, SeenSources,
-    },
+    inbox_actions::{InboxActions, InboxPort, Layout, Peek, SeenSources},
 };
 use sigo_types::{
     BoxFuture,
-    id::{BotId, DeviceId, EnvironmentId, OperationId, PaneId, TabId, TerminalId},
-};
-use std::{
-    path::{Path, PathBuf},
-    time::Duration,
+    id::{BotId, EnvironmentId, OperationId, PaneId, TabId, TerminalId},
 };
 use tokio::sync::watch;
 
@@ -37,43 +30,8 @@ struct DesktopPort {
     projection: ShellProjectionController,
 }
 
-const LOCAL_APPROVAL_TIMEOUT: Duration = Duration::from_secs(3);
-
-struct ApprovalHost(LocalHost);
-
-impl LocalApprovalHost for ApprovalHost {
-    type Error = ShellError;
-
-    fn identity(&self) -> BoxFuture<'_, Result<EnvironmentId, ShellError>> {
-        Box::pin(async move {
-            self.0
-                .client
-                .local_computer_identity(LOCAL_APPROVAL_TIMEOUT)
-                .await
-                .map(|identity| identity.id)
-                .map_err(|error| ShellError::Workbench(error.to_string()))
-        })
-    }
-
-    fn approve(&self, approval: ReviewedDevice) -> BoxFuture<'_, Result<bool, ShellError>> {
-        Box::pin(async move {
-            self.0
-                .client
-                .approve_reviewed_device(
-                    &approval.device_id,
-                    approval.code,
-                    approval.expires_at_ms,
-                    LOCAL_APPROVAL_TIMEOUT,
-                )
-                .await
-                .map_err(|error| ShellError::Workbench(error.to_string()))
-        })
-    }
-}
-
 impl InboxPort for DesktopPort {
     type Error = ShellError;
-    type Host = ApprovalHost;
 
     fn projection(&self) -> &WorkbenchProjection {
         self.projection.workbench()
@@ -81,22 +39,6 @@ impl InboxPort for DesktopPort {
 
     fn computers(&self) -> &sigo_shell_client::computers::ComputersManager {
         &self.computers.client
-    }
-
-    fn state_dir(&self) -> PathBuf {
-        self.workbench.state_dir()
-    }
-
-    fn connect_local<'a>(
-        &'a self,
-        path: &'a Path,
-    ) -> BoxFuture<'a, Result<ApprovalHost, ShellError>> {
-        Box::pin(async move {
-            LocalHost::connect(path)
-                .await
-                .map(ApprovalHost)
-                .map_err(|error| ShellError::Workbench(error.to_string()))
-        })
     }
 
     fn layout(&self) -> Layout {
@@ -224,23 +166,6 @@ impl InboxController {
                 projection,
             }),
         }
-    }
-
-    pub async fn approve_device(
-        &self,
-        environment_id: EnvironmentId,
-        device_id: DeviceId,
-        code: String,
-        expires_at_ms: i64,
-    ) -> Result<bool, ShellError> {
-        self.actions
-            .approve_device(ReviewedDevice {
-                environment_id,
-                device_id,
-                code,
-                expires_at_ms,
-            })
-            .await
     }
 
     pub async fn open_next(&self, front: InFront) -> Result<NextStopVm, ShellError> {

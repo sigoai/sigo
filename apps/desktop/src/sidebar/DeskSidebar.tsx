@@ -110,6 +110,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
           {...(props.computerFolds ? { computerFolds: props.computerFolds } : {})}
           {...(props.machineFolds ? { machineFolds: props.machineFolds } : {})}
           {...(props.inbox ? { inbox: props.inbox } : {})}
+          {...(props.waiting ? { waiting: props.waiting } : {})}
           {...(props.computers ? { computers: props.computers } : {})}
           {...(props.layout ? { layout: props.layout } : {})}
           {...(props.scratch ? { scratch: props.scratch } : {})}

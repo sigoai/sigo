@@ -10,7 +10,7 @@ import {
   type WaitingSliceVm,
 } from "sigo-native";
 
-import { waitingDevices } from "../inbox/next-waiting.ts";
+import { waitingDevices } from "../inbox/request-card.ts";
 import {
   Icon,
   SettingsButton,

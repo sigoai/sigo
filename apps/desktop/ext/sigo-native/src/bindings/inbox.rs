@@ -12,7 +12,7 @@ use crate::{
 };
 use lending::{LendOutcome, LendableVm};
 use nsh_core::prelude::ModuleCx;
-use sigo_types::id::{ApprovalRequestId, BotId, DeviceId, EnvironmentId, OperationId};
+use sigo_types::id::{ApprovalRequestId, BotId, EnvironmentId, OperationId};
 use snapshot::{InFrontVm, NextNameVm, NextStopVm};
 
 #[derive(PropEnum)]
@@ -50,27 +50,6 @@ impl SigoInbox {
     /// What `open_next` would open, for `Next: <name>`.
     pub fn next_waiting(front: InFrontVm) -> Result<Option<NextNameVm>, ShellError> {
         Ok(root()?.inbox.next_waiting(&front.into()))
-    }
-
-    /// Approves one device using the code and expiry shown in the Inbox.
-    pub async fn approve_device(
-        environment_id: JsId<EnvironmentId>,
-        device_id: JsId<DeviceId>,
-        code: String,
-        expires_at_ms: i64,
-    ) -> Result<bool, ShellError> {
-        run(|active| async move {
-            active
-                .inbox
-                .approve_device(
-                    environment_id.into_inner(),
-                    device_id.into_inner(),
-                    code,
-                    expires_at_ms,
-                )
-                .await
-        })
-        .await?
     }
 
     /// Decides an operation approval on the Computer that asked, and returns the state its Host

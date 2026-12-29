@@ -40,6 +40,7 @@ interface Attic {
   readonly approvals?: readonly OperationApproval[];
   /** Nothing at all until the computer has said which devices wait. */
   readonly devices?: readonly PendingApproval[];
+  readonly trusted?: readonly string[];
 }
 
 const client = {
@@ -47,7 +48,7 @@ const client = {
   connectedRpc: createFakeRpcClient(() => ({})),
 } as unknown as EnvironmentClient;
 
-function inboxOf({ connected, approvals = [], devices }: Attic): AccountInbox {
+function inboxOf({ connected, approvals = [], devices, trusted = [] }: Attic): AccountInbox {
   const inbox = {
     computer: { id: "attic", name: "Attic", online: connected, lastSeenAt: NOW },
     connected,
@@ -55,7 +56,9 @@ function inboxOf({ connected, approvals = [], devices }: Attic): AccountInbox {
   } as unknown as AccountComputerInbox;
   const view = accountInboxView([inbox], new Set(["attic"]), NOW);
   const asking =
-    connected && devices ? [{ environmentId: "attic", computer: "Attic", requests: devices }] : [];
+    connected && devices
+      ? [{ environmentId: "attic", computer: "Attic", requests: devices, trusted }]
+      : [];
   return {
     inboxes: [inbox],
     view,
@@ -137,6 +140,14 @@ test("a new device keeps its question until a connected computer has said that i
 
   computer({ connected: true, devices: [] });
   expect(screen.getByRole("status")).toHaveTextContent("No longer waiting for approval");
+});
+
+test("a device that was approved elsewhere says so, also after its computer goes away", () => {
+  const computer = openCard({ connected: true, devices: [device] });
+  computer({ connected: true, devices: [], trusted: [device.deviceId] });
+  expect(screen.getByRole("status")).toHaveTextContent("iPad AirApproved");
+  computer({ connected: false });
+  expect(screen.getByRole("status")).toHaveTextContent("iPad AirApproved");
 });
 
 test("how it ended stays when the computer goes away afterwards", () => {
