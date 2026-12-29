@@ -1,7 +1,10 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
-/** Shows Tasks or Settings beside the conversation, if it is not there yet, and returns what stands there. */
-export async function openBotHome(page: Page, tab: "tasks" | "settings"): Promise<Locator> {
+/** Shows Conversations, Tasks or Settings beside the conversation, if it is not there yet, and returns what stands there. */
+export async function openBotHome(
+  page: Page,
+  tab: "conversations" | "tasks" | "settings",
+): Promise<Locator> {
   const button = page.locator(`[data-slot="bot-${tab}-button"]`);
   // Pressing the word of what is open closes it.
   if ((await button.getAttribute("aria-pressed", { timeout: 30_000 })) !== "true")
