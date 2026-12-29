@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:f62abc4f24c2f3ce`
+- Source hash: `sha256:7a82750da9850c8b`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -79,8 +79,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=sub-tasks-display / swimlanes, platform=web, width=wide | web | not-started | 0 |
 | state=all / board, platform=desktop, width=small | desktop | not-started | 0 |
 | state=all / board, platform=web, width=small | web | not-started | 0 |
-| state=updates / updates-empty, platform=desktop, width=wide | desktop | partial | 2 |
-| state=updates / updates-empty, platform=web, width=wide | web | partial | 2 |
+| state=updates / updates-empty, platform=desktop, width=wide | desktop | partial | 4 |
+| state=updates / updates-empty, platform=web, width=wide | web | partial | 4 |
 | state=view / view-changed, platform=desktop, width=wide / narrow | desktop | partial | 0 |
 | state=view-menu / view-new / view-gone / view-label-gone, platform=desktop, width=wide | desktop | partial | 0 |
 | state=view-more, platform=desktop, width=narrow | desktop | partial | 0 |
@@ -623,10 +623,13 @@ Only semantic elements, control flow (if / each) and component references are ke
                   - span role=“checkbox” aria-label=“Select {{r.key}}” aria-checked=“{{r.selected}}”
                     - if `{{r.selected}}`
                       - svg
-                - span role=“img” aria-label=“{{r.p.label}}” title=“{{r.p.label}}”
+                - if `{{r.task}}`
+                  - span role=“img” aria-label=“{{r.p.label}}” title=“{{r.p.label}}”
+                    - svg
+                  - span aria-label=“{{r.keyLabel}}” “{{r.key}}”
+                - if `{{r.icon}}`
                   - svg
-                - span aria-label=“{{r.keyLabel}}” “{{r.key}}”
-                - if `{{rowStatus}}`
+                - if `{{r.status}}`
                   - svg
                 - if `{{r.parentTitle}}`
                   - “{{r.parentTitle}}”
@@ -923,13 +926,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “A”
 - “Z”
 - “Backlog”
-- “Planned”
+- “Todo”
 - “Next up”
 - “In progress”
 - “In review”
 - “Changes requested”
 - “Staging”
-- “Accepted”
+- “Done”
 - “Canceled”
 - “Duplicate”
 - “M5.2 8.3l1.9 1.9 3.7-4.1”
@@ -1018,11 +1021,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M9 1.75L4 9h4l-1 5.25L12 7H8z”
 - “M3 4h10M3 8h10M3 12h10”
 - “No labels”
+- “Checkout runbook”
+- “M3 2.500h7.500a2 2 0 0 1 2 2v9H5a2 2 0 0 1-2-2zM3 11.500a2 2 0 0 1 2-2h7.500”
+- “Incident log”
+- “M4 1.750h5l3 3v9.500H4zM9 1.750v3h3”
+- “, Document,”
 - “Mentions you”
 - “Leen: @zio-314 does that settle it for you?”
+- “Mei: @zio-314 can you check this in Safari 17.2?”
 - “New”
 - “Mei moved it to Next up”
 - “Leen via Codex: Partial refunds now keep the original fee.”
+- “Ana: The second outage of Dec 9 is missing.”
 - “Ana: The new prices start on January 1, not December 31.”
 - “No Project”
 - “M3.5 8.5 6.5 11.5 12.5 4.5”
@@ -1088,7 +1098,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Open bugs”
 - “Checkout launch”
 - “My week”
-- “PAY-38 moved to Accepted”
+- “PAY-38 moved to Done”
 - “PAY-41 moved to In progress”
 - “That View is not available”
 - “It was deleted, or only its creator can see it.”
@@ -1102,7 +1112,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “New Task”
 - “Import from GitHub…”
 - “Nothing new”
-- “Comments and changes on Tasks you follow show up here.”
+- “What is new on Tasks and Documents you follow shows up here.”
 - “No Tasks match”
 - “Nothing in Staging has the label Bug.”
 - “Clear filters”

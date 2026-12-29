@@ -106,7 +106,7 @@ pub struct DetectedCliAgentInfo {
     pub updated_at: i64,
 }
 
-/// Model target assigned to a Bot slot (`brain` or `routine_cheap`).
+/// Model target assigned to a Bot.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelSlotTargetInfo {
@@ -126,7 +126,6 @@ pub struct ModelSlotTargetInfo {
 pub struct ModelSlotConfigInfo {
     pub bot_id: BotId,
     pub brain: Option<ModelSlotTargetInfo>,
-    pub routine_cheap: Option<ModelSlotTargetInfo>,
     pub updated_at: i64,
 }
 
@@ -260,7 +259,6 @@ pub struct DetectCliAgentsInfo {
 pub struct UpdateModelSlotsSpec {
     pub bot_id: BotId,
     pub brain: Option<ModelSlotTargetInfo>,
-    pub routine_cheap: Option<ModelSlotTargetInfo>,
 }
 
 /// Response from `ModelAccessService/UpdateSlots`.
@@ -496,7 +494,6 @@ fn from_proto_slot_config(
     Ok(ModelSlotConfigInfo {
         bot_id: p.bot_id.parse()?,
         brain: p.brain.map(from_proto_slot_target).transpose()?,
-        routine_cheap: p.routine_cheap.map(from_proto_slot_target).transpose()?,
         updated_at: p.updated_at,
     })
 }
@@ -682,7 +679,6 @@ pub(crate) fn encode_update_slots_request(spec: &UpdateModelSlotsSpec) -> Vec<u8
     ProtoUpdateSlotsRequest {
         bot_id: spec.bot_id.to_string(),
         brain: spec.brain.as_ref().map(to_proto_slot_target),
-        routine_cheap: spec.routine_cheap.as_ref().map(to_proto_slot_target),
     }
     .encode_to_vec()
 }
@@ -1266,7 +1262,6 @@ mod tests {
                                 slots: Some(ma_proto::ModelSlotConfig {
                                     bot_id: req.bot_id,
                                     brain: req.brain,
-                                    routine_cheap: req.routine_cheap,
                                     updated_at: 1_700_000_000_100,
                                 }),
                                 readiness: None,
@@ -1459,7 +1454,6 @@ mod tests {
                     cli_kind: String::new(),
                     effort: String::new(),
                 }),
-                routine_cheap: None,
             })
             .await
             .unwrap();

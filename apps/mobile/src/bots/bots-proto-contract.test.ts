@@ -72,6 +72,7 @@ function makeProtoSummary(id = "bot_123456abcdef", name = "Atlas") {
   return {
     id,
     ownerConversationId: id,
+    ownerConversationScope: "main" as const,
     environmentId,
     name,
     preset: "blank",

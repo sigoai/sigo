@@ -3,7 +3,7 @@
 # Foundations (Foundations)
 
 - Source: [Foundations.dc.html](../Foundations.dc.html)
-- Source hash: `sha256:5acc70597d5abd18`
+- Source hash: `sha256:111fa8b3f1b2bfb1`
 - Page title: Sigo Foundations
 - Group: Foundations
 - Preview size: 1440 × 3024
@@ -41,7 +41,7 @@ State screenshots (run `pnpm design:render Foundations` into `docs/design/export
 - **MarkIcon** (theme={{theme}}, platform=ios, who=claude, size=26)
 - **MarkIcon** (theme={{theme}}, platform=ios, who={{r.who}}, size=24)
 - **StateMark** (theme={{theme}}, platform=ios, size=16, state=working)
-- **PhoneTabs** (theme={{theme}}, platform=ios, tab=home, badge=3)
+- **PhoneTabs** (theme={{theme}}, platform=ios, tab=terminals, terminals=2, bots=1)
 
 ## Token
 

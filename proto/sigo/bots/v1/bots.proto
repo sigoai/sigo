@@ -11,6 +11,7 @@ service BotsService {
   rpc ListBots(ListBotsRequest) returns (ListBotsResponse);
   rpc CreateBot(CreateBotRequest) returns (CreateBotResponse);
   rpc GetBot(GetBotRequest) returns (GetBotResponse);
+  rpc GetRoutineConversation(GetRoutineConversationRequest) returns (GetRoutineConversationResponse);
   rpc GetOutsideConversation(GetOutsideConversationRequest) returns (GetOutsideConversationResponse);
   rpc UpdateBot(UpdateBotRequest) returns (UpdateBotResponse);
   rpc DeleteBot(DeleteBotRequest) returns (DeleteBotResponse) {
@@ -110,6 +111,7 @@ message BotSummary {
   string autonomy_level = 26;
   repeated BotGuardrailRule guardrails = 27;
   string owner_conversation_id = 28;
+  optional string owner_conversation_scope = 29;
 }
 
 message BotDocument {
@@ -197,6 +199,17 @@ message OutsideConversation {
   int64 last_activity_at = 4 [jstype = JS_NUMBER];
   bool working = 5;
   bool ended = 6;
+}
+
+message GetRoutineConversationRequest {
+  string bot_id = 1;
+  string conversation_id = 2;
+}
+
+message GetRoutineConversationResponse {
+  repeated BotConversationItem items = 1;
+  string active_turn_json = 2;
+  uint32 compacted_through_seq = 3;
 }
 
 message GetOutsideConversationRequest {

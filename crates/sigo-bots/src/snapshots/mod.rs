@@ -4,6 +4,7 @@
 pub(crate) mod crypto;
 pub(crate) mod migration;
 mod migration_helpers;
+mod moved_routines;
 mod moved_work;
 pub(crate) mod publisher;
 mod rpc;

@@ -3,7 +3,7 @@
 # Component · ReviewCard review card (ReviewCard)
 
 - Source: [ReviewCard.dc.html](../ReviewCard.dc.html)
-- Source hash: `sha256:8402df8c7c6d11b8`
+- Source hash: `sha256:6332bf2063f19a02`
 - Page title: Component · Review card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -307,7 +307,7 @@ State screenshots (run `pnpm design:render ReviewCard` into `docs/design/export/
 
 ## Token
 
-`--danger`, `--elevation-composer`, `--elevation-composer-focus`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-modal`, `--surface-popover`
+`--danger`, `--elevation-composer`, `--elevation-composer-focus`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--line-glass`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-modal`, `--surface-popover`
 
 ## Structure
 

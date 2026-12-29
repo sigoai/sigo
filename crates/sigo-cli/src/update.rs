@@ -552,7 +552,7 @@ fn report_progress(output: &mut OutputWriter<'_>, progress: UpdateProgress) {
     }
 }
 
-/// Installs the command of a bootstrapped runtime (ADR-0125). A build that must not touch the
+/// Installs the command of a bootstrapped runtime (ADR-0126). A build that must not touch the
 /// installed Sigo does it only in a directory that its caller names.
 fn install_bootstrap_command(home: &Path, bin_dir: Option<&str>) -> Option<CommandOutcome> {
     if let Some(directory) = bin_dir {

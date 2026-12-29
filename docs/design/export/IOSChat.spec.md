@@ -3,7 +3,7 @@
 # iOS · Chat view (IOSChat)
 
 - Source: [IOSChat.dc.html](../IOSChat.dc.html)
-- Source hash: `sha256:927b15e8439e8d6c`
+- Source hash: `sha256:94a90d7147decddf`
 - Page title: Sigo iOS chat view
 - Group: iOS
 - Preview size: 390 × 844
@@ -18,6 +18,12 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
 | `state` | enum | question / longOptions / many / several / longList / permission / panel / page / password / signIn / unsent / stopFailed / notSent / answeredElsewhere / next / home / working / steps / plan / agents / queued / result / blocks / typing / mention / commands / commandsMore / commandsFilter / commandsLoading / commandsNone / commandsFailed / codexCommands / codexSkills / image / attach / menu / settings / settingsModel / older / loading / loadingLong / notStarted / unavailable / error / offline / largeText | "question" |
+| `w` | data | — | — |
+| `h` | data | — | — |
+| `top` | data | — | — |
+| `pane` | data | — | — |
+| `fold` | data | — | — |
+| `keys` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -36,6 +42,9 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, state=result / next / notSent / largeText | android | not-started | 0 |
 | platform=android, state=many / several / longList / permission / panel / page / signIn / unsent / stopFailed / settings / settingsModel / password | android | not-started | 0 |
 | platform=android, state=commands / commandsFilter / commandsFailed / codexSkills | android | not-started | 0 |
+| platform=android, state=answeredElsewhere / steps / blocks / typing / image / loading / notStarted / unavailable / error / home / plan / agents / queued / mention / commandsMore / older / commandsLoading / commandsNone / codexCommands | android | not-started | 0 |
+| platform=android, state=attach | android | not-started | 0 |
+| platform=android, state=loadingLong | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOSChat/`, 2×, not committed):
 
@@ -183,30 +192,78 @@ State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOS
 | platform=android, state=commandsFailed | light | `IOSChat/platform-android__state-commandsFailed.light.png` |
 | platform=android, state=codexSkills | dark | `IOSChat/platform-android__state-codexSkills.dark.png` |
 | platform=android, state=codexSkills | light | `IOSChat/platform-android__state-codexSkills.light.png` |
+| platform=android, state=answeredElsewhere | dark | `IOSChat/platform-android__state-answeredElsewhere.dark.png` |
+| platform=android, state=answeredElsewhere | light | `IOSChat/platform-android__state-answeredElsewhere.light.png` |
+| platform=android, state=steps | dark | `IOSChat/platform-android__state-steps.dark.png` |
+| platform=android, state=steps | light | `IOSChat/platform-android__state-steps.light.png` |
+| platform=android, state=blocks | dark | `IOSChat/platform-android__state-blocks.dark.png` |
+| platform=android, state=blocks | light | `IOSChat/platform-android__state-blocks.light.png` |
+| platform=android, state=typing | dark | `IOSChat/platform-android__state-typing.dark.png` |
+| platform=android, state=typing | light | `IOSChat/platform-android__state-typing.light.png` |
+| platform=android, state=image | dark | `IOSChat/platform-android__state-image.dark.png` |
+| platform=android, state=image | light | `IOSChat/platform-android__state-image.light.png` |
+| platform=android, state=loading | dark | `IOSChat/platform-android__state-loading.dark.png` |
+| platform=android, state=loading | light | `IOSChat/platform-android__state-loading.light.png` |
+| platform=android, state=notStarted | dark | `IOSChat/platform-android__state-notStarted.dark.png` |
+| platform=android, state=notStarted | light | `IOSChat/platform-android__state-notStarted.light.png` |
+| platform=android, state=unavailable | dark | `IOSChat/platform-android__state-unavailable.dark.png` |
+| platform=android, state=unavailable | light | `IOSChat/platform-android__state-unavailable.light.png` |
+| platform=android, state=error | dark | `IOSChat/platform-android__state-error.dark.png` |
+| platform=android, state=error | light | `IOSChat/platform-android__state-error.light.png` |
+| platform=android, state=home | dark | `IOSChat/platform-android__state-home.dark.png` |
+| platform=android, state=home | light | `IOSChat/platform-android__state-home.light.png` |
+| platform=android, state=plan | dark | `IOSChat/platform-android__state-plan.dark.png` |
+| platform=android, state=plan | light | `IOSChat/platform-android__state-plan.light.png` |
+| platform=android, state=agents | dark | `IOSChat/platform-android__state-agents.dark.png` |
+| platform=android, state=agents | light | `IOSChat/platform-android__state-agents.light.png` |
+| platform=android, state=queued | dark | `IOSChat/platform-android__state-queued.dark.png` |
+| platform=android, state=queued | light | `IOSChat/platform-android__state-queued.light.png` |
+| platform=android, state=mention | dark | `IOSChat/platform-android__state-mention.dark.png` |
+| platform=android, state=mention | light | `IOSChat/platform-android__state-mention.light.png` |
+| platform=android, state=commandsMore | dark | `IOSChat/platform-android__state-commandsMore.dark.png` |
+| platform=android, state=commandsMore | light | `IOSChat/platform-android__state-commandsMore.light.png` |
+| platform=android, state=older | dark | `IOSChat/platform-android__state-older.dark.png` |
+| platform=android, state=older | light | `IOSChat/platform-android__state-older.light.png` |
+| platform=android, state=commandsLoading | dark | `IOSChat/platform-android__state-commandsLoading.dark.png` |
+| platform=android, state=commandsLoading | light | `IOSChat/platform-android__state-commandsLoading.light.png` |
+| platform=android, state=commandsNone | dark | `IOSChat/platform-android__state-commandsNone.dark.png` |
+| platform=android, state=commandsNone | light | `IOSChat/platform-android__state-commandsNone.light.png` |
+| platform=android, state=codexCommands | dark | `IOSChat/platform-android__state-codexCommands.dark.png` |
+| platform=android, state=codexCommands | light | `IOSChat/platform-android__state-codexCommands.light.png` |
+| platform=android, state=attach | dark | `IOSChat/platform-android__state-attach.dark.png` |
+| platform=android, state=attach | light | `IOSChat/platform-android__state-attach.light.png` |
+| platform=android, state=loadingLong | dark | `IOSChat/platform-android__state-loadingLong.dark.png` |
+| platform=android, state=loadingLong | light | `IOSChat/platform-android__state-loadingLong.light.png` |
 
 ## Shared components
 
-- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who}}, size=24)
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who}}, size=28)
 - **ChatPanel** (platform={{platform}}, theme={{theme}}, panel=whole, title={{whole.title}})
-- **MarkIcon** (theme={{theme}}, platform={{platform}}, who=iris, size=24)
-- **RequestCard** (platform={{platform}}, theme={{theme}}, request-mode={{request.mode}}, settled={{request.settled}}, question={{request.question}}, options={{request.options}}, text-scale={{request.scale}})
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who=iris, size=30)
+- **TabLight** (theme={{theme}}, count=62)
+- **RequestCard** (platform={{platform}}, theme={{theme}}, request-mode={{request.mode}}, settled={{request.settled}}, question={{request.question}}, options={{request.options}}, keys={{keys}}, text-scale={{request.scale}})
 - **ChatPanel** (platform={{platform}}, theme={{theme}}, panel={{panel}})
 - **ChatLimits** (platform={{platform}}, theme={{theme}}, bare={{ true }}, reading={{sheet.limits}})
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent-dim`, `--fg-on-primary`, `--fg-subtle`, `--fill-key-active`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--line`, `--line-control`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--surface-card`, `--surface-glass`, `--surface-ground`, `--surface-grouped`, `--surface-modal`, `--surface-pane`
+`--accent`, `--accent-dim`, `--danger`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent-dim`, `--fg-on-primary`, `--fg-subtle`, `--fill-key`, `--fill-key-active`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--line`, `--line-control`, `--line-glass`, `--line-hair`, `--status-attention`, `--surface-canvas`, `--surface-card`, `--surface-card-plain`, `--surface-ground`, `--surface-modal`, `--surface-pane`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - header aria-label=“Navigation bar”
-  - a aria-label=“Back to Home” → IOSInbox
-    - if `{{ios}}`
+  - if `{{back}}`
+    - a aria-label=“Back to Terminals” → IOSInbox
+      - if `{{ios}}`
+        - svg
+      - if `{{android}}`
+        - svg
+  - if `{{listButton}}`
+    - button aria-label=“{{listButton}}” type=“button”
       - svg
-    - if `{{android}}`
-      - svg
+      - if `{{listWaits}}`
   - component **MarkIcon**
   - “{{name}}”
   - “{{place}}”
@@ -300,12 +357,6 @@ Only semantic elements, control flow (if / each) and component references are ke
         - div role=“status”
           - “{{b.live}}”
           - “{{b.time}}”
-      - if `{{b.changes}}`
-        - a aria-label=“2 files changed, 38 lines added, 12 removed. Show changes” → IOSChanges
-          - “{{b.changes}}”
-          - “+38”
-          - “−12”
-          - svg
 - if `{{skeleton}}`
   - div role=“status” aria-label=“Loading the conversation”
     - each `{{skeleton}}` as `b`
@@ -324,18 +375,29 @@ Only semantic elements, control flow (if / each) and component references are ke
     - “3 new messages”
     - svg
 - if `{{next}}`
-  - a → IOSBotChat
+  - a aria-label=“Next, 2 left. Iris: Add an index to the orders table?” → IOSBotChat
     - component **MarkIcon**
-    - “Next: Iris”
-    - span role=“img” aria-label=“Needs you”
+    - “Next, 2 left”
     - “Add an index to the orders table?”
     - svg
 - if `{{home}}`
-  - a → IOSInbox “Back to Home”
+  - a → IOSInbox “Back to Terminals”
 - if `{{finished}}`
-  - div role=“group” aria-label=“Next step”
-    - button type=“button” “Open a pull request”
-    - button type=“button” “Explain it to me”
+  - section aria-label=“Result”
+    - h2 “Two wrong shortcuts are fixed”
+    - p “Split left and Reopen closed tab now match the keymap.”
+    - div role=“img” aria-label=“Screenshot of the two shortcuts”
+      - each `{{shot}}` as `k`
+        - “{{k.name}}”
+        - “{{k.keys}}”
+    - a aria-label=“2 files changed, 38 lines added, 12 removed. Show changes” → IOSChanges
+      - “2 files changed”
+      - “+38”
+      - “−12”
+      - svg
+    - div role=“group” aria-label=“Next step”
+      - button type=“button” “Change something…”
+      - button type=“button” “Looks good”
 - if `{{page.buttons}}`
   - each `{{page.buttons}}` as `b`
     - button type=“button” “{{b.text}}”
@@ -360,70 +422,76 @@ Only semantic elements, control flow (if / each) and component references are ke
             - if `{{c.hint}}` “{{c.hint}}”
             - “{{c.source}}”
             - “{{c.line}}”
-- if `{{note}}`
-  - section role=“status”
-    - h2 “{{note.title}}”
-    - p “{{note.text}}”
-    - if `{{note.buttons}}`
-      - each `{{note.buttons}}` as `b`
-        - button type=“button” “{{b.text}}”
-- if `{{beside}}`
-  - section aria-label=“Working”
-    - each `{{beside}}` as `r`
-      - button aria-expanded=“{{r.open}}” type=“button”
-        - “{{r.name}}”
-        - if `{{r.now}}` “{{r.now}}”
-        - svg
-      - each `{{r.items}}` as `k`
-        - if `{{k.done}}`
+- if `{{waits}}`
+  - component **TabLight**
+- if `{{speaks}}`
+  - if `{{note}}`
+    - section role=“status”
+      - h2 “{{note.title}}”
+      - p “{{note.text}}”
+      - if `{{note.buttons}}`
+        - each `{{note.buttons}}` as `b`
+          - button type=“button” “{{b.text}}”
+  - if `{{beside}}`
+    - section aria-label=“Working”
+      - each `{{beside}}` as `r`
+        - button aria-expanded=“{{r.open}}” type=“button”
+          - “{{r.name}}”
+          - if `{{r.now}}` “{{r.now}}”
           - svg
-        - if `{{k.runs}}`
-          - span role=“img” aria-label=“Working”
-        - if `{{k.waits}}`
-        - “{{k.text}}”
-        - “{{k.note}}”
-- if `{{request}}`
-  - component **RequestCard**
-- if `{{panel}}`
-  - component **ChatPanel**
-- if `{{folded}}`
-  - button aria-label=“Show the options” type=“button”
-    - “{{folded}}”
-    - svg
-- if `{{divider}}`
-- if `{{attach}}`
-  - div role=“menu” aria-label=“Add”
-    - button role=“menuitem” type=“button”
+        - each `{{r.items}}` as `k`
+          - if `{{k.done}}`
+            - svg
+          - if `{{k.runs}}`
+            - span role=“img” aria-label=“Working”
+          - if `{{k.waits}}`
+          - “{{k.text}}”
+          - “{{k.note}}”
+  - if `{{request}}`
+    - component **RequestCard**
+  - if `{{panel}}`
+    - component **ChatPanel**
+  - if `{{folded}}`
+    - button aria-label=“Show the options” type=“button”
+      - “{{folded}}”
       - svg
-      - “Photo library”
-    - button role=“menuitem” type=“button”
-      - svg
-      - “Take a photo”
-    - button role=“menuitem” type=“button”
-      - svg
-      - “Paste picture”
-- if `{{images}}`
-  - div role=“group” aria-label=“Pictures”
-    - div role=“img” aria-label=“Picture 1”
-      - svg
-      - button aria-label=“Remove picture 1” type=“button”
+  - if `{{divider}}`
+  - if `{{attach}}`
+    - div role=“menu” aria-label=“Add”
+      - button role=“menuitem” type=“button”
         - svg
-    - div role=“img” aria-label=“Picture 2, being sent”
-      - svg
-      - button aria-label=“Remove picture 2” type=“button”
+        - “Photo library”
+      - button role=“menuitem” type=“button”
         - svg
-- if `{{tall}}`
-  - div role=“textbox” aria-label=“{{fieldLabel}}” “{{draft}}”
-- button aria-label=“Add a picture” type=“button”
-  - svg
-- span role=“textbox” aria-label=“{{fieldLabel}}” “{{line}}”
-- if `{{sends}}`
-  - button aria-label=“{{sendLabel}}” type=“button”
-    - “{{sendText}}”
+        - “Take a photo”
+      - button role=“menuitem” type=“button”
+        - svg
+        - “Paste picture”
+  - if `{{images}}`
+    - div role=“group” aria-label=“Pictures”
+      - div role=“img” aria-label=“Picture 1”
+        - svg
+        - button aria-label=“Remove picture 1” type=“button”
+          - svg
+      - div role=“img” aria-label=“Picture 2, being sent”
+        - svg
+        - button aria-label=“Remove picture 2” type=“button”
+          - svg
+  - if `{{tall}}`
+    - div role=“textbox” aria-label=“{{fieldLabel}}” “{{draft}}”
+  - button aria-label=“Add a picture” type=“button”
     - svg
-- if `{{stops}}`
-  - button aria-label=“Stop” type=“button”
-    - svg
+  - span role=“textbox” aria-label=“{{fieldLabel}}” “{{line}}”
+  - if `{{sends}}`
+    - button aria-label=“{{sendLabel}}” type=“button”
+      - “{{sendText}}”
+      - svg
+  - if `{{dictates}}`
+    - button aria-label=“Dictate” type=“button”
+      - svg
+  - if `{{stops}}`
+    - button aria-label=“Stop” type=“button”
+      - svg
 - if `{{keyboard}}`
   - each `{{keyboard}}` as `r`
     - each `{{r.keys}}` as `k`
@@ -458,7 +526,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Navigation bar”
-- “Back to Home”
+- “Back to Terminals”
 - “More”
 - “View”
 - “Chat”
@@ -477,18 +545,23 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Waits for this turn to end”
 - “Take back”
 - “Copy”
-- “2 files changed, 38 lines added, 12 removed. Show changes”
-- “+38”
-- “−12”
 - “Loading the conversation”
 - “Ideas”
 - “3 new messages”
-- “Next: Iris”
-- “Needs you”
+- “Next, 2 left. Iris: Add an index to the orders table?”
+- “Next, 2 left”
 - “Add an index to the orders table?”
+- “Result”
+- “Two wrong shortcuts are fixed”
+- “Split left and Reopen closed tab now match the keymap.”
+- “Screenshot of the two shortcuts”
+- “2 files changed, 38 lines added, 12 removed. Show changes”
+- “2 files changed”
+- “+38”
+- “−12”
 - “Next step”
-- “Open a pull request”
-- “Explain it to me”
+- “Change something…”
+- “Looks good”
 - “Try again”
 - “Working”
 - “Show the options”
@@ -502,6 +575,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Picture 2, being sent”
 - “Remove picture 2”
 - “Add a picture”
+- “Dictate”
 - “Stop”
 - “Back”
 - “Close”
@@ -513,13 +587,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M12 19V5M6 11l6-6 6 6”
 - “M19 6v6H6M10 7.500 5.500 12l4.500 4.500”
 - “SIGO-13 wrap-up”
-- “sigo · MacBook Pro”
 - “Audit terminal shortcuts”
 - “Translate checkout errors”
-- “edgex-web · MacBook Pro”
 - “Computer slowdown check”
 - “Metrics API”
-- “service-api · vps-tokyo”
 - “Claude Code”
 - “Review MR 769”
 - “Translate every checkout error and check that no language wraps badly”
@@ -558,7 +629,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Reading the docs page”
 - “3m 10s”
 - “Read 9 files, edited 2 files, ran 4 commands”
-- “Two wrong shortcuts are fixed: split left, and reopen closed tab. The other 44 already matched the keymap. Check passes.”
+- “The other 44 already matched the keymap. Check passes.”
 - “Make the shortcut list look like this.”
 - “How a shortcut is written”
 - “Action”
@@ -585,7 +656,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Write a test for my last change”
 - “Still waiting for MacBook Pro”
 - “It may be asleep or have a weak connection. The chat opens as soon as it replies.”
-- “Back to Home”
+- “Back to Terminals”
 - “The terminal has text that was not sent”
 - ““also run the tests on Android””
 - “Send mine instead”
@@ -671,6 +742,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Commands and skills did not load. Claude Code did not answer in time.”
 - “Skills”
 - “$caveman:caveman”
+- “Hide the list”
+- “Show the list, 2 more need you”
 - “Merge SIGO-19 to SIGO-22”
 - “Review the code and the spec”
 - “Run the full check”
@@ -681,3 +754,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Files”
 - “GLOSSARY.md”
 - “Send”
+- “Reopen closed tab”

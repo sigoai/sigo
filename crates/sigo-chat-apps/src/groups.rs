@@ -406,7 +406,7 @@ impl Context {
             let op = operation(connection, event)?;
             if let Some(turn) = self
                 .host
-                .recover_turn(&connection.bot, &pending.thread, &op)
+                .recover_turn(&connection.bot, Some(&pending.thread), &op)
                 .await?
             {
                 return self

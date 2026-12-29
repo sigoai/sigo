@@ -1,4 +1,4 @@
-import type { TaskComment } from "@sigo/tasks/contract";
+import type { CommentRow } from "@sigo/comments/contract";
 import type { WorkspaceMember } from "@sigo/workspaces/contract";
 
 /** Names of the current members by Account id. Empty while this device does not know them. */
@@ -14,7 +14,7 @@ export function hasLeft(roster: TaskActivityRoster, accountId: string): boolean 
 }
 
 export function commentAuthor(
-  { authorId, authorName }: Pick<TaskComment, "authorId" | "authorName">,
+  { authorId, authorName }: Pick<CommentRow, "authorId" | "authorName">,
   roster: TaskActivityRoster,
   currentAccountId: string | null,
 ): { readonly name: string; readonly former: boolean } {

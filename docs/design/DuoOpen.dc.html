@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iPad · Home and an agent</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- iPhone Duo, open and wide (decision 0235): the list on the left half and what is open on the right half. The line between them is the fold, so half open like a book nothing moves and nothing crosses it -->
+<div class="{{themeClass}}" style="position: relative; width: 951px; height: 669px; overflow: hidden; background: {{ground}}; color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+  <sc-if value="{{list}}" hint-placeholder-val="{{ true }}"><section aria-label="List" style="position: absolute; left: 0; top: 0; width: 475px; height: 669px">
+    <sc-if value="{{terminals}}" hint-placeholder-val="{{ true }}"><dc-import name="PhoneTerminals" theme="{{theme}}" platform="ios" state="{{listState}}" h="669" top="14" open="{{open}}" tabs="false" hint-size="100%,100%"></dc-import></sc-if>
+    <sc-if value="{{bots}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSBotsList" theme="{{theme}}" platform="ios" state="populated" w="475" h="669" top="14" open="Iris" tabs="false" hint-size="100%,100%"></dc-import></sc-if>
+    <sc-if value="{{tasks}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSTasks" theme="{{theme}}" platform="ios" w="475" h="669" top="14" tabs="false" hint-size="100%,100%"></dc-import></sc-if>
+    <span aria-hidden="true" style="position: absolute; z-index: 4; right: 0; top: 0; bottom: 0; width: .5px; background: var(--line)"></span>
+  </section></sc-if>
+  <section aria-label="Open" style="position: absolute; left: {{left}}px; top: 0; width: {{pageW}}px; height: 669px">
+    <sc-if value="{{chat}}" hint-placeholder-val="{{ true }}"><dc-import name="IOSChat" theme="{{theme}}" platform="ios" state="question" w="{{pageW}}" h="669" top="14" pane="side" hint-size="100%,100%"></dc-import></sc-if>
+    <sc-if value="{{terminal}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSTerminal" theme="{{theme}}" platform="ios" state="question" w="{{pageW}}" h="669" top="14" pane="side" hint-size="100%,100%"></dc-import></sc-if>
+    <sc-if value="{{bots}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSBotChat" theme="{{theme}}" platform="ios" state="guardrail" w="{{pageW}}" h="669" top="14" pane="side" hint-size="100%,100%"></dc-import></sc-if>
+    <sc-if value="{{calm}}" hint-placeholder-val="{{ false }}"><div style="height: 100%; box-sizing: border-box; padding-bottom: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center">
+        <div style="width: 330px; height: 330px; flex: none; margin: -40px 0 -52px"><div style="width: 480px; transform: scale(.6875); transform-origin: 0 0"><dc-import name="EmptyArt" theme="{{theme}}" shape="mark" hint-size="480px,480px"></dc-import></div></div>
+        <h2 style="margin: 0; font-size: 17px; line-height: 22px; font-weight: 600">Nothing needs you</h2>
+        <p style="margin: 4px 0 0; font-size: 15px; line-height: 20px; color: var(--fg-muted)">Open a terminal to see how it goes.</p>
+      </div></sc-if>
+  </section>
+  <div style="position: absolute; z-index: 3; right: 0; top: 0"><dc-import name="DuoColumn" theme="{{theme}}" platform="ios" page="{{column}}" tab="{{tab}}" calm="{{quiet}}" h="669" hint-size="100%,100%"></dc-import></div>
+  <sc-if value="{{spaces}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; z-index: 6; left: 12px; top: 64px; width: 352px"><dc-import name="IOSSpaces" theme="{{theme}}" platform="ios" state="open" popover="true" hint-size="100%,100%"></dc-import></div></sc-if>
+  <sc-if value="{{compose}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; inset: 0; z-index: 6"><dc-import name="IOSCompose" theme="{{theme}}" platform="ios" state="written" w="951" h="669" hint-size="100%,100%"></dc-import></div></sc-if>
+  <sc-if value="{{book}}" hint-placeholder-val="{{ false }}"><!-- Half open: the 40 around the fold hold nothing to read or press. Drawn as a shade -->
+    <div aria-hidden="true" style="position: absolute; z-index: 5; left: 455px; top: 0; bottom: 0; width: 40px; background: linear-gradient(90deg, transparent, var(--fill-key-active), transparent)"></div></sc-if>
+  <!-- The window of Settings in two equal halves, so the line between them is the fold -->
+  <sc-if value="{{settings}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; inset: 0; z-index: 6"><dc-import name="IOSSettings" theme="{{theme}}" platform="ios" state="appearance" w="951" h="669" fold="true" hint-size="100%,100%"></dc-import></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["question","book","terminal","whole","bots","tasks","calm","spaces","compose","settings"],"default":"question"},"$preview":{"width":951,"height":669}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    // question = the first that needs you is open. book = the same, half open. whole = the list is hidden, so the terminal has the whole width. calm = nothing waits, nothing is open. tasks = the placeholder in the place of the list
+    const state = this.props.state ?? 'question', is = (...names) => names.includes(state);
+    const list = !is('whole'), left = list ? 475 : 0;
+    return {
+      theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', list, left, pageW: 867 - left, ground: is('terminal', 'whole') ? 'var(--surface-terminal)' : 'var(--surface-canvas)', terminals: !is('bots', 'tasks'), tasks: is('tasks'), listState: is('calm') ? 'calm' : 'open', open: is('calm') ? '' : 'SIGO-13 wrap-up',
+      chat: is('question', 'book', 'tasks', 'spaces', 'compose', 'settings'), terminal: is('terminal', 'whole'), bots: is('bots'), calm: is('calm'), quiet: String(is('calm')), column: is('whole') ? 'whole' : 'wide', tab: is('bots', 'tasks') ? state : 'terminals', spaces: is('spaces'), compose: is('compose'), settings: is('settings'), book: is('book')
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -160,7 +160,7 @@ describe("createTasksWorkspaceModule", () => {
     }
   });
 
-  it("seeds all 8 default statuses on Workspace init, defaults new Tasks to Planned, and enforces descriptionSource rules", async () => {
+  it("seeds all 8 default statuses on Workspace init, defaults new Tasks to Todo, and enforces descriptionSource rules", async () => {
     const h = createHarness();
     try {
       await h.kernel.applyRosterSnapshot(
@@ -184,7 +184,7 @@ describe("createTasksWorkspaceModule", () => {
       const statuses = (statusCol?.items ?? []).map((raw) => taskStatusRowSchema.parse(raw));
       expect(statuses).toEqual(DEFAULT_TASK_STATUSES);
 
-      // Client create defaults to Planned, priority none, nullable projectId/parentTaskId.
+      // Client create defaults to Todo, priority none, nullable projectId/parentTaskId.
       const created1 = await h.kernel.executeMutation({
         accountId: "owner-1",
         mutationId: "m-1",
@@ -329,7 +329,7 @@ describe("createTasksWorkspaceModule", () => {
       });
       expect(updateTaskResultSchema.parse(finalTitle.result).task.title).toBe("Title from Leen");
 
-      // Manual move to Accepted records "marked accepted without review".
+      // Manual move to Done records "marked accepted without review".
       h.advanceMs(1_000);
       await h.kernel.executeMutation({
         accountId: "owner-1",

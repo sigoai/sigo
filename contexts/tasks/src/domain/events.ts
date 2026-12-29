@@ -23,6 +23,7 @@ export const taskEventKindSchema: z.ZodEnum<{
   parent_task_changed: "parent_task_changed";
   sub_tasks_added: "sub_tasks_added";
   mentioned: "mentioned";
+  mentioned_in_document: "mentioned_in_document";
   deleted: "deleted";
   restored: "restored";
 }> = z.enum([
@@ -40,6 +41,7 @@ export const taskEventKindSchema: z.ZodEnum<{
   "parent_task_changed",
   "sub_tasks_added",
   "mentioned",
+  "mentioned_in_document",
   "deleted",
   "restored",
 ]);
@@ -94,22 +96,30 @@ const taskWorkEventPayloadSchema: z.ZodObject<{
   work: typeof taskWorkSchema;
   outcome: z.ZodOptional<typeof taskWorkOutcomeSchema>;
 }> = z.object({ work: taskWorkSchema, outcome: taskWorkOutcomeSchema.optional() });
+type MentionFields = { title: z.ZodString; threadId: z.ZodString; commentId: z.ZodString };
 const taskMentionedPayloadSchema: z.ZodObject<{
-  mentionedIn: z.ZodObject<{
-    taskId: z.ZodString;
-    identifier: z.ZodString;
-    title: z.ZodString;
-    threadId: z.ZodString;
-    commentId: z.ZodString;
-  }>;
+  mentionedIn: z.ZodUnion<
+    [
+      z.ZodObject<MentionFields & { taskId: z.ZodString; identifier: z.ZodString }>,
+      z.ZodObject<MentionFields & { documentId: z.ZodString }>,
+    ]
+  >;
 }> = z.object({
-  mentionedIn: z.object({
-    taskId: z.string(),
-    identifier: z.string(),
-    title: z.string(),
-    threadId: z.string(),
-    commentId: z.string(),
-  }),
+  mentionedIn: z.union([
+    z.object({
+      taskId: z.string(),
+      identifier: z.string(),
+      title: z.string(),
+      threadId: z.string(),
+      commentId: z.string(),
+    }),
+    z.object({
+      documentId: z.string(),
+      title: z.string(),
+      threadId: z.string(),
+      commentId: z.string(),
+    }),
+  ]),
 });
 
 export const taskEventPayloadSchema: z.ZodUnion<
@@ -163,6 +173,14 @@ const taskEventFields: z.ZodObject<{
 });
 export const taskEventSchema: typeof taskEventFields = taskEventFields.refine(
   ({ kind, payload }) => {
+    if (kind === "mentioned" || kind === "mentioned_in_document")
+      return (
+        !!payload &&
+        "mentionedIn" in payload &&
+        (kind === "mentioned"
+          ? "taskId" in payload.mentionedIn
+          : "documentId" in payload.mentionedIn)
+      );
     if (kind !== "work_started" && kind !== "work_ended") return true;
     return (
       payload !== undefined &&
@@ -170,7 +188,7 @@ export const taskEventSchema: typeof taskEventFields = taskEventFields.refine(
       (kind === "work_ended" ? payload.outcome !== undefined : payload.outcome === undefined)
     );
   },
-  { path: ["payload"], message: "Invalid Task work event payload." },
+  { path: ["payload"], message: "Invalid Task event payload." },
 );
 export type TaskEvent = z.infer<typeof taskEventSchema>;
 
@@ -309,10 +327,11 @@ export function formatTaskEventSummary(
         event.payload && "subTasks" in event.payload ? event.payload.subTasks.length : 0;
       return `${actor} added ${count} sub-task${count === 1 ? "" : "s"}`;
     }
+    case "mentioned_in_document":
     case "mentioned": {
       const source =
         event.payload && "mentionedIn" in event.payload ? event.payload.mentionedIn : undefined;
-      return `Mentioned in ${source?.identifier ?? "another Task"} by ${actor}`;
+      return `Mentioned in ${source ? ("identifier" in source ? source.identifier : source.title) : "another Task"} by ${actor}`;
     }
     case "deleted":
       return `${actor} deleted this Task`;

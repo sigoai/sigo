@@ -3,7 +3,7 @@
 # iOS · Quick reply (IOSQuickReply)
 
 - Source: [IOSQuickReply.dc.html](../IOSQuickReply.dc.html)
-- Source hash: `sha256:58aa060cb1249d88`
+- Source hash: `sha256:d6ec4f7a874c67f3`
 - Page title: Sigo iOS Quick reply
 - Group: iOS
 - Preview size: 390 × 844
@@ -27,6 +27,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, state=question / terminalOnly | ios | partial | 0 |
 | platform=ios, state=longOptions / running | ios | not-started | 0 |
 | platform=android, state=question | android | not-started | 0 |
+| platform=android, state=terminalOnly | android | not-started | 0 |
+| platform=android, state=longOptions / running | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSQuickReply` into `docs/design/export/IOSQuickReply/`, 2×, not committed):
 
@@ -42,28 +44,35 @@ State screenshots (run `pnpm design:render IOSQuickReply` into `docs/design/expo
 | platform=ios, state=running | light | `IOSQuickReply/platform-ios__state-running.light.png` |
 | platform=android, state=question | dark | `IOSQuickReply/platform-android__state-question.dark.png` |
 | platform=android, state=question | light | `IOSQuickReply/platform-android__state-question.light.png` |
+| platform=android, state=terminalOnly | dark | `IOSQuickReply/platform-android__state-terminalOnly.dark.png` |
+| platform=android, state=terminalOnly | light | `IOSQuickReply/platform-android__state-terminalOnly.light.png` |
+| platform=android, state=longOptions | dark | `IOSQuickReply/platform-android__state-longOptions.dark.png` |
+| platform=android, state=longOptions | light | `IOSQuickReply/platform-android__state-longOptions.light.png` |
+| platform=android, state=running | dark | `IOSQuickReply/platform-android__state-running.dark.png` |
+| platform=android, state=running | light | `IOSQuickReply/platform-android__state-running.light.png` |
 
 ## Shared components
 
-- **PhoneHome** (theme={{theme}}, platform={{platform}}, state=needsYou)
+- **PhoneTerminals** (h=844, theme={{theme}}, platform={{platform}}, state=open)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who}}, size=24)
+- **StateMark** (theme={{theme}}, platform={{platform}}, size=16, state=working)
 
 ## Token
 
-`--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-scrim`, `--line`, `--line-hair`, `--surface-grouped`, `--surface-modal`, `--surface-terminal`
+`--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-scrim`, `--line-hair`, `--surface-canvas`, `--surface-modal`, `--surface-terminal`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- component **PhoneHome**
+- component **PhoneTerminals**
 - a aria-label=“Open {{name}}” → IOSTerminal
   - component **MarkIcon**
   - “{{name}}”
   - “{{place}}”
   - if `{{time}}` “{{time}}”
   - if `{{runs}}`
-    - svg
+    - component **StateMark**
   - pre aria-label=“End of the terminal”
     - each `{{end}}` as `l` “{{l.text}}”
 - div role=“menu” aria-label=“Actions”
@@ -89,7 +98,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Script (default data and state-switched copy)
 
 - “SIGO-13 wrap-up”
-- “sigo · MacBook Pro”
 - “Mark as unverified”
 - “Wait for Android”
 - “All four sub-tickets are merged and check passes. Android was only tested up to the pairing page.”
@@ -104,7 +112,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “● sudo powermetrics -n 1”
 - “Password: ▮”
 - “Review MR 769”
-- “edgex-web · MacBook Pro”
 - “> Review MR 769 and write what must change.”
 - “The new order list asks the server once per row. I look for the place that should ask once for all.”
 - “● Read src/routes/orders.ts”

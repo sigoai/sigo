@@ -155,7 +155,6 @@ async fn runtime_publishes_owner_only_snapshot_and_pushes_incremental_updates() 
                         timezone: String::new(),
                     })),
                 }),
-                model_slot: "routineCheap".to_owned(),
                 has_enabled: false,
                 enabled: true,
                 has_cooldown_ms: false,

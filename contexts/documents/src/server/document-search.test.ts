@@ -21,10 +21,12 @@ describe("server FTS5 document_search (migration v5 + documents.search)", () => 
     const store = openNodeSqliteStore(":memory:");
     try {
       const documentsModule = createWorkspaceDocumentsModule();
-      if (!documentsModule.migrations) throw new Error("Expected documents migrations");
+      const { migrations } = documentsModule;
+      if (!migrations || !("migrations" in migrations))
+        throw new Error("Expected documents migrations");
       const upToV4: NamespaceMigrationSet = {
-        ...documentsModule.migrations,
-        migrations: documentsModule.migrations.migrations.filter(({ version }) => version <= 4),
+        ...migrations,
+        migrations: migrations.migrations.filter(({ version }) => version <= 4),
       };
       runNamespaceMigrations(store, [upToV4]);
 

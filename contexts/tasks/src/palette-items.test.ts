@@ -33,7 +33,7 @@ function search(query: string, tasks: readonly TaskRow[]) {
     workspaceId: "ws-1",
     workspaceName: "Sigo",
     tasks,
-    statusName: () => "Planned",
+    statusName: () => "Todo",
   });
   return rankPaletteItems(items, {
     query,
@@ -61,7 +61,7 @@ describe("Task Palette items", () => {
       workspaceId: "ws-1",
       workspaceName: "Payments",
       tasks: rows,
-      statusName: () => "Planned",
+      statusName: () => "Todo",
     });
     expect(items[1]?.accessories?.parent).toEqual({
       title: "Fix Safari pay click",

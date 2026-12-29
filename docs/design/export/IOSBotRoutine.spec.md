@@ -3,7 +3,7 @@
 # iOS · Bot Routine (IOSBotRoutine)
 
 - Source: [IOSBotRoutine.dc.html](../IOSBotRoutine.dc.html)
-- Source hash: `sha256:baf5d9d97bf6a0d7`
+- Source hash: `sha256:e07250c6cd24f79f`
 - Page title: iOS · Bot Routine
 - Group: iOS
 - Preview size: 390 × 844
@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, view=reports / working / needsYou / failed / failedRestart / waitsModel / waitsComputer / waitsTurn / late / superseded / empty / condition / webhook / webhookUnsigned / webhookNew / off / offInterval / offFailures / offCondition / long / loading / loadingLong | ios | not-started | 0 |
-| platform=android, view=reports / working / needsYou / failed / failedRestart / waitsModel / waitsComputer / waitsTurn / late / superseded / empty / condition / webhook / webhookUnsigned / webhookNew / off / offInterval / offFailures / offCondition / long / loading / loadingLong | android | not-started | 0 |
+| platform=ios, view=reports / working / needsYou / failed / failedRestart / waitsModel / waitsComputer / waitsTurn / late / superseded / empty / condition / webhook / webhookUnsigned / webhookNew / off / offInterval / offFailures / offCondition / long / loading / loadingLong | ios | partial | 0 |
+| platform=android, view=reports / working / needsYou / failed / failedRestart / waitsModel / waitsComputer / waitsTurn / late / superseded / empty / condition / webhook / webhookUnsigned / webhookNew / off / offInterval / offFailures / offCondition / long / loading / loadingLong | android | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSBotRoutine` into `docs/design/export/IOSBotRoutine/`, 2×, not committed):
 
@@ -125,7 +125,7 @@ State screenshots (run `pnpm design:render IOSBotRoutine` into `docs/design/expo
 
 ## Token
 
-`--danger`, `--fg`, `--fg-muted`, `--fill-regular`, `--fill-strong`, `--fill-switch-`, `--fill-switch-thumb`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--surface-card`, `--surface-glass`, `--surface-grouped`
+`--danger`, `--fg`, `--fg-muted`, `--fill-regular`, `--fill-strong`, `--fill-switch-`, `--fill-switch-thumb`, `--line-hair`, `--surface-card`, `--surface-grouped`
 
 ## Structure
 

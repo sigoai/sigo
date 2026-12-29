@@ -1237,32 +1237,25 @@ mod scheduler_tests {
         }
         assert_eq!(wakeups.load(Ordering::Relaxed), 1);
 
-        // No 5 s polling: the pull timer stays parked until the one-minute budget deadline.
-        tokio::time::advance(Duration::from_secs(59)).await;
-        for _ in 0..100 {
-            tokio::task::yield_now().await;
-        }
-        assert_eq!(wakeups.load(Ordering::Relaxed), 1);
-        tokio::time::advance(Duration::from_secs(1)).await;
-        for _ in 0..1_000 {
-            tokio::task::yield_now().await;
-            if wakeups.load(Ordering::Relaxed) >= 2 {
-                break;
+        // No 5 s polling: the pull timer stays parked for the one-minute budget. The loop arms it only
+        // after it read the answer, so time moves in steps and never past a timer that is not there yet.
+        for expected in 2..=3 {
+            let mut waited = 0;
+            while wakeups.load(Ordering::Relaxed) < expected && waited < 120 {
+                tokio::time::advance(Duration::from_secs(1)).await;
+                waited += 1;
+                for _ in 0..100 {
+                    tokio::task::yield_now().await;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert_eq!(wakeups.load(Ordering::Relaxed), expected);
+            assert!(waited >= 60, "wakeup {expected} came after {waited} s");
+            let _ = handled_rx.recv().await;
+            for _ in 0..1_000 {
+                tokio::task::yield_now().await;
             }
         }
-        assert_eq!(wakeups.load(Ordering::Relaxed), 2);
-        let _ = handled_rx.recv().await;
-        for _ in 0..1_000 {
-            tokio::task::yield_now().await;
-        }
-        tokio::time::advance(Duration::from_secs(60)).await;
-        for _ in 0..1_000 {
-            tokio::task::yield_now().await;
-            if wakeups.load(Ordering::Relaxed) >= 3 {
-                break;
-            }
-        }
-        assert_eq!(wakeups.load(Ordering::Relaxed), 3);
 
         stop_tx.cancel();
         let _ = tokio::time::timeout(Duration::from_secs(1), handle).await;

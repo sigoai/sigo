@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iOS · Tasks</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- Tasks (decision 0234): a placeholder. The phone cannot read Tasks yet, so the page says where they are and has no button. The list of Tasks takes its place later -->
+<div class="{{themeClass}}" style="position: relative; width: {{w}}px; height: {{h}}px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: {{font}}; -webkit-font-smoothing: antialiased">
+  <header aria-label="Tasks bar" style="{{bar}}">
+    <h1 style="{{title}}">Tasks</h1>
+    <sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Search" style="width: 48px; height: 48px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fg)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 1 0 0-13zM16 16l4 4"></path></svg></button></sc-if>
+  </header>
+  <main aria-label="Tasks" style="{{box}}">
+    <dc-import name="EmptyArt" theme="{{theme}}" shape="tasks" hint-size="184px,184px"></dc-import>
+    <h2 style="margin: 0; font-size: {{body}}px; line-height: 22px; font-weight: {{med}}; text-wrap: balance">Tasks are not here yet</h2>
+    <p style="margin: 4px 0 0; font-size: {{small}}px; line-height: 20px; color: var(--fg-muted); text-wrap: pretty">Open them in Sigo on your computer.</p>
+  </main>
+  <sc-if value="{{tabs}}" hint-placeholder-val="{{ true }}"><div style="position: absolute; left: 0; right: 0; bottom: 0; z-index: 3"><dc-import name="PhoneTabs" theme="{{theme}}" platform="{{platform}}" tab="tasks" terminals="2" bots="1" hint-size="100%,104px"></dc-import></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"w":{"editor":null},"h":{"editor":null},"top":{"editor":null},"tabs":{"editor":null},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'ios', ios = platform === 'ios';
+    // w, h, top, tabs: the size and the space on a wide screen, as on PhoneTerminals
+    const w = Number(this.props.w ?? 390), h = Number(this.props.h ?? 844), top = Number(this.props.top ?? (ios ? 54 : 40)), head = ios ? 52 : 56;
+    return {
+      theme, platform, android: !ios, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), w, h, body: ios ? 17 : 16, small: ios ? 15 : 14, med: ios ? 600 : 500, tabs: this.props.tabs !== 'false',
+      font: ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif',
+      bar: 'position: absolute; left: 0; right: 0; top: 0; height: ' + (top + head) + 'px; box-sizing: border-box; display: flex; align-items: center; padding: ' + top + 'px ' + (ios ? 9 : 4) + 'px 0 20px;',
+      title: 'flex: 1; margin: 0; font-size: ' + (ios ? 18 : 22) + 'px; line-height: 24px; font-weight: ' + (ios ? 600 : 400) + ';',
+      box: 'position: absolute; left: 20px; right: 20px; top: ' + (top + head) + 'px; bottom: 124px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;'
+    };
+  }
+}
+</script>
+</body>
+</html>

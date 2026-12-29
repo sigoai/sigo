@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router";
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 
 import {
-  taskStatusOf,
   useCommentReferences,
   useReferencedTask,
   type CommentPerson,
@@ -53,7 +52,7 @@ function TaskMention({
       </span>
     );
   const name = task.identifier ?? task.title;
-  const status = taskStatusOf(tasks, task)?.name;
+  const status = tasks.statusName(task.statusId);
   const about = status ? `${task.title} (${status})` : task.title;
   if (!isLink || !task.identifier)
     return (

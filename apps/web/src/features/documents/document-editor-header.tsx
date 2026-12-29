@@ -1,7 +1,15 @@
 import type { WorkspaceDocumentListItem } from "@sigo/documents/contract";
 import type { WorkspaceMember } from "@sigo/workspaces/contract";
-import { Check, ChevronRight, Copy } from "lucide-react";
-import { Fragment, useEffect, useRef, useState, type CSSProperties } from "react";
+import { MessageSquare, Check, ChevronRight, Copy } from "lucide-react";
+import {
+  Fragment,
+  use,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type CSSProperties,
+} from "react";
 
 import {
   cn,
@@ -14,6 +22,7 @@ import { copyTextToClipboard } from "../tasks/index.ts";
 import { versionTime } from "../workspaces/versions/version-labels.ts";
 import type { DocumentPresenceEntry } from "./document-presence.ts";
 import { displayDocumentTitle } from "./document-tree-model.ts";
+import { DocumentTreeButton } from "./document-tree.tsx";
 
 // Document editor header matching DeskWorkspaceDocuments (Decision 0077, ADR-0069):
 // parent breadcrumb, remote presence avatar stack ringed in caret colors, `Edited by`, and `Copy as Markdown`.
@@ -29,6 +38,9 @@ export interface DocumentEditorHeaderProps {
   readonly getMarkdown?: (() => string) | undefined;
   readonly onOpenVersions?: (() => void) | undefined;
   readonly showVersionsButton?: boolean;
+  readonly comments?:
+    | { controls?: ReactNode; count: number; open: boolean; toggle: () => void }
+    | undefined;
   readonly clipboard?: { readonly writeText: (text: string) => Promise<void> } | undefined;
 }
 
@@ -51,7 +63,9 @@ export function DocumentEditorHeader({
   clipboard,
   onOpenVersions,
   showVersionsButton,
+  comments,
 }: DocumentEditorHeaderProps) {
+  const treeButton = use(DocumentTreeButton);
   const [about, setAbout] = useState(false);
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -98,42 +112,45 @@ export function DocumentEditorHeader({
       data-slot="document-editor-header"
       className="flex h-11 flex-none items-center gap-1.5 pr-3 pl-5"
     >
-      <nav
-        aria-label="Breadcrumb"
-        className="flex min-w-0 items-center gap-1.5 text-body text-fg-muted"
-      >
-        {breadcrumb.map((item, index) => {
-          const isCurrent = index === breadcrumb.length - 1;
-          const label = displayDocumentTitle(item.title);
-          return (
-            <Fragment key={item.id}>
-              {index > 0 && (
-                <ChevronRight
-                  aria-hidden="true"
-                  className="size-2.5 flex-none text-fg-subtle"
-                  strokeWidth={1.8}
-                />
-              )}
-              {isCurrent ? (
-                <span aria-current="page" className="truncate font-medium text-fg">
-                  {label}
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onSelectDocument(item)}
-                  className="font-inherit cursor-pointer truncate rounded-inner border-0 bg-transparent px-1 py-0.5 text-inherit outline-none hover:bg-fill-regular hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
-                >
-                  {label}
-                </button>
-              )}
-            </Fragment>
-          );
-        })}
-      </nav>
+      {treeButton ?? (
+        <nav
+          aria-label="Breadcrumb"
+          className="flex min-w-0 items-center gap-1.5 text-body text-fg-muted"
+        >
+          {breadcrumb.map((item, index) => {
+            const isCurrent = index === breadcrumb.length - 1;
+            const label = displayDocumentTitle(item.title);
+            return (
+              <Fragment key={item.id}>
+                {index > 0 && (
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="size-2.5 flex-none text-fg-subtle"
+                    strokeWidth={1.8}
+                  />
+                )}
+                {isCurrent ? (
+                  <span aria-current="page" className="truncate font-medium text-fg">
+                    {label}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onSelectDocument(item)}
+                    className="font-inherit cursor-pointer truncate rounded-inner border-0 bg-transparent px-1 py-0.5 text-inherit outline-none hover:bg-fill-regular hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
+                  >
+                    {label}
+                  </button>
+                )}
+              </Fragment>
+            );
+          })}
+        </nav>
+      )}
 
       <span className="flex-1" />
 
+      {comments?.controls}
       {readOnly && (
         <span
           data-slot="document-readonly-badge"
@@ -221,6 +238,22 @@ export function DocumentEditorHeader({
         </Popover>
       )}
 
+      {comments && (
+        <button
+          type="button"
+          className={cn(
+            quiet,
+            "inline-flex shrink-0 items-center gap-1",
+            comments.open && "bg-fill-regular text-fg",
+          )}
+          aria-label={comments.count ? `Comments, ${comments.count} open` : "Comments"}
+          aria-pressed={comments.open}
+          onClick={comments.toggle}
+        >
+          <MessageSquare aria-hidden className="size-3.5" />
+          {comments.count || null}
+        </button>
+      )}
       {getMarkdown && (
         <button
           type="button"
@@ -235,7 +268,7 @@ export function DocumentEditorHeader({
           ) : (
             <Copy aria-hidden="true" className="size-3.5" strokeWidth={1.6} />
           )}
-          <span className="@max-xl/doc:hidden">
+          <span className="@max-3xl/doc:hidden">
             {copiedMarkdown ? "Copied" : "Copy as Markdown"}
           </span>
         </button>

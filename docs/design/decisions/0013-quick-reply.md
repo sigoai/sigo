@@ -7,6 +7,8 @@ date: 2026-11
 
 # 0013 Quick reply
 
+> Partly superseded by [0234](./0234-the-phone-starts-with-terminals.md) (2026-12-29): the lock screen has no answers. The long press in the list stays.
+
 ## Context
 
 On a phone, users must be able to reply to an agent's request without entering the terminal.

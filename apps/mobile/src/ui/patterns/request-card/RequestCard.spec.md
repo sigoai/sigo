@@ -48,6 +48,7 @@ The Inbox places `OperationApprovalCard` under Needs you. The neutral card shows
 | `question`    | `request.questions` | The one on the card is `answering.question`                             |
 | `options`     | `request.questions` | `question.options`; a press answers, or ticks where several may be true |
 | `textScale`   | the system          | The text grows with the system's size                                   |
+| `keys`        | `numbers`           | Pending: true on an iPad with a keyboard (decision 0235)                |
 
 Code also takes `answering` (from `useChatAnswer`), `numbers`, and `scrolls` (false where the page around the card scrolls).
 

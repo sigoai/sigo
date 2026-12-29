@@ -87,7 +87,6 @@ function botOverview(
       botModel: {
         botId: "bot_iris",
         brain,
-        routineCheap: brain,
         updatedAt: FIXED_NOW,
       },
       readiness: codexSignIn.readiness,
@@ -110,7 +109,6 @@ function botOverview(
       botModel: {
         botId: "bot_iris",
         brain,
-        routineCheap: brain,
         updatedAt: FIXED_NOW,
       },
       readiness: {
@@ -138,7 +136,6 @@ function botOverview(
       botModel: {
         botId: "bot_iris",
         brain,
-        routineCheap: brain,
         updatedAt: FIXED_NOW,
       },
       readiness: {
@@ -165,7 +162,6 @@ function botOverview(
     botModel: {
       botId: "bot_iris",
       brain: defaultBrain,
-      routineCheap: defaultBrain,
       updatedAt: FIXED_NOW,
     },
     readiness: {

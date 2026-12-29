@@ -16,11 +16,11 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- The same loan on the phone (decision 0209): the menu of the agent on Home, or More in its terminal, then one sheet. On Android with its own bar, sizes and targets. Existing screens are drawn by their own boards -->
-<main class="{{themeClass}}" aria-label="Lend a terminal" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: {{font}}; font-size: {{body}}px; line-height: 22px; -webkit-font-smoothing: antialiased">
+<!-- The same loan on the phone (decision 0209): the menu of the agent in Terminals, or More in its terminal, then one sheet. On Android with its own bar, sizes and targets. Existing screens are drawn by their own boards -->
+<main class="{{themeClass}}" aria-label="Lend a terminal" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: {{font}}; font-size: {{body}}px; line-height: 22px; -webkit-font-smoothing: antialiased">
   <sc-if value="{{quick}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSQuickReply" theme="{{theme}}" platform="{{platform}}" state="{{quick.state}}" lend="{{quick.item}}" hint-size="390px,844px"></dc-import></sc-if>
   <sc-if value="{{terminal}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSTerminal" theme="{{theme}}" platform="{{platform}}" state="{{terminal.state}}" lend-item="{{terminal.item}}" lent-to="{{terminal.lentTo}}" hint-size="390px,844px"></dc-import></sc-if>
-  <sc-if value="{{homeLine}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; left: 0; right: 0; top: {{homeTop}}px"><dc-import name="PhoneHome" theme="{{theme}}" platform="{{platform}}" state="calm" lent="{{homeLine}}" hint-size="100%,1000px"></dc-import></div></sc-if>
+  <sc-if value="{{lentLine}}" hint-placeholder-val="{{ false }}"><dc-import name="PhoneTerminals" h="844" theme="{{theme}}" platform="{{platform}}" state="calm" lent="{{lentLine}}" hint-size="390px,844px"></dc-import></sc-if>
 
   <!-- The conversation of the Bot, with the bar and the message box of IOSBotChat -->
   <sc-if value="{{talk}}" hint-placeholder-val="{{ true }}">
@@ -31,12 +31,12 @@ body{margin:0}
         <sc-if value="{{m.card}}" hint-placeholder-val="{{ true }}"><dc-import name="BotLendCard" theme="{{theme}}" platform="{{platform}}" state="{{m.card}}" hint-size="358px,420px"></dc-import></sc-if>
       </sc-for>
     </div>
-    <div style="{{s.dock}}"><div style="{{s.card}}"><sc-if value="{{picks}}" hint-placeholder-val="{{ false }}"><dc-import name="BotLendCard" bare="{{ true }}" theme="{{theme}}" platform="{{platform}}" state="candidates" hint-size="100%,420px"></dc-import><div aria-hidden="true" style="height: .5px; margin: 0 18px; background: var(--line-hair)"></div></sc-if><div style="{{s.field}}"><span role="textbox" aria-label="Message PR acceptance" style="flex: 1; padding: 0 20px; color: var(--fg-muted)">{{placeholder}}</span></div></div></div>
+    <div style="{{s.dock}}"><div style="{{s.card}}"><sc-if value="{{picks}}" hint-placeholder-val="{{ false }}"><dc-import name="BotLendCard" bare="{{ true }}" theme="{{theme}}" platform="{{platform}}" state="candidates" hint-size="100%,420px"></dc-import><div aria-hidden="true" style="height: .5px; margin: 0 18px; background: var(--line-hair)"></div></sc-if><div style="{{s.field}}"><button type="button" aria-label="Add a picture" style="{{s.target}}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button><span role="textbox" aria-label="Message PR acceptance" style="flex: 1; color: var(--fg-muted)">{{placeholder}}</span><button type="button" aria-label="Dictate" style="{{s.target}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"></path></svg></button></div></div></div>
     </div>
     <div aria-hidden="true" style="{{s.edge}}"></div>
     <header aria-label="Navigation bar" style="{{s.bar}}">
       <a href="IOSBotsList.dc.html" aria-label="Back" style="{{s.round}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{backIcon}}"></path></svg></a>
-      <div style="{{s.who}}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="acceptance" size="24" hint-size="24px,24px"></dc-import><span style="min-width: 0; display: flex; flex-direction: column"><h1 style="{{s.name}}">PR acceptance</h1><span role="status" style="font-size: 13px; line-height: 17px; color: var(--fg-muted)">{{place}}</span></span></div>
+      <div style="{{s.who}}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="acceptance" size="28" hint-size="28px,28px"></dc-import><span style="min-width: 0; display: flex; flex-direction: column"><h1 style="{{s.name}}">PR acceptance</h1><span role="status" style="font-size: 13px; line-height: 17px; color: var(--fg-muted)">{{place}}</span></span></div>
       <button type="button" aria-label="More" aria-haspopup="menu" style="{{s.round}}"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="{{moreIcon}}"></path></svg></button>
     </header>
   </sc-if>
@@ -51,7 +51,7 @@ body{margin:0}
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'ios', ios = platform === 'ios';
-    // The names are those of DeskLend. judging: Home while the Bot reads a request; the agent is under Working and nothing needs you. offline: the computer is away; draftOffline: the same in the conversation
+    // The names are those of DeskLend. judging: Terminals while the Bot reads a request; the agent is under Working and nothing needs you. offline: the computer is away; draftOffline: the same in the conversation
     const state = this.props.state ?? 'confirm', is = (...names) => names.includes(state);
     const strong = ios ? 600 : 500, body = ios ? 17 : 16;
     const sheet = { confirm: 'confirm', neverAsks: 'neverAsks', cannot: 'conversationUnknown', offline: 'offline' }[state] ?? '';
@@ -60,21 +60,22 @@ class Component extends DCLogic {
       theme, platform, body, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), font: ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif',
       quick: is('rowMenu') ? { state: 'running', item: 'Lend to a Bot…' } : null, sheet,
       terminal: is('terminalMenu') ? { state: 'menu', item: 'Lend to a Bot…', lentTo: '' } : is('lentMenu') ? { state: 'menu', item: 'Take back', lentTo: 'PR acceptance' } : is('lent') ? { state: 'working', item: '', lentTo: 'PR acceptance' } : sheet ? { state: 'working', item: '', lentTo: '' } : null,
-      homeLine: is('judging') ? 'PR acceptance is answering' : '', homeTop: ios ? 108 : 100, place: is('draftOffline') ? 'Computer offline' : 'MacBook Pro',
+      lentLine: is('judging') ? 'PR acceptance is answering' : '', place: is('draftOffline') ? 'Computer offline' : 'MacBook Pro',
       picks: state === 'candidates', placeholder: state === 'candidates' ? 'Or answer in your own words' : 'Message PR acceptance',
       talk: { candidates: [ask], draft: [ask, { card: 'lent' }, { card: 'draft' }], edit: [{ card: 'edit' }], draftOffline: [{ card: 'lent' }, { card: 'taskOffline' }] }[state] ?? null,
       backIcon: ios ? 'M15 5l-7 7 7 7' : 'M19 12H5M11.500 5.500 5 12l6.500 6.500', moreIcon: ios ? 'M3 6.600a1.400 1.400 0 1 0 0 2.800a1.400 1.400 0 1 0 0-2.800M8 6.600a1.400 1.400 0 1 0 0 2.800a1.400 1.400 0 1 0 0-2.800M13 6.600a1.400 1.400 0 1 0 0 2.800a1.400 1.400 0 1 0 0-2.800' : 'M8 1.600a1.400 1.400 0 1 0 0 2.800a1.400 1.400 0 1 0 0-2.800M8 6.600a1.400 1.400 0 1 0 0 2.800a1.400 1.400 0 1 0 0-2.800M8 11.600a1.400 1.400 0 1 0 0 2.800a1.400 1.400 0 1 0 0-2.800',
       s: {
         stream: 'padding: 0 16px; display: flex; flex-direction: column; gap: 14px;',
-        edge: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; pointer-events: none; ' + (ios ? 'height: 124px; background: linear-gradient(var(--surface-grouped) 80%, transparent);' : 'height: 100px; background: var(--surface-grouped);'),
-        bar: 'position: absolute; left: 0; right: 0; z-index: 3; box-sizing: border-box; display: flex; align-items: center; gap: 4px; ' + (ios ? 'top: 54px; height: 52px; padding: 0 16px;' : 'top: 36px; height: 64px; padding: 0 4px;'),
-        who: 'flex: 1; min-width: 0; display: flex; align-items: center; ' + (ios ? 'justify-content: center; gap: 8px;' : 'gap: 12px;'),
-        round: ios ? 'width: 44px; height: 44px; flex: none; box-sizing: border-box; display: grid; place-items: center; padding: 0; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg);' : 'width: 48px; height: 48px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fg);',
+        edge: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; pointer-events: none; ' + (ios ? 'height: 124px; background: linear-gradient(var(--surface-canvas) 80%, transparent);' : 'height: 100px; background: var(--surface-canvas);'),
+        bar: 'position: absolute; left: 0; right: 0; z-index: 3; box-sizing: border-box; display: flex; align-items: center; gap: 4px; ' + (ios ? 'top: 54px; height: 52px; padding: 0 6px 0 4px;' : 'top: 36px; height: 64px; padding: 0 4px;'),
+        who: 'flex: 1; min-width: 0; display: flex; align-items: center; ' + (ios ? 'gap: 10px;' : 'gap: 12px;'),
+        round: 'width: ' + (ios ? 44 : 48) + 'px; height: ' + (ios ? 44 : 48) + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fg);',
         name: 'margin: 0; font-size: ' + (ios ? 17 : 18) + 'px; line-height: ' + (ios ? 22 : 24) + 'px; font-weight: ' + strong + ';',
-        dock: 'flex: none; padding: 14px 16px ' + (ios ? 30 : 28) + 'px; background: linear-gradient(transparent, var(--surface-grouped) 14px);',
+        dock: 'flex: none; padding: 14px 16px ' + (ios ? 30 : 28) + 'px; background: linear-gradient(transparent, var(--surface-canvas) 14px);',
+        target: 'width: 50px; height: 50px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-muted);',
         field: 'box-sizing: border-box; display: flex; align-items: center; ' + 'min-height: ' + (ios ? 50 : 56) + 'px;',
         // The bottom card of IOSBotChat
-        card: 'overflow: hidden; border-radius: ' + (ios ? 26 : 28) + 'px; ' + (ios ? 'background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-glass), var(--elevation-overlay);' : 'background: var(--surface-modal);')
+        card: 'overflow: hidden; border-radius: 28px; ' + (ios ? 'background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-glass), var(--elevation-overlay);' : 'background: var(--surface-modal);')
       }
     };
   }

@@ -7,6 +7,8 @@ date: 2026-12-23
 
 # 0179 Tabs on top, places and agents in the sidebar, no Home on the desktop, and the dots of the mark for what works
 
+> Amended by [0239](./0239-the-footer-has-tasks-and-settings.md) (2026-12-29): the foot of the sidebar has Tasks and Settings, without the account row.
+
 > Amended by [0212](./0212-the-sidebar-lists-one-computer.md) (2026-12-26): the sidebar starts with one computer, and `Agents` lists those of the computers that are listed.
 
 > 2026-12-23, decided by the owner step by step on the boards. The first look at the built window of [0168](./0168-main-window-one-tree-one-sheet.md) and [0169](./0169-one-main-line-and-home.md) brought the feedback that the sidebar had moved too far from herdr-app, and that switching inside a Space had no place. No code follows this decision yet.

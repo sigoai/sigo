@@ -38,7 +38,7 @@ export interface TaskViewTab {
   readonly definition: TaskViewDefinition;
   /** The saved View behind the tab; absent for a built-in one. */
   readonly saved?: TaskViewRow | undefined;
-  /** How many Tasks wait to be read there. Only `Updates` counts. */
+  /** How many Tasks and Documents wait to be read there. Only `Updates` counts. */
   readonly newCount?: number | undefined;
 }
 

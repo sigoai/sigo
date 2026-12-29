@@ -196,7 +196,7 @@ export const workspaceSyncRouter: Router<WorkspaceSyncContract, WorkspaceSyncRpc
           type: input.type,
           payload: input.payload,
         });
-        return { result };
+        return { result: context.adapter.queryResult(input.type, result) };
       } catch (error) {
         mapStoreError(error, errors);
       }

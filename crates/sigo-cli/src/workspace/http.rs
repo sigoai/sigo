@@ -1,7 +1,7 @@
 use super::{
     CatalogData, CliError, DocumentId, DocumentListData, DocumentViewData, ErrorCode,
     FailureContext, GET_DOCUMENT_QUERY, GET_TASK_CONTEXT_QUERY, GUEST_REFUSAL_MESSAGE,
-    LIST_DOCUMENTS_QUERY, LIVE_HTTP_TIMEOUT, MutationData, POST_TASK_COMMENT_MUTATION,
+    LIST_DOCUMENTS_QUERY, LIVE_HTTP_TIMEOUT, MutationData, POST_COMMENT_MUTATION,
     PROJECTS_COLLECTION, Path, ProjectListData, ProjectViewData, ReplicaMutation, ResolvedAccount,
     ResolvedTask, ServiceClient, ServiceError, TASK_STATUSES_COLLECTION, TASKS_COLLECTION,
     TaskCommentThreadView, TaskFilters, TaskId, TaskListData, TaskListRow, TaskProjectContext,
@@ -129,7 +129,7 @@ async fn mutate(
 ) -> Result<WorkspaceReply, CliError> {
     let project_write = mutation.mutation_type.starts_with("projects.");
     // Rules such as a duplicate Project name or a deleted Task are only known to the Service.
-    let explained = project_write || mutation.mutation_type == POST_TASK_COMMENT_MUTATION;
+    let explained = project_write || mutation.mutation_type == POST_COMMENT_MUTATION;
     let next_cmd = if project_write {
         "sigo project list"
     } else {

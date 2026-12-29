@@ -4,6 +4,7 @@ import type { BotDocument, BotSummary } from "@sigo/bots/contract";
 export const iris: BotSummary = {
   id: "bot_iris",
   ownerConversationId: "bot_iris",
+  ownerConversationScope: "main" as const,
   environmentId: "env_local",
   name: "Iris",
   preset: "issue-to-pr",

@@ -3,7 +3,7 @@
 # iOS · Lend a terminal (IOSLend)
 
 - Source: [IOSLend.dc.html](../IOSLend.dc.html)
-- Source hash: `sha256:91e26fa74030b418`
+- Source hash: `sha256:50454adb2c790668`
 - Page title: iOS · Lend a terminal
 - Group: iOS
 - Preview size: 390 × 844
@@ -25,6 +25,7 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | platform=ios, state=rowMenu / terminalMenu / confirm / neverAsks / cannot / offline / lent / lentMenu / judging / candidates / draft / edit / draftOffline | ios | partial | 0 |
 | platform=android, state=rowMenu / confirm / lent / candidates / draft | android | partial | 0 |
+| platform=android, state=terminalMenu / neverAsks / cannot / offline / lentMenu / judging / edit / draftOffline | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSLend` into `docs/design/export/IOSLend/`, 2×, not committed):
 
@@ -66,20 +67,36 @@ State screenshots (run `pnpm design:render IOSLend` into `docs/design/export/IOS
 | platform=android, state=candidates | light | `IOSLend/platform-android__state-candidates.light.png` |
 | platform=android, state=draft | dark | `IOSLend/platform-android__state-draft.dark.png` |
 | platform=android, state=draft | light | `IOSLend/platform-android__state-draft.light.png` |
+| platform=android, state=terminalMenu | dark | `IOSLend/platform-android__state-terminalMenu.dark.png` |
+| platform=android, state=terminalMenu | light | `IOSLend/platform-android__state-terminalMenu.light.png` |
+| platform=android, state=neverAsks | dark | `IOSLend/platform-android__state-neverAsks.dark.png` |
+| platform=android, state=neverAsks | light | `IOSLend/platform-android__state-neverAsks.light.png` |
+| platform=android, state=cannot | dark | `IOSLend/platform-android__state-cannot.dark.png` |
+| platform=android, state=cannot | light | `IOSLend/platform-android__state-cannot.light.png` |
+| platform=android, state=offline | dark | `IOSLend/platform-android__state-offline.dark.png` |
+| platform=android, state=offline | light | `IOSLend/platform-android__state-offline.light.png` |
+| platform=android, state=lentMenu | dark | `IOSLend/platform-android__state-lentMenu.dark.png` |
+| platform=android, state=lentMenu | light | `IOSLend/platform-android__state-lentMenu.light.png` |
+| platform=android, state=judging | dark | `IOSLend/platform-android__state-judging.dark.png` |
+| platform=android, state=judging | light | `IOSLend/platform-android__state-judging.light.png` |
+| platform=android, state=edit | dark | `IOSLend/platform-android__state-edit.dark.png` |
+| platform=android, state=edit | light | `IOSLend/platform-android__state-edit.light.png` |
+| platform=android, state=draftOffline | dark | `IOSLend/platform-android__state-draftOffline.dark.png` |
+| platform=android, state=draftOffline | light | `IOSLend/platform-android__state-draftOffline.light.png` |
 
 ## Shared components
 
 - **IOSQuickReply** (theme={{theme}}, platform={{platform}}, state={{quick.state}}, lend={{quick.item}})
 - **IOSTerminal** (theme={{theme}}, platform={{platform}}, state={{terminal.state}}, lend-item={{terminal.item}}, lent-to={{terminal.lentTo}})
-- **PhoneHome** (theme={{theme}}, platform={{platform}}, state=calm, lent={{homeLine}})
+- **PhoneTerminals** (h=844, theme={{theme}}, platform={{platform}}, state=calm, lent={{lentLine}})
 - **BotLendCard** (theme={{theme}}, platform={{platform}}, state={{m.card}})
 - **BotLendCard** (bare={{ true }}, theme={{theme}}, platform={{platform}}, state=candidates)
-- **MarkIcon** (theme={{theme}}, platform={{platform}}, who=acceptance, size=24)
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who=acceptance, size=28)
 - **LendDialog** (theme={{theme}}, platform={{platform}}, state={{sheet}})
 
 ## Token
 
-`--elevation-overlay`, `--fg`, `--fg-muted`, `--fill-scrim`, `--fill-strong`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--surface-card`, `--surface-glass`, `--surface-grouped`, `--surface-modal`
+`--elevation-overlay`, `--fg`, `--fg-muted`, `--fill-scrim`, `--fill-strong`, `--line-glass`, `--line-hair`, `--surface-canvas`, `--surface-card`, `--surface-modal`
 
 ## Structure
 
@@ -90,8 +107,8 @@ Only semantic elements, control flow (if / each) and component references are ke
     - component **IOSQuickReply**
   - if `{{terminal}}`
     - component **IOSTerminal**
-  - if `{{homeLine}}`
-    - component **PhoneHome**
+  - if `{{lentLine}}`
+    - component **PhoneTerminals**
   - if `{{talk}}`
     - each `{{talk}}` as `m`
       - if `{{m.mine}}`
@@ -100,7 +117,11 @@ Only semantic elements, control flow (if / each) and component references are ke
         - component **BotLendCard**
     - if `{{picks}}`
       - component **BotLendCard**
+    - button aria-label=“Add a picture” type=“button”
+      - svg
     - span role=“textbox” aria-label=“Message PR acceptance” “{{placeholder}}”
+    - button aria-label=“Dictate” type=“button”
+      - svg
     - header aria-label=“Navigation bar”
       - a aria-label=“Back” → IOSBotsList
         - svg
@@ -117,7 +138,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Lend a terminal”
+- “Add a picture”
 - “Message PR acceptance”
+- “Dictate”
 - “Navigation bar”
 - “Back”
 - “PR acceptance”

@@ -2,9 +2,9 @@ import { RPCHandler as FetchRPCHandler } from "@orpc/server/fetch";
 import { HibernationPlugin } from "@orpc/server/hibernation";
 import { RPCHandler as WebSocketRPCHandler } from "@orpc/server/websocket";
 import { readAccountProfiles } from "@sigo/accounts/server";
-import type { CollabAdmissionResult, CollabRoomIdentity } from "@sigo/collab/room";
 import type { CollabRevisionDetail, CollabRevisionSummary } from "@sigo/collab/schema";
 import type { CollabAttachmentRefStore, CollabRevisionStore } from "@sigo/collab/server";
+import { markMentionSummary } from "@sigo/comments/server";
 import { openDurableObjectSqliteStore, type SqliteStore } from "@sigo/sqlite-store";
 import { UPDATE_TASK_MUTATION } from "@sigo/tasks/contract";
 import { readTaskDescriptionConversion } from "@sigo/tasks/server";
@@ -20,7 +20,6 @@ import {
   WorkspaceStoreError,
   workspaceSyncRouter,
   type WorkspaceContentModule,
-  type WorkspaceEntityBodySnapshotInput,
   type WorkspaceRoomRecord,
   type WorkspaceRosterSnapshot,
   type WorkspaceStoreKernel,
@@ -35,8 +34,7 @@ import { openDatabase } from "./database.ts";
 import { SyncSocketTransport } from "./sync-socket-transport.ts";
 import { adaptSyncStorage } from "./sync-store-durable-object.ts";
 import {
-  applyCollabBodySnapshot,
-  evaluateCollabAdmission,
+  WorkspaceStoreWithBodies,
   executeCollabTaskMutation,
   recordCollabRevisionWithMemberNames,
   ensureRevisionSweep,
@@ -47,7 +45,6 @@ import {
   type RecordCollabRevisionInput,
   type TaskDescriptionWrite,
 } from "./workspace-store-collab.ts";
-import { WorkspaceStoreWithExplainers } from "./workspace-store-explainers.ts";
 import {
   createWorkspaceStoreKernel,
   defaultWorkspaceContentModules,
@@ -71,12 +68,12 @@ import { workspaceSyncAdapter } from "./workspace-sync-steps.ts";
 // Lives in `sigo-server` (never `sigo-relay`). Single writer, change log (`seq`), `mutationId` idempotency store,
 // member roster mirror, and hibernating WebSocket broadcast hub for one Workspace.
 
-export class WorkspaceStore extends WorkspaceStoreWithExplainers {
+export class WorkspaceStore extends WorkspaceStoreWithBodies {
   protected readonly kernel: WorkspaceStoreKernel;
   protected readonly store: SqliteStore;
   private readonly sockets: SyncSocketTransport<SocketAttachment>;
   private readonly revisions: CollabRevisionStore;
-  private readonly attachmentRefs: CollabAttachmentRefStore;
+  protected readonly attachmentRefs: CollabAttachmentRefStore;
   private readonly wsRpcHandler: WebSocketRPCHandler<WorkspaceSyncRpcContext>;
   private readonly httpRpcHandler: FetchRPCHandler<WorkspaceSyncRpcContext>;
   private migratedInInstance = false;
@@ -120,7 +117,7 @@ export class WorkspaceStore extends WorkspaceStoreWithExplainers {
     if (this.migratedInInstance) return;
     await this.ctx.blockConcurrencyWhile(async () => {
       if (this.migratedInInstance) return;
-      this.kernel.ensureMigrated();
+      await this.kernel.migrateAndSyncAlarms();
       // Migration can leave R2 cleanup work even when no new edit ever arrives.
       if (this.env.COLLAB_ROOM) await ensureRevisionSweep(this.kernel, this.revisions, this.now());
       this.migratedInInstance = true;
@@ -140,6 +137,13 @@ export class WorkspaceStore extends WorkspaceStoreWithExplainers {
       (expectedRosterVersion !== undefined && expectedRosterVersion > localVersion);
 
     if (needsSync) await this.syncRosterFromD1(workspaceId);
+  }
+
+  async refreshMentionSummary(workspaceId: string, accountId: string) {
+    await this.ensureReady(workspaceId);
+    await this.kernel.writeSystemContent((ctx) => {
+      if (this.kernel.getMemberRole(accountId)) markMentionSummary(ctx, accountId);
+    });
   }
 
   async initWorkspace(snapshot: WorkspaceRosterSnapshot): Promise<void> {
@@ -252,18 +256,6 @@ export class WorkspaceStore extends WorkspaceStoreWithExplainers {
     return this.kernel.listRooms(filter);
   }
 
-  /** Evaluates member role and entity body state for `CollabRoom` self-admission (ADR-0060). */
-  async getCollabAdmission(
-    workspaceId: string,
-    accountId: string,
-    entityType: string,
-    entityId: string,
-    bodyKind: string,
-  ): Promise<CollabAdmissionResult> {
-    await this.ensureReady(workspaceId);
-    return evaluateCollabAdmission(this.kernel, accountId, entityType, entityId, bodyKind);
-  }
-
   async getTaskDescriptionConversion(workspaceId: string, taskId: string, operationId: string) {
     await this.ensureReady(workspaceId);
     return readTaskDescriptionConversion(this.store, taskId, operationId);
@@ -281,32 +273,6 @@ export class WorkspaceStore extends WorkspaceStoreWithExplainers {
   async reserveTaskDescriptionWrite(workspaceId: string, input: TaskDescriptionWrite) {
     await this.ensureReady(workspaceId);
     return reserveCollabTaskDescriptionWrite(this.store, this.kernel, input);
-  }
-
-  /** Reads the optional seed for a cold CollabRoom wake. */
-  async getCollabSeed(identity: CollabRoomIdentity) {
-    await this.ensureReady(identity.workspaceId);
-    const state = this.kernel.getEntityBodyState(
-      identity.entityType,
-      identity.entityId,
-      identity.bodyKind,
-    );
-    return state.exists && !state.deleted ? state : null;
-  }
-
-  /** Writes a derived markdown snapshot from `CollabRoom` back to the owning content module and broadcasts it. */
-  async applyBodyMarkdownSnapshot(
-    workspaceId: string,
-    input: WorkspaceEntityBodySnapshotInput & { readonly entityType: string },
-  ): Promise<boolean> {
-    await this.ensureReady(workspaceId);
-    return applyCollabBodySnapshot(
-      this.kernel,
-      this.attachmentRefs,
-      workspaceId,
-      input,
-      this.now(),
-    );
   }
 
   /** Registers a newly uploaded Workspace attachment in `collab_attachment_refs` and ensures the weekly sweep alarm is armed. */

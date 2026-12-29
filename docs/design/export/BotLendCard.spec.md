@@ -3,7 +3,7 @@
 # Component · Lent terminal card (BotLendCard)
 
 - Source: [BotLendCard.dc.html](../BotLendCard.dc.html)
-- Source hash: `sha256:02cf85f9925f5521`
+- Source hash: `sha256:7c5bc803d34b1e0d`
 - Page title: Component · Lent terminal card
 - Group: Shared components
 - Preview size: 680 × 740
@@ -170,7 +170,7 @@ State screenshots (run `pnpm design:render BotLendCard` into `docs/design/export
 
 ## Token
 
-`--danger`, `--elevation-composer`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-card`, `--surface-float`
+`--danger`, `--elevation-composer`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line-glass`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-card`, `--surface-float`
 
 ## Structure
 

@@ -220,6 +220,21 @@ const MIG_12_REJECTED_STARTS: Migration = Migration {
     ",
 };
 
+const MIG_13_COMMENT_SUBJECTS: Migration = Migration {
+    version: 13,
+    name: "index_comment_subjects",
+    sql: "
+        DROP INDEX replica_comment_threads_by_task;
+        DROP INDEX replica_comments_by_thread;
+        CREATE INDEX replica_comment_threads_by_subject
+          ON replica_entities(scope_id, workspace_id, json_extract(data, '$.subject.kind'), json_extract(data, '$.subject.id'))
+          WHERE collection = 'comment_threads';
+        CREATE INDEX replica_comments_by_thread
+          ON replica_entities(scope_id, workspace_id, json_extract(data, '$.threadId'))
+          WHERE collection = 'comments';
+    ",
+};
+
 pub(crate) const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
     namespace: "workspace_replica",
     migrations: &[
@@ -235,5 +250,6 @@ pub(crate) const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
         MIG_10_INDEX_TASK_COMMENTS,
         MIG_11_TELL_UNSENT_CHANGES,
         MIG_12_REJECTED_STARTS,
+        MIG_13_COMMENT_SUBJECTS,
     ],
 };

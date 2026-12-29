@@ -9,11 +9,13 @@ date: 2026-12-06
 
 > 2026-12-06, owner-approved defaults for the `Documents` tab of a Workspace. Builds on [ADR-0034](../../adr/0034-board-docs-and-designs.md) and fills in the `Documents` card that [0076](./0076-workspace-top-bar-tasks-documents-designs.md) left as a placeholder. Drawn in the `DeskWorkspaceDocuments` board.
 >
-> 2026-12-14, revised in place to match [ADR-0069](../../adr/0069-documents-architecture.md): editing is live with carets and presence, the conflict dialog is withdrawn, sync status is always visible, the block set grows, mention chips and Backlinks are added, the tree gets a row context menu and Trash, comments survive deleted text as `Original text removed`, and Suggestions are applied per change. Each section names the ADR-0069 delivery stage that builds it: **M1** foundation, **M2** revisions and comments, **M3** Bot reading, Read receipts, and Suggestions.
+> 2026-12-14, revised in place to match [ADR-0069](../../adr/0069-documents-architecture.md): editing is live with carets and presence, the conflict dialog is withdrawn, sync status is always visible, the block set grows, mention chips and Backlinks are added, the tree gets a row context menu and Trash, comments survive deleted text, and Suggestions are applied per change. Each section names the ADR-0069 delivery stage that builds it: **M1** foundation, **M2** revisions and comments, **M3** Bot reading, Read receipts, and Suggestions.
 >
 > 2026-12-14, second revision: a sync failure no longer pauses editing (local-first); only a device that cannot save locally pauses it, in the new `save-error` state. Presence colors move to the `line-presence-*` tokens, and the Workspace bar gains an online `pending` label.
 
 > 2026-12-29, third revision: `Document revisions and history` is now [Earlier versions](#earlier-versions-m2), one list for the text of a Document, the description of a Task and the brief of a Project. People see versions with a name or what changed, never a number. The numbers that are left in this decision (`#9`, `#11`) belong to M3 and are rewritten with that stage.
+
+> 2026-12-29, fourth revision: [Comments](#comments-m2) and the [Document header](#document-header) say how a comment starts, how a thread is resolved, what the margin holds and what happens to it beside `Earlier versions`. There is no separate panel of all comments.
 
 ## Background
 
@@ -70,20 +72,48 @@ date: 2026-12-06
 - **Breadcrumb** (M1): parent Documents, then the open Document. The top-bar Workspace switcher already names the Workspace, so the breadcrumb starts below it.
 - **Presence stack** (M1), described above.
 - **Mei wrote, 5m** (M1): the last editor and a relative time. From M2 it opens a small popover with who created the Document, the last change, and `Earlier versions`. In M3 the popover also lists the Read receipts.
-- **Comments** entry (M2): speech bubble with the count of open threads; toggles the right margin between the comment threads and the plain editor.
+- **Comments** entry (M2): a speech bubble with the number of open threads, and no number when there are none. It shows and hides the margin, and the grounds of the words with it. The margin is open by default while a thread is open, and this device remembers the choice. While `Earlier versions` is open the button is off; pressing it closes the versions and shows the comments.
 
 ### Comments (M2)
 
-- Comments sit in the **right margin** beside the block they anchor to. Each thread is a small card aligned to its block, with the replies below it and a reply field. The anchored text keeps a soft highlight while the thread is open.
-- Threads are threaded and resolvable. Commenting does not need edit rights, so Guests comment.
-- When the anchored text is deleted, the thread **stays open** with the label `Original text removed` and the struck-through quoted text, attached to its block or, if the block is gone, listed at the end of the Document. Threads are **never resolved automatically**.
-- On a narrow window the margin collapses to a marker per thread that opens it in a popover. A comments panel lists every thread with a filter for resolved threads. Member mentions in comments notify through `Inbox`.
+What a comment, its field, its menu, its draft and its reactions do is the same as on a Task ([0215](./0215-task-comments.md)). This section says only what a Document adds.
+
+**Starting one**
+
+- Selecting text shows `Comment` right above it, with its key. `⌘⌥M` does the same (`Ctrl+Alt+M` on Windows and Linux), and `Comment` in the menu of a block comments on the whole block, so images, tables and dividers can be discussed too. A selection may span blocks. The title takes no comments.
+- The words get their ground and the card stands beside them in the same frame. The card holds only the field, with the focus in it. Nobody else sees the thread before its first comment is posted.
+- `Esc` leaves the field and keeps the draft on this device. `Discard`, the small cross in the field, removes the card and the ground. A card without text goes by itself when the field loses the focus.
+
+**The margin**
+
+- It is the 256px at the right that `Earlier versions` uses too, and the text beside it has the same width with either. **The place has one owner at a time.** Opening `Earlier versions` hides the cards and the grounds; closing it brings them back as they were. A version shows no comments.
+- At its top stand `Open | Resolved`, and `Following` or `Follow`. Nothing else: there is no panel of all comments, because the two lists are the margin itself. Without a thread it says `No open comments`, `Select some words to comment on them.`
+- A card is 232px wide and level with the top of its block. Cards that would touch move down, 8px apart. The chosen one is always level with its block, and the others make room above and below it.
+- The words of an open thread have a soft ground, `fill-strong`. Those of the chosen thread have a deeper one, and its card a stronger edge. The deeper one is `fg` at 24%, mixed from the token as the selection of another person is, so it needs no token of its own. Pressing the words chooses the card; pressing the card scrolls to the words. The grounds are not part of the text.
+- `Reply` is always at the end of a card. New comments never move what is being read.
+- Offline, `Sends when you are online` stands in the place of the time.
+
+**Resolving**
+
+- The check at the top right of a card resolves the thread, and so does `Resolve thread` in the menu of its first comment. The card leaves the margin and the ground goes. `Resolve with this reply` in the menu of a reply makes it the conclusion.
+- `Resolved` shows the threads that are done, each beside its words with their ground, with who resolved it, when, and `Reopen`. A reply reopens it too. Threads are **never resolved automatically**.
+
+**When the text goes**
+
+- When the words are deleted, the thread **stays open** at its block. The card begins with `These words are gone:` and the words, struck through, in small gray text. It is a line of the card, not a notice.
+- When the whole block is gone, the card stands where the text ends, the oldest first. A block without words, such as an image, says `This part is gone.` When the block comes back, so does the place of the thread.
+
+**Guests** cannot write in the page, and comment, reply, resolve and reopen like everyone else.
+
+**A narrow window** has no room beside the text. Each thread is one mark at the right of its block; it opens the same card over the page, 232px wide, and a press outside or `Esc` closes it. `Open | Resolved` and `Following` move into the title row.
+
+**Being told** is in [0215](./0215-task-comments.md#being-told). In the tree, a Document with comments not read yet has a bold title, without a number or a dot.
 
 ### Earlier versions (M2)
 
 One list, drawn once in the `EarlierVersions` board, for all three texts: 256px at the right, the same rows and the same words everywhere. The domain term stays **Document revision**; the interface only says **version**, and shows no number.
 
-**Where it opens.** On a Document from the popover of `Mei wrote, 5m`. On a Task and on a Project from the `...` menu, after `Copy link` and what else the menu holds, before `Delete`. It takes the place of the comments or the facts beside the page. `Close` or `Esc` returns to writing.
+**Where it opens.** On a Document from the popover of `Mei wrote, 5m`. On a Task and on a Project from the `...` menu, after `Copy link` and what else the menu holds, before `Delete`. It takes the place of the comments or the facts beside the page, and they come back as they were when it closes. `Close` or `Esc` returns to writing.
 
 **The list**
 
@@ -212,7 +242,7 @@ The numbers in this section are rewritten with M3 too.
 
 ## Consequences
 
-- Board `DeskWorkspaceDocuments` has the states `empty`, `editing` (remote carets, a remote selection, presence, chips), `slash`, `mention`, `tree-menu`, `offline`, `sync-error` (editing continues), `save-error` (editing paused), `trash` (with the restore notice), `backlinks` (M1); `comments`, `history` and the `history-*` states, and `info` without its readers (M2); `suggestion` and the readers in `info` (M3). The `conflict` state is removed. The top bar comes from the shared `DeskWorkspaceBar` component: its `offline` prop draws `Offline · N changes pending`, and its `pending` prop draws `N changes pending` while online (`sync-error`, `save-error`).
+- Board `DeskWorkspaceDocuments` has the states `empty`, `editing` (remote carets, a remote selection, presence, chips), `slash`, `mention`, `tree-menu`, `offline`, `sync-error` (editing continues), `save-error` (editing paused), `trash` (with the restore notice), `backlinks` (M1); `comments` and the `comments-*` states (`selected`, `menu`, `select`, `new`, `offline`, `resolved`, `end`, `guest`, `empty`; `comments`, `comments-selected` and `comments-new` also in a narrow window), `tree-unread`, `history` and the `history-*` states, and `info` without its readers (M2); `suggestion` and the readers in `info` (M3). The `conflict` state is removed. The top bar comes from the shared `DeskWorkspaceBar` component: its `offline` prop draws `Offline · N changes pending`, and its `pending` prop draws `N changes pending` while online (`sync-error`, `save-error`).
 - `EarlierVersions` is the shared list, with a state for each case above that stands in it. `DeskTaskDetail` and `DeskProjectDetail` import it in their own `history` states, so its size and structure cannot differ. The panel of `DeskWorkspaceDesigns` has the same place, size and rows; its content is decided with Designs.
 - The `Documents` placeholder in `DeskTaskList` (`tab=documents`) stays as a placeholder; the real screen lives in `DeskWorkspaceDocuments`.
 - Presence colors are the `line-presence-*` and `fg-on-presence` tokens in `packages/design-tokens`.

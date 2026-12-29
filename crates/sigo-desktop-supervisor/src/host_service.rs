@@ -103,7 +103,7 @@ pub struct HostObservation {
 }
 
 /// Why `sigo` does not run in a terminal, for Settings to explain. The installation of the runtime
-/// installs the command too (ADR-0125).
+/// installs the command too (ADR-0126).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum CommandIssue {
     #[default]

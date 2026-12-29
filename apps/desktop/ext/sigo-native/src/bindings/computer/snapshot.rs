@@ -217,7 +217,7 @@ impl From<sigo_desktop_supervisor::login_item::LoginItemIssue> for LoginItemIssu
     }
 }
 
-/// Why `sigo` does not run in a terminal, for Settings to explain (ADR-0125).
+/// Why `sigo` does not run in a terminal, for Settings to explain (ADR-0126).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
 #[serde(rename_all = "camelCase")]
 pub enum CommandIssue {

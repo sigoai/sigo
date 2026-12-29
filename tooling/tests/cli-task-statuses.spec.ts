@@ -136,8 +136,8 @@ test("compiled CLI resolves Task status roles, merges, and suggestions", async (
       };
 
       updateStatus("status_accepted", {
-        name: "Done",
-        nameKey: "done",
+        name: "Shipped",
+        nameKey: "shipped",
         description: "Work is finished",
         position: 1,
         roles: ["accepted"],
@@ -216,7 +216,7 @@ test("compiled CLI resolves Task status roles, merges, and suggestions", async (
       description: "Ready for review",
     });
     expect(listed.statuses.find((status) => status.id === "status_accepted")).toMatchObject({
-      name: "Done",
+      name: "Shipped",
       description: "Work is finished",
     });
     expect(listed.statuses.some((status) => status.id === "status_old_staging")).toBe(false);
@@ -247,7 +247,7 @@ test("compiled CLI resolves Task status roles, merges, and suggestions", async (
       "edit",
       "PAY-1",
       "--status",
-      "  ＤＯＮＥ  ",
+      "  ＳＨＩＰＰＥＤ  ",
       "--no-wait",
       "--json",
     ]);
@@ -257,7 +257,7 @@ test("compiled CLI resolves Task status roles, merges, and suggestions", async (
       JSON.parse(runSigoCapture(env, ["task", "view", "PAY-1", "--json"]).stdout),
     ).toMatchObject({
       task: { statusId: "status_accepted" },
-      status: { id: "status_accepted", name: "Done", description: "Work is finished" },
+      status: { id: "status_accepted", name: "Shipped", description: "Work is finished" },
     });
 
     const setDeletedName = runSigoCapture(env, [
@@ -284,7 +284,7 @@ test("compiled CLI resolves Task status roles, merges, and suggestions", async (
       JSON.parse(runSigoCapture(env, ["task", "view", "PAY-1", "--json"]).stdout),
     ).toMatchObject({
       task: { statusId: "status_accepted" },
-      status: { id: "status_accepted", name: "Done", description: "Work is finished" },
+      status: { id: "status_accepted", name: "Shipped", description: "Work is finished" },
     });
 
     const wrong = runSigoCapture(env, ["task", "edit", "PAY-1", "--status", "Stagin", "--json"]);

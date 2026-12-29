@@ -191,12 +191,6 @@ describe("AddProviderDialog (DeskAddProvider, SIGO-803)", () => {
             modelId: "claude-sonnet-4-6",
             credentialId: "cred_anth_1",
           },
-          routineCheap: {
-            mode: "byok_api",
-            provider: "anthropic",
-            modelId: "claude-sonnet-4-6",
-            credentialId: "cred_anth_1",
-          },
           updatedAt: 1,
         },
         readiness: { state: "ready", credentialId: "cred_anth_1", fix: null, checkedAt: 1 },
@@ -343,12 +337,6 @@ describe("AddProviderDialog (DeskAddProvider, SIGO-803)", () => {
             modelId: "qwen2.5-coder:32b",
             credentialId: "cred_custom_1",
           },
-          routineCheap: {
-            mode: "custom_https",
-            provider: "custom",
-            modelId: "qwen2.5-coder:32b",
-            credentialId: "cred_custom_1",
-          },
           updatedAt: 1,
         },
         readiness: { state: "ready", credentialId: "cred_custom_1", fix: null, checkedAt: 1 },
@@ -390,12 +378,6 @@ describe("AddProviderDialog (DeskAddProvider, SIGO-803)", () => {
           {
             botId: "bot_iris",
             brain: {
-              mode: "custom_https",
-              provider: "custom",
-              modelId: "qwen2.5-coder:32b",
-              credentialId: customCred.id,
-            },
-            routineCheap: {
               mode: "custom_https",
               provider: "custom",
               modelId: "qwen2.5-coder:32b",

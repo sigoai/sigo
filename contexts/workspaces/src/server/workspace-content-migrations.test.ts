@@ -14,7 +14,7 @@ it("upgrades existing Projects to their collection tables without losing data", 
   try {
     const modules = [createProjectsWorkspaceModule()];
     const historical: NamespaceMigrationSet[] = modules.map(({ migrations }) => {
-      if (!migrations) throw new Error("Expected a migration set");
+      if (!migrations || !("migrations" in migrations)) throw new Error("Expected a migration set");
       return {
         ...migrations,
         migrations: migrations.migrations.filter(({ version }) => version === 1),

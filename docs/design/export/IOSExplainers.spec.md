@@ -3,7 +3,7 @@
 # iOS · Explainers (IOSExplainers)
 
 - Source: [IOSExplainers.dc.html](../IOSExplainers.dc.html)
-- Source hash: `sha256:3a9cbfeebb5628d5`
+- Source hash: `sha256:dce535ff9efbdb68`
 - Page title: iOS · Explainers
 - Group: iOS
 - Preview size: 390 × 844

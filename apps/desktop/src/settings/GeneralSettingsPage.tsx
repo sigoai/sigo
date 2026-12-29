@@ -70,7 +70,7 @@ const COMMAND_ISSUES: Readonly<Record<Exclude<CommandIssue, "none">, string>> = 
   missing: "Check that Sigo can write to ~/.local/bin, then try again.",
 };
 
-/** Sigo installs its command by itself, so only a command that is not there has a row (ADR-0125). */
+/** Sigo installs its command by itself, so only a command that is not there has a row (ADR-0126). */
 function CommandIssueRow(props: { readonly snapshot: Accessor<ComputerSnapshot> }) {
   const issue = computed(() => props.snapshot().commandIssue);
   return (

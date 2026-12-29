@@ -36,7 +36,7 @@ App-level Settings is one native macOS window (Decisions 0160, 0167 and 0180). T
 
 General (`GeneralSettingsPage.tsx`) holds this computer, notifications and the version. `Advanced` opens in place: automatic downloads, the local core, and Remove Sigo, which macOS confirms.
 The version row (`UpdateStatusRow.tsx`) always says what the updater is doing: this is the newest version, checking, downloading with its percentage, ready to restart, or what failed and how to try again.
-The `sigo` command has a row below it only while it is not installed: what is in the way, and `Try again` (ADR-0125).
+The `sigo` command has a row below it only while it is not installed: what is in the way, and `Try again` (ADR-0126).
 
 ## Props mapping
 

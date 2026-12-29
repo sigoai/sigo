@@ -1,6 +1,8 @@
 export {
   CREATE_DOCUMENT_MUTATION,
   DELETE_DOCUMENT_MUTATION,
+  deletedDocumentConflictDataSchema,
+  type DeletedDocumentConflictData,
   DOCUMENT_RESTORE_WINDOW_MS,
   DOCUMENT_TREE_CHECKSUM_QUERY,
   DOCUMENTS_COLLECTION,

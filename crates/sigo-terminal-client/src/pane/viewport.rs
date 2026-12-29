@@ -1,9 +1,21 @@
 use super::{
-    AbsCellPos, CaptureScope, DetectedLink, MouseInput, MouseRouteOutcome, Ordering, PaneCore,
-    ScrollbackSnapshot, ScrollbackState, SelectionMode, Terminal, TerminalClientError,
+    AbsCellPos, CaptureScope, CellPoints, DetectedLink, MouseInput, MouseRouteOutcome, Ordering,
+    PaneCore, ScrollbackSnapshot, ScrollbackState, SelectionMode, Terminal, TerminalClientError,
     TerminalEvent, TerminalPane, TerminalSearchSnapshot, VtRows, WheelInput, WheelMotion,
-    WheelPointer, detect_link_at, extract_selection_text, line_span, mouse_modes, word_span,
+    WheelPointer, detect_link_at, extract_selection_text, line_span, mouse_modes, saturating_u16,
+    word_span,
 };
+
+/// A pointer position on the grid as it is drawn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GridPoint {
+    /// Points from the top left corner of viewport cell `(0, 0)`, never negative.
+    pub x: f32,
+    pub y: f32,
+    pub col: u16,
+    /// Viewport row; `-1` is the partly visible row above the viewport during sub-row scrolling.
+    pub row: i32,
+}
 
 impl TerminalPane {
     /// Handles one parsed wheel or trackpad event (`NT-01`, `DP-081`, `NT-06`) without touching
@@ -107,13 +119,32 @@ impl TerminalPane {
         outcome
     }
 
+    /// Finds what is drawn at `(x, y)`, in points from the grid's top left corner. During sub-row
+    /// scrolling the grid is drawn shifted down, with part of the row above it at the top.
+    #[must_use]
+    pub fn grid_point(&self, x: f32, y: f32, cell: CellPoints) -> GridPoint {
+        let height = cell.height.max(1.0);
+        let shift = self.scrollback_snapshot().sub_row * height;
+        let (x, y) = (x.max(0.0), y.max(0.0) - shift);
+        GridPoint {
+            x,
+            y: y.max(0.0),
+            col: saturating_u16((x / cell.width.max(1.0)).floor()),
+            row: if y < 0.0 {
+                -1
+            } else {
+                i32::from(saturating_u16((y / height).floor()))
+            },
+        }
+    }
+
     /// Handles a press at viewport cell `(col, row)` with granularity `mode` (`NT-02`). A word or line is
     /// selected at once; characters only once the pointer drags to another cell.
-    pub fn begin_selection(&self, col: u16, row: u16, mode: SelectionMode) {
+    pub fn begin_selection(&self, col: u16, row: i32, mode: SelectionMode) {
         {
             let mut core = self.lock_core();
             let sb = core.vt.scrollbar();
-            let abs_row = sb.offset.saturating_add(u64::from(row));
+            let abs_row = sb.offset.saturating_add_signed(i64::from(row));
             let pos = AbsCellPos { abs_row, col };
             match mode {
                 SelectionMode::Word => {
@@ -135,14 +166,14 @@ impl TerminalPane {
     }
 
     /// Updates an active pointer drag selection to viewport cell `(col, row)`.
-    pub fn update_selection(&self, col: u16, row: u16) {
+    pub fn update_selection(&self, col: u16, row: i32) {
         {
             let mut core = self.lock_core();
             if !core.selection.is_dragging() {
                 return;
             }
             let sb = core.vt.scrollbar();
-            let abs_row = sb.offset.saturating_add(u64::from(row));
+            let abs_row = sb.offset.saturating_add_signed(i64::from(row));
             core.selection.update(AbsCellPos { abs_row, col });
             core.next_capture = CaptureScope::Full;
         }
@@ -318,28 +349,34 @@ impl TerminalPane {
 
     /// Hit-tests `(col, row)` in the current viewport for OSC 8 links, URLs, or file paths (`NT-05`).
     #[must_use]
-    pub fn link_at(&self, col: u16, row: u16) -> Option<DetectedLink> {
+    pub fn link_at(&self, col: u16, row: i32) -> Option<DetectedLink> {
         let mut core = self.lock_core();
         let fallback_cwd = core.fallback_cwd.clone();
-        let detected = core
-            .vt
-            .capture(true)
-            .ok()
-            .and_then(|state| detect_link_at(&state, col, row, fallback_cwd.as_deref()));
+        let detected = core.vt.capture(true).ok().and_then(|state| {
+            detect_link_at(
+                &state,
+                col,
+                u16::try_from(row).ok()?,
+                fallback_cwd.as_deref(),
+            )
+        });
         core.next_capture = CaptureScope::Full;
         detected
     }
 
     /// Updates hovered link state at viewport cell `(col, row)` and wakes renderer if changed.
-    pub fn hover_at(&self, col: u16, row: u16) -> Option<DetectedLink> {
+    pub fn hover_at(&self, col: u16, row: i32) -> Option<DetectedLink> {
         let (detected, changed) = {
             let mut core = self.lock_core();
             let fallback_cwd = core.fallback_cwd.clone();
-            let detected = core
-                .vt
-                .capture(true)
-                .ok()
-                .and_then(|state| detect_link_at(&state, col, row, fallback_cwd.as_deref()));
+            let detected = core.vt.capture(true).ok().and_then(|state| {
+                detect_link_at(
+                    &state,
+                    col,
+                    u16::try_from(row).ok()?,
+                    fallback_cwd.as_deref(),
+                )
+            });
             core.next_capture = CaptureScope::Full;
             let changed = core.hovered_link != detected;
             if changed {

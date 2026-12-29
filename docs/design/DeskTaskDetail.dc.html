@@ -203,9 +203,9 @@ class Component extends DCLogic {
       const a = 2 * Math.PI * frac, x = (8 + r * Math.sin(a)).toFixed(2), y = (8 - r * Math.cos(a)).toFixed(2);
       return 'M8 8L8 ' + (8 - r) + 'A' + r + ' ' + r + ' 0 ' + (frac > 0.5 ? 1 : 0) + ' 1 ' + x + ' ' + y + 'Z';
     };
-    const STATUSES = [['backlog', 'Backlog', 'backlog', 'label-gray'], ['planned', 'Planned', 'unstarted', 'label-gray'], ['next', 'Next up', 'unstarted', 'label-teal'],
+    const STATUSES = [['backlog', 'Backlog', 'backlog', 'label-gray'], ['planned', 'Todo', 'unstarted', 'label-gray'], ['next', 'Next up', 'unstarted', 'label-teal'],
       ['progress', 'In progress', 'started', 'label-yellow'], ['review', 'In review', 'started', 'label-blue'], ['changes', 'Changes requested', 'started', 'label-red'], ['staging', 'Staging', 'started', 'label-violet'],
-      ['accepted', 'Accepted', 'completed', 'label-green'], ['canceled', 'Canceled', 'canceled', 'label-gray'], ['duplicate', 'Duplicate', 'canceled', 'label-gray']];
+      ['accepted', 'Done', 'completed', 'label-green'], ['canceled', 'Canceled', 'canceled', 'label-gray'], ['duplicate', 'Duplicate', 'canceled', 'label-gray']];
     const STARTED = STATUSES.filter((s) => s[2] === 'started').map((s) => s[0]);
     const S = Object.fromEntries(STATUSES.map(([key, name, cat, tone]) => { const color = 'var(--' + tone + ')', over = cat === 'completed' || cat === 'canceled';
       return [key, { name, cat, ring: 'stroke: ' + color + ';', dash: cat === 'backlog' ? '1.6 1.7' : 'none', fill: 'fill: ' + color + ';',
@@ -350,7 +350,7 @@ class Component extends DCLogic {
       aboutBefore: about.slice(0, cut), aboutAfter: about.slice(cut), caret: state === 'co-editing', convert: state === 'convert', done, subs, composer, uploading: state === 'uploading',
       result: delivered, shots: [{ name: 'Safari', plays: false }, { name: 'Chrome', plays: false }, { name: 'Recording, 42 seconds', plays: true }],
       talk, scroll: atComments ? 'flex-end' : 'flex-start', scrollEnd: atComments ? '6px' : '0', arrived: state === 'comment-arrived' ? '2 new comments' : '', next: guest ? null : next, targets, targetsOpen: String(!!targets),
-      facts: tight || hist ? null : all, line: tight && !hist ? line : null, was, isNow: !was, statusMenu: state === 'status-menu' && !tight, assigneeMenu: state === 'assignee-picker' && !tight, assigneeInLine: state === 'assignee-picker' && tight, ask: state.startsWith('confirm-') ? state : '', askStyle: 'position: absolute; inset: 0; z-index: 11; display: grid; place-items: center; ' + (this.props.platform === 'web' ? 'background: var(--fill-scrim);' : 'background: color-mix(in oklch, transparent, var(--fill-scrim) 40%); backdrop-filter: blur(8px);'), labelMenu: state === 'label-picker' && !tight,
+      facts: tight || hist ? null : all, line: tight && !hist ? line : null, was, isNow: !was, statusMenu: state === 'status-menu' && !tight, assigneeMenu: state === 'assignee-picker' && !tight, assigneeInLine: state === 'assignee-picker' && tight, ask: state.startsWith('confirm-') ? state : '', askStyle: 'position: absolute; inset: 0; z-index: 11; display: grid; place-items: center; ' + (this.props.platform === 'web' ? 'background: var(--fill-scrim);' : 'background: color-mix(in oklch, transparent, var(--fill-scrim) 40%);'), labelMenu: state === 'label-picker' && !tight,
       versions: !hist || small && old ? null : { history: 'chosen' }[state] ?? state.replace('history-', ''), versionsOver: small && hist && !old,
       versionsButton: small && hist ? 'height: 28px; flex: none; padding: 0 9px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; white-space: nowrap; ' + (old ? 'background: transparent; color: var(--fg-muted);' : 'background: var(--fill-selected); color: var(--fg);') : '',
       versionsStyle: small ? 'position: absolute; z-index: 5; top: 0; right: 12px; width: 256px;' : 'width: 256px; flex: none;',

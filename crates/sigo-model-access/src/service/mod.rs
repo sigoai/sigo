@@ -175,7 +175,7 @@ impl ModelAccessServiceState {
             if readiness.state == "ready" {
                 let _ = self
                     .store
-                    .upsert_bot_model(bot_id, &brain, None, self.clock.now().0)
+                    .upsert_bot_model(bot_id, &brain, self.clock.now().0)
                     .await;
                 return;
             }
@@ -419,12 +419,6 @@ async fn find_slot_model_id_for_credential(
             && !b.model_id.as_str().trim().is_empty()
         {
             return b.model_id.as_str().trim().parse().ok();
-        }
-        if let Some(ref r) = config.routine_cheap
-            && r.credential_id.as_ref() == Some(credential_id)
-            && !r.model_id.as_str().trim().is_empty()
-        {
-            return r.model_id.as_str().trim().parse().ok();
         }
     }
     None

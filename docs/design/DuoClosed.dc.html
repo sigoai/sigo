@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iPad · Home and an agent</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- iPhone Duo, closed (decision 0235): the phone, only wider and shorter. The buttons of the bar and the tabs stand in the column at the right (DuoColumn), so the list keeps its height -->
+<div class="{{themeClass}}" style="position: relative; width: 466px; height: 678px; overflow: hidden; background: {{ground}}; color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+  <div style="position: absolute; left: 0; top: 0; width: 382px; height: 678px">
+    <sc-if value="{{terminals}}" hint-placeholder-val="{{ true }}"><dc-import name="PhoneTerminals" theme="{{theme}}" platform="ios" state="open" h="678" top="14" tabs="false" plus="false" hint-size="100%,100%"></dc-import></sc-if>
+    <sc-if value="{{chat}}" hint-placeholder-val="{{ true }}"><dc-import name="IOSChat" theme="{{theme}}" platform="ios" state="question" w="382" h="678" top="14" pane="side" hint-size="100%,100%"></dc-import></sc-if>
+    <sc-if value="{{terminal}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSTerminal" theme="{{theme}}" platform="ios" state="question" w="382" h="678" top="14" pane="side" hint-size="100%,100%"></dc-import></sc-if>
+    <sc-if value="{{bots}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSBotsList" theme="{{theme}}" platform="ios" state="populated" w="382" h="678" top="14" tabs="false" plus="false" hint-size="100%,100%"></dc-import></sc-if>
+    <sc-if value="{{tasks}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSTasks" theme="{{theme}}" platform="ios" w="382" h="678" top="14" tabs="false" hint-size="100%,100%"></dc-import></sc-if>
+  </div>
+  <div style="position: absolute; z-index: 3; right: 0; top: 0"><dc-import name="DuoColumn" theme="{{theme}}" platform="ios" page="{{column}}" h="678" hint-size="100%,100%"></dc-import></div>
+  <sc-if value="{{compose}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; inset: 0; z-index: 6"><dc-import name="IOSCompose" theme="{{theme}}" platform="ios" state="written" w="466" h="678" hint-size="100%,100%"></dc-import></div></sc-if>
+  <sc-if value="{{settings}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; inset: 0; z-index: 6"><dc-import name="IOSSettings" theme="{{theme}}" platform="ios" state="open" w="466" h="678" hint-size="100%,100%"></dc-import></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["terminals","question","terminal","bots","tasks","compose","settings"],"default":"terminals"},"$preview":{"width":466,"height":678}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    // question, terminal = an agent is open, in Chat and in Terminal. compose = what the plus opens
+    const state = this.props.state ?? 'terminals', is = (...names) => names.includes(state);
+    return { theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', ground: is('terminal') ? 'var(--surface-terminal)' : 'var(--surface-canvas)', terminals: is('terminals', 'compose', 'settings'), chat: is('question'), terminal: is('terminal'), bots: is('bots'), tasks: is('tasks'), compose: is('compose'), settings: is('settings'), column: is('question', 'terminal') ? 'agent' : is('bots', 'tasks') ? state : 'terminals' };
+  }
+}
+</script>
+</body>
+</html>

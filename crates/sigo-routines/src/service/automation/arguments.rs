@@ -15,7 +15,6 @@ pub(super) struct Create {
     pub name: String,
     pub instructions: String,
     pub trigger: Trigger,
-    pub model_slot: Option<ModelSlot>,
     pub cooldown_ms: Option<i64>,
     pub enabled: Option<bool>,
 }
@@ -28,7 +27,6 @@ pub(super) struct Update {
     pub name: Option<String>,
     pub instructions: Option<String>,
     pub trigger: Option<Trigger>,
-    pub model_slot: Option<ModelSlot>,
     pub cooldown_ms: Option<i64>,
     pub enabled: Option<bool>,
     pub rotate_webhook_token: Option<bool>,
@@ -39,22 +37,6 @@ pub(super) struct Update {
 pub(super) struct Delete {
     pub routine_id: RoutineId,
     pub expected_version: Option<u32>,
-}
-
-#[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) enum ModelSlot {
-    RoutineCheap,
-    Brain,
-}
-
-impl ModelSlot {
-    pub(super) fn as_str(self) -> &'static str {
-        match self {
-            Self::RoutineCheap => "routineCheap",
-            Self::Brain => "brain",
-        }
-    }
 }
 
 pub(super) fn validate_fields(
@@ -141,7 +123,7 @@ impl Trigger {
                 };
                 validate_schedule_trigger(&schedule).map_err(|error| {
                     let field = match error {
-                        ScheduleError::Cron => "trigger.cron",
+                        ScheduleError::Cron | ScheduleError::TooFrequent => "trigger.cron",
                         ScheduleError::Interval => "trigger.intervalMs",
                         ScheduleError::Kind => "trigger.scheduleKind",
                     };

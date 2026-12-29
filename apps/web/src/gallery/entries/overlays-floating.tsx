@@ -144,7 +144,7 @@ function NoticeGallery() {
           <NoticeCard text="Closed vim" onClose={() => undefined}>
             <NoticeButton>Undo</NoticeButton>
           </NoticeCard>
-          <NoticeCard text="PAY-38 moved to Accepted" onClose={() => undefined}>
+          <NoticeCard text="PAY-38 moved to Done" onClose={() => undefined}>
             <NoticeButton keys={"\u2318Z"}>Undo</NoticeButton>
           </NoticeCard>
           <NoticeCard text="You left the terminal. Press Return to type in it again." />

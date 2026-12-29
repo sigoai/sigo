@@ -682,3 +682,34 @@ async fn what_the_bot_says_to_an_answer_goes_to_the_chat_that_gave_it() {
     assert_eq!(chats.lark.sent().await.len(), 5);
     chats.end(runtime).await;
 }
+
+#[tokio::test]
+async fn lark_quotes_reach_the_routine_and_ordinary_messages_stay_in_main() {
+    let chats = Chats::new().await;
+    chats.clock.set(sigo_types::time::SystemClock.now());
+    let (runtime, bot) = chats.paired().await;
+    let routine = routines::schedule(&runtime, &bot).await;
+    let conversation = routines::start(&runtime, &routine).await;
+    let sent = chats.lark.wait_until_sent(2).await;
+    assert_eq!(sent[1].chat, "oc_ou_owner");
+    assert!(sent[1].words().contains("Morning brief"));
+    assert!(sent[1].words().contains("Hello from Ada."));
+    chats
+        .quote("om_follow", &sent[1].id, "Which changes?")
+        .await;
+    let sent = chats.lark.wait_until_sent(3).await;
+    assert_eq!(sent[2].chat, "oc_ou_owner");
+    assert_eq!(sent[2].words(), "Hello from Ada.");
+    routines::assert_follow_up(&runtime, &bot, &conversation, "Lark").await;
+    chats.lark.say("om_new", OWNER, "Another topic").await;
+    chats.lark.wait_until_sent(4).await;
+    assert!(
+        runtime
+            .bot(&bot)
+            .await
+            .items
+            .iter()
+            .any(|item| item.kind == "user_message" && item.text == "Another topic")
+    );
+    chats.end(runtime).await;
+}

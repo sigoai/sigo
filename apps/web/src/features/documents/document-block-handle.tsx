@@ -1,6 +1,6 @@
 import { COLLAB_BLOCK_ID_ATTRIBUTE } from "@sigo/collab/schema";
 import type { Editor } from "@tiptap/core";
-import { GripVertical, Plus } from "lucide-react";
+import { GripVertical, MessageSquare, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 
 import { cn } from "../../ui/index.ts";
@@ -23,6 +23,7 @@ export interface DocumentBlockHandleProps {
   readonly editor: Editor | null;
   readonly containerRef: RefObject<HTMLDivElement | null>;
   readonly readOnly: boolean;
+  readonly onComment?: ((from: number, to: number) => void) | undefined;
 }
 
 interface HoveredBlockState {
@@ -128,7 +129,12 @@ function computeDropSlot(
   };
 }
 
-export function DocumentBlockHandle({ editor, containerRef, readOnly }: DocumentBlockHandleProps) {
+export function DocumentBlockHandle({
+  editor,
+  containerRef,
+  readOnly,
+  onComment,
+}: DocumentBlockHandleProps) {
   const [hovered, setHovered] = useState<HoveredBlockState | null>(null);
   const [menuAnchor, setMenuAnchor] = useState<{ readonly x: number; readonly y: number } | null>(
     null,
@@ -143,10 +149,11 @@ export function DocumentBlockHandle({ editor, containerRef, readOnly }: Document
     menuOpenRef.current = menuAnchor !== null;
   }, [menuAnchor]);
 
+  const disabled = readOnly && !onComment;
   // Track hovered top-level block and capture-phase block drag-and-drop inside the body container.
   useEffect(() => {
     const containerEl = containerRef.current;
-    if (readOnly || !editor || editor.isDestroyed || !containerEl) {
+    if (disabled || !editor || editor.isDestroyed || !containerEl) {
       setHovered(null);
       setMenuAnchor(null);
       setDropIndicator(null);
@@ -227,9 +234,9 @@ export function DocumentBlockHandle({ editor, containerRef, readOnly }: Document
       containerEl.removeEventListener("drop", handleDropCapture, true);
       window.removeEventListener("dragend", handleDragEndWindow);
     };
-  }, [containerRef, editor, readOnly]);
+  }, [containerRef, editor, disabled]);
 
-  if (readOnly || !editor || editor.isDestroyed) return null;
+  if (disabled || !editor || editor.isDestroyed) return null;
 
   const activeBlock = hovered
     ? resolveTopLevelBlock(editor.state.doc, {
@@ -243,6 +250,22 @@ export function DocumentBlockHandle({ editor, containerRef, readOnly }: Document
   const handleStyle = hovered
     ? ({ "--doc-handle-y": String(hovered.top) } as CSSProperties)
     : undefined;
+  const comment =
+    activeBlock && onComment
+      ? () => onComment(activeBlock.pos, activeBlock.pos + activeBlock.node.nodeSize)
+      : undefined;
+  if (readOnly)
+    return hovered && comment ? (
+      <button
+        type="button"
+        onClick={comment}
+        aria-label="Comment on block"
+        className="sigo-doc-block-handle absolute left-3 z-10 cursor-pointer rounded-inner bg-transparent p-1 text-fg-muted hover:bg-fill-hover"
+        style={handleStyle}
+      >
+        <MessageSquare aria-hidden className="size-3.5" />
+      </button>
+    ) : null;
   const dropStyle = dropIndicator
     ? ({ "--doc-drop-y": String(dropIndicator.top) } as CSSProperties)
     : undefined;
@@ -351,6 +374,7 @@ export function DocumentBlockHandle({ editor, containerRef, readOnly }: Document
             targetId,
           );
         }}
+        onComment={comment}
         onDuplicate={() => {
           if (!activeBlock) return;
           duplicateTopLevelBlock(editor, {

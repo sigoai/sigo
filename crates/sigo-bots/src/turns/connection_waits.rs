@@ -155,6 +155,39 @@ impl TurnEngine {
             tool: call.tool_name.to_owned(),
             reason: reason.into(),
         };
+        if let Some(turn) = self
+            .core
+            .turn_store
+            .get_turn(turn_id)
+            .await
+            .map_err(not_run)?
+            && turn.kind == "routine"
+        {
+            let error = ToolRunError::RoutineConnection {
+                service: missing.service.clone(),
+                started_at: turn.started_at,
+            };
+            if call.kind == ConnectionWaitKind::Call {
+                self.core
+                    .turn_store
+                    .record_tool_committed(
+                        bot_id,
+                        call.call_id,
+                        turn_id,
+                        call.tool_name,
+                        &super::ToolExecutionResult {
+                            text: error.to_string(),
+                            is_error: true,
+                            details: None,
+                        },
+                        false,
+                        self.core.now_ms(),
+                    )
+                    .await
+                    .map_err(not_run)?;
+            }
+            return Err(error);
+        }
         let bot = self.core.bot_store.get_bot(bot_id).await.map_err(not_run)?;
         let Some(bot) = bot else {
             return Ok(ToolCallFlow::Continue);
@@ -327,12 +360,10 @@ impl TurnEngine {
     pub(super) async fn release_slot(
         &self,
         bot: &BotId,
-        conversation: &sigo_types::id::ConversationId,
+        _conversation: &sigo_types::id::ConversationId,
     ) {
         self.start_waiting(bot).await;
-        if *conversation == sigo_types::id::ConversationId::owner(bot) {
-            self.go_on_later(bot).await;
-        }
+        self.go_on_later(bot).await;
     }
 
     /// Starts the turns of the Bot again whose decision is settled.
@@ -354,14 +385,23 @@ impl TurnEngine {
             let _in_order = order.lock().await;
             let _lease = engine.core.activity.acquire_lease();
             loop {
-                engine.supervisor.wait_for_active_run(&bot_id).await;
                 // Sigo ends. The next Runtime lets the others go on.
                 if engine.active_turns_token.is_cancelled() {
                     break;
                 }
                 let store = &engine.core.turn_store;
                 match store.next_turn_goes_on(&bot_id, engine.core.now_ms()).await {
-                    Ok(Some((turn, call))) => engine.resume_parked_turn_async(turn, call).await,
+                    Ok(Some((turn, call))) => {
+                        if matches!(
+                            store
+                                .conversation_kind(&turn.bot_id, &turn.conversation_id)
+                                .await,
+                            Ok(Some(crate::ConversationKind::MAIN))
+                        ) {
+                            engine.supervisor.wait_for_active_run(&bot_id).await;
+                        }
+                        engine.resume_parked_turn_async(turn, call).await;
+                    }
                     Ok(None) => break,
                     Err(error) => {
                         tracing::error!(%bot_id, %error, "A turn could not go on");

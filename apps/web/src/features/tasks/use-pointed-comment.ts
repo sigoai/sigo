@@ -1,5 +1,5 @@
+import type { DiscussionThread } from "@sigo/comments/client";
 import { MOTION_DURATION } from "@sigo/design-tokens";
-import type { TaskDiscussionThread } from "@sigo/tasks/client";
 import {
   useEffect,
   useEffectEvent,
@@ -46,7 +46,7 @@ export function usePointedComment({
   readonly firstNewId: string | undefined;
   /** Nobody reads or writes on the page yet, so it may still move there. */
   readonly mayLeadToNew: boolean;
-  readonly threads: readonly TaskDiscussionThread[];
+  readonly threads: readonly DiscussionThread[];
   readonly known: boolean;
   readonly isSynced: boolean;
   readonly isOffline: boolean;

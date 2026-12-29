@@ -1,5 +1,5 @@
 //! The `sigo` command: a symlink to the runtime that the store selects, so an update reaches it by
-//! itself. Every installer of a runtime installs it (ADR-0125).
+//! itself. Every installer of a runtime installs it (ADR-0126).
 
 use std::fs;
 use std::io;

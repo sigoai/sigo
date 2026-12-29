@@ -353,11 +353,11 @@ describe("WorkspaceStatusesSettings Sigo moves Tasks", () => {
       ),
     ).toBeVisible();
     const expected = [
-      ["New Tasks start in", "Planned", "Any Backlog or Unstarted status"],
+      ["New Tasks start in", "Todo", "Any Backlog or Unstarted status"],
       ["When a Bot starts work", "In progress", "Any Started status"],
       ["When review is requested", "In review", "Any Started status"],
       ["When changes are requested", "Changes requested", "Any Started status"],
-      ["When work is accepted", "Accepted", "Any Completed status"],
+      ["When work is accepted", "Done", "Any Completed status"],
       ["When a Task is canceled", "Canceled", "Any Canceled status"],
       ["When a Task is a duplicate", "Duplicate", "Any Canceled status"],
     ] as const;
@@ -365,17 +365,17 @@ describe("WorkspaceStatusesSettings Sigo moves Tasks", () => {
       expect(screen.getByRole("button", { name: `${rowLabel}: ${holder}` })).toBeVisible();
       expect(screen.getAllByText(allowed).length).toBeGreaterThan(0);
     }
-    expect(within(statusRow("Planned")).getByText("New Tasks")).toBeVisible();
+    expect(within(statusRow("Todo")).getByText("New Tasks")).toBeVisible();
 
-    fireEvent.click(screen.getByRole("button", { name: "New Tasks start in: Planned" }));
+    fireEvent.click(screen.getByRole("button", { name: "New Tasks start in: Todo" }));
     const picker = screen.getByRole("dialog", { name: "New Tasks start in" });
     const input = within(picker).getByRole("combobox", { name: "New Tasks start in…" });
     await waitFor(() => expect(input).toHaveFocus());
     expect(within(picker).getByRole("option", { name: "Backlog" })).toBeVisible();
-    expect(within(picker).getByRole("option", { name: "Planned, current" })).toBeVisible();
+    expect(within(picker).getByRole("option", { name: "Todo, current" })).toBeVisible();
     expect(within(picker).getByRole("option", { name: "Next up" })).toBeVisible();
     expect(within(picker).queryByRole("option", { name: /In progress/ })).toBeNull();
-    expect(within(picker).queryByRole("option", { name: /Accepted/ })).toBeNull();
+    expect(within(picker).queryByRole("option", { name: /Done/ })).toBeNull();
     expect(
       within(picker).getByText("New Tasks can only start in a Backlog or Unstarted status."),
     ).toBeVisible();
@@ -387,7 +387,7 @@ describe("WorkspaceStatusesSettings Sigo moves Tasks", () => {
     expect(notice).not.toBeNull();
     expect(notice).toHaveTextContent("New Tasks now start in Next up");
     expect(screen.getByRole("button", { name: "New Tasks start in: Next up" })).toBeVisible();
-    expect(within(statusRow("Planned")).queryByText("New Tasks")).toBeNull();
+    expect(within(statusRow("Todo")).queryByText("New Tasks")).toBeNull();
     expect(within(statusRow("Next up")).getByText("New Tasks")).toBeVisible();
     expect(f.status("status_next_up")?.roles).toEqual(["new_task"]);
 
@@ -397,8 +397,8 @@ describe("WorkspaceStatusesSettings Sigo moves Tasks", () => {
     await waitFor(() =>
       expect(document.querySelector('[data-slot="workspace-status-notice"]')).toBeNull(),
     );
-    expect(screen.getByRole("button", { name: "New Tasks start in: Planned" })).toBeVisible();
-    expect(within(statusRow("Planned")).getByText("New Tasks")).toBeVisible();
+    expect(screen.getByRole("button", { name: "New Tasks start in: Todo" })).toBeVisible();
+    expect(within(statusRow("Todo")).getByText("New Tasks")).toBeVisible();
     expect(within(statusRow("Next up")).queryByText("New Tasks")).toBeNull();
     expect(f.status("status_planned")?.roles).toEqual(["new_task"]);
     expect(f.status("status_next_up")?.roles).toEqual([]);
@@ -413,7 +413,7 @@ describe("WorkspaceStatusesSettings Sigo moves Tasks", () => {
     expect(within(picker).getByRole("option", { name: "In progress" })).toBeVisible();
     expect(within(picker).getByRole("option", { name: "In review, current" })).toBeVisible();
     expect(within(picker).getByRole("option", { name: "Changes requested" })).toBeVisible();
-    expect(within(picker).queryByRole("option", { name: /Planned/ })).toBeNull();
+    expect(within(picker).queryByRole("option", { name: /Todo/ })).toBeNull();
     expect(
       within(picker).getByText("Review requests can only go to a Started status."),
     ).toBeVisible();
@@ -481,8 +481,8 @@ describe("WorkspaceStatusesSettings Sigo moves Tasks", () => {
     expect(within(picker).getByRole("option", { name: "In progress" })).toBeVisible();
     expect(within(picker).getByRole("option", { name: "Changes requested" })).toBeVisible();
     expect(within(picker).getByRole("option", { name: "Staging" })).toBeVisible();
-    expect(within(picker).queryByRole("option", { name: /Planned/ })).toBeNull();
-    expect(within(picker).queryByRole("option", { name: /Accepted/ })).toBeNull();
+    expect(within(picker).queryByRole("option", { name: /Todo/ })).toBeNull();
+    expect(within(picker).queryByRole("option", { name: /Done/ })).toBeNull();
     expect(
       within(picker).getByText("It holds Review requests, so it can only go to a Started status."),
     ).toBeVisible();
@@ -536,11 +536,11 @@ describe("WorkspaceStatusesSettings Sigo moves Tasks", () => {
   it("disables Delete… with the reason in the menu and tooltip when nothing can receive the last Completed status", async () => {
     const user = userEvent.setup();
     await renderSettings();
-    const accepted = statusRow("Accepted");
-    await user.click(within(accepted).getByRole("button", { name: "Actions for Accepted" }));
+    const accepted = statusRow("Done");
+    await user.click(within(accepted).getByRole("button", { name: "Actions for Done" }));
     const item = await screen.findByRole("menuitem", { name: "Delete…" });
     expect(item).toHaveAttribute("aria-disabled", "true");
-    const reason = "Accepted is the only Completed status. Add another before deleting it.";
+    const reason = "Done is the only Completed status. Add another before deleting it.";
     expect(item).toHaveAttribute("title", reason);
     expect(screen.getByText(reason)).toBeVisible();
     expect(item).toHaveAttribute("aria-describedby", screen.getByText(reason).id);

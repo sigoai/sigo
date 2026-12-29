@@ -276,7 +276,7 @@ test("bootstrap owns the launchd service, replaces other holders, and respects a
     expect(first.code, first.output).toBe(0);
     expect(first.stages).toContain("starting");
     expect(first.last).toMatchObject({ type: "runtime_update", active: true, service: "running" });
-    // A new terminal has the command without a step for the person (ADR-0125).
+    // A new terminal has the command without a step for the person (ADR-0126).
     const terminal = spawnSync("/bin/bash", ["-l", "-c", "command -v sigo && sigo version"], {
       env: { HOME: home, PATH: "/usr/bin:/bin" },
       encoding: "utf8",

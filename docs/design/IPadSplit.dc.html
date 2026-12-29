@@ -15,72 +15,56 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- iPad (rule T12): the Desktop sidebar at touch size, and one card beside it. Home is the same as on the phone, in a column that is comfortable to read. Upright, the sidebar slides over the card; in a narrow window Sigo is the phone layout -->
-<div class="{{themeClass}}" style="position: relative; width: 1180px; height: 820px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
-  <nav aria-label="Main navigation" style="position: absolute; left: 0; top: 0; bottom: 0; width: 304px; box-sizing: border-box; display: flex; flex-direction: column; padding: 26px 10px 0 12px">
-    <div style="flex: none; height: 44px; display: flex; justify-content: flex-end">
-      <button type="button" aria-label="Search" style="{{icon}}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 1 0 0-13zM15.500 15.500 20 20"></path></svg></button>
-      <button type="button" aria-label="Hide sidebar" style="{{icon}}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM9.500 5v14"></path></svg></button>
-    </div>
-    <div style="flex: 1; min-height: 0; overflow: hidden">
-      <sc-for list="{{tree}}" as="r" hint-placeholder-count="15">
-        <sc-if value="{{r.head}}" hint-placeholder-val="{{ false }}"><div style="height: 36px; display: flex; align-items: center; padding-left: 12px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--fg-muted)"><span style="flex: 1">{{r.head}}</span><button type="button" aria-label="{{r.add}}" style="{{icon}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button></div></sc-if>
-        <sc-if value="{{r.name}}" hint-placeholder-val="{{ true }}">
-          <button type="button" aria-label="{{r.label}}" aria-current="{{r.current}}" style="{{r.style}}"><sc-if value="{{r.who}}" hint-placeholder-val="{{ false }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="ios" who="{{r.who}}" letter="" quiet="{{r.off}}" size="20" hint-size="20px,20px"></dc-import></sc-if><sc-if value="{{r.icon}}" hint-placeholder-val="{{ true }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{r.iconStyle}}"><path d="{{r.icon}}"></path></svg></sc-if><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.name}}</span><sc-if value="{{r.count}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-size: 14px; font-weight: 400; color: var(--fg-muted); font-variant-numeric: tabular-nums">{{r.count}}</span></sc-if><sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span></sc-if><sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 9.14px; height: 16px"><dc-import name="StateMark" theme="{{theme}}" platform="ios" size="16" state="working" hint-size="9px,16px"></dc-import></span></sc-if></button>
-        </sc-if>
-      </sc-for>
-    </div>
-    <button type="button" aria-label="Settings, zio-314" style="flex: none; height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 12px 8px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 15px; line-height: 20px; text-align: left"><dc-import name="MarkIcon" theme="{{theme}}" platform="ios" who="person" letter="Z" quiet="false" size="24" hint-size="24px,24px"></dc-import><span style="flex: 1">zio-314</span></button>
-  </nav>
-
-  <main aria-label="{{page}}" style="{{card}}">
-    <sc-if value="{{home}}" hint-placeholder-val="{{ true }}">
-      <div style="width: 560px; margin: 0 auto; padding-top: 44px"><dc-import name="PhoneHome" theme="{{theme}}" platform="ios" state="{{home}}" hint-size="560px,900px"></dc-import></div>
-      <!-- The same button as above the tabs on the phone. The sheet it opens (IOSCompose) stands in the middle of the window here -->
-      <div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 32px 0 20px; background: linear-gradient(transparent, var(--surface-grouped) 60%)"><button type="button" style="width: 528px; height: 50px; margin: 0 auto; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 16px; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg); box-shadow: inset 0 1px 0 var(--line-glass-highlight), var(--elevation-floating); color: var(--fg-muted); font: inherit; font-size: 17px; line-height: 22px; text-align: left"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--accent)"><path d="M12 5v14M5 12h14"></path></svg>Hand something off</button></div>
-    </sc-if>
-    <sc-if value="{{agent}}" hint-placeholder-val="{{ false }}">
-      <!-- Title row as on Desktop (rule M2): what this is at the left, one button at the right -->
-      <header style="flex: none; height: 64px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 10px 0 20px"><dc-import name="MarkIcon" theme="{{theme}}" platform="ios" who="claude" letter="" quiet="false" size="24" hint-size="24px,24px"></dc-import><h1 style="margin: 0; font-size: 17px; line-height: 22px; font-weight: 600">SIGO-13 wrap-up</h1><span style="flex: 1; font-size: 15px; line-height: 20px; color: var(--fg-muted)">sigo · MacBook Pro</span><button type="button" aria-label="More for SIGO-13 wrap-up" aria-haspopup="menu" style="{{icon}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button></header>
-      <pre aria-label="Terminal" style="flex: 1; min-height: 0; margin: 0; padding: 4px 24px 12px; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; color: var(--fg-terminal); font-family: 'JetBrains Mono', monospace; font-size: 14px; line-height: 22px"><sc-for list="{{lines}}" as="l" hint-placeholder-count="16"><span style="{{l.style}}">{{l.text}}</span></sc-for></pre>
-      <div style="flex: none; display: flex; flex-direction: column; gap: 10px; padding: 8px 20px 20px">
-        <!-- The end of the terminal is in view, so the options carry their numbers (rules A3, T11) -->
-        <div role="group" aria-label="Options" style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{options}}" as="o" hint-placeholder-count="3"><button type="button" style="min-height: 44px; display: flex; align-items: center; gap: 9px; padding: 8px 18px; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg); font: inherit; font-size: 16px; line-height: 22px; font-weight: 500; text-align: left"><sc-if value="{{o.key}}" hint-placeholder-val="{{ true }}"><span style="font-weight: 400; color: var(--fg-muted)">{{o.key}}</span></sc-if>{{o.text}}</button></sc-for></div>
-        <div style="display: flex; align-items: center; min-height: 52px; padding: 0 4px; border-radius: 26px; background: var(--fill-faint); box-shadow: 0 0 0 .5px var(--line)"><button type="button" aria-label="Add photo or file" aria-haspopup="menu" style="{{icon}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button><span style="flex: 1; font-size: 17px; line-height: 22px; color: var(--fg-muted)">Or answer in your own words</span><button type="button" aria-label="Dictate" style="{{icon}}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21"></path></svg></button><button type="button" aria-label="Send" style="width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg-muted)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"></path></svg></button></div>
-      </div>
-    </sc-if>
-  </main>
+<!-- iPad (rule T12, decision 0235): the list of the phone, and beside it what is open. Both are the pages of the phone at the size they get here; nothing exists only on iPad. A window under 740 wide is the phone -->
+<div class="{{themeClass}}" style="position: relative; width: {{w}}px; height: {{h}}px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+  <sc-if value="{{list}}" hint-placeholder-val="{{ true }}"><section aria-label="{{listName}}" style="position: absolute; left: 0; top: 0; bottom: 0; width: {{listW}}px">
+    <sc-if value="{{terminals}}" hint-placeholder-val="{{ true }}"><dc-import name="PhoneTerminals" theme="{{theme}}" platform="ios" state="{{listState}}" h="{{h}}" top="24" open="{{open}}" hint-size="100%,100%"></dc-import></sc-if>
+    <sc-if value="{{bots}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSBotsList" theme="{{theme}}" platform="ios" state="populated" w="{{listW}}" h="{{h}}" top="24" open="Iris" hint-size="100%,100%"></dc-import></sc-if>
+    <sc-if value="{{tasks}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSTasks" theme="{{theme}}" platform="ios" w="{{listW}}" h="{{h}}" top="24" hint-size="100%,100%"></dc-import></sc-if>
+    <!-- Search takes the place of the list; what is open stays beside it -->
+    <sc-if value="{{search}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSSearch" theme="{{theme}}" platform="ios" state="results" w="{{listW}}" h="{{h}}" top="32" keyboard="false" hint-size="100%,100%"></dc-import></sc-if>
+    <span aria-hidden="true" style="position: absolute; z-index: 4; right: 0; top: 0; bottom: 0; width: .5px; background: var(--line)"></span>
+  </section></sc-if>
+  <section aria-label="{{page}}" style="position: absolute; left: {{left}}px; right: 0; top: 0; bottom: 0">
+    <sc-if value="{{chat}}" hint-placeholder-val="{{ true }}"><dc-import name="IOSChat" theme="{{theme}}" platform="ios" state="{{chat}}" w="{{pageW}}" h="{{h}}" top="24" pane="beside" keys="{{keys}}" hint-size="100%,100%"></dc-import></sc-if>
+    <sc-if value="{{terminal}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSTerminal" theme="{{theme}}" platform="ios" state="{{terminal}}" w="{{pageW}}" h="{{h}}" top="24" pane="{{pane}}" hint-size="100%,100%"></dc-import></sc-if>
+    <!-- A page the phone pushes opens in the same place, with Back -->
+    <sc-if value="{{changes}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSChanges" theme="{{theme}}" platform="ios" state="ready" w="{{pageW}}" h="{{h}}" top="24" hint-size="100%,100%"></dc-import></sc-if>
+    <sc-if value="{{bots}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSBotChat" theme="{{theme}}" platform="ios" state="guardrail" w="{{pageW}}" h="{{h}}" top="24" pane="beside" hint-size="100%,100%"></dc-import></sc-if>
+    <!-- Nothing waits, so nothing opens by itself -->
+    <sc-if value="{{calm}}" hint-placeholder-val="{{ false }}"><div style="height: 100%; box-sizing: border-box; padding-bottom: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center">
+        <div style="width: 330px; height: 330px; flex: none; margin: -40px 0 -52px"><div style="width: 480px; transform: scale(.6875); transform-origin: 0 0"><dc-import name="EmptyArt" theme="{{theme}}" shape="mark" hint-size="480px,480px"></dc-import></div></div>
+        <h2 style="margin: 0; font-size: 17px; line-height: 22px; font-weight: 600">Nothing needs you</h2>
+        <p style="margin: 4px 0 0; font-size: 15px; line-height: 20px; color: var(--fg-muted)">Open a terminal to see how it goes.</p>
+      </div></sc-if>
+  </section>
+  <sc-if value="{{spaces}}" hint-placeholder-val="{{ false }}"><!-- The sheet of the phone hangs from the switcher here, and what is open stays in sight -->
+    <div style="position: absolute; z-index: 6; left: 12px; top: 74px; width: 352px"><dc-import name="IOSSpaces" theme="{{theme}}" platform="ios" state="open" popover="true" hint-size="100%,100%"></dc-import></div></sc-if>
+  <sc-if value="{{compose}}" hint-placeholder-val="{{ false }}"><!-- The sheet of the phone in the middle of the window, above the keyboard on the screen -->
+    <div style="position: absolute; inset: 0; z-index: 6"><dc-import name="IOSCompose" theme="{{theme}}" platform="ios" state="written" w="{{w}}" h="{{h}}" hint-size="100%,100%"></dc-import></div></sc-if>
+  <!-- Settings is the window of Desktop: the pages at the left, the open one beside them -->
+  <sc-if value="{{settings}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; inset: 0; z-index: 6"><dc-import name="IOSSettings" theme="{{theme}}" platform="ios" state="{{settings}}" w="{{w}}" h="{{h}}" hint-size="100%,100%"></dc-import></div></sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["home","agent","calm","offline"],"default":"home"},"$preview":{"width":1180,"height":820}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["agent","keyboard","terminal","whole","changes","bots","tasks","calm","offline","spaces","compose","search","settings","settingsAccount","settingsPlan","settingsModels"],"default":"agent"},"w":{"editor":null},"h":{"editor":null},"$preview":{"width":1180,"height":820}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // home, calm and offline are states of PhoneHome beside the same tree; agent = a row of the tree is open
-    const state = this.props.state ?? 'home';
-    const agent = state === 'agent', offline = state === 'offline', calm = state === 'calm' || offline;
-    const icons = { home: 'm3.500 11 8.500-7 8.500 7M5.500 9.500V20h4.500v-6h4v6h4.500V9.500', space: 'M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', laptop: 'M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20', mini: 'M4 8h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM17.500 12.500h.01', server: 'M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01' };
-    // [name, level, mark or icon, state]: needs, runs, done (not opened yet, so 600) or nothing
-    const rows = [
-      ['Home', 0, 'home', calm ? '' : 'needs', calm ? '' : '3'], { head: 'Bots', add: 'New Bot' },
-      ['Iris', 0, 'iris', calm ? '' : 'needs'], ['Sentry on-call', 0, 'sentry', 'runs'], ['PR acceptance', 0, 'acceptance'], { head: 'Computers', add: 'Add computer' },
-      ['MacBook Pro', 0, 'laptop'], ['sigo', 1, 'space'], ['SIGO-13 wrap-up', 2, 'claude', calm ? '' : 'needs'], ['Computer slowdown check', 2, 'agy', calm ? '' : 'needs'], ['Audit terminal shortcuts', 2, 'claude', 'done'], ['pnpm dev:web', 2, 'shell', 'runs'],
-      ['edgex-web', 1, 'space', 'runs'], ['acme-app', 1, 'space'], ['Mac mini', 0, 'mini'], ['vps-tokyo', 0, 'server', offline ? 'off' : 'runs']
-    ];
-    const tree = rows.map((r) => {
-      if (r.head) return { ...r, name: '' };
-      const [name, level, look, mark, count] = r, on = name === (agent ? 'SIGO-13 wrap-up' : 'Home'), off = mark === 'off';
-      return { head: '', name, off, who: icons[look] ? '' : look, icon: icons[look] ?? '', iconStyle: 'flex: none; color: ' + (off ? 'var(--fg-subtle)' : 'var(--fg-muted)') + ';', count: count ?? (off ? 'Offline' : ''), needs: mark === 'needs', runs: mark === 'runs', current: on ? 'page' : 'false',
-        label: [name, mark === 'needs' ? (count ? count + ' need you' : 'Needs you') : mark === 'runs' ? 'Working' : mark === 'done' ? 'Done' : off ? 'Offline' : ''].filter(Boolean).join(', '),
-        style: 'width: 100%; height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 ' + (12 + level * 20) + 'px; border: 0; border-radius: 14px; background: ' + (on ? 'var(--fill-selected)' : 'transparent') + '; color: ' + (off ? 'var(--fg-muted)' : 'var(--fg)') + '; font: inherit; font-size: 16px; line-height: 22px; font-weight: ' + (mark === 'needs' || mark === 'done' ? 600 : 400) + '; text-align: left;' };
-    });
-    const dim = 'white-space: pre; min-height: 22px; color: var(--fg-terminal-dim);', plain = 'white-space: pre; min-height: 22px;';
+    // agent = the first that needs you is open beside the list. keyboard = the same with a keyboard attached, so the options show their numbers (rule T11). terminal, changes = the other pages of an agent
+    // whole = the list is hidden and the page has the whole width. bots, tasks = the other tabs; tasks is a placeholder, and what is open stays beside it. calm = nothing waits. offline = the open agent's computer cannot be reached
+    // spaces, compose, search = what the switcher, the plus and the round button open
+    // settings = Settings on Appearance; settingsAccount, settingsModels = its other pages; settingsPlan = a page inside Account, so it has Back
+    const state = this.props.state ?? 'agent', is = (...names) => names.includes(state);
+    // w, h: IPadPortrait is the same page upright
+    const w = Number(this.props.w ?? 1180), h = Number(this.props.h ?? 820);
+    const listW = 360, list = !is('whole'), left = list ? listW : 0;
+    const chat = is('terminal', 'whole', 'changes', 'bots', 'calm') ? '' : is('offline') ? 'offline' : 'question';
     return {
-      theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', tree, agent, home: agent ? '' : state === 'home' ? 'needsYou' : state, page: agent ? 'SIGO-13 wrap-up' : 'Home',
-      icon: 'width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-muted);',
-      card: 'position: absolute; left: 304px; right: 10px; top: 26px; bottom: 10px; display: flex; flex-direction: column; overflow: hidden; border-radius: 26px; box-shadow: 0 0 0 .5px var(--line); background: ' + (agent ? 'var(--surface-pane)' : 'var(--surface-grouped)') + ';',
-      lines: [['● All four sub-tickets are merged.'], ['  SIGO-19  mobile forms      merged', 1], ['  SIGO-20  mobile overlays   merged', 1], ['  SIGO-21  mobile display    merged', 1], ['  SIGO-22  completeness      merged', 1], [''], ['● pnpm check'], ['  lint ✓   types ✓   tests ✓   412 passed', 1], [''], ['● Android was only tested up to the pairing page.'], [''], ['? Mark the Android items as unverified and move on to done?'], ['❯ 1  Mark as unverified'], ['  2  Wait for Android'], ['  3  Other reply…']].map(([text, quiet]) => ({ text, style: quiet ? dim : plain })),
-      options: [{ key: '1', text: 'Mark as unverified' }, { key: '2', text: 'Wait for Android' }]
+      theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', w, h, list, listW, left, pageW: w - left,
+      terminals: !is('bots', 'tasks', 'search'), bots: is('bots'), tasks: is('tasks'), search: is('search'), listName: is('bots') ? 'Bots' : is('tasks') ? 'Tasks' : is('search') ? 'Search' : 'Terminals',
+      listState: is('calm') ? 'calm' : is('offline') ? 'offline' : 'open', open: is('calm') ? '' : is('offline') ? 'Metrics API' : is('changes') ? 'Audit terminal shortcuts' : 'SIGO-13 wrap-up',
+      page: is('bots') ? 'Iris' : is('calm') ? 'Nothing open' : is('offline') ? 'Metrics API' : is('changes') ? 'Audit terminal shortcuts' : 'SIGO-13 wrap-up',
+      chat, terminal: is('terminal', 'whole') ? 'question' : '', pane: is('whole') ? 'whole' : 'beside', changes: is('changes'), calm: is('calm'), keys: String(is('keyboard')), spaces: is('spaces'), compose: is('compose'), settings: { settings: 'appearance', settingsAccount: 'account', settingsPlan: 'plan', settingsModels: 'models' }[state] ?? ''
     };
   }
 }

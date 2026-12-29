@@ -1,6 +1,7 @@
 export { listDocumentBacklinks } from "./client/document-backlinks-client.ts";
 export {
   DOCUMENT_SYNC_COLLECTIONS,
+  documentAnchorsDescriptor,
   documentsCollectionDescriptor,
 } from "./client/document-collections.ts";
 export {

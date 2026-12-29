@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Mark of a Space</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.state-dot{transform-box:fill-box;transform-origin:center}
+.state-run{animation:state-end .8s linear infinite alternate}
+.state-run.mid{animation-name:state-mid}
+.state-run.low{animation-direction:alternate-reverse}
+@keyframes state-end{0%{transform:scale(1);opacity:1}60%,100%{transform:scale(.42);opacity:.4}}
+@keyframes state-mid{0%,100%{transform:scale(.5);opacity:.5}50%{transform:scale(1);opacity:1}}
+@media (prefers-reduced-motion:reduce){.state-run{animation:none}}
+</style>
+</helmet>
+<!-- The mark of a Space: 3 by 3 dots of one color that grow towards one corner, as in the sidebar of the desktop (DeskShell, decision 0042). Color and corner are the Space's own on every device. A square is a Space, and two dots wide is an agent (StateMark) -->
+<svg class="{{themeClass}}" width="{{size}}" height="{{size}}" viewBox="0 0 24 24" aria-hidden="true" style="display: block; flex: none"><path d="{{dots}}" style="fill: {{color}}"></path></svg>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"ios"},"space":{"editor":"enum","options":["sigo","edgex-web","acme-app","explainers","media","service-api","relay"],"default":"sigo"},"quiet":{"editor":"boolean","default":false},"size":{"editor":null},"$preview":{"width":48,"height":48}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // The same color and corner as on DeskShell, which gives them out in the order of the sidebar. quiet = its computer is offline
+    const space = this.props.space ?? 'sigo', known = ['sigo', 'edgex-web', 'acme-app', 'explainers', 'media', 'service-api', 'relay'].indexOf(space), at = known < 0 ? space.length : known;
+    const quiet = this.props.quiet === true || this.props.quiet === 'true';
+    const circle = (x, y, r) => 'M' + (x - r).toFixed(2) + ' ' + y.toFixed(2) + 'a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (2 * r).toFixed(2) + ' 0a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (-2 * r).toFixed(2) + ' 0Z';
+    const dots = [0, 1, 2].flatMap((i) => [0, 1, 2].map((j) => {
+      const [a, b] = [[i, 2 - j], [2 - j, 2 - i], [2 - i, j], [j, i]][at % 4];
+      return circle(2 + 20 / 3 * (i + 0.5), 2 + 20 / 3 * (j + 0.5), 20 / 3 * (0.17 + 0.32 * (1 - (a + b) / 4)));
+    })).join('');
+    return { dots, size: Number(this.props.size ?? 24), color: quiet ? 'var(--fg-subtle)' : ['var(--label-blue)', 'var(--label-violet)', 'var(--label-teal)'][at % 3],
+      themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[this.props.platform ?? 'ios'] + ((this.props.theme ?? 'dark') === 'light' ? 'light' : 'dark') };
+  }
+}
+</script>
+</body>
+</html>

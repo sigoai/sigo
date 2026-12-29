@@ -1,3 +1,4 @@
+import { purgeDiscussion } from "@sigo/comments/server";
 import type { WorkspaceHookContext, WorkspaceSystemTxContext } from "@sigo/workspaces/server";
 import { z } from "zod";
 
@@ -6,9 +7,6 @@ import {
   TASK_COMPLETIONS_COLLECTION,
   TASK_RESTORE_WINDOW_MS,
 } from "../contract.ts";
-import { emitPurgedTaskReactions } from "./task-comment-reactions.ts";
-import { emitPurgedTaskDiscussion } from "./task-comment-store.ts";
-import { emitPurgedTaskFollowers } from "./task-followers.ts";
 import { pruneManualOrderReceipts } from "./task-manual-order-records.ts";
 import { readTaskDeletionSnapshot } from "./task-parent-recovery.ts";
 import { taskCompletionEventJoin, taskCompletionEventPredicate } from "./task-store-queries.ts";
@@ -64,9 +62,8 @@ function purgeTaskBatch(ctx: WorkspaceSystemTxContext, rootId: string) {
   );
   for (const row of rows) {
     const { id } = idSchema.parse(row);
-    emitPurgedTaskReactions(ctx, id);
-    emitPurgedTaskDiscussion(ctx, id);
-    emitPurgedTaskFollowers(ctx, id);
+    purgeDiscussion(ctx, { kind: "task", id });
+
     for (const event of ctx.tx.all(
       `SELECT event.id FROM tasks task ${taskCompletionEventJoin}
        WHERE task.id = ? AND ${taskCompletionEventPredicate}`,

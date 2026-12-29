@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>iOS · Home</title>
+<title>iOS · Terminals</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
 </head>
@@ -15,71 +15,17 @@
 body{margin:0}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
-  <!-- Home (decision 0177). The content scrolls under the bar; its first line is the large title -->
-  <main aria-label="Home" style="{{content}}">
-    <dc-import name="PhoneHome" theme="{{theme}}" platform="ios" state="{{home}}" handoff="{{handoff}}" hint-size="100%,1100px"></dc-import>
-  </main>
-  <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="{{edge}}"></div></sc-if>
-
-  <!-- System navigation bar, pinned and without a background of its own (decision 0126) -->
-  <header aria-label="Home navigation bar" style="{{bar}}">
-    <span style="flex: 1"></span>
-    <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}"><span style="{{inlineTitle}}">{{shortTitle}}</span></sc-if>
-    <button type="button" aria-label="Settings" style="{{settings}}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.220 2h-.440a2 2 0 0 0-2 2v.180a2 2 0 0 1-1 1.730l-.430.250a2 2 0 0 1-2 0l-.150-.080a2 2 0 0 0-2.730.730l-.220.380a2 2 0 0 0 .730 2.730l.150.100a2 2 0 0 1 1 1.720v.510a2 2 0 0 1-1 1.740l-.150.090a2 2 0 0 0-.730 2.730l.220.380a2 2 0 0 0 2.730.730l.150-.080a2 2 0 0 1 2 0l.430.250a2 2 0 0 1 1 1.730V20a2 2 0 0 0 2 2h.440a2 2 0 0 0 2-2v-.180a2 2 0 0 1 1-1.730l.430-.250a2 2 0 0 1 2 0l.150.080a2 2 0 0 0 2.730-.730l.220-.390a2 2 0 0 0-.730-2.730l-.150-.080a2 2 0 0 1-1-1.740v-.500a2 2 0 0 1 1-1.740l.150-.090a2 2 0 0 0 .730-2.730l-.220-.380a2 2 0 0 0-2.730-.730l-.150.080a2 2 0 0 1-2 0l-.430-.250a2 2 0 0 1-1-1.730V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6z"></path></svg></button>
-  </header>
-
-  <div style="position: absolute; left: 0; right: 0; bottom: 0; z-index: 3">
-    <sc-if value="{{answered}}" hint-placeholder-val="{{ false }}">
-      <!-- An answer from Home leaves five seconds later, so a wrong tap can be taken back (rule A12) -->
-      <div role="status" style="{{notice}}">
-        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-size: 15px; line-height: 20px; font-weight: 600">Answered “Mark as unverified”</span><span style="font-size: 13px; line-height: 18px; color: var(--fg-muted)">SIGO-13 wrap-up</span></span>
-        <button type="button" style="height: 44px; flex: none; padding: 0 18px; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg); font: inherit; font-size: 15px; font-weight: 600">Undo</button>
-      </div>
-    </sc-if>
-    <dc-import name="PhoneTabs" theme="{{theme}}" platform="ios" tab="home" badge="{{badge}}" hint-size="100%,170px"></dc-import>
-  </div>
-
-  <sc-if value="{{menu}}" hint-placeholder-val="{{ false }}">
-    <!-- Long press on a row: the system context menu, with the row lifted above it. The end of the terminal is on IOSQuickReply -->
-    <div style="position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 0 16px; background: var(--fill-scrim); backdrop-filter: blur(18px)">
-      <article aria-label="Audit terminal shortcuts" style="display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 26px; background: var(--surface-modal); box-shadow: var(--elevation-overlay)">
-        <dc-import name="MarkIcon" theme="{{theme}}" platform="ios" who="claude" size="24" hint-size="24px,24px"></dc-import>
-        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-size: 17px; line-height: 22px; font-weight: 600">Audit terminal shortcuts</span><span style="font-size: 15px; line-height: 20px; color: var(--fg-muted)">Two wrong shortcuts are fixed</span></span>
-      </article>
-      <div role="menu" aria-label="Actions for Audit terminal shortcuts" style="width: 250px; padding: 6px 0; border-radius: 26px; background: var(--surface-modal); box-shadow: var(--elevation-overlay); overflow: hidden">
-        <sc-for list="{{menuItems}}" as="m" hint-placeholder-count="4"><button type="button" role="menuitem" style="width: 100%; height: 46px; display: flex; align-items: center; gap: 14px; padding: 0 18px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 17px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{m.icon}}"></path></svg>{{m.label}}</button></sc-for>
-      </div>
-    </div>
-  </sc-if>
+<!-- The first page of the phone (decision 0234) at the size of the device. Everything on it is PhoneTerminals -->
+<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas)">
+  <dc-import name="PhoneTerminals" theme="{{theme}}" platform="ios" state="{{state}}" scroll="{{scroll}}" hint-size="390px,844px"></dc-import>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["needsYou","longOptions","guardrail","terminalOnly","review","answered","answeredElsewhere","notSent","invitation","accessRequest","explainerRequest","result","calm","offline","noConnection","swiped","menu","long"],"default":"needsYou"},"handoff":{"editor":"boolean","default":false},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["open","idleOpen","calm","people","space","spaceMenu","spaceEmpty","outside","offline","spaceOffline","noConnection","loading","waitingLong","empty","menu","swiped","answered","invitation","accessRequest","explainerRequest","long"],"default":"open"},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // The cards and rows of each state are in PhoneHome. menu = long press on a finished agent; handoff = a terminal was left open on a computer a moment ago
-    const state = this.props.state ?? 'needsYou';
-    const scrolled = (this.props.scroll ?? 'top') === 'scrolled';
-    const counts = { result: 0, calm: 0, swiped: 0, offline: 0, answered: 2, answeredElsewhere: 2, review: 4, reviewOffline: 1, reviewAnswered: 3, failure: 4, invitation: 4, accessRequest: 4, explainerRequest: 4, longOptions: 4, long: 5 };
-    const badge = counts[state] ?? 3;
-    const menu = state === 'menu';
-    return {
-      theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', home: menu ? 'needsYou' : state, handoff: this.props.handoff ?? false,
-      scrolled, menu, badge: String(badge), answered: state === 'answered', shortTitle: badge ? badge + ' need you' : 'Home',
-      content: 'position: absolute; left: 0; right: 0; top: 108px;' + (scrolled ? ' transform: translateY(-120px);' : ''),
-      edge: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: 128px; pointer-events: none; background: linear-gradient(var(--surface-grouped) 60%, transparent);',
-      bar: 'position: absolute; left: 0; right: 0; top: 54px; z-index: 3; height: 52px; box-sizing: border-box; display: flex; align-items: center; padding: 0 16px;',
-      inlineTitle: 'position: absolute; left: 50%; transform: translateX(-50%); font-size: 17px; line-height: 22px; font-weight: 600;',
-      settings: 'width: 44px; height: 44px; box-sizing: border-box; display: grid; place-items: center; padding: 0; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg);',
-      notice: 'display: flex; align-items: center; gap: 12px; margin: 0 21px -8px; padding: 10px 10px 10px 18px; border-radius: 26px; background: var(--surface-modal); box-shadow: var(--elevation-overlay);',
-      menuItems: [
-        { label: 'Pin', icon: 'M12 17v5M9 10.760a2 2 0 0 1-1.110 1.790l-1.780.900A2 2 0 0 0 5 15.240V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.760a2 2 0 0 0-1.110-1.790l-1.780-.900A2 2 0 0 1 15 10.760V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z' },
-        { label: 'Mark as unread', icon: 'M12 7a5 5 0 1 0 0 10 5 5 0 1 0 0-10z' },
-        { label: 'Remind in 1 hour', icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 7v5l3 2' },
-        { label: 'Mute', icon: 'M8.700 3A6 6 0 0 1 18 8a21.300 21.300 0 0 0 .600 5M17 17H3s3-2 3-9a4.670 4.670 0 0 1 .300-1.700M10.300 21a1.940 1.940 0 0 0 3.400 0M2 2l20 20' }
-      ]
-    };
+    // The states are explained on PhoneTerminals
+    return { theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', state: this.props.state ?? 'open', scroll: this.props.scroll ?? 'top' };
   }
 }
 </script>

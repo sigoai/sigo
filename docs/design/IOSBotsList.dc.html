@@ -16,65 +16,57 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- Bots (decision 0177): a list of chats. A Bot has its dots, its name and the last thing it said, and one mark at the right -->
+<!-- Bots (decision 0234): a list of chats, always in the order in which they were made, so each one is where it was. A Bot has its dots, its name and what it asks or does, and the same marks as a row of Terminals -->
 <div class="{{themeClass}}" style="{{s.page}}">
   <main aria-label="Bots" style="{{content}}">
-    <h1 style="{{s.title}}">Bots</h1>
     <sc-if value="{{note}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.note}}">{{note}}</p></sc-if>
     <sc-if value="{{limit}}" hint-placeholder-val="{{ false }}">
       <!-- One message for the page, then each Bot that is affected says so in its row -->
-      <section aria-label="Cloud time" style="{{s.list}} margin-top: 16px; padding: 18px; display: flex; flex-direction: column; gap: 4px">
-        <h2 style="margin: 0; font-size: 17px; line-height: 22px; font-weight: 600">Today’s cloud time is used up</h2>
-        <p style="margin: 0; font-size: 15px; line-height: 20px; color: var(--fg-muted)">Iris goes on tomorrow. With more cloud time it goes on now.</p>
+      <section aria-label="Cloud time" style="margin: 4px 16px 8px; padding: 16px 18px 18px; border-radius: 28px; background: var(--surface-card-plain); display: flex; flex-direction: column; gap: 4px">
+        <h2 style="margin: 0; {{s.strong}}">Today’s cloud time is used up</h2>
+        <p style="margin: 0; {{s.small}} color: var(--fg-muted)">Iris goes on tomorrow. With more cloud time it goes on now.</p>
         <button type="button" style="{{s.plain}} margin-top: 12px">See plans</button>
       </section>
     </sc-if>
-    <sc-if value="{{rows}}" hint-placeholder-val="{{ true }}">
-      <div style="{{s.list}} margin-top: 16px">
-        <sc-for list="{{rows}}" as="r" hint-placeholder-count="3">
-          <button type="button" aria-label="{{r.label}}" style="{{r.style}}">
-            <sc-if value="{{r.who}}" hint-placeholder-val="{{ true }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{r.who}}" letter="{{r.letter}}" quiet="{{r.off}}" size="40" hint-size="40px,40px"></dc-import></sc-if>
-            <sc-if value="{{r.icon}}" hint-placeholder-val="{{ false }}"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="{{r.icon}}"></path></svg></sc-if>
-            <span style="{{r.body}}">
-              <span style="display: flex; align-items: center; gap: 8px">
-                <span style="{{r.nameStyle}}">{{r.name}}</span>
-                <sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span></sc-if>
-                <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 9.14px; height: 16px"><dc-import name="StateMark" theme="{{theme}}" platform="{{platform}}" size="16" state="working" hint-size="9px,16px"></dc-import></span></sc-if>
-                <sc-if value="{{r.time}}" hint-placeholder-val="{{ false }}"><time style="flex: none; font-size: 13px; line-height: 18px; color: var(--fg-muted); font-variant-numeric: tabular-nums">{{r.time}}</time></sc-if>
-              </span>
-              <span style="{{r.lineStyle}}">{{r.line}}</span>
-            </span>
-          </button>
-        </sc-for>
-      </div>
-    </sc-if>
+    <sc-for list="{{rows}}" as="r" hint-placeholder-count="3">
+      <button type="button" aria-label="{{r.label}}" aria-current="{{r.current}}" style="{{s.row}}{{r.style}}">
+        <span style="position: relative; flex: none; height: 44px"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{r.who}}" quiet="{{r.off}}" size="44" hint-size="44px,44px"></dc-import><sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.dot}}"></span></sc-if></span>
+        <span style="flex: 1; min-width: 0">
+          <span style="display: flex; align-items: center; gap: 8px"><span style="{{r.nameStyle}}">{{r.name}}</span>
+            <sc-if value="{{r.time}}" hint-placeholder-val="{{ false }}"><span style="{{s.time}}">{{r.time}}</span></sc-if>
+            <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 9.14px; height: 16px"><dc-import name="StateMark" theme="{{theme}}" platform="{{platform}}" size="16" state="working" hint-size="9px,16px"></dc-import></span></sc-if>
+          </span>
+          <span style="{{r.lineStyle}}">{{r.line}}</span>
+        </span>
+      </button>
+    </sc-for>
     <sc-if value="{{loading}}" hint-placeholder-val="{{ false }}">
-      <div aria-hidden="true" style="{{s.list}} margin-top: 16px"><sc-for list="{{shapes}}" as="b" hint-placeholder-count="3"><div style="height: 76px; display: flex; align-items: center; gap: 14px; padding: 0 16px"><span style="width: 40px; height: 40px; border-radius: 999px; background: var(--fill-strong)"></span><span style="display: flex; flex-direction: column; gap: 10px"><span style="{{b.a}}"></span><span style="{{b.b}}"></span></span></div></sc-for></div>
+      <sc-for list="{{shapes}}" as="b" hint-placeholder-count="3"><div aria-hidden="true" style="height: 68px; display: flex; align-items: center; gap: 14px; padding: 0 20px"><span style="width: 44px; height: 44px; border-radius: 999px; background: var(--fill-strong)"></span><span style="display: flex; flex-direction: column; gap: 10px"><span style="{{b.a}}"></span><span style="{{b.b}}"></span></span></div></sc-for>
     </sc-if>
   </main>
   <sc-if value="{{empty}}" hint-placeholder-val="{{ false }}">
     <!-- Nothing here yet (rule T10): what a Bot is good for, and the one button that makes one. The bar does not repeat it -->
     <div style="{{emptyBox}}">
-      <h2 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: {{emptyWeight}}; text-wrap: balance">A Bot watches something for you</h2>
-      <p style="margin: 0; font-size: 17px; line-height: 24px; color: var(--fg-muted); text-wrap: pretty">New errors, pull requests or a nightly check. It does the work and tells you when it needs you.</p>
-      <button type="button" style="{{s.filled}} margin-top: 14px">New Bot</button>
+      <div style="width: 330px; height: 330px; flex: none; margin: -40px 0 -52px"><div style="width: 480px; transform: scale(.6875); transform-origin: 0 0"><dc-import name="EmptyArt" theme="{{theme}}" shape="mark" hint-size="480px,480px"></dc-import></div></div>
+      <h2 style="margin: 0; {{s.strong}} text-wrap: balance">A Bot watches something for you</h2>
+      <p style="margin: 4px 0 0; {{s.small}} color: var(--fg-muted); text-wrap: pretty">New errors, pull requests or a nightly check. It does the work and tells you when it needs you.</p>
+      <button type="button" style="{{s.filled}} margin-top: 18px">New Bot</button>
     </div>
   </sc-if>
 
-  <!-- The system's bar (rule T7): transparent, pinned, one action for this page. Android keeps Search here (rule T1) -->
+  <!-- The same bar as on Terminals, with one action. Android keeps Search here -->
   <header aria-label="Bots bar" style="{{s.bar}}">
-    <span style="flex: 1; font-size: 17px; line-height: 22px; font-weight: 600; text-align: center; padding-left: 44px">{{inline}}</span>
-    <sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Search" style="{{s.barButton}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 1 0 0-13zM15.500 15.500 20 20"></path></svg></button></sc-if>
-    <sc-if value="{{canAdd}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="New Bot" style="{{s.barButton}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button></sc-if>
+    <h1 style="{{s.title}}">Bots</h1>
+    <sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Search" style="{{s.barButton}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 1 0 0-13zM16 16l4 4"></path></svg></button></sc-if>
+    <sc-if value="{{canAdd}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="New Bot" style="{{s.barButton}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button></sc-if>
   </header>
-  <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="{{s.edge}}"></div></sc-if>
 
   <div style="position: absolute; left: 0; right: 0; bottom: 0; z-index: 3">
-    <dc-import name="PhoneTabs" theme="{{theme}}" platform="{{platform}}" tab="bots" badge="{{badge}}" hint-size="100%,170px"></dc-import>
+    <sc-if value="{{tabs}}" hint-placeholder-val="{{ true }}"><dc-import name="PhoneTabs" theme="{{theme}}" platform="{{platform}}" tab="bots" terminals="{{terminals}}" bots="{{waiting}}" hint-size="100%,104px"></dc-import></sc-if>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["populated","empty","localOffline","quotaExhausted","noConnection","loading","long"],"default":"populated"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["populated","empty","localOffline","quotaExhausted","noConnection","loading","long"],"default":"populated"},"w":{"editor":null},"h":{"editor":null},"top":{"editor":null},"open":{"editor":null},"tabs":{"editor":null},"plus":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -83,22 +75,20 @@ class Component extends DCLogic {
     const state = this.props.state ?? 'populated';
     const ios = platform === 'ios';
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
-    const radius = ios ? 26 : 24, med = ios ? 600 : 500;
+    const med = ios ? 600 : 500, body = ios ? 17 : 16, tap = ios ? 44 : 48, top = Number(this.props.top ?? (ios ? 54 : 40)), head = ios ? 52 : 56;
+    // The same props as on PhoneTerminals
+    const w = Number(this.props.w ?? 390), h = Number(this.props.h ?? 844), at = this.props.open ?? '';
     const one = 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
-    // The same row as on Home: the name is 600 while it needs you or was not opened yet; the separator starts at the text
-    const row = (r, i, all) => {
-      const off = !!r.off;
-      return { who: '', icon: '', letter: '', time: '', needs: false, runs: false, ...r, off,
-        label: [r.name, r.needs ? 'Needs you' : r.runs ? 'Working' : r.time ? 'Done ' + r.time + ' ago' : '', r.line].filter(Boolean).join(', '),
-        style: 'width: 100%; min-height: 76px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 0 16px 0 16px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;',
-        body: 'flex: 1; min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 11px 16px 11px 0; margin-right: -16px;' + (i < all.length - 1 ? ' box-shadow: inset 0 -.5px 0 var(--line-hair);' : ''),
-        nameStyle: 'flex: 1; ' + one + ' font-size: 17px; line-height: 22px; font-weight: ' + (r.needs || r.time ? med : 400) + ';' + (off ? ' color: var(--fg-muted);' : ''),
-        lineStyle: one + ' font-size: 15px; line-height: 20px; color: ' + (off ? 'var(--fg-muted)' : 'var(--fg-muted)') + ';' };
-    };
+    const text = 'font-size: ' + (ios ? 15 : 14) + 'px; line-height: 20px;', strong = 'font-size: ' + body + 'px; line-height: 22px; font-weight: ' + med + ';';
+    // Names are all alike: what is new is told by the dot, the time and the line, not by a weight
+    const row = (r) => ({ time: '', needs: false, runs: false, off: false, ...r, current: r.name === at ? 'page' : 'false', style: r.name === at ? ' width: calc(100% - 16px); margin: 0 8px; padding: 10px 12px; border-radius: 16px; background: var(--fill-selected);' : '',
+      label: [r.name, r.needs ? 'needs you' : r.runs ? 'working' : r.off ? 'offline' : '', r.line, r.time].filter(Boolean).join(', '),
+      nameStyle: 'flex: 1; ' + one + ' ' + strong + (r.off ? ' color: var(--fg-muted);' : ''),
+      lineStyle: 'display: block; ' + one + ' ' + text + ' color: var(' + (r.needs ? '--fg' : '--fg-muted') + ');' });
     const still = state === 'noConnection', offline = state === 'localOffline', limit = state === 'quotaExhausted';
-    const iris = limit ? { who: 'iris', name: 'Iris', line: 'Paused until tomorrow', off: true } : { who: 'iris', name: 'Iris', line: 'Add an index to the orders table?', needs: true };
+    const iris = limit ? { who: 'iris', name: 'Iris', line: 'Paused until tomorrow', off: true } : { who: 'iris', name: 'Iris', line: 'Add an index to the orders table?', needs: true, time: '9m' };
     const sentry = offline ? { who: 'sentry', name: 'Sentry on-call', line: 'Mac mini is offline · 2 errors wait', off: true } : { who: 'sentry', name: 'Sentry on-call', line: 'Tracing checkout error 8F21', runs: !still };
-    const bots = [iris, sentry, { who: 'acceptance', name: 'PR acceptance', line: 'Nothing new to check' }];
+    const bots = [iris, sentry, { who: 'acceptance', name: 'PR acceptance', line: 'Nothing to do' }];
     if (state === 'long') bots.push(
       { who: 'sentry', name: 'Nightly dependency updates for every package in the repository', line: 'Updated 14 packages, two wait for a new major version', time: '6h' },
       { who: 'acceptance', name: 'Release notes', line: 'The draft for 0.2.0 is ready to read', time: '1d' },
@@ -108,20 +98,22 @@ class Component extends DCLogic {
     const list = ['empty', 'loading'].includes(state) ? null : bots.map(row);
     const bar = (w, h) => 'display: block; width: ' + w + 'px; height: ' + h + 'px; border-radius: 999px; background: var(--fill-strong);';
     return {
-      theme, platform, android: !ios, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), rows: list, limit, empty: state === 'empty', loading: state === 'loading', canAdd: state !== 'empty', scrolled: false, inline: '',
+      theme, platform, android: !ios, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), rows: list ?? [], limit, empty: state === 'empty', loading: state === 'loading', canAdd: state !== 'empty' && this.props.plus !== 'false', tabs: this.props.tabs !== 'false',
       shapes: [[96, 210], [132, 180], [118, 150]].map(([a, b]) => ({ a: bar(a, 14), b: bar(b, 12) })),
       note: still ? 'No connection. This is from 2 minutes ago.' : '',
-      badge: state === 'empty' || state === 'loading' ? '0' : limit ? '2' : '3', emptyWeight: ios ? 700 : 400,
-      emptyBox: 'position: absolute; left: 24px; right: 24px; bottom: ' + (ios ? 184 : 176) + 'px; display: flex; flex-direction: column; gap: 8px;',
-      content: 'position: absolute; left: 0; right: 0; top: ' + (ios ? 108 : 100) + 'px;',
+      waiting: limit || !list ? '0' : '1', terminals: state === 'empty' || state === 'loading' ? '0' : '2',
+      emptyBox: 'position: absolute; left: 20px; right: 20px; top: ' + (top + head) + 'px; bottom: 124px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;',
+      content: 'position: absolute; left: 0; right: 0; top: ' + (top + head) + 'px;',
       s: {
-        page: 'position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: ' + font + '; -webkit-font-smoothing: antialiased;',
-        bar: 'position: absolute; left: 0; right: 0; top: ' + (ios ? 54 : 40) + 'px; z-index: 3; height: ' + (ios ? 52 : 56) + 'px; box-sizing: border-box; display: flex; align-items: center; padding: 0 ' + (ios ? 16 : 4) + 'px;',
-        barButton: ios ? "width: 44px; height: 44px; flex: none; box-sizing: border-box; display: grid; place-items: center; padding: 0; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg);" : 'width: 48px; height: 48px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg);',
-        edge: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: 124px; pointer-events: none; background: linear-gradient(var(--surface-grouped) 70%, transparent);',
-        title: 'margin: 0; ' + (ios ? 'padding: 4px 20px 0; font-size: 34px; line-height: 41px; font-weight: 700; letter-spacing: .004em;' : 'padding: 4px 20px 0; font-size: 28px; line-height: 36px; font-weight: 400;'),
-        note: 'margin: 4px 20px 0; font-size: 15px; line-height: 20px; color: var(--fg-muted);',
-        list: 'margin: 0 16px; overflow: hidden; border-radius: ' + radius + 'px; background: var(--surface-card);',
+        small: text, strong,
+        page: 'position: relative; width: ' + w + 'px; height: ' + h + 'px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: ' + font + '; -webkit-font-smoothing: antialiased;',
+        bar: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: ' + (top + head) + 'px; box-sizing: border-box; display: flex; align-items: center; padding: ' + top + 'px ' + (ios ? 9 : 4) + 'px 0 20px; background: linear-gradient(var(--surface-canvas) 88%, transparent);',
+        barButton: 'width: ' + tap + 'px; height: ' + tap + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fg);',
+        title: 'flex: 1; margin: 0; font-size: ' + (ios ? 18 : 22) + 'px; line-height: 24px; font-weight: ' + (ios ? 600 : 400) + ';',
+        note: 'margin: 0; padding: 4px 20px 6px; ' + text + ' color: var(--fg-muted);',
+        row: 'width: 100%; min-height: 68px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 10px 20px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;',
+        time: 'flex: none; font-size: 14px; line-height: 20px; color: var(--fg-muted); font-variant-numeric: tabular-nums;',
+        dot: 'position: absolute; right: 0; top: 0; width: 11px; height: 11px; border-radius: 999px; background: var(--status-attention); box-shadow: 0 0 0 2px var(--surface-canvas);',
         plain: 'min-height: ' + (ios ? 50 : 48) + 'px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg); font: inherit; font-size: ' + (ios ? 17 : 14) + 'px; line-height: 22px; font-weight: ' + med + ';',
         filled: 'min-height: ' + (ios ? 50 : 48) + 'px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: ' + (ios ? 17 : 14) + 'px; line-height: 22px; font-weight: ' + med + ';',
       }

@@ -321,8 +321,8 @@ export const DEFAULT_TASK_STATUSES: readonly TaskStatusRow[] = [
   }),
   defaultStatus({
     id: "status_planned",
-    name: "Planned",
-    nameKey: "planned",
+    name: "Todo",
+    nameKey: "todo",
     color: "label-gray",
     category: "unstarted",
     position: 0,
@@ -357,8 +357,8 @@ export const DEFAULT_TASK_STATUSES: readonly TaskStatusRow[] = [
   }),
   defaultStatus({
     id: "status_accepted",
-    name: "Accepted",
-    nameKey: "accepted",
+    name: "Done",
+    nameKey: "done",
     color: "label-green",
     category: "completed",
     position: 0,

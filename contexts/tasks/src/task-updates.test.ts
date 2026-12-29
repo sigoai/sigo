@@ -1,8 +1,8 @@
+import { isSubjectUpdate, subjectUpdateSchema, type SubjectUpdate } from "@sigo/comments/contract";
 import { openNodeSqliteStore } from "@sigo/sqlite-store";
 import { syncChangeFor, WorkspaceStoreKernel } from "@sigo/workspaces/server";
 import { expect, it, onTestFinished } from "vitest";
 
-import { isTaskUpdate, taskUpdateSchema, type TaskUpdate } from "./contract/task-updates.ts";
 import { createTasksWorkspaceModule } from "./server.ts";
 
 const PEOPLE = [
@@ -50,8 +50,8 @@ async function openWorkspace() {
   const updates = async (accountId: string) => {
     const pulled = await kernel.pull({ accountId, sinceSeq: 0 });
     if (pulled.mode !== "snapshot") throw new Error("Expected a snapshot.");
-    const found = pulled.collections.find(({ collection }) => collection === "task_updates");
-    return (found?.items ?? []) as unknown as TaskUpdate[];
+    const found = pulled.collections.find(({ collection }) => collection === "comment_updates");
+    return (found?.items ?? []) as unknown as SubjectUpdate[];
   };
   const changesFor = async (accountId: string, sinceSeq: number) => {
     const pulled = await kernel.pull({ accountId, sinceSeq });
@@ -59,10 +59,10 @@ async function openWorkspace() {
     return pulled.changes;
   };
   const read = async (accountId: string, taskId = "task", mutationId?: string) => {
-    const update = (await updates(accountId)).find(({ id }) => id === taskId);
+    const update = (await updates(accountId)).find(({ subject }) => subject.id === taskId);
     if (!update) throw new Error("Nothing to read.");
-    const payload = { taskIds: [taskId], through: update.through };
-    return mutate(accountId, "tasks.markUpdatesRead", payload, mutationId);
+    const payload = { subjects: [{ kind: "task", id: taskId }], through: update.through };
+    return mutate(accountId, "comments.markUpdatesRead", payload, mutationId);
   };
   await mutate("ada", "tasks.create", { id: "task", title: "Pay suppliers" });
   return {
@@ -75,11 +75,19 @@ async function openWorkspace() {
     read,
     broadcasts,
     comment: (accountId: string, id: string, body = "Why?", more: object = {}) =>
-      mutate(accountId, "tasks.postComment", { id, taskId: "task", body, ...more }),
+      mutate(accountId, "comments.post", {
+        id,
+        subject: { kind: "task", id: "task" },
+        body,
+        ...more,
+      }),
     reply: (accountId: string, id: string, threadId: string, body = "Because", more: object = {}) =>
-      mutate(accountId, "tasks.postComment", { id, threadId, body, ...more }),
+      mutate(accountId, "comments.post", { id, threadId, body, ...more }),
     follow: (accountId: string, following = true) =>
-      mutate(accountId, "tasks.setFollowing", { taskId: "task", following }),
+      mutate(accountId, "comments.setFollowing", {
+        subject: { kind: "task", id: "task" },
+        following,
+      }),
     advance: (ms: number) => {
       now += ms;
     },
@@ -91,7 +99,8 @@ it("tells followers of a comment, and not the person who wrote it", async () => 
   await f.follow("gus");
   await f.comment("bea", "why", "Only **Safari 17** is affected.\n\nMore below.");
   const expected = {
-    id: "task",
+    id: "task:task",
+    subject: { kind: "task", id: "task" },
     mentionedAt: null,
     at: 4_000,
     firstCommentId: "why",
@@ -160,20 +169,20 @@ it("tells the person who gets a Task, until it is taken from them", async () => 
     patch: { assignee: { kind: "member", accountId: "bea" } },
   });
   expect(await f.updates("bea")).toMatchObject([
-    { id: "given", news: { kind: "owner", actorId: "ada" } },
-    { id: "task", news: { kind: "owner", actorId: "ada" } },
+    { id: "task:given", news: { kind: "owner", actorId: "ada" } },
+    { id: "task:task", news: { kind: "owner", actorId: "ada" } },
   ]);
   await f.mutate("ada", "tasks.update", {
     id: "task",
     assignee: { kind: "member", accountId: "cem" },
   });
-  expect(await f.updates("bea")).toMatchObject([{ id: "given" }]);
+  expect(await f.updates("bea")).toMatchObject([{ id: "task:given" }]);
   // Taking a Task oneself is no news.
   await f.mutate("bea", "tasks.update", {
     id: "task",
     assignee: { kind: "member", accountId: "bea" },
   });
-  expect(await f.updates("bea")).toMatchObject([{ id: "given" }]);
+  expect(await f.updates("bea")).toMatchObject([{ id: "task:given" }]);
   expect(await f.updates("cem")).toEqual([]);
 });
 
@@ -201,7 +210,7 @@ it("tells of an edit only the people it names for the first time", async () => {
   await f.follow("gus");
   await f.comment("bea", "why", naming("cem"));
   for (const accountId of ["ada", "cem", "gus"]) await f.read(accountId);
-  await f.mutate("bea", "tasks.editComment", { id: "why", body: naming("cem", "gus", "bea") });
+  await f.mutate("bea", "comments.edit", { id: "why", body: naming("cem", "gus", "bea") });
   expect(await f.updates("ada")).toEqual([]);
   expect(await f.updates("cem")).toEqual([]);
   expect(await f.updates("bea")).toEqual([]);
@@ -209,7 +218,7 @@ it("tells of an edit only the people it names for the first time", async () => {
     { mentionedAt: expect.any(Number), news: { excerpt: "@cem @gus @bea" } },
   ]);
   // Without the name it is no mention any more, and they had read the comment.
-  await f.mutate("bea", "tasks.editComment", { id: "why", body: "Never mind" });
+  await f.mutate("bea", "comments.edit", { id: "why", body: "Never mind" });
   expect(await f.updates("gus")).toMatchObject([
     { mentionedAt: null, news: { excerpt: "Never mind" } },
   ]);
@@ -259,18 +268,24 @@ it("reads what a person was shown on every device, and nothing newer", async () 
   const { seq } = await f.comment("bea", "why");
   const [shown] = await f.updates("ada");
   await f.comment("bea", "again");
-  const payload = { taskIds: ["task", "gone"], through: shown?.through };
-  await f.mutate("ada", "tasks.markUpdatesRead", payload);
+  const payload = {
+    subjects: [
+      { kind: "task", id: "task" },
+      { kind: "task", id: "gone" },
+    ],
+    through: shown?.through,
+  };
+  await f.mutate("ada", "comments.markUpdatesRead", payload);
   expect(await f.updates("ada")).toMatchObject([{ firstCommentId: "again" }]);
 
   const { seq: readAt } = await f.read("ada");
   expect(await f.updates("ada")).toEqual([]);
   const own = (await f.changesFor("ada", seq)).filter(
-    ({ collection }) => collection === "task_updates",
+    ({ collection }) => collection === "comment_updates",
   );
-  expect(own.at(-1)).toMatchObject({ op: "delete", entityId: "task", seq: readAt });
+  expect(own.at(-1)).toMatchObject({ op: "delete", entityId: "task:task", seq: readAt });
   // Reading again changes nothing.
-  await f.mutate("ada", "tasks.markUpdatesRead", payload);
+  await f.mutate("ada", "comments.markUpdatesRead", payload);
   expect(await f.changesFor("ada", readAt)).toEqual([]);
 });
 
@@ -278,10 +293,10 @@ it("undoes a reading for its person only", async () => {
   const f = await openWorkspace();
   await f.comment("bea", "why");
   await f.read("ada", "task", "read-1");
-  await f.mutate("bea", "tasks.undoMarkUpdatesRead", { operationId: "read-1" });
+  await f.mutate("bea", "comments.undoMarkUpdatesRead", { operationId: "read-1" });
   expect(await f.updates("ada")).toEqual([]);
   await f.comment("bea", "again");
-  await f.mutate("ada", "tasks.undoMarkUpdatesRead", { operationId: "read-1" });
+  await f.mutate("ada", "comments.undoMarkUpdatesRead", { operationId: "read-1" });
   expect(await f.updates("ada")).toMatchObject([
     { firstCommentId: "why", news: { commentId: "again" } },
   ]);
@@ -296,8 +311,8 @@ it("takes the text of a deleted comment out of every row, also those that were r
   await f.comment("cem", "new", "hunter3");
   const before = (await f.changesFor("ada", seq - 2)).map((change) => change.seq);
 
-  const deleted = await f.mutate("bea", "tasks.deleteComment", { id: "secret" });
-  await f.mutate("cem", "tasks.deleteComment", { id: "new" });
+  const deleted = await f.mutate("bea", "comments.delete", { id: "secret" });
+  await f.mutate("cem", "comments.delete", { id: "new" });
   expect(deleted.changes.length).toBeGreaterThan(0);
   const stored = JSON.stringify([
     f.store.all("SELECT payload FROM ws_changes"),
@@ -312,12 +327,12 @@ it("takes the text of a deleted comment out of every row, also those that were r
   expect(after.slice(0, before.length)).toEqual(before);
   expect(after).toEqual(after.map((_, index) => (after[0] ?? 0) + index));
 
-  await f.mutate("cem", "tasks.restoreComment", { id: "new" });
+  await f.mutate("cem", "comments.restore", { id: "new" });
   expect(await f.updates("ada")).toMatchObject([{ news: { excerpt: "hunter3" } }]);
-  await f.mutate("cem", "tasks.deleteComment", { id: "new" });
+  await f.mutate("cem", "comments.delete", { id: "new" });
   f.advance(31 * 24 * 60 * 60 * 1000);
   await f.kernel.onAlarm();
-  expect(f.store.all("SELECT excerpt FROM task_comments WHERE id IN ('secret', 'new')")).toEqual([
+  expect(f.store.all("SELECT excerpt FROM comments WHERE id IN ('secret', 'new')")).toEqual([
     { excerpt: null },
     { excerpt: null },
   ]);
@@ -326,9 +341,9 @@ it("takes the text of a deleted comment out of every row, also those that were r
 it("gives everyone the changed start of an edited comment", async () => {
   const f = await openWorkspace();
   const { seq } = await f.comment("bea", "why", "Typo");
-  await f.mutate("bea", "tasks.editComment", { id: "why", body: "x".repeat(400) });
+  await f.mutate("bea", "comments.edit", { id: "why", body: "x".repeat(400) });
   const row = (await f.changesFor("ada", seq)).find(
-    ({ collection }) => collection === "task_updates",
+    ({ collection }) => collection === "comment_updates",
   );
   expect(row).toMatchObject({
     op: "upsert",
@@ -342,8 +357,8 @@ it("hides the news of a deleted Task and brings it back with the Task", async ()
   await f.mutate("cem", "tasks.delete", { id: "task" });
   expect(await f.updates("ada")).toEqual([]);
   const gone = await f.changesFor("ada", seq);
-  expect(gone.filter(({ collection }) => collection === "task_updates")).toMatchObject([
-    { op: "delete", entityId: "task" },
+  expect(gone.filter(({ collection }) => collection === "comment_updates")).toMatchObject([
+    { op: "delete", entityId: "task:task" },
   ]);
   await f.mutate("cem", "tasks.restore", { id: "task" });
   expect(await f.updates("ada")).toMatchObject([{ firstCommentId: "why" }]);
@@ -358,7 +373,7 @@ it("keeps nothing for a person who left, also after they come back", async () =>
   await f.roster("ada", "bea", "cem", "gus");
   expect(await f.updates("bea")).toEqual([]);
   expect(await f.changesFor("bea", seq)).toContainEqual(
-    expect.objectContaining({ collection: "task_updates", op: "delete", entityId: "task" }),
+    expect.objectContaining({ collection: "comment_updates", op: "delete", entityId: "task:task" }),
   );
 });
 
@@ -369,17 +384,17 @@ it("lets no other member learn what is new for a person, or what they have read"
   const acks = [
     await f.comment("bea", "why", naming("ada")),
     await f.read("ada", "task", "read-1"),
-    await f.mutate("ada", "tasks.undoMarkUpdatesRead", { operationId: "read-1" }),
+    await f.mutate("ada", "comments.undoMarkUpdatesRead", { operationId: "read-1" }),
     await f.mutate("cem", "tasks.update", {
       id: "task",
       statusId: "status_in_progress",
       assignee: { kind: "member", accountId: "cem" },
     }),
-    await f.mutate("bea", "tasks.editComment", { id: "why", body: `${naming("ada")} now` }),
-    await f.mutate("bea", "tasks.deleteComment", { id: "why" }),
+    await f.mutate("bea", "comments.edit", { id: "why", body: `${naming("ada")} now` }),
+    await f.mutate("bea", "comments.delete", { id: "why" }),
   ];
   // The person themselves hears of it in all three ways.
-  expect((await f.changesFor("ada", start)).some((c) => c.collection === "task_updates")).toBe(
+  expect((await f.changesFor("ada", start)).some((c) => c.collection === "comment_updates")).toBe(
     true,
   );
   expect(
@@ -395,7 +410,7 @@ it("lets no other member learn what is new for a person, or what they have read"
     actorAccountId: null,
     createdAt: expect.any(Number),
   };
-  const written = f.broadcasts.filter(({ collection }) => collection === "task_updates");
+  const written = f.broadcasts.filter(({ collection }) => collection === "comment_updates");
   expect(written.every(({ audienceAccountId }) => audienceAccountId !== undefined)).toBe(true);
   const privateSeqs = written
     .filter(({ audienceAccountId }) => audienceAccountId === "ada")
@@ -422,18 +437,25 @@ it("lets no other member learn what is new for a person, or what they have read"
 
 it("answers a repeated mutation without the rows of others", async () => {
   const f = await openWorkspace();
-  const payload = { id: "why", taskId: "task", body: naming("ada") };
-  await f.mutate("bea", "tasks.postComment", payload, "post-1");
-  const again = await f.mutate("bea", "tasks.postComment", payload, "post-1");
+  const payload = { id: "why", subject: { kind: "task", id: "task" }, body: naming("ada") };
+  await f.mutate("bea", "comments.post", payload, "post-1");
+  const again = await f.mutate("bea", "comments.post", payload, "post-1");
   expect(again.deduplicated).toBe(true);
   expect(again.changes.map(({ collection }) => collection)).toContain("withheld");
-  expect(again.changes.map(({ collection }) => collection)).not.toContain("task_updates");
+  expect(again.changes.map(({ collection }) => collection)).not.toContain("comment_updates");
 });
 
 it("reads a row without Zod as the contract does", () => {
   const by = { actorId: "bea", actorName: null, via: "Codex" };
   const comment = { kind: "comment", ...by, commentId: "why", excerpt: "" };
-  const row = { id: "task", mentionedAt: null, at: 0, firstCommentId: null, through: 1 };
+  const row = {
+    id: "task:task",
+    subject: { kind: "task", id: "task" },
+    mentionedAt: null,
+    at: 0,
+    firstCommentId: null,
+    through: 1,
+  };
   const rows: unknown[] = [
     { ...row, news: comment },
     { ...row, firstCommentId: "why", news: { kind: "status", ...by, actorName: "Bea", via: null } },
@@ -453,7 +475,7 @@ it("reads a row without Zod as the contract does", () => {
     { ...row, news: { kind: "status", actorName: null, via: null } },
     { ...row, news: { kind: "later", ...by } },
   ];
-  const read = rows.map((raw) => isTaskUpdate(raw));
-  expect(read).toEqual(rows.map((raw) => taskUpdateSchema.safeParse(raw).success));
+  const read = rows.map((raw) => isSubjectUpdate(raw));
+  expect(read).toEqual(rows.map((raw) => subjectUpdateSchema.safeParse(raw).success));
   expect(read.filter(Boolean)).toHaveLength(3);
 });

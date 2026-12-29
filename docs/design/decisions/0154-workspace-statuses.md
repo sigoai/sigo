@@ -7,6 +7,8 @@ date: 2026-12-18
 
 # 0154 Workspace statuses: edit them in place, delete one into another with Undo, choose where Sigo moves Tasks, and see every status in the list
 
+> **Revised 2026-12-29, asked for by the owner**: the default statuses `Planned` and `Accepted` are named `Todo` and `Done`, the names people know from Linear. The review action stays `Accept`, the role stays `accepted`, and the Project status `Planned` keeps its name. Existing Workspaces get the new names, except for a status that members renamed or deleted, or whose new name another status already has.
+
 > **Revised 2026-12-27 by [0214](./0214-wider-kanban-columns.md)**: open Kanban columns are 320 px wide instead of 200 px.
 
 > 2026-12-18, decided by the agent on delegation from the owner under the brief "best user experience, no legacy constraints, large changes are fine, follow best practice"; revised the same day while drawing the boards (see "Revised while drawing"). Builds on [ADR-0088](../../adr/0088-task-statuses-with-roles-and-merge-on-delete.md). Revises [0071](./0071-workspace-statuses-linear-categories.md), [0073](./0073-task-list-and-board-views.md), [0074](./0074-workspace-settings-dialog.md), [0124](./0124-tasks-first-release.md), and [0145](./0145-sub-tasks.md).
@@ -21,7 +23,7 @@ date: 2026-12-18
 
 - The five categories of 0071 stay, in their order. A category sets the glyph's shape: dashed ring, empty ring, ring with a pie, check, cross. In Started the pie grows with the status's position, evenly from a quarter for the first to three quarters for the last.
 - Each status has its own color from the eight label colors. Defaults match today's glyphs: Backlog and Unstarted gray, `In progress` yellow, `In review` blue, `Changes requested` red, Completed green, Canceled gray. The name is always shown next to the glyph, so color never carries meaning alone.
-- Every new Workspace starts with the default set of [ADR-0088](../../adr/0088-task-statuses-with-roles-and-merge-on-delete.md): `Backlog`, `Planned`, `In progress`, `In review`, `Changes requested`, `Accepted`, `Canceled`, and `Duplicate`. `Duplicate` is a second Canceled status and holds the duplicate role, so marking a Task a duplicate never needs a custom status. The boards' `Next up` and `Staging` are Payments' own statuses, not defaults.
+- Every new Workspace starts with the default set of [ADR-0088](../../adr/0088-task-statuses-with-roles-and-merge-on-delete.md): `Backlog`, `Todo`, `In progress`, `In review`, `Changes requested`, `Done`, `Canceled`, and `Duplicate`. `Duplicate` is a second Canceled status and holds the duplicate role, so marking a Task a duplicate never needs a custom status. The boards' `Next up` and `Staging` are Payments' own statuses, not defaults.
 
 ### `Workspace settings` > `Statuses`
 
@@ -54,7 +56,7 @@ date: 2026-12-18
 - A status with no Tasks and no roles is deleted at once, with `Undo`.
 - Otherwise `Delete…` opens the status picker beside the row, its field reading "Move 4 Tasks to…" (or "Move its roles to…" when it has no Tasks), as `Merge into…` does for labels. It lists the statuses it may go to and leaves the others out of the list; when a role limits the choice, a line under the list says why: "It holds Review requests, so it can only go to a Started status." Below it, where the status menu shows a description, the picker says what picking the highlighted status does: "4 Tasks in Staging will show In review." Picking one deletes and moves in one step.
 - The notice reads "Staging deleted / 4 Tasks now show In review." with `Undo`. There is no confirmation dialog.
-- `Delete…` is disabled, with the reason in its tooltip and under the menu, when no status can take its place: "Accepted is the only Completed status. Add another before deleting it."
+- `Delete…` is disabled, with the reason in its tooltip and under the menu, when no status can take its place: "Done is the only Completed status. Add another before deleting it."
 - Task timelines keep naming the deleted status for moves made before it was deleted. Deleting adds no line to its Tasks.
 
 ### Task list, Kanban, and menus
@@ -88,7 +90,7 @@ Web and Desktop. The `sigo` CLI resolves status names through deletes and uses t
 
 Drawing the boards on 2026-12-18 changed these rules:
 
-- **List order inside a category.** The first draft kept the settings order inside each category. With category order Started, Unstarted, Backlog, that put `In progress` above `Staging` and `Planned` above `Next up`, so the list ran in two directions at once. Open categories now read from their last status to their first, as Linear does, and Kanban keeps the settings order.
+- **List order inside a category.** The first draft kept the settings order inside each category. With category order Started, Unstarted, Backlog, that put `In progress` above `Staging` and `Todo` above `Next up`, so the list ran in two directions at once. Open categories now read from their last status to their first, as Linear does, and Kanban keeps the settings order.
 - **Kanban width.** One column per status gives the Payments sample seven open columns; sharing the width left 148 px per card, too narrow for a title and two labels. Columns keep 200 px and scroll; the closed columns stay at the right edge as narrow columns, like `No labels` on the label board.
 - **Pie steps.** "The pie grows with the position" did not say how much; four Started statuses need four distinct pies at 14 px. They now step evenly from a quarter to three quarters.
 - **Sub-task nesting.** 0145 nested sub-tasks inside status categories. Grouping by status means a sub-task nests only inside its own status group; the display option is named `Status`.

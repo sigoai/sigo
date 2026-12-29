@@ -5,13 +5,13 @@ import { z } from "zod";
 import { createTestAccount, type TestAccount } from "../../../apps/server/test/accounts.ts";
 import type { TestService } from "../../../apps/server/test/service.ts";
 import { addWorkspaceMember } from "../../../apps/server/test/workspaces.ts";
+import { POST_COMMENT_MUTATION } from "../../../contexts/comments/src/contract.ts";
 import {
   CREATE_DOCUMENT_MUTATION,
   DELETE_DOCUMENT_MUTATION,
 } from "../../../contexts/documents/src/contract.ts";
 import {
   ARCHIVE_TASK_LABEL_MUTATION,
-  POST_TASK_COMMENT_MUTATION,
   CREATE_TASK_LABEL_MUTATION,
   CREATE_TASK_MUTATION,
   CREATE_TASK_STATUS_MUTATION,
@@ -235,9 +235,9 @@ class DemoSeeder {
           index === path.length - 1 && { via: task.via.agent, reason: task.via.reason }),
       });
     for (const [author, body] of task.comments ?? [])
-      await this.#mutate(author, POST_TASK_COMMENT_MUTATION, {
+      await this.#mutate(author, POST_COMMENT_MUTATION, {
         id: randomUUID(),
-        taskId: id,
+        subject: { kind: "task", id: id },
         body,
       });
     if (task.deleted) await this.#mutate("ada", DELETE_TASK_MUTATION, { id });

@@ -125,7 +125,7 @@ export function TaskListRow({
       ? `${workspaceKey}-${String(task.number)}`
       : (task.identifier ?? `${workspaceKey}-${String(task.number)}`);
   const identifierAria = isPendingNumber ? "Number pending" : displayIdentifier;
-  const statusName = status?.name ?? "Planned";
+  const statusName = status?.name ?? "Todo";
   const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
   const depth = hierarchy?.depth ?? 0;
   const indent = Math.min(depth, 3) * 6 + (selection ? 7 : 0);

@@ -20,7 +20,7 @@ async function verifyLabelSettings(browser: Browser, platform: ProjectPlatform) 
     });
     for (const [id, title, statusId] of [
       ["open", "Open checkout", "status_planned"],
-      ["accepted", "Accepted checkout", "status_accepted"],
+      ["accepted", "Done checkout", "status_accepted"],
       ["canceled", "Canceled checkout", "status_canceled"],
       ["deleted", "Deleted checkout", "status_planned"],
     ] as const) {
@@ -87,8 +87,8 @@ async function verifyLabelSettings(browser: Browser, platform: ProjectPlatform) 
     await expect(task).toBeVisible();
     await expect(taskViewTab(member, "All tasks")).toHaveAttribute("aria-current", "page");
     await expect(member.getByRole("button", { name: "Labels any of Payments" })).toBeVisible();
-    await member.getByRole("button", { name: /Accepted\s*1/ }).click();
-    await expect(member.getByRole("link", { name: /Accepted checkout/ })).toBeVisible();
+    await member.getByRole("button", { name: /Done\s*1/ }).click();
+    await expect(member.getByRole("link", { name: /Done checkout/ })).toBeVisible();
     await member.getByRole("button", { name: /Canceled\s*1/ }).click();
     await expect(member.getByRole("link", { name: /Canceled checkout/ })).toBeVisible();
     await expect(member.getByText("Deleted checkout", { exact: true })).toHaveCount(0);
