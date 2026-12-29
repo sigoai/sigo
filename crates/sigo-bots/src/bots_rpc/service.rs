@@ -35,7 +35,6 @@ impl BotsServiceState {
         Ok(ListBotsResponse {
             environment_id: self.core.environment_id.to_string(),
             revision: self.current_revision(),
-            first_bot: self.describe_first_bot(&bots).await,
             bots: bots.into_iter().map(Into::into).collect(),
         })
     }

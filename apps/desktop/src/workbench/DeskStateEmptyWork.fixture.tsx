@@ -143,6 +143,7 @@ const sidebarInbox = signal<SidebarInboxSliceVm>({
   connected: initialKind !== "noCore",
   problem: null,
   inboxCollapsed: false,
+  needsYouCount: 0,
   hasFallback: false,
   fallback: [],
   groups: [],
@@ -198,7 +199,7 @@ mount(() => (
   <Window
     id={FIXTURE_WINDOW_ID}
     title="Sigo"
-    titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 10, y: 23 } }}
+    titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 18, y: 23 } }}
     defaultSize={{ width: 1440, height: 900 }}
   >
     {() => (
@@ -206,7 +207,7 @@ mount(() => (
         snapshot={fixtureShellSignals(shellSnap)}
         windowChrome={windowChrome}
         sidebarSpaces={sidebarSpaces}
-        sidebarBots={() => makeFixtureBotsSlice("signedOut")}
+        sidebarBots={() => makeFixtureBotsSlice("signedOut", "off", false, false, false)}
         sidebarInbox={sidebarInbox}
         computerSnapshot={computerSnap}
         {...keptChrome}

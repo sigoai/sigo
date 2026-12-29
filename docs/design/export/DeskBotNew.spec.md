@@ -3,7 +3,7 @@
 # Desktop · New Bot (DeskBotNew)
 
 - Source: [DeskBotNew.dc.html](../DeskBotNew.dc.html)
-- Source hash: `sha256:b0e4622f12049342`
+- Source hash: `sha256:5db9586bac12ba99`
 - Page title: Desktop · New Bot
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -15,7 +15,6 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
-| `others` | data | — | — |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
 | `state` | enum | ready / places / models / cloud / noModel / freePlan / offline / creating / failed / opening / unreachable / first / firstNoModel | "ready" |
@@ -26,8 +25,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | platform=desktop, state=ready / cloud / freePlan / offline | desktop | partial | 0 |
 | platform=desktop, state=models / noModel | desktop | partial | 1 |
-| platform=desktop, state=first | desktop | partial | 1 |
-| platform=desktop, state=firstNoModel | desktop | partial | 1 |
+| platform=desktop, state=first | desktop | partial | 0 |
+| platform=desktop, state=firstNoModel | desktop | partial | 0 |
 | platform=web, state=ready | web | partial | 0 |
 | platform=desktop, state=opening / unreachable | desktop | implemented | 0 |
 | platform=desktop, state=creating / failed | desktop | not-started | 0 |
@@ -68,7 +67,7 @@ State screenshots (run `pnpm design:render DeskBotNew` into `docs/design/export/
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, platform={{platform}}, bots={{shellBots}}, bot-add={{botAdd}}, bot-selected={{botSelected}}, offline-machine={{offlineMachine}})
+- **DeskShell** (theme={{theme}}, platform={{platform}}, bot-add={{botAdd}}, bot-selected={{botSelected}}, offline-machine={{offlineMachine}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.who}}, size=16)
 - **ModelNeededCard** (theme={{theme}}, kind=noModel, bot=Nova)
 - **ChatComposer** (theme={{theme}}, bare={{ true }}, part=field, who=Nova, state=idle, off={{needsModel}})

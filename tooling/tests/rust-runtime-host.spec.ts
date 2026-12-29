@@ -86,14 +86,11 @@ test("unconfigured Computer never spawns Runtime, then wakes on demand for Bots 
 
     const owner = await localOwnerFetch(stateDir, origin);
 
-    // 2. The Bots of a computer without one need no Runtime (ADR-0118); the first request for its data wakes it.
+    // 2. First Bots request wakes Runtime on demand.
     const emptyListRes = await owner("/api/bots", {});
     expect(emptyListRes.status).toBe(200);
     const emptyList = listBotsResponseSchema.parse(await emptyListRes.json());
     expect(emptyList.bots).toEqual([]);
-    expect(emptyList.firstBot?.name).toBe("Nova");
-    expect(runtimeChildPids(daemonPid)).toEqual([]);
-    expect((await owner("/api/skills/list", {})).status).toBe(200);
     const initialPids = runtimeChildPids(daemonPid);
     expect(initialPids).toHaveLength(1);
     const firstPid = initialPids[0]!;
@@ -198,7 +195,7 @@ test("unavailable Runtime returns structured runtime_unavailable and surfaces de
     const origin = await daemon.origin;
 
     const owner = await localOwnerFetch(stateDir, origin);
-    const failed = await owner("/api/skills/list", {});
+    const failed = await owner("/api/bots", {});
     expect(failed.status).toBe(503);
     expect(await failed.json()).toEqual({ error: "runtime_unavailable" });
 
@@ -290,7 +287,7 @@ test("SIGKILLing Runtime leaves live attached local terminal output byte-for-byt
       expect(control.take).toBe("taken");
 
       // Wake Runtime while live terminal is attached.
-      expect((await owner("/api/skills/list", {})).status).toBe(200);
+      expect((await owner("/api/bots", {})).status).toBe(200);
       const pidsBefore = runtimeChildPids(daemonPid);
       expect(pidsBefore).toHaveLength(1);
       const killedPid = pidsBefore[0]!;

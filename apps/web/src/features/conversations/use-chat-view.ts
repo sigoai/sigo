@@ -15,6 +15,11 @@ function accountOf({ target }: EnvironmentClient): PaletteAccount {
   return { origin, accountId: webSnapshotAccount(origin) ?? SIGNED_OUT_PALETTE_ACCOUNT };
 }
 
+/** The next time this terminal opens, it shows its Chat. */
+export function openAsChat(client: EnvironmentClient, reference: TerminalReference): void {
+  recordChatView(accountOf(client), reference, true);
+}
+
 /** Terminal or Chat, as the person chose for this terminal on this browser. */
 export function useChatView(
   client: EnvironmentClient,

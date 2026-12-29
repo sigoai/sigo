@@ -8,7 +8,6 @@ import {
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 async function verifyTaskAttribution(browser: Browser, platform: ProjectPlatform) {
   const fixture = await startProjectAcceptance(browser, platform);
@@ -60,7 +59,7 @@ async function verifyTaskAttribution(browser: Browser, platform: ProjectPlatform
     });
 
     const page = await fixture.openMember();
-    await workspacePageRow(page, "Tasks").click();
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     await page.getByRole("link", { name: /Fix Safari pay click/ }).click();
     const activity = page.getByRole("region", { name: "Activity", exact: true });
     const labelRows = activity.locator('[data-event-kind="labels_changed"]');

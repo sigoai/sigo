@@ -1,15 +1,12 @@
 use sigo_types::id::{BotId, ConversationId, OperationId, TurnId};
 
-use crate::store::InsertBotRecord;
-
-use super::store::InsertUserTurnOutcome;
 use super::{
     BotConversationItem, BotSummary, Duration, InsertUserTurnInput, OutsideMessage,
     TurnCommandError, TurnEngine, TurnReply, bot_item_to_json, bot_summary_to_json,
     scrub_webhook_tokens, short_hex_12, truncate_preview, wrap_untrusted_content,
 };
 
-pub(crate) struct SentMessage {
+pub(super) struct SentMessage {
     pub bot: BotSummary,
     pub turn_id: TurnId,
     pub user_item: BotConversationItem,
@@ -57,7 +54,7 @@ impl TurnEngine {
             return Err(TurnCommandError::BotPaused(bot.name));
         }
 
-        self.require_ready_model(&bot_id, &bot.name).await?;
+        self.require_ready_model(&bot_id, &bot).await?;
 
         if outside.is_some()
             && !self
@@ -67,72 +64,6 @@ impl TurnEngine {
         {
             return Err(TurnCommandError::ModelNotIsolated);
         }
-        let input = self
-            .prepare_message(bot_id, op_id, text, source, quote, outside)
-            .await?;
-        let _admission = self.admission(&input.conversation_id).lock_owned().await;
-        let outcome = self
-            .core
-            .turn_store
-            .insert_user_turn_and_message(input)
-            .await?
-            .accepted()?;
-
-        if outcome.replayed {
-            return Ok(SentMessage {
-                bot: outcome.bot,
-                turn_id: outcome.turn.id,
-                user_item: outcome.user_item,
-                steered: outcome.steered,
-            });
-        }
-
-        if let Some((_, said)) = outside {
-            self.overheard.add(&outcome.turn.id, said.overheard);
-        }
-        Ok(self.announce_message(text, outcome).await)
-    }
-
-    /// Stores a new Bot with the first message to it in one step, so a call that ends early leaves
-    /// both or nothing. The model of the Bot must be chosen before.
-    pub(crate) async fn submit_first_message(
-        &self,
-        bot: InsertBotRecord,
-        op_id: OperationId,
-        text: &str,
-    ) -> Result<SentMessage, TurnCommandError> {
-        self.require_ready_model(&bot.id, &bot.name).await?;
-        let input = self
-            .prepare_message(
-                bot.id.clone(),
-                op_id,
-                text,
-                super::MessageSource::TrustedDevice,
-                None,
-                None,
-            )
-            .await?;
-        let _admission = self.admission(&input.conversation_id).lock_owned().await;
-        let outcome = self
-            .core
-            .turn_store
-            .insert_bot_with_first_message(bot, input)
-            .await?
-            .accepted()?;
-        Ok(self.announce_message(text, outcome).await)
-    }
-
-    async fn prepare_message(
-        &self,
-        bot_id: BotId,
-        op_id: OperationId,
-        text: &str,
-        source: super::MessageSource,
-        quote: Option<&str>,
-        outside: Option<(&ConversationId, &OutsideMessage<'_>)>,
-    ) -> Result<InsertUserTurnInput, TurnCommandError> {
-        let conversation =
-            outside.map_or_else(|| ConversationId::owner(&bot_id), |(id, _)| id.clone());
         let now_ms = self.core.now_ms();
         let turn_id: TurnId = format!("turn_{}", short_hex_12()).parse()?;
         let (raw_prompt_text, tainted, taint_source) =
@@ -174,10 +105,11 @@ impl TurnEngine {
             (tainted, taint_source)
         };
 
-        Ok(InsertUserTurnInput {
+        let turn_store = &self.core.turn_store;
+        let input = InsertUserTurnInput {
             conversation_id: conversation,
             speaker: outside.map(|(_, said)| said.speaker.to_owned()),
-            bot_id,
+            bot_id: bot_id.clone(),
             turn_id,
             operation_id: op_id,
             display_text,
@@ -190,12 +122,25 @@ impl TurnEngine {
             reply_to_title: None,
             reply: TurnReply::after_message(outside.is_none_or(|(_, said)| said.mentioned)),
             now_ms,
-        })
-    }
+        };
+        let _admission = self.admission(&input.conversation_id).lock_owned().await;
+        let outcome = turn_store
+            .insert_user_turn_and_message(input)
+            .await?
+            .accepted()?;
 
-    /// Tells the clients about a stored message and starts its turn.
-    async fn announce_message(&self, text: &str, outcome: InsertUserTurnOutcome) -> SentMessage {
-        let bot_id = &outcome.bot.id;
+        if outcome.replayed {
+            return Ok(SentMessage {
+                bot: outcome.bot,
+                turn_id: outcome.turn.id,
+                user_item: outcome.user_item,
+                steered: outcome.steered,
+            });
+        }
+
+        if let Some((_, said)) = outside {
+            self.overheard.add(&outcome.turn.id, said.overheard);
+        }
         if let Some(marker) = &outcome.reset {
             self.emit_reset_marker(marker);
         }
@@ -204,7 +149,7 @@ impl TurnEngine {
         self.emit_event(
             "conversation_item",
             rev,
-            Some(bot_id),
+            Some(&bot_id),
             &serde_json::json!({
                 "kind": "conversation_item",
                 "revision": rev,
@@ -220,27 +165,27 @@ impl TurnEngine {
                 "kind": "turn_steered",
                 "id": format!("steer_{}", short_hex_12()),
                 "summary": format!("Steered active turn with: {}", truncate_preview(text, 80)),
-                "createdAt": self.core.now_ms(),
+                "createdAt": now_ms,
             });
-            self.push_live_activity(bot_id, &outcome.turn.id, steer_entry)
+            self.push_live_activity(&bot_id, &outcome.turn.id, steer_entry)
                 .await;
         }
 
         if !outcome.steered {
             if outcome.turn.status == "queued" {
-                self.start_waiting(bot_id).await;
+                self.start_waiting(&bot_id).await;
             } else {
                 self.spawn_turn(outcome.turn.clone(), Some(outcome.user_item.id.clone()))
                     .await;
             }
         }
 
-        SentMessage {
+        Ok(SentMessage {
             bot: outcome.bot,
             turn_id: outcome.turn.id,
             user_item: outcome.user_item,
             steered: outcome.steered,
-        }
+        })
     }
 
     pub(super) async fn stop_bot_turn(

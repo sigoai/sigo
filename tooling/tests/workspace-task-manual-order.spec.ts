@@ -12,7 +12,6 @@ import {
 } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 import { dragTaskPointer } from "./task-pointer-drag.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 async function orderingMenu(page: Page) {
   await page.getByRole("button", { name: "Display", exact: true }).click();
@@ -53,9 +52,9 @@ async function verifyManualOrder(browser: Browser, platform: ProjectPlatform) {
     });
     const third = await create({ title: "Check Apple Pay fallback", priority: "medium" });
     const page = await fixture.openMember();
-    await workspacePageRow(page, "Tasks").click();
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     const owner = await fixture.openOwner();
-    await workspacePageRow(owner, "Tasks").click();
+    await owner.getByRole("tab", { name: "Tasks", exact: true }).click();
     const list = page.getByRole("region", { name: "Task groups" });
     const ownerList = owner.getByRole("region", { name: "Task groups" });
     const listIds = (scope: typeof list) =>
@@ -298,7 +297,7 @@ async function verifyManualOrder(browser: Browser, platform: ProjectPlatform) {
     const fourth = await create({ title: "Audit CSV export", priority: "low" });
     await expect.poll(titles).toEqual([fourth.title, third.title, second.title, first.title]);
     const guest = await fixture.openGuest();
-    await workspacePageRow(guest, "Tasks").click();
+    await guest.getByRole("tab", { name: "Tasks", exact: true }).click();
     await guest.getByRole("radio", { name: "Kanban" }).click();
     const guestBoard = guest.getByRole("region", { name: "Task Kanban" });
     const guestCard = guestBoard.getByRole("link", { name: new RegExp(first.title) });

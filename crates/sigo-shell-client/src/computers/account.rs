@@ -112,7 +112,6 @@ impl ComputersManager {
         drop(self.inner.watcher_tracker.spawn_on(async move {
             let initial = account_rx.current();
             let mut last_phase = initial.phase;
-            let mut last_identity = initial.identity();
             let mut last_service_origin = initial.service_origin;
             if last_phase == AccountState::SignedIn {
                 let _ = manager.on_signed_in().await;
@@ -158,17 +157,10 @@ impl ComputersManager {
                     last_service_origin = next.service_origin.clone();
                     manager.inner.credentials.invalidate_cache();
                 }
-                let identity = next.identity();
-                if next.phase == last_phase && identity == last_identity {
+                if next.phase == last_phase {
                     continue;
                 }
                 last_phase = next.phase;
-                // One account can follow another without a signed-out step in between.
-                let left = last_identity.is_some() && identity != last_identity;
-                last_identity = identity;
-                if left {
-                    manager.on_signed_out().await;
-                }
                 if next.phase == AccountState::SignedIn {
                     manager
                         .inner
@@ -189,7 +181,7 @@ impl ComputersManager {
                             .unwrap_or_else(std::sync::PoisonError::into_inner);
                         state.mark_signed_in();
                     }
-                } else if next.phase == AccountState::SignedOut && !left {
+                } else if next.phase == AccountState::SignedOut {
                     manager.on_signed_out().await;
                 }
             }
@@ -229,7 +221,6 @@ impl ComputersManager {
         let (sessions_to_close, clients_to_close) = {
             let mut state = self.state();
             state.listing = ComputerListing::SignedOut;
-            state.account = None;
             state.quota = 0;
             state.place.sign_out();
             state.remove_confirm = None;

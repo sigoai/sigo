@@ -13,17 +13,9 @@ import {
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
-import { runDevicesAsync, runSigoCapture } from "./host-daemon-fixture.ts";
+import { runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
-import {
-  myComputers,
-  noBotToOpen,
-  openHome,
-  openPlace,
-  placeIcon,
-  sidebarOf,
-  signOutFromSidebar,
-} from "./web-shell-page.ts";
+import { sidebarOf, signOutFromSidebar } from "./web-shell-page.ts";
 import { space, writeSpaces } from "./web-spaces.ts";
 
 // The browser workbench frame (ADR-0098, SIGO-1276): two computers with real isolated cores behind the
@@ -89,32 +81,23 @@ const computerRow = (page: Page, computer: LinkedEnvironment) =>
 const spaceRow = (page: Page, name: string) =>
   branch(page, home).locator(`[data-slot="space-row"][data-space-id="${name}"]`);
 const tab = (page: Page) => page.getByRole("tab", { name: "Shell" });
-const newBot = (page: Page) => sidebarOf(page).getByRole("button", { name: "New Bot" });
+const homeHeading = (page: Page) => page.getByRole("heading", { name: "My computers" });
 
-/** Opens Terminals as the owner, without a computer to return to. */
+/** Opens the first-use page as the owner. */
 async function signIn(page: Page) {
   await signInAs(page, site.service, owner.sessionToken);
   await page.goto(site.entry);
   await expect(sidebarOf(page)).toBeVisible({ timeout: 20_000 });
-  await openPlace(page, "Terminals");
 }
 
-/** Bots of a computer without a Bot: the page of the one that the first message makes. */
-async function expectFirstBot(page: Page) {
-  await expect(page).toHaveURL(new RegExp(`${home.target.environmentId}/bots\\?`), {
-    timeout: 20_000,
-  });
-  await expect(page.getByRole("alert")).toHaveCount(0);
-}
-
-function pendingDevices() {
+function pendingRequests(): string[] {
   const listed = runSigoCapture(other.env, ["device", "list", "--json"]);
   expect(listed.code, listed.output).toBe(0);
   return z
-    .object({ pending: z.array(z.object({ code: z.string(), deviceId: z.string() })) })
-    .parse(JSON.parse(listed.stdout)).pending;
+    .object({ pending: z.array(z.object({ code: z.string() })) })
+    .parse(JSON.parse(listed.stdout))
+    .pending.map(({ code }) => code);
 }
-const pendingRequests = () => pendingDevices().map(({ code }) => code);
 
 function expireRequests() {
   using database = new DatabaseSync(join(other.env.SIGO_STATE_DIR ?? "", "access.sqlite"));
@@ -131,13 +114,16 @@ function wasmRequests(page: Page): string[] {
   return requests;
 }
 
-test("the lists switch computers, Spaces and terminals without a new page", async ({ page }) => {
+test("the sidebar switches computers, Spaces and terminals without a new page", async ({
+  page,
+}) => {
   const wasm = wasmRequests(page);
   await signIn(page);
-  await expect(myComputers(page)).toBeVisible();
+  await expect(homeHeading(page)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Inbox" })).toBeVisible();
   await page.evaluate(() => Reflect.set(window, "__samePage", true));
 
-  expect(wasm, "My computers does not load the terminal engine").toEqual([]);
+  expect(wasm, "the first-use page does not load the terminal engine").toEqual([]);
 
   await computerRow(page, home).click();
   await expect(spaceRow(page, "alpha")).toBeVisible({ timeout: 20_000 });
@@ -149,16 +135,9 @@ test("the lists switch computers, Spaces and terminals without a new page", asyn
   await expect(tab(page)).toBeVisible({ timeout: 20_000 });
   expect(wasm.length).toBeGreaterThan(0);
 
-  // Each place keeps its page: the terminal is still in front after a look at the others.
-  await openPlace(page, "Workspaces");
+  await sidebarOf(page).getByRole("link", { name: "Workspaces", exact: true }).click();
   await expect(page).toHaveURL(/workspaces=/);
-  await expect(sidebarOf(page).getByRole("region", { name: "Workspaces" })).toBeVisible();
-  await openPlace(page, "Bots");
-  await expect(sidebarOf(page).getByRole("region", { name: "Bots" })).toBeVisible();
-  await expect(placeIcon(page, "Terminals")).not.toHaveAttribute("aria-current", "page");
-  await openPlace(page, "Terminals");
-  await expect(page).toHaveURL(/space=beta.*layoutTab=beta-tab/);
-  await expect(spaceRow(page, "beta")).toHaveAttribute("aria-current", "page");
+  await expect(spaceRow(page, "beta")).not.toHaveAttribute("aria-current", "page");
 
   await spaceRow(page, "alpha").click();
   await expect(page).toHaveURL(/space=alpha.*layoutTab=alpha-tab/);
@@ -166,35 +145,6 @@ test("the lists switch computers, Spaces and terminals without a new page", asyn
     timeout: 20_000,
   });
   expect(await page.evaluate(() => Reflect.get(window, "__samePage"))).toBe(true);
-});
-
-test("the keyboard reaches each place, and an old link marks its own", async ({ page }) => {
-  await signIn(page);
-  await placeIcon(page, "Bots").focus();
-  await expect(page.getByRole("tooltip", { name: "Bots" })).toBeVisible();
-  for (const name of ["Terminals", "Workspaces"] as const) {
-    await page.keyboard.press("Tab");
-    await expect(placeIcon(page, name)).toBeFocused();
-  }
-  await page.keyboard.press("Enter");
-  await expect(placeIcon(page, "Workspaces")).toHaveAttribute("aria-current", "page");
-
-  const service = `service=${encodeURIComponent(site.service.origin.origin)}`;
-  const id = home.target.environmentId;
-  const links = [
-    [`/computers/${id}/bots/bot_0123456789abcdef`, "Bots"],
-    [`/computers/${id}?space=alpha&core=main&`, "Terminals"],
-    [`/computers/${id}/terminals/main/t7`, "Terminals"],
-    ["/?workspaces=open&", "Workspaces"],
-    ["/?explainers=open&", "Workspaces"],
-  ] as const;
-  for (const [path, name] of links) {
-    await page.goto(`${site.webOrigin}${path}${path.includes("?") ? "" : "?"}${service}`);
-    await expect(placeIcon(page, name)).toHaveAttribute("aria-current", "page", {
-      timeout: 20_000,
-    });
-    await expect(page.locator('[data-place][aria-current="page"]')).toHaveCount(1);
-  }
 });
 
 test("a computer that asks first gets a request only when it is opened, and its row says so", async ({
@@ -206,11 +156,10 @@ test("a computer that asks first gets a request only when it is opened, and its 
   await expect(computerRow(page, other)).toBeVisible();
   await expect(branch(page, other).getByRole("button")).toHaveCount(0);
   // A computer that answered can be given a Bot from any page.
-  await openPlace(page, "Bots");
-  await expect(newBot(page)).toBeVisible();
+  await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
+  await expect(page.locator('[data-slot="bots-add-button"]')).toBeVisible();
   expect(pendingRequests()).toEqual([]);
 
-  await openPlace(page, "Terminals");
   await computerRow(page, other).click();
   await expect.poll(pendingRequests, { timeout: 20_000 }).toHaveLength(1);
   const note = branch(page, other).locator('[data-slot="computer-note"]');
@@ -234,10 +183,8 @@ test("a request that expires is asked again only while its computer is in front"
   await expect.poll(asked, { timeout: 20_000 }).toHaveLength(1);
   const first = asked();
 
-  // A computer that did not answer is not where Terminals leads back to.
-  await openHome(page);
-  await openPlace(page, "Terminals");
-  await expect(myComputers(page)).toBeVisible();
+  await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
+  await expect(homeHeading(page)).toBeVisible();
   expireRequests();
   // Longer than the polling interval and the reconnect after it.
   await page.waitForTimeout(12_000);
@@ -245,9 +192,10 @@ test("a request that expires is asked again only while its computer is in front"
 
   // The browser now holds a key for that computer, which is not yet trust.
   await page.reload();
-  await expect(myComputers(page)).toBeVisible();
+  await expect(homeHeading(page)).toBeVisible();
   await expect(branch(page, other)).toBeVisible();
   await page.waitForTimeout(3_000);
+  await expect(page.locator('[data-slot="bots-add-button"]')).toHaveCount(0);
   await expect(branch(page, other).getByRole("button")).toHaveCount(0);
   expect(asked().filter((code) => !first.includes(code))).toEqual([]);
 
@@ -257,32 +205,7 @@ test("a request that expires is asked again only while its computer is in front"
     .toHaveLength(1);
 });
 
-test("a return to a computer that took back its trust asks it for nothing", async ({ page }) => {
-  await signIn(page);
-  await computerRow(page, home).click();
-  await expect(spaceRow(page, "alpha")).toBeVisible({ timeout: 20_000 });
-  const before = pendingRequests();
-  // The second computer trusts this browser too, and it is the last place.
-  await computerRow(page, other).click();
-  await expect.poll(() => pendingRequests().length, { timeout: 20_000 }).toBe(before.length + 1);
-  const mine = pendingDevices().find(({ code }) => !before.includes(code));
-  expect((await runDevicesAsync(other.env, "approve", mine!.deviceId.slice(0, 12))).code).toBe(0);
-  await expect(page.locator('[data-slot="computer-surface"][data-connected="true"]')).toBeVisible({
-    timeout: 20_000,
-  });
-  // The copy of what the computer said is written with a delay.
-  await page.waitForTimeout(2_000);
-  await page.goto("about:blank");
-  expect((await runDevicesAsync(other.env, "revoke", mine!.deviceId.slice(0, 12))).code).toBe(0);
-  const asked = pendingRequests();
-
-  await page.goto(site.entry);
-  await expectFirstBot(page);
-  await page.waitForTimeout(3_000);
-  expect(pendingRequests()).toEqual(asked);
-});
-
-test("a last place that is gone leads to Bots", async ({ page }) => {
+test("a last place that is gone leads to the first-use page", async ({ page }) => {
   await signIn(page);
   await computerRow(page, home).click();
   await spaceRow(page, "beta").click({ timeout: 20_000 });
@@ -291,11 +214,12 @@ test("a last place that is gone leads to Bots", async ({ page }) => {
   await page.goto("about:blank");
   await writeSpaces(core.socketPath, [space("alpha", "t7")]);
   await page.goto(site.entry);
-  await expectFirstBot(page);
+  await expect(homeHeading(page)).toBeVisible({ timeout: 20_000 });
+  expect(new URL(page.url()).pathname).toBe("/");
   await writeSpaces(core.socketPath, [space("alpha", "t7"), space("beta", second)]);
 });
 
-test("a last place on a core that is gone leads to Bots, and its own link says so", async ({
+test("a last place on a core that is gone leads home, and its own link says so", async ({
   page,
 }) => {
   await signIn(page);
@@ -314,16 +238,15 @@ test("a last place on a core that is gone leads to Bots, and its own link says s
         localStorage.setItem(key, value.replace(id, "gone"));
   }, coreId);
   await page.goto(site.entry);
-  await expectFirstBot(page);
+  await expect(homeHeading(page)).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/");
 
   gone.searchParams.set("core", "gone");
   await page.goto(gone.href);
   await expect(page.getByText("This Space is closed.")).toBeVisible({ timeout: 20_000 });
 });
 
-test("a Space that closes after the return says so instead of leading to Bots", async ({
-  page,
-}) => {
+test("a Space that closes after the return says so instead of leading home", async ({ page }) => {
   await signIn(page);
   await computerRow(page, home).click();
   await spaceRow(page, "beta").click({ timeout: 20_000 });
@@ -355,7 +278,7 @@ test("a narrow window shows one pane, and the sidebar opens over it", async ({ p
   await expect(toggle).toBeFocused();
 
   await toggle.click();
-  await page.locator('[data-slot="sidebar-veil"]').click({ position: { x: 290, y: 400 } });
+  await page.locator('[data-slot="sidebar-veil"]').click({ position: { x: 360, y: 400 } });
   await expect(sidebarOf(page)).toBeHidden();
 
   await toggle.click();
@@ -390,8 +313,7 @@ test("a new page and a new sign-in return to the last place, and signing out for
     session,
   ] as const);
   await page.goto(site.entry);
-  await expect(noBotToOpen(page)).toBeVisible({ timeout: 20_000 });
-  await openPlace(page, "Terminals");
+  await expect(homeHeading(page)).toBeVisible({ timeout: 20_000 });
   await computerRow(page, home).click();
   await page
     .getByRole("list", { name: "Terminals" })
@@ -421,10 +343,7 @@ test("a new page and a new sign-in return to the last place, and signing out for
     timeout: 20_000,
   });
   await page.getByRole("button", { name: "Continue with GitHub" }).click();
-  await expect(noBotToOpen(page)).toBeVisible({ timeout: 20_000 });
-  await openPlace(page, "Terminals");
-  await expect(myComputers(page)).toBeVisible();
-  expect(new URL(page.url()).pathname).toBe("/computers");
+  await expect(homeHeading(page)).toBeVisible({ timeout: 20_000 });
 });
 
 test("an offline computer shows what this browser saw last", async ({ page }) => {

@@ -7,15 +7,7 @@ const SPACE = "id:sidebar-row-space:local:core-fixture:space-1";
 const BOTS_LABEL = "id:sidebar-group-label-bots";
 
 const openSidebar = () =>
-  open("./DeskSidebar.chrome.fixture.tsx", { width: 232, height: 900, platform: "macos" });
-
-/** The same sidebar with its Bots in front. */
-async function openBots() {
-  const app = await openSidebar();
-  await app.press("id:fixture-bots");
-  await app.waitFor("id:sidebar-row-bot:bot-iris");
-  return app;
-}
+  open("./DeskSidebar.chrome.fixture.tsx", { width: 264, height: 900, platform: "macos" });
 
 async function chooseFromMenu(app: App, target: string, label: string) {
   await app.rightClick(target);
@@ -47,30 +39,25 @@ test("the keyboard folds and opens the row of a Computer", () => {
   ]);
 });
 
-test("Show hidden Bots brings every Bot back, and one that needs you is never away", async () => {
-  const app = await openBots();
-  const bots = ["bot-sentry", "bot-pr", "bot-deps"].map((id) => `id:sidebar-row-bot:${id}`);
+test("Show hidden Bots brings every Bot back, also when all of them are hidden", async () => {
+  const app = await openSidebar();
+  const bots = ["bot-iris", "bot-sentry", "bot-pr"].map((id) => `id:sidebar-row-bot:${id}`);
   await app.rightClick(BOTS_LABEL);
-  expect(app.menu()?.map((entry) => [entry.label, entry.disabled])).toEqual([
-    ["New Bot", false],
-    ["Show hidden Bots", true],
-  ]);
+  expect(app.menu()?.map((entry) => entry.label)).toEqual(["New Bot"]);
   await app.closeMenu();
 
   for (const bot of bots) {
-    await chooseFromMenu(app, bot, "Hide");
+    await chooseFromMenu(app, bot, "Hide from sidebar");
     expect(app.shows(bot)).toBe(false);
   }
-  // The number on the icon leads to its row.
-  await chooseFromMenu(app, "id:sidebar-row-bot:bot-iris", "Hide");
-  expect(app.shows("id:sidebar-row-bot:bot-iris")).toBe(true);
+  expect(app.shows(BOTS_LABEL)).toBe(true);
 
   await chooseFromMenu(app, BOTS_LABEL, "Show hidden Bots");
   for (const bot of bots) expect(app.shows(bot)).toBe(true);
 });
 
 test("a Bot is deleted after one question, which stays when it did not work", async () => {
-  const app = await openBots();
+  const app = await openSidebar();
   const iris = "id:sidebar-row-bot:bot-iris";
   await chooseFromMenu(app, iris, "Delete…");
   await app.waitFor("Delete Iris?");
@@ -91,7 +78,7 @@ test("a Bot is deleted after one question, which stays when it did not work", as
 });
 
 test("a Bot whose computer is offline cannot be deleted, and its menu says why", async () => {
-  const app = await openBots();
+  const app = await openSidebar();
   await app.rightClick("id:sidebar-row-bot:bot-pr");
   const last = app.menu()?.at(-1);
   expect([last?.label, last?.disabled]).toEqual(["Delete… (offline)", true]);

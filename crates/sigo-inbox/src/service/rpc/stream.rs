@@ -1,5 +1,7 @@
 //! Streaming Inbox and display topics, replay frames, and early-subscribe push streams.
 
+use std::time::Duration;
+
 use prost::Message;
 use sigo_channel::mux_frames::StreamPriority;
 use sigo_protocol::terminals::v1::{
@@ -10,7 +12,6 @@ use sigo_protocol::terminals::v1::{
 use sigo_rpc::{ResponseSink, RpcContext, ServerPushStream, StatusCode, Trailer};
 use sigo_types::error::codes;
 use sigo_types::sync::MutexExt;
-use sigo_types::time::CORE_GONE_GRACE;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -24,6 +25,9 @@ use crate::replay::{InboxDiff, diff_inbox};
 use super::{InboxService, SCREEN_PERMISSION_RETRY_INTERVAL};
 
 const MAX_INBOX_FRAME_BYTES: usize = 4 * 1024 * 1024;
+
+/// A core that is back within this time was never missed, as in `CoreHealthConfig::grace_ms`.
+const CORE_GONE_GRACE: Duration = Duration::from_secs(3);
 
 /// The time without any core on an open stream. The stream stays open through it: a short one is
 /// not worth a word, and after a longer one nothing that waited in the core can be answered.
@@ -64,16 +68,6 @@ impl Outage {
 }
 
 impl InboxService {
-    /// What an open stream has to tell now, and whether a core is back, after which clients get
-    /// everything anew. `None` in the first moments without a core.
-    async fn inbox_through(&self, outage: &mut Outage) -> Option<(TerminalInbox, bool)> {
-        let current = self.current_decorated().await;
-        let back = current.is_some() && outage.end();
-        let mut next = outage.shows(current)?;
-        self.enrich_screen_permissions(&mut next).await;
-        Some((next, back))
-    }
-
     fn build_frames(
         &self,
         before: Option<&TerminalInbox>,
@@ -213,9 +207,12 @@ impl InboxService {
                 }
             }
 
-            let Some((next, back)) = self.inbox_through(&mut outage).await else {
+            let current = self.current_decorated().await;
+            let back = current.is_some() && outage.end();
+            let Some(mut next) = outage.shows(current) else {
                 continue;
             };
+            self.enrich_screen_permissions(&mut next).await;
             let before = (!back).then_some(&previous);
             let frames = self.build_frames(before, &next, enable_resume, false);
             for frame in frames {
@@ -309,9 +306,12 @@ impl InboxService {
                 }
             }
 
-            let Some((next_inbox, back)) = self.inbox_through(&mut outage).await else {
+            let current = self.current_decorated().await;
+            let back = current.is_some() && outage.end();
+            let Some(mut next_inbox) = outage.shows(current) else {
                 continue;
             };
+            self.enrich_screen_permissions(&mut next_inbox).await;
             previous_inbox = next_inbox.clone();
             let next = build_display_snapshot(&next_inbox);
             if !back && next == previous {
@@ -481,9 +481,12 @@ impl InboxService {
                 _ => {}
             }
 
-            let Some((next, back)) = self.inbox_through(&mut outage).await else {
+            let current = self.current_decorated().await;
+            let back = current.is_some() && outage.end();
+            let Some(mut next) = outage.shows(current) else {
                 continue;
             };
+            self.enrich_screen_permissions(&mut next).await;
             let before = (!back).then_some(&previous);
             let frames = self.build_frames(before, &next, true, false);
             for frame in frames {

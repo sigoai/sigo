@@ -23,14 +23,12 @@ export function noticeRefreshMs(computers: number): number {
 }
 
 async function readNewDevices(rpc: DaemonRpcClient, signal: AbortSignal) {
-  const none = { devices: [], trusted: [], approvals: [], answered: false };
+  const none = { devices: [], approvals: [] };
   try {
     const { currentDeviceId, devices, approvals } = await listTrustedDevices(rpc, signal);
     return {
       devices: devices.filter(({ id, confirmed }) => !confirmed && id !== currentDeviceId),
-      trusted: devices.map(({ id }) => id),
       approvals,
-      answered: true,
     };
   } catch (error) {
     // When the access session expires, the workbench handles reconnecting or prompting; simply hide notices here.

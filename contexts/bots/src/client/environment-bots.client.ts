@@ -37,18 +37,16 @@ export function createEnvironmentBotsStore(): EnvironmentBotsStore {
             environmentId,
             revision: event.revision,
             bots: stabilizeBotSummaries(current?.catalog?.bots, event.bots),
-            firstBot: event.firstBot,
           },
         });
         return;
       }
       if (!current?.catalog || event.revision < current.catalog.revision) return;
       const bots = projectCatalog(current.catalog.bots, event);
-      const firstBot = event.kind === "bots_updated" ? event.firstBot : current.catalog.firstBot;
       if (bots !== current.catalog.bots) {
         store.set(environmentKey, {
           ...current,
-          catalog: { environmentId, revision: event.revision, bots, firstBot },
+          catalog: { environmentId, revision: event.revision, bots },
         });
       }
     },

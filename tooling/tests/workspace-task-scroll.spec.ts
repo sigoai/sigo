@@ -14,7 +14,6 @@ import { requirePerfLane } from "./perf-lane.ts";
 import { startProjectAcceptance } from "./project-acceptance-fixture.ts";
 import { expectStillWhileScrolling } from "./scroll-stillness.ts";
 import { taskViewTab } from "./task-toolbar.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 type Fixture = Awaited<ReturnType<typeof startProjectAcceptance>>;
 
@@ -31,7 +30,7 @@ async function openTasks(fixture: Fixture, count: number) {
   expect(seeded.status).toBe(200);
   const page = await fixture.openOwner();
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await workspacePageRow(page, "Tasks").click();
+  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
   await taskViewTab(page, "All tasks").click({ timeout: 30_000 });
   return page;
 }
@@ -112,7 +111,7 @@ test("scrolling Updates and a discussion keeps every row and comment in place", 
     for (let index = 0; index < 40; index += 1) await post(index);
 
     const page = await fixture.openOwner();
-    await workspacePageRow(page, "Tasks").click();
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     await taskViewTab(page, "Updates, 50 new").click();
     const list = page.getByRole("region", { name: "Task groups" });
     await expectStillWhileScrolling(list, '[data-slot="task-row"]');
@@ -221,7 +220,7 @@ test("scrolling the Documents tree keeps every Document in place", async ({ brow
       });
     }
     const page = await fixture.openOwner();
-    await workspacePageRow(page, "Documents").click();
+    await page.getByRole("tab", { name: "Documents", exact: true }).click();
     const tree = page.getByRole("tree", { name: "Document tree" });
     await expect(tree.getByRole("treeitem")).toHaveCount(60);
     await expectStillWhileScrolling(tree, '[role="treeitem"]');

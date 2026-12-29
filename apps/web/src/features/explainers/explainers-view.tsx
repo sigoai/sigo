@@ -2,6 +2,7 @@ import type { ExplainerSummary } from "@sigo/explainers/contract";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { cn } from "../../ui/index.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
 import { ExplainerDeleteDialog, ExplainerUndoNotice } from "./explainer-deletion.tsx";
 import { useExplainerDeletion } from "./explainer-lifecycle.ts";
@@ -14,16 +15,18 @@ import type { useExplainerReplica } from "./use-explainer-replica.ts";
 export function ExplainersView({
   requested,
   followUpId,
+  standalone = false,
 }: {
   requested: string;
   followUpId?: string | undefined;
+  standalone?: boolean;
 }) {
   const owner = useOwnerExplainers();
   return owner ? (
-    <ExplainersRoute requested={requested} followUpId={followUpId} />
+    <ExplainersRoute requested={requested} followUpId={followUpId} standalone={standalone} />
   ) : (
     <OwnerExplainersProvider>
-      <ExplainersRoute requested={requested} followUpId={followUpId} />
+      <ExplainersRoute requested={requested} followUpId={followUpId} standalone={standalone} />
     </OwnerExplainersProvider>
   );
 }
@@ -31,9 +34,11 @@ export function ExplainersView({
 function ExplainersRoute({
   requested,
   followUpId,
+  standalone,
 }: {
   requested: string;
   followUpId?: string | undefined;
+  standalone: boolean;
 }) {
   const owner = useOwnerExplainers();
   if (!owner) return null;
@@ -54,6 +59,7 @@ function ExplainersRoute({
       replica={replica}
       requested={requested}
       followUpId={followUpId}
+      standalone={standalone}
     />
   );
 }
@@ -63,11 +69,13 @@ function ExplainersContent({
   replica,
   requested,
   followUpId,
+  standalone,
 }: {
   access: ReturnType<typeof useExplainerAccess>;
   replica: ReturnType<typeof useExplainerReplica>;
   requested: string;
   followUpId?: string | undefined;
+  standalone: boolean;
 }) {
   const navigate = useNavigate();
   const { remove, recover } = useExplainerDeletion(access);
@@ -84,11 +92,15 @@ function ExplainersContent({
   }
 
   return (
-    <section data-slot="explainers-view" className="workbench-cover relative flex-1 ps-2 pe-2 pb-2">
+    <section
+      data-slot="explainers-view"
+      className={cn("workbench-cover relative flex-1 pe-2 pb-2", standalone ? "ps-2" : "ps-3")}
+    >
       {requested === EXPLAINER_LIST ? (
         <ExplainerList
           access={access}
           replica={replica}
+          standalone={standalone}
           onDelete={setDeleteTarget}
           onRestore={restore}
           restoring={recover.isPending}

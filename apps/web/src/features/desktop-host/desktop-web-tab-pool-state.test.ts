@@ -29,17 +29,6 @@ describe("desktop-web-tab-pool-state", () => {
     ).toBe(current);
   });
 
-  test("a page that Desktop returned to by itself is marked, and its address stays clean", () => {
-    const open = (pool: ReturnType<typeof createInitialWebTabPool>, route: string) =>
-      navigateWebTabPool(pool, { tabId: "workspaces", route, activate: true, peek: false });
-    const returned = open(createInitialWebTabPool("/"), "/?workspaces=ws-1&restored=1");
-    expect(returned.tabs[0]).toMatchObject({ route: "/?workspaces=ws-1", restored: true });
-    // The person opens it again.
-    const asked = open(returned, "/?workspaces=ws-1");
-    expect(asked.tabs[0]).toMatchObject({ route: "/?workspaces=ws-1" });
-    expect(asked.tabs[0]?.restored).toBeUndefined();
-  });
-
   test("preserves open tabs across switches and evicts LRU tab when exceeding bound", () => {
     let pool = createInitialWebTabPool("/");
     pool = navigateWebTabPool(
@@ -137,33 +126,11 @@ describe("desktop-web-tab-pool-state", () => {
       kind: "new-bot",
       environmentId: "e",
     });
-    expect(parseDesktopWebRoute("/?bot=first&env=e")).toEqual({
-      kind: "first-bot",
-      environmentId: "e",
-    });
     expect(parseDesktopWebRoute("/?bot=b&env=e&task=t")).toEqual({
       kind: "local-task",
       botId: "b",
       environmentId: "e",
       taskId: "t",
-    });
-    // The owner supervises this Task, so it has no Bot.
-    expect(parseDesktopWebRoute("/?bot=&env=e&task=t")).toEqual({
-      kind: "local-task",
-      botId: "",
-      environmentId: "e",
-      taskId: "t",
-    });
-    expect(parseDesktopWebRoute("/?bot=b&env=e&decision=task%3Ad1")).toEqual({
-      kind: "bot",
-      botId: "b",
-      environmentId: "e",
-      decision: "task:d1",
-    });
-    expect(parseDesktopWebRoute("/?workspaces=new")).toEqual({ kind: "new-workspace" });
-    expect(parseDesktopWebRoute("/?request=inv-1")).toEqual({
-      kind: "workspace-request",
-      requestId: "inv-1",
     });
     expect(parseDesktopWebRoute("/?workspaces=w&design=d")).toMatchObject({
       kind: "workspaces",

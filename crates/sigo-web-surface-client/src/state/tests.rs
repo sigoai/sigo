@@ -1,54 +1,7 @@
 use super::*;
-use crate::PlacePages;
-
-#[test]
-fn each_place_leads_back_to_the_page_it_was_left_on() {
-    let mut state = State::new(Snapshot::default(), PlacePagesStore::default());
-    let tab = |id: &str| Some(id.parse::<TabId>().unwrap());
-    let pages = |state: &mut State| {
-        let pages = state.settle().0.place_pages;
-        (
-            pages.bots.unwrap_or_default(),
-            pages.workspaces.unwrap_or_default(),
-        )
-    };
-    state.open_tab(tab("bot:b-1"), "/?bot=b-1&env=e-1", None);
-    state.settle();
-    state.open_tab(tab("workspaces"), "/?workspaces=w-1", None);
-    let request = state.tab_requests[&tab("workspaces").unwrap()].clone();
-    // The page moves on by itself.
-    let route = "/?workspaces=w-1&tab=projects".to_owned();
-    let workspaces = tab("workspaces").unwrap();
-    state.report_web_route(Some(&request), &workspaces, route, String::new(), false);
-    let left = (
-        "/?bot=b-1&env=e-1".to_owned(),
-        "/?workspaces=w-1&tab=projects".to_owned(),
-    );
-    assert_eq!(pages(&mut state), left);
-    // Neither a dialog nor the terminals change it.
-    state.open_tab(tab("bot:new"), "/?bot=new&env=e-1", None);
-    assert_eq!(pages(&mut state), left);
-    state.hide();
-    assert_eq!(pages(&mut state), left);
-
-    let account = |id: Option<&'static str>| Command::Account {
-        service_origin: String::new(),
-        id: id.map(AccountId::from_static),
-    };
-    state.apply(account(Some("zoe")));
-    assert_eq!(pages(&mut state), left);
-    state.open_tab(tab("bot:b-2"), "/?bot=b-2&env=e-1", None);
-    assert_eq!(pages(&mut state).0, "/?bot=b-2&env=e-1");
-    // The page of the account is still in front when it signs out, and is not remembered.
-    state.apply(account(None));
-    assert_eq!(pages(&mut state), left);
-    state.open_tab(tab("bot:b-3"), "/?bot=b-3&env=e-1", None);
-    assert_eq!(pages(&mut state).0, "/?bot=b-3&env=e-1");
-}
-
 #[test]
 fn stale_navigation_and_focus_cannot_reclaim_the_foreground() {
-    let mut state = State::new(Snapshot::default(), PlacePagesStore::default());
+    let mut state = State::new(Snapshot::default());
     let tab = TabId::from_static("bot:b-1");
     state.open_tab(Some(tab.clone()), "/?bot=b-1", None);
     let previous = state.tab_requests.get(&tab).unwrap().clone();
@@ -70,7 +23,7 @@ fn stale_navigation_and_focus_cannot_reclaim_the_foreground() {
 
 #[test]
 fn pending_frames_are_bounded_and_account_changes_discard_secrets() {
-    let mut state = State::new(Snapshot::default(), PlacePagesStore::default());
+    let mut state = State::new(Snapshot::default());
     for number in 0..50 {
         state.enqueue_frame(number.to_string());
     }
@@ -94,7 +47,7 @@ fn pending_frames_are_bounded_and_account_changes_discard_secrets() {
 #[test]
 fn a_connector_sign_in_reaches_a_loaded_page_behind_the_terminals() {
     let returned = || Command::ConnectorSignInReturned("code=one-time&state=s".to_owned().into());
-    let mut web = State::new(Snapshot::default(), PlacePagesStore::default());
+    let mut web = State::new(Snapshot::default());
 
     // Without a page it waits for one.
     web.apply(returned());
@@ -112,7 +65,7 @@ fn a_connector_sign_in_reaches_a_loaded_page_behind_the_terminals() {
 
 #[test]
 fn only_a_visible_page_or_peek_zooms() {
-    let mut state = State::new(Snapshot::default(), PlacePagesStore::default());
+    let mut state = State::new(Snapshot::default());
     assert!(!state.apply(Command::Zoom(PageZoom::In)));
     assert_eq!(state.settle().0.page_zoom.percent(), 100);
     state.open_explainer_peek("/?explainers=exp-1", None);
@@ -124,7 +77,7 @@ fn only_a_visible_page_or_peek_zooms() {
 fn a_page_that_goes_home_gives_way_to_what_was_open_before() {
     const BOT: &str = "/?bot=b-1&env=e-1";
     const NEW_BOT: &str = "/?bot=new&env=e-1";
-    let mut web = State::new(Snapshot::default(), PlacePagesStore::default());
+    let mut web = State::new(Snapshot::default());
     let report = |web: &mut State, tab_id: &str, route: &str| {
         let tab_id = tab_id.parse::<TabId>().unwrap();
         let request_id = web.tab_requests.get(&tab_id).unwrap().clone();
@@ -198,7 +151,7 @@ fn the_right_panel_follows_the_page_in_front() {
     const BOT: &str = "/?bot=b-1&env=e-1";
     const NEW_BOT: &str = "/?bot=new&env=e-1";
     const WORKSPACES: &str = "/?workspaces=ws-1";
-    let mut web = State::new(Snapshot::default(), PlacePagesStore::default());
+    let mut web = State::new(Snapshot::default());
     let start_page = |web: &mut State| {
         web.transition(None, WebHostEvent::Demanded);
         web.transition(None, WebHostEvent::BridgeReady);
@@ -282,181 +235,6 @@ fn the_right_panel_follows_the_page_in_front() {
     assert_eq!(front(&mut web), BridgeRightPanel::None);
 }
 
-fn started(place_pages: PlacePagesStore) -> State {
-    let mut state = State::new(Snapshot::default(), place_pages);
-    state.settle();
-    state
-}
-
-fn route_sent(frames: &[Effect]) -> Option<String> {
-    frames.iter().rev().find_map(|effect| {
-        let Effect::Deliver(frame) = effect else {
-            return None;
-        };
-        let bytes = BASE64_STD.decode(frame).ok()?;
-        let text = String::from_utf8_lossy(&bytes).into_owned();
-        let start = text.find("/?")?;
-        let route = text.get(start..)?;
-        let end = route.find(char::is_control).unwrap_or(route.len());
-        route.get(..end).map(str::to_owned)
-    })
-}
-
-#[test]
-fn the_app_opens_where_it_was_left_and_writes_nothing_before() {
-    // The first use.
-    let mut state = State::new(Snapshot::default(), PlacePagesStore::default());
-    let (snapshot, effects) = state.settle();
-    assert_eq!(snapshot.opening, Some(Place::Bots));
-    assert!(effects.is_empty(), "the terminals behind were not opened");
-
-    // Whatever the person or a link opens first ends it.
-    state.apply(Command::BeginNavigation);
-    let (snapshot, effects) = state.settle();
-    assert_eq!(snapshot.opening, None);
-    assert!(matches!(effects.as_slice(), [Effect::SavePlacePages(_)]));
-
-    // Left in the terminals, which are there already.
-    let mut state = started(state.place_pages.clone());
-    assert_eq!(state.settle().0.opening, None);
-
-    let workspaces = Some(TabId::from_static("workspaces"));
-    state.open_tab(workspaces, "/?workspaces=w-1", None);
-    state.settle();
-    let mut state = started(state.place_pages.clone());
-    assert_eq!(state.settle().0.opening, Some(Place::Workspaces));
-    // Another account was left elsewhere.
-    state.apply(Command::Account {
-        service_origin: "https://other.test".into(),
-        id: None,
-    });
-    assert_eq!(state.settle().0.opening, Some(Place::Bots));
-}
-
-#[test]
-fn a_page_that_the_app_returned_to_and_that_is_gone_leads_to_bots() {
-    let mut state = started(PlacePagesStore::default());
-    let tab = TabId::from_static("workspaces");
-    let id = Some(tab.clone());
-    state.open_tab(id.clone(), "/?workspaces=w-1&restored=1", None);
-    let generation = state.generation();
-    state.host.apply(WebHostEvent::Demanded);
-    let generation = generation.max(state.generation());
-    assert!(state.ready(generation, "/".into(), 1));
-    let (snapshot, effects) = state.settle();
-    assert_eq!(snapshot.active_route, "/?workspaces=w-1");
-    let returned = "/?workspaces=w-1&restored=1".to_owned();
-    assert_eq!(route_sent(&effects), Some(returned));
-
-    let request = state.tab_requests[&tab].clone();
-    let home = |state: &mut State, request: &OperationId| {
-        state.report_web_route(Some(request), &tab, "/".into(), String::new(), false);
-        state.settle().0
-    };
-    let snapshot = home(&mut state, &request);
-    assert_eq!(snapshot.presentation, Presentation::Workbench);
-    assert_eq!(snapshot.opening, Some(Place::Bots));
-    assert_eq!(snapshot.place_pages.workspaces, None);
-
-    // A page that the person opened leads back to what was open before it.
-    state.open_tab(id, "/?workspaces=w-2", None);
-    let request = state.tab_requests[&tab].clone();
-    assert_eq!(home(&mut state, &request).opening, None);
-}
-
-fn sign_in(state: &mut State, id: Option<&'static str>) -> Snapshot {
-    state.apply(Command::Account {
-        service_origin: "https://api.sigo.sh".into(),
-        id: id.map(AccountId::from_static),
-    });
-    state.settle().0
-}
-
-fn signed_out() -> State {
-    let origin = "https://api.sigo.sh".into();
-    let snapshot = Snapshot {
-        service_origin: origin,
-        ..Snapshot::default()
-    };
-    State::new(snapshot, PlacePagesStore::default())
-}
-
-#[test]
-fn a_page_of_one_account_is_neither_shown_nor_remembered_for_the_next() {
-    const PAY: &str = "/?workspaces=pay";
-    const IRIS: &str = "/?bot=iris&env=vps";
-    for signs_out_first in [true, false] {
-        for (tab, route) in [("workspaces", PAY), ("bot:iris", IRIS)] {
-            let mut state = signed_out();
-            sign_in(&mut state, Some("zoe"));
-            state.open_tab(tab.parse().ok(), route, None);
-            state.settle();
-            if signs_out_first {
-                let out = sign_in(&mut state, None);
-                assert_eq!(out.place_pages, PlacePages::default());
-            }
-            let next = sign_in(&mut state, Some("max"));
-            assert_eq!(next.place_pages, PlacePages::default(), "{route}");
-            assert_eq!(next.presentation, Presentation::Workbench, "{route}");
-            assert_eq!(next.opening, Some(Place::Bots), "where max begins");
-            assert_eq!(next.open_tabs, []);
-            assert_eq!(next.active_route, "/");
-        }
-    }
-}
-
-#[test]
-fn a_page_behind_the_one_in_front_does_not_come_back_for_the_next_account() {
-    let mut state = signed_out();
-    sign_in(&mut state, Some("zoe"));
-    state.open_tab("workspaces".parse().ok(), "/?workspaces=pay", None);
-    state.open_explainer_peek("/?explainers=e1", None);
-    state.settle();
-    let next = sign_in(&mut state, Some("max"));
-    assert_eq!((next.open_tabs, next.peek_tab_id), (Vec::new(), None));
-    assert_eq!(next.presentation, Presentation::Workbench);
-}
-
-#[test]
-fn signing_in_takes_along_what_was_open_and_an_account_finds_its_own_page_again() {
-    const IRIS: &str = "/?bot=iris&env=mac";
-    let mut state = signed_out();
-    state.open_tab("bot:iris".parse().ok(), IRIS, None);
-    state.settle();
-    let zoe = sign_in(&mut state, Some("zoe"));
-    assert_eq!(zoe.active_route, IRIS);
-    assert_eq!(zoe.presentation, Presentation::Page);
-    assert_eq!(zoe.place_pages.bots.as_deref(), Some(IRIS));
-
-    // The session ran out, and the same person signs in again.
-    sign_in(&mut state, None);
-    let again = sign_in(&mut state, Some("zoe"));
-    assert_eq!(again.active_route, IRIS);
-    assert_eq!(again.place_pages.bots.as_deref(), Some(IRIS));
-
-    // It is hers by now, not of who comes next.
-    assert_eq!(sign_in(&mut state, Some("max")).open_tabs, []);
-}
-
-#[test]
-fn a_page_reports_for_its_own_account_until_it_is_replaced() {
-    let owner = |snapshot: Snapshot| snapshot.page_account.map(|it| it.account_id.to_string());
-    let mut state = signed_out();
-    sign_in(&mut state, Some("zoe"));
-    state.transition(None, WebHostEvent::Demanded);
-    state.transition(None, WebHostEvent::BridgeReady);
-    let zoe = state.settle().0;
-    assert!(zoe.page_is_of_account());
-    assert_eq!(owner(zoe).as_deref(), Some("zoe"));
-    let max = sign_in(&mut state, Some("max"));
-    assert!(!max.page_is_of_account());
-    assert_eq!(owner(max).as_deref(), Some("zoe"));
-    state.transition(None, WebHostEvent::Replaced);
-    let max = state.settle().0;
-    assert!(max.page_is_of_account());
-    assert_eq!(owner(max).as_deref(), Some("max"));
-}
-
 #[test]
 fn a_page_gets_the_latest_step_of_an_update_when_it_loads() {
     let step = |percent| {
@@ -475,7 +253,7 @@ fn a_page_gets_the_latest_step_of_an_update_when_it_loads() {
             .filter(|effect| is_frame(effect))
             .count()
     };
-    let mut web = State::new(Snapshot::default(), PlacePagesStore::default());
+    let mut web = State::new(Snapshot::default());
     for percent in 0..50 {
         web.apply(step(percent));
     }

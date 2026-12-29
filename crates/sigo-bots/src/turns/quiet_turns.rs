@@ -5,7 +5,6 @@ use super::{
     InsertQuietTurnInput, JUDGE_TURN_KIND, QuietTurnOutcome, TurnContextError, TurnEngine,
     WAKE_TURN_KIND, WakeTurn,
 };
-use sigo_model_access::ModelReadinessState;
 use sigo_types::id::{BotId, OperationId, TaskId};
 
 impl TurnEngine {
@@ -30,7 +29,7 @@ impl TurnEngine {
             return false;
         }
         match &self.ports.model_access {
-            Some(models) => models.model_readiness(bot).await.state == ModelReadinessState::Ready,
+            Some(models) => models.model_readiness(bot).await.state == "ready",
             None => true,
         }
     }

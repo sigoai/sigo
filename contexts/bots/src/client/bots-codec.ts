@@ -11,7 +11,6 @@ import type {
   MarkBotReadResponse as ProtoMarkBotReadResponse,
   ReplyDecisionCardResponse as ProtoReplyDecisionCardResponse,
   SaveBotDocumentResponse as ProtoSaveBotDocumentResponse,
-  SendFirstBotMessageResponse as ProtoSendFirstBotMessageResponse,
   SendBotMessageResponse as ProtoSendBotMessageResponse,
   StopBotTurnResponse as ProtoStopBotTurnResponse,
   StreamBotsResponse,
@@ -27,7 +26,6 @@ import {
   botModelReadinessSchema,
   botStreamEventSchema,
   botSummarySchema,
-  firstBotSchema,
   getBotResponseSchema,
   createBotResponseSchema,
   sendBotMessageResponseSchema,
@@ -46,7 +44,6 @@ import {
   type ReplyDecisionCardResponse,
   type SaveBotDocumentResponse,
   type SendBotMessageResponse,
-  type SendFirstBotMessageResponse,
   type StopBotTurnResponse,
   type UpdateBotResponse,
 } from "../contract.ts";
@@ -133,13 +130,6 @@ export function decodeListBotsResponse(proto: ProtoListBotsResponse): ListBotsRe
     environmentId: proto.environmentId,
     revision: proto.revision,
     bots: proto.bots.map(decodeBotSummary),
-    ...(proto.firstBot && {
-      firstBot: firstBotSchema.parse({
-        name: proto.firstBot.name,
-        avatar: proto.firstBot.avatar,
-        modelReadiness: parseJsonOrUndefined(proto.firstBot.modelReadinessJson),
-      }),
-    }),
   };
 }
 
@@ -235,13 +225,6 @@ export function decodeSendBotMessageResponse(
     userItem: decodeBotConversationItem(proto.userItem),
     steered: proto.steered,
   });
-}
-
-export function decodeSendFirstBotMessageResponse(
-  proto: ProtoSendFirstBotMessageResponse,
-): SendFirstBotMessageResponse {
-  if (!proto.bot) throw new BotConversationError("invalid_response");
-  return { bot: decodeBotSummary(proto.bot) };
 }
 
 export function decodeStopBotTurnResponse(proto: ProtoStopBotTurnResponse): StopBotTurnResponse {

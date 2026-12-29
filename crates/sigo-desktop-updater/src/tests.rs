@@ -764,38 +764,6 @@ async fn changes_that_this_version_cannot_sync_hold_nothing_back() {
 }
 
 #[tokio::test]
-async fn what_one_account_has_not_synced_holds_back_no_update_of_the_next() {
-    let keypair = keypair();
-    let scene = Scene::new(&keypair, feed_routes(&keypair, "0.2.0", b"archive"));
-    scene.check(false).await;
-    let (account, accounts) = watch::channel("zoe");
-    let shutdown = CancellationToken::new();
-    let follower = tokio::spawn(scene.store.clone().forget_unsynced_of_others(
-        shutdown.clone(),
-        accounts,
-        |account| *account,
-    ));
-    // The follower knows whose count it is before the account changes.
-    tokio::task::yield_now().await;
-    scene.store.page_unsynced(3, false).await;
-    account.send_replace("zoe");
-    tokio::task::yield_now().await;
-    assert_eq!(scene.store.snapshot().unsynced_changes, 3);
-
-    let mut snapshots = scene.store.subscribe_snapshots();
-    account.send_replace("max");
-    let cleared = snapshots.wait_for(|update| update.unsynced_changes == 0);
-    tokio::time::timeout(Duration::from_secs(5), cleared)
-        .await
-        .expect("the count goes with the account")
-        .unwrap();
-    scene.store.install_and_restart(false).await.unwrap();
-    assert!(scene.quits());
-    shutdown.cancel();
-    follower.await.unwrap();
-}
-
-#[tokio::test]
 async fn a_request_of_the_page_takes_the_step_that_is_next() {
     let keypair = keypair();
     let scene = Scene::new(&keypair, feed_routes(&keypair, "0.2.0", b"archive"));

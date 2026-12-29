@@ -1,7 +1,9 @@
 import type { VersionedLayout } from "@sigo/layout/contract";
-import { useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 
 import { Button } from "../../ui/index.ts";
+import { computerLink } from "../environment/computer-links.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import type { TabPlace } from "./core-layout.ts";
 import { layoutFailure } from "./layout-failure.ts";
@@ -11,24 +13,27 @@ import { useCoreLayout } from "./use-core-layout.ts";
 export default function NewSpaceButton({
   coreId,
   watched,
-  large = false,
-  onCreated,
 }: {
   coreId: string;
   watched: VersionedLayout;
-  /** The one thing to do on a page without a Space. */
-  large?: boolean;
-  /** The computer can publish the Space later than this. */
-  onCreated: (place: TabPlace) => void;
 }) {
-  const { client } = useEnvironmentContext();
+  const { client, environmentId } = useEnvironmentContext();
+  const navigate = useNavigate();
   const { layout } = useCoreLayout(client, coreId, watched);
   const [creating, setCreating] = useState(false);
+  const [created, setCreated] = useState<TabPlace>();
   const [failure, setFailure] = useState<string>();
+  const published = watched.value?.spaces.some(({ id }) => id === created?.spaceId) ?? false;
+  useEffect(() => {
+    // The page of a Space that the computer did not publish yet would call it closed.
+    if (!created || !published) return;
+    const { spaceId, tabId } = created;
+    void navigate(computerLink(environmentId, { core: coreId, space: spaceId, layoutTab: tabId }));
+  }, [created, published, environmentId, coreId, navigate]);
   function create() {
     setCreating(true);
     setFailure(undefined);
-    layout?.createTab("shell").then(onCreated, (error: unknown) => {
+    layout?.createTab("shell").then(setCreated, (error: unknown) => {
       setCreating(false);
       setFailure(layoutFailure(error));
     });
@@ -40,13 +45,7 @@ export default function NewSpaceButton({
           {failure}
         </span>
       )}
-      <Button
-        type="button"
-        {...(large ? { variant: "primary" as const } : { size: "small" as const })}
-        loading={creating}
-        disabled={!layout}
-        onClick={create}
-      >
+      <Button type="button" size="small" loading={creating} disabled={!layout} onClick={create}>
         New Space
       </Button>
     </>

@@ -3,7 +3,7 @@
 # Desktop · Project (DeskProjectDetail)
 
 - Source: [DeskProjectDetail.dc.html](../DeskProjectDetail.dc.html)
-- Source hash: `sha256:7714675cd0be7113`
+- Source hash: `sha256:e7c832ec8a2f4f03`
 - Page title: Desktop · Project detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -120,7 +120,7 @@ State screenshots (run `pnpm design:render DeskProjectDetail` into `docs/design/
 
 ## Shared components
 
-- **DeskShell** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true, workspace-page=projects, inbox={{inbox}})
+- **DeskShell** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true, inbox={{inbox}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who.who}}, letter={{f.who.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.assignee.who}}, letter={{r.assignee.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{a.who.who}}, letter={{a.who.letter}}, size=18)

@@ -63,7 +63,6 @@ Layer order does not cover these rules:
 | `sigo-updater`           | Runtime store, staging, migration rehearsal, activation, rollback                                                                        | `sigo-types`, `sigo-platform`, `sigo-host-state`, `sigo-store`, `sigo-release`, `sigo-daemon-client`, `sigo-os-service` |
 | `sigo-git`               | The hardened read-only Git runner and the Files root rule                                                                                | None                                                                                                                    |
 
-- **`sigo-coding-plans` (added by SIGO-1424, P2 and P3)** is a Layer 1 crate: which coding plans a computer has, and what a Bot without a chosen model answers with. Its only Sigo edge is `sigo-types`. `sigo-model-access` uses it in the Runtime, and `sigo-runtime-supervisor` uses it to describe the first Bot while no Runtime runs ([ADR-0118](./0118-a-bot-from-the-first-use-and-trust-in-steps.md)). One rule then gives one answer in both processes.
 - **Who may use them.** `sigo-updater`: `sigo-cli` and `sigo`. `sigo-os-service`: `sigo-cli`, `sigo-desktop-supervisor` and `sigo-updater`, whose rollback restarts the service.
 - **`sigo-git` is a crate because it has more than three users (P3).** Files, Workbench, Explainers and the CLI need it, and the Runtime uses it for worktrees and conditions. The security hardening on `main` consolidated the runner in `git_support`.
 - **Explainer source resolution moves to `sigo-explainer-capture`**, which already captures the rest of a publication. The CLI can then use it without the Explainers domain. The diff parser moves with it and returns its own types.
@@ -86,7 +85,7 @@ Allowed edges below Layer 4, besides `sigo-types`, `sigo-protocol` and `sigo-rpc
 - `sigo-live-preview`: `sigo-access`.
 - `sigo-relay-host`: `sigo-access`, `sigo-environment-store`, `sigo-host-state`, `sigo-channel`, `sigo-service-client`, `sigo-platform`.
 - `sigo-environment`: `sigo-access`, `sigo-inbox`, `sigo-terminal-streams`, `sigo-workbench`, `sigo-environment-store`, `sigo-host-state`, `sigo-logging`, `sigo-service-client`, `herdr-client`.
-- `sigo-runtime-supervisor`: `sigo-access`, `sigo-notifications`, `sigo-service-client`, `sigo-environment-store`, `sigo-host-state`, `sigo-channel`, `sigo-platform`, `sigo-coding-plans`.
+- `sigo-runtime-supervisor`: `sigo-access`, `sigo-notifications`, `sigo-service-client`, `sigo-environment-store`, `sigo-host-state`, `sigo-channel`, `sigo-platform`.
 
 `sigo-environment` is the host side of the `environment` context in [domain-model.md](../domain-model.md), as `sigo-conversations` serves `sigo-chat-client` (ADR-0102). Live Preview and the runtime supervisor call each other today. The lower crate defines a Port for what it needs, and `sigo-runtime-supervisor` implements it. The device fingerprint function moves to `sigo-access`, which owns device trust, so Explainers does not need the Relay host.
 

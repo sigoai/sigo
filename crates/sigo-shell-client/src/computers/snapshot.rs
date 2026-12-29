@@ -1,7 +1,6 @@
 //! Typed Computer directory and navigation view for platform adapters.
 use crate::{ComputerConflict, OtherSigo};
 use sigo_environment_client::ComputerOrigin;
-use sigo_service_client::AccountIdentity;
 use sigo_types::id::{CoreId, EnvironmentId, PaneId, SpaceId, TerminalId};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -71,8 +70,6 @@ pub struct ComputerActionsSnapshot {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ComputersSnapshot {
     pub listing: ComputerListing,
-    /// Whose list the other Computers are from. `None` until an account listed them.
-    pub account: Option<AccountIdentity>,
     pub quota: u64,
     pub active: Option<ComputerTarget>,
     pub navigation: ComputerNavigationSnapshot,
@@ -239,7 +236,6 @@ impl ComputersState {
 
         ComputersSnapshot {
             listing: self.listing,
-            account: self.account.clone(),
             quota: self.quota,
             active: self.active().cloned(),
             navigation: ComputerNavigationSnapshot {

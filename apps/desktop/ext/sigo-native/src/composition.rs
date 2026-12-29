@@ -7,6 +7,7 @@ mod navigation;
 mod platform;
 pub(crate) use navigation::dispatch_desktop_layout_intent;
 
+use crate::command_hold::CommandHold;
 use crate::live_preview::{controller::LivePreviewController, port::DesktopPreviewPort};
 use crate::{
     AccountController, ChatController, ComputerController, ComputersManager,
@@ -17,7 +18,6 @@ use crate::{
     files, handle_workbench_deep_link, runtime,
 };
 use nsh_core::prelude::{next_url_scheme_open, spawn};
-use sigo_command_client::CommandHold;
 use sigo_desktop_updater::Attendance;
 
 #[cfg(feature = "automation")]
@@ -198,7 +198,7 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
         computers.clone(),
     );
     projection.follow_sidebar_chrome(&runtime, &sidebar_chrome);
-    projection.start(&runtime, explainer_ready.clone(), power_events.subscribe());
+    projection.start(&runtime, explainer_ready.clone());
     let inbox = InboxController::new(
         workbench.clone(),
         layout.clone(),
@@ -210,7 +210,7 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
     inbox.start_seen_watcher(&runtime, window_foreground.subscribe(), handoff.subscribe());
     #[cfg(target_os = "macos")]
     appkit::window_focus::observe_window_foreground(window_foreground.clone());
-    let command_hold = CommandHold::default();
+    let command_hold = CommandHold::new();
     runtime.spawner().spawn_tracked(
         command_hold
             .clone()

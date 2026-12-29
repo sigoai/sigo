@@ -34,15 +34,6 @@ export async function clickView(
     .toBe(true);
 }
 
-/** Presses the icon of a Place, which shows its list and the page it was left on. */
-export async function openPlace(
-  client: NativeDesktopClient,
-  place: "bots" | "terminals" | "workspaces",
-) {
-  await clickView(client, `navigation-${place}`);
-  await expectViewVisible(client, `sidebar-list-${place}`);
-}
-
 /** Clicks the number of `line` (from 1) in the text of a file that is scrolled to its top. */
 export async function clickFileLine(client: NativeDesktopClient, testId: string, line: number) {
   await clickView(client, testId, "left", [20, 8 + (line - 0.5) * 20]);

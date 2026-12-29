@@ -89,33 +89,16 @@ export interface CreateBotResponse {
   readonly modelReadiness?: BotModelReadiness | undefined;
 }
 
-/** The Bot that the first message makes. It does not exist yet (ADR-0118). */
-export interface FirstBot {
-  readonly name: string;
-  readonly avatar: BotAvatar;
-  /** Undefined while the coding plans of the computer are looked at. */
-  readonly modelReadiness?: BotModelReadiness | undefined;
-}
-
-export const firstBotSchema: z.ZodType<FirstBot> = z.object({
-  name: z.string().min(1).max(120),
-  avatar: botAvatarSchema,
-  modelReadiness: botModelReadinessSchema.optional(),
-});
-
 export interface ListBotsResponse {
   readonly environmentId: string;
   readonly revision: number;
   readonly bots: readonly BotSummary[];
-  /** Set while the computer has no Bot. An older computer does not say it. */
-  readonly firstBot?: FirstBot | undefined;
 }
 
 export const listBotsResponseSchema: z.ZodType<ListBotsResponse> = z.object({
   environmentId: z.string().min(1).max(128),
   revision: z.number().int().nonnegative(),
   bots: z.array(botSummarySchema),
-  firstBot: firstBotSchema.optional(),
 });
 
 export interface GetBotRequest {
@@ -378,13 +361,3 @@ export const deleteBotResponseSchema: z.ZodType<DeleteBotResponse> = z.object({
   deleted: z.literal(true),
   botId: botIdSchema,
 });
-
-export interface SendFirstBotMessageRequest {
-  readonly text: string;
-  /** Made up once per message. A repeated ID changes nothing. */
-  readonly operationId: string;
-}
-
-export interface SendFirstBotMessageResponse {
-  readonly bot: BotSummary;
-}

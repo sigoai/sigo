@@ -19,7 +19,6 @@ import {
   type ProjectPlatform,
 } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 async function createTask(fixture: ProjectAcceptance, input: Omit<CreateTaskInput, "id">) {
   const ack = await fixture.client.mutate({
@@ -67,7 +66,7 @@ async function verifyDisposition(browser: Browser, platform: ProjectPlatform) {
     });
 
     const page = await fixture.openMember();
-    await workspacePageRow(page, "Tasks").click();
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     const list = page.getByRole("region", { name: "Task groups" });
     const parentLink = list.getByRole("link", { name: /Safari checkout fixes/ });
     const parentRow = list.locator('[data-slot="task-row"]').filter({
@@ -229,7 +228,7 @@ async function verifyDispositionLimit(browser: Browser, platform: ProjectPlatfor
         .filter((task) => task.statusId === statusId).length;
     }
     const page = await fixture.openMember();
-    await workspacePageRow(page, "Tasks").click();
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     await page.getByRole("link", { name: "Release checklist", exact: false }).click();
     const detail = page.locator('[data-slot="task-detail-view"]');
     const section = detail.getByRole("region", { name: "Sub-tasks" });

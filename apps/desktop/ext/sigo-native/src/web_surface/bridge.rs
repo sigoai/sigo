@@ -2,10 +2,7 @@ use super::{
     AccountStatus, LayoutShellIntent, PreviewRequest, RuntimeSpawner, ShellError,
     WebSurfaceController, WebSurfacePresentation, deliver_b64,
 };
-use sigo_account_client::{
-    AccountIdentity, BridgeOutgoing, BridgePaletteSearchResultItem, BridgePreferences,
-    WorkspaceInbox,
-};
+use sigo_account_client::{BridgeOutgoing, BridgePaletteSearchResultItem, BridgePreferences};
 use sigo_types::{BoxFuture, id::TerminalId};
 use sigo_web_surface_client::{BridgeError, BridgePort, Preview};
 
@@ -130,12 +127,13 @@ impl BridgePort for WebSurfaceController {
         crate::appkit::webview::sync_active_visibility();
     }
 
-    fn explainers_available(&self, account: Option<&AccountIdentity>, available: bool) {
-        self.projection.set_explainers_available(account, available);
+    fn explainer_summary(&self, available: bool, count: u32, unread: bool) {
+        self.projection
+            .set_explainer_summary(available, count, unread);
     }
 
-    fn workspace_inbox(&self, account: &AccountIdentity, inbox: WorkspaceInbox) {
-        self.projection.report_workspace_inbox(account, inbox);
+    fn waiting_mentions(&self, waiting: bool) {
+        self.projection.report_waiting_mentions(waiting);
     }
 
     fn unsynced_changes(&self, changes: u32, sync_stopped: bool) -> BoxFuture<'_, ()> {
@@ -146,13 +144,8 @@ impl BridgePort for WebSurfaceController {
         Box::pin(self.updater.page_requests_update())
     }
 
-    fn palette_results(
-        &self,
-        account: Option<&AccountIdentity>,
-        items: Vec<BridgePaletteSearchResultItem>,
-    ) {
+    fn palette_results(&self, items: Vec<BridgePaletteSearchResultItem>) {
         self.projection.set_web_palette_results(
-            account,
             items
                 .into_iter()
                 .map(|item| sigo_shell_client::PaletteWebResultItem {

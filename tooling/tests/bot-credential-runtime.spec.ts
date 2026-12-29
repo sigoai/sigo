@@ -7,7 +7,6 @@ import { openBotSettings } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
-import { openBots, openNewBot } from "./web-shell-page.ts";
 
 // SIGO-807: runtime API key health transitions (`invalid_key` -> Key rejected -> Replace key ->
 // recovery, and `out_of_credit` -> Out of credit card with Add credit link) against a real
@@ -46,8 +45,8 @@ test.describe("Bot runtime credential health and repair cards (SIGO-807)", () =>
       await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
 
       // 1. Create a Bot and connect Anthropic with the initial working key.
-      await openBots(page);
-      await openNewBot(page);
+      const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+      await sidebar.locator('[data-slot="bots-empty-new"]').click();
       const newBotDialog = page.locator('[data-slot="new-bot-dialog"]');
       await expect(newBotDialog).toBeVisible();
       await newBotDialog.getByLabel("Name").fill("Iris");

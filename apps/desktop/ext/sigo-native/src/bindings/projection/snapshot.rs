@@ -5,13 +5,12 @@ use crate::bindings::labels::{
     MachineStatus, PreferredScheme, ResolvedScheme, WorkspaceKind,
 };
 use crate::bindings::layout::snapshot::PaneSplitVm;
-use nsh_core::prelude::{JsObject, PropEnum};
+use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{
-    ApprovalRequestId, BotId, CoreId, DeviceId, EnvironmentId, ExplainerId, PaneId, SpaceId, TabId,
-    TaskId, TerminalId, WorkspaceEntityId, WorkspaceId, WorkspaceRequestId,
+    ApprovalRequestId, BotId, CoreId, EnvironmentId, ExplainerId, PaneId, SpaceId, TabId, TaskId,
+    TerminalId, WorkspaceEntityId, WorkspaceId,
 };
-use sigo_types::page_route::Place;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
@@ -314,115 +313,13 @@ pub struct SidebarInboxSliceVm {
     pub connected: bool,
     pub problem: Option<String>,
     pub inbox_collapsed: bool,
+    pub needs_you_count: u32,
     pub has_fallback: bool,
     pub fallback: Vec<InboxFallbackSliceVm>,
     pub groups: Vec<InboxGroupSliceVm>,
     pub entries: Vec<InboxEntrySliceVm>,
     pub approvals: Vec<OperationApprovalSliceVm>,
     pub handoff: Option<InboxHandoffSliceVm>,
-}
-
-/// How many things wait in each Place.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct PlaceCountsVm {
-    pub bots: u32,
-    pub terminals: u32,
-    pub workspaces: u32,
-}
-
-/// A Bot, on the Computer that has it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct WaitingBotVm {
-    pub environment_id: JsId<EnvironmentId>,
-    pub bot_id: JsId<BotId>,
-}
-
-/// A new device that waits to be let in to a Computer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct WaitingDeviceVm {
-    pub environment_id: JsId<EnvironmentId>,
-    pub computer_name: String,
-    pub device_id: JsId<DeviceId>,
-    pub name: String,
-    pub kind: String,
-    pub code: String,
-    pub expires_at_ms: i64,
-}
-
-/// One of the three parts of Sigo that the navigation leads to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
-#[serde(rename_all = "camelCase")]
-pub enum PlaceVm {
-    Bots,
-    Terminals,
-    Workspaces,
-}
-
-impl From<Place> for PlaceVm {
-    fn from(place: Place) -> Self {
-        match place {
-            Place::Bots => Self::Bots,
-            Place::Terminals => Self::Terminals,
-            Place::Workspaces => Self::Workspaces,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct WaitingThingVm {
-    pub key: String,
-    pub since: i64,
-    pub place: PlaceVm,
-    /// Empty for an agent without a title.
-    pub name: String,
-    pub agent: String,
-    pub device: Option<WaitingDeviceVm>,
-    /// The Bot that asks. `None` for a Task that its owner supervises.
-    pub bot: Option<WaitingBotVm>,
-    /// Where it waits, for what waits in a Workspace.
-    pub workspace: Option<WaitingWorkspaceVm>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct WaitingWorkspaceVm {
-    pub workspace_id: JsId<WorkspaceId>,
-    /// An invitation, a request to join or an ownership transfer; `None` for a mention.
-    pub request_id: Option<JsId<WorkspaceRequestId>>,
-}
-
-/// Everything that waits for the person, the longest wait first. TSX shows it and counts nothing.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct WaitingSliceVm {
-    pub counts: PlaceCountsVm,
-    pub things: Vec<WaitingThingVm>,
-    /// Key of the thing that `Next that needs you` opened last.
-    pub last: Option<String>,
-    /// Computers that answer now. Only what they asked can be over when it is not in `things`.
-    pub answering: Vec<AnsweringComputerVm>,
-    /// How new devices ended that somebody answered.
-    pub answered_devices: Vec<AnsweredDeviceVm>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct AnsweringComputerVm {
-    pub environment_id: JsId<EnvironmentId>,
-    /// Its Inbox is read too, which has the operations.
-    pub inbox: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct AnsweredDeviceVm {
-    pub environment_id: JsId<EnvironmentId>,
-    pub device_id: JsId<DeviceId>,
-    pub approved: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -563,13 +460,8 @@ pub struct PaletteInboxItemVm {
     pub space_name: String,
 }
 
-/// One row of the list of Bots.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "a row mirrored 1:1 by the NSH TSX bridge: each flag is an independent display fact"
-)]
 pub struct SidebarBotItemSliceVm {
     pub bot_id: JsId<BotId>,
     pub environment_id: JsId<EnvironmentId>,
@@ -577,41 +469,13 @@ pub struct SidebarBotItemSliceVm {
     pub avatar_seed: u32,
     pub avatar_tone: u32,
     pub unread: bool,
-    /// What it asks or does now, or why it does nothing.
-    pub line: String,
-    /// `Needs you` or `In progress`; `None` while it neither asks nor works.
-    pub activity: Option<AgentLabel>,
-    /// When what `line` says began.
-    pub since_ms: Option<i64>,
-    /// It cannot work now, so its face and name are quiet.
-    pub quiet: bool,
-    /// Its Computer cannot be asked to change it.
-    pub offline: bool,
-    /// The person hid it. It is listed while it needs them or is open.
-    pub hidden: bool,
-    pub route: String,
-}
-
-/// The Bot that a Computer without one offers. The first message to it makes it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct FirstBotSliceVm {
-    pub environment_id: JsId<EnvironmentId>,
-    pub name: String,
-    pub avatar_seed: u32,
-    pub avatar_tone: u32,
-    pub route: String,
-}
-
-/// A Task that the person supervises without a Bot and that waits for them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct OwnTaskSliceVm {
-    pub environment_id: JsId<EnvironmentId>,
-    pub task_id: JsId<TaskId>,
-    pub title: String,
-    pub line: String,
-    pub since_ms: i64,
+    pub needs_you_count: u32,
+    pub paused: bool,
+    pub offline_queue_count: u32,
+    pub offline_computer_name: Option<String>,
+    pub quota_exhausted: bool,
+    pub last_message_preview: String,
+    pub last_activity_label: String,
     pub route: String,
 }
 
@@ -620,27 +484,32 @@ pub struct OwnTaskSliceVm {
 pub struct SidebarWorkspaceItemSliceVm {
     pub workspace_id: JsId<WorkspaceId>,
     pub name: String,
-    /// Color of its tile, from 1 to 4.
-    pub tone: u32,
     pub shared: bool,
     pub route: String,
 }
 
-/// The lists of Bots and of Workspaces.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct SidebarExplainerVm {
+    pub explainer_entry_visible: bool,
+    pub explainer_count: u32,
+    pub has_explainer_unread: bool,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct SidebarBotsSliceVm {
     pub signed_in: bool,
     pub problem: Option<String>,
-    /// The Bots of every Computer, also the hidden ones.
-    pub bots: Vec<SidebarBotItemSliceVm>,
-    /// Set while no Computer has a Bot.
-    pub first_bot: Option<FirstBotSliceVm>,
-    pub own_tasks: Vec<OwnTaskSliceVm>,
+    pub active_bots: Vec<SidebarBotItemSliceVm>,
+    pub paused_bots: Vec<SidebarBotItemSliceVm>,
+    pub hidden_bot_ids: Vec<JsId<BotId>>,
     pub new_bot_route: String,
+    pub mention_waiting: bool,
     pub workspaces: Vec<SidebarWorkspaceItemSliceVm>,
-    pub explainers_available: bool,
     pub footer_attention_dot: bool,
+    #[serde(flatten)]
+    pub explainer: SidebarExplainerVm,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]

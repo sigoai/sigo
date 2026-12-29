@@ -4,27 +4,26 @@
 //! Adapts `sigo-shell-client`'s `PartialEq` slices into view models published via
 //! equality-checked NSH `signal<T: PartialEq>` (`set`, never `global::<T>()` or `update`).
 
-use crate::bindings::labels::{AgentLabel, DisplayDensity, PreferredScheme, ResolvedScheme};
+use crate::bindings::account::snapshot::AccountStatus;
+use crate::bindings::labels::{DisplayDensity, PreferredScheme, ResolvedScheme};
 pub use crate::bindings::projection::snapshot::*;
 use nsh_core::prelude::PropEnum;
 
+use crate::bindings::account::snapshot::AccountSnapshot;
 use crate::state::{PaneSummarySnapshot, ShellConnectionSnapshot, ShellWindowSnapshot};
-use sigo_environment_client::PowerEventStream;
-use sigo_service_client::{AccountIdentity, ServiceOrigin};
 use sigo_shell_client::projection_driver::{
-    AccountSessions, PaneInput, ProjectionDriver, ProjectionSources, ShellInput, ShellSource,
+    PaneInput, ProjectionDriver, ProjectionSources, ShellInput, ShellSource,
 };
 use sigo_shell_client::{
     FeatureProblem, InboxTarget, LocalTaskTarget, PaneRuntimeInput, TerminalTarget,
     WorkbenchProjection,
 };
-use sigo_types::{BoxFuture, secret::SecretString};
-use std::sync::Arc;
+use sigo_types::BoxFuture;
 use tokio::sync::watch;
 
 use crate::account::AccountController;
 use crate::computer_watch::ComputerWatch;
-use crate::computers::{AccountUpdates, ComputersManager, account_view};
+use crate::computers::ComputersManager;
 use crate::explainer_ready::ExplainerReadyController;
 use crate::layout::{LayoutController, PaneSplitVm};
 use crate::runtime::ShellRuntime;
@@ -342,6 +341,7 @@ impl From<sigo_shell_client::SidebarInboxSlice> for SidebarInboxSliceVm {
             connected: s.connected,
             problem: problem_vm(s.problem),
             inbox_collapsed: s.inbox_collapsed,
+            needs_you_count: s.needs_you_count,
             has_fallback: s.has_fallback,
             fallback: s
                 .fallback
@@ -374,87 +374,6 @@ impl From<sigo_shell_client::SidebarInboxSlice> for SidebarInboxSliceVm {
                 left_at: h.left_at,
                 expires_at: h.expires_at,
             }),
-        }
-    }
-}
-
-impl From<sigo_shell_client::WaitingSlice> for WaitingSliceVm {
-    fn from(s: sigo_shell_client::WaitingSlice) -> Self {
-        Self {
-            counts: PlaceCountsVm {
-                bots: s.counts.bots,
-                terminals: s.counts.terminals,
-                workspaces: s.counts.workspaces,
-            },
-            things: s.things.into_iter().map(Into::into).collect(),
-            last: s.last,
-            answering: s
-                .answering
-                .into_iter()
-                .map(|computer| AnsweringComputerVm {
-                    environment_id: computer.environment_id.into(),
-                    inbox: computer.inbox,
-                })
-                .collect(),
-            answered_devices: s
-                .answered_devices
-                .into_iter()
-                .map(|device| AnsweredDeviceVm {
-                    environment_id: device.environment_id.into(),
-                    device_id: device.device_id.into(),
-                    approved: device.approved,
-                })
-                .collect(),
-        }
-    }
-}
-
-impl From<sigo_shell_client::WaitingThing> for WaitingThingVm {
-    fn from(thing: sigo_shell_client::WaitingThing) -> Self {
-        use sigo_shell_client::WaitingSubject;
-        Self {
-            workspace: match &thing.subject {
-                WaitingSubject::WorkspaceRequest {
-                    workspace_id,
-                    request_id,
-                } => Some(WaitingWorkspaceVm {
-                    workspace_id: workspace_id.clone().into(),
-                    request_id: Some(request_id.clone().into()),
-                }),
-                WaitingSubject::Mention { workspace_id, .. } => Some(WaitingWorkspaceVm {
-                    workspace_id: workspace_id.clone().into(),
-                    request_id: None,
-                }),
-                _ => None,
-            },
-            bot: match &thing.subject {
-                WaitingSubject::BotAsk(ask) => ask.bot_id.as_ref().map(|bot_id| WaitingBotVm {
-                    environment_id: ask.environment_id.clone().into(),
-                    bot_id: bot_id.clone().into(),
-                }),
-                _ => None,
-            },
-            place: thing.subject.place().into(),
-            key: thing.key,
-            since: thing.since,
-            name: thing.name,
-            agent: thing.agent,
-            device: match thing.subject {
-                WaitingSubject::Device {
-                    environment_id,
-                    computer_name,
-                    request,
-                } => Some(WaitingDeviceVm {
-                    environment_id: environment_id.into(),
-                    computer_name,
-                    device_id: request.device_id.into(),
-                    name: request.name,
-                    kind: request.kind,
-                    code: request.code,
-                    expires_at_ms: request.expires_at_ms,
-                }),
-                _ => None,
-            },
         }
     }
 }
@@ -532,64 +451,45 @@ impl From<sigo_shell_client::PaneChromeSlice> for PaneChromeSliceVm {
 
 impl From<sigo_shell_client::SidebarBotsSlice> for SidebarBotsSliceVm {
     fn from(s: sigo_shell_client::SidebarBotsSlice) -> Self {
-        use sigo_shell_client::BotActivity;
+        let map_bot = |b: sigo_shell_client::SidebarBotItemSlice| SidebarBotItemSliceVm {
+            bot_id: b.bot_id.into(),
+            environment_id: b.environment_id.into(),
+            name: b.name,
+            avatar_seed: b.avatar_seed,
+            avatar_tone: b.avatar_tone,
+            unread: b.unread,
+            needs_you_count: b.needs_you_count,
+            paused: b.paused,
+            offline_queue_count: b.offline_queue_count,
+            offline_computer_name: b.offline_computer_name,
+            quota_exhausted: b.quota_exhausted,
+            last_message_preview: b.last_message_preview,
+            last_activity_label: b.last_activity_label,
+            route: b.route,
+        };
         Self {
             signed_in: s.signed_in,
             problem: problem_vm(s.problem),
-            bots: s
-                .bots
-                .into_iter()
-                .map(|b| SidebarBotItemSliceVm {
-                    bot_id: b.bot_id.into(),
-                    environment_id: b.environment_id.into(),
-                    name: b.name,
-                    avatar_seed: b.avatar_seed,
-                    avatar_tone: b.avatar_tone,
-                    unread: b.unread,
-                    line: b.line,
-                    activity: b.activity.map(|activity| match activity {
-                        BotActivity::NeedsYou => AgentLabel::NeedsYou,
-                        BotActivity::Working => AgentLabel::InProgress,
-                    }),
-                    since_ms: b.since_ms,
-                    quiet: b.quiet,
-                    offline: b.offline,
-                    hidden: b.hidden,
-                    route: b.route,
-                })
-                .collect(),
-            first_bot: s.first_bot.map(|b| FirstBotSliceVm {
-                environment_id: b.environment_id.into(),
-                name: b.name,
-                avatar_seed: b.avatar_seed,
-                avatar_tone: b.avatar_tone,
-                route: b.route,
-            }),
-            own_tasks: s
-                .own_tasks
-                .into_iter()
-                .map(|t| OwnTaskSliceVm {
-                    environment_id: t.environment_id.into(),
-                    task_id: t.task_id.into(),
-                    title: t.title,
-                    line: t.line,
-                    since_ms: t.since_ms,
-                    route: t.route,
-                })
-                .collect(),
+            active_bots: s.active_bots.into_iter().map(map_bot).collect(),
+            paused_bots: s.paused_bots.into_iter().map(map_bot).collect(),
+            hidden_bot_ids: s.hidden_bot_ids.into_iter().map(Into::into).collect(),
             new_bot_route: s.new_bot_route,
+            mention_waiting: s.mention_waiting,
             workspaces: s
                 .workspaces
                 .into_iter()
                 .map(|w| SidebarWorkspaceItemSliceVm {
                     workspace_id: w.workspace_id.into(),
                     name: w.name,
-                    tone: w.tone,
                     shared: w.shared,
                     route: w.route,
                 })
                 .collect(),
-            explainers_available: s.explainers_available,
+            explainer: SidebarExplainerVm {
+                explainer_entry_visible: s.explainer_entry_visible,
+                explainer_count: s.explainer_count,
+                has_explainer_unread: s.has_explainer_unread,
+            },
             footer_attention_dot: s.footer_attention_dot,
         }
     }
@@ -764,26 +664,20 @@ impl ShellProjectionController {
     }
 
     /// Starts background watchers feeding `sigo-shell-client::WorkbenchProjection`.
-    pub fn start(
-        &self,
-        runtime: &ShellRuntime,
-        explainers: ExplainerReadyController,
-        power: PowerEventStream,
-    ) {
+    pub fn start(&self, runtime: &ShellRuntime, explainers: ExplainerReadyController) {
         let sources = ProjectionSources {
             shell: Box::new(DesktopShell {
+                account: self.account.clone(),
+                account_rx: self.account.subscribe(),
                 window: self.store.subscribe_window(),
                 connection: self.store.subscribe_connection(),
                 panes: self.store.subscribe_panes(),
             }),
-            account: Box::new(AccountUpdates(self.account.subscribe())),
-            sessions: Arc::new(DesktopSessions(self.account.clone())),
             computers: self.computers.client.subscribe(),
             scene: self.layout.subscribe_scene(),
             front: self.workbench.subscribe_connected_core(),
             environment: self.workbench.subscribe_environment(),
             window: self.workbench.window_demand(),
-            power,
         };
         runtime.spawn_tracked(self.driver.clone().run(sources, runtime.shutdown_token()));
         ComputerWatch {
@@ -818,6 +712,8 @@ impl ShellProjectionController {
 }
 
 struct DesktopShell {
+    account: AccountController,
+    account_rx: watch::Receiver<AccountSnapshot>,
     window: watch::Receiver<ShellWindowSnapshot>,
     connection: watch::Receiver<ShellConnectionSnapshot>,
     panes: watch::Receiver<Vec<PaneSummarySnapshot>>,
@@ -832,6 +728,7 @@ impl ShellSource for DesktopShell {
                 .connection_state
                 .js_name()
                 .to_owned(),
+            signed_in: self.account_rx.borrow_and_update().phase == AccountStatus::SignedIn,
             reduced_motion: self.window.borrow_and_update().reduced_motion,
             panes: self
                 .panes
@@ -862,27 +759,24 @@ impl ShellSource for DesktopShell {
                 res = self.window.changed() => res.is_ok(),
                 res = self.connection.changed() => res.is_ok(),
                 res = self.panes.changed() => res.is_ok(),
+                res = self.account_rx.changed() => res.is_ok(),
             }
         })
     }
-}
 
-struct DesktopSessions(AccountController);
-
-impl AccountSessions for DesktopSessions {
-    fn session<'a>(
-        &'a self,
-        account: &'a AccountIdentity,
-    ) -> BoxFuture<'a, Option<(ServiceOrigin, SecretString)>> {
+    fn workspace_session(
+        &self,
+    ) -> BoxFuture<
+        '_,
+        Option<(
+            sigo_service_client::ServiceOrigin,
+            sigo_types::secret::SecretString,
+        )>,
+    > {
         Box::pin(async move {
-            let signed_in =
-                || account_view(&self.0.snapshot()).identity().as_ref() == Some(account);
-            if !signed_in() {
-                return None;
-            }
-            let origin = self.0.service_origin();
-            let bearer = self.0.session_bearer().await.ok()?;
-            signed_in().then_some((origin, bearer))
+            let origin = self.account.service_origin();
+            let bearer = self.account.session_bearer().await.ok()?;
+            Some((origin, bearer))
         })
     }
 }

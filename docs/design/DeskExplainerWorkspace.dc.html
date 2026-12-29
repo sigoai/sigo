@@ -17,8 +17,8 @@ body{margin:0}
 .xs{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font:13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
 .xs button{margin:0;border:0;font:inherit}
 .xs-shell{position:absolute;inset:0;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);isolation:isolate}
-.xs-ground{position:absolute;inset:0 0 0 304px;background:var(--surface-ground)}
-.xs-card{position:absolute;z-index:2;inset:8px 8px 8px 304px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:0 0 0 .5px var(--line)}
+.xs-ground{position:absolute;inset:0 0 0 264px;background:var(--surface-ground)}
+.xs-card{position:absolute;z-index:2;inset:8px 8px 8px 264px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:0 0 0 .5px var(--line)}
 .xs-bar{height:44px;flex:none;box-sizing:border-box;display:flex;align-items:center;gap:4px;padding:0 10px}
 .xs-bar h1{margin:0 6px 0 4px;font-size:14px;line-height:20px;font-weight:600;white-space:nowrap}
 .xs-place{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--fg-subtle)}
@@ -65,7 +65,7 @@ body{margin:0}
 .xs-toast button.x{width:28px;justify-content:center;padding:0;color:var(--fg-muted)}
 .xs-toast kbd{font:inherit;font-size:11px;font-weight:400;color:var(--fg-subtle)}
 /* An agent asks or has something to show: a card at the bottom of its own pane, one look for every such card (rule M7) */
-.xs-ask{position:absolute;z-index:6;left:316px;bottom:20px;width:625px;box-sizing:border-box;display:flex;gap:18px;padding:18px 18px 16px 20px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-composer)}
+.xs-ask{position:absolute;z-index:6;left:276px;bottom:20px;width:653px;box-sizing:border-box;display:flex;gap:18px;padding:18px 18px 16px 20px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-composer)}
 .xs-ask h2{margin:0;font-size:16px;line-height:24px;font-weight:600}
 .xs-ask p{margin:3px 0 0;color:var(--fg-muted)}
 .xs-ask .xs-thumb{width:152px;height:96px}
@@ -89,7 +89,7 @@ body{margin:0}
   <sc-if value="{{reader}}" hint-placeholder-val="{{ false }}"><dc-import name="DeskExplainerReader" theme="{{theme}}" view="member" copy="{{copy}}" gone="{{gone}}" count="{{count}}" hint-size="100%,900px"></dc-import></sc-if>
   <!-- Its author left the Workspace, so it belongs to the Workspace: any Member can take it away -->
   <sc-if value="{{copyMenu}}" hint-placeholder-val="{{ false }}"><div class="xs-pop xs-menu" role="menu" aria-label="More" style="top: 56px; right: 18px; width: 224px"><button type="button" class="xs-item on" role="menuitem"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11a7 7 0 1 1-14 0a7 7 0 1 1 14 0M20 20l-4-4"></path></svg><span class="xs-grow">Find in the page</span><span class="xs-small xs-subtle">⌘F</span></button><button type="button" class="xs-item" role="menuitem"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg><span class="xs-grow">Copy link</span></button><button type="button" class="xs-item" role="menuitem"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"></path></svg><span class="xs-grow">Add to a Project…</span></button><div class="xs-rule" role="separator"></div><button type="button" class="xs-item" role="menuitem"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg><span class="xs-grow">Remove from Payments…</span></button></div></sc-if>
-  <sc-if value="{{doc}}" hint-placeholder-val="{{ true }}"><div class="xs-shell"><dc-import name="DeskShell" theme="{{theme}}" focus="none" explainer-entry="available" workspaces="shared" workspaces-active="true" workspace-page="{{tab}}" hint-size="100%,900px"></dc-import></div>
+  <sc-if value="{{doc}}" hint-placeholder-val="{{ true }}"><div class="xs-shell"><dc-import name="DeskShell" theme="{{theme}}" focus="none" explainer-entry="available" workspaces="shared" workspaces-active="true" hint-size="100%,900px"></dc-import></div>
   <div class="xs-ground" aria-hidden="true"></div>
   <main class="xs-card" style="padding-top: 44px" aria-label="{{heading}}">
     <div class="ek-bar"><span class="xs-cut">{{crumb}}</span><span aria-hidden="true">/</span><span class="xs-cut" style="color: var(--fg)">{{heading}}</span><span class="xs-grow"></span><span class="xs-small">Mei, 4m</span><button type="button" class="xs-icon" aria-label="More" title="More"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button></div>

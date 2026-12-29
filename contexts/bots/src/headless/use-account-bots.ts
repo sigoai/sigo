@@ -88,12 +88,6 @@ export function useAccountBotQueries(
     queries: targets.map((target) => ({
       ...botCatalogQueryOptions(target, online(target.environmentKey)),
       enabled: active,
-      // Losing or regaining the computer changes the source. Its rows stay while the other one is read.
-      placeholderData: () =>
-        queryClient.getQueryData<BotCatalogRead>([
-          ...botQueryKeys.list(target.environmentKey),
-          target.avoidWake ? "live" : "snapshot",
-        ]),
     })),
   });
   const inboxes = useQueries({

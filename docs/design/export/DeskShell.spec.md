@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:89fa727d3feae8cf`
+- Source hash: `sha256:6c9f7faef4053867`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -37,10 +37,6 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `computerUpdate` | enum | none / computer / app | "none" |
 | `workspaces` | enum | off / solo / shared | "solo" |
 | `workspacesActive` | data | — | — |
-| `nav` | data | — | — |
-| `workspaceOpen` | data | — | — |
-| `workspacePage` | data | — | — |
-| `navHover` | data | — | — |
 | `current` | data | — | — |
 | `botSelected` | data | — | — |
 | `botAdd` | data | — | — |
@@ -83,7 +79,7 @@ Manifest records (`docs/design/manifest.json`):
 | workspaces=solo / shared, bots=populated, platform=desktop | desktop | partial | 0 |
 | bots=signedOut, platform=desktop | desktop | partial | 0 |
 | tucked=true / false, platform=desktop, width=wide, sidebarOver=false, keys=none | desktop | partial | 0 |
-| platform=web | web | partial | 10 |
+| platform=web | web | partial | 12 |
 | width=medium / narrow, platform=desktop | desktop | partial | 0 |
 | width=narrow, sidebarOver=true, platform=desktop | desktop | partial | 0 |
 | keys=sidebar / list, platform=desktop | desktop | not-started | 0 |
@@ -214,7 +210,6 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 
 ## Shared components
 
-- **StateMark** (theme={{theme}}, state={{r.state}})
 - **Scrollbar** (theme={{theme}}, height={{region.thumb}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.lent}}, size=14)
 - **StateMark** (theme={{theme}}, state={{r.state}})
@@ -226,141 +221,118 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 
 ## Token
 
-`--accent`, `--elevation-composer-focus`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-on-tooltip`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-teal`, `--label-violet`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-attention`, `--surface-ground`, `--surface-pane`, `--surface-popover`, `--surface-tooltip`, `--tile-`
+`--accent`, `--elevation-composer-focus`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-teal`, `--label-violet`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - if `{{showTrafficLights}}`
-- if `{{onWeb}}`
-  - a aria-label=“Sigo, Bots”
-    - svg
 - button aria-label=“{{sidebarToggleLabel}}” aria-pressed=“{{sidebarOpen}}” type=“button” title=“{{sidebarToggleTooltip}}”
   - svg
-- nav aria-label=“Main”
-  - each `{{navItems}}` as `n`
-    - a aria-label=“{{n.label}}” aria-current=“{{n.current}}”
-      - svg
-      - if `{{n.tip}}`
-        - span role=“tooltip” “{{n.tip}}”
-      - if `{{n.count}}` “{{n.count}}”
-  - if `{{noAccount}}`
-    - button aria-label=“Settings” type=“button” title=“Settings ⌘,”
-      - svg
-  - button aria-label=“{{accountName}}” type=“button” title=“{{accountName}}”
-    - if `{{hasAccount}}` “Z”
-    - if `{{noAccount}}`
-      - svg
-    - if `{{accountDot}}`
-      - span role=“img” aria-label=“This computer needs attention”
+  - if `{{toggleDot}}`
+    - span role=“img” aria-label=“{{needsLabel}}”
 - if `{{sidebarOpen}}`
   - aside aria-label=“Sidebar”
     - button aria-label=“Search” type=“button” title=“Search ⌘K”
       - svg
-    - if `{{navList}}`
-      - nav aria-label=“{{navList.title}}”
-        - “{{navList.title}}”
-        - button aria-label=“{{navList.add}}” type=“button” title=“{{navList.add}}”
-          - svg
-        - if `{{navList.says}}`
-          - p “{{navList.says}}”
-        - each `{{navList.rows}}` as `r`
-          - a aria-current=“{{r.current}}” aria-expanded=“{{r.expanded}}”
-            - if `{{r.dots}}`
-              - svg
-            - if `{{r.letter}}` “{{r.letter}}”
-            - if `{{r.icon}}`
-              - svg
-            - “{{r.name}}”
-            - if `{{r.time}}` “{{r.time}}”
-            - if `{{r.state}}`
-              - component **StateMark**
-            - if `{{r.fold}}`
-              - svg
-            - if `{{r.line}}` “{{r.line}}”
-    - if `{{showTree}}`
-      - nav aria-label=“Spaces and agents”
-        - each `{{regions}}` as `region`
-          - if `{{region.thumb}}`
-            - component **Scrollbar**
-          - each `{{region.groups}}` as `g`
-            - section aria-label=“{{g.label}}”
-              - if `{{g.hasHead}}`
-                - if `{{g.none}}`
+    - nav aria-label=“Bots, Spaces and agents”
+      - each `{{regions}}` as `region`
+        - if `{{region.thumb}}`
+          - component **Scrollbar**
+        - each `{{region.groups}}` as `g`
+          - section aria-label=“{{g.label}}”
+            - if `{{g.hasHead}}`
+              - if `{{g.none}}`
+                - “{{g.label}}”
+                - “0”
+              - if `{{g.folds}}`
+                - button aria-expanded=“{{g.expanded}}” type=“button”
                   - “{{g.label}}”
-                  - “0”
-                - if `{{g.folds}}`
-                  - button aria-expanded=“{{g.expanded}}” type=“button”
-                    - “{{g.label}}”
-                    - “{{g.count}}”
-                    - if `{{g.tail}}`
-                      - span role=“img” aria-label=“{{g.tailLabel}}”
-                        - svg
-                    - svg
-                - if `{{g.title}}`
-                  - “{{g.title}}”
-                  - “{{g.total}}”
-                  - if `{{g.note}}` “{{g.note}}”
-                - if `{{g.filter}}`
-                  - button aria-label=“{{g.filter}}” type=“button” title=“{{g.filter}}”
-                    - svg
-                    - if `{{g.filterDot}}`
-                      - span role=“img” aria-label=“{{g.filterDot}}”
-                - if `{{g.addLabel}}`
-                  - a aria-label=“{{g.addLabel}}” title=“{{g.addLabel}}”
-                    - svg
-              - if `{{g.problem}}`
-                - div role=“status”
-                  - “{{g.problem}}”
-                  - button type=“button” “{{g.problemAction}}”
-                  - if `{{g.problemNote}}`
-                    - p “{{g.problemNote}}”
-              - if `{{g.says}}`
-                - p “{{g.says}}”
-              - each `{{g.rows}}` as `r`
-                - a aria-label=“{{r.name}}” aria-current=“{{r.current}}” aria-expanded=“{{r.expanded}}” title=“{{r.tip}}”
-                  - if `{{r.dots}}`
-                    - svg
-                  - if `{{r.img}}`
-                    - img
-                  - if `{{r.icon}}`
-                    - svg
-                  - if `{{r.mark}}`
-                    - svg
-                  - if `{{r.lead}}`
-                    - “{{r.lead}}”
-                    - “·”
-                  - “{{r.name}}”
-                  - if `{{r.under}}` “{{r.under}}”
-                  - if `{{r.lent}}`
-                    - span role=“img” aria-label=“{{r.lentLabel}}” title=“{{r.lentLabel}}”
-                      - component **MarkIcon**
-                  - if `{{r.hover}}` “{{r.hover}}”
-                  - if `{{r.extra}}` “{{r.extra}}”
-                  - if `{{r.tail}}`
-                    - span role=“img” aria-label=“{{r.tailLabel}}”
+                  - “{{g.count}}”
+                  - if `{{g.tail}}`
+                    - span role=“img” aria-label=“{{g.tailLabel}}”
                       - svg
-                  - if `{{r.chevron}}`
+                  - svg
+              - if `{{g.title}}`
+                - “{{g.title}}”
+                - “{{g.total}}”
+                - if `{{g.note}}` “{{g.note}}”
+              - if `{{g.filter}}`
+                - button aria-label=“{{g.filter}}” type=“button” title=“{{g.filter}}”
+                  - svg
+                  - if `{{g.filterDot}}`
+                    - span role=“img” aria-label=“{{g.filterDot}}”
+              - if `{{g.addLabel}}`
+                - a aria-label=“{{g.addLabel}}” title=“{{g.addLabel}}”
+                  - svg
+            - if `{{g.problem}}`
+              - div role=“status”
+                - “{{g.problem}}”
+                - button type=“button” “{{g.problemAction}}”
+                - if `{{g.problemNote}}`
+                  - p “{{g.problemNote}}”
+            - if `{{g.says}}`
+              - p “{{g.says}}”
+            - each `{{g.rows}}` as `r`
+              - a aria-label=“{{r.name}}” aria-current=“{{r.current}}” aria-expanded=“{{r.expanded}}” title=“{{r.tip}}”
+                - if `{{r.dots}}`
+                  - svg
+                - if `{{r.img}}`
+                  - img
+                - if `{{r.icon}}`
+                  - svg
+                - if `{{r.mark}}`
+                  - svg
+                - if `{{r.lead}}`
+                  - “{{r.lead}}”
+                  - “·”
+                - “{{r.name}}”
+                - if `{{r.lent}}`
+                  - span role=“img” aria-label=“{{r.lentLabel}}” title=“{{r.lentLabel}}”
+                    - component **MarkIcon**
+                - if `{{r.hover}}` “{{r.hover}}”
+                - if `{{r.extra}}` “{{r.extra}}”
+                - if `{{r.tail}}`
+                  - span role=“img” aria-label=“{{r.tailLabel}}”
                     - svg
-                  - if `{{r.state}}`
-                    - component **StateMark**
-                  - if `{{r.isSnoozed}}`
-                    - svg role=“img” aria-label=“Reminder set”
-                  - if `{{r.unread}}` “Unread”
-                - if `{{r.hasMenu}}`
-                  - div role=“menu” aria-label=“{{r.name}}”
-                    - each `{{rowMenu}}` as `rm`
-                      - button role=“menuitem” type=“button”
-                        - svg
-                        - “{{rm.label}}”
-                        - “{{rm.note}}”
-                - if `{{r.hasAdd}}`
-                  - button aria-label=“{{r.addLabel}}” aria-expanded=“{{r.addExpanded}}” type=“button” title=“{{r.addLabel}}”
-                    - svg
-                - if `{{r.retry}}`
-                  - button aria-label=“{{r.retry}}” type=“button” title=“{{r.retry}}”
-                    - svg
+                - if `{{r.chevron}}`
+                  - svg
+                - if `{{r.state}}`
+                  - component **StateMark**
+                - if `{{r.isSnoozed}}`
+                  - svg role=“img” aria-label=“Reminder set”
+                - if `{{r.unread}}` “Unread”
+              - if `{{r.hasMenu}}`
+                - div role=“menu” aria-label=“{{r.name}}”
+                  - each `{{rowMenu}}` as `rm`
+                    - button role=“menuitem” type=“button”
+                      - svg
+                      - “{{rm.label}}”
+                      - “{{rm.note}}”
+              - if `{{r.hasAdd}}`
+                - button aria-label=“{{r.addLabel}}” aria-expanded=“{{r.addExpanded}}” type=“button” title=“{{r.addLabel}}”
+                  - svg
+              - if `{{r.retry}}`
+                - button aria-label=“{{r.retry}}” type=“button” title=“{{r.retry}}”
+                  - svg
+    - button type=“button”
+      - if `{{hasAccount}}` “Z”
+      - if `{{noAccount}}`
+        - svg
+      - “{{accountName}}”
+      - if `{{accountDot}}`
+        - span role=“img” aria-label=“This computer needs attention”
+    - if `{{noAccount}}`
+      - button aria-label=“Settings” type=“button” title=“Settings ⌘,”
+        - svg
+        - if `{{computerNotice}}`
+          - span role=“img” aria-label=“This computer needs attention”
+    - each `{{footLinks}}` as `f`
+      - a aria-label=“{{f.name}}” aria-current=“{{f.current}}” title=“{{f.name}}”
+        - svg
+        - if `{{f.waits}}`
+          - span role=“img” aria-label=“{{f.waits}}”
 - if `{{sidebarOver}}`
 - main
   - if `{{hasTabs}}`
@@ -471,20 +443,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “Sigo, Bots”
-- “Main”
-- “Settings”
-- “Settings ⌘,”
-- “Z”
-- “This computer needs attention”
 - “Sidebar”
 - “Search”
 - “Search ⌘K”
-- “Spaces and agents”
+- “Bots, Spaces and agents”
 - “0”
 - “·”
 - “Reminder set”
 - “Unread”
+- “Z”
+- “This computer needs attention”
+- “Settings”
+- “Settings ⌘,”
 - “Tabs of {{tabSpace}}”
 - “Close {{t.name}}”
 - “Close ⌘W”
@@ -501,7 +471,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Try again”
 - “Open Settings”
 - “Run sigo doctor on MacBook Pro to fix it.”
-- “Your terminals are not affected.”
 - “M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5”
 - “m21 21-4.3-4.3M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0”
 - “m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5”
@@ -629,6 +598,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “this computer”
 - “Try”
 - “New in”
+- “Paused”
 - “SIGO-19 mobile forms”
 - “SIGO-20 mobile overlays”
 - “SIGO-21 mobile display”
@@ -639,6 +609,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Working”
 - “Idle”
 - “Without a tab”
+- “Bots”
+- “They work while you are away.”
+- “New Bot”
+- “Sign in to create Bots”
 - “Spaces”
 - “The folders you work in.”
 - “New Space or computer”
@@ -650,34 +624,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Group by: Space”
 - “Group by: State”
 - “Pinned”
-- “Bots”
-- “M12 8V4H8M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM2 14h2M20 14h2M15 13v2M9 13v2”
-- “Terminals”
-- “M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 8l3 3-3 3M12.500 15h4.500”
-- “Add an index to orders?”
-- “Checking error 8F21”
-- “Paused”
-- “Nothing to do”
-- “Payments”
-- “Design Crit”
-- “Side project”
-- “Home lab”
-- “Tasks”
-- “Projects”
-- “Documents”
-- “Designs”
-- “New Bot”
-- “They work while you are away.”
-- “New Workspace”
-- “Sign in to create Workspaces”
-- “Where a team keeps its work.”
-- “My Explainers”
 - “Unpin”
 - “Pin”
 - “Mark as unread”
 - “Cancel reminder”
 - “Remind in 1 hour”
 - “Mute (push only)”
+- “thing needs you”
+- “things need you”
 - “Sign in”
 - “Left”
 - “Top”

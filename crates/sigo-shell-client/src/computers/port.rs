@@ -2,7 +2,7 @@
 
 use super::ComputerError;
 use sigo_environment_client::{EnvironmentClient, WindowDemand};
-use sigo_service_client::{AccountIdentity, ReportedEnvironmentOrigin, ServiceOrigin};
+use sigo_service_client::{ReportedEnvironmentOrigin, ServiceOrigin};
 use sigo_types::{BoxFuture, id::AccountId, secret::SecretString};
 use tokio::sync::watch;
 
@@ -18,18 +18,6 @@ pub struct AccountView {
     pub phase: AccountState,
     pub service_origin: String,
     pub account_id: Option<AccountId>,
-}
-
-impl AccountView {
-    /// `None` while nobody is signed in.
-    #[must_use]
-    pub fn identity(&self) -> Option<AccountIdentity> {
-        let account_id = self.account_id.clone()?;
-        (self.phase == AccountState::SignedIn).then(|| AccountIdentity {
-            service_origin: self.service_origin.clone(),
-            account_id,
-        })
-    }
 }
 
 pub trait AccountChanges: Send {

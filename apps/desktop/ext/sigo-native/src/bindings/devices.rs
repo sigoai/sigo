@@ -5,8 +5,7 @@ pub(crate) mod snapshot;
 use crate::binding_id::JsId;
 use crate::owner_devices::OwnerDeviceAction;
 use crate::{OwnerDevices, ShellError, owner_devices};
-use sigo_shell_client::DeviceDecision;
-use sigo_types::id::{DeviceId, EnvironmentId};
+use sigo_types::id::DeviceId;
 
 /// Devices that can access this computer, exposed to native Settings.
 ///
@@ -78,29 +77,6 @@ impl SigoDevices {
         .await
     }
 
-    /// Approves the request that showed `code` and `expires_at_ms` on another computer, whose Host
-    /// decides whether this one may.
-    pub async fn approve_on(
-        environment_id: JsId<EnvironmentId>,
-        device_id: JsId<DeviceId>,
-        code: String,
-        expires_at_ms: i64,
-    ) -> Result<bool, ShellError> {
-        let decision = DeviceDecision::Approve {
-            code,
-            expires_at_ms,
-        };
-        decide_on(environment_id, device_id, decision).await
-    }
-
-    /// Denies a pending request on another computer and blocks the device there.
-    pub async fn deny_on(
-        environment_id: JsId<EnvironmentId>,
-        device_id: JsId<DeviceId>,
-    ) -> Result<bool, ShellError> {
-        decide_on(environment_id, device_id, DeviceDecision::Deny).await
-    }
-
     /// Sets whether a new device waits for approval.
     pub async fn set_ask_before_connecting(ask: bool) -> Result<bool, ShellError> {
         decide_device(OwnerDeviceAction::AskBeforeConnecting(ask)).await
@@ -109,20 +85,4 @@ impl SigoDevices {
 
 async fn decide_device(action: OwnerDeviceAction) -> Result<bool, ShellError> {
     run(|active| async move { owner_devices::apply(&active.computers, &active.account, action).await }).await?
-}
-
-async fn decide_on(
-    environment_id: JsId<EnvironmentId>,
-    device_id: JsId<DeviceId>,
-    decision: DeviceDecision,
-) -> Result<bool, ShellError> {
-    run(|active| async move {
-        let computers = &active.computers.client;
-        let waiting = active.projection.workbench();
-        let (computer, device) = (environment_id.as_ref(), device_id.as_ref());
-        Ok(waiting
-            .decide_device_request(computers, computer, device, decision)
-            .await?)
-    })
-    .await?
 }

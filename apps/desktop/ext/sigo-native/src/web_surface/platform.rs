@@ -49,7 +49,6 @@ impl WebSession for WebSurfaceController {
                 .account_id
                 .as_ref()
                 .and_then(|id| launch.web_data.store_uuid(id)),
-            signed_out_drafts: self.take_signed_out_drafts(),
         })
     }
 

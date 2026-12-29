@@ -419,20 +419,9 @@ describe("createDesktopBridgeClient", () => {
       });
     });
 
-    client.reportExplainerSummary({ available: true });
-    client.reportWorkspaceInbox({
-      requests: [{ id: "i1", workspaceId: "pay", workspaceName: "Payments", since: 5 }],
-      mentions: [
-        {
-          workspaceId: "pay",
-          workspaceName: "Payments",
-          taskKey: "PAY-1",
-          taskTitle: "Refunds",
-          commentId: "c1",
-          since: 9,
-        },
-      ],
-    });
+    client.reportExplainerSummary({ available: true, count: 3, hasUnread: true });
+    client.reportExplainerSummary({ available: false, count: 0, hasUnread: true });
+    client.reportWaitingMentions(true);
     client.reportUnsyncedChanges({ changes: 3, syncStopped: true });
     client.requestDesktopUpdate();
 
@@ -447,23 +436,24 @@ describe("createDesktopBridgeClient", () => {
     expect(searchRequests).toEqual([{ requestId: "ps-42", query: "auth", limit: 10 }]);
     expect(sent.map((m) => m.payload.case)).toEqual([
       "reportExplainerSummary",
-      "reportWorkspaceInbox",
+      "reportExplainerSummary",
+      "reportWaitingMentions",
       "reportUnsyncedChanges",
       "requestDesktopUpdate",
       "paletteSearchResponse",
     ]);
     expect(sent[0]?.payload).toMatchObject({
       case: "reportExplainerSummary",
-      value: { available: true },
+      value: { available: true, count: 3, hasUnread: true },
     });
+    // Unavailable summary coerces hasUnread to false.
     expect(sent[1]?.payload).toMatchObject({
-      value: {
-        requests: [{ id: "i1", workspaceId: "pay", sinceMs: 5n }],
-        mentions: [{ workspaceId: "pay", taskKey: "PAY-1", commentId: "c1", sinceMs: 9n }],
-      },
+      case: "reportExplainerSummary",
+      value: { available: false, count: 0, hasUnread: false },
     });
-    expect(sent[2]?.payload).toMatchObject({ value: { changes: 3, syncStopped: true } });
-    expect(sent[4]).toMatchObject({
+    expect(sent[2]?.payload).toMatchObject({ value: { waiting: true } });
+    expect(sent[3]?.payload).toMatchObject({ value: { changes: 3, syncStopped: true } });
+    expect(sent[5]).toMatchObject({
       requestId: "ps-42",
       payload: {
         case: "paletteSearchResponse",

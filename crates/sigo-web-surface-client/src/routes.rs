@@ -40,7 +40,7 @@ pub(crate) fn settings_section_of(route: &str) -> Option<String> {
 }
 
 /// The first `name` in the query of a route.
-pub(crate) fn query_of_route(route: &str, name: &str) -> Option<String> {
+fn query_of_route(route: &str, name: &str) -> Option<String> {
     let url = url::Url::parse(&format!("https://desktop.local{route}")).ok()?;
     let (_, value) = url.query_pairs().find(|(key, _)| key == name)?;
     Some(value.into_owned())
@@ -52,13 +52,10 @@ pub(crate) fn bot_of_route(route: &str) -> Option<String> {
 
 /// Whether the page draws a dialog over the whole window: New Bot, the card of a Local Task, and
 /// signing in to a connector again or reviewing it (`/?connector=<id>&env=<environmentId>`, opened
-/// by Settings), a request of a Workspace (`/?request=<id>`), and New Workspace.
+/// by Settings).
 pub(crate) fn is_dialog_route(route: &str) -> bool {
     bot_of_route(route).is_some_and(|bot| bot == "new" || route.contains("&task="))
-        || ["connector", "request"]
-            .iter()
-            .any(|name| query_of_route(route, name).is_some())
-        || query_of_route(route, "workspaces").as_deref() == Some("new")
+        || query_of_route(route, "connector").is_some()
 }
 
 pub(crate) fn title_for_route(route: &str) -> String {
@@ -128,18 +125,5 @@ mod tests {
     fn a_connector_route_is_a_dialog() {
         assert!(is_dialog_route("/?env=e-1&connector=conn-1"));
         assert!(!is_dialog_route("/?bot=b-1&connectors=show"));
-    }
-
-    #[test]
-    fn a_request_of_a_workspace_and_a_card_are_dialogs() {
-        assert!(is_dialog_route("/?request=r-1"));
-        assert!(is_dialog_route("/?bot=b-1&env=e-1&task=k-1"));
-        // Its owner supervises that Task.
-        assert!(is_dialog_route("/?bot=&env=e-1&task=k-1"));
-        assert!(!is_dialog_route(
-            "/?bot=b-1&env=e-1&decision=task%3Ak-1%3Ar1"
-        ));
-        assert!(!is_dialog_route("/?workspaces=w-1&task=PAY-1"));
-        assert!(is_dialog_route("/?workspaces=new"));
     }
 }

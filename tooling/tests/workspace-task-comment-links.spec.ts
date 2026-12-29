@@ -12,7 +12,6 @@ import {
   type ProjectAcceptance,
 } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 // Links to a comment, and comments that arrive while one reads (TaskActivity and DeskTaskDetail boards,
 // decision 0215, ADR-0112).
@@ -72,7 +71,7 @@ async function recordClipboard(page: Page) {
 }
 
 async function openTask(page: Page) {
-  await workspacePageRow(page, "Tasks").click();
+  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
   await page.getByRole("link", { name: new RegExp(TITLE) }).click();
   await expect(comments(page).first()).toBeVisible();
 }

@@ -3,7 +3,7 @@
 # Desktop · Explainer Workspace (DeskExplainerWorkspace)
 
 - Source: [DeskExplainerWorkspace.dc.html](../DeskExplainerWorkspace.dc.html)
-- Source hash: `sha256:ba17dfaaf57ab68b`
+- Source hash: `sha256:187e69f08bb87bea`
 - Page title: Desktop · Explainers in a Workspace
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -22,9 +22,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=no-longer-shared | desktop | partial | 0 |
+| view=no-longer-shared | desktop | partial | 1 |
 | view=mention-picker / mention-share / mention-preview / mention-private / mention-task | desktop | partial | 1 |
-| view=no-longer-shared | web | partial | 0 |
+| view=no-longer-shared | web | partial | 1 |
 | view=mention-picker / mention-share / mention-preview / mention-private / mention-task | web | partial | 1 |
 | view=workspace-copy / copy-menu | desktop | partial | 0 |
 | view=workspace-copy / copy-menu | web | partial | 0 |
@@ -53,7 +53,7 @@ State screenshots (run `pnpm design:render DeskExplainerWorkspace` into `docs/de
 ## Shared components
 
 - **DeskExplainerReader** (theme={{theme}}, view=member, copy={{copy}}, gone={{gone}}, count={{count}})
-- **DeskShell** (theme={{theme}}, focus=none, explainer-entry=available, workspaces=shared, workspaces-active=true, workspace-page={{tab}})
+- **DeskShell** (theme={{theme}}, focus=none, explainer-entry=available, workspaces=shared, workspaces-active=true)
 - **MarkIcon** (theme={{theme}}, platform=desk, who=person, letter=K, size=18)
 - **DeskWorkspaceBar** (theme={{theme}}, tab={{tab}}, explainer-tab=available, primary=false)
 - **ExplainerPage** (theme={{theme}})

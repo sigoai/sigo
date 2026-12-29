@@ -76,7 +76,7 @@ export function WorkspaceSwitcher({
       <DropdownMenuTrigger
         aria-label={current ? `${current.name}, switch Workspace` : "Workspaces, switch Workspace"}
         data-slot="workspace-switcher"
-        className="inline-flex h-8.5 min-w-28 shrink-[9] cursor-pointer items-center gap-2 rounded-capsule border-0 bg-transparent pr-2 pl-1 text-body-lg font-normal text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:bg-fill-selected"
+        className="inline-flex h-8.5 min-w-28 shrink-[9] cursor-pointer items-center gap-2 rounded-capsule border-0 bg-transparent pr-2 pl-1 text-body-lg font-semibold text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:bg-fill-selected"
       >
         {current && (
           <InitialTile name={current.name} tone={workspaceTone(current.color)} size="sm" />

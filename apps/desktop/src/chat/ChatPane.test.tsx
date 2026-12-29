@@ -1,7 +1,11 @@
 import { type App, expect, test } from "nsh/test";
 
 import { DECISION_NOT_CONFIRMED } from "../inbox/operation-approval.ts";
-import { makeFixtureApproval, makeFixtureSidebarInbox } from "../shell/fixture-snapshots.ts";
+import {
+  makeFixtureApproval,
+  makeFixtureInboxEntry,
+  makeFixtureSidebarInbox,
+} from "../shell/fixture-snapshots.ts";
 import { LINE, STEP, WORK } from "./chat-state.ts";
 import { PANELS, REQUESTS } from "./fixtures/chat-asks.ts";
 import {
@@ -376,10 +380,10 @@ test("a finished turn with changes offers what to do with it, in words", async (
 });
 
 test("after an answer here comes the next one that waits", async () => {
-  const { app } = await openChat([{ view: { ...WORKING, answeredHere: "ask-1" } }], {}, undefined, {
-    name: "Iris",
-    agent: "claude",
+  const inbox = makeFixtureSidebarInbox({
+    entries: [makeFixtureInboxEntry({ terminalId: "t2", title: "Iris" })],
   });
+  const { app } = await openChat([{ view: { ...WORKING, answeredHere: "ask-1" } }], {}, inbox);
   await app.waitFor("Next: Iris");
   await app.press("id:chat-next-waiting");
   await app.waitFor("Next one");

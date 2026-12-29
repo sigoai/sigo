@@ -19,10 +19,7 @@ use sigo_bots::{
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_coding_plans::StoredModelFacts;
-use sigo_model_access::{
-    ModelReadiness, ModelReadinessState, ModelTargetError, ResolvedModelTarget,
-};
+use sigo_model_access::{ModelReadiness, ModelTargetError, ResolvedModelTarget};
 use sigo_protocol::bots::v1::{BotsServiceClient, BotsServiceServer};
 use sigo_protocol::tasks::v1::{TasksServiceClient, TasksServiceServer};
 use sigo_rpc::{
@@ -119,20 +116,6 @@ pub(crate) async fn open_state_with_brain(
     .with_sigo_program(executable.with_file_name("sigo"))
     .with_model_access(Arc::new(CliModelAccess { executable }));
     config.attempt_executor = None;
-    Arc::new(BotsServiceState::open(config).await.unwrap())
-}
-
-/// Like [`open_state`] with a stand-in for Model Access.
-pub(crate) async fn open_state_with_model(
-    state_dir: &Path,
-    activity: &FakeActivity,
-    clock: Arc<FakeClock>,
-    model: Arc<dyn ModelAccessPort>,
-    saved: SavedSocket,
-) -> Arc<BotsServiceState> {
-    let config = config(state_dir, "env-model", None, activity, Some(clock), saved)
-        .await
-        .with_model_access(model);
     Arc::new(BotsServiceState::open(config).await.unwrap())
 }
 
@@ -353,33 +336,16 @@ impl ModelAccessPort for CliModelAccess {
         Box::pin(async {})
     }
 
-    fn first_bot_model(&self) -> BoxFuture<'_, Option<ModelReadiness>> {
-        Box::pin(async {
-            Some(ModelReadiness {
-                state: ModelReadinessState::Ready,
-                ..Default::default()
-            })
-        })
-    }
-
-    fn stored_model_facts(&self) -> BoxFuture<'_, StoredModelFacts> {
-        Box::pin(async { StoredModelFacts::default() })
-    }
-
-    fn assign_first_bot_model<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ()> {
-        Box::pin(async {})
-    }
-
     fn model_readiness<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ModelReadiness> {
         // As after a sign-out: what a test takes away is not there.
         let state = if self.executable.exists() {
-            ModelReadinessState::Ready
+            "ready"
         } else {
-            ModelReadinessState::NotFound
+            "needs_attention"
         };
         Box::pin(async move {
             ModelReadiness {
-                state,
+                state: state.to_owned(),
                 ..Default::default()
             }
         })
@@ -480,27 +446,10 @@ impl ModelAccessPort for HttpModelAccess {
         Box::pin(async move {})
     }
 
-    fn first_bot_model(&self) -> BoxFuture<'_, Option<ModelReadiness>> {
-        Box::pin(async {
-            Some(ModelReadiness {
-                state: ModelReadinessState::Ready,
-                ..Default::default()
-            })
-        })
-    }
-
-    fn stored_model_facts(&self) -> BoxFuture<'_, StoredModelFacts> {
-        Box::pin(async { StoredModelFacts::default() })
-    }
-
-    fn assign_first_bot_model<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ()> {
-        Box::pin(async {})
-    }
-
     fn model_readiness<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ModelReadiness> {
         Box::pin(async move {
             ModelReadiness {
-                state: ModelReadinessState::Ready,
+                state: "ready".to_owned(),
                 ..Default::default()
             }
         })

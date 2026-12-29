@@ -12,7 +12,6 @@ import {
   type ProjectAcceptance,
 } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 // Comments on the page of a Task (TaskActivity and DeskTaskDetail boards, decision 0215, ADR-0112).
 
@@ -63,7 +62,7 @@ async function seed(fixture: ProjectAcceptance) {
 }
 
 async function openTask(page: Page) {
-  await workspacePageRow(page, "Tasks").click();
+  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
   await page.getByRole("link", { name: /Fix Safari pay click/ }).click();
   await expect(comments(page).first()).toBeVisible();
 }

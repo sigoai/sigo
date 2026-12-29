@@ -9,7 +9,6 @@ use std::sync::Arc;
 
 use rusqlite::Connection;
 use serde_json::Value;
-use sigo_coding_plans::StoredModelFacts;
 use sigo_connectors::{
     AccessStanding, ConnectorsError, ConversationKind, MissingAccess, ToolSearch, WantedAccess,
 };
@@ -57,13 +56,6 @@ impl SavedCoreSelectionPort for NoSavedCore {
 /// Narrow port for Model Access readiness, target resolution, and quota reporting.
 pub trait ModelAccessPort: Send + Sync + 'static {
     fn auto_assign_ready_coding_plan<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ()>;
-    /// What the first Bot would answer with before it exists. `None` while the coding plans are looked
-    /// at; a change of the readiness is published once they are.
-    fn first_bot_model(&self) -> BoxFuture<'_, Option<ModelReadiness>>;
-    /// What the Host daemon has to know to say the same while no Runtime runs.
-    fn stored_model_facts(&self) -> BoxFuture<'_, StoredModelFacts>;
-    /// Gives the first Bot the model that `first_bot_model` spoke of.
-    fn assign_first_bot_model<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ()>;
     fn model_readiness<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ModelReadiness>;
     fn resolve_model_target<'a>(
         &'a self,

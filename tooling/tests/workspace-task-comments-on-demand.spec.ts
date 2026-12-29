@@ -11,7 +11,6 @@ import {
   startProjectAcceptance,
   type ProjectAcceptance,
 } from "./project-acceptance-fixture.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 // A session holds only the comments of the Tasks that are open. The device has all of them (ADR-0112).
 
@@ -83,7 +82,7 @@ test("what happens to a Task that no tab has open is on the device, and there wh
   test.setTimeout(180_000);
   await withTasks(browser, async (fixture, write) => {
     const list = await fixture.openOwner();
-    await workspacePageRow(list, "Tasks").click();
+    await list.getByRole("tab", { name: "Tasks", exact: true }).click();
     await expect(list.getByRole("link", { name: CLOSED })).toBeVisible();
     await expect.poll(() => storedText(list)).toContain("Secret: closed");
     // A second tab of the same person, which follows the first one.
@@ -124,7 +123,7 @@ test("what happens to a Task that no tab has open is on the device, and there wh
 
     await list.context().setOffline(false);
     const mei = await fixture.openMember();
-    await workspacePageRow(mei, "Tasks").click();
+    await mei.getByRole("tab", { name: "Tasks", exact: true }).click();
     await openTask(mei, CLOSED);
     await expect(texts(mei)).toHaveText(["Edited: closed", "Later", "From the train"]);
   });
@@ -147,7 +146,7 @@ test("comments work on a device whose storage is full", async ({ browser }) => {
         if (name.startsWith("sigo-workspace-sync:")) indexedDB.deleteDatabase(name);
     });
     await mei.reload();
-    await workspacePageRow(mei, "Tasks").click();
+    await mei.getByRole("tab", { name: "Tasks", exact: true }).click();
     await openTask(mei, OPEN);
     await expect(texts(mei)).toHaveText(["First: open", "Secret: open"]);
     await write(POST_TASK_COMMENT_MUTATION, { id: "closed-3", taskId: "closed", body: "Later" });
@@ -162,7 +161,7 @@ test("comments work on a device whose storage is full", async ({ browser }) => {
     await expect(texts(mei)).toHaveText(["First: closed", "Later"]);
 
     const leen = await fixture.openOwner();
-    await workspacePageRow(leen, "Tasks").click();
+    await leen.getByRole("tab", { name: "Tasks", exact: true }).click();
     await openTask(leen, OPEN);
     await expect(texts(leen)).toHaveText(["First: open", "Secret: open", "Still works"]);
   });

@@ -25,8 +25,6 @@ export interface SidebarDrawer {
   readonly layout: ShellLayout;
   readonly toggleRef: RefObject<HTMLButtonElement | null>;
   readonly toggle: () => void;
-  /** Shows the sidebar when it is folded. */
-  readonly show: () => void;
   /** Closes the sidebar that lies over the page. */
   readonly close: () => void;
   /** A row was chosen: the same, but the page goes on from here. */
@@ -43,12 +41,10 @@ export function useSidebarDrawer(
   const width = useViewportWidth();
   const folded = useStore(sidebarFoldedStore, (value) => value);
   const [drawer, setDrawer] = useState({ href, open: false });
-  const narrow = resolveShellLayout({ width, folded: false, drawerOpen: false }).sidebar;
-  // A wide window has no drawer, so the next narrow one starts without it.
-  if (drawer.href !== href || (drawer.open && narrow === "inline"))
-    setDrawer({ href, open: false });
+  if (drawer.href !== href) setDrawer({ href, open: false });
   const drawerOpen = drawer.open && drawer.href === href;
   const layout = resolveShellLayout({ width, folded, drawerOpen });
+  const narrow = resolveShellLayout({ width, folded: false, drawerOpen: false }).sidebar;
   const toggleRef = useRef<HTMLButtonElement | null>(null);
 
   function toggle() {
@@ -61,9 +57,6 @@ export function useSidebarDrawer(
     } catch {
       // Without storage the choice lasts as long as the page.
     }
-  }
-  function show() {
-    if (layout.sidebar === "folded") toggle();
   }
   function close() {
     setDrawer({ href, open: false });
@@ -101,20 +94,25 @@ export function useSidebarDrawer(
     };
   }, [over]);
 
-  return { layout, toggleRef, sidebarRef, pageRef, toggle, show, close, choose };
+  return { layout, toggleRef, sidebarRef, pageRef, toggle, close, choose };
 }
 
 /** One button at a fixed place of each layout, so it keeps the focus when it is pressed. */
 export function SidebarToggle({
   ref,
   open,
+  needsYou,
   onToggle,
 }: {
   ref: RefObject<HTMLButtonElement | null>;
   open: boolean;
+  /** Something in the sidebar waits for the person; said here while it is folded (rule M15). */
+  needsYou: boolean;
   onToggle: () => void;
 }) {
-  const label = open ? "Hide sidebar" : "Show sidebar";
+  const waiting = needsYou && !open;
+  let label = open ? "Hide sidebar" : "Show sidebar";
+  if (waiting) label = "Show sidebar, something needs you";
   return (
     <button
       ref={ref}
@@ -127,6 +125,13 @@ export function SidebarToggle({
       className={cn(iconButtonClass, "workbench-sidebar-toggle")}
     >
       <PanelLeft aria-hidden="true" className="size-4" />
+      {waiting && (
+        <span
+          aria-hidden="true"
+          data-slot="sidebar-needs-you"
+          className="absolute top-1 right-1 size-1.5 rounded-capsule bg-status-attention"
+        />
+      )}
     </button>
   );
 }

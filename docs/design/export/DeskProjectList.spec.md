@@ -3,7 +3,7 @@
 # Desktop · Projects (DeskProjectList)
 
 - Source: [DeskProjectList.dc.html](../DeskProjectList.dc.html)
-- Source hash: `sha256:6b48c326e722a641`
+- Source hash: `sha256:bde0ba950b5cde47`
 - Page title: Desktop · Projects
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -56,7 +56,7 @@ State screenshots (run `pnpm design:render DeskProjectList` into `docs/design/ex
 
 ## Shared components
 
-- **DeskShell** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true, workspace-page=projects, workspace-open={{workspace}})
+- **DeskShell** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true)
 - **DeskWorkspaceBar** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, tab=projects, menu=closed, workspace={{workspace}}, primary={{primary}}, guest={{guest}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.lead.who}}, letter={{r.lead.letter}}, size=20)
 - **EmptyArt** (theme={{theme}}, shape=folder)

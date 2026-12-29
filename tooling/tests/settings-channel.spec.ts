@@ -14,7 +14,6 @@ import { cleanUp, startCore } from "./core-fixture.ts";
 import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
-import { openBots } from "./web-shell-page.ts";
 
 // Model settings, Connectors, and Routines over the shared Environment channel (SIGO-983, ADR-0084):
 // the same pages work through Relay and in Desktop, where the renderer never dials 127.0.0.1.
@@ -59,7 +58,6 @@ async function exerciseSettings(options: {
   readonly mcpUrl: string;
 }): Promise<void> {
   const { page, stateDirectory, botId, mcpUrl } = options;
-  await openBots(page);
   const sidebar = page.getByRole("complementary", { name: "Sidebar" });
   await sidebar.locator(`[data-slot="bot-row"][data-bot-id="${botId}"]`).click();
   const home = await openBotSettings(page, "connectors");

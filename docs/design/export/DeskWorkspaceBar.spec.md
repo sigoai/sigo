@@ -3,7 +3,7 @@
 # Component · DeskWorkspaceBar Workspace top bar (DeskWorkspaceBar)
 
 - Source: [DeskWorkspaceBar.dc.html](../DeskWorkspaceBar.dc.html)
-- Source hash: `sha256:a0d97122b86cba92`
+- Source hash: `sha256:7cbba0b6404e3095`
 - Page title: Component · Workspace top bar
 - Group: Shared components
 - Preview size: 1440 × 360
@@ -34,15 +34,15 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | tab=tasks / projects / documents / designs, menu=closed / workspaces / recentlyDeleted / members, workspace=payments, primary=true / false, platform=desktop, offline=false, pending=false, guest=false | desktop | partial | 0 |
 | tab=tasks / projects / documents / designs, menu=closed / workspaces / recentlyDeleted / members, workspace=payments, primary=true / false, platform=web, offline=false, pending=false, guest=false | web | partial | 0 |
-| tab=tasks, menu=closed, workspace=payments, primary=true / false, offline=true / false, pending=false, guest=true / false, platform=desktop | desktop | partial | 0 |
-| tab=tasks, menu=closed, workspace=payments, primary=true / false, offline=true / false, pending=false, guest=true / false, platform=web | web | partial | 0 |
-| tab=projects, menu=closed, workspace=payments, primary=true / false, platform=desktop, offline=true / false, pending=false, guest=true / false | desktop | partial | 0 |
-| tab=projects, menu=closed, workspace=payments, primary=true / false, platform=web, offline=true / false, pending=false, guest=true / false | web | partial | 0 |
+| tab=tasks, menu=closed, workspace=payments, primary=true / false, offline=true / false, pending=false, guest=true / false, platform=desktop | desktop | partial | 1 |
+| tab=tasks, menu=closed, workspace=payments, primary=true / false, offline=true / false, pending=false, guest=true / false, platform=web | web | partial | 1 |
+| tab=projects, menu=closed, workspace=payments, primary=true / false, platform=desktop, offline=true / false, pending=false, guest=true / false | desktop | partial | 1 |
+| tab=projects, menu=closed, workspace=payments, primary=true / false, platform=web, offline=true / false, pending=false, guest=true / false | web | partial | 1 |
 | tab=tasks / projects / documents / designs, menu=closed, workspace=payments, primary=true / false, offline=false, pending=true, guest=true / false, platform=desktop | desktop | partial | 1 |
 | tab=tasks / projects / documents / designs, menu=closed, workspace=payments, primary=true / false, offline=false, pending=true, guest=true / false, platform=web | web | partial | 1 |
 | tab=tasks / projects / documents / designs, menu=closed / workspaces, workspace=design-crit, primary=true / false, platform=desktop, offline=false, pending=false, guest=false, width=wide | desktop | not-started | 0 |
 | tab=tasks / projects / documents / designs, menu=closed / workspaces, workspace=design-crit, primary=true / false, platform=web, offline=false, pending=false, guest=false | web | not-started | 0 |
-| tab=documents, menu=closed, workspace=payments, primary=false, offline=false, pending=false, guest=false, width=narrow, platform=desktop | desktop | partial | 0 |
+| tab=documents, menu=closed, workspace=payments, primary=false, offline=false, pending=false, guest=false, width=narrow, platform=desktop | desktop | not-started | 0 |
 | tab=tasks, menu=closed, workspace=payments, sync=fine / update-required / update-downloading / update-ready / server-behind, platform=desktop | desktop | implemented | 0 |
 | tab=tasks, menu=closed, workspace=payments, sync=fine / update-required / server-behind, platform=web | web | implemented | 0 |
 
@@ -379,7 +379,7 @@ Does not reference shared components.
 
 ## Token
 
-`--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-tile`, `--surface-pane`, `--surface-popover`, `--tile-`
+`--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--radius-tile`, `--surface-pane`, `--surface-popover`, `--tile-`
 
 ## Structure
 
@@ -390,14 +390,9 @@ Only semantic elements, control flow (if / each) and component references are ke
     - “{{workspaceInitial}}”
     - “{{workspaceName}}”
     - svg
-  - if `{{pageName}}`
-    - “/”
-    - if `{{pageMenu}}`
-      - button aria-label=“{{pageMenu}}” aria-expanded=“false” type=“button”
-        - “{{pageName}}”
-        - svg
-    - if `{{pageTitle}}`
-      - h1 “{{pageTitle}}”
+  - div role=“tablist” aria-label=“{{workspaceName}} tabs”
+    - each `{{tabs}}` as `t`
+      - button role=“tab” aria-selected=“{{t.selected}}” type=“button” “{{t.name}}”
   - if `{{isOffline}}`
     - span role=“status”
       - svg
@@ -468,7 +463,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “/”
+- “{{workspaceName}} tabs”
 - “Offline. 3 changes will be sent later”
 - “Sending 3 changes…”
 - “Workspaces”
@@ -510,7 +505,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Ken”
 - “Guest”
 - “Sam”
-- “, other pages of”
 - “, switch Workspace”
 - “New Task”
 - “New Project”

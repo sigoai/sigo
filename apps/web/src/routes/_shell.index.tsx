@@ -13,7 +13,7 @@ import { explainerSearchSchema } from "../features/explainers/explainer-links.ts
 import { restoreLastLocation } from "../features/shell/restore-location.ts";
 import { workspaceBrowserSearchSchema } from "../features/workspaces/workspaces-links.ts";
 
-// Home (`/`): Bots, Workspaces, Explainers, and Desktop Web surfaces.
+// My computers, Workspaces, Explainers, and Desktop Web surfaces (`/`).
 // Hosted Web redirects to sign-in when unauthenticated; embedded Desktop Web surfaces request native sign-in via the bridge.
 export const Route = createFileRoute("/_shell/")({
   validateSearch: workspaceBrowserSearchSchema.extend(explainerSearchSchema.shape),
@@ -47,9 +47,5 @@ export const Route = createFileRoute("/_shell/")({
     );
   },
   errorComponent: AccountLoadError,
-  component: HomePage,
+  component: ComputersHome,
 });
-
-function HomePage() {
-  return <ComputersHome search={Route.useSearch()} list="bots" />;
-}

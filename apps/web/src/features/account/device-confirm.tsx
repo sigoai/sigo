@@ -22,7 +22,7 @@ function Finished({ title, children }: { title: string; children: string }) {
     <div className="flex flex-col gap-4 text-center">
       <h1 className="m-0 text-headline font-semibold">{title}</h1>
       <p className="m-0 text-body-lg">{children}</p>
-      <Link className="text-body" to="/computers">
+      <Link className="text-body" to="/">
         View my computers
       </Link>
     </div>

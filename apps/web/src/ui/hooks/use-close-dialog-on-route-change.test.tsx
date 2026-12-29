@@ -35,7 +35,7 @@ async function openApp() {
   const home = createRoute({ getParentRoute: () => root, path: "/", component: () => "Home" });
   const slow = createRoute({
     getParentRoute: () => root,
-    path: "/computers",
+    path: "/device",
     loader: () => promise,
     component: () => "Slow page",
   });
@@ -50,8 +50,8 @@ async function openApp() {
 
 test("a page that arrives after the dialog opened over its address leaves the dialog open", async () => {
   const { router, arrive } = await openApp();
-  act(() => void router.navigate({ to: "/computers" }));
-  await waitFor(() => expect(router.latestLocation.pathname).toBe("/computers"));
+  act(() => void router.navigate({ to: "/device" }));
+  await waitFor(() => expect(router.latestLocation.pathname).toBe("/device"));
   act(() => screen.getByRole("button").click());
   await act(async () => arrive());
   await screen.findByText("Slow page");
@@ -62,6 +62,6 @@ test("going to another page closes the dialog", async () => {
   const { router, arrive } = await openApp();
   act(() => screen.getByRole("button").click());
   arrive();
-  await act(() => router.navigate({ to: "/computers" }));
+  await act(() => router.navigate({ to: "/device" }));
   await waitFor(() => expect(screen.getByRole("button").textContent).toBe("Dialog closed"));
 });

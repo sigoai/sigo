@@ -1,6 +1,7 @@
 import {
   type Accessor,
   cleanup,
+  computed,
   createAnimatedValue,
   effect,
   keymap,
@@ -10,7 +11,6 @@ import {
 } from "nsh";
 import { SigoWebSurface, type WebSurfaceSnapshot } from "sigo-native";
 
-import { resolvePageLeft } from "../shell/narrow-window.ts";
 import { Icon, IconButton } from "../ui/index.ts";
 import { WORKBENCH_SPRING } from "../workbench/workbench-motion.ts";
 
@@ -83,6 +83,12 @@ export function ExplainerPeek(props: ExplainerPeekProps) {
     }
   });
 
+  const insetClass = computed(() =>
+    props.sidebarCollapsed?.()
+      ? "absolute top-[8px] bottom-[8px] left-[8px]"
+      : "absolute top-[8px] bottom-[8px] left-[264px]",
+  );
+
   return (
     <View
       testID="explainer-peek-slot"
@@ -97,11 +103,10 @@ export function ExplainerPeek(props: ExplainerPeekProps) {
             testID="explainer-peek-dialog"
             role="dialog"
             accessibilityLabel={`${snap.peekTitle || "Explainer"} peek`}
-            class="absolute inset-y-2 flex-col border border-line-overlay rounded-(--radius-card) corner-squircle overflow-hidden"
+            class={`${insetClass()} flex-col border border-line-overlay rounded-(--radius-card) corner-squircle overflow-hidden`}
             style={{
               opacity: opacityAnim,
               pointerEvents: "box-none",
-              left: resolvePageLeft(!props.sidebarCollapsed?.()),
               right: 8 + (props.rightRailInlineWidth?.() ?? 0),
             }}
           >

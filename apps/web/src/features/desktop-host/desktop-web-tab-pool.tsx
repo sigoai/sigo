@@ -5,21 +5,16 @@ import { cn } from "../../ui/index.ts";
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
 import { MyComputersPage } from "../computers/my-computers-page.tsx";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
-import { NewWorkspacePage } from "../workspaces/new-workspace-page.tsx";
-import { WorkspaceInboxReport } from "../workspaces/workspace-inbox-report.tsx";
-import { WorkspaceRequestDialog } from "../workspaces/workspace-request-dialog.tsx";
+import { WaitingMentionsReport } from "../workspaces/waiting-mentions-report.tsx";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { createDesktopBotPanelHost } from "./desktop-bot-panel-host.ts";
 import {
   DesktopBotSurface,
   DesktopConnectorSurface,
   DesktopLocalTaskSurface,
-  DesktopFirstBotSurface,
   DesktopNewBotSurface,
 } from "./desktop-environment-views.tsx";
-import { DesktopHostAuthPending } from "./desktop-host-auth-pending.tsx";
 import type { DesktopHost } from "./desktop-host.ts";
-import { DesktopSignedOutPage } from "./desktop-signed-out-page.tsx";
 import { createDesktopTabFocusHandle, type DesktopTabFocusHandle } from "./desktop-tab-focus.ts";
 import {
   desktopBotRoute,
@@ -32,8 +27,7 @@ import { useDesktopHostTabPool } from "./use-desktop-host.ts";
 interface DesktopHostSurfaceProps {
   readonly desktopHost: DesktopHost;
   readonly service: URL;
-  /** Null while signed out: what is kept on this computer works, and the other pages offer to sign in. */
-  readonly account: { readonly name: string } | null;
+  readonly accountName: string;
   readonly initialRoute: string;
 }
 
@@ -64,14 +58,14 @@ function DesktopWebTabContent({
   active,
   onReplaceRoute,
   service,
-  account,
+  accountName,
 }: {
   readonly desktopHost: DesktopHost;
   readonly tab: MountedWebTab;
   readonly active: boolean;
   readonly onReplaceRoute: (route: string) => void;
   readonly service: URL;
-  readonly account: DesktopHostSurfaceProps["account"];
+  readonly accountName: string;
 }) {
   const target = parseDesktopWebRoute(tab.route);
   // One for the life of the tab: a Bot page given another one says goodbye to the first.
@@ -84,22 +78,11 @@ function DesktopWebTabContent({
         botId={target.botId}
         environmentId={target.environmentId}
         panelHost={panelHost}
-        decision={target.decision}
         request={{
           connectors: target.connectors,
           outside: target.outside,
           onTaken: () => onReplaceRoute(desktopBotRoute(target.botId, target.environmentId ?? "")),
         }}
-      />
-    );
-  }
-
-  if (target.kind === "first-bot") {
-    return (
-      <DesktopFirstBotSurface
-        service={service}
-        environmentId={target.environmentId}
-        onBot={(bot) => onReplaceRoute(desktopBotRoute(bot.id, bot.environmentId))}
       />
     );
   }
@@ -145,46 +128,10 @@ function DesktopWebTabContent({
     );
   }
 
-  if (!account) {
-    if (target.kind === "home")
-      return <DesktopHostAuthPending service={service} desktopHost={desktopHost} />;
-    return (
-      <DesktopPageCard peek={target.kind === "explainers" && tab.peek}>
-        <DesktopSignedOutPage
-          about={target.kind === "explainers" ? "explainers" : "workspaces"}
-          service={service}
-          desktopHost={desktopHost}
-        />
-      </DesktopPageCard>
-    );
-  }
-
-  if (target.kind === "workspace-request") {
-    return (
-      <WorkspaceRequestDialog
-        requestId={target.requestId}
-        active={active}
-        onClose={() => onReplaceRoute("/")}
-      />
-    );
-  }
-
-  if (target.kind === "new-workspace") {
-    return (
-      <NewWorkspacePage
-        active={active}
-        onClose={() => onReplaceRoute("/")}
-        onCreated={({ id }) =>
-          onReplaceRoute(`/?${new URLSearchParams({ workspaces: id }).toString()}`)
-        }
-      />
-    );
-  }
-
   if (target.kind === "explainers") {
     return (
       <DesktopPageCard peek={tab.peek}>
-        <ExplainersView requested={target.requested} followUpId={target.followUpId} />
+        <ExplainersView requested={target.requested} followUpId={target.followUpId} standalone />
       </DesktopPageCard>
     );
   }
@@ -211,7 +158,7 @@ function DesktopWebTabContent({
   return (
     <DesktopPageCard>
       <div className="min-h-0 flex-1 overflow-auto">
-        <MyComputersPage service={service} name={account.name} />
+        <MyComputersPage service={service} name={accountName} />
       </div>
     </DesktopPageCard>
   );
@@ -235,7 +182,7 @@ function reportOf({ requestId, tabId, route, peek }: MountedWebTab) {
 export function DesktopHostSurface({
   desktopHost,
   service,
-  account,
+  accountName,
 }: Omit<DesktopHostSurfaceProps, "initialRoute"> & { readonly initialRoute?: string | undefined }) {
   const pool = useDesktopHostTabPool(desktopHost);
   const history = useRouter().history;
@@ -253,9 +200,7 @@ export function DesktopHostSurface({
         return;
       fromNative = true;
       try {
-        history.replace(tab.route, tab.restored ? { restored: true } : undefined, {
-          ignoreBlocker: true,
-        });
+        history.replace(tab.route, undefined, { ignoreBlocker: true });
       } finally {
         fromNative = false;
       }
@@ -320,7 +265,7 @@ export function DesktopHostSurface({
 
   return (
     <BrowserAccountServiceContext value={service}>
-      {account && <WorkspaceInboxReport desktopHost={desktopHost} />}
+      <WaitingMentionsReport desktopHost={desktopHost} />
       <div
         data-slot="desktop-web-tab-pool"
         data-host="desktop"
@@ -356,7 +301,7 @@ export function DesktopHostSurface({
                   active={active}
                   onReplaceRoute={(route) => replaceTabRoute(tab, route)}
                   service={service}
-                  account={account}
+                  accountName={accountName}
                 />
               </TabInFrontContext>
             </div>

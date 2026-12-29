@@ -10,7 +10,6 @@ import {
 import { captureProjectDesign } from "./project-design-shots.ts";
 import { dragTaskPointer } from "./task-pointer-drag.ts";
 import { openTaskFilter } from "./task-toolbar.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
   const fixture = await startProjectAcceptance(browser, platform);
@@ -47,8 +46,11 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
     }
 
     const page = await fixture.openMember();
-    await workspacePageRow(page, "Tasks").click();
-    await expect(workspacePageRow(page, "Tasks")).toHaveAttribute("aria-current", "page");
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await expect(page.getByRole("tab", { name: "Tasks", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     const tasksUrl = page.url();
     const taskLink = (title: string) => page.getByRole("link", { name: new RegExp(title) });
 
@@ -133,7 +135,7 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
     await dialog.getByRole("button", { name: /Create Task/ }).click();
     await expect(taskLink("Retry ledger posts")).toBeVisible();
 
-    await workspacePageRow(page, "Tasks").click();
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     const filters = page.locator('[data-slot="task-list-toolbar"]');
     await openTaskFilter(page, "Project");
     await page.getByRole("menuitemradio", { name: "Payments v2" }).click();

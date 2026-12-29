@@ -12,7 +12,6 @@ import {
 import { startProjectAcceptance } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 import { dragTaskPointer } from "./task-pointer-drag.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 test("See who started work and confirm before ending it", async ({ browser }) => {
   test.setTimeout(90_000);
@@ -48,7 +47,7 @@ test("See who started work and confirm before ending it", async ({ browser }) =>
     const taskName = /Refund flow for partial captures/;
     const row = page.locator('[data-slot="task-row"]', { hasText: taskName });
     for (const viewer of [page, guest]) {
-      await workspacePageRow(viewer, "Tasks").click();
+      await viewer.getByRole("tab", { name: "Tasks", exact: true }).click();
       await expect(viewer.getByRole("link", { name: taskName })).toBeVisible();
       await expect(viewer.getByText(name, { exact: false })).toHaveCount(0);
     }

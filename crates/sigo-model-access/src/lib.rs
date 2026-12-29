@@ -9,6 +9,7 @@ mod choices;
 mod config;
 mod conversion;
 mod crypto;
+mod discovery;
 mod endpoint_guard;
 mod error;
 mod probe;
@@ -20,7 +21,7 @@ mod store;
 pub use catalog::DetectedCliAgent;
 pub use config::{ActivityLease, ActivityPort, BotExistsPort, Config, WorkbenchCall};
 pub use error::{ModelAccessError, ModelAccessHttpError, ModelTargetError};
-pub use readiness::{ModelReadiness, ModelReadinessFix, ModelReadinessState};
+pub use readiness::{ModelReadiness, ModelReadinessFix};
 pub use service::{ModelAccessRpc, ModelAccessServiceState, ResolvedModelTarget};
 pub use store::SaveCredentialInput;
 

@@ -59,23 +59,3 @@ test("revocation clears one Environment and sign-out clears the Service", () => 
   forgetBotDrafts({ kind: "service", origin });
   expect(localStorage).toHaveLength(0);
 });
-
-test("signing in takes what was typed without an account along, once", () => {
-  const signedOut = { origin, accountId: "signed-out" };
-  signIn.account = signedOut;
-  type(draft("env-1", "bot-7"), "typed before signing in");
-  type(draft("env-1", "bot-8"), "older");
-
-  signIn.account = { origin, accountId: "acct-3" };
-  expect(draft("env-1", "bot-7").result.current[0]).toBe("typed before signing in");
-  signIn.account = signedOut;
-  expect(draft("env-1", "bot-7").result.current[0]).toBe("");
-
-  // What the account wrote itself is not replaced.
-  localStorage.setItem(
-    `sigo:bot-draft:v1:${encodeURIComponent(origin)}:acct-4:env-1:bot-8`,
-    JSON.stringify("newer"),
-  );
-  signIn.account = { origin, accountId: "acct-4" };
-  expect(draft("env-1", "bot-8").result.current[0]).toBe("newer");
-});

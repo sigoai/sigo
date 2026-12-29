@@ -134,10 +134,10 @@ function computerRow(computer: ComputerGroupSliceVm, input: SidebarPlacesInput):
   const holds = !off || computer.spaces.length + computer.remoteMachines.length > 0;
   const { activeEnvironmentId, shownEnvironmentId } = input.spaces;
   const inUse = environmentId === activeEnvironmentId;
-  // The one in use, and the only one that is listed, stay open while they are away: no row moves.
+  // The only one that is listed is what the person asked to see, also while it is away.
   const alone = environmentId === shownEnvironmentId;
   const chosen = input.computerFolds.find((fold) => fold.environmentId === environmentId);
-  const open = holds && (chosen?.open ?? (alone || inUse));
+  const open = holds && (chosen?.open ?? (alone || (inUse && !off)));
   const addUnavailable = newSpaceUnavailableReason(computer);
   const here = input.agents.filter(
     ({ target: { target } }) =>
@@ -218,7 +218,7 @@ function machineRow(
       environmentId === machine.environmentId && machineId === machine.id,
   );
   const holds = members.length > 0;
-  const open = holds && (chosen?.open ?? inUse);
+  const open = holds && (chosen?.open ?? (inUse && online));
   const keys = new Set(members.map((space) => spaceRefKey(space)));
   const inside = agents.filter(
     ({ place }) => place.space !== null && keys.has(spaceRefKey(place.space)),

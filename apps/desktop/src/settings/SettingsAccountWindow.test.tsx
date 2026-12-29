@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 test("Appearance changes both windows and remembers preferences when Settings reopens", async () => {
   const app = await open("../../App.tsx", { platform: "macos" });
   await app.waitFor("id:desktop-shell-root");
-  await app.press("id:navigation-settings");
+  await app.press("id:sidebar-settings");
   await app.press("id:desk-settings-nav-appearance");
   await app.waitFor("id:desk-settings-page-appearance");
 
@@ -32,7 +32,7 @@ test("Appearance changes both windows and remembers preferences when Settings re
   await app.waitFor("id:desk-settings-page-models");
 
   // The sidebar opens a section in the same window.
-  await app.press("id:navigation-account");
+  await app.press("id:sidebar-account-button");
   await app.waitFor("id:desktop-account-sign-in");
   expect(app.windowIds()).toEqual(["main", "settings"]);
   // The native side keeps the window open for the next test.
@@ -48,7 +48,7 @@ test("the main window stays sharp and usable while Settings is open", async () =
     modules: { "sigo-native": { "SigoSidebarChrome.toggleSidebar": () => void (toggled += 1) } },
   });
   await app.waitFor("id:desktop-shell-root");
-  await app.press("id:navigation-settings");
+  await app.press("id:sidebar-settings");
   await app.waitFor("id:desk-settings-content");
   expect(app.shows("id:desk-out-of-focus")).toBe(false);
 

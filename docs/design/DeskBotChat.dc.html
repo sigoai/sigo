@@ -19,7 +19,7 @@ body{margin:0}
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
   <div style="{{s.window}}">
   <div style="{{s.shell}}">
-    <dc-import name="DeskShell" width="{{width}}" theme="{{theme}}" platform="{{platform}}" bots="{{shellBots}}" bot-selected="{{bot.name}}" workspaces="shared" offline-machine="{{offlineMachine}}" inbox="{{inbox}}" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskShell" width="{{width}}" theme="{{theme}}" platform="{{platform}}" bots="{{shellBots}}" bot-selected="{{bot.name}}" offline-machine="{{offlineMachine}}" inbox="{{inbox}}" hint-size="100%,900px"></dc-import>
   </div>
   <!-- The shell draws its own cards; this page takes their place -->
   <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: {{s.left}}; background: var(--surface-ground)"></div>
@@ -116,7 +116,7 @@ body{margin:0}
   </main>
 
   <!-- Under what lies over a page everything is veiled: a press there closes it and does nothing else, so a card that is half covered cannot be answered (rule M15) -->
-  <sc-if value="{{veil}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="position: absolute; top: 52px; right: 8px; bottom: 8px; left: 72px; border-radius: var(--radius-card); background: color-mix(in oklab, transparent, var(--surface-pane) 62%)"></div></sc-if>
+  <sc-if value="{{veil}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="position: absolute; top: 52px; right: 8px; bottom: 8px; left: 8px; border-radius: var(--radius-card); background: color-mix(in oklab, transparent, var(--surface-pane) 62%)"></div></sc-if>
   <sc-if value="{{home}}" hint-placeholder-val="{{ false }}">
     <div style="{{s.home}}">
       <dc-import name="DeskBotMaterials" theme="{{theme}}" view="{{home}}" bare="{{ true }}" hint-size="332px,884px"></dc-import>
@@ -256,9 +256,9 @@ class Component extends DCLogic {
         said: 'position: absolute; right: 24px; bottom: 24px; padding: 10px 16px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line);',
         window: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (narrow ? 'width: 720px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
         shell: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (narrow ? '' : ' isolation: isolate;'),
-        left: narrow ? '72px' : '304px', lead: narrow ? '54px' : '14px',
+        left: narrow ? '0' : '264px', lead: narrow ? '118px' : '14px',
         home: 'position: absolute; width: 332px; ' + (narrow ? 'top: 52px; right: 16px; bottom: 16px; border-radius: var(--radius-card); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay);' : 'top: 8px; right: 8px; bottom: 8px;'),
-        main: 'position: absolute; top: 8px; bottom: 8px; left: ' + (narrow ? 72 : 304) + 'px; right: ' + (open && !narrow ? 348 : 8) + 'px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);',
+        main: 'position: absolute; top: 8px; bottom: 8px; left: ' + (narrow ? 8 : 264) + 'px; right: ' + (open && !narrow ? 348 : 8) + 'px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);',
         stream: 'width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 20px 20px 24px; display: flex; flex-direction: column; gap: 16px; font-size: 15px; line-height: 24px;',
         card: (state === 'mention' ? 'position: relative; ' : 'overflow: hidden; ') + 'border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-composer' + (asked && !behind || blocks || model || state === 'reviewNote' ? '-focus' : '') + ');',
         work: 'min-height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 2px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-muted); font: inherit; text-align: left;',

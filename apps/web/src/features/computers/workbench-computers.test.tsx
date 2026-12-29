@@ -87,7 +87,7 @@ function WithInbox({ children }: { children: ReactNode }) {
     trusted: NOBODY,
     answering: undefined,
   });
-  return <AccountInboxContext value={{ ...inbox, waiting: [] }}>{children}</AccountInboxContext>;
+  return <AccountInboxContext value={inbox}>{children}</AccountInboxContext>;
 }
 
 function show(page: ReactNode) {

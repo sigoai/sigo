@@ -16,7 +16,6 @@ import {
 import { captureProjectDesign } from "./project-design-shots.ts";
 import { dragTaskPointer } from "./task-pointer-drag.ts";
 import { openTaskFilter } from "./task-toolbar.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 async function createTask(fixture: ProjectAcceptance, input: Omit<CreateTaskInput, "id">) {
   const ack = await fixture.client.mutate({
@@ -98,7 +97,7 @@ async function verifyTaskListStatuses(browser: Browser, platform: ProjectPlatfor
     expect(nextTask.statusId).toBe("status_next_up");
 
     const page = await fixture.openMember();
-    await workspacePageRow(page, "Tasks").click();
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     const list = page.getByRole("region", { name: "Task groups" });
     const notice = page.locator('[data-slot="task-toast"]');
     await expect(list.getByRole("link", { name: /Safari checkout fixes/ })).toBeVisible();

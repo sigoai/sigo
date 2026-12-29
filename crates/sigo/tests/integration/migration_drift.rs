@@ -224,8 +224,7 @@ async fn drift_in_one_store_keeps_terminals_and_the_other_capabilities() {
         .unwrap();
     let daemon = start();
     let client = connect().await;
-    // The Runtime makes its stores.
-    list_skills(&client).await.unwrap();
+    list_bots(&client).await.unwrap();
     assert_terminal_streams(&client).await;
     assert_eq!(degraded(&client).await, []);
     client.close();

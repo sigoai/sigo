@@ -9,12 +9,13 @@ import {
   SigoSidebarChrome,
   SigoWebSurface,
   type InboxTargetVm,
+  type OperationApprovalSliceVm,
   type TerminalTargetVm,
   type WorktreeStateVm,
 } from "sigo-native";
 
 import { openInFinder } from "../files/local-file-actions.ts";
-import { showRequest, type RequestRef } from "../inbox/request-card.ts";
+import { decideApproval, type OperationApprovalDecision } from "../inbox/index.ts";
 import { type LendActions, nativeLendActions } from "../lending/index.ts";
 import { type DesktopSettingsSection, openSettings } from "../settings/index.ts";
 import { isInFront, spaceIntent, type SpaceRef } from "../shell/space-ref.ts";
@@ -49,8 +50,11 @@ export interface SidebarActions extends LendActions {
   readonly renameAgent: (target: TerminalTargetVm, name: string) => void;
   /** Rejects with what to do when some of them still run. */
   readonly deleteAgents: (agents: readonly TerminalTargetVm[]) => Promise<void>;
-  /** Opens the card of what has no terminal to answer it in. */
-  readonly showRequest: (request: RequestRef) => void;
+  /** Answers an operation that has no terminal to answer it in. */
+  readonly decideApproval: (
+    request: OperationApprovalSliceVm,
+    decision: OperationApprovalDecision,
+  ) => void;
   /** Closes the Space with what runs in it. A notice offers the way back for a moment. */
   readonly closeSpace: (space: SpaceRef) => void;
   readonly worktreeState: (space: SpaceRef) => Promise<WorktreeStateVm>;
@@ -68,8 +72,6 @@ export interface SidebarActions extends LendActions {
   readonly retryInbox: () => void;
   readonly openPage: (tabId: string, route: string, title: string) => void;
   readonly selectPage: (tabId: string) => void;
-  /** Puts the terminals in front again, as they were left. */
-  readonly showTerminals: () => void;
   /** Opens or folds a Computer, until the person changes it again. */
   readonly setComputerOpen: (environmentId: string, open: boolean) => void;
   /** Opens or folds a Remote machine, until the person changes it again. */
@@ -130,7 +132,7 @@ export const nativeSidebarActions: SidebarActions = {
   openTarget: (target) => void SigoInbox.openEntry(target).catch(targetFailed[target.kind]),
   markAgent: (target, mark) =>
     void SigoInbox.markTerminal(target, mark).catch(refused("Could not save this")),
-  showRequest,
+  decideApproval: (request, decision) => void decideApproval(request, decision),
   openSpace: (space, next) =>
     void layout({ type: "selectSpace", ...spaceIntent(space) }).then((snapshot) => {
       if (isInFront(snapshot, space)) next?.();
@@ -193,8 +195,6 @@ export const nativeSidebarActions: SidebarActions = {
     void SigoWebSurface.selectTab(tabId).catch(
       toastFailure("Could not open this page. Try again."),
     ),
-  showTerminals: () =>
-    void SigoWebSurface.hide().catch(toastFailure("Could not show your terminals. Try again.")),
   setComputerOpen: (environmentId, open) => SigoSidebarChrome.setComputerOpen(environmentId, open),
   setMachineOpen: (environmentId, machineId, open) =>
     SigoSidebarChrome.setMachineOpen(environmentId, machineId, open),

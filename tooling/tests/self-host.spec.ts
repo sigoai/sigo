@@ -31,7 +31,7 @@ import {
 } from "./host-daemon-fixture.ts";
 import { relayPort } from "./relay-port.ts";
 import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
-import { computersEntry, noBotToOpen, openMyComputers, openSettings } from "./web-shell-page.ts";
+import { openSettings, sidebarOf } from "./web-shell-page.ts";
 
 // Sign-in page "Official / Custom server" switch: a local Worker acts as the self-hosted Service and a fake acts as GitHub without real OAuth.
 
@@ -243,11 +243,11 @@ async function packedInstall(page: Page) {
 
 async function signIn(page: Page) {
   await page.getByRole("button", { name: "Continue with GitHub" }).click();
-  await expect(noBotToOpen(page)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
 }
 
 async function openComputer(page: Page, entry: string) {
-  await page.goto(computersEntry(entry));
+  await page.goto(entry);
   const computer = page.getByRole("list", { name: "Computers" }).getByRole("link");
   await expect(computer).toBeVisible({ timeout: 20_000 });
   await computer.click();
@@ -438,7 +438,7 @@ test("a fresh self-host package links a Computer, approves a separate browser an
 
     // The address alone returns to the computer that was open last.
     await page.goto(install.entry);
-    await openMyComputers(page);
+    await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
     await page.getByRole("button", { name: "Delete account…" }).click();
     const dialog = page.getByRole("alertdialog", { name: "Delete account Ada Lovelace?" });
     await expect(dialog).toContainText("1 computer will be unlinked");

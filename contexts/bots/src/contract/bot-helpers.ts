@@ -24,6 +24,32 @@ export function formatWorkedDuration(durationMs: number): string {
   return remMinutes > 0 ? `Worked for ${hours}h ${remMinutes}m` : `Worked for ${hours}h`;
 }
 
+/**
+ * Partition sidebar Bots per Decision 0051:
+ * Manually paused Bots with nothing pending (`needsYouCount === 0 && inProgressCount === 0`)
+ * fold into `"Paused N"`, unless that Bot is currently open (`openBotId`).
+ */
+export function partitionSidebarBots(
+  bots: readonly BotSummary[],
+  openBotId?: string,
+): { readonly visible: readonly BotSummary[]; readonly pausedFolded: readonly BotSummary[] } {
+  const visible: BotSummary[] = [];
+  const pausedFolded: BotSummary[] = [];
+  for (const bot of bots) {
+    const canFold =
+      bot.status === "paused" &&
+      bot.needsYouCount === 0 &&
+      bot.inProgressCount === 0 &&
+      bot.id !== openBotId;
+    if (canFold) {
+      pausedFolded.push(bot);
+    } else {
+      visible.push(bot);
+    }
+  }
+  return { visible, pausedFolded };
+}
+
 /** Extract a single-line tooltip preview (last sentence or compact excerpt) from message text. */
 export function truncatePreview(text: string, maxLength = 160): string {
   const normalized = text.replace(/\s+/g, " ").trim();

@@ -23,9 +23,7 @@ import {
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
   makeFixtureSidebarChrome,
-  makeFixtureApproval,
   makeFixtureSidebarInbox,
-  makeFixtureWaiting,
   makeFixtureSidebarSpaces,
   makeFixtureWebSurface,
   makeFixtureWindowChrome,
@@ -88,8 +86,7 @@ const boot = await readBootState();
 const windowChrome = signal<WindowChromeSliceVm>(makeFixtureWindowChrome(boot.theme));
 const sidebarSpaces = signal<SidebarSpacesSliceVm>(makeFixtureSidebarSpaces());
 const sidebarInbox = signal<SidebarInboxSliceVm>(makeFixtureSidebarInbox());
-const waiting = signal(makeFixtureWaiting());
-const sidebarBots = signal(makeFixtureBotsSlice("empty", "solo"));
+const sidebarBots = signal(makeFixtureBotsSlice("empty", "solo", false, false, false));
 const tabBar = signal<TabBarSliceVm>(makeFixtureTabBar());
 const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
 const layoutSnap = signal<LayoutShellSnapshot>(
@@ -139,7 +136,7 @@ mount(() => (
   <Window
     id={FIXTURE_WINDOW_ID}
     title="Sigo"
-    titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 10, y: 23 } }}
+    titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 18, y: 23 } }}
     defaultSize={{ width: boot.width, height: 900 }}
   >
     {() => (
@@ -247,30 +244,16 @@ mount(() => (
               onPress={() => runComponentCommand("toggle-sidebar")}
             />
             <Button
-              testID="btn-request"
+              testID="btn-no-agent-waits"
               size="sm"
-              label="Request"
-              onPress={() =>
-                sidebarInbox.set(
-                  makeFixtureSidebarInbox({
-                    approvals: [
-                      makeFixtureApproval({ id: "op-9", environmentId: "local", terminalId: "" }),
-                    ],
-                  }),
-                )
-              }
-            />
-            <Button
-              testID="btn-next"
-              size="sm"
-              label="Next"
-              onPress={() => runComponentCommand("next-attention")}
+              label="No agent waits"
+              onPress={() => sidebarInbox.set({ ...sidebarInbox(), needsYouCount: 0 })}
             />
             <Button
               testID="btn-mention"
               size="sm"
               label="Mention"
-              onPress={() => waiting.set(makeFixtureWaiting({ workspaces: 1 }))}
+              onPress={() => sidebarBots.set({ ...sidebarBots(), mentionWaiting: true })}
             />
             <Button
               testID="btn-toggle-recovery"
@@ -317,7 +300,6 @@ mount(() => (
           filesRail={filesRail}
           sidebarSpaces={sidebarSpaces}
           sidebarInbox={sidebarInbox}
-          waiting={waiting}
           sidebarBots={sidebarBots}
           layout={layoutSnap}
           tabBar={tabBar}

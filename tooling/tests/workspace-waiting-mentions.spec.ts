@@ -9,12 +9,11 @@ import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { startProjectAcceptance, type ProjectAcceptance } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
-import { openHome, workspacePageRow } from "./web-shell-page.ts";
 
 // Somebody mentions the person: the red dot on Workspaces and the card on its page (decision 0215, ADR-0112).
 
 const icon = (page: Page) => page.getByRole("link", { name: /^Workspaces/ });
-const isLit = /^Workspaces, \d+ needs? you$/;
+const isLit = "Workspaces, someone waits for you";
 const card = (page: Page) => page.locator('[data-slot="waiting-mention"]');
 const rows = (page: Page) => page.locator('[data-slot="task-row"]');
 
@@ -38,7 +37,7 @@ function sender(
 }
 
 async function openTasks(page: Page) {
-  await workspacePageRow(page, "Tasks").click();
+  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
   await expect(rows(page).first()).toBeVisible();
 }
 
@@ -97,10 +96,12 @@ test("a mention lights Workspaces and waits in a card, until its Task is opened 
     await expect(card(page)).toHaveCount(0);
     await expect(icon(page)).toHaveAccessibleName(isLit);
 
-    // The count stays in view while the list is folded.
+    // Folded, the sidebar says it on its button, as for everything else that waits.
     await page.getByRole("button", { name: "Hide sidebar" }).click();
-    await expect(icon(page)).toBeVisible();
-    await page.getByRole("button", { name: "Show sidebar" }).click();
+    await expect(
+      page.getByRole("button", { name: "Show sidebar, something needs you" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: /^Show sidebar/ }).click();
 
     // Opening the Task settles it on every device.
     await card(other).getByRole("button", { name: "Open" }).click();
@@ -177,7 +178,7 @@ test("a mention in a Workspace that is not open says where, and goes with it", a
     await expect(card(page)).toHaveCount(0);
 
     // It stays gone outside Workspaces, where only the account Inbox says who waits.
-    await openHome(page);
+    await page.getByRole("link", { name: "My computers" }).click();
     await expect(page.locator('[data-slot="workspaces-view"]')).toHaveCount(0);
     await comeBack(page);
     await expect(icon(page)).toHaveAccessibleName("Workspaces");

@@ -58,10 +58,7 @@ mod tests {
 
     fn projection() -> WorkbenchProjection {
         let projection = WorkbenchProjection::new();
-        projection.set_account(Some(sigo_service_client::AccountIdentity {
-            service_origin: "https://api.sigo.sh".into(),
-            account_id: "zoe".parse().unwrap(),
-        }));
+        projection.set_shell_flags("connected", true, false);
         for (id, is_self) in [("env-local", true), ("env-remote", false)] {
             projection.upsert_computer(ComputerMetadataInput {
                 environment_id: EnvironmentId::from_static(id),
@@ -78,7 +75,7 @@ mod tests {
         let mut slices = projection.subscribe_sidebar_bots();
         let wait = async {
             loop {
-                let bots = slices.borrow_and_update_clone().bots;
+                let bots = slices.borrow_and_update_clone().active_bots;
                 let listed: Vec<_> = bots
                     .iter()
                     .map(|bot| (bot.environment_id.as_str(), bot.name.as_str()))
@@ -119,7 +116,7 @@ mod tests {
             // The text of a reply reads nothing again, so this Bot shows only with the next event.
             remote.host.add_bot("Quill", "part_delta");
             tokio::time::sleep(Duration::from_millis(50)).await;
-            assert_eq!(projection.sidebar_bots().bots.len(), 2);
+            assert_eq!(projection.sidebar_bots().active_bots.len(), 2);
             remote.host.add_bot("PR Green", "bots_updated");
             shows(
                 &projection,

@@ -74,21 +74,18 @@ const WORKSPACE_CONSUMERS = [
   /^contexts\/accounts\/src\/(?:client|contract)\.ts$/,
   /^contexts\/accounts\/src\/infrastructure\/auth\.ts$/,
   /^contexts\/notifications\/src\//,
-  /^packages\/commands\/src\/(?:owner|page-routes)\.ts$/,
+  /^packages\/commands\/src\/owner\.ts$/,
   /^apps\/server\/src\/(?:account-cleanup|api|api-dispatch|api-route-policies|api-sweep|index|schema)\.ts$/,
   /^apps\/self-host\/src\/index\.ts$/,
-  /^apps\/web\/src\/routes\/(?:_shell\.index|join\.\$token|_shell\.computers\.(?:index|\$environmentId))\.tsx$/,
+  /^apps\/web\/src\/routes\/(?:_shell\.index|join\.\$token|_shell\.computers\.\$environmentId)\.tsx$/,
   /^apps\/web\/src\/features\/computers\/(?:computers-home|computer-surface|my-computers-page)\.tsx$/,
-  /^apps\/web\/src\/features\/shell\/(?:browser-command-palette\.tsx|web-shell\.tsx|use-(?:next-waiting|shell-places)\.ts|location-schemas\.ts|palette-(?:groups|links)\.ts|navigation\/(?:page-in-front|(?:use-)?place-pages)\.ts|sidebar\/(?:shell-lists|workspaces-list)\.tsx)$/,
+  /^apps\/web\/src\/features\/shell\/(?:browser-command-palette\.tsx|web-shell\.tsx|palette-(?:groups|links)\.ts)$/,
   /^apps\/web\/src\/features\/shell\/(?:last|restore)-location\.ts$/,
-  /^apps\/web\/src\/features\/inbox\/waiting\.ts$/,
-  /^apps\/web\/src\/features\/desktop-host\/desktop-(?:web-tab-pool(?:-state)?|host(?:-bridge-sync)?|palette-search|signed-out-page)\.tsx?$/,
-  /^packages\/desktop-bridge\/src\/(?:types|senders|index)\.ts$/,
-  /^apps\/desktop\/src\/sidebar\/(?:(?:bots-fixture-data|workspace-rows)\.ts|(?:DeskSidebar(?:\.fixture)?|WorkspacesList)\.tsx)$/,
-  /^apps\/desktop\/src\/navigation\/(?:(?:places|page-selection|open-place|return-to-place|navigation-model\.test)\.ts|Navigation(?:\.fixture)?\.tsx)$/,
-  /^apps\/desktop\/src\/web-surface\/WebSurfaceView(?:\.lazy)?\.fixture\.tsx$/,
-  /^apps\/desktop\/src\/ui\/icon-catalog\.ts$/,
-  /^apps\/desktop\/src\/(?:inbox\/next-waiting\.ts|shell\/(?:(?:fixture-snapshots|inbox-fixtures)\.ts|DeskShell\.fixture\.tsx))$/,
+  /^apps\/web\/src\/features\/shell\/sidebar\/(?:account-row|inbox-section)\.tsx$/,
+  /^apps\/web\/src\/features\/inbox\/home-inbox\.tsx$/,
+  /^apps\/web\/src\/features\/desktop-host\/desktop-(?:web-tab-pool(?:-state)?|host-bridge-sync|palette-search)\.tsx?$/,
+  /^packages\/desktop-bridge\/src\/(?:types|senders)\.ts$/,
+  /^apps\/desktop\/src\/sidebar\/(?:bots-fixture-data\.ts|(?:SidebarAccountRow|DeskSidebar)\.tsx)$/,
   /^apps\/desktop\/src\/DesktopShell\.tsx$/,
   /^apps\/web\/src\/features\/account\/account-(?:api\.ts|deletion\.tsx|session\.ts)$/,
   /^apps\/web\/src\/features\/security\/access-scopes\.ts$/,
@@ -205,7 +202,7 @@ export function stringViolation(path, text) {
       // ADR-0064 adds Projects to shared Workspaces; the local workbench's unit remains Space.
       if (
         pattern.source === "\\bProjects\\b" &&
-        /^apps\/(?:web\/src\/features\/(?:workspaces\/|documents\/|tasks\/(?:workspace-task-bar-controls|workspace-tasks-sync-context)\.tsx$)|desktop\/src\/navigation\/page-selection\.ts$)/.test(
+        /^apps\/web\/src\/features\/(?:workspaces\/|documents\/|tasks\/(?:workspace-task-bar-controls|workspace-tasks-sync-context)\.tsx$)/.test(
           path,
         )
       )

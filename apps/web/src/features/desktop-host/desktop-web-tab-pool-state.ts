@@ -1,4 +1,3 @@
-import { FIRST_BOT, RESTORED } from "@sigo/commands/page-routes";
 import type { DesktopBridgeNavigateEvent } from "@sigo/desktop-bridge";
 
 import type { BotConnectorsRequest } from "../bots/bot-home-view.ts";
@@ -19,8 +18,6 @@ export interface MountedWebTab {
   readonly route: string;
   readonly peek: boolean;
   readonly lastUsedSeq: number;
-  /** The app returned here by itself, so the page leads home instead of explaining that it is gone. */
-  readonly restored?: boolean;
 }
 
 export interface WebTabPoolState {
@@ -66,23 +63,14 @@ export function navigateWebTabPool(
   }
   const latestNativeRequest = request ?? state.latestNativeRequest;
   const tabId = event.tabId.trim() || "primary";
-  const asked = event.route.trim() || "/";
-  const restored = asked.endsWith(RESTORED);
-  const route = restored ? asked.slice(0, -RESTORED.length) : asked;
+  const route = event.route.trim() || "/";
   const seq = state.nextSeq;
   const existingIndex = state.tabs.findIndex((tab) => tab.tabId === tabId);
 
   if (existingIndex !== -1) {
     const updated = state.tabs.map((tab, idx) =>
       idx === existingIndex
-        ? {
-            tabId,
-            route,
-            peek: event.peek,
-            lastUsedSeq: seq,
-            requestId: event.requestId,
-            ...(restored && { restored }),
-          }
+        ? { ...tab, route, peek: event.peek, lastUsedSeq: seq, requestId: event.requestId }
         : tab,
     );
     return {
@@ -126,7 +114,6 @@ export function navigateWebTabPool(
     peek: event.peek,
     lastUsedSeq: seq,
     requestId: event.requestId,
-    ...(restored && { restored }),
   });
 
   return {
@@ -166,12 +153,8 @@ export type ParsedDesktopWebRoute =
       /** Set while the page has not opened the Connectors of the Bot yet. */
       readonly connectors?: BotConnectorsRequest;
       readonly outside?: string;
-      /** What the person is asked there. */
-      readonly decision?: string;
     }
   | { readonly kind: "new-bot"; readonly environmentId: string | undefined }
-  /** The Bot that the first message makes (ADR-0118). */
-  | { readonly kind: "first-bot"; readonly environmentId: string | undefined }
   /** Signs in to a connection again or reviews it, for the native Settings window. */
   | {
       readonly kind: "connector";
@@ -184,9 +167,6 @@ export type ParsedDesktopWebRoute =
       readonly environmentId: string | undefined;
       readonly taskId: string;
     }
-  /** An invitation, a request to join, or an ownership transfer of a Workspace. */
-  | { readonly kind: "workspace-request"; readonly requestId: string }
-  | { readonly kind: "new-workspace" }
   | {
       readonly kind: "explainers";
       readonly requested: string;
@@ -207,8 +187,6 @@ export type ParsedDesktopWebRoute =
 
 /** `bot` value that opens New Bot instead of an existing Bot. */
 const NEW_BOT = "new";
-/** `workspaces` value that opens New Workspace over the window; matches `is_dialog_route` in `sigo-web-surface-client`. */
-const NEW_WORKSPACE = "new";
 
 /** Web surface route of one Bot; matches `bot_route` in `sigo-shell-client`, so its sidebar row shows as selected. */
 export function desktopBotRoute(botId: string, environmentId: string, outside?: string): string {
@@ -230,27 +208,22 @@ export function parseDesktopWebRoute(rawRoute: string): ParsedDesktopWebRoute {
 
   const botId = params.get("bot");
   if (botId === NEW_BOT) return { kind: "new-bot", environmentId };
-  if (botId === FIRST_BOT) return { kind: "first-bot", environmentId };
-  // Matches `local_task_route` in `sigo-shell-client`. A Task that its owner supervises has an empty `bot`.
+  // Matches `local_task_route` in `sigo-shell-client`.
   const taskId = params.get("task");
-  if (botId !== null && taskId) return { kind: "local-task", botId, environmentId, taskId };
+  if (botId && taskId) return { kind: "local-task", botId, environmentId, taskId };
   if (botId) {
-    const { connectors, outside, decision } = botSearchSchema.parse(Object.fromEntries(params));
+    const { connectors, outside } = botSearchSchema.parse(Object.fromEntries(params));
     return {
       kind: "bot",
       botId,
       environmentId,
       ...(connectors && { connectors }),
       ...(outside && { outside }),
-      ...(decision && { decision }),
     };
   }
 
   const connectionId = params.get("connector");
   if (connectionId) return { kind: "connector", connectionId, environmentId };
-
-  const requestId = params.get("request");
-  if (requestId) return { kind: "workspace-request", requestId };
 
   const explainers = params.get("explainers");
   if (explainers) {
@@ -262,7 +235,6 @@ export function parseDesktopWebRoute(rawRoute: string): ParsedDesktopWebRoute {
   }
 
   const search = workspaceBrowserSearchSchema.parse(Object.fromEntries(params));
-  if (search.workspaces === NEW_WORKSPACE) return { kind: "new-workspace" };
   if (search.workspaces) {
     return {
       kind: "workspaces",

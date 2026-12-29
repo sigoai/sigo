@@ -12,7 +12,6 @@ import { cleanUp, layoutRpc, startCore } from "./core-fixture.ts";
 import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
-import { openPlace } from "./desktop-native-ui.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // The Bot page in the Desktop window (decision 0203): it draws its own two cards, and the window's
@@ -139,7 +138,6 @@ test.describe("native Desktop Bot page @desktop-native", () => {
     };
 
     await width(1440);
-    await openPlace(client, "bots");
     await expect
       .poll(
         () => client.call("test.window.clickElement", { testId: `sidebar-row-bot:${bot.id}` }),

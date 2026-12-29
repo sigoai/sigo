@@ -127,7 +127,7 @@ export function ProjectList({
     <div data-slot="project-list" className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
       <div className={cn(columns, "min-h-11 px-3 text-label text-fg-muted")}>
         <div className="flex items-center gap-2">
-          <h2 className="m-0 text-body-lg font-semibold text-fg">Projects</h2>
+          <h1 className="m-0 text-body-lg font-semibold text-fg">Projects</h1>
           <span className="text-fg-subtle">{String(openCount)} open</span>
         </div>
         <span className="hidden text-center sm:inline">Lead</span>

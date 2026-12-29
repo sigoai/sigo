@@ -37,7 +37,7 @@ const terminalPeek = (page: Page) => page.locator('[data-slot="terminal-peek"]')
 const palette = (page: Page) => page.getByRole("dialog", { name: "Command palette" });
 const inboxRow = (page: Page, agent: string) =>
   sidebarOf(page)
-    .locator('[data-slot="agents-list"] [data-slot="inbox-row"]')
+    .locator('[data-slot="sidebar-inbox"] [data-slot="inbox-row"]')
     .filter({ hasText: agent });
 
 let agents = 0;

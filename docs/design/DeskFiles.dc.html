@@ -26,7 +26,7 @@ body{margin:0}
     <dc-import name="DeskShell" width="{{width}}" theme="{{theme}}" focus="{{focus}}" panes="{{panes}}" grid="{{grid}}" pane-props="{{paneProps}}" files-toggle="{{filesToggle}}" change-count="{{changeCount}}" offline-machine="{{offlineMachine}}" header-end="{{headerEnd}}" hint-size="100%,900px"></dc-import>
   </div>
 
-  <sc-if value="{{veil}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="position: absolute; top: 96px; right: 8px; bottom: 8px; left: 72px; border-radius: var(--radius-card); background: color-mix(in oklab, transparent, var(--surface-pane) 62%)"></div></sc-if>
+  <sc-if value="{{veil}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="position: absolute; top: 96px; right: 8px; bottom: 8px; left: 8px; border-radius: var(--radius-card); background: color-mix(in oklab, transparent, var(--surface-pane) 62%)"></div></sc-if>
   <sc-if value="{{railOpen}}" hint-placeholder-val="{{ true }}">
   <!-- Files rail: a card of its own at the right of the panes (decision 0168). Two views, Files and Changes, as two words in its header. -->
   <aside aria-label="Files" style="{{railStyle}}">

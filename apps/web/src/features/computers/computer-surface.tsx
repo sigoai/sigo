@@ -1,5 +1,5 @@
 import { Link, Outlet, useSearch } from "@tanstack/react-router";
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 
 import { Button } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
@@ -10,7 +10,6 @@ import { useEnvironmentContext } from "../environment/environment-context.ts";
 import type { RemoteRefusal } from "../environment/remote-refusal.ts";
 import { useEnvironment } from "../environment/use-environment.ts";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
-import { useComputerInFront } from "../shell/computer-in-front.ts";
 import { linkedWorkspaceResource } from "../workspaces/workspaces-links.ts";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { ComputerNotInAccount } from "./computer-not-in-account.tsx";
@@ -51,7 +50,9 @@ export function ComputerRouteBody() {
   const { client, environmentId, service } = useEnvironmentContext();
   const search = useSearch({ strict: false });
   const covered = Boolean(search.explainers || search.workspaces);
-  useComputerInFront(client, covered);
+  // Opening the computer is what may ask it for approval; a page over it does not (ADR-0098).
+  // Before the subscriptions of this page start, so that they use the same connection.
+  useLayoutEffect(() => (covered ? undefined : client.retainRoute?.()), [client, covered]);
   const { environment: envQuery, authorize, logout } = useEnvironment("terminals");
 
   const [cancelledFor, setCancelledFor] = useState<string>();
@@ -67,7 +68,7 @@ export function ComputerRouteBody() {
   if (search.explainers) {
     return (
       <div className="workbench-cover">
-        <ExplainersView requested={search.explainers} followUpId={search.followUp} />
+        <ExplainersView requested={search.explainers} followUpId={search.followUp} standalone />
       </div>
     );
   }
@@ -113,7 +114,7 @@ export function ComputerRouteBody() {
           </Button>
           {requestCancelled && (
             <Link
-              to="/computers"
+              to="/"
               search={{}}
               className="text-body text-fg-muted no-underline hover:underline"
             >

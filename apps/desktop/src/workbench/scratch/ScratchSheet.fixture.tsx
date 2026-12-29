@@ -72,9 +72,7 @@ const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
 const windowChrome = signal<WindowChromeSliceVm>(makeFixtureWindowChrome());
 const sidebarSpaces = signal<SidebarSpacesSliceVm>(makeFixtureSpaces(isOffline));
 const sidebarBots = signal<SidebarBotsSliceVm>(
-  makeFixtureBotsSlice(isOffline ? "localOffline" : "populated", "solo", {
-    explainersAvailable: true,
-  }),
+  makeFixtureBotsSlice(isOffline ? "localOffline" : "populated", "solo", true, false, false),
 );
 const sidebarInbox = signal<SidebarInboxSliceVm>(makeFixtureSidebarInbox());
 const layoutSnap = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(boot.theme, false, true));
@@ -125,7 +123,7 @@ mount(() => (
   <Window
     id={FIXTURE_WINDOW_ID}
     title="Sigo"
-    titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 10, y: 23 } }}
+    titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 18, y: 23 } }}
     defaultSize={FIXTURE_SIZE}
   >
     {() => (

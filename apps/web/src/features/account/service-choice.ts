@@ -38,18 +38,9 @@ export function isOfficial(service: URL): boolean {
   return officialService?.origin === service.origin;
 }
 
-function pageOfService(path: string, service: URL, web: string): string {
-  const url = new URL(path, web);
+/** Account home page on a given Web origin for a service (sign-in page or "My computers"). */
+export function serviceHome(service: URL, web: string = pageOrigin()): string {
+  const url = new URL("/", web);
   url.searchParams.set("service", service.origin);
   return url.href;
-}
-
-/** Home of the account on a given Web origin for a service (sign-in page or Bots). */
-export function serviceHome(service: URL, web: string = pageOrigin()): string {
-  return pageOfService("/", service, web);
-}
-
-/** My computers of the account. */
-export function serviceComputers(service: URL): string {
-  return pageOfService("/computers", service, pageOrigin());
 }

@@ -9,6 +9,8 @@ export interface DeskMainStageProps {
   readonly dimWorkbench?: Accessor<boolean>;
   readonly slots: DeskShellMainStageSlots;
   readonly recovery: () => JSX.Element;
+  /** The sidebar is open beside the stage, and its padding is the gap at the left of the cards. */
+  readonly besideSidebar: Accessor<boolean>;
   /** A Space is in front, so its tabs are above the cards. */
   readonly tabs: Accessor<boolean>;
   /** Room for the sidebar button and window controls in the title row of a page. */
@@ -41,8 +43,8 @@ function shown(visible: boolean) {
  * rebuilds.
  *
  * A full Web page has the whole stage and draws its own cards on it (decision 0203), so nothing
- * here cuts their edges. The stage reaches over the empty padding of the navigation or of the list
- * beside it, so that page has the same gap on every side in every state of the sidebar.
+ * here cuts their edges. The stage reaches over the empty padding of the open sidebar, so that
+ * page has the same gap on every side in every state of the sidebar.
  */
 export function DeskMainStage(props: DeskMainStageProps) {
   const showWorkbench = computed(() => props.mode() === "workbench" || props.mode() === "coreLost");
@@ -70,7 +72,7 @@ export function DeskMainStage(props: DeskMainStageProps) {
       class="relative flex-1 overflow-hidden bg-surface-ground"
       style={{
         filter: props.blurred?.() ? "blur(8px)" : "none",
-        marginLeft: -CARD_GAP,
+        marginLeft: props.besideSidebar() ? -CARD_GAP : 0,
       }}
     >
       <View

@@ -59,7 +59,7 @@ export function BotChatFailed({
           </Button>
         ) : (
           <Link to="/" className={cn(buttonVariants({ variant: "primary" }), "no-underline")}>
-            Back to Bots
+            Back to My computers
           </Link>
         )}
       </div>

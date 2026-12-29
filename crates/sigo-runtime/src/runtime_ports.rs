@@ -9,7 +9,6 @@ use sigo_bots::{
     ActivityLease as BotActivityLease, ActivityPort as BotActivityPort, ConnectorsPort,
     ModelAccessPort, ProposalCardOpener, RoutinesPort, SkillsPort,
 };
-use sigo_coding_plans::StoredModelFacts;
 use sigo_connectors::{
     AccessStanding, ConnectorToolInput, ConnectorToolResult, ConnectorsError,
     ConnectorsServiceState, ConversationKind, MissingAccess, ToolSearch, WantedAccess,
@@ -87,18 +86,6 @@ impl ModelAccessAdapter {
 impl ModelAccessPort for ModelAccessAdapter {
     fn auto_assign_ready_coding_plan<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ()> {
         Box::pin(self.state.auto_assign_ready_coding_plan(bot_id))
-    }
-
-    fn first_bot_model(&self) -> BoxFuture<'_, Option<ModelReadiness>> {
-        Box::pin(self.state.first_bot_model())
-    }
-
-    fn stored_model_facts(&self) -> BoxFuture<'_, StoredModelFacts> {
-        Box::pin(self.state.stored_model_facts())
-    }
-
-    fn assign_first_bot_model<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ()> {
-        Box::pin(self.state.assign_first_bot_model(bot_id))
     }
 
     fn model_readiness<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ModelReadiness> {

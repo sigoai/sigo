@@ -1,10 +1,10 @@
 use super::{
-    AccountIdentity, ActiveScene, BTreeSet, BotId, BotSummaryInfo, ComputerFilter,
-    ComputerMetadataInput, ComputerOfflineState, ComputerRecord, CoreId, CoreLayout, Density,
-    EnvironmentDirectoryInfo, EnvironmentId, EnvironmentStreamEvent, Feature, FeatureProblem,
-    FirstBotInfo, LayoutSceneView, LocalTaskInboxEntryInfo, PaletteWebResultItem, PaneId,
-    PaneRuntimeInput, ResolvedTheme, SidebarWorkspaceItemSlice, SpaceId, TabId, TargetLayout,
-    ThemePreference, WorkbenchProjection, WorkspaceInbox, ensure_computer_record,
+    ActiveScene, BTreeSet, BotId, BotSummaryInfo, ComputerFilter, ComputerMetadataInput,
+    ComputerOfflineState, ComputerRecord, CoreId, CoreLayout, Density, EnvironmentDirectoryInfo,
+    EnvironmentId, EnvironmentStreamEvent, Feature, FeatureProblem, LayoutSceneView,
+    LocalTaskInboxEntryInfo, PaletteWebResultItem, PaneId, PaneRuntimeInput, ResolvedTheme,
+    SidebarWorkspaceItemSlice, SpaceId, TabId, TargetLayout, ThemePreference, WorkbenchProjection,
+    ensure_computer_record,
 };
 use super::{derive::ordered_computer_ids, spaces::machine_online};
 
@@ -16,64 +16,13 @@ impl WorkbenchProjection {
         }
     }
 
-    /// Forgets every listed Computer that is not in `current`.
-    pub(crate) fn keep_listed_computers(&self, current: &BTreeSet<EnvironmentId>) {
-        let forgot = {
-            let mut state = self.lock_state();
-            let before = state.computers.len();
-            state
-                .computers
-                .retain(|id, record| !record.listed || current.contains(id));
-            state.computers.len() != before
-        };
-        if forgot {
-            self.recompute_all();
-        }
-    }
-
-    /// Says whose workbench this is. Everything that another account listed or reported goes in the
-    /// same step, whether or not somebody signed out in between.
-    pub fn set_account(&self, account: Option<AccountIdentity>) {
-        {
-            let mut state = self.lock_state();
-            if state.account == account {
-                return;
-            }
-            state.account = account;
-            state.workspaces.clear();
-            state.workspace_inbox = WorkspaceInbox::default();
-            state.explainer_available = false;
-            state.web_palette_results.clear();
-            state.waiting_cursor = None;
-            state
-                .computers
-                .retain(|_, record| !record.listed || record.meta.is_self);
-            let front = state.active_environment_id.clone();
-            if front.is_some_and(|front| !state.computers.contains_key(&front)) {
-                state.active_scene = None;
-                state.active_environment_id = None;
-                state.active_space_id = None;
-                state.active_tab_id = None;
-                state.active_pane_id = None;
-            }
-        }
-        self.recompute_all();
-    }
-
-    /// Replaces the read-only Bot summaries of a Computer (sourced from `ListBots`/`StreamBots`), and
-    /// the Bot that a Computer without one offers.
-    pub fn set_computer_bots(
-        &self,
-        environment_id: &EnvironmentId,
-        bots: Vec<BotSummaryInfo>,
-        first_bot: Option<FirstBotInfo>,
-    ) {
+    /// Replaces the read-only Bot summaries for a Computer (sourced from `ListBots`/`StreamBots`).
+    pub fn set_computer_bots(&self, environment_id: &EnvironmentId, bots: Vec<BotSummaryInfo>) {
         {
             let mut state = self.lock_state();
             let record =
                 ensure_computer_record(&mut state, environment_id, environment_id.as_str());
             record.bots = bots;
-            record.first_bot = first_bot;
         }
         self.recompute_all();
     }
@@ -162,47 +111,61 @@ impl WorkbenchProjection {
         }
     }
 
-    /// Replaces the Workspaces that the Service listed for `account`. A late answer for another
-    /// account is dropped.
-    pub fn set_workspaces(
-        &self,
-        account: &AccountIdentity,
-        workspaces: Vec<SidebarWorkspaceItemSlice>,
-    ) {
+    /// Replaces the Workspaces summary list sourced from `sigo-service-client`.
+    pub fn set_workspaces(&self, workspaces: Vec<SidebarWorkspaceItemSlice>) {
         {
             let mut state = self.lock_state();
-            if state.account.as_ref() != Some(account) {
-                return;
-            }
             state.workspaces = workspaces;
         }
         self.recompute_all();
     }
 
-    /// Whether the account has Explainers, as its page says over `sigo.desktop_bridge.v1`.
-    pub fn set_explainers_available(&self, account: Option<&AccountIdentity>, available: bool) {
+    /// Whether somebody who mentioned the person waits, as the Service says it.
+    pub(crate) fn set_mention_waiting(&self, waiting: bool) {
+        self.lock_state().mention_waiting = waiting;
+        self.recompute_all();
+    }
+
+    /// The same from the Web surface, which knows the open Workspace before the Service sums it up.
+    pub fn report_waiting_mentions(&self, waiting: bool) {
+        self.set_mention_waiting(waiting);
+        self.inner.mentions_reported.notify_one();
+    }
+
+    /// Resolves once the Web surface reported.
+    pub(crate) async fn mentions_reported(&self) {
+        self.inner.mentions_reported.notified().await;
+    }
+
+    /// Updates the Explainers sidebar entry summary pushed from the Web SPA over
+    /// `sigo.desktop_bridge.v1`.
+    pub fn set_explainer_summary(&self, available: bool, count: u32, has_unread: bool) {
         {
             let mut state = self.lock_state();
-            if state.account.as_ref() != account {
-                return;
-            }
             state.explainer_available = available;
+            state.explainer_count = if available { count } else { 0 };
+            state.explainer_has_unread = available && has_unread;
         }
         self.recompute_all();
     }
 
-    /// Replaces Web-owned Command palette search results returned over `sigo.desktop_bridge.v1` by
-    /// the page of `account`.
-    pub fn set_web_palette_results(
-        &self,
-        account: Option<&AccountIdentity>,
-        items: Vec<PaletteWebResultItem>,
-    ) {
+    /// Clears Web-bridge-sourced summaries (e.g. before SPA is ready or on sign-out).
+    pub fn reset_web_bridge_summaries(&self) {
         {
             let mut state = self.lock_state();
-            if state.account.as_ref() != account {
-                return;
-            }
+            state.explainer_available = false;
+            state.explainer_count = 0;
+            state.explainer_has_unread = false;
+            state.mention_waiting = false;
+            state.web_palette_results.clear();
+        }
+        self.recompute_all();
+    }
+
+    /// Replaces Web-owned Command palette search results returned over `sigo.desktop_bridge.v1`.
+    pub fn set_web_palette_results(&self, items: Vec<PaletteWebResultItem>) {
+        {
+            let mut state = self.lock_state();
             state.web_palette_results = items;
         }
         self.recompute_all();
@@ -219,11 +182,17 @@ impl WorkbenchProjection {
 
     // ---- State mutation APIs ----
 
-    /// Updates shell-level connection and reduced-motion flags.
-    pub fn set_shell_flags(&self, connection_state: impl Into<String>, reduced_motion: bool) {
+    /// Updates shell-level connection, auth, and reduced-motion flags.
+    pub fn set_shell_flags(
+        &self,
+        connection_state: impl Into<String>,
+        signed_in: bool,
+        reduced_motion: bool,
+    ) {
         {
             let mut state = self.lock_state();
             state.connection_state = connection_state.into();
+            state.signed_in = signed_in;
             state.reduced_motion = reduced_motion;
         }
         self.recompute_all();
@@ -296,12 +265,9 @@ impl WorkbenchProjection {
             }
             if let Some(existing) = state.computers.get_mut(&env_id) {
                 existing.meta = meta;
-                existing.listed = true;
                 existing.meta_before_offline = None;
             } else {
-                let mut record = ComputerRecord::new(meta);
-                record.listed = true;
-                state.computers.insert(env_id, record);
+                state.computers.insert(env_id, ComputerRecord::new(meta));
             }
         }
         self.recompute_all();
@@ -461,14 +427,13 @@ impl WorkbenchProjection {
     }
 
     /// Flushes any due coalesced title/cwd/progress values at `now_ms`, and ends operation
-    /// approvals and requests of new devices whose time ran out.
+    /// approvals whose time ran out.
     pub fn flush_coalesced(&self, now_ms: u64) -> Vec<PaneId> {
         let (changed_panes, expired) = {
             let mut state = self.lock_state();
             let mut expired = false;
             for record in state.computers.values_mut() {
                 expired |= record.expire_approvals(now_ms);
-                expired |= record.expire_device_requests(now_ms.cast_signed());
             }
             (state.coalescer.flush_due(now_ms), expired)
         };

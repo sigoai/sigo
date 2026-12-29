@@ -65,18 +65,6 @@ export interface AgentAvailabilityVm {
 
 export type AgentLabel = "Needs you" | "In progress" | "Done" | "Idle" | "Error";
 
-export interface AnsweredDeviceVm {
-  environmentId: string;
-  deviceId: string;
-  approved: boolean;
-}
-
-export interface AnsweringComputerVm {
-  environmentId: string;
-  /** Its Inbox is read too, which has the operations. */
-  inbox: boolean;
-}
-
 export type ApprovalDecision = "approve" | "decline";
 
 export type ApprovalState = "unspecified" | "pending" | "executing" | "approved" | "declined" | "expired" | "unavailable" | "outcome_unknown";
@@ -1080,15 +1068,6 @@ export interface FilesRootVm {
   pinned: boolean;
 }
 
-/** The Bot that a Computer without one offers. The first message to it makes it. */
-export interface FirstBotSliceVm {
-  environmentId: string;
-  name: string;
-  avatarSeed: number;
-  avatarTone: number;
-  route: string;
-}
-
 /** Acyclic view-model snapshot of the Desktop Handoff controller state. */
 export interface HandoffStateVm {
   /** Current machine phase (`"idle"`, `"focusing"`, `"away_no_handoff"`, `"surfaced"`). */
@@ -1139,13 +1118,6 @@ export type HostService =
   /** A newer service runs that this app cannot use. */
   | { kind: "updateDesktop" };
 
-/** What the main area shows when `Next that needs you` is asked for. */
-export interface InFrontVm {
-  terminal?: TerminalTargetVm | null;
-  /** Route of the page in front. Empty while a terminal is. */
-  page: string;
-}
-
 export interface InboxAgentRequestSliceVm {
   environmentId: string;
   coreId: string;
@@ -1159,6 +1131,14 @@ export interface InboxAttentionVm {
   muted: boolean;
   snoozed: boolean;
   pinned: boolean;
+}
+
+export interface InboxDeviceApproval {
+  environmentId: string;
+  deviceId: string;
+  name: string;
+  code: string;
+  expiresAtMs: number;
 }
 
 export interface InboxEntrySliceVm {
@@ -1608,23 +1588,6 @@ export interface NativeMenuItemVm {
   generation: number;
 }
 
-/** Who waits next. Without a name it is an agent, known by its program. */
-export interface NextNameVm {
-  name: string;
-  agent: string;
-}
-
-/** What the window still has to show after `openNext`. */
-export type NextStopVm =
-  /** Nothing else waits. */
-  | { kind: "nothing" }
-  /** It is in front. */
-  | { kind: "opened" }
-  /** A new device that waits to be let in. */
-  | { kind: "device"; environmentId: string; deviceId: string }
-  /** An operation that was asked for from outside a terminal. */
-  | { kind: "operation"; environmentId: string; requestId: string };
-
 /** Outcome of the native `Open as pane` flow (`SIGO-1189`; `SIGO-1191` binds the UI). */
 export interface OpenAsPaneOutcome {
   ok: boolean;
@@ -1655,16 +1618,6 @@ export interface OperationApprovalSliceVm {
 }
 
 export type OuterDropZone = "left" | "right" | "top" | "bottom";
-
-/** A Task that the person supervises without a Bot and that waits for them. */
-export interface OwnTaskSliceVm {
-  environmentId: string;
-  taskId: string;
-  title: string;
-  line: string;
-  sinceMs: number;
-  route: string;
-}
 
 /** A device that can access this computer. */
 export interface OwnerDevice {
@@ -2183,22 +2136,6 @@ export interface PhonePairingTarget {
   computer: string;
 }
 
-/** How many things wait in each Place. */
-export interface PlaceCountsVm {
-  bots: number;
-  terminals: number;
-  workspaces: number;
-}
-
-/** Where the icons of Bots and Workspaces lead back to; `None` where nothing was open yet. */
-export interface PlacePagesVm {
-  bots?: string | null;
-  workspaces?: string | null;
-}
-
-/** One of the three parts of Sigo that the navigation leads to. */
-export type PlaceVm = "bots" | "terminals" | "workspaces";
-
 export interface PopupMenu {
   menuId?: string | null;
   items: (MenuProbeItem)[];
@@ -2471,7 +2408,6 @@ export interface ShortcutsSnapshot {
   commandDispatchCount: number;
 }
 
-/** One row of the list of Bots. */
 export interface SidebarBotItemSliceVm {
   botId: string;
   environmentId: string;
@@ -2479,34 +2415,27 @@ export interface SidebarBotItemSliceVm {
   avatarSeed: number;
   avatarTone: number;
   unread: boolean;
-  /** What it asks or does now, or why it does nothing. */
-  line: string;
-  /** `Needs you` or `In progress`; `None` while it neither asks nor works. */
-  activity?: AgentLabel | null;
-  /** When what `line` says began. */
-  sinceMs?: number | null;
-  /** It cannot work now, so its face and name are quiet. */
-  quiet: boolean;
-  /** Its Computer cannot be asked to change it. */
-  offline: boolean;
-  /** The person hid it. It is listed while it needs them or is open. */
-  hidden: boolean;
+  needsYouCount: number;
+  paused: boolean;
+  offlineQueueCount: number;
+  offlineComputerName?: string | null;
+  quotaExhausted: boolean;
+  lastMessagePreview: string;
+  lastActivityLabel: string;
   route: string;
 }
 
-/** The lists of Bots and of Workspaces. */
 export interface SidebarBotsSliceVm {
   signedIn: boolean;
   problem?: string | null;
-  /** The Bots of every Computer, also the hidden ones. */
-  bots: (SidebarBotItemSliceVm)[];
-  /** Set while no Computer has a Bot. */
-  firstBot?: FirstBotSliceVm | null;
-  ownTasks: (OwnTaskSliceVm)[];
+  activeBots: (SidebarBotItemSliceVm)[];
+  pausedBots: (SidebarBotItemSliceVm)[];
+  hiddenBotIds: (string)[];
   newBotRoute: string;
+  mentionWaiting: boolean;
   workspaces: (SidebarWorkspaceItemSliceVm)[];
-  explainersAvailable: boolean;
   footerAttentionDot: boolean;
+  explainer: SidebarExplainerVm;
 }
 
 /** Read-only view model of `SidebarChrome`. Hidden Bots are in the sidebar Bots slice, and the filter is `shown_environment_id` of the Spaces slice. */
@@ -2519,10 +2448,17 @@ export interface SidebarChromeSnapshot {
   machineFolds: (MachineFoldVm)[];
 }
 
+export interface SidebarExplainerVm {
+  explainerEntryVisible: boolean;
+  explainerCount: number;
+  hasExplainerUnread: boolean;
+}
+
 export interface SidebarInboxSliceVm {
   connected: boolean;
   problem?: string | null;
   inboxCollapsed: boolean;
+  needsYouCount: number;
   hasFallback: boolean;
   fallback: (InboxFallbackSliceVm)[];
   groups: (InboxGroupSliceVm)[];
@@ -2573,8 +2509,6 @@ export interface SidebarTerminalSliceVm {
 export interface SidebarWorkspaceItemSliceVm {
   workspaceId: string;
   name: string;
-  /** Color of its tile, from 1 to 4. */
-  tone: number;
   shared: boolean;
   route: string;
 }
@@ -2816,55 +2750,6 @@ export interface UpdaterSnapshot {
   menuEnabled: boolean;
 }
 
-/** A Bot, on the Computer that has it. */
-export interface WaitingBotVm {
-  environmentId: string;
-  botId: string;
-}
-
-/** A new device that waits to be let in to a Computer. */
-export interface WaitingDeviceVm {
-  environmentId: string;
-  computerName: string;
-  deviceId: string;
-  name: string;
-  kind: string;
-  code: string;
-  expiresAtMs: number;
-}
-
-/** Everything that waits for the person, the longest wait first. TSX shows it and counts nothing. */
-export interface WaitingSliceVm {
-  counts: PlaceCountsVm;
-  things: (WaitingThingVm)[];
-  /** Key of the thing that `Next that needs you` opened last. */
-  last?: string | null;
-  /** Computers that answer now. Only what they asked can be over when it is not in `things`. */
-  answering: (AnsweringComputerVm)[];
-  /** How new devices ended that somebody answered. */
-  answeredDevices: (AnsweredDeviceVm)[];
-}
-
-export interface WaitingThingVm {
-  key: string;
-  since: number;
-  place: PlaceVm;
-  /** Empty for an agent without a title. */
-  name: string;
-  agent: string;
-  device?: WaitingDeviceVm | null;
-  /** The Bot that asks. `None` for a Task that its owner supervises. */
-  bot?: WaitingBotVm | null;
-  /** Where it waits, for what waits in a Workspace. */
-  workspace?: WaitingWorkspaceVm | null;
-}
-
-export interface WaitingWorkspaceVm {
-  workspaceId: string;
-  /** An invitation, a request to join or an ownership transfer; `None` for a mention. */
-  requestId?: string | null;
-}
-
 /** Why the Web surface host cannot show content. */
 export type WebHostFailure =
   /** Development build started without a launch configuration. */
@@ -2912,10 +2797,6 @@ export interface WebSurfaceSnapshot {
   /** The page in front is a dialog over the whole window (such as New Bot), so the stage keeps showing what was open before: the page at `behind_route`, or the terminals when that is empty. */
   dialog: boolean;
   behindRoute: string;
-  /** The pages that the Places of the current account were left on. */
-  placePages: PlacePagesVm;
-  /** The Place to open because the app just started, or because the page it returned to is gone. `None` once anything was opened. */
-  opening?: PlaceVm | null;
   theme: PreferredScheme;
   resolvedTheme: ResolvedScheme;
   density: DisplayDensity;
@@ -3222,10 +3103,6 @@ export interface SigoDevicesModule {
   approve(deviceId: string, code: string, expiresAtMs: number): Promise<boolean>;
   /** Denies a pending request and blocks the device. */
   deny(deviceId: string): Promise<boolean>;
-  /** Approves the request that showed `code` and `expires_at_ms` on another computer, whose Host decides whether this one may. */
-  approveOn(environmentId: string, deviceId: string, code: string, expiresAtMs: number): Promise<boolean>;
-  /** Denies a pending request on another computer and blocks the device there. */
-  denyOn(environmentId: string, deviceId: string): Promise<boolean>;
   /** Sets whether a new device waits for approval. */
   setAskBeforeConnecting(ask: boolean): Promise<boolean>;
 }
@@ -3299,10 +3176,10 @@ export declare const SigoFiles: SigoFilesModule;
 
 /** Dedicated Inbox and agent-attention bridge exposed to TSX via `import { SigoInbox } from "sigo-native"`. Only actions: the window reads the items of every Computer from `SigoProjection.sidebarInbox()` (SIGO-1104). */
 export interface SigoInboxModule {
-  /** Opens the next thing that waits, each where it is answered, round and round (decision 0227). */
-  openNext(front: InFrontVm): Promise<NextStopVm>;
-  /** What `open_next` would open, for `Next: <name>`. */
-  nextWaiting(front: InFrontVm): NextNameVm | null;
+  /** Lists pending device approvals for the owner. */
+  deviceApprovals(): Promise<(InboxDeviceApproval)[]>;
+  /** Approves one device using the code and expiry shown in the Inbox. */
+  approveDevice(environmentId: string, deviceId: string, code: string, expiresAtMs: number): Promise<boolean>;
   /** Decides an operation approval on the Computer that asked, and returns the state its Host reports. Fails without sending anything when that Computer is not connected. */
   decideOperationApproval(environmentId: string, requestId: string, decision: ApprovalDecision): Promise<ApprovalState>;
   /** Opens an Inbox item: a terminal's pane (or Terminal Peek if unplaced), a Bot's page, or the card of a Local Task. */
@@ -3441,8 +3318,6 @@ export interface SigoProjectionModule {
   retryInbox(): void;
   /** Returns a read-only equality-checked accessor for the unified sidebar Inbox slice. */
   sidebarInbox(): Promise<Accessor<SidebarInboxSliceVm>>;
-  /** Returns a read-only equality-checked accessor for everything that waits for the person, with how much of it is in each Place. */
-  waiting(): Promise<Accessor<WaitingSliceVm>>;
   /** Returns a read-only equality-checked accessor for the tabs of the active Space. */
   tabBar(): Promise<Accessor<TabBarSliceVm>>;
   /** Returns a read-only equality-checked accessor for one pane's chrome slice keyed by `pane_id`. */

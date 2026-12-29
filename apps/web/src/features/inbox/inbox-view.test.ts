@@ -1,4 +1,4 @@
-import { NO_INBOX_MARK, type InboxEntry } from "@sigo/terminals/contract";
+import { NO_INBOX_MARK, type InboxEntry, type OperationApproval } from "@sigo/terminals/contract";
 import { expect, test } from "vitest";
 
 import { accountInboxView, type AccountComputerInbox } from "./inbox-view.ts";
@@ -30,12 +30,12 @@ function entry(environmentId: string, terminalId: string, over: Partial<InboxEnt
 function computer(
   id: string,
   entries: InboxEntry[],
-  over: Partial<AccountComputerInbox> & { online?: boolean } = {},
+  over: Partial<AccountComputerInbox> & { online?: boolean; approvals?: OperationApproval[] } = {},
 ): AccountComputerInbox {
-  const { online = true, ...rest } = over;
+  const { online = true, approvals, ...rest } = over;
   return {
     computer: { id, name: id.toUpperCase(), online, lastSeenAt: new Date(NOW - 5 * 60_000) },
-    inbox: { entries, fallback: null },
+    inbox: { entries, fallback: null, ...(approvals && { approvals }) },
     connected: online,
     refused: undefined,
     ...rest,
@@ -48,21 +48,6 @@ const titles = (view: ReturnType<typeof accountInboxView>) =>
       .filter(({ rows }) => rows.length > 0)
       .map(({ group, rows }) => [group, rows.map((row) => row.entry.title)]),
   );
-
-test("an agent that no tab shows has a row while it needs the person, and none while it works", () => {
-  const view = accountInboxView(
-    [
-      computer("mac", [
-        entry("mac", "asks", { detached: true }),
-        entry("mac", "works", { detached: true, group: "active", state: "in_progress" }),
-      ]),
-    ],
-    new Set(["mac"]),
-    NOW,
-  );
-  expect(titles(view)).toEqual({ attention: ["asks"] });
-  expect(view.waiting.map(({ title }) => title)).toEqual(["asks"]);
-});
 
 test("agents of every connected computer share the groups, pinned ones first", () => {
   const view = accountInboxView(
@@ -116,18 +101,23 @@ test("a helper that asks brings its agent up and is what waits", () => {
   expect(view.waiting.map(({ title }) => title)).toEqual(["helper"]);
 });
 
-test("a muted agent still waits: mute is about pushes only", () => {
+test("muted agents stay listed but do not count; pending operations count", () => {
+  const approval = { id: "op", state: "pending" } as OperationApproval;
   const view = accountInboxView(
     [
-      computer("mac", [
-        entry("mac", "loud"),
-        entry("mac", "quiet", { mark: { ...NO_INBOX_MARK, muted: true } }),
-      ]),
+      computer(
+        "mac",
+        [entry("mac", "loud"), entry("mac", "quiet", { mark: { ...NO_INBOX_MARK, muted: true } })],
+        {
+          approvals: [approval, { ...approval, id: "old", state: "declined" }],
+        },
+      ),
     ],
     new Set(["mac"]),
     NOW,
   );
   expect(view.waiting).toHaveLength(2);
+  expect(view.needsYou).toBe(2);
 });
 
 test("a computer that is away keeps its last agents and says why nothing can be done", () => {
@@ -143,6 +133,7 @@ test("a computer that is away keeps its last agents and says why nothing can be 
     NOW,
   );
   expect(view.waiting).toEqual([]);
+  expect(view.needsYou).toBe(0);
   expect(view.away.map(({ name, note, rows }) => [name, note, rows.length])).toEqual([
     ["MAC", "Offline 5 min", 1],
     ["VPS", "Connecting", 1],

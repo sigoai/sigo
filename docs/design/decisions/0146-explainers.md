@@ -7,8 +7,6 @@ date: 2026-12-15
 
 # 0146 Explainers: announce them in the terminal corner, ask beside what you select, and keep them in the sidebar
 
-> Amended by [0227](./0227-a-navigation-with-three-places.md) (2026-12-28): the list of the sidebar is `My Explainers`, under Workspaces, and has no `Shared with me`.
-
 > 2026-12-15, decided by the agent on delegation from the owner. Revised 2026-12-16 after a full review of the boards requested by the owner: the Peek no longer opens on its own, a new version no longer replaces the page being read, and the two share panels became one. Builds on [ADR-0075](../../adr/0075-explainers.md). Revises [0069](./0069-workspaces-entry-in-sidebar-footer.md), [0076](./0076-workspace-top-bar-tasks-documents-designs.md), and [0123](./0123-projects.md), and extends the Peek of [0081](./0081-files-rail-peek-and-file-pane.md).
 
 ## Background
@@ -105,6 +103,6 @@ Run `pnpm design:check` to verify board and manifest coverage. Render each board
 
 Reconciled with shipped behavior in SIGO-923 (deliberate exceptions are registered in `docs/design/manifest.json`):
 
-- **Pages of a Workspace:** `Tasks`, `Projects`, `Documents`, and `Explainers`, in the list beside the page (`Explainers` follows `Documents` until `Designs` is built). `Mine` is `My Explainers`, and what others share is under its Workspace ([0227](./0227-a-navigation-with-three-places.md)).
+- **Workspace top bar:** currently shows `Tasks`, `Projects`, `Documents`, and `Explainers` (`Explainers` follows `Documents` until a functional `Designs` tab ships).
 - **Web and Desktop list and reader:** search covers titles and full body text in both the Explainers list and Command palette; repository filter/metadata chips on list cards and Find in page in the Web/Desktop reader remain registered exceptions for follow-up.
 - **Mobile:** covers list, search, reader (with Find in page), follow-ups, comments, sharing, public review/approval, and cached offline reading (offline hides discussion and sharing until the Service verifies live state; source file diffing stays on Web and Desktop; Mobile Inbox surfaces public takedown notices while agent follow-up/request Inbox rows ship on Web and Desktop first).

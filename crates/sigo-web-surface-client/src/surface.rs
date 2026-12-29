@@ -1,7 +1,6 @@
 use crate::{
     Command, PageZoomLevel, Snapshot, WebHostEffect, WebHostEvent,
     appearance::{load_persisted_appearance, persist_appearance},
-    place_pages::{PlacePagesStore, workspace_of_route},
     state::{Effect, State},
 };
 use sigo_platform::worker::OwnedWorker;
@@ -49,20 +48,12 @@ impl WebSurface {
             page_zoom: saved.page_zoom,
             ..initial
         };
-        let place_pages = PlacePagesStore::load(&data_dir);
-        let initial = Snapshot {
-            place_pages: place_pages.pages(&initial.service_origin, initial.account_id.as_ref()),
-            ..initial
-        };
-        let mut state = State::new(initial, place_pages.clone());
-        let (initial, _) = state.settle();
-        let (tx, snapshot) = watch::channel(initial);
-        let (to_save, saved_pages) = watch::channel(place_pages);
+        let (tx, snapshot) = watch::channel(initial.clone());
         let (queue, requests) = mpsc::sync_channel(64);
         let owner = OwnedWorker::new("sigo-web-surface", 1);
         let appearance = OwnedWorker::new("sigo-appearance", 1);
+        let mut state = State::new(initial);
         let disk = appearance.clone();
-        let pages_disk = OwnedWorker::new("sigo-place-pages", 1);
         // Synchronous NSH calls need their own worker even before the runtime starts.
         if let Err(error) = owner.try_submit(move || {
             for request in requests {
@@ -91,20 +82,6 @@ impl WebSurface {
                         Effect::PicturePage => port.picture_page(),
                         Effect::Zoom(level) => port.zoom(level),
                         Effect::OpenSettings(section) => port.open_settings(section),
-                        Effect::SavePlacePages(pages) => {
-                            to_save.send_replace(pages);
-                            let (path, latest) = (data_dir.clone(), saved_pages.clone());
-                            // A full queue already has a write that reads the latest pages.
-                            if let Err(error) = pages_disk.try_submit(move || {
-                                let pages = latest.borrow().clone();
-                                if let Err(error) = pages.save(&path) {
-                                    tracing::warn!(%error, "could not save the page of each Place");
-                                }
-                            }) && error.kind() != std::io::ErrorKind::WouldBlock
-                            {
-                                tracing::warn!(%error, "could not save the page of each Place");
-                            }
-                        }
                         Effect::SaveAppearance => {
                             let path = data_dir.clone();
                             let latest = tx.subscribe();
@@ -230,23 +207,6 @@ impl WebSurface {
         self.snapshot.clone()
     }
 
-    /// Calls `changed` each time the page may have changed the list of Workspaces: it makes, renames
-    /// and leaves them. Ends with the surface.
-    pub fn follow_workspaces<F: Fn()>(&self, changed: F) -> impl Future<Output = ()> + use<F> {
-        let shown = |snapshot: &Snapshot| workspace_of_route(&snapshot.active_route);
-        let mut snapshots = self.subscribe();
-        let mut last = shown(&snapshots.borrow_and_update());
-        async move {
-            while snapshots.changed().await.is_ok() {
-                let next = shown(&snapshots.borrow_and_update());
-                if next != last {
-                    changed();
-                    last = next;
-                }
-            }
-        }
-    }
-
     #[must_use]
     pub fn appearance_worker(&self) -> OwnedWorker {
         self.appearance.clone()
@@ -306,7 +266,6 @@ impl WebSurface {
 mod tests {
     use super::*;
     use crate::PageZoom;
-    use std::task::{Context, Waker};
 
     struct View;
     impl SurfacePort for View {
@@ -343,29 +302,6 @@ mod tests {
         disk.run(|| ()).await.unwrap();
         assert_eq!(load_persisted_appearance(&dir).page_zoom.percent(), 130);
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn the_workspaces_are_read_again_only_where_the_page_can_have_changed_them() {
-        let surface = WebSurface::new(std::env::temp_dir(), Snapshot::default(), Arc::new(View));
-        let calls = std::cell::Cell::new(0);
-        let mut follower = std::pin::pin!(surface.follow_workspaces(|| calls.set(calls.get() + 1)));
-        let mut calls_after = |route: &str| {
-            surface.apply(Command::Open {
-                id: None,
-                route: route.into(),
-                title: None,
-            });
-            let mut context = Context::from_waker(Waker::noop());
-            assert!(follower.as_mut().poll(&mut context).is_pending());
-            calls.get()
-        };
-        assert_eq!(calls_after("/?bot=iris&env=mac"), 0);
-        assert_eq!(calls_after("/?workspaces=pay"), 1);
-        assert_eq!(calls_after("/?workspaces=pay&task=PAY-1"), 1);
-        assert_eq!(calls_after("/?workspaces=pay&workspaceSettings=general"), 2);
-        assert_eq!(calls_after("/?workspaces=pay"), 3);
-        assert_eq!(calls_after("/?bot=iris&env=mac"), 4);
     }
 
     #[test]

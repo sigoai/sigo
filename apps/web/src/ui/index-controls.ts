@@ -42,7 +42,8 @@ export { InitialTile } from "./initial-tile.tsx";
 export type { InitialTileProps } from "./initial-tile.tsx";
 export { initialTileTone } from "@sigo/design-tokens";
 export type { InitialTileTone } from "@sigo/design-tokens";
-export { NestGuide, nestGuideLevels } from "./nest-guide.tsx";
+export { nestGuideLevels, SplitSidebar, SplitSidebarNestGuide } from "./split-sidebar.tsx";
+export type { SplitSidebarProps, SplitSidebarSection } from "./split-sidebar.tsx";
 export {
   StatusPicker,
   type StatusPickerMode,

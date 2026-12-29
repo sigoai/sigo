@@ -2,7 +2,6 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 const groupingStates = ["wide", "narrow"] as const;
 
@@ -98,7 +97,7 @@ async function verifyTaskLabelGrouping(browser: Browser, platform: ProjectPlatfo
     }
 
     const page = await fixture.openMember();
-    await workspacePageRow(page, "Tasks").click();
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     const list = page.getByRole("region", { name: "Task groups" });
     await expect(list.getByRole("link", { name: /^PAY-4 Safari checkout fixes,/ })).toBeVisible();
     await chooseGrouping(page, "Label");
@@ -263,7 +262,7 @@ async function verifyTaskLabelGrouping(browser: Browser, platform: ProjectPlatfo
     await expect(page.getByRole("heading", { name: /In review/ }).first()).toBeVisible();
 
     const guest = await fixture.openGuest();
-    await workspacePageRow(guest, "Tasks").click();
+    await guest.getByRole("tab", { name: "Tasks", exact: true }).click();
     await chooseGrouping(guest, "Label");
     await guest.getByRole("radio", { name: "Kanban" }).click();
     await expect(guest.getByRole("region", { name: "No labels", exact: true })).toBeVisible();

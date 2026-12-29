@@ -11,7 +11,6 @@ import {
   type ProjectAcceptance,
 } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 // Editing, deleting and bringing back comments of a Task (TaskActivity board, decision 0215, ADR-0112).
 
@@ -74,7 +73,7 @@ async function start(browser: Parameters<typeof startProjectAcceptance>[0]) {
 }
 
 async function openTask(page: Page) {
-  await workspacePageRow(page, "Tasks").click();
+  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
   await page.getByRole("link", { name: /Fix Safari pay click/ }).click();
   await expect(comments(page).first()).toBeVisible();
 }

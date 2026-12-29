@@ -3,7 +3,7 @@
 # Desktop · Explainer list (DeskExplainerList)
 
 - Source: [DeskExplainerList.dc.html](../DeskExplainerList.dc.html)
-- Source hash: `sha256:3064f85026ee16b1`
+- Source hash: `sha256:27602451b69e4cfb`
 - Page title: Desktop · Explainers
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,14 +16,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
-| `view` | enum | mine / needs-you / older / card-menu / after-delete / recently-deleted / search / no-match / empty / workspace | "mine" |
+| `view` | enum | mine / needs-you / older / card-menu / after-delete / recently-deleted / shared / search / no-match / empty / workspace | "mine" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=mine / older / card-menu / after-delete / recently-deleted / search / empty / workspace | desktop | partial | 3 |
-| view=mine / older / card-menu / after-delete / recently-deleted / search / empty / workspace | web | partial | 3 |
+| view=mine / older / card-menu / after-delete / recently-deleted / shared / search / empty / workspace | desktop | partial | 4 |
+| view=mine / older / card-menu / after-delete / recently-deleted / shared / search / empty / workspace | web | partial | 4 |
 | view=needs-you / no-match | desktop | not-started | 0 |
 | view=needs-you / no-match | web | not-started | 0 |
 
@@ -41,6 +41,8 @@ State screenshots (run `pnpm design:render DeskExplainerList` into `docs/design/
 | view=after-delete | light | `DeskExplainerList/view-after-delete.light.png` |
 | view=recently-deleted | dark | `DeskExplainerList/view-recently-deleted.dark.png` |
 | view=recently-deleted | light | `DeskExplainerList/view-recently-deleted.light.png` |
+| view=shared | dark | `DeskExplainerList/view-shared.dark.png` |
+| view=shared | light | `DeskExplainerList/view-shared.light.png` |
 | view=search | dark | `DeskExplainerList/view-search.dark.png` |
 | view=search | light | `DeskExplainerList/view-search.light.png` |
 | view=empty | dark | `DeskExplainerList/view-empty.dark.png` |
@@ -54,7 +56,7 @@ State screenshots (run `pnpm design:render DeskExplainerList` into `docs/design/
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, focus=none, inbox={{inbox}}, explainer-entry={{entry}}, workspaces=shared, workspaces-active={{workspace}}, workspace-page=explainers)
+- **DeskShell** (theme={{theme}}, focus=none, inbox={{inbox}}, explainer-entry={{entry}}, workspaces=shared, workspaces-active={{workspace}})
 - **ExplainerPage** (theme={{theme}}, paper={{c.paper}}, sample={{c.sample}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who=person, letter={{c.letter}}, size=16)
 - **StateMark** (theme={{theme}}, state=working)
@@ -77,7 +79,10 @@ Only semantic elements, control flow (if / each) and component references are ke
   - header
     - if `{{personal}}`
       - if `{{listing}}`
-        - h1 “My Explainers”
+        - h1 “Explainers”
+        - div role=“tablist” aria-label=“Explainers”
+          - button role=“tab” aria-selected=“{{mineOn}}” type=“button” “Mine”
+          - button role=“tab” aria-selected=“{{sharedOn}}” type=“button” “Shared with me”
       - if `{{deletedView}}`
         - button aria-label=“Back to Explainers” type=“button” title=“Back to Explainers”
           - svg
@@ -180,7 +185,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “My Explainers”
+- “Explainers”
+- “Mine”
+- “Shared with me”
 - “Back to Explainers”
 - “Recently deleted”
 - “Kept for 30 days”
@@ -257,6 +264,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Three places can turn a flag on. The last one wins.”
 - “Draft: who gets a question”
 - “Payments Explainers”
-- “My Explainers”
+- “Explainers”
 - “Audit terminal shortcuts”
 - “Kerberos”

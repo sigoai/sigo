@@ -1245,15 +1245,6 @@
       "w": 680,
       "h": 760,
       "title": "Desktop · What a Bot sends in Lark"
-    },
-    "DeskNavigation.dc.html": {
-      "x": 1520,
-      "y": -4700,
-      "w": 1440,
-      "h": 900,
-      "title": "Desktop · Navigation",
-      "expand": "fill",
-      "is_interactive": true
     }
   },
   "createdOnFiles": {
@@ -1386,7 +1377,6 @@
     "MainChanges.dc.html",
     "IOSChat.dc.html",
     "IOSChanges.dc.html",
-    "DeskNavigation.dc.html",
     "DeskShell.dc.html",
     "PaneCard.dc.html",
     "ChatThread.dc.html",

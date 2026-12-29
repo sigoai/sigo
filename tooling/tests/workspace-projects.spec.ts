@@ -16,7 +16,6 @@ import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 const MOD = process.platform === "darwin" ? "Meta" : "Control";
 const OPEN_PALETTE = process.platform === "darwin" ? "Meta+k" : "Control+Shift+K";
@@ -118,7 +117,7 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
       await page.goto(projectsUrl.href);
       await page.evaluate(() => Reflect.set(window, "projectTestWorkbenchMarker", true));
     }
-    await workspacePageRow(page, "Projects").click();
+    await page.getByRole("tab", { name: "Projects", exact: true }).click();
     await expect(page).toHaveURL(/tab=projects/);
     await expect(page.getByRole("heading", { name: "What are you working toward?" })).toBeVisible();
     await shot(page, "DeskProjectList", { state: "empty" });
@@ -264,10 +263,7 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
         payload: { id: crypto.randomUUID(), name, status, targetDate: date },
       });
     }
-    await page
-      .getByRole("navigation", { name: "Breadcrumb" })
-      .getByRole("link", { name: "Projects", exact: true })
-      .click();
+    await page.getByRole("link", { name: "Projects", exact: true }).click();
     await expect(
       page.getByRole("region", { name: "In progress", exact: true }).getByRole("listitem"),
     ).toHaveCount(3);
@@ -305,10 +301,7 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     await expect(memberPage.locator('[data-slot="workspace-offline-status"]')).toContainText(
       "Offline",
     );
-    await memberPage
-      .getByRole("navigation", { name: "Breadcrumb" })
-      .getByRole("link", { name: "Projects", exact: true })
-      .click();
+    await memberPage.getByRole("link", { name: "Projects", exact: true }).click();
     await memberPage.getByRole("button", { name: "New Project" }).click();
     const offlineDialog = memberPage.getByRole("dialog", { name: "New Project", exact: true });
     await offlineDialog
@@ -330,10 +323,7 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     await expect(memberPage.locator('[data-slot="workspace-offline-status"]')).toContainText(
       "Offline",
     );
-    await memberPage
-      .getByRole("navigation", { name: "Breadcrumb" })
-      .getByRole("link", { name: "Projects", exact: true })
-      .click();
+    await memberPage.getByRole("link", { name: "Projects", exact: true }).click();
     await expect(memberPage.getByText("Payments v2", { exact: true })).toBeVisible();
     await memberPage.keyboard.press(OPEN_PALETTE);
     const search = memberPage
@@ -373,10 +363,7 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     await memberPage.setViewportSize({ width: 1100, height: 900 });
     await shot(memberPage, "DeskProjectDetail", { state: "guest", width: "narrow" });
     await memberPage.setViewportSize({ width: 1440, height: 900 });
-    await memberPage
-      .getByRole("navigation", { name: "Breadcrumb" })
-      .getByRole("link", { name: "Projects", exact: true })
-      .click();
+    await memberPage.getByRole("link", { name: "Projects", exact: true }).click();
     await expect(memberPage.getByRole("button", { name: "New Project" })).toHaveCount(0);
     await shot(memberPage, "DeskProjectList", { state: "guest" });
     await projectBarShot(memberPage, true, true);

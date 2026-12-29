@@ -23,6 +23,7 @@ mod bindings;
 use sigo_desktop_supervisor::bundled_runtime;
 pub mod carrier_bridge;
 pub mod chat;
+mod command_hold;
 mod composition;
 mod computer_watch;
 pub mod computers;
@@ -124,16 +125,16 @@ pub use crate::owner_devices::{
 };
 pub use crate::presence::PresenceSources;
 pub use crate::projection::{
-    BotAvatarSliceVm, ComputerGroupSliceVm, ExplainerOperationApprovalSliceVm, FirstBotSliceVm,
+    BotAvatarSliceVm, ComputerGroupSliceVm, ExplainerOperationApprovalSliceVm,
     InboxAgentRequestSliceVm, InboxEntrySliceVm, InboxFallbackSliceVm, InboxGroupSliceVm,
     InboxHandoffSliceVm, InboxLoanSliceVm, InboxPermissionOptionSliceVm,
-    InboxPermissionPromptSliceVm, InboxTargetVm, OperationApprovalSliceVm, OwnTaskSliceVm,
-    PaletteBotItemVm, PaletteComputerItemVm, PaletteInboxItemVm, PaletteIndexSliceVm,
-    PaletteSpaceItemVm, PaletteTerminalItemVm, PaletteWebResultItemVm, PaletteWorkspaceItemVm,
-    PaneChromeSliceVm, RemoteMachineGroupSliceVm, ShellProjectionController, SidebarBotItemSliceVm,
+    InboxPermissionPromptSliceVm, InboxTargetVm, OperationApprovalSliceVm, PaletteBotItemVm,
+    PaletteComputerItemVm, PaletteInboxItemVm, PaletteIndexSliceVm, PaletteSpaceItemVm,
+    PaletteTerminalItemVm, PaletteWebResultItemVm, PaletteWorkspaceItemVm, PaneChromeSliceVm,
+    RemoteMachineGroupSliceVm, ShellProjectionController, SidebarBotItemSliceVm,
     SidebarBotsSliceVm, SidebarInboxSliceVm, SidebarSpaceSliceVm, SidebarSpacesSliceVm,
     SidebarTerminalSliceVm, SidebarWorkspaceItemSliceVm, TabBarSliceVm, TabItemSliceVm,
-    TerminalTargetVm, WaitingSliceVm, WindowChromeSliceVm,
+    TerminalTargetVm, WindowChromeSliceVm,
 };
 pub use crate::runtime::{RuntimeSpawner, ShellRuntime};
 pub use crate::scratch::{

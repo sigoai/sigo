@@ -132,10 +132,7 @@ async function verifyBrief(member: Page, owner: Page, fixture: ProjectAcceptance
 
 async function verifyOfflineQueue(owner: Page, member: Page, fixture: ProjectAcceptance) {
   for (const page of [owner, member]) {
-    await page
-      .getByRole("navigation", { name: "Breadcrumb" })
-      .getByRole("link", { name: "Projects", exact: true })
-      .click();
+    await page.getByRole("link", { name: "Projects", exact: true }).click();
     await expect(projectRow(page, renamed)).toBeVisible();
   }
   await owner.context().setOffline(true);
@@ -148,10 +145,7 @@ async function verifyOfflineQueue(owner: Page, member: Page, fixture: ProjectAcc
 
   await owner.context().setOffline(false);
   await expect(owner.locator(offlineStatus)).toHaveCount(0);
-  await owner
-    .getByRole("navigation", { name: "Breadcrumb" })
-    .getByRole("link", { name: "Projects", exact: true })
-    .click();
+  await owner.getByRole("link", { name: "Projects", exact: true }).click();
   for (const page of [owner, member]) {
     await expect(projectRow(page, "Offline confirmed")).toHaveCount(1);
     await expect(projectRow(page, "Offline draft")).toHaveCount(0);
@@ -301,10 +295,7 @@ async function verifyDeletion(
   await projectTab(member, "Documents 1").click();
   await expect(member.getByRole("link", { name: new RegExp(documentTitle) })).toBeVisible();
   await expect(member.getByRole("button", { name: "New Document", exact: true })).toHaveCount(0);
-  await member
-    .getByRole("navigation", { name: "Breadcrumb" })
-    .getByRole("link", { name: "Projects", exact: true })
-    .click();
+  await member.getByRole("link", { name: "Projects", exact: true }).click();
   await expect(member.getByRole("button", { name: "New Project", exact: true })).toHaveCount(0);
 }
 

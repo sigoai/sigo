@@ -1,5 +1,5 @@
 import { openNodeSqliteStore } from "@sigo/sqlite-store";
-import type { WaitingMentionSummary } from "@sigo/workspaces/contract";
+import type { WaitingMention } from "@sigo/workspaces/contract";
 import { WorkspaceStoreKernel } from "@sigo/workspaces/server";
 import { expect, it, onTestFinished } from "vitest";
 
@@ -18,7 +18,7 @@ async function openWorkspace() {
   let rosterVersion = 0;
   let alarm: number | null = null;
   /** What the account Inbox has, as D1 keeps it. */
-  const published = new Map<string, WaitingMentionSummary | null>();
+  const published = new Map<string, WaitingMention | null>();
   let publish: PublishMentionSummaries = (_workspaceId, summaries) => {
     for (const { accountId, mention } of summaries) published.set(accountId, mention);
     return Promise.resolve();
@@ -116,22 +116,16 @@ it("publishes what the coding agent of a person writes to them, and not what the
   expect(w.published.get("ada")).toMatchObject({ actorId: "ada", via: "Codex" });
 });
 
-it("publishes every Task where somebody waits, the longest wait first, and takes one out when it is read", async () => {
+it("publishes the Task that waits longest, and the next one when the first is read", async () => {
   const w = await openWorkspace();
   await w.send("bea", "postComment", { id: "a", taskId: "task", body: NAMES_ADA });
   await w.send("bea", "postComment", { id: "b", taskId: "other", body: NAMES_ADA });
   await w.send("bea", "postComment", { id: "c", taskId: "task", body: `${NAMES_ADA} hello?` });
   await w.ring();
-  expect(w.published.get("ada")).toMatchObject({
-    commentId: "c",
-    since: 4_000,
-    at: 6_000,
-    later: [{ commentId: "b", taskTitle: "Pay other", since: 5_000 }],
-  });
+  expect(w.published.get("ada")).toMatchObject({ commentId: "c", since: 4_000, at: 6_000 });
   await w.send("ada", "markUpdatesRead", { taskIds: ["task"], through: 100 });
   await w.ring();
   expect(w.published.get("ada")).toMatchObject({ commentId: "b" });
-  expect(w.published.get("ada")).not.toHaveProperty("later");
   await w.send("ada", "postComment", { id: "d", threadId: "b", body: "Yes" });
   await w.ring();
   expect(w.published.get("ada")).toBeNull();

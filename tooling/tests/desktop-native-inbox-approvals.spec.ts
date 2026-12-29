@@ -8,7 +8,6 @@ import { z } from "zod";
 import { cleanUp, hcRunReceiptSchema, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { clickView, expectViewVisible } from "./desktop-native-ui.ts";
-import { countWaiting } from "./desktop-native-waiting.ts";
 import { compiledSigo, runSigoCapture } from "./host-daemon-fixture.ts";
 
 // Requests of a coding agent (SIGO-1216): a real Sigo CLI call in a real agent terminal, a real Host
@@ -34,6 +33,7 @@ const requestSchema = z.object({
   error: z.object({ code: z.literal("approval_required"), requestId: z.uuid() }),
 });
 const sidebarSchema = z.object({
+  needsYouCount: z.number(),
   approvals: z.array(
     z.object({
       id: z.string(),
@@ -178,7 +178,7 @@ test.describe("native NSH desktop operation approvals @desktop-native", () => {
     };
 
     const approved = await ask("approve-me", "off");
-    await expect.poll(() => countWaiting(client), { timeout: 25_000 }).toBe(1);
+    await expect.poll(async () => (await sidebar()).needsYouCount, { timeout: 25_000 }).toBe(1);
     expect((await sidebar()).approvals).toEqual([
       expect.objectContaining({
         id: approved,
@@ -194,17 +194,17 @@ test.describe("native NSH desktop operation approvals @desktop-native", () => {
     await clickView(client, "pane-approval-approve-peek");
     await expect.poll(() => stateOf(approved), { timeout: 25_000 }).toBe("approved");
     expect(policy()).toBe("trust");
-    expect(await countWaiting(client)).toBe(0);
+    expect((await sidebar()).needsYouCount).toBe(0);
 
     // Only `off` asks a person: `on` makes the computer stricter. So it is on again first.
     expect(runSigoCapture(env, ["device", "approval", "on", "--yes", "--json"]).code).toBe(0);
     expect(policy()).toBe("approve");
     const declined = await ask("decline-me", "off");
-    await expect.poll(() => countWaiting(client), { timeout: 25_000 }).toBe(1);
+    await expect.poll(async () => (await sidebar()).needsYouCount, { timeout: 25_000 }).toBe(1);
     await openAsker(declined);
     await clickView(client, "pane-approval-decline-peek");
     await expect.poll(() => stateOf(declined), { timeout: 25_000 }).toBe("declined");
     expect(policy()).toBe("approve");
-    expect(await countWaiting(client)).toBe(0);
+    expect((await sidebar()).needsYouCount).toBe(0);
   });
 });

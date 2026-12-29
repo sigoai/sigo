@@ -1,20 +1,21 @@
 import type {
   ComputerGroupSliceVm,
   InboxEntrySliceVm,
+  InboxTargetVm,
+  SidebarBotsSliceVm,
   SidebarInboxSliceVm,
-  WaitingSliceVm,
 } from "sigo-native";
 
-import { approvalKey, inboxTargetKey, requestKey } from "../inbox/inbox-target.ts";
+import { approvalKey, inboxTargetKey } from "../inbox/inbox-target.ts";
 import { waitingAgents } from "../inbox/needs-you.ts";
 import { isPending } from "../inbox/operation-approval.ts";
-import { deviceIcon } from "../settings/owner-devices-format.ts";
 import type { SpaceRef } from "../shell/space-ref.ts";
 import { agentMarkState } from "../ui/index.ts";
+import { isBotQuiet } from "./sidebar-bot-rows.ts";
 import {
   agentIdentity,
-  type AgentTerminalVm,
   type SidebarAgentTarget,
+  type SidebarBotMark,
   type SidebarRowState,
   spaceKey,
 } from "./sidebar-row.ts";
@@ -25,13 +26,14 @@ import {
   resolveComputerStatusInfo,
 } from "./spaces-model.ts";
 
-/** The Space an agent is listed under. A worktree counts as its checkout. */
+/** The Space or the Bot an agent is listed under. A worktree counts as its checkout. */
 export interface SidebarAgentPlace {
   readonly key: string;
   readonly name: string;
   /** The Space or the worktree itself, or `null` outside of Spaces. */
   readonly space: SpaceRef | null;
   readonly branch: string;
+  readonly bot: SidebarBotMark | null;
 }
 
 export interface SidebarAgent {
@@ -51,41 +53,59 @@ export interface SidebarAgent {
 export interface SidebarAgentSources {
   readonly computers: readonly ComputerGroupSliceVm[];
   readonly inbox: SidebarInboxSliceVm | undefined;
-  /** What waits, for the new devices in it. */
-  readonly waiting?: WaitingSliceVm | undefined;
+  readonly bots: SidebarBotsSliceVm | undefined;
   /** Keys of the agents whose tab was closed. They end in a moment, so they are not listed. */
   readonly closing?: ReadonlySet<string>;
 }
 
-/** An entry about an agent in a terminal, not about what a Bot works on. */
-type TerminalEntry = InboxEntrySliceVm & { readonly target: AgentTerminalVm };
-
-function ofTerminal(entry: InboxEntrySliceVm): readonly TerminalEntry[] {
+function placeOutsideSpaces(
+  entry: InboxEntrySliceVm,
+  bots: SidebarBotsSliceVm | undefined,
+  computer: string,
+): { readonly place: SidebarAgentPlace; readonly resting: boolean } {
   const { target } = entry;
-  return target.kind === "terminal" ? [{ ...entry, target }] : [];
+  const place = { space: null, branch: "" };
+  if (target.kind === "terminal") {
+    // Its folder says more than the computer, which many of them share.
+    const name = entry.spaceName || folderName(entry.cwd) || computer;
+    return {
+      place: { ...place, key: `place:${target.environmentId}:${name}`, name, bot: null },
+      resting: false,
+    };
+  }
+  const { environmentId, botId } = target;
+  const bot = [...(bots?.activeBots ?? []), ...(bots?.pausedBots ?? [])].find(
+    (candidate) => candidate.botId === botId && candidate.environmentId === environmentId,
+  );
+  const resting = !bot || isBotQuiet(bot);
+  const seed = bot?.avatarSeed ?? entry.botAvatar?.seed ?? 0;
+  return {
+    place: {
+      ...place,
+      key: `bot:${environmentId}:${botId}`,
+      name: bot?.name ?? (entry.spaceName || "Bot"),
+      bot: { seed, tone: resting ? null : bot.avatarTone },
+    },
+    resting,
+  };
 }
 
-function placeOutsideSpaces(entry: TerminalEntry, computer: string): SidebarAgentPlace {
-  // Its folder says more than the computer, which many of them share.
-  const name = entry.spaceName || folderName(entry.cwd) || computer;
-  const key = `place:${entry.target.environmentId}:${name}`;
-  return { key, name, space: null, branch: "" };
-}
-
-function ofEntry(entry: TerminalEntry): SidebarAgentTarget {
+function ofEntry(entry: InboxEntrySliceVm): SidebarAgentTarget {
   return { target: entry.target, entry, placed: false };
 }
 
+function idOf(target: InboxTargetVm): string {
+  return target.kind === "terminal" ? target.terminalId : target.taskId;
+}
+
 /**
- * Every agent in a terminal once, in the order of the places: Spaces with their worktrees, then
- * agents without a Space. Plain terminals are tabs, and what a Bot works on is with its Bot, so
- * neither is in it (decision 0227).
+ * Every agent once, in the order of the places: Spaces with their worktrees, agents without a
+ * Space, then what Bots work on. Plain terminals are tabs, so they are not in it.
  */
 export function collectAgents(sources: SidebarAgentSources): readonly SidebarAgent[] {
-  const { computers, inbox, closing } = sources;
+  const { computers, inbox, bots, closing } = sources;
   const entries = new Map(
     (inbox?.entries ?? [])
-      .flatMap(ofTerminal)
       .map((entry) => [inboxTargetKey(entry.target), entry] as const)
       .filter(([key]) => !closing?.has(key)),
   );
@@ -98,8 +118,10 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
         terminals.map(({ coreId }) => `${environmentId}:${coreId}`),
       ),
   );
-  const hasNoTab = (target: AgentTerminalVm, { space }: SidebarAgentPlace) =>
-    space === null && listedCores.has(`${target.environmentId}:${target.coreId}`);
+  const hasNoTab = ({ target }: InboxEntrySliceVm, { space }: SidebarAgentPlace) =>
+    space === null &&
+    target.kind === "terminal" &&
+    listedCores.has(`${target.environmentId}:${target.coreId}`);
 
   const nameOf = (id: string, reported: string) => {
     const computer = computers.find(({ environmentId }) => environmentId === id);
@@ -107,7 +129,7 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
   };
 
   /** The agent a helper works for, or the entry itself. Only entries that are listed count. */
-  const rootOf = (entry: TerminalEntry) => {
+  const rootOf = (entry: InboxEntrySliceVm) => {
     let current = entry;
     for (let step = 0; step < 8; step += 1) {
       const { parentCoreId: coreId, parentTerminalId: terminalId } = current;
@@ -121,7 +143,7 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
     }
     return current;
   };
-  const helpersOf = new Map<string, TerminalEntry[]>();
+  const helpersOf = new Map<string, InboxEntrySliceVm[]>();
   for (const entry of entries.values()) {
     const root = rootOf(entry);
     if (root === entry) continue;
@@ -147,14 +169,14 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
     const calm = entry?.attention.snoozed ? "snoozed" : (agentMarkState(entry?.state) ?? "idle");
     return {
       target,
-      title: own.given || entry?.title || own.title || waits?.name || target.target.terminalId,
+      title: own.given || entry?.title || own.title || waits?.name || idOf(target.target),
       program: own.program || entry?.agent || "",
       place,
       // An operation that waits on a computer out of reach still counts, and is answered there.
       state: needs ? "needs" : off ? "idle" : calm,
       off,
       since: waits?.since ?? entry?.since ?? 0,
-      withoutTab: entry !== null && hasNoTab(target.target, place),
+      withoutTab: entry !== null && hasNoTab(entry, place),
       helpers,
     };
   };
@@ -169,11 +191,12 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
           name: space.displayName,
           space: member,
           branch: member.branch ?? "",
+          bot: null,
         };
         const offline = computerOff || !member.online;
         for (const { coreId, terminalId, ...terminal } of member.terminals) {
           const { environmentId } = member;
-          const target: AgentTerminalVm = { kind: "terminal", environmentId, coreId, terminalId };
+          const target: InboxTargetVm = { kind: "terminal", environmentId, coreId, terminalId };
           const key = inboxTargetKey(target);
           const entry = entries.get(key) ?? null;
           const listed = entry ? rootOf(entry) === entry : terminal.isAgent && !terminal.resting;
@@ -189,17 +212,23 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
     }
   }
 
-  for (const [key, entry] of entries) {
-    if (agents.has(key) || rootOf(entry) !== entry) continue;
+  const others = [...entries].filter(([key, entry]) => !agents.has(key) && rootOf(entry) === entry);
+  for (const [key, entry] of [
+    ...others.filter(([, entry]) => entry.target.kind === "terminal"),
+    ...others.filter(([, entry]) => entry.target.kind !== "terminal"),
+  ]) {
     const computer = nameOf(entry.target.environmentId, entry.computerName);
-    const place = placeOutsideSpaces(entry, computer);
-    agents.set(key, make(ofEntry(entry), { title: "", program: "" }, place, false));
+    const { place, resting } = placeOutsideSpaces(entry, bots, computer);
+    const agent = make(ofEntry(entry), { title: "", program: "" }, place, false);
+    // A Bot that does not run has nothing to say, unless it still waits for an answer.
+    if (resting && agent.state !== "needs") continue;
+    agents.set(key, agent);
   }
 
   // An operation to approve whose agent is in none of the lists.
   for (const approval of (inbox?.approvals ?? []).filter(isPending)) {
     const { environmentId, coreId, terminalId, computerOffline } = approval;
-    const target: AgentTerminalVm = { kind: "terminal", environmentId, coreId, terminalId };
+    const target: InboxTargetVm = { kind: "terminal", environmentId, coreId, terminalId };
     const key = approvalKey(approval);
     if (entries.has(key) || agents.has(key)) continue;
     const name = nameOf(environmentId, approval.computerName);
@@ -208,6 +237,7 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
       name,
       space: null,
       branch: "",
+      bot: null,
     };
     const own = { title: "", program: approval.agent };
     agents.set(
@@ -217,41 +247,13 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
           target,
           entry: null,
           placed: false,
-          ...(terminalId === "" && {
-            request: {
-              ref: { kind: "operation", environmentId, id: approval.id },
-              line: approval.action,
-              icon: null,
-            },
-          }),
+          ...(terminalId === "" && { request: approval }),
         },
         own,
         place,
         computerOffline,
       ),
     );
-  }
-  for (const { device, since } of sources.waiting?.things ?? []) {
-    if (!device) continue;
-    const { environmentId, deviceId } = device;
-    const computer = nameOf(environmentId, device.computerName);
-    const ref = { kind: "device", environmentId, id: deviceId } as const;
-    agents.set(requestKey(ref), {
-      target: {
-        target: { kind: "terminal", environmentId, coreId: "", terminalId: "" },
-        entry: null,
-        placed: false,
-        request: { ref, line: `Asks to open ${computer}`, icon: deviceIcon(device.kind) },
-      },
-      title: device.name || "New device",
-      program: "",
-      place: { key: `place:${environmentId}:${computer}`, name: computer, space: null, branch: "" },
-      state: "needs",
-      off: false,
-      since,
-      withoutTab: false,
-      helpers: [],
-    });
   }
   return [...agents.values()];
 }

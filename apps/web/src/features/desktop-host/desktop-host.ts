@@ -25,7 +25,6 @@ import {
   type DesktopBridgeReportWebRouteInput,
   type DesktopBridgeShortcutsSyncEvent,
   type DesktopBridgeTheme,
-  type DesktopBridgeWorkspaceInboxInput,
   type DesktopBridgeTransport,
 } from "@sigo/desktop-bridge";
 import { readRelayOrigin } from "@sigo/relay/contract";
@@ -98,7 +97,7 @@ export interface DesktopHost {
   updateShortcuts(preferencesJson: string): void;
   notifyWebSurfaceReady(route: string, mountedTabs: number): void;
   reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
-  reportWorkspaceInbox(input: DesktopBridgeWorkspaceInboxInput): void;
+  reportWaitingMentions(waiting: boolean): void;
   readonly update: DesktopUpdate;
   respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput): void;
   onNavigate(listener: (event: DesktopBridgeNavigateEvent) => void): () => void;
@@ -184,9 +183,7 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
     if (!tabPool.tabs.some((tab) => tab.tabId === tabId && tab.route !== route)) return;
     tabPool = {
       ...tabPool,
-      tabs: tabPool.tabs.map((tab) =>
-        tab.tabId === tabId ? { ...tab, route, restored: false } : tab,
-      ),
+      tabs: tabPool.tabs.map((tab) => (tab.tabId === tabId ? { ...tab, route } : tab)),
     };
     emitTabPool();
   }
@@ -246,8 +243,9 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
       ...(options?.forceRefresh !== undefined && { forceRefresh: options.forceRefresh }),
       ...(targetOrigin !== undefined && { serviceOrigin: targetOrigin }),
     });
-    // Without an account the Bots of this computer still work, so only a session that ended asks.
-    if (!token && options?.forceRefresh) requestNativeSignInOnce("expired", targetOrigin);
+    if (!token) {
+      requestNativeSignInOnce(options?.forceRefresh ? "expired" : "unauthenticated", targetOrigin);
+    }
     return token;
   }
 
@@ -328,8 +326,12 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
       client.notifyWebSurfaceReady(route, mountedTabs);
       update.repeatUnsynced();
     },
-    reportExplainerSummary: (input) => client.reportExplainerSummary(input),
-    reportWorkspaceInbox: (input) => client.reportWorkspaceInbox(input),
+    reportExplainerSummary(input) {
+      client.reportExplainerSummary(input);
+    },
+    reportWaitingMentions(waiting) {
+      client.reportWaitingMentions(waiting);
+    },
     update,
     respondPaletteSearch(input) {
       client.respondPaletteSearch(input);

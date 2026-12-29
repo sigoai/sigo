@@ -26,13 +26,6 @@ service BotsService {
     option (sigo.rpc.v1.runs_to_completion) = true;
     option (sigo.rpc.v1.person_only) = true;
   }
-  // Makes the first Bot of a computer that has none, and gives it the message. A computer that has a
-  // Bot by then gives the message to its oldest one, so two devices get the same Bot. A message that
-  // cannot be sent leaves no Bot.
-  rpc SendFirstBotMessage(SendFirstBotMessageRequest) returns (SendFirstBotMessageResponse) {
-    option (sigo.rpc.v1.runs_to_completion) = true;
-    option (sigo.rpc.v1.person_only) = true;
-  }
   rpc StopBotTurn(StopBotTurnRequest) returns (StopBotTurnResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
@@ -155,20 +148,10 @@ message BotImports {
 
 message ListBotsRequest {}
 
-// The Bot that the first message makes. It does not exist yet.
-message FirstBot {
-  string name = 1;
-  BotAvatar avatar = 2;
-  // Empty while the coding plans of the computer are looked at.
-  string model_readiness_json = 3;
-}
-
 message ListBotsResponse {
   string environment_id = 1;
   int64 revision = 2 [jstype = JS_NUMBER];
   repeated BotSummary bots = 3;
-  // Set while the computer has no Bot.
-  optional FirstBot first_bot = 4;
 }
 
 message CreateBotRequest {
@@ -280,18 +263,6 @@ message SendBotMessageResponse {
   BotConversationItem user_item = 3;
   bool steered = 4;
   string conversation_id = 5;
-}
-
-message SendFirstBotMessageRequest {
-  string text = 1;
-  // Made up once per message. A repeated ID changes nothing.
-  string operation_id = 2;
-}
-
-message SendFirstBotMessageResponse {
-  BotSummary bot = 1;
-  string turn_id = 2;
-  BotConversationItem user_item = 3;
 }
 
 message StopBotTurnRequest {

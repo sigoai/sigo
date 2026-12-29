@@ -1,13 +1,10 @@
 import { mount, View } from "nsh";
 
-import { RequestCardHost } from "../inbox/index.ts";
 import {
   makeFixtureApproval,
   makeFixtureInboxEntry,
   makeFixtureSidebarInbox,
   makeFixtureSidebarSpaces,
-  makeFixtureWaiting,
-  makeWaitingDevice,
 } from "../shell/fixture-snapshots.ts";
 import { QuestionDialog } from "../ui/index.ts";
 import { DeskSidebar } from "./DeskSidebar.tsx";
@@ -53,28 +50,15 @@ const inbox = makeFixtureSidebarInbox({
     makeFixtureApproval({ id, environmentId: "mini", computerName: "Mini", terminalId: "" }),
   ),
 });
-const waiting = {
-  ...makeFixtureWaiting({ terminals: 3 }),
-  things: [makeWaitingDevice({ environmentId: "mini", computerName: "Mini" })],
-  answering: [{ environmentId: "mini", inbox: true }],
-};
 
 mount(() => (
-  <View class="w-[232px] flex-1 px-2.5 bg-surface-ground">
+  <View class="w-[264px] flex-1 px-2.5 bg-surface-ground">
     <DeskSidebar
       spaces={() => spaces}
       inbox={() => inbox}
-      waiting={() => waiting}
       computerFolds={() => [{ environmentId: "mini", open: true }]}
       stageMode={() => "workbench"}
       onOpenNewTerminal={() => {}}
-    />
-    <RequestCardHost
-      waiting={() => waiting}
-      inbox={() => inbox}
-      isThisComputer={(id) => id === "local"}
-      signedIn={() => false}
-      onSignIn={() => {}}
     />
     <QuestionDialog />
   </View>

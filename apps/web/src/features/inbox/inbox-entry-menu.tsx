@@ -103,13 +103,12 @@ function EntryItems({
   );
 }
 
-/** The way to the menu for the keyboard. A pointer opens it with a right click on the row. */
 export function EntryMenuButton({ entry, onMark }: { entry: InboxEntry; onMark: MarkEntry }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={`More actions for ${entry.title}`}
-        className="grid size-6 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-subtle opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:opacity-100"
+        className="grid size-6 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-subtle opacity-0 outline-none group-focus-within:opacity-100 group-hover:opacity-100 hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:opacity-100"
       >
         <Ellipsis className="size-3.5" aria-hidden="true" />
       </DropdownMenuTrigger>

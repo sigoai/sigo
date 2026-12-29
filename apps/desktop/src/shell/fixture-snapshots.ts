@@ -12,6 +12,9 @@ import type {
 } from "sigo-native";
 
 import { EMPTY_FILES_RAIL_SLICE } from "../files/index.ts";
+import { approvalKey, inboxTargetKey } from "../inbox/inbox-target.ts";
+import { isPending } from "../inbox/index.ts";
+import { entryNeedsYou } from "../sidebar/sidebar-row.ts";
 import { HIDDEN_NOTICE } from "../workbench/chrome/notice-fixture-data.ts";
 import { DEFAULT_SIDEBAR_CHROME, type ShellChromeActions } from "./shell-chrome.ts";
 import type { ShellSignals } from "./shell-signals.ts";
@@ -304,6 +307,11 @@ export function makeFixtureSidebarInbox({
     connected: true,
     problem: null,
     inboxCollapsed: false,
+    // As the native projection counts: an agent that asks in two ways is one.
+    needsYouCount: new Set([
+      ...entries.filter(entryNeedsYou).map(({ target }) => inboxTargetKey(target)),
+      ...approvals.filter(isPending).map(approvalKey),
+    ]).size,
     hasFallback: false,
     fallback: [],
     groups: [],
@@ -318,8 +326,6 @@ export {
   makeFixtureInboxEntry,
   makeFixtureLentEntry,
   makeFixtureQuestion,
-  makeFixtureWaiting,
-  makeWaitingDevice,
 } from "./inbox-fixtures.ts";
 
 export { makeFixtureComputerSnapshot, makeFixtureUpdaterSnapshot } from "./computer-fixtures.ts";
@@ -339,7 +345,6 @@ export function makeFixtureWebSurface(theme: "dark" | "light"): WebSurfaceSnapsh
     peekTitle: "",
     dialog: false,
     behindRoute: "",
-    placePages: { bots: null, workspaces: null },
     theme,
     resolvedTheme: theme,
     density: "comfortable",
@@ -353,19 +358,6 @@ export function makeFixtureWebSurface(theme: "dark" | "light"): WebSurfaceSnapsh
     storeWipeCount: 0,
     lastWipedAccountId: "",
     lastWipedStoreUuid: "",
-  };
-}
-
-/** The Web surface with a page of it in front. */
-export function makeFixturePageSurface(
-  route: string,
-  over: Partial<WebSurfaceSnapshot> = {},
-): WebSurfaceSnapshot {
-  return {
-    ...makeFixtureWebSurface("light"),
-    presentation: { kind: "page" },
-    activeRoute: route,
-    ...over,
   };
 }
 

@@ -134,7 +134,7 @@ Layer 4 -- Thin Process Assembly Shells and Binary Entrypoint:
 - **Eliminate cross-process `bots.sqlite` SQL queries while preserving ADR-0072 zero-idle-runtime boot**:
   - `sigo-daemon` never executes table-level SQL against `bots.sqlite`.
   - Whenever bots, routines, webhooks, degraded connectors, or pending Bot push/Live Activity summaries change, `sigo-runtime` atomically writes a compact owner-only Protobuf snapshot `<state_dir>/runtime-state.pb` (defined in `proto/sigo/runtime/v1/internal.proto`) and pushes live updates over `RuntimeInternalService` while running.
-  - A Computer where no Runtime ever ran has no `runtime-state.pb` file: `sigo-daemon` handles `NotFound` immediately with zero SQLite opens and never spawns `sigo-runtime`. Once a Runtime has read its Bots the file stays, also with no Bot in it (amended by [ADR-0118](./0118-a-bot-from-the-first-use-and-trust-in-steps.md)), so that no Bot differs from Bots that could not be read.
+  - A Computer with no configured Bot or Routine has no `runtime-state.pb` file: `sigo-daemon` handles `NotFound` immediately with zero SQLite opens and never spawns `sigo-runtime`.
   - `sigo-daemon` retains table-agnostic `sigo_store::verify_existing_wal_database` health checks for ADR-0068 degradation reporting; upgrade migration rehearsal in `crates/sigo` invokes `sigo_runtime::schema_plans()`.
 
 ### 3. God-Object Removal, Encapsulation, Port Traits, and Module Hygiene

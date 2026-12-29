@@ -198,10 +198,7 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
       await page.getByRole("tab", { name: "Documents 1" }).click();
       await expect(page.getByRole("link", { name: "Settlement notes" })).toBeVisible();
 
-      await page
-        .getByRole("navigation", { name: "Breadcrumb" })
-        .getByRole("link", { name: "Projects", exact: true })
-        .click();
+      await page.getByRole("link", { name: "Projects", exact: true }).click();
       await page.getByRole("button", { name: "New Project", exact: true }).click();
       const form = page.getByRole("dialog", { name: "New Project" });
       await form.getByRole("textbox", { name: "Project name" }).fill("Undo this Project");

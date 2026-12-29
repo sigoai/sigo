@@ -1,5 +1,6 @@
-import type { InboxEntrySliceVm } from "sigo-native";
+import type { OperationApprovalSliceVm } from "sigo-native";
 
+import { mapOperationApprovalSlice } from "../inbox/index.ts";
 import { loanRow } from "../lending/index.ts";
 import type { DesktopMenuEntry } from "../ui/index.ts";
 import type { InboxMark, SidebarActions } from "./sidebar-actions.ts";
@@ -8,12 +9,11 @@ import { canDelete, type SidebarAgentTarget } from "./sidebar-row.ts";
 
 /** What can be said about an agent. No row of these affects another (decision 0166). */
 export function markRows(
-  entry: InboxEntrySliceVm | null,
+  { target, entry }: Pick<SidebarAgentTarget, "target" | "entry">,
   actions: Pick<SidebarActions, "markAgent" | "lend" | "takeBack">,
 ): readonly DesktopMenuEntry[] {
   // What a Bot works on is marked by its Bot.
-  if (entry?.target.kind !== "terminal") return [];
-  const { target } = entry;
+  if (!entry || target.kind !== "terminal") return [];
   const mark = (name: InboxMark) => () => actions.markAgent(target, name);
   return [
     entry.attention.pinned
@@ -44,6 +44,31 @@ export function markRows(
   ];
 }
 
+/** What a request from outside a terminal asks, with its two answers. Only this row can take them. */
+export function requestMenu(
+  request: OperationApprovalSliceVm,
+  actions: SidebarActions,
+): readonly DesktopMenuEntry[] {
+  const { action, fromComputer, targetComputer } = mapOperationApprovalSlice(request);
+  return [
+    { id: "request-action", label: action, disabled: true },
+    { id: "request-from", label: `From ${fromComputer}, target ${targetComputer}`, disabled: true },
+    { type: "separator" },
+    {
+      id: "request-approve",
+      label: "Approve",
+      icon: "check",
+      onSelect: () => actions.decideApproval(request, "approve"),
+    },
+    {
+      id: "request-decline",
+      label: "Decline",
+      icon: "x",
+      onSelect: () => actions.decideApproval(request, "decline"),
+    },
+  ];
+}
+
 /** An agent of the list (decision 0181). The menu of its tab has the same rows. */
 export function agentMenu(
   target: SidebarAgentTarget,
@@ -54,7 +79,7 @@ export function agentMenu(
     target.placed
       ? { id: "agent-rename", label: "Rename", icon: "pencil", onSelect: options.onRename }
       : null,
-    ...markRows(target.entry, actions),
+    ...markRows(target, actions),
     ...(canDelete(target)
       ? ([
           { type: "separator" },

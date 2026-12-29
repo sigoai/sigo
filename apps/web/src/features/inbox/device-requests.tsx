@@ -1,11 +1,15 @@
 import type { PendingApproval } from "@sigo/access/contract";
 import { useAccessMutation } from "@sigo/access/headless";
 import { isDaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import { useEffect, useRef } from "react";
 
 import { ApprovalBanner } from "../devices/approval-views.tsx";
 import { decideApproval } from "../devices/decide-approval.ts";
 import { DeviceIcon, NOTICE_CLASS } from "../devices/device-views.tsx";
 import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
+
+/** Something above went away a moment ago, so this may not be the button that was aimed at. */
+const MOVED_MS = 600;
 
 function problemOf(error: unknown): string {
   if (isDaemonRpcError(error)) {
@@ -33,25 +37,28 @@ export function DeviceRequest({
   computer,
   client,
   gone,
-  approved = false,
-  held = false,
+  above,
   now,
 }: {
   request: PendingApproval;
   computer: string;
   client: EnvironmentClient;
   gone: boolean;
-  /** Its computer lets the device in by now, whoever approved it. */
-  approved?: boolean;
-  /** The computer cannot take an answer now. */
-  held?: boolean;
+  /** Names what is above it; it moves when that changes. */
+  above: string;
   now: number;
 }) {
   const decide = useAccessMutation(
     { kind: "environment", key: environmentKey(client.target) },
     (decision: "approve" | "deny") => decideApproval(client.connectedRpc, request, decision),
   );
-  const elsewhere = approved ? "approve" : undefined;
+  const place = useRef({ above, movedAt: Number.NEGATIVE_INFINITY });
+  useEffect(() => {
+    if (place.current.above !== above) place.current = { above, movedAt: performance.now() };
+  }, [above]);
+  function press(decision: "approve" | "deny") {
+    if (performance.now() - place.current.movedAt >= MOVED_MS) decide.mutate(decision);
+  }
   const ended = gone || decide.isSuccess || request.expiresAt <= now;
   const problem = decide.isError ? problemOf(decide.error) : undefined;
   return (
@@ -65,7 +72,7 @@ export function DeviceRequest({
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="font-semibold text-fg-muted">{request.name ?? "Unnamed device"}</span>
             <span className="text-label text-fg-muted">
-              {outcomeOf(decide.isSuccess ? decide.variables : elsewhere, request, now)}
+              {outcomeOf(decide.isSuccess ? decide.variables : undefined, request, now)}
             </span>
           </span>
         </div>
@@ -73,9 +80,9 @@ export function DeviceRequest({
         <ApprovalBanner
           request={request}
           now={now}
-          pending={held || decide.isPending}
-          onApprove={() => decide.mutate("approve")}
-          onDeny={() => decide.mutate("deny")}
+          pending={decide.isPending}
+          onApprove={() => press("approve")}
+          onDeny={() => press("deny")}
         />
       )}
       {problem && (

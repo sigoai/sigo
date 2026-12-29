@@ -161,16 +161,17 @@ test.describe("native Desktop page zoom @desktop-native", () => {
     await press(KEY.zoomIn, "webview");
     await expect.poll(pageZoom).toBeCloseTo(1.1);
 
-    // The list has the keyboard while the page covers the terminal. Its name only takes the keyboard;
-    // a row would open another page. The lists of the other Places are hidden and take no click.
-    expect(
-      await client().call("test.window.clickElement", { testId: "sidebar-group-workspaces" }),
-    ).toEqual({ clicked: true });
+    // The sidebar has the keyboard while the page covers the terminal. The row of the computer only
+    // folds; a Space or an agent under it would leave the page.
+    const environmentId = (await client().daemonHello()).daemon?.environmentId ?? "";
+    await client().call("test.window.clickElement", {
+      testId: `sidebar-row-computer:${environmentId}`,
+    });
     await press(KEY.zoomIn, "shell");
     await expect.poll(pageZoom).toBeCloseTo(1.2);
     expect(await fontSize()).toBe(initialFont);
 
-    // A held key keeps zooming and stops at both ends. The native button keeps its space.
+    // A held key keeps zooming and stops at both ends. Native window controls keep their space.
     await client().toggleSidebar();
     const reservedWidth = async () => {
       const inset = z
@@ -185,12 +186,10 @@ test.describe("native Desktop page zoom @desktop-native", () => {
     await focusPage();
     await press(KEY.reset, "webview");
     await expect.poll(pageZoom).toBe(1);
-    // The page fills the window beside the navigation once the list has finished sliding away, and
-    // its title row starts past the button that shows the list, which ends at 114px.
-    const pageLeft = 64;
-    await expect.poll(reservedWidth).toBe(114 - pageLeft);
+    await expect.poll(reservedWidth).toBeGreaterThan(60);
+    // The page fills the window once the sidebar has finished sliding away.
     const windowWidth = (await client().windowPlacement()).bounds?.width ?? 0;
-    await expect.poll(innerWidth).toBe(windowWidth - pageLeft);
+    await expect.poll(innerWidth).toBe(windowWidth);
     const controlsWidth = await reservedWidth();
     for (const [key, limit] of [
       [KEY.zoomIn, 2],

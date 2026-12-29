@@ -1,9 +1,5 @@
-use sigo_types::page_route::Place;
-
-use crate::{PageZoomLevel, PlacePages, WebHostPhase};
-use sigo_account_client::{
-    AccountIdentity, BridgeDensityPreference, BridgeRightPanel, BridgeThemePreference,
-};
+use crate::{PageZoomLevel, WebHostPhase};
+use sigo_account_client::{BridgeDensityPreference, BridgeRightPanel, BridgeThemePreference};
 use sigo_types::id::{AccountId, TabId};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,11 +45,6 @@ pub struct Snapshot {
     /// what was open before: the page at `behind_route`, or the terminals when that is empty.
     pub dialog: bool,
     pub behind_route: String,
-    /// Where the icons of Bots and Workspaces lead back to, for the current account.
-    pub place_pages: PlacePages,
-    /// The Place to open because the app just started, or because the page it returned to is gone.
-    /// `None` once anything was opened, and where the terminals are to stay.
-    pub opening: Option<Place>,
     pub theme: BridgeThemePreference,
     pub density: BridgeDensityPreference,
     /// Zoom of all Web content, from 50 to 200.
@@ -61,9 +52,6 @@ pub struct Snapshot {
     pub reduced_motion: bool,
     pub service_origin: String,
     pub account_id: Option<AccountId>,
-    /// Whose page the host shows. It stays the last account until that page is replaced, so what the
-    /// page still reports is not taken for the next one.
-    pub page_account: Option<AccountIdentity>,
     pub last_focus_target: String,
     pub blocked_bridge_count: u64,
     pub blocked_navigation_count: u64,
@@ -99,15 +87,12 @@ impl Default for Snapshot {
             peek_title: String::new(),
             dialog: false,
             behind_route: String::new(),
-            place_pages: PlacePages::default(),
-            opening: None,
             theme: BridgeThemePreference::System,
             density: BridgeDensityPreference::Comfortable,
             page_zoom: PageZoomLevel::default(),
             reduced_motion: false,
             service_origin: String::new(),
             account_id: None,
-            page_account: None,
             last_focus_target: "pane".into(),
             blocked_bridge_count: 0,
             blocked_navigation_count: 0,
@@ -123,21 +108,6 @@ impl Default for Snapshot {
 }
 
 impl Snapshot {
-    /// `None` while signed out.
-    #[must_use]
-    pub fn account(&self) -> Option<AccountIdentity> {
-        self.account_id.clone().map(|account_id| AccountIdentity {
-            service_origin: self.service_origin.clone(),
-            account_id,
-        })
-    }
-
-    /// Whether the page that the host shows was opened by who uses the app now.
-    #[must_use]
-    pub fn page_is_of_account(&self) -> bool {
-        self.page_account == self.account()
-    }
-
     #[must_use]
     pub fn focus_target(&self, expected: Option<u64>) -> Option<(u64, TabId, String)> {
         if expected.is_some_and(|epoch| self.navigation_epoch != epoch) {

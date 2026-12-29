@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 
 import {
+  deleteBot,
   markBotRead,
   saveBotDocument,
   sendBotMessage,
@@ -21,7 +22,6 @@ import {
   addBotMessage,
   applyBotWrite,
   botActions,
-  deleteBotOnEnvironment,
   botMutationPolicy,
   newerBot,
   requireLiveBot,
@@ -46,7 +46,7 @@ export interface BotMutations {
   readonly markRead: ActionMutation<typeof markBotRead, number>;
   readonly updateBot: ActionMutation<typeof updateBot, Omit<UpdateBotRequest, "botId">>;
   readonly saveDocument: ActionMutation<typeof saveBotDocument, SaveDocumentInput>;
-  readonly deleteBot: UseMutationResult<void, Error, void>;
+  readonly deleteBot: ActionMutation<typeof deleteBot, void>;
   readonly startFresh: ActionMutation<typeof startCleanBotContext, void>;
   readonly answerDecision: ActionMutation<BotActions["answer"]>;
   readonly replyDecision: ActionMutation<
@@ -169,10 +169,17 @@ export function useBotMutations(
       ...policy,
       mutationFn() {
         requireLive();
-        return deleteBotOnEnvironment(client, target, botId);
+        return deleteBot(rpc, botId, mutationSignal?.(20_000));
       },
       onSuccess() {
-        if (current()) conversation.patch((view) => ({ ...view, deleted: true, activeTurn: null }));
+        if (!current()) return;
+        conversation.patch((view) => ({ ...view, deleted: true, activeTurn: null }));
+        client.removeQueries({ queryKey: botQueryKeys.detail(environmentKey, botId) });
+        patchBotCatalog(client, environmentKey, { deletedId: botId });
+        void client.invalidateQueries({
+          queryKey: botQueryKeys.inbox(environmentKey),
+          exact: true,
+        });
       },
     }),
     startFresh: useMutation({

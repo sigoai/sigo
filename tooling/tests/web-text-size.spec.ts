@@ -1,7 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { startProjectAcceptance } from "./project-acceptance-fixture.ts";
-import { workspacePageRow } from "./web-shell-page.ts";
 
 // Text is drawn at the size its token says, and the rows and columns that hold it follow the browser's font size
 // (design decision 0217). The numbers here are those of docs/design/rules/text.md, not read from the tokens.
@@ -64,7 +63,7 @@ test("Task text has the sizes of the design, and follows the browser's font size
     expect(seeded.status).toBe(200);
     const page = await fixture.openMember();
     await page.setViewportSize({ width: 1440, height: 900 });
-    await workspacePageRow(page, "Tasks").click();
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     expect(await fontSize(page.locator("html"))).toBe(16);
     await expectSizes(page, 1);
 

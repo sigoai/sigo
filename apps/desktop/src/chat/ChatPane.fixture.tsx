@@ -1,5 +1,5 @@
 import { computed, keymap, mount, signal, Storage, Text, View } from "nsh";
-import type { NextNameVm, SidebarInboxSliceVm } from "sigo-native";
+import type { SidebarInboxSliceVm } from "sigo-native";
 
 import { registerComponentCommand } from "../shortcuts/command-handlers.ts";
 import { ToastViewport } from "../ui/index.ts";
@@ -11,10 +11,9 @@ import { ChatPane } from "./ChatPane.tsx";
 export interface ChatPaneFixture {
   readonly says: readonly { readonly rows: readonly ChatRow[]; readonly view: ChatView }[];
   readonly inbox?: SidebarInboxSliceVm;
-  readonly next?: NextNameVm;
 }
 
-const { says, inbox, next } = JSON.parse(
+const { says, inbox } = JSON.parse(
   (await Storage.getItem("sigo_fixture_state")) ?? '{"says":[]}',
 ) as ChatPaneFixture;
 const at = signal(0);
@@ -59,7 +58,6 @@ mount(() => (
       // Everything that is done goes to `SigoChat`, which the test plays.
       session={{ rows, view, ...chatCalls(() => "chat-1") }}
       inbox={() => inbox}
-      next={() => next ?? null}
     />
     <ToastViewport />
   </View>

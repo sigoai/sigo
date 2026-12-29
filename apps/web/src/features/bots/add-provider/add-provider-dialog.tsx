@@ -34,7 +34,6 @@ export interface AddProviderDialogSurfaceProps {
   readonly state: AddProviderFlowState;
   readonly computerName: string;
   readonly botName?: string | undefined;
-  readonly customEndpoints?: boolean | undefined;
   readonly codingPlans: readonly CodingPlanReadiness[];
   readonly credentials: readonly ModelCredentialSummary[];
   readonly updatingModel?: boolean | undefined;
@@ -57,7 +56,6 @@ export function AddProviderDialogSurface({
   state,
   computerName,
   botName,
-  customEndpoints = true,
   codingPlans,
   credentials,
   updatingModel,
@@ -93,9 +91,7 @@ export function AddProviderDialogSurface({
         state.step === "manage" ||
         state.step === "replace")) ||
     (state.step === "done" && state.connectedCredential?.provider === "custom");
-  const groups = buildAddProviderListGroups({ codingPlans, credentials }).filter(
-    ({ id }) => customEndpoints || id !== "self_hosted",
-  );
+  const groups = buildAddProviderListGroups({ codingPlans, credentials });
 
   return (
     <section
@@ -251,8 +247,6 @@ export interface AddProviderDialogProps {
   readonly computerName: string;
   readonly botId?: string | undefined;
   readonly botName?: string | undefined;
-  /** False where nobody can say which model of a custom endpoint to use: the Bot does not exist yet. */
-  readonly customEndpoints?: boolean | undefined;
   readonly codingPlans: readonly CodingPlanReadiness[];
   readonly credentials: readonly ModelCredentialSummary[];
   /** Optional initial provider to open directly on `connect`, `manage`, `replace`, or `disconnect`. */
@@ -280,7 +274,6 @@ export function AddProviderDialog({
   computerName,
   botId,
   botName,
-  customEndpoints = true,
   codingPlans,
   credentials,
   initialProviderId,
@@ -342,7 +335,6 @@ export function AddProviderDialog({
           state={flow.state}
           computerName={computerName}
           botName={botName}
-          customEndpoints={customEndpoints}
           codingPlans={codingPlans}
           credentials={credentials}
           updatingModel={flow.updatingModel}

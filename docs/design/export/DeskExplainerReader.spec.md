@@ -3,7 +3,7 @@
 # Desktop · Explainer reader (DeskExplainerReader)
 
 - Source: [DeskExplainerReader.dc.html](../DeskExplainerReader.dc.html)
-- Source hash: `sha256:a599b147bbd078e3`
+- Source hash: `sha256:be9453e58d4f22b3`
 - Page title: Desktop · Explainer reader
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -35,7 +35,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=private / shared / member / light-page / new-version / differences / history / history-limited / earlier-version / sources / sources-unchanged / sources-unavailable / no-sources / find / menu / delete-confirm / deleted / loading / offline / offline-uncached / error | desktop | partial | 1 |
+| view=private / shared / member / light-page / new-version / differences / history / history-limited / earlier-version / sources / sources-unchanged / sources-unavailable / no-sources / find / menu / delete-confirm / deleted / loading / offline / offline-uncached / error | desktop | partial | 2 |
 | view=ready | desktop | partial | 0 |
 | view=peek / pane | desktop | partial | 0 |
 | view=loading-long, width=wide | desktop | not-started | 0 |
@@ -100,7 +100,7 @@ State screenshots (run `pnpm design:render DeskExplainerReader` into `docs/desig
 
 ## Shared components
 
-- **DeskShell** (width={{width}}, theme={{theme}}, focus={{focus}}, current={{current}}, inbox={{inbox}}, offline-machine={{away}}, explainer-entry={{entry}}, workspaces=shared, workspaces-active={{fromWorkspace}}, workspace-page=explainers, panes={{panes}}, grid={{grid}})
+- **DeskShell** (width={{width}}, theme={{theme}}, focus={{focus}}, current={{current}}, inbox={{inbox}}, offline-machine={{away}}, explainer-entry={{entry}}, workspaces=shared, workspaces-active={{fromWorkspace}}, panes={{panes}}, grid={{grid}})
 - **ExplainerPage** (theme={{theme}}, sample=terminal)
 - **ExplainerPage** (theme={{theme}}, sample={{sample}}, paper={{paper}}, mark={{mark}}, revised={{revised}}, diff={{differences}})
 

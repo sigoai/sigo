@@ -21,7 +21,7 @@ test("computer notice covers every actionable recovery phase and failure", () =>
 
 test("General holds this computer, and Start at login can be turned on", async () => {
   const app = await open("../../App.tsx", { platform: "macos" });
-  await app.press("id:navigation-settings");
+  await app.press("id:sidebar-settings");
   await app.waitFor("id:desktop-computer-reach");
   const startsAtLogin = () =>
     app.accessibility("id:desk-settings-general-login-switch")?.checked === "true";

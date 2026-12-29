@@ -12,7 +12,7 @@ import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixtu
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { runSigo } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
-import { openSettings, placeIcon, sidebarOf, signOutFromSidebar } from "./web-shell-page.ts";
+import { openSettings, sidebarOf, signOutFromSidebar } from "./web-shell-page.ts";
 import { space, writeSpaces } from "./web-spaces.ts";
 
 // Signing out ends this browser's trust (ADR-0098, SIGO-1272): each reachable computer drops the
@@ -113,7 +113,7 @@ for (const phase of ["notify", "session", "keys", "close"] as const) {
     const other = phase === "notify" ? await context.newPage() : undefined;
     if (other) {
       await other.goto(linked!.site.entry);
-      await expect(placeIcon(other, "Bots")).toBeVisible();
+      await expect(other.getByRole("button", { name: "Inbox", exact: true })).toBeVisible();
     }
 
     await page.getByRole("link", { name: "private-space" }).click();
@@ -157,7 +157,7 @@ for (const phase of ["notify", "session", "keys", "close"] as const) {
     ).toHaveCount(1);
     if (other) {
       await expect(sidebarOf(other)).toHaveCount(0);
-      await expect(placeIcon(other, "Bots")).toHaveCount(0);
+      await expect(other.getByRole("button", { name: "Inbox", exact: true })).toHaveCount(0);
       await expect(other.getByText("Signing out...")).toBeVisible();
     }
     if (phase === "close") {

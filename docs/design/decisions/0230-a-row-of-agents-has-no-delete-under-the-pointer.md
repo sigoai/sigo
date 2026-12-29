@@ -35,4 +35,3 @@ P1 decides: one points at a row to read or open it, and the button hid what one 
 ## Corresponding check rules
 
 - Rule [M11](../rules/main-window.md). `apps/desktop/src/sidebar/SidebarSelection.test.tsx` checks that the time stays under the pointer and that the menu deletes.
-- The browser has the same list ([0227](./0227-a-navigation-with-three-places.md)), so its rows keep their time too. Its `…` shows only for the keyboard, which has no right click there: `apps/web/src/features/shell/sidebar/agents.test.tsx`.

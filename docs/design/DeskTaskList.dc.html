@@ -20,7 +20,7 @@ body{margin:0}
   <!-- The Tasks of a Workspace: see what is open and what needs you, open one, or hand one off. width=narrow draws a window of 1100px on the same canvas, small one of 720px -->
   <div style="{{windowStyle}}">
   <div style="{{shellWrap}}">
-    <dc-import name="DeskShell" width="{{shellWidth}}" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="{{shellWorkspaces}}" workspaces-active="true" workspace-open="{{barWorkspace}}" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskShell" width="{{shellWidth}}" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="shared" workspaces-active="true" hint-size="100%,900px"></dc-import>
   </div>
   <!-- The ground over the shell's panes, so they do not show around the Workspace card -->
   <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: {{ground}}; background: var(--surface-ground)"></div>
@@ -575,7 +575,7 @@ class Component extends DCLogic {
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
       windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (narrow || small ? 'width: ' + (small ? 720 : 1100) + 'px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
-      shellWidth: small ? 'narrow' : 'wide', shellWorkspaces: state === 'noWorkspaces' ? 'none' : 'shared', ground: small ? '72px' : '304px', left: small ? '72px' : '304px', shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (small ? '' : ' isolation: isolate;'),
+      shellWidth: small ? 'narrow' : 'wide', ground: small ? '0' : '264px', left: small ? '8px' : '264px', shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (small ? '' : ' isolation: isolate;'),
       showBar: !message, message, barMenu: { switcher: 'workspaces', switcherDeleted: 'recentlyDeleted', members: 'members' }[state] ?? 'closed', barWorkspace: isEmpty ? 'design-crit' : 'payments', barPrimary: !isEmpty && !held, barOffline: state === 'offline-pending', barSync: held ? state : 'fine', guest,
       workspaceName: isEmpty ? 'Design Crit' : 'Payments', hasTasks, canOwn: !guest, arranges: !forUpdates, readAll: state === 'updates',
       views: shownViews.map((name) => { const on = name === openView, own = on && !BUILT_IN.includes(name) && !guest; return { name, count: name === 'Updates' && state !== 'updates-empty' ? '4' : '', on: String(on), lock: name === 'My week', menu: own, pad: own ? '0 2px 0 12px' : '0 12px', expanded: String(state === 'view-menu' && on), hover: on ? '' : 'ws-quiet', style: 'height: 28px; display: flex; align-items: center; border-radius: var(--radius-capsule); font-size: 12px; ' + (on ? 'background: var(--fill-selected); color: var(--fg); font-weight: 600;' : 'color: var(--fg-muted);'),
