@@ -208,7 +208,7 @@ pub(crate) fn append_turn_message_tx(
     clippy::too_many_arguments,
     reason = "standalone decisions share the card and conversation transaction"
 )]
-pub(super) fn open_card_tx(
+pub(crate) fn open_card_tx(
     conn: &Connection,
     bot_id: &BotId,
     conversation: &ConversationId,

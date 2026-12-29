@@ -11,6 +11,7 @@ export const BOT_DECISION_KINDS = [
   "error",
   "setting",
   "connector",
+  "new_bot",
 ] as const;
 
 export type BotDecisionKind = (typeof BOT_DECISION_KINDS)[number];
@@ -347,7 +348,7 @@ export interface ConnectorDecisionAnswer {
   readonly decision: "not_now";
 }
 
-export const connectorDecisionAnswerSchema: z.ZodType<ConnectorDecisionAnswer> = z.object({
+export const connectorDecisionAnswerSchema: z.ZodType<ConnectorDecisionAnswer> = z.strictObject({
   decision: z.literal("not_now"),
 });
 

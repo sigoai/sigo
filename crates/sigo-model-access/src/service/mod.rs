@@ -150,6 +150,34 @@ impl ModelAccessServiceState {
         )
     }
 
+    /// Pick only the requested plan, or the first ready one when there was no choice.
+    pub fn assign_proposal_model(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot_id: &BotId,
+        requested: Option<&str>,
+        now_ms: i64,
+    ) -> Result<Option<String>, sigo_store::StoreError> {
+        let discovery = ModelAccessStore::cli_detections(tx)?;
+        let quotas = ModelAccessStore::quota_windows(tx)?;
+        let plans = coding_plan_readiness(&discovery, &[], &quotas);
+        let Some(plan) = plans.into_iter().find(|plan| {
+            plan.readiness.state == "ready" && requested.is_none_or(|id| id == plan.coding_plan)
+        }) else {
+            return Ok(None);
+        };
+        let brain = StoredSlotTarget {
+            mode: "subscription_cli".to_owned(),
+            provider: brain_adapter_for_cli_kind(&plan.coding_plan).to_owned(),
+            model_id: ModelId::from_static(CODING_PLAN_DEFAULT_MODEL_ID),
+            credential_id: None,
+            cli_kind: Some(plan.coding_plan.clone()),
+            effort: None,
+        };
+        ModelAccessStore::upsert_bot_model_tx(tx, bot_id, &brain, now_ms)?;
+        Ok(Some(plan.coding_plan))
+    }
+
     /// Auto-assigns the first ready Coding coding_plan to a newly created Bot (ADR-0057 / SIGO-638).
     pub async fn auto_assign_ready_coding_plan(&self, bot_id: &BotId) {
         let Ok(discovery) = self.store.list_cli_detections().await else {

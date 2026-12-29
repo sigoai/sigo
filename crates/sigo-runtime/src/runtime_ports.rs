@@ -84,6 +84,16 @@ impl ModelAccessAdapter {
 }
 
 impl ModelAccessPort for ModelAccessAdapter {
+    fn assign_proposal_model(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot_id: &BotId,
+        requested: Option<&str>,
+        now_ms: i64,
+    ) -> Result<Option<String>, StoreError> {
+        self.state
+            .assign_proposal_model(tx, bot_id, requested, now_ms)
+    }
     fn auto_assign_ready_coding_plan<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ()> {
         Box::pin(self.state.auto_assign_ready_coding_plan(bot_id))
     }

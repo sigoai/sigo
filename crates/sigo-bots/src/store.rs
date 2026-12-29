@@ -30,7 +30,7 @@ pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &BotId) -> Resu
         "UPDATE bot_bots SET
             needs_you_count = (
                 SELECT COUNT(*) FROM bot_decision_cards
-                WHERE scope_id = ?1 AND status = 'pending' AND kind != 'setting'
+                WHERE scope_id = ?1 AND status = 'pending' AND kind NOT IN ('setting', 'new_bot')
             ) + (
                 SELECT COUNT(*) FROM task_tasks work
                 JOIN task_delivery_revisions revision ON revision.task_id = work.id

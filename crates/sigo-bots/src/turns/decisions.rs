@@ -119,9 +119,21 @@ impl TurnEngine {
             if matches!(source, crate::MessageSource::ChatAccount { .. }) && !card.takes_typing() {
                 return Ok(CardAnswer::Rejected {
                     reason: "trusted_device_required",
-                    detail: Some("Answer this decision on a trusted device.".to_owned()),
+                    detail: Some(
+                        if card.kind == "new_bot" {
+                            "The Bot proposal is waiting for you in Sigo."
+                        } else {
+                            "Answer this decision on a trusted device."
+                        }
+                        .to_owned(),
+                    ),
                     card: Some(card),
                 });
+            }
+            if card.kind == "new_bot" {
+                return self
+                    .answer_new_bot(card, expected_version, answer, answered_by)
+                    .await;
             }
             if card.kind == CONNECTOR_CARD_KIND {
                 return self

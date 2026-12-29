@@ -363,10 +363,10 @@ impl OwnerMessages {
             .map_err(IntoDomainError::into_domain_error)?
         {
             super::decisions::CardAnswer::Answered { turn, .. } => Ok(turn),
-            super::decisions::CardAnswer::Rejected { reason, .. } => Err(DomainError::new(
+            super::decisions::CardAnswer::Rejected { reason, detail, .. } => Err(DomainError::new(
                 ErrorKind::FailedPrecondition,
                 reason,
-                "Read the current question in Sigo.",
+                detail.unwrap_or_else(|| "Read the current question in Sigo.".to_owned()),
             )),
         }
     }

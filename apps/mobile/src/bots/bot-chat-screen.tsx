@@ -203,6 +203,7 @@ export function BotChatScreen({
     !localTasks.failed &&
     !localTasks.tasks?.length &&
     isBotFirstMessageState({
+      responsibility: bot?.responsibility,
       items: state.items,
       activeTurn,
       hasEarlierMessages: conv.hasEarlierMessages,

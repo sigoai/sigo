@@ -171,35 +171,12 @@ impl Bench {
         brain: Arc<dyn ModelAccessPort>,
         program: Option<PathBuf>,
     ) -> Self {
-        let state_dir = root.join("state");
-        let connectors = Arc::new(FakeConnectors::default());
-        let port: Arc<dyn ConnectorsPort> = Arc::<FakeConnectors>::clone(&connectors);
-        let clock = clock();
-        let config = Config::new(
-            &state_dir,
-            "env-drivers".parse().unwrap(),
-            Some("Driver Mac".to_owned()),
-            BotsStore::open_in_state_dir(&state_dir).await.unwrap(),
-            Arc::new(FakeActivity::new()),
-            CancellationToken::new(),
-            CancellationToken::new(),
-            TaskTracker::new(),
-            Arc::new(common::SavedSocket(None)),
-        )
-        .with_clock(Arc::<sigo_types::time::FakeClock>::clone(&clock))
-        .with_model_access(brain)
-        .with_connectors(port);
+        let (state, clock, connectors) = Self::open(root, brain, program.clone()).await;
         let agent_driver = if program.is_some() {
             "claude-code"
         } else {
             "codex"
         };
-        let config = if let Some(program) = program {
-            config.with_sigo_program(program)
-        } else {
-            config
-        };
-        let state = Arc::new(BotsServiceState::open(config).await.unwrap());
         let created = state
             .create_bot(CreateBotRequest {
                 name: "Driver".to_owned(),
@@ -220,6 +197,45 @@ impl Bench {
             bot_id,
             turn_id: String::new(),
         }
+    }
+
+    async fn open(
+        root: &Path,
+        brain: Arc<dyn ModelAccessPort>,
+        program: Option<PathBuf>,
+    ) -> (
+        Arc<BotsServiceState>,
+        Arc<sigo_types::time::FakeClock>,
+        Arc<FakeConnectors>,
+    ) {
+        let state_dir = root.join("state");
+        let connectors = Arc::new(FakeConnectors::default());
+        let port: Arc<dyn ConnectorsPort> = Arc::<FakeConnectors>::clone(&connectors);
+        let clock = clock();
+        let config = Config::new(
+            &state_dir,
+            "env-drivers".parse().unwrap(),
+            Some("Driver Mac".to_owned()),
+            BotsStore::open_in_state_dir(&state_dir).await.unwrap(),
+            Arc::new(FakeActivity::new()),
+            CancellationToken::new(),
+            CancellationToken::new(),
+            TaskTracker::new(),
+            Arc::new(common::SavedSocket(None)),
+        )
+        .with_clock(Arc::<sigo_types::time::FakeClock>::clone(&clock))
+        .with_model_access(brain)
+        .with_connectors(port);
+        let config = if let Some(program) = program {
+            config.with_sigo_program(program)
+        } else {
+            config
+        };
+        (
+            Arc::new(BotsServiceState::open(config).await.unwrap()),
+            clock,
+            connectors,
+        )
     }
 
     /// A Bot with `brain` that got a message.
@@ -810,6 +826,108 @@ async fn quoted_words_stay_untrusted_even_in_later_turns() {
 }
 
 #[tokio::test]
+async fn a_bot_proposal_creates_once_even_after_restart() {
+    let root = Root::new();
+    let protocol = "openai-completions";
+    let (base_url, requests) = model_endpoint(vec![
+        asks(protocol,"bot_propose_bot",&json!({"name":"Another","summary":"Too long.","responsibility":"x".repeat(2001)})),
+        asks(protocol,"bot_propose_bot",&json!({"name":"Again","summary":"Invalid.","responsibility":"File bugs.","start":"now"})),
+        asks(protocol,"bot_propose_bot",&json!({"name":"Driver","summary":"Duplicate.","responsibility":"File bugs."})),
+        asks(protocol,"bot_propose_bot",&json!({"name":"Nova","summary":"Explains changes.","responsibility":"Explain changes."})),
+        replies(protocol,"Ready for review."),
+    ]).await;
+    let brain = Arc::new(HttpModelAccess { protocol, base_url });
+    let bench = Bench::start(&root.0, brain.clone()).await;
+    bench.says("Ready for review.").await;
+    let details = bench.bot().await;
+    assert_eq!(details.decision_cards_json.len(), 1);
+    let card: Value = serde_json::from_str(&details.decision_cards_json[0]).unwrap();
+    assert_eq!(card["kind"], "new_bot");
+    assert_eq!(card["payload"]["start"]["kind"], "on_message");
+    assert_eq!(card["payload"]["name"], "Nova");
+    assert_eq!(details.bot.unwrap().needs_you_count, 0);
+    let proposed = card["payload"]["botId"].as_str().unwrap();
+    let create = |state: &BotsServiceState, device: &str| {
+        let request = AnswerDecisionCardRequest {
+            bot_id: bench.bot_id.clone(),
+            card_id: card["id"].as_str().unwrap().to_owned(),
+            expected_version: 1,
+            answer_json: json!({"decision":"create"}).to_string(),
+            device_label: device.to_owned(),
+        };
+        let turns = state.turns.clone();
+        async move { turns.answer_decision(request).await.unwrap() }
+    };
+    let chat = bench
+        .state
+        .turns
+        .owner_messages()
+        .answer(
+            bench.bot_id.parse().unwrap(),
+            card["id"].as_str().unwrap().parse().unwrap(),
+            1,
+            "Lark",
+            "Create",
+        )
+        .await
+        .unwrap_err();
+    assert!(chat.to_string().contains("Sigo"));
+    let conflict = bench
+        .state
+        .create_bot(CreateBotRequest {
+            name: "Nova".to_owned(),
+            preset: "blank".to_owned(),
+            avatar: Some(BotAvatar { seed: 3, tone: 2 }),
+            responsibility: String::new(),
+            runtime: "local".to_owned(),
+            agent_driver: "codex".to_owned(),
+            imports: None,
+        })
+        .await
+        .unwrap()
+        .bot
+        .unwrap();
+    let failed = create(&bench.state, "Mac").await;
+    assert!(!failed.ok);
+    assert!(!failed.detail.is_empty());
+    assert_eq!(
+        serde_json::from_str::<Value>(&failed.card_json).unwrap()["status"],
+        "pending"
+    );
+    assert_eq!(bench.state.list_bots().await.unwrap().bots.len(), 2);
+    assert!(!root.0.join("state").join("bots").join(proposed).exists());
+    bench
+        .state
+        .delete_bot(sigo_protocol::bots::v1::DeleteBotRequest {
+            bot_id: conflict.id,
+        })
+        .await
+        .unwrap();
+    let (first, second) = tokio::join!(create(&bench.state, "Mac"), create(&bench.state, "iPhone"));
+    assert!(first.ok && second.ok);
+    assert_eq!(first.card_json, second.card_json);
+    assert_eq!(bench.state.list_bots().await.unwrap().bots.len(), 2);
+    let nova = bench
+        .state
+        .get_bot(&GetBotRequest {
+            bot_id: proposed.to_owned(),
+            protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
+        })
+        .await
+        .unwrap();
+    assert_eq!(nova.bot.unwrap().responsibility, "Explain changes.");
+    assert!(nova.items.iter().any(|i| i.kind == "assistant_message"
+        && i.payload_json.contains("Explains changes.")
+        && i.payload_json.contains("when you message me")));
+    assert_eq!(requests.lock().unwrap().len(), 5);
+    bench.state.shutdown();
+    let reopened = Bench::open(&root.0, brain, None).await.0;
+    assert_eq!(create(&reopened, "Tablet").await.card_json, first.card_json);
+    assert_eq!(reopened.list_bots().await.unwrap().bots.len(), 2);
+    reopened.shutdown();
+}
+
+#[tokio::test]
 async fn an_owner_question_ends_the_turn_and_two_devices_can_only_wake_it_once() {
     let root = Root::new();
     let protocol = "openai-completions";
@@ -1200,6 +1318,11 @@ async fn outside_calls_cannot_reach_owner_tools_even_when_the_model_invents_them
             "bot_ask_owner",
             &json!({"question":"Which project?", "options":["Atlas","Boreal"]}),
         ),
+        asks(
+            protocol,
+            "bot_propose_bot",
+            &json!({"name":"Nova","summary":"Explain.","responsibility":"Explain releases."}),
+        ),
         replies(protocol, "Still no access"),
     ])
     .await;
@@ -1241,7 +1364,7 @@ async fn outside_calls_cannot_reach_owner_tools_even_when_the_model_invents_them
     assert_eq!(before.items, after.items);
     assert_eq!(before.decision_cards_json, after.decision_cards_json);
     let requests = requests.lock().unwrap();
-    assert_eq!(requests.len(), 10);
+    assert_eq!(requests.len(), 11);
     for request in &requests[..2] {
         assert_eq!(request["tools"][0]["function"]["name"], "bot_propose_task");
         assert_eq!(request["tools"].as_array().unwrap().len(), 1);
@@ -1267,7 +1390,7 @@ async fn outside_calls_cannot_reach_owner_tools_even_when_the_model_invents_them
             ]
         );
     }
-    for index in [1, 3, 4, 5, 6, 7, 9] {
+    for index in [1, 3, 4, 5, 6, 7, 9, 10] {
         assert!(
             requests[index]
                 .to_string()

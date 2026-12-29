@@ -528,23 +528,31 @@ impl ModelAccessStore {
         now_ms: i64,
     ) -> Result<SlotConfig, ModelStoreError> {
         let bot_id = bot_id.to_owned();
-        let brain_json =
-            serde_json::to_string(brain).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
+        let brain = brain.clone();
         Ok(self
             .sqlite
-            .write_async(move |conn| {
-                conn.execute(
-                    "INSERT INTO model_bot_models (bot_id, brain_json, updated_at)
+            .write_async(move |conn| Self::upsert_bot_model_tx(conn, &bot_id, &brain, now_ms))
+            .await?)
+    }
+
+    pub(crate) fn upsert_bot_model_tx(
+        conn: &Connection,
+        bot_id: &BotId,
+        brain: &StoredSlotTarget,
+        now_ms: i64,
+    ) -> Result<SlotConfig, StoreError> {
+        let brain_json =
+            serde_json::to_string(brain).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
+        conn.execute(
+            "INSERT INTO model_bot_models (bot_id, brain_json, updated_at)
                  VALUES (?1, ?2, ?3)
                  ON CONFLICT(bot_id) DO UPDATE SET
                    brain_json = excluded.brain_json,
                    updated_at = excluded.updated_at",
-                    params![bot_id.as_str(), brain_json, now_ms],
-                )?;
-                query_bot_model_by_id(conn, &bot_id)?
-                    .ok_or_else(|| StoreError::Io(std::io::Error::other("bot model reload failed")))
-            })
-            .await?)
+            params![bot_id.as_str(), brain_json, now_ms],
+        )?;
+        query_bot_model_by_id(conn, bot_id)?
+            .ok_or_else(|| StoreError::Io(std::io::Error::other("bot model reload failed")))
     }
 
     pub(crate) async fn list_cli_detections(
@@ -552,20 +560,22 @@ impl ModelAccessStore {
     ) -> Result<Vec<DetectedCliAgent>, ModelStoreError> {
         Ok(self
             .sqlite
-            .read_async(move |conn| {
-                let mut stmt = conn.prepare(
-                "SELECT agent_id, binary, display_name, status, executable_path, version, updated_at
+            .read_async(Self::cli_detections)
+            .await?)
+    }
+
+    pub(crate) fn cli_detections(conn: &Connection) -> Result<Vec<DetectedCliAgent>, StoreError> {
+        let mut stmt = conn.prepare(
+            "SELECT agent_id, binary, display_name, status, executable_path, version, updated_at
                  FROM model_host_runtimes
                  ORDER BY agent_id ASC",
-            )?;
-                let rows = stmt.query_map([], map_host_runtime_row)?;
-                let mut out = Vec::new();
-                for row in rows {
-                    out.push(row?);
-                }
-                Ok(out)
-            })
-            .await?)
+        )?;
+        let rows = stmt.query_map([], map_host_runtime_row)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
     }
 
     pub(crate) async fn save_cli_detections(

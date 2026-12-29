@@ -86,6 +86,9 @@ impl TurnEngine {
         if tool_name == super::reply::DECIDE_REPLY {
             return self.decide_reply(turn_id, args).await;
         }
+        if tool_name == super::new_bot::PROPOSE_BOT {
+            return self.propose_bot(bot_id, turn_id, args, tainted, kind).await;
+        }
         if tool_name == super::questions::ASK_OWNER {
             return self.ask_owner(bot_id, turn_id, args).await;
         }
@@ -511,6 +514,7 @@ impl TurnEngine {
         let mut specs = self.conversation_tools(kind);
         if kind == ConversationKind::MAIN {
             specs.push(super::questions::tool());
+            specs.push(super::new_bot::tool());
             specs.push(BrainToolSpec {
                 name: "routine_read_reports".to_owned(),
                 description: "Read this Bot's ten most recent Routine reports, up to 8192 characters each. Optionally filter by exact Routine name.".to_owned(),

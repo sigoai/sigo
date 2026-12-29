@@ -32,6 +32,13 @@ import {
   type SettledErrorAnswer,
   type SettledQuestionAnswer,
 } from "./decision-payloads.ts";
+import {
+  newBotDecisionPayloadSchema,
+  settledNewBotAnswerSchema,
+  type NewBotDecisionAnswer,
+  type NewBotDecisionPayload,
+  type SettledNewBotAnswer,
+} from "./new-bot.ts";
 
 /** Whether Retry can run the turn of this card again. */
 export function canRetryTurn(payload: ErrorDecisionPayload): boolean {
@@ -52,7 +59,8 @@ export type BotDecisionAnswer =
   | GuardrailDecisionAnswer
   | ErrorDecisionAnswer
   | SettingDecisionAnswer
-  | ConnectorDecisionAnswer;
+  | ConnectorDecisionAnswer
+  | NewBotDecisionAnswer;
 
 export interface DecisionOrigin {
   readonly conversationId: string;
@@ -112,6 +120,11 @@ export type BotDecisionCardView = DecisionCardBase &
         readonly answer?: SettingDecisionAnswer | undefined;
       }
     | {
+        readonly kind: "new_bot";
+        readonly payload: NewBotDecisionPayload;
+        readonly answer?: SettledNewBotAnswer | undefined;
+      }
+    | {
         readonly kind: "connector";
         readonly payload: ConnectorDecisionPayload;
         readonly answer?: SettledConnectorAnswer | undefined;
@@ -166,6 +179,12 @@ export const botDecisionCardViewSchema: z.ZodType<BotDecisionCardView> = z.discr
       kind: z.literal("setting"),
       payload: settingDecisionPayloadSchema,
       answer: settingDecisionAnswerSchema.optional(),
+    }),
+    z.object({
+      ...decisionCardBaseFields,
+      kind: z.literal("new_bot"),
+      payload: newBotDecisionPayloadSchema,
+      answer: settledNewBotAnswerSchema.optional(),
     }),
     z.object({
       ...decisionCardBaseFields,

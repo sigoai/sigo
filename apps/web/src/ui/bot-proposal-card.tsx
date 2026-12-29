@@ -1,0 +1,180 @@
+import {
+  formatApprovalCut,
+  newBotStartLabel,
+  reviewFields,
+  type NewBotDecisionAnswer,
+  type NewBotDecisionPayload,
+} from "@sigo/bots/contract";
+import { useState, type ReactNode } from "react";
+
+import { AgentMark } from "./agent-mark.tsx";
+import { BotAvatar } from "./bot-avatar.tsx";
+import { ConnectorMark } from "./connector-mark.tsx";
+import { isCardShortcut } from "./decision-card-marks.tsx";
+import {
+  CardActions,
+  CardButton,
+  CardFooter,
+  CardProblem,
+  CardSmallButton,
+  CardTitle,
+  DecisionCardSurface,
+} from "./decision-card-parts.tsx";
+
+export interface BotProposalCardProps {
+  readonly proposal: NewBotDecisionPayload;
+  readonly botName: string;
+  readonly computer: string;
+  readonly model: { readonly id: string; readonly name: string } | null;
+  readonly pending: boolean;
+  readonly offline: boolean;
+  readonly problem?: string | undefined;
+  readonly onAnswer: (answer: NewBotDecisionAnswer) => void;
+}
+
+function Row({ label, children }: { readonly label: string; readonly children: ReactNode }) {
+  return (
+    <div className="flex min-h-7.5 items-center gap-3">
+      <dt className="w-20 flex-none text-fg-muted">{label}</dt>
+      <dd className="m-0 flex min-w-0 flex-1 items-center gap-2 wrap-anywhere">{children}</dd>
+    </div>
+  );
+}
+
+/** One approval for the full job and everything it may use (decision 0241). */
+export function BotProposalCard({
+  proposal,
+  botName,
+  computer,
+  model,
+  pending,
+  offline,
+  problem,
+  onAnswer,
+}: BotProposalCardProps) {
+  const [expanded, setExpanded] = useState(false);
+  const { title, avatar, name, summary, start, uses, skills, responsibility, outsideText } =
+    proposal;
+  const review = reviewFields([{ label: "Its job", value: responsibility }], expanded);
+  const job = review.fields[0];
+  const off = offline || pending;
+  const canCreate = !off && review.state === "ready";
+  function create() {
+    if (canCreate)
+      onAnswer({
+        decision: "create",
+        ...(expanded && { fullTextOpened: true }),
+        ...(model && { modelId: model.id }),
+      });
+  }
+  return (
+    <DecisionCardSurface
+      place="bottom"
+      tabIndex={0}
+      aria-label={title}
+      data-slot="bot-decision-card"
+      data-kind="new_bot"
+      data-state="open"
+      onKeyDown={(event) => {
+        if (isCardShortcut(event)) {
+          event.preventDefault();
+          create();
+        }
+      }}
+    >
+      <header className="flex items-center gap-3">
+        <BotAvatar {...avatar} className="size-9 flex-none" />
+        <div className="min-w-0">
+          <CardTitle>{title}</CardTitle>
+          <p className="m-0 text-pretty wrap-anywhere text-fg-muted">{summary}</p>
+        </div>
+      </header>
+      <dl className="m-0 mt-3">
+        <Row label="Starts">{newBotStartLabel(start)}</Row>
+        {uses.map(({ connectorId, service, account, level, signIn }, index) => (
+          <Row key={connectorId} label={index === 0 ? "Uses" : ""}>
+            <ConnectorMark mark={connectorId} />
+            <span>
+              {service}
+              {account && (
+                <>
+                  {" "}
+                  <bdi>{account}</bdi>
+                </>
+              )}{" "}
+              <span className="text-fg-muted">
+                {level === "read" ? "Read only" : "Read and write"}
+                {signIn && " \u00b7 Sign in after creating"}
+              </span>
+            </span>
+          </Row>
+        ))}
+        {skills.length > 0 && (
+          <Row label="Skills">{skills.map((skill) => skill.name).join(", ")}</Row>
+        )}
+        <Row label="Model">
+          {model ? (
+            <>
+              <AgentMark agent={model.id} aria-hidden="true" />
+              {model.name}
+            </>
+          ) : (
+            <span>
+              None is ready <span className="text-fg-muted">{name} starts when it has one</span>
+            </span>
+          )}
+        </Row>
+        <Row label="Computer">{computer}</Row>
+      </dl>
+      <h4 className="m-0 mt-3 mb-0.5 text-body font-normal text-fg-muted">Its job</h4>
+      <p className="m-0 max-w-[68ch] text-body-lg leading-5.25 text-pretty wrap-anywhere whitespace-pre-wrap">
+        {job?.text}
+        {job && job.hidden > 0 && (
+          <strong className="mt-1 block font-semibold">{formatApprovalCut(job.hidden)}</strong>
+        )}
+      </p>
+      {review.state === "closed" && (
+        <>
+          <CardSmallButton className="mt-2.5" onClick={() => setExpanded(true)}>
+            Show full text
+          </CardSmallButton>
+          <p className="m-0 mt-3 text-fg-muted">Show the full text to create it.</p>
+        </>
+      )}
+      {outsideText && (
+        <p className="m-0 mt-3 text-pretty text-fg-muted">
+          {botName} had read text from outside Sigo before it wrote this. Check that it is what you
+          asked for.
+        </p>
+      )}
+      {offline && (
+        <div role="status" className="mt-3.5 rounded-card bg-fill-faint px-3.5 py-3">
+          <p className="m-0 text-body-lg font-semibold">Computer offline</p>
+          <p className="m-0 mt-0.5 text-fg-muted">
+            You can create {name} when {computer} is back.
+          </p>
+        </div>
+      )}
+      {problem && <CardProblem>{problem}</CardProblem>}
+      <CardFooter>
+        <CardActions>
+          <CardButton
+            tone="second"
+            disabled={off}
+            onClick={() => onAnswer({ decision: "not_now" })}
+          >
+            Not now
+          </CardButton>
+          <CardButton
+            tone="main"
+            disabled={!canCreate}
+            shortcut={canCreate ? "card" : undefined}
+            onClick={create}
+          >
+            {pending ? "Creating\u2026" : problem ? "Try again" : "Create"}
+          </CardButton>
+        </CardActions>
+      </CardFooter>
+    </DecisionCardSurface>
+  );
+}

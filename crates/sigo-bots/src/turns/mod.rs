@@ -21,6 +21,7 @@ mod execution;
 mod http_tools;
 mod lifecycle;
 mod messaging;
+mod new_bot;
 mod owner_messages;
 pub use owner_messages::{
     DecisionEvents, DecisionOpened, FinishedTurn, MessageSource, OutsideError, OutsideMessage,

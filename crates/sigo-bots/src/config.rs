@@ -55,6 +55,16 @@ impl SavedCoreSelectionPort for NoSavedCore {
 
 /// Narrow port for Model Access readiness, target resolution, and quota reporting.
 pub trait ModelAccessPort: Send + Sync + 'static {
+    /// Assign the chosen ready plan within the caller's Bot creation transaction.
+    fn assign_proposal_model(
+        &self,
+        _tx: &rusqlite::Transaction<'_>,
+        _bot_id: &BotId,
+        _requested: Option<&str>,
+        _now_ms: i64,
+    ) -> Result<Option<String>, StoreError> {
+        Ok(None)
+    }
     fn auto_assign_ready_coding_plan<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ()>;
     fn model_readiness<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ModelReadiness>;
     fn resolve_model_target<'a>(

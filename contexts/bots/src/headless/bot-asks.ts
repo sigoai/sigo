@@ -45,7 +45,8 @@ export function waitingAsks(
       ask.key !== options.linked &&
         (!options.taskId || ask.from !== "task" || ask.card.task.id !== options.taskId),
     );
-  const offer = (ask: BotAsk) => Number(ask.from === "bot" && ask.card.kind === "setting");
+  const offer = (ask: BotAsk) =>
+    Number(ask.from === "bot" && (ask.card.kind === "setting" || ask.card.kind === "new_bot"));
   return [...ofBot, ...ofTasks].toSorted(
     (a, b) => late(a) - late(b) || offer(a) - offer(b) || a.since - b.since,
   );

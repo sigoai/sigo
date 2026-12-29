@@ -1,0 +1,452 @@
+use rusqlite::{Connection, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sigo_types::id::{BotId, TurnId};
+use std::io;
+
+use super::{
+    BrainToolSpec, DecisionCardView, StoreError, ToolExecutionResult, TurnCommandError, TurnEngine,
+    decisions::CardAnswer, store, tools::ExecutedToolOutcome,
+};
+use crate::{ConversationKind, bots_service::BotDraft, records::BotAvatar};
+
+pub(super) const PROPOSE_BOT: &str = "bot_propose_bot";
+
+pub(super) fn tool() -> BrainToolSpec {
+    BrainToolSpec {
+        name: PROPOSE_BOT.to_owned(),
+        description: "Propose one new Bot on this computer. Ask only for missing information costly to guess, one question at a time, at most three. If clear, propose directly. Give the whole job, including all necessary context, and a one-sentence summary. The Bot starts when the owner messages it. Only the owner can create it in Sigo. If they request changes, propose again. Do not make a second confirmation.".to_owned(),
+        parameters: json!({
+            "type":"object","additionalProperties":false,
+            "properties":{
+                "name":{"type":"string","minLength":1,"maxLength":80},
+                "summary":{"type":"string","minLength":1,"maxLength":400},
+                "responsibility":{"type":"string","minLength":1,"maxLength":2000}
+            },
+            "required":["name","summary","responsibility"]
+        }),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Draft {
+    name: String,
+    summary: String,
+    responsibility: String,
+}
+
+impl Draft {
+    fn parse(args: &Value) -> Option<Self> {
+        let mut draft = Self::deserialize(args).ok()?;
+        let valid = |text: &mut String, max| {
+            *text = text.trim().to_owned();
+            !text.is_empty()
+                && text.encode_utf16().count() <= max
+                && !sigo_types::reveal::has_hidden_characters(text)
+        };
+        if !valid(&mut draft.name, 80)
+            || !valid(&mut draft.summary, 400)
+            || !valid(&mut draft.responsibility, 2000)
+            || draft.name.contains(['\n', '\r'])
+            || draft.summary.contains(['\n', '\r'])
+        {
+            return None;
+        }
+        Some(draft)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Proposal {
+    title: String,
+    bot_id: BotId,
+    name: String,
+    avatar: BotAvatar,
+    summary: String,
+    responsibility: String,
+    start: Start,
+    uses: Vec<Grant>,
+    skills: Vec<Skill>,
+    model_id: Option<String>,
+    computer: String,
+    outside_text: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum Start {
+    OnMessage,
+    Now,
+    Routine { trigger: Trigger, label: String },
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Trigger {
+    Schedule(sigo_routines::ScheduleTrigger),
+    Condition(sigo_routines::ConditionTrigger),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Grant {
+    connector_id: String,
+    service: String,
+    level: Level,
+    sign_in: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    connection_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    account: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Level {
+    Read,
+    Write,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Skill {
+    id: String,
+    name: String,
+}
+
+#[derive(Serialize)]
+#[serde(
+    tag = "decision",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+enum Settled {
+    Created {
+        bot_id: BotId,
+        model_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        needs_sign_in: Option<String>,
+    },
+    NotNow,
+}
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "decision",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum Answer {
+    Create {
+        model_id: Option<String>,
+        #[serde(default)]
+        full_text_opened: bool,
+    },
+    NotNow,
+}
+
+fn result(text: &str, is_error: bool) -> ExecutedToolOutcome {
+    ExecutedToolOutcome {
+        result: ToolExecutionResult {
+            text: text.to_owned(),
+            is_error,
+            details: None,
+        },
+        memory_receipt: None,
+        documents_updated: false,
+        tainted_output: false,
+    }
+}
+
+fn name_taken(conn: &Connection, name: &str, exclude: Option<&BotId>) -> Result<bool, StoreError> {
+    let names = conn
+        .prepare("SELECT name FROM bot_bots WHERE id != ?1")?
+        .query_map([exclude.map_or("", BotId::as_str)], |r| {
+            r.get::<_, String>(0)
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let key = name.to_lowercase();
+    Ok(names.iter().any(|name| name.to_lowercase() == key))
+}
+
+impl TurnEngine {
+    pub(super) async fn propose_bot(
+        &self,
+        bot: &BotId,
+        turn: &TurnId,
+        args: &Value,
+        tainted: bool,
+        kind: ConversationKind,
+    ) -> ExecutedToolOutcome {
+        if kind != ConversationKind::MAIN {
+            return result("Propose a Bot only in Main.", true);
+        }
+        let Some(draft) = Draft::parse(args) else {
+            return result(
+                "Give only a name of up to 80 characters, a one-sentence summary of up to 400, and the whole job of up to 2000.",
+                true,
+            );
+        };
+        let Ok(bot_id) = format!("bot_{}", store::short_hex_12()).parse() else {
+            return result("Sigo could not prepare this proposal. Try again.", true);
+        };
+        let seed = uuid::Uuid::new_v4().as_u128() as u32;
+        let proposal = Proposal {
+            title: format!("Create {}?", draft.name),
+            bot_id,
+            name: draft.name,
+            avatar: BotAvatar {
+                seed: seed % 9999 + 1,
+                tone: seed % 5 + 1,
+            },
+            summary: draft.summary,
+            responsibility: draft.responsibility,
+            start: Start::OnMessage,
+            uses: Vec::new(),
+            skills: Vec::new(),
+            model_id: None,
+            computer: self
+                .core
+                .environment_name
+                .clone()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| "This computer".to_owned()),
+            outside_text: tainted,
+        };
+        let now = self.core.now_ms();
+        let owner = bot.clone();
+        let payload = crate::turn_machine::card_payload_for_turn(json!(proposal), turn);
+        let opened = self
+            .core
+            .turn_store
+            .sqlite()
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                let main = crate::store::main_conversation(&tx, &owner)?;
+                if name_taken(&tx, &proposal.name, None)? {
+                    return Ok(None);
+                }
+                let previous = store::query_cards_by_conversation(&tx, &main)?
+                    .into_iter()
+                    .find(|card| card.kind == "new_bot" && card.status == "pending");
+                let opened = store::open_card_tx(
+                    &tx,
+                    &owner,
+                    &main,
+                    "new_bot",
+                    proposal.bot_id.as_str(),
+                    &payload,
+                    None,
+                    now,
+                )?;
+                let replaced = if let Some(old) = previous {
+                    tx.execute(
+                        "UPDATE bot_decision_cards SET status='superseded', version=version+1,
+                     updated_at=?1, settled_at=?1, superseded_by=?2 WHERE id=?3",
+                        params![now, opened.card.id.as_str(), old.id.as_str()],
+                    )?;
+                    store::query_card_by_id(&tx, &old.id)?
+                } else {
+                    None
+                };
+                tx.commit()?;
+                Ok(Some((opened, replaced)))
+            })
+            .await;
+        match opened {
+            Ok(Some((opened, replaced))) => {
+                if let Some(old) = replaced {
+                    self.emit_card_updated(&old, &opened.bot);
+                }
+                self.emit_parked(bot, opened.card_item.as_ref(), &opened.card, &opened.bot)
+                    .await;
+                result(
+                    "The proposal is waiting for the owner in Sigo. End this turn.",
+                    false,
+                )
+            }
+            Ok(None) => result(
+                "That Bot name is taken. Choose another name and propose again.",
+                true,
+            ),
+            Err(_) => result("Sigo could not open the proposal. Try again.", true),
+        }
+    }
+
+    pub(super) async fn answer_new_bot(
+        &self,
+        card: DecisionCardView,
+        version: u32,
+        answer: Value,
+        by: String,
+    ) -> Result<CardAnswer, TurnCommandError> {
+        let reject = |reason, detail: &str| CardAnswer::Rejected {
+            reason,
+            detail: Some(detail.to_owned()),
+            card: Some(card.clone()),
+        };
+        if card.status == "answered" {
+            return self.replay_new_bot(card).await;
+        }
+        if card.status != "pending" {
+            return Ok(reject("expired", "This proposal is no longer open."));
+        }
+        if version != card.version {
+            return Ok(reject(
+                "conflict",
+                "Read the current proposal and try again.",
+            ));
+        }
+        let Ok(answer) = Answer::deserialize(answer) else {
+            return Ok(reject("invalid_answer", "Choose Create or Not now."));
+        };
+        let Ok(proposal) = Proposal::deserialize(&card.payload) else {
+            return Ok(reject("invalid_answer", "Ask the Bot to propose again."));
+        };
+        if !matches!(proposal.start, Start::OnMessage)
+            || !proposal.uses.is_empty()
+            || !proposal.skills.is_empty()
+        {
+            return Ok(reject(
+                "invalid_answer",
+                "Ask the Bot to propose a Bot that starts when you message it.",
+            ));
+        }
+        let now = self.core.now_ms();
+        let id = card.id.clone();
+        let saved = match answer {
+            Answer::NotNow => {
+                self.core
+                    .turn_store
+                    .sqlite()
+                    .write_async(move |conn| {
+                        settle(conn, &id, version, &by, now, json!(Settled::NotNow))
+                    })
+                    .await
+            }
+            Answer::Create {
+                model_id,
+                full_text_opened,
+            } => {
+                let job = &proposal.responsibility;
+                if !full_text_opened && (job.chars().count() > 600 || job.split('\n').count() > 12)
+                {
+                    return Ok(reject("invalid_answer", "Show the full text to create it."));
+                }
+                if model_id.as_ref().is_some_and(|id| {
+                    !matches!(id.as_str(), "claude-code" | "codex" | "antigravity")
+                }) {
+                    return Ok(reject("invalid_answer", "Choose a model on this computer."));
+                }
+                let requested = model_id.or(proposal.model_id);
+                let bot = proposal.bot_id;
+                let draft = BotDraft {
+                    name: proposal.name,
+                    preset: "blank".to_owned(),
+                    avatar: Some(proposal.avatar),
+                    responsibility: proposal.responsibility,
+                    runtime: String::new(),
+                    agent_driver: String::new(),
+                    imports: None,
+                };
+                let opening = format!("{}\n\nI start when you message me.", proposal.summary);
+                let model_access = self.ports.model_access.clone();
+                let new_bot = bot.clone();
+                let name = draft.name.clone();
+                self.core.create_bot(bot, draft, opening, move |tx| {
+                    if name_taken(tx, &name, Some(&new_bot))? {
+                        return Err(StoreError::Io(io::Error::other("Bot name already taken")));
+                    }
+                    let selected = match model_access {
+                        Some(port) => port.assign_proposal_model(tx, &new_bot, requested.as_deref(), now)?,
+                        None => None,
+                    };
+                    if selected.is_none() {
+                        let text = "I need a model. Choose one in Bot settings.";
+                        let message = json!({
+                            "kind":"assistant_message","turnId":format!("turn_{}",store::short_hex_12()),
+                            "parts":[{"id":"reply","kind":"text","text":text}]
+                        });
+                        store::append_conversation_item_tx(
+                            tx, &new_bot, "assistant_message", None, &message, now, Some(text), true,
+                        )?;
+                    }
+                    let result = Settled::Created {
+                        bot_id:new_bot,
+                        model_id:selected,
+                        needs_sign_in:None,
+                    };
+                    settle(tx, &id, version, &by, now, json!(result))
+                }).await.map(|_|()).map_err(|err| StoreError::Io(io::Error::other(err)))
+            }
+        };
+        let latest = self.core.turn_store.get_decision_card(&card.id).await?;
+        let Some(latest) = latest else {
+            return Ok(reject("not_found", "Open the conversation again."));
+        };
+        if latest.status == "answered" {
+            let result = self.replay_new_bot(latest).await?;
+            if saved.is_ok()
+                && let CardAnswer::Answered { bot, card, .. } = &result
+            {
+                self.emit_card_updated(card, bot);
+                self.emit_bots_updated().await;
+            }
+            return Ok(result);
+        }
+        if latest.status != "pending" {
+            return Ok(CardAnswer::Rejected {
+                reason: "expired",
+                detail: None,
+                card: Some(latest),
+            });
+        }
+        let detail = if saved
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("Bot name already taken"))
+        {
+            "That Bot name is taken. Ask for another name or free the name and try again."
+        } else {
+            "The Bot was not created, and nothing was changed. Check the computer and try again."
+        };
+        Ok(reject("invalid_answer", detail))
+    }
+
+    async fn replay_new_bot(&self, card: DecisionCardView) -> Result<CardAnswer, TurnCommandError> {
+        let Some(bot) = self.core.bot_store.get_bot(&card.bot_id).await? else {
+            return Ok(CardAnswer::Rejected {
+                reason: "not_found",
+                detail: None,
+                card: None,
+            });
+        };
+        Ok(CardAnswer::Answered {
+            card,
+            bot: Box::new(bot),
+            turn: None,
+        })
+    }
+}
+
+fn settle(
+    conn: &Connection,
+    id: &sigo_types::id::DecisionCardId,
+    version: u32,
+    by: &str,
+    now: i64,
+    answer: Value,
+) -> Result<(), StoreError> {
+    let changed = conn.execute(
+        "UPDATE bot_decision_cards SET status='answered', version=version+1, answer_json=?1,
+         answered_by=?2, updated_at=?3, settled_at=?3
+         WHERE id=?4 AND version=?5 AND status='pending'",
+        params![answer.to_string(), by, now, id.as_str(), version],
+    )?;
+    if changed != 1 {
+        return Err(StoreError::Io(io::Error::other("Proposal already settled")));
+    }
+    Ok(())
+}

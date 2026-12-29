@@ -326,6 +326,7 @@ export {
 export * from "./contract/agent-request-view.ts";
 export * from "./contract/answering-view.ts";
 export * from "./contract/decision-card-view.ts";
+export * from "./contract/new-bot.ts";
 export * from "./contract/failed-question-view.ts";
 export * from "./contract/review-view.ts";
 export {
