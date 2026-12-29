@@ -56,6 +56,12 @@ async function clear(storage: DurableObjectStorage) {
   );
 }
 export class DrillStore extends WorkspaceStore {
+  protected override async hasPermanentPurge(id: string) {
+    return id !== target && id !== control;
+  }
+  protected override async verifiedRoster(workspaceId: string) {
+    return roster(workspaceId);
+  }
   override async syncRosterFromD1(workspaceId: string) {
     await this.pushRoster(roster(workspaceId));
     return true;

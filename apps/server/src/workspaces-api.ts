@@ -18,7 +18,7 @@ import { PROJECTS_RESOLVE_PATH, readWorkspaceSyncRoute } from "@sigo/workspaces/
 import { handleWorkspacesRequest, type WorkspaceEntitlement } from "@sigo/workspaces/server";
 
 import type { CollabRoom } from "./collab-room.ts";
-import type { Database } from "./database.ts";
+import { openDatabase, type Database } from "./database.ts";
 import { createWorkspaceStorePort, type WorkspaceStore } from "./workspace-store.ts";
 import { handleWorkspaceAttachmentApi } from "./workspaces-api-attachments.ts";
 import { handleCollabRoomApi } from "./workspaces-api-collab.ts";
@@ -54,6 +54,7 @@ export async function handleWorkspacesApi(
     config: AccountServiceConfig;
     entitlement: WorkspaceEntitlement;
     email: EmailSender;
+    grants: DurableObjectNamespace<import("./workspace-grants.ts").WorkspaceGrants>;
     workspaceStore: DurableObjectNamespace<WorkspaceStore>;
     collabRooms: DurableObjectNamespace<CollabRoom>;
     cloudStorage: R2Bucket;
@@ -127,7 +128,9 @@ export async function handleWorkspacesApi(
   }
   const response =
     (await handleWorkspacesRequest(request, {
-      db,
+      // The command handler holds an intent while reading its own unconfirmed D1 writes.
+      db: openDatabase(db.$client),
+      grants: (id) => deps.grants.getByName(id),
       accountId: (await accounts.authenticate(request))?.accountId,
       entitlement,
       memberProfiles: (accountIds) => readAccountProfiles(db, accountIds),
@@ -136,7 +139,7 @@ export async function handleWorkspacesApi(
       notifyInvitationPush: workspaceInvitationPushSender(db, config, expoAccessToken),
       notifyTransferPush: workspaceTransferPushSender(db, config, expoAccessToken),
       buildJoinUrl: (token) => invitationJoinUrl(config, token),
-      workspaceStore: createWorkspaceStorePort(workspaceStore),
+      workspaceStore: createWorkspaceStorePort(workspaceStore, deps.grants),
       refreshMentionSummary: (workspaceId, accountId) =>
         workspaceStore.getByName(workspaceId).refreshMentionSummary(workspaceId, accountId),
       now: () => Date.now(),

@@ -37,12 +37,14 @@ export { CloudEnvironmentDO } from "./cloud-environment.ts";
 export { CollabRoom } from "./collab-room.ts";
 export { ExplainerReportIntake } from "./explainer-report-intake.ts";
 export { ExplainerStore } from "./explainer-store.ts";
+export { WorkspaceGrants } from "./workspace-grants.ts";
 export { WorkspaceStore } from "./workspace-store.ts";
 export type { RelayControlPort } from "./relay-control.ts";
 
 /** Bindings of the API role (ADR-0040), shared by `sigo-server` and the self-host Worker. */
 export interface ApiEnv extends ApnsBindings, EmailEnv, ExplainerModerationBindings {
   CLOUD_ENVIRONMENT: DurableObjectNamespace<CloudEnvironmentDO>;
+  WORKSPACE_GRANTS: DurableObjectNamespace<import("./workspace-grants.ts").WorkspaceGrants>;
   WORKSPACE_STORE: DurableObjectNamespace<WorkspaceStore>;
   COLLAB_ROOM: DurableObjectNamespace<CollabRoom>;
   SIGO_EXPLAINERS_ENABLED?: string;
@@ -95,7 +97,9 @@ function buildApiContext(
   relay: RelayControlPort,
   options: ApiOptions,
 ): ApiContext {
-  const db = openDatabase(env.DB);
+  const db = Object.assign(openDatabase(env.DB), {
+    verifiedRoster: (id: string) => env.WORKSPACE_GRANTS.getByName(id).roster(id),
+  });
   const cloud: CloudApiDeps = {
     db,
     cloudEnvironments: env.CLOUD_ENVIRONMENT,

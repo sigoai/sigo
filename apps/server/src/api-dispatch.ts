@@ -254,6 +254,7 @@ export const SERVICE_API_ROUTES: readonly ServiceApiRoute[] = [
         config,
         entitlement: workspaceEntitlement,
         email,
+        grants: env.WORKSPACE_GRANTS,
         workspaceStore: env.WORKSPACE_STORE,
         collabRooms: env.COLLAB_ROOM,
         cloudStorage: env.CLOUD_STORAGE,

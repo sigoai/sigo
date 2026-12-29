@@ -55,6 +55,7 @@ const WORKSPACE_HOME = [
   /^apps\/mobile\/src\/workspaces\//,
   /^apps\/server\/src\/workspaces-api(?:-.+)?\.ts$/,
   /^apps\/server\/src\/workspace-explainer-(?:sharing|comments|copies)\.ts$/,
+  /^apps\/server\/src\/workspace-grant(?:s|-state)\.ts$/,
   /^apps\/server\/src\/workspace-store(?:-.+)?\.ts$/,
   /^apps\/server\/src\/workspace-sync-(?:contract|steps)\.ts$/,
   /^apps\/server\/src\/collab-room\.ts$/,

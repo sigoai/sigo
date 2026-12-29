@@ -17,7 +17,25 @@ import { workspaceKeyAliases, workspaceMemberships, workspaces } from "./schema.
 // Shared D1 reads and SQL fragments for the Workspace store modules: the Workspace view, key and limit predicates, and the
 // refusal rules every versioned write starts with.
 
-export type WorkspacesDatabase = DrizzleD1Database<Record<string, unknown>>;
+export type WorkspacesDatabase = DrizzleD1Database<Record<string, unknown>> & {
+  verifiedRoster?: (
+    id: string,
+  ) => Promise<import("../application/workspace-store-port.ts").WorkspaceRosterSnapshot | null>;
+};
+
+async function currentMemberships<T extends { id: string }>(
+  db: WorkspacesDatabase,
+  accountId: string,
+  rows: T[],
+) {
+  const { verifiedRoster } = db;
+  if (!verifiedRoster) return rows;
+  const rosters = await Promise.all(rows.map((row) => verifiedRoster(row.id)));
+  return rows.filter(
+    (_, i) =>
+      rosters[i]?.deletedAt === null && rosters[i]?.members.some((m) => m.accountId === accountId),
+  );
+}
 
 /** Who writes and when; every Workspace write takes one. */
 export interface WriteContext {
@@ -95,7 +113,7 @@ export async function listWorkspaces(
   const rows = await workspaceView(db, accountId)
     .where(isNull(workspaces.deletedAt))
     .orderBy(asc(workspaces.createdAt), asc(workspaces.id));
-  return rows.map(toWorkspace);
+  return (await currentMemberships(db, accountId, rows)).map(toWorkspace);
 }
 
 /** A live Workspace the Account is an active member of, with what a cross-Workspace read needs to reach its store. */
@@ -111,7 +129,7 @@ export async function listMemberWorkspaceRosters(
   db: WorkspacesDatabase,
   accountId: string,
 ): Promise<MemberWorkspaceRoster[]> {
-  return db
+  const rows = await db
     .select({
       id: workspaces.id,
       rosterVersion: workspaces.rosterVersion,
@@ -121,6 +139,7 @@ export async function listMemberWorkspaceRosters(
     .from(workspaceMemberships)
     .innerJoin(workspaces, eq(workspaces.id, workspaceMemberships.workspaceId))
     .where(and(eq(workspaceMemberships.accountId, accountId), isNull(workspaces.deletedAt)));
+  return currentMemberships(db, accountId, rows);
 }
 
 /** A live Workspace the Account is a member of, or undefined for non-members, deleted Workspaces, and unknown ids alike. */
@@ -132,7 +151,9 @@ export async function findWorkspace(
   const [row] = await workspaceView(db, accountId).where(
     and(eq(workspaces.id, workspaceId), isNull(workspaces.deletedAt)),
   );
-  return row ? toWorkspace(row) : undefined;
+  return row && (await currentMemberships(db, accountId, [row])).length
+    ? toWorkspace(row)
+    : undefined;
 }
 
 /**
@@ -289,5 +310,5 @@ export async function findWorkspacesByKeyOrAlias(
     }
   }
 
-  return matches;
+  return currentMemberships(db, accountId, matches);
 }

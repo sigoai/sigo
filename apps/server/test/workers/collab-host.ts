@@ -1,3 +1,4 @@
+export { WorkspaceGrants } from "../../src/api.ts";
 import { formatCollabRoomObjectName, type CollabRoomMetricEvent } from "@sigo/collab/schema";
 import { createWorkspaceDocumentsModule } from "@sigo/documents/server";
 import type { NamespaceMigrationSet } from "@sigo/sqlite-store";

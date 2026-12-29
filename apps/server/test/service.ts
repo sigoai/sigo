@@ -13,6 +13,7 @@ import { unstable_getMiniflareWorkerOptions } from "wrangler";
 import { z } from "zod";
 
 import { applyMigrations, applyPendingMigrations } from "./d1.ts";
+import { bindGrantFixtures, grantFixtureWorker } from "./grant-fixtures.ts";
 
 const STARTUP_TIMEOUT_MS = 20_000;
 const SERVER = "sigo-server";
@@ -297,6 +298,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
             bindings,
             ...outboundOptions,
           },
+          grantFixtureWorker,
         ],
       };
     }
@@ -361,6 +363,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
       workers: [
         server,
         relay,
+        grantFixtureWorker,
         ...(options.bindings?.SIGO_PUBLIC_EXPLAINERS_ORIGIN
           ? [
               {
@@ -530,7 +533,12 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
       };
       await relay.restoreRetiredHost(generation);
     },
-    d1: () => currentWorker().getD1Database("DB", SERVER),
+    d1: async () => {
+      const worker = currentWorker();
+      const db = await worker.getD1Database("DB", SERVER);
+      bindGrantFixtures(db, worker);
+      return db;
+    },
     r2: () => currentWorker().getR2Bucket("CLOUD_STORAGE", SERVER),
     get miniflare() {
       return currentWorker();

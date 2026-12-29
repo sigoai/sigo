@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import { openDatabase } from "../src/database.ts";
 import { createTestAccount, type TestAccount } from "./accounts.ts";
+import { certifyGrantChange } from "./grant-fixtures.ts";
 import { startService, type TestService } from "./service.ts";
 import { addWorkspaceMember } from "./workspaces.ts";
 
@@ -80,12 +81,13 @@ async function addMember(svc: TestService, workspaceId: unknown, account: TestAc
 }
 
 async function backdate(svc: TestService, workspaceId: unknown, ago: number) {
-  await (
-    await svc.d1()
-  )
-    .prepare("UPDATE workspaces SET deleted_at = ? WHERE id = ?")
-    .bind(Date.now() - ago, workspaceId)
-    .run();
+  const d1 = await svc.d1();
+  await certifyGrantChange(d1, workspaceId, () =>
+    d1
+      .prepare("UPDATE workspaces SET deleted_at = ? WHERE id = ?")
+      .bind(Date.now() - ago, workspaceId)
+      .run(),
+  );
 }
 
 async function scheduled(svc: TestService) {

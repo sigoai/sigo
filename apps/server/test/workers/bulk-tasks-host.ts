@@ -1,3 +1,4 @@
+export { WorkspaceGrants } from "../../src/api.ts";
 import { allocateManualOrderKeys } from "@sigo/tasks/contract";
 import { z } from "zod";
 

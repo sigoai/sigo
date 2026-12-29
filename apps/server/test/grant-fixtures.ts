@@ -1,0 +1,73 @@
+import type { Miniflare, WorkerOptions } from "miniflare";
+
+// An isolated, non-routed Worker holds the same internal grant RPC as the API. Synthetic
+// rows inserted by fixtures must go through explicit baseline/review, never lazy trust.
+export const grantFixtureWorker = {
+  name: "grant-fixture",
+  modules: true,
+  compatibilityDate: "2026-02-01",
+  durableObjects: {
+    GRANTS: { className: "WorkspaceGrants", scriptName: "sigo-server", useSQLite: true },
+  },
+  script: `export default {async fetch(request,env){
+ const {id,operation,token,actor,subject,applied}=await request.json();
+ const journal=env.GRANTS.getByName(id);
+ if(operation==="current")return Response.json(Boolean(await journal.current(id)));
+ if(operation==="finish"){
+ const proposal=await journal.proposal(id);
+ try {await journal.finish(id,token,applied??true,proposal?.digest);} catch(error){return new Response(error.message,{status:409});}
+ return new Response("ok");
+ }
+ if(operation==="evidence")return Response.json(await journal.evidence(id));
+ const result=await journal.begin(id,operation,actor??null,subject);
+ return new Response(result,{status:result?200:409});
+ }}`,
+} satisfies WorkerOptions;
+
+const workers = new WeakMap<object, Miniflare>();
+export function bindGrantFixtures(d1: object, worker: Miniflare) {
+  workers.set(d1, worker);
+}
+export async function grantRpc(
+  d1: object,
+  id: unknown,
+  operation: string,
+  options: {
+    actor?: string | null;
+    subject?: string | undefined;
+    token?: string;
+    applied?: boolean | undefined;
+  } = {},
+) {
+  const worker = workers.get(d1);
+  if (!worker) throw new Error("Grant fixture requires a Service");
+  const fixture = await worker.getWorker("grant-fixture");
+  const response = await fixture.fetch("https://fixture.test/", {
+    method: "POST",
+    body: JSON.stringify({ id, operation, ...options }),
+  });
+  if (!response.ok)
+    throw new Error("Grant fixture failed: " + operation + " " + (await response.text()));
+  return response.text();
+}
+export async function certifyGrantChange(d1: object, id: unknown, write: () => Promise<unknown>) {
+  const token = await grantRpc(d1, id, "reviewedRepair");
+  await write();
+  await grantRpc(d1, id, "finish", { token });
+}
+
+export async function certifyBaseline(d1: object, id: string) {
+  const token = await grantRpc(d1, id, "baseline");
+  await grantRpc(d1, id, "finish", { token });
+}
+
+export function fixtureGrants(d1: object) {
+  return () => ({
+    current: async (id: string) => (await grantRpc(d1, id, "current")) === "true",
+    begin: (id: string, operation: string, actor: string | null, subject?: string) =>
+      grantRpc(d1, id, operation, { actor, subject }),
+    finish: async (id: string, token: string, applied?: boolean) => {
+      await grantRpc(d1, id, "finish", { token, applied });
+    },
+  });
+}

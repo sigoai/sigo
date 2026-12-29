@@ -10,6 +10,7 @@ import {
 } from "../infrastructure/workspace-deletion-store.ts";
 import { findWorkspace, listWorkspaces } from "../infrastructure/workspace-queries.ts";
 import { createWorkspace, updateWorkspace } from "../infrastructure/workspace-store.ts";
+import { grantChange, requireGrants, verifiedRows } from "./grant-control.ts";
 import {
   effectsOf,
   refusalError,
@@ -40,37 +41,67 @@ export const workspaceLifecycleRoutes: Pick<
 > = {
   create: writer.create.handler(async ({ input, context, errors }) => {
     const workspace = settle(
-      await createWorkspace(context.db, context.write, input, context.entitlement),
+      await createWorkspace(
+        context.db,
+        { ...context.write, grants: context.grants },
+        input,
+        context.entitlement,
+      ),
       errors,
     );
     await syncStoreSnapshot(context, workspace.id, "init");
     return workspace;
   }),
-  list: authed.list.handler(({ context }) => listWorkspaces(context.db, context.accountId)),
+  list: authed.list.handler(async ({ context }) =>
+    verifiedRows(context, await listWorkspaces(context.db, context.accountId), (r) => r.id),
+  ),
   get: authed.get.handler(async ({ input, context, errors }) => {
+    await requireGrants(context, input.id);
     const workspace = await findWorkspace(context.db, context.accountId, input.id);
     if (!workspace) throw errors.NOT_FOUND();
     return workspace;
   }),
   update: writer.update.handler(async ({ input, context, errors }) => {
-    const workspace = settle(await updateWorkspace(context.db, context.write, input), errors);
+    const workspace = settle(
+      await grantChange(
+        context,
+        input.id,
+        "updateWorkspace",
+        () => updateWorkspace(context.db, context.write, input),
+        JSON.stringify([input.key ?? null, input.membersCanInvite ?? null]),
+      ),
+      errors,
+    );
     if (input.key !== undefined) await syncStoreSnapshot(context, workspace.id, "roster");
     return workspace;
   }),
   delete: writer.delete.handler(async ({ input, context, errors }) => {
-    const workspace = settle(await deleteWorkspace(context.db, context.write, input), errors);
+    const workspace = settle(
+      await grantChange(context, input.id, "deleteWorkspace", () =>
+        deleteWorkspace(context.db, context.write, input),
+      ),
+      errors,
+    );
     await syncStoreSnapshot(context, workspace.id, "deleted");
     return workspace;
   }),
-  listDeleted: authed.listDeleted.handler(({ context }) =>
-    listDeletedWorkspaces(context.db, context.accountId, context.now()),
+  listDeleted: authed.listDeleted.handler(async ({ context }) =>
+    verifiedRows(
+      context,
+      await listDeletedWorkspaces(context.db, context.accountId, context.now()),
+      (r) => r.id,
+    ),
   ),
   collaborators: authed.collaborators.handler(({ context }) =>
-    listWorkspaceCollaborators(context.db, context.memberProfiles, context.accountId),
+    listWorkspaceCollaborators(context.db, context.memberProfiles, context.accountId, (id) =>
+      context.grants(id).current(id),
+    ),
   ),
   restore: writer.restore.handler(async ({ input, context, errors }) => {
     const workspace = settle(
-      await restoreWorkspace(context.db, context.write, input.id, context.entitlement),
+      await grantChange(context, input.id, "restoreWorkspace", () =>
+        restoreWorkspace(context.db, context.write, input.id, context.entitlement),
+      ),
       errors,
     );
     await syncStoreSnapshot(context, workspace.id, "restored");
@@ -78,15 +109,17 @@ export const workspaceLifecycleRoutes: Pick<
   }),
   // Leaving frees a join quota slot and is available to both Members and Guests regardless of write entitlement.
   leave: authed.leave.handler(async ({ input, context, errors }) => {
-    const result = await leaveWorkspace(
-      context.db,
-      effectsOf(context),
-      {
-        accountId: context.accountId,
-        now: context.now(),
-        accountNotDeleting: context.accountNotDeleting(context.accountId),
-      },
-      input.id,
+    const result = await grantChange(context, input.id, "leaveWorkspace", () =>
+      leaveWorkspace(
+        context.db,
+        effectsOf(context),
+        {
+          accountId: context.accountId,
+          now: context.now(),
+          accountNotDeleting: context.accountNotDeleting(context.accountId),
+        },
+        input.id,
+      ),
     );
     if (result.ok) {
       if (result.left) await syncStoreSnapshot(context, input.id, "roster");

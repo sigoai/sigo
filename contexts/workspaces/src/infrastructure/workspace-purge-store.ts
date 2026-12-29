@@ -57,7 +57,6 @@ export async function queueLateWorkspacePurge(
 async function deliver(db: WorkspacesDatabase, store: WorkspaceStorePort, delivery: Delivery) {
   const { id, workspaceId, token } = delivery;
   if (token !== null) {
-    if (!store.finishPurge) throw new Error("Workspace grant confirmation is unavailable");
     await store.finishPurge(workspaceId, token);
     await db
       .update(workspaceCleanupDeliveries)
@@ -128,9 +127,9 @@ async function resume(
   const row = intentSchema.parse(JSON.parse(entry.intent) as unknown);
   const { workspaceId, id } = entry;
   const { accountId } = row;
-  const token = await store.beginPurge?.(workspaceId, accountId, id);
+  const token = await store.beginPurge(workspaceId, accountId, id);
   if (token === null) throw new Error("Could not verify Workspace grants before cleanup");
-  const delivery = { ...entry, token: token ?? null, intent: null };
+  const delivery = { ...entry, token, intent: null };
   const active = and(
     eq(workspaceCleanupDeliveries.id, id),
     eq(workspaceCleanupDeliveries.intent, entry.intent),

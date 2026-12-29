@@ -50,13 +50,14 @@ describe("自建一体包", () => {
         { name: "ENVIRONMENT_RELAY", class_name: "EnvironmentRelay" },
         { name: "CLOUD_ENVIRONMENT", class_name: "CloudEnvironmentDO" },
         { name: "WORKSPACE_STORE", class_name: "WorkspaceStore" },
+        { name: "WORKSPACE_GRANTS", class_name: "WorkspaceGrants" },
         { name: "COLLAB_ROOM", class_name: "CollabRoom" },
         { name: "EXPLAINER_STORE", class_name: "ExplainerStore" },
       ],
     });
     assert.deepEqual(
       (config["migrations"] as { tag: string }[]).map(({ tag }) => tag),
-      ["v1", "v2", "v3", "v4", "v5", "v6"],
+      ["v1", "v2", "v3", "v4", "v5", "v6", "v7"],
     );
     // Empty strings mean fail-closed: the button prompts for each field, and account routes stay disabled until filled.
     assert.deepEqual(config["vars"], { SIGO_WEB_ORIGIN: "", SIGO_SERVICE_ORIGIN: "" });

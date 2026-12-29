@@ -31,7 +31,7 @@ async function forgetAccountServiceState(db: Database, storage: R2Bucket, accoun
 
 export async function purgeAccountData(
   db: Database,
-  env: Pick<ApiEnv, "EXPLAINER_STORE" | "CLOUD_STORAGE" | "WORKSPACE_STORE">,
+  env: Pick<ApiEnv, "EXPLAINER_STORE" | "CLOUD_STORAGE" | "WORKSPACE_STORE" | "WORKSPACE_GRANTS">,
   relay: RelayControlPort,
   accountId: string,
 ): Promise<void> {
@@ -41,5 +41,9 @@ export async function purgeAccountData(
     fenceLink: (id, generation) => relay.fenceLink(id, generation),
     disconnectLink: (id, generation) => relay.disconnectLink(id, generation),
   });
-  await purgeAccountWorkspaces(db, accountId, createWorkspaceStorePort(env.WORKSPACE_STORE));
+  await purgeAccountWorkspaces(
+    db,
+    accountId,
+    createWorkspaceStorePort(env.WORKSPACE_STORE, env.WORKSPACE_GRANTS),
+  );
 }

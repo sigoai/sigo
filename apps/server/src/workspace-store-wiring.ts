@@ -53,6 +53,7 @@ export function readStoreRequest(headers: Headers) {
 }
 
 export interface WorkspaceStoreBindings {
+  WORKSPACE_GRANTS: DurableObjectNamespace<import("./workspace-grants.ts").WorkspaceGrants>;
   DB: D1Database;
   CLOUD_STORAGE?: R2Bucket;
   EXPLAINER_CONTENT?: R2Bucket;
@@ -83,7 +84,7 @@ export function parseAttachment(ws: WebSocket): SocketAttachment | null {
  * through `WorkspaceContentModule` without calling one another directly.
  */
 export function defaultWorkspaceContentModules(
-  env: WorkspaceStoreBindings,
+  env: Omit<WorkspaceStoreBindings, "WORKSPACE_GRANTS">,
 ): readonly WorkspaceContentModule[] {
   return [
     createTasksWorkspaceModule({
@@ -185,8 +186,12 @@ export function createWorkspaceStoreKernel(input: {
 /** Creates the in-process `WorkspaceStorePort` bridging D1 control-plane commits into each Workspace's DO. */
 export function createWorkspaceStorePort(
   namespace: DurableObjectNamespace<WorkspaceStore>,
+  grants: WorkspaceStoreBindings["WORKSPACE_GRANTS"],
 ): WorkspaceStorePort {
   return {
+    beginPurge: (id, accountId, operationId) =>
+      grants.getByName(id).begin(id, "purge", accountId ?? null, operationId),
+    finishPurge: (id, token) => grants.getByName(id).finish(id, token),
     initWorkspace: (snapshot) => namespace.getByName(snapshot.workspaceId).initWorkspace(snapshot),
     pushRoster: (snapshot) => namespace.getByName(snapshot.workspaceId).pushRoster(snapshot),
     notifyWorkspaceDeleted: (snapshot) =>

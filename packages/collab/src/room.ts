@@ -194,14 +194,19 @@ export abstract class BaseCollabRoom<
 
   override isReadOnly(connection: Connection): boolean {
     const state = readConnectionState(connection);
-    if (!state) return true;
-    return state.role === "guest" || state.entityDeleted === true;
+    return !state || state.role === "guest" || state.entityDeleted === true;
   }
 
   override handleMessage(connection: Connection, message: WSMessage): void {
     const reserveWrite = this.taskRoomWriteReservation();
-    const handle = () =>
-      handleRoomMessage(
+    const handle = async () => {
+      const state = readConnectionState(connection);
+      const identity = this.resolveIdentity();
+      if (!state || !identity) return connection.close(1008, "invalid_session");
+      const admission = await this.admitMember(identity, state.accountId);
+      if (!admission.allowed || admission.role !== state.role)
+        return connection.close(1013, "membership_changed");
+      return handleRoomMessage(
         {
           getDocument: () => this.document,
           collabStorage: this.collabStorage,
@@ -219,10 +224,7 @@ export abstract class BaseCollabRoom<
         message,
         (conn, raw) => super.handleMessage(conn, raw),
       );
-    if (!reserveWrite) {
-      void handle();
-      return;
-    }
+    };
     this.ctx.waitUntil(
       this.taskWrites.enqueue(handle).catch(() => connection.close(1013, "room_write_unavailable")),
     );

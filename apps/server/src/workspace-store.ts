@@ -1,7 +1,6 @@
 import { RPCHandler as FetchRPCHandler } from "@orpc/server/fetch";
 import { HibernationPlugin } from "@orpc/server/hibernation";
 import { RPCHandler as WebSocketRPCHandler } from "@orpc/server/websocket";
-import { readAccountProfiles } from "@sigo/accounts/server";
 import type { CollabRevisionDetail, CollabRevisionSummary } from "@sigo/collab/schema";
 import type { CollabAttachmentRefStore, CollabRevisionStore } from "@sigo/collab/server";
 import { markMentionSummary } from "@sigo/comments/server";
@@ -16,7 +15,6 @@ import {
 } from "@sigo/workspaces/contract";
 import {
   buildInitialSyncEvents,
-  readWorkspaceRosterSnapshot,
   readWorkspacePurge,
   WorkspaceStoreError,
   workspaceSyncRouter,
@@ -46,6 +44,7 @@ import {
   type RecordCollabRevisionInput,
   type TaskDescriptionWrite,
 } from "./workspace-store-collab.ts";
+import { applyVerifiedRoster, assertVerifiedRoster } from "./workspace-store-roster.ts";
 import {
   createWorkspaceStoreKernel,
   defaultWorkspaceContentModules,
@@ -79,7 +78,6 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
   private readonly httpRpcHandler: FetchRPCHandler<WorkspaceSyncRpcContext>;
   private permanentlyDeleted = false;
   private migratedInInstance = false;
-  private syncedD1InInstance = false;
 
   protected contentModules(env: WorkspaceStoreBindings): readonly WorkspaceContentModule[] {
     return defaultWorkspaceContentModules(env);
@@ -105,7 +103,6 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
       now: () => this.now(),
       resetPurgedState: () => {
         this.migratedInInstance = false;
-        this.syncedD1InInstance = false;
       },
     });
     this.wsRpcHandler = new WebSocketRPCHandler(workspaceSyncRouter, {
@@ -114,17 +111,17 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
     this.httpRpcHandler = new FetchRPCHandler(workspaceSyncRouter);
   }
 
+  protected async hasPermanentPurge(id: string): Promise<boolean> {
+    return Boolean(await readWorkspacePurge(openDatabase(this.env.DB), id));
+  }
+
   /** Ensures SQLite migrations run once inside `blockConcurrencyWhile` before any read or write. */
   private async ensureMigrated(forPurge = false): Promise<void> {
     if (!forPurge && this.permanentlyDeleted) throw new Error("Workspace permanently deleted");
     if (this.migratedInInstance) return;
     await this.ctx.blockConcurrencyWhile(async () => {
       const id = this.ctx.id.name;
-      if (
-        !forPurge &&
-        (this.permanentlyDeleted ||
-          (id && (await readWorkspacePurge(openDatabase(this.env.DB), id))))
-      )
+      if (!forPurge && (this.permanentlyDeleted || (id && (await this.hasPermanentPurge(id)))))
         throw new Error("Workspace permanently deleted");
       if (this.migratedInInstance) return;
       await this.kernel.migrateAndSyncAlarms();
@@ -134,19 +131,20 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
     });
   }
 
-  /**
-   * Ensures migrations have run and reconciles the local roster against D1 when waking cold
-   * or when the caller reports a newer `expectedRosterVersion`.
-   */
-  protected async ensureReady(workspaceId: string, expectedRosterVersion?: number): Promise<void> {
-    await this.ensureMigrated();
-    const localVersion = this.kernel.getRosterVersion();
-    const needsSync =
-      !this.syncedD1InInstance ||
-      localVersion === 0 ||
-      (expectedRosterVersion !== undefined && expectedRosterVersion > localVersion);
+  protected async verifiedRoster(id: string): Promise<WorkspaceRosterSnapshot> {
+    if (this.ctx.id.name !== id) throw new Error("Wrong Workspace identity");
+    const proof = await this.env.WORKSPACE_GRANTS.getByName(id).roster(id);
+    if (!proof) throw new WorkspaceStoreError("NOT_FOUND", "Workspace grants unavailable.");
+    return proof;
+  }
 
-    if (needsSync) await this.syncRosterFromD1(workspaceId);
+  /** Verify even on a warm socket. An equal version alone cannot attest a restored roster. */
+  protected async ensureReady(workspaceId: string, expectedRosterVersion?: number): Promise<void> {
+    const current = await this.verifiedRoster(workspaceId);
+    await this.ensureMigrated();
+    if (current.rosterVersion > this.kernel.getRosterVersion())
+      await this.syncRosterFromD1(workspaceId);
+    assertVerifiedRoster(this.kernel, this.store, current, expectedRosterVersion);
   }
 
   async refreshMentionSummary(workspaceId: string, accountId: string) {
@@ -156,38 +154,36 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
     });
   }
 
-  private async acceptRoster(snapshot: WorkspaceRosterSnapshot, init = false): Promise<void> {
-    const id = this.ctx.id.name;
-    if (
-      !id ||
-      snapshot.workspaceId !== id ||
-      (await readWorkspacePurge(openDatabase(this.env.DB), id))
-    )
-      throw new Error("Workspace roster no longer valid");
-    await this.ensureMigrated();
-    await this.kernel.applyRosterSnapshot(snapshot, init ? { init: true } : undefined);
-    this.syncedD1InInstance = true;
-  }
-
   async initWorkspace(snapshot: WorkspaceRosterSnapshot): Promise<void> {
-    await this.acceptRoster(snapshot, true);
+    await this.pushRoster(snapshot);
   }
 
   async pushRoster(snapshot: WorkspaceRosterSnapshot): Promise<void> {
-    await this.acceptRoster(snapshot);
+    if (
+      this.ctx.id.name !== snapshot.workspaceId ||
+      (await this.hasPermanentPurge(snapshot.workspaceId))
+    )
+      throw new Error("Workspace roster no longer valid");
+    const current = await this.verifiedRoster(snapshot.workspaceId);
+    await this.ensureMigrated();
+    await applyVerifiedRoster(this.kernel, this.env.DB, current, snapshot);
   }
 
   async notifyWorkspaceDeleted(snapshot: WorkspaceRosterSnapshot): Promise<void> {
-    await this.acceptRoster(snapshot);
+    await this.pushRoster(snapshot);
   }
 
   async notifyWorkspaceRestored(snapshot: WorkspaceRosterSnapshot): Promise<void> {
-    await this.acceptRoster(snapshot);
+    await this.pushRoster(snapshot);
   }
 
   async notifyWorkspacePurged(): Promise<void> {
     const id = this.ctx.id.name;
-    if (!id || !(await readWorkspacePurge(openDatabase(this.env.DB), id)))
+    if (
+      !id ||
+      !(await this.hasPermanentPurge(id)) ||
+      !(await this.env.WORKSPACE_GRANTS.getByName(id).confirmedPurge(id))
+    )
       throw new Error("Missing permanent Workspace purge decision");
     this.permanentlyDeleted = true;
     await this.exclusiveExplainerStorage(async () => {
@@ -200,14 +196,7 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
 
   async syncRosterFromD1(workspaceId: string): Promise<boolean> {
     await this.ensureMigrated();
-    const localVersion = this.kernel.getRosterVersion();
-    const db = openDatabase(this.env.DB);
-    const snapshot = await readWorkspaceRosterSnapshot(db, workspaceId, (ids) =>
-      readAccountProfiles(db, ids),
-    );
-    this.syncedD1InInstance = true;
-    if (!snapshot) return false;
-    return this.kernel.applyRosterSnapshot(snapshot, { init: localVersion === 0 });
+    return applyVerifiedRoster(this.kernel, this.env.DB, await this.verifiedRoster(workspaceId));
   }
 
   /** Runs an on-demand module query (e.g. `tasks.resolveByNumber`) in-process from `sigo-server`, returning JSON. */
@@ -413,7 +402,12 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
       ws.close(1008, "invalid_session");
       return;
     }
-    await this.ensureReady(attachment.workspaceId);
+    try {
+      await this.ensureReady(attachment.workspaceId);
+    } catch {
+      ws.close(1013, "grants_unavailable");
+      return;
+    }
     const currentRole = this.kernel.getMemberRole(attachment.accountId);
     if (!currentRole) {
       ws.close(4403, "member_removed");

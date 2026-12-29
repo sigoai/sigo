@@ -541,16 +541,12 @@ describe("WorkspaceStore sync protocol (Seam 1)", () => {
       await expect.poll(() => revoked, { timeout: 2_000 }).toBe(true);
       expect(memberSession.getCollection(tasksCollectionDescriptor).list()).toEqual([]);
 
-      // Simulate direct D1 membership addition + roster_version bump WITHOUT pushing to DO,
+      // Commit membership evidence without pushing to the store,
       // plus restart the Worker so the DO wakes cold and self-heals from D1.
       await addWorkspaceMember(d1, workspace.id, directMember, {
         role: "member",
         invitedBy: owner,
       });
-      await d1
-        .prepare("UPDATE workspaces SET roster_version = roster_version + 1 WHERE id = ?")
-        .bind(workspace.id)
-        .run();
 
       await service.restart();
 

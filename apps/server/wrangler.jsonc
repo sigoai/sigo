@@ -27,6 +27,7 @@
     "bindings": [
       { "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" },
       { "name": "WORKSPACE_STORE", "class_name": "WorkspaceStore" },
+      { "name": "WORKSPACE_GRANTS", "class_name": "WorkspaceGrants" },
       { "name": "COLLAB_ROOM", "class_name": "CollabRoom" },
       { "name": "EXPLAINER_STORE", "class_name": "ExplainerStore" },
     ],
@@ -39,6 +40,7 @@
     { "tag": "v2", "new_sqlite_classes": ["WorkspaceStore"] },
     { "tag": "v3", "new_sqlite_classes": ["CollabRoom"] },
     { "tag": "v4", "new_sqlite_classes": ["ExplainerStore"] },
+    { "tag": "v5", "new_sqlite_classes": ["WorkspaceGrants"] },
   ],
   // Private RPC into live Relay state (statuses, link disconnects, webhook mailbox). Relay deploys first.
   "services": [
@@ -92,6 +94,7 @@
         "bindings": [
           { "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" },
           { "name": "WORKSPACE_STORE", "class_name": "WorkspaceStore" },
+          { "name": "WORKSPACE_GRANTS", "class_name": "WorkspaceGrants" },
           { "name": "COLLAB_ROOM", "class_name": "CollabRoom" },
           { "name": "EXPLAINER_STORE", "class_name": "ExplainerStore" },
         ],
@@ -135,6 +138,7 @@
         "bindings": [
           { "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" },
           { "name": "WORKSPACE_STORE", "class_name": "WorkspaceStore" },
+          { "name": "WORKSPACE_GRANTS", "class_name": "WorkspaceGrants" },
           { "name": "COLLAB_ROOM", "class_name": "CollabRoom" },
           { "name": "EXPLAINER_STORE", "class_name": "ExplainerStore" },
         ],

@@ -86,7 +86,7 @@ function readAttachmentUpload(request: Request): AttachmentUpload {
 function attachmentHeaders(object: R2ObjectBody): Headers {
   const stored = object.httpMetadata?.contentType ?? "";
   const headers = new Headers({
-    "Cache-Control": "private, max-age=3600",
+    "Cache-Control": "private, no-store",
     "Content-Security-Policy": "default-src 'none'; sandbox",
     "X-Content-Type-Options": "nosniff",
   });
