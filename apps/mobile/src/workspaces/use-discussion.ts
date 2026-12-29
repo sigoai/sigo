@@ -25,7 +25,7 @@ export function useDiscussion(
   target: Target,
   subject: CommentSubject,
   active: boolean,
-  visible: ReadonlySet<string>,
+  visible: ReadonlySet<string | null>,
   outbox: TaskOutbox,
 ) {
   const cache = useQueryClient();
@@ -122,7 +122,11 @@ export function useDiscussion(
     query.isFetchedAfterMount && !offline && query.isSuccess ? query.data?.unread : undefined;
   const unseen = unread?.comments.findIndex(({ id }) => !visible.has(id));
   const through =
-    unseen === undefined || unseen === -1 ? unread?.through : unread?.comments[unseen - 1]?.through;
+    unseen === undefined || unseen === -1
+      ? unread?.through
+      : unseen === 0 && visible.has(null)
+        ? (unread?.comments[0]?.through ?? 1) - 1
+        : unread?.comments[unseen - 1]?.through;
   // A mention can be below an unseen earlier reply. Read the visible comments independently.
   useEffect(() => {
     const shown =

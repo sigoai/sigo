@@ -12,9 +12,9 @@ import {
   type SubjectUpdate,
 } from "../contract/updates.ts";
 import { followSubject } from "./followers.ts";
-import { scheduleMention, stopMention } from "./mention-alerts.ts";
 import { markMentionSummary } from "./mention-outbox.ts";
 import type { CommentContext } from "./subject.ts";
+import { scheduleAlert, stopAlert } from "./waiting-alerts.ts";
 
 // What is new for whom (ADR-0112). A row is written to the change log for its person only, and nobody
 // else is told that it is theirs (ADR-0113).
@@ -200,8 +200,7 @@ function emitUpdates(
     if (JSON.stringify(update) === JSON.stringify(known)) continue;
     emitUpdate(ctx, accountId, key, update);
     if (isWaiting(known) || isWaiting(update)) markMentionSummary(ctx, accountId);
-    if (known?.waiting?.reason === "mention" && update?.waiting?.reason !== "mention")
-      stopMention(ctx, accountId, key);
+    if (isWaiting(known) && !isWaiting(update)) stopAlert(ctx, accountId, key);
   }
 }
 
@@ -246,7 +245,7 @@ function addItem(ctx: WorkspaceMutationContext, item: NewItem, via: string | nul
     item.knownStatusId ?? null,
     ctx.now,
   );
-  if (item.isMention) scheduleMention(ctx, accountId, key);
+  if (item.isMention || kind === "owner") scheduleAlert(ctx, accountId, key);
 }
 
 function dropItem(
@@ -400,7 +399,7 @@ export function emitUpdatesOf(
   for (const key of keys) {
     const update = left.get(key);
     emitUpdate(ctx, accountId, key, update);
-    if (update?.waiting?.reason !== "mention") stopMention(ctx, accountId, key, deviceId);
+    if (!isWaiting(update)) stopAlert(ctx, accountId, key, deviceId);
   }
   if (touched.some(({ is_mention, kind }) => is_mention === 1 || kind === "owner"))
     markMentionSummary(ctx, accountId);

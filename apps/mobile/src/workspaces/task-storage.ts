@@ -14,7 +14,7 @@ import { withTaskStorage } from "../storage/offline-snapshot-db.ts";
 
 export type Scope = { origin: string; session: string };
 export type Subject = { workspaceId: string; subject: CommentSubject };
-export type Thread = Subject & { threadId: string };
+export type Thread = Subject & { threadId: string | null };
 export type Discussion = TaskContext | DocumentThread;
 type Snapshot = Subject & { commentId: string | null };
 
@@ -76,7 +76,11 @@ export function loadReplies(scope: Scope) {
     return rows.map(({ encoded, ...thread }) => {
       const reply = replySchema.parse(JSON.parse(encoded));
       return {
-        thread: { ...thread, subject: subjectFromKey(thread.subject) },
+        thread: {
+          ...thread,
+          subject: subjectFromKey(thread.subject),
+          threadId: thread.threadId || null,
+        },
         reply:
           reply.pending && reply.pending.version !== WORKSPACE_SYNC_CONTRACT_VERSION
             ? restore(reply, "Review this reply before sending it again.")
@@ -93,7 +97,7 @@ export function saveReply(scope: Scope, thread: Thread, reply: Reply) {
       scope.session,
       thread.workspaceId,
       subjectKey(thread.subject),
-      thread.threadId,
+      thread.threadId ?? "",
     ];
     if (!reply.pending && !reply.draft.text) {
       await db.runAsync(

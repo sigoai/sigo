@@ -146,7 +146,7 @@ const workspaceTargetSchema: z.ZodObject<{
   workspaceId: z.ZodString;
   taskId: z.ZodNullable<z.ZodString>;
   documentId: z.ZodOptional<z.ZodString>;
-  commentId: z.ZodString;
+  commentId: z.ZodNullable<z.ZodString>;
   reason: z.ZodString;
   through: z.ZodOptional<z.ZodNumber>;
 }> = z
@@ -155,7 +155,7 @@ const workspaceTargetSchema: z.ZodObject<{
     workspaceId: z.string().min(1),
     taskId: z.string().min(1).nullable(),
     documentId: z.string().min(1).optional(),
-    commentId: z.string().min(1),
+    commentId: z.string().min(1).nullable(),
     reason: z.string().min(1),
     through: z.number().int().positive().optional(),
   })

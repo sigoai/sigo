@@ -25,7 +25,7 @@ async function discussion() {
       createProjectsWorkspaceModule(),
       createTasksWorkspaceModule({
         documentComments,
-        sendMention: async (alert) => {
+        sendAlert: async (alert) => {
           alerts.push(alert);
         },
         publishMentions: async (_, summaries) => {
@@ -100,7 +100,7 @@ it("alerts only on named comments, with the current title, and withdraws on a ph
       commentId: "a",
       state: "blocked",
       author: "Ada",
-      key: "New title",
+      title: "Ada in New title",
       text: "@Bob",
     },
   ]);

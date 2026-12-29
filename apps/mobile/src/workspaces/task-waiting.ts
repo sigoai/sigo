@@ -5,19 +5,12 @@ import type { PushInbox } from "../app-signals.ts";
 export type TaskTarget = NonNullable<PushInbox["task"]>;
 
 /** Sort after combining groups to interleave Workspaces. */
-export function taskMentions(groups: readonly WorkspaceInboxWaiting[]) {
-  const rows = groups
-    .flatMap(({ items }) => items)
-    .flatMap((item) => {
-      // Assignment targets join the mobile list in SIGO-1541.
-      if (item.reason !== "mention") return [];
-      return [{ ...item, subject: item.subject }];
-    })
-    .sort((a, b) => a.since - b.since);
+export function taskWaiting(groups: readonly WorkspaceInboxWaiting[]) {
+  const rows = groups.flatMap(({ items }) => items).sort((a, b) => a.since - b.since);
   const overflow = groups.filter(({ total, items }) => total > items.length);
   const count =
     rows.length + overflow.reduce((sum, group) => sum + group.total - group.items.length, 0);
   return { rows, overflow, count };
 }
 
-export type TaskMentions = ReturnType<typeof taskMentions>;
+export type TaskWaiting = ReturnType<typeof taskWaiting>;

@@ -46,7 +46,7 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["needsYou","done","bots","working","mention","handled","private"],"default":"needsYou"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["needsYou","done","bots","working","mention","assignment","assignments","handled","private"],"default":"needsYou"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     // Android groups the notifications of one app into a stack; words and data are the same
@@ -60,6 +60,8 @@ class Component extends DCLogic {
     const news = {
       private: [{ who: '', several: true, name: 'Sigo', time: 'now', text: ios ? 'Notification' : 'Content hidden' }],
       handled: [{ who: '', several: true, name: 'Mei in PAY-41', time: 'now', text: 'Handled elsewhere' }],
+      assignment: [{ who: '', several: true, name: 'Mei gave you PAY-46', time: 'now', text: 'Apple Pay on web checkout' }],
+      assignments: [{ who: '', several: true, name: 'Leen gave you 12 Tasks', time: 'now', text: 'Open Needs you in PAY.' }],
       mention: [{ who: '', several: true, name: 'Mei in PAY-41', time: 'now', text: '@Leen can you check this in Safari 17.2?' }],
       needsYou: [
         { who: 'agy', name: 'Computer slowdown check', time: '4m', text: 'Reading powermetrics needs sudo.' },
@@ -81,7 +83,7 @@ done: [{ who: 'claude', name: 'SIGO-13 wrap-up', time: '12m', text: 'Mark the An
     const stacked = (i) => ios ? '' : ' border-radius: ' + (i ? 6 : 28) + 'px ' + (i ? 6 : 28) + 'px ' + (i < news.length - 1 ? '6px 6px;' : '28px 28px;');
     return {
       platform, font, strong, body, top: ios ? 66 : 60, gap: ios ? 8 : 2, themeClass: ios ? 'si-dark' : 'sa-dark',
-      showLive: !['mention', 'handled', 'private'].includes(state), live, news: news.map((n, i) => ({ about: '', several: false, ...n, style: card + ' padding: 14px 16px;' + stacked(i) })),
+      showLive: !['mention', 'assignment', 'assignments', 'handled', 'private'].includes(state), live, news: news.map((n, i) => ({ about: '', several: false, ...n, style: card + ' padding: 14px 16px;' + stacked(i) })),
       logo: DOTS.map(([x, y, r]) => 'M' + (x - r).toFixed(3) + ' ' + y + 'a' + r + ' ' + r + ' 0 1 0 ' + 2 * r + ' 0a' + r + ' ' + r + ' 0 1 0 ' + -2 * r + ' 0').join(''),
       s: {
         clock: 'flex: none; ' + (ios ? 'text-align: center;' : 'padding: 0 14px;'),

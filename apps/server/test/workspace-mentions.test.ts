@@ -702,3 +702,48 @@ test("retries only the failed phone, replaces each Task alert and skips the phon
   await expect.poll(() => messages.length).toBe(8);
   expect(openNotification(messages[7], key).state).toBe("handled");
 }, 100_000);
+
+test("seals one assignment per phone and withdraws it on reassignment", async () => {
+  const messages: unknown[] = [];
+  const s = await setup(async (request) => {
+    messages.push(await request.json());
+    return Response.json({ data: { status: "ok", id: randomUUID() } });
+  });
+  const key = randomBytes(32);
+  for (const platform of ["ios", "android"]) {
+    const registration = await s.request(s.ada, "PUT", accountPushDevicePath(randomUUID()), {
+      token: "ExpoPushToken[" + platform + "]",
+      platform,
+      encryptionKey: key.toString("base64"),
+    });
+    expect(registration.status).toBe(200);
+  }
+  const assign = (recipient: TestAccount) =>
+    s.send(s.bea, s.payments.id, "tasks.update", {
+      id: "task",
+      assignee: { kind: "member", accountId: recipient.accountId },
+    });
+  await assign(s.ada);
+  await expect.poll(() => messages.length, { timeout: 15_000 }).toBe(2);
+  expect(JSON.stringify(messages)).not.toMatch(/Bea|Pay suppliers|PAY-1/);
+  const alerts = messages.map((message) => openNotification(message, key));
+  for (const alert of alerts)
+    expect(alert).toMatchObject({
+      title: "Bea gave you PAY-1",
+      message: "Pay suppliers",
+      workspace: {
+        workspaceId: s.payments.id,
+        taskId: "task",
+        commentId: null,
+        reason: "assignment",
+      },
+    });
+  await assign(s.cem);
+  await expect.poll(() => messages.length).toBe(4);
+  for (const message of messages.slice(2))
+    expect(openNotification(message, key)).toMatchObject({
+      state: "handled",
+      collapse: alerts[0]?.collapse,
+    });
+  await expect.poll(async () => (await s.inbox(s.ada.sessionToken)).waiting).toEqual([]);
+}, 30_000);

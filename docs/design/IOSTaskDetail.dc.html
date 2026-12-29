@@ -24,7 +24,7 @@ body{margin:0}
     <sc-if value="{{android}}" hint-placeholder-val="{{false}}">
       <button aria-label="Back" style="width:48px;height:48px;border:0;background:none;color:var(--fg)"><svg width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="M19 12H5M11.5 5.5 5 12l6.5 6.5"></path></svg></button>
     </sc-if>
-    <strong>{{heading}}</strong>
+    <strong>{{key}}</strong>
   </header>
   <main style="flex:1;overflow:auto;padding:8px 20px">
     <sc-if value="{{offline}}" hint-placeholder-val="{{false}}">
@@ -40,27 +40,27 @@ body{margin:0}
         </blockquote>
       </sc-if>
       <sc-if value="{{task}}" hint-placeholder-val="{{true}}">
-      <div style="font-size:15px;color:var(--fg-muted)">In review · Iris</div>
-      <p>As support reported it</p>
+      <div style="font-size:15px;color:var(--fg-muted)">{{status}}</div>
+      <p>{{description}}</p>
       </sc-if>
       <section style="border-top:1px solid var(--line);padding:20px 0">
         <strong>Leen</strong>
-        <div style="margin-top:4px">{{opening}}</div>
+        <div style="margin-top:4px">{{first}}</div>
       </section>
     </sc-if>
-    <section style="{{comment}}">
+    <sc-if value="{{hasMention}}" hint-placeholder-val="{{true}}"><section style="{{comment}}">
       <strong>Mei</strong>
       <div style="margin-top:4px">{{sentence}}</div>
-    </section>
+    </section></sc-if>
     <sc-if value="{{sending}}" hint-placeholder-val="{{false}}">
       <section style="margin:20px 0 0 20px">
         <strong>Leen</strong> <span style="font-size:15px;color:var(--fg-muted)">{{delivery}}</span>
-        <div style="margin-top:4px">{{reply}}</div>
+        <div style="margin-top:4px">It works there too.</div>
       </section>
     </sc-if>
     <sc-if value="{{removed}}" hint-placeholder-val="{{false}}">
       <sc-if value="{{notice}}" hint-placeholder-val="{{false}}"><p>{{notice}}</p></sc-if>
-      <p>{{reply}}</p>
+      <p>It works there too.</p>
       <button style="{{button}}">Copy text</button>
     </sc-if>
     <sc-if value="{{loading}}" hint-placeholder-val="{{false}}"><p style="color:var(--fg-muted)">Loading Task...</p></sc-if>
@@ -77,18 +77,19 @@ body{margin:0}
     <footer style="border-top:1px solid var(--line);padding:12px 16px {{bottom}}px">
       <div style="display:flex;align-items:center;gap:12px">
         <div style="flex:1;padding:{{inputPadding}}px 14px;border-radius:24px;background:var(--fill-strong);color:{{inputColor}}">{{draft}}</div>
-        <button style="{{button}}">Reply</button>
+        <button style="{{button}}">{{action}}</button>
       </div>
       <sc-if value="{{refused}}" hint-placeholder-val="{{false}}"><div style="color:var(--fg-muted);margin-top:8px">This reply is too long.</div></sc-if>
     </footer>
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["mention","loading","sending","offline","refused","unavailable","commentDeleted","taskDeleted","memberRemoved","update","document","textRemoved","detached","documentOffline","documentDeleted","documentForbidden"],"default":"mention"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["mention","assignment","loading","sending","offline","refused","unavailable","commentDeleted","taskDeleted","memberRemoved","update","document","textRemoved","detached","documentOffline","documentDeleted","documentForbidden"],"default":"mention"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const ios = this.props.platform !== 'android';
     const state = this.props.state ?? 'mention';
+    const assignment = state === 'assignment';
     const loading = state === 'loading', unavailable = state === 'unavailable', refused = state === 'refused';
     const update = state === 'update';
     const document = state.startsWith('document') || state === 'textRemoved' || state === 'detached';
@@ -96,6 +97,7 @@ class Component extends DCLogic {
     const notice = {
       documentDeleted: 'This Document was deleted.',
       documentForbidden: 'You no longer have access to this Document.',
+    const notice = {
       taskDeleted: 'This Task was deleted.',
       memberRemoved: 'You are no longer a member of this Workspace.'
     }[state];
@@ -106,15 +108,18 @@ class Component extends DCLogic {
       font: ios ? '17px/22px -apple-system,Inter,sans-serif' : '16px/22px Roboto,system-ui,sans-serif',
       inputPadding: ios ? 11 : 13,
       themeClass: (ios ? 'si-' : 'sa-') + (this.props.theme === 'light' ? 'light' : 'dark'),
-      document, task: !document, heading: document ? 'Document' : 'PAY-41',
-      title: document ? 'Payment terms' : 'Fix Safari pay click',
-      opening: document ? 'We agreed on 14 days.' : 'The button works again in Safari 17.',
-      anchorNotice: state === 'textRemoved' ? 'These words are gone:' : state === 'detached' ? 'Original location unavailable' : '',
       ready, loading, unavailable, update, refused, offline, notice: notice ?? '', removed, sending: state === 'sending' || offline,
+      document, task: !document,
+      anchorNotice: state === 'textRemoved' ? 'These words are gone:' : state === 'detached' ? 'Original location unavailable' : '',
+      key: document ? 'Document' : assignment ? 'PAY-46' : 'PAY-41',
+      title: document ? 'Payment terms' : assignment ? 'Apple Pay on web checkout' : 'Fix Safari pay click',
+      status: assignment ? 'Next up · zio-314' : 'In review · Iris',
+      description: assignment ? 'Add Apple Pay to the web checkout.' : 'As support reported it',
+      first: document ? 'We agreed on 14 days.' : assignment ? 'Does this cover Safari too?' : 'The button works again in Safari 17.',
+      hasMention: !assignment, action: assignment ? 'Send' : 'Reply',
       delivery: offline ? 'Sends when you are online' : 'Sending',
       sentence: document ? '@Leen can you confirm the due date?' : state === 'commentDeleted' ? 'This comment was deleted.' : '@Leen can you check this in Safari 17.2?',
-      reply: document ? 'Yes, 14 days.' : 'It works there too.',
-      draft: refused ? 'It works there too.' : 'Leave a reply...',
+      draft: assignment ? 'Start a discussion...' : refused ? 'It works there too.' : 'Leave a reply...',
       inputColor: refused ? 'var(--fg)' : 'var(--fg-muted)',
       comment: 'margin: ' + (ready ? '0 0 0 20px' : '0') + ';padding-left:12px;border-left:2px solid var(--accent)',
       button: 'min-height:' + (ios ? 44 : 48) + 'px;padding:0 16px;border:0;border-radius:24px;background:var(--fill-strong);color:var(--fg);font:inherit;font-weight:600'

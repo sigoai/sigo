@@ -4,13 +4,13 @@ import { Text, View } from "react-native";
 
 import { Inset } from "../ui/index.ts";
 import { OperationApprovalCard } from "../ui/patterns/request-card/OperationApprovalCard.tsx";
-import type { TaskMentions } from "../workspaces/task-mentions.ts";
+import type { TaskWaiting } from "../workspaces/task-waiting.ts";
 import { GroupSection, InboxRows, type RowContext } from "./inbox-rows.tsx";
 import type { AccountInboxView } from "./inbox-view.ts";
 import {
   WorkspaceInboxDoneRows,
   WorkspaceInboxNeedsYouCards,
-  WorkspaceMentionRows,
+  WorkspaceWaitingRows,
   type WorkspaceInboxHandlers,
 } from "./inbox-workspace-rows.tsx";
 
@@ -26,7 +26,7 @@ export function InboxSections({
   workspaceItems = EMPTY_WORKSPACE_ITEMS,
   workspaceNotifications = EMPTY_WORKSPACE_NOTIFICATIONS,
   workspaceHandlers,
-  workspaceMentions,
+  workspaceWaiting,
 }: {
   view: AccountInboxView;
   context: RowContext;
@@ -37,7 +37,7 @@ export function InboxSections({
   ) => Promise<OperationApproval>;
   workspaceItems?: readonly WorkspaceInboxItem[] | undefined;
   workspaceNotifications?: readonly AccountNotification[] | undefined;
-  workspaceMentions?: TaskMentions | undefined;
+  workspaceWaiting?: TaskWaiting | undefined;
   workspaceHandlers?: WorkspaceInboxHandlers | undefined;
 }) {
   const later = view.snoozed.length
@@ -54,7 +54,7 @@ export function InboxSections({
           const isAttention = section.group === "attention";
           const isDone = section.group === "done";
           const extraCount = isAttention
-            ? workspaceItems.length + approvals.length + (workspaceMentions?.count ?? 0)
+            ? workspaceItems.length + approvals.length + (workspaceWaiting?.count ?? 0)
             : isDone
               ? workspaceNotifications.length
               : 0;
@@ -74,9 +74,9 @@ export function InboxSections({
                   ))}
                 </Inset>
               )}
-              {workspaceMentions && workspaceHandlers?.onOpenTask && (
-                <WorkspaceMentionRows
-                  waiting={workspaceMentions}
+              {workspaceWaiting && workspaceHandlers?.onOpenTask && (
+                <WorkspaceWaitingRows
+                  waiting={workspaceWaiting}
                   service={context.service}
                   now={workspaceHandlers.now}
                   onOpen={workspaceHandlers.onOpenTask}

@@ -3732,7 +3732,7 @@
       "board": "IOSTaskDetail",
       "state": {
         "platform": "ios",
-        "state": "mention|loading|sending|offline|refused|unavailable|commentDeleted|taskDeleted|memberRemoved|update|document|textRemoved|detached|documentOffline|documentDeleted|documentForbidden"
+        "state": "mention|assignment|loading|sending|offline|refused|unavailable|commentDeleted|taskDeleted|memberRemoved|update|document|textRemoved|detached|documentOffline|documentDeleted|documentForbidden"
       },
       "platform": "ios",
       "target": {
@@ -3745,7 +3745,7 @@
       "board": "IOSTaskDetail",
       "state": {
         "platform": "android",
-        "state": "mention|loading|sending|offline|refused|unavailable|commentDeleted|taskDeleted|memberRemoved|update|document|textRemoved|detached|documentOffline|documentDeleted|documentForbidden"
+        "state": "mention|assignment|loading|sending|offline|refused|unavailable|commentDeleted|taskDeleted|memberRemoved|update|document|textRemoved|detached|documentOffline|documentDeleted|documentForbidden"
       },
       "platform": "android",
       "target": {
@@ -3757,7 +3757,7 @@
     {
       "board": "IOSLockScreen",
       "state": {
-        "state": "mention|handled|private",
+        "state": "mention|assignment|assignments|handled|private",
         "platform": "ios"
       },
       "platform": "ios",
@@ -3770,7 +3770,7 @@
     {
       "board": "IOSLockScreen",
       "state": {
-        "state": "mention|handled|private",
+        "state": "mention|assignment|assignments|handled|private",
         "platform": "android"
       },
       "platform": "android",

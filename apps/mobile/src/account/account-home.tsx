@@ -10,7 +10,7 @@ import { accountInboxesStore } from "../inbox/account-inboxes-store.ts";
 import type { InboxVerification, InlineQuickReply } from "../inbox/inbox-screen.tsx";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { Callout, FormScrollView, LoadingPanel } from "../ui/index.ts";
-import type { TaskTarget } from "../workspaces/task-mentions.ts";
+import type { TaskTarget } from "../workspaces/task-waiting.ts";
 import type {
   MobileJoinViewerSummary,
   MobileWorkspaceJoinTarget,

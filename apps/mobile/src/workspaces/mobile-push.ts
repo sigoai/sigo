@@ -7,6 +7,7 @@ import type { PushInbox } from "../app-signals.ts";
 import { prewarmMobileNotification } from "../environment/relay.ts";
 import type { InboxVerification } from "../inbox/inbox-screen.tsx";
 import { openBotFromPush, type MobileNavigationState } from "../mobile-navigation.ts";
+import type { TaskTarget } from "./task-waiting.ts";
 import type { MobileWorkspaceJoinTarget } from "./workspace-join-state.ts";
 
 export function openMobilePush(
@@ -24,8 +25,8 @@ export function openMobilePush(
 ) {
   const { service: pushService, environmentId, target, reply, bot, workspace } = push;
   if (deps.service?.origin !== pushService.origin && !deps.chooseService(pushService)) return;
-  if (workspace) {
-    if (workspace.kind === "workspace_invitation") {
+  if (workspace || (push.task?.taskId === null && !push.task.documentId)) {
+    if (workspace?.kind === "workspace_invitation") {
       deps.openWorkspaceJoin(
         {
           kind: "invitationId",
@@ -67,9 +68,13 @@ const TaskSession = lazy(async () => ({
 }));
 
 export function useTaskPush(service: URL | undefined, active: boolean, signedIn?: boolean) {
-  const [target, setTarget] = useState<PushInbox["task"]>();
+  const [target, setTarget] = useState<TaskTarget>();
   function open(push: PushInbox, service: URL | undefined, choose: (service: URL) => boolean) {
     if (!push.task) return false;
+    if (push.task.taskId === null && !push.task.documentId) {
+      setTarget(undefined);
+      return false;
+    }
     if (service?.origin === push.service.origin || choose(push.service)) setTarget(push.task);
     return true;
   }

@@ -15,7 +15,7 @@ const RETRY_MS = 30_000;
 const outboxSchema = z.object({ account_id: z.string(), revision: z.number() });
 const accountSchema = z.object({ account_id: z.string() });
 
-type DescribeSubject = (
+export type DescribeSubject = (
   tx: SqliteExecutor,
   subject: CommentSubject,
 ) => StoredWaiting["subject"] | null;

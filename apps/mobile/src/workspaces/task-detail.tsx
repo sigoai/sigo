@@ -11,16 +11,16 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import type { PushInbox } from "../app-signals.ts";
 import { Button, IconButton, useCopy } from "../ui/index.ts";
 import { DocumentHeader } from "./document-header.tsx";
 import { TaskOpenError } from "./task-open-error.tsx";
 import type { TaskOutbox } from "./task-outbox.ts";
 import { Reply } from "./task-reply.tsx";
 import { restore } from "./task-storage.ts";
+import type { TaskTarget } from "./task-waiting.ts";
 import { useDiscussion } from "./use-discussion.ts";
 
-type Target = NonNullable<PushInbox["task"]>;
+type Target = TaskTarget;
 
 function visibleText(markdown: string) {
   return markdown.replace(/\[([^\]\n]+)\]\(sigo:\/\/[^)]+\)/g, "$1");
@@ -41,16 +41,16 @@ export function TaskDetail({
   onClose: () => void;
   outbox: TaskOutbox;
 }) {
-  const [visible, setVisible] = useState<ReadonlySet<string>>(() => new Set());
+  const [visible, setVisible] = useState<ReadonlySet<string | null>>(() => new Set());
   const { query, context, offline, stale, savedAt, removed, drafts, members, updateRequired } =
     useDiscussion(service, target, subject, active, visible, outbox);
-  const positions = useRef(new Map<string, { y: number; height: number }>());
+  const positions = useRef(new Map<string | null, { y: number; height: number }>());
   const viewport = useRef({ y: 0, height: 0 });
   function updateVisible() {
     if (!active) return;
     const { y, height } = viewport.current;
     if (!height) return;
-    const seen = new Set<string>();
+    const seen = new Set<string | null>();
     for (const [id, layout] of positions.current) {
       if (layout.y < y + height && layout.y + layout.height > y) seen.add(id);
     }
@@ -65,12 +65,15 @@ export function TaskDetail({
   const thread = context?.commentThreads.find(({ comments }) =>
     comments.some(({ id }) => id === target.commentId),
   );
+  const starting = target.commentId === null;
   const deleted =
+    !starting &&
     !!context &&
     !stale &&
     (!thread ||
       thread.comments.some(({ id, deletedAt }) => id === target.commentId && deletedAt !== null));
-  const unavailable = removed || context === null || deleted || !thread;
+  const unavailable = removed || !context || deleted || (!starting && !thread);
+  const threadId = thread?.id ?? null;
   const copy = useCopy();
   const unsent = drafts
     .filter(({ thread: item }) => !deleted || !thread || item.threadId === thread.id)
@@ -131,17 +134,27 @@ export function TaskDetail({
           )}
           {document && <DocumentHeader context={document} />}
           {task && context && "task" in context && (
-            <View className="gap-3 py-2">
+            <View
+              className="gap-3 py-2"
+              testID="task-heading"
+              onLayout={({ nativeEvent }) => {
+                if (!starting) return;
+                positions.current.set(null, nativeEvent.layout);
+                updateVisible();
+              }}
+            >
               <Text accessibilityRole="header" className="text-headline font-bold text-fg">
                 {task.title}
               </Text>
               <Text className="text-callout text-fg-muted">
-                {context.status?.name} {assignee ?? (owner ? "" : "Unassigned")}
+                {[context.status?.name, assignee ?? (owner ? "" : "Unassigned")]
+                  .filter(Boolean)
+                  .join(" · ")}
               </Text>
               <Text className="text-body text-fg">{visibleText(task.descriptionMarkdown)}</Text>
             </View>
           )}
-          {!thread && (
+          {!thread && !(starting && task) && (
             <View className="gap-2 border-l-2 border-accent pl-3">
               {(task || document) && (
                 <Text className="text-body font-semibold text-fg">{target.title}</Text>
@@ -187,7 +200,7 @@ export function TaskDetail({
           {!updateRequired &&
             !unavailable &&
             drafts.map(({ reply, thread: item, sending }) =>
-              item.threadId === thread?.id && reply.pending ? (
+              item.threadId === threadId && reply.pending ? (
                 <View key={reply.pending.id} className="ml-5 pb-5">
                   <Text className="text-body font-semibold text-fg">
                     {author}
@@ -236,10 +249,10 @@ export function TaskDetail({
             </View>
           )}
         </ScrollView>
-        {thread && !unavailable && (
+        {!unavailable && (
           <Reply
             outbox={outbox}
-            thread={{ workspaceId: target.workspaceId, subject, threadId: thread.id }}
+            thread={{ workspaceId: target.workspaceId, subject, threadId }}
             members={members}
             updateRequired={updateRequired}
           />

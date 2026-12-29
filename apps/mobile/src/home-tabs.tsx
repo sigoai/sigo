@@ -39,7 +39,7 @@ import type { BackAction } from "./page-header/page-header.ts";
 import { useAccountPushSync } from "./push-notifications.ts";
 import { usePushPreferenceSync } from "./settings/use-push-preference-sync.ts";
 import type { TerminalPlace } from "./terminal-link.ts";
-import type { TaskTarget } from "./workspaces/task-mentions.ts";
+import type { TaskTarget } from "./workspaces/task-waiting.ts";
 import { useContainerInbox } from "./workspaces/use-container-inbox.ts";
 import type { MobileWorkspaceJoinTarget } from "./workspaces/workspace-join-state.ts";
 
@@ -178,7 +178,7 @@ export function HomeTabs({
   const now = useNow();
   const {
     items: workspaceItems,
-    mentions,
+    waiting,
     notifications: workspaceNotifications,
     handlers: workspaceHandlers,
     refetch: refetchContainers,
@@ -203,7 +203,7 @@ export function HomeTabs({
     accountInboxView(inboxes, { kind: "all" }).attention +
     accountBots.localTasks.length +
     workspaceItems.length +
-    mentions.count;
+    waiting.count;
   /** Settings sheet is open (presented over the mounted tabs). */
   const [settings, setSettings] = useState(false);
   const [newBotOpen, setNewBotOpen] = useState(false);
@@ -286,7 +286,7 @@ export function HomeTabs({
       onOpenBot={openBot}
       onOpenQueue={() => setQueueOpen(true)}
       workspaceItems={workspaceItems}
-      workspaceMentions={mentions}
+      workspaceWaiting={waiting}
       workspaceNotifications={workspaceNotifications}
       workspaceHandlers={workspaceHandlers}
     />

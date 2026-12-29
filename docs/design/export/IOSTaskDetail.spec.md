@@ -3,7 +3,7 @@
 # iOS · Workspace Task (IOSTaskDetail)
 
 - Source: [IOSTaskDetail.dc.html](../IOSTaskDetail.dc.html)
-- Source hash: `sha256:8685bec36d97dfee`
+- Source hash: `sha256:019ba6abd09b7dda`
 - Page title: iOS · Workspace Task
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,14 +17,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | mention / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update / document / textRemoved / detached / documentOffline / documentDeleted / documentForbidden | "mention" |
+| `state` | enum | mention / assignment / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update / document / textRemoved / detached / documentOffline / documentDeleted / documentForbidden | "mention" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=mention / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update / document / textRemoved / detached / documentOffline / documentDeleted / documentForbidden | ios | partial | 0 |
-| platform=android, state=mention / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update / document / textRemoved / detached / documentOffline / documentDeleted / documentForbidden | android | partial | 0 |
+| platform=ios, state=mention / assignment / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update / document / textRemoved / detached / documentOffline / documentDeleted / documentForbidden | ios | partial | 0 |
+| platform=android, state=mention / assignment / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update / document / textRemoved / detached / documentOffline / documentDeleted / documentForbidden | android | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSTaskDetail` into `docs/design/export/IOSTaskDetail/`, 2×, not committed):
 
@@ -32,6 +32,8 @@ State screenshots (run `pnpm design:render IOSTaskDetail` into `docs/design/expo
 | --- | --- | --- |
 | platform=ios, state=mention | dark | `IOSTaskDetail/platform-ios__state-mention.dark.png` |
 | platform=ios, state=mention | light | `IOSTaskDetail/platform-ios__state-mention.light.png` |
+| platform=ios, state=assignment | dark | `IOSTaskDetail/platform-ios__state-assignment.dark.png` |
+| platform=ios, state=assignment | light | `IOSTaskDetail/platform-ios__state-assignment.light.png` |
 | platform=ios, state=loading | dark | `IOSTaskDetail/platform-ios__state-loading.dark.png` |
 | platform=ios, state=loading | light | `IOSTaskDetail/platform-ios__state-loading.light.png` |
 | platform=ios, state=sending | dark | `IOSTaskDetail/platform-ios__state-sending.dark.png` |
@@ -64,6 +66,8 @@ State screenshots (run `pnpm design:render IOSTaskDetail` into `docs/design/expo
 | platform=ios, state=documentForbidden | light | `IOSTaskDetail/platform-ios__state-documentForbidden.light.png` |
 | platform=android, state=mention | dark | `IOSTaskDetail/platform-android__state-mention.dark.png` |
 | platform=android, state=mention | light | `IOSTaskDetail/platform-android__state-mention.light.png` |
+| platform=android, state=assignment | dark | `IOSTaskDetail/platform-android__state-assignment.dark.png` |
+| platform=android, state=assignment | light | `IOSTaskDetail/platform-android__state-assignment.light.png` |
 | platform=android, state=loading | dark | `IOSTaskDetail/platform-android__state-loading.dark.png` |
 | platform=android, state=loading | light | `IOSTaskDetail/platform-android__state-loading.light.png` |
 | platform=android, state=sending | dark | `IOSTaskDetail/platform-android__state-sending.dark.png` |
@@ -114,7 +118,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{android}}`
     - button aria-label=“Back”
       - svg
-  - “{{heading}}”
+  - “{{key}}”
 - main
   - if `{{offline}}` “Offline · Last read Dec 30, 10:42”
   - if `{{ready}}`
@@ -124,23 +128,24 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{anchorNotice}}` “{{anchorNotice}}”
       - “Payment is due within 30 days.”
     - if `{{task}}`
-      - “In review · Iris”
-      - p “As support reported it”
+      - “{{status}}”
+      - p “{{description}}”
     - section
       - “Leen”
-      - “{{opening}}”
-  - section
-    - “Mei”
-    - “{{sentence}}”
+      - “{{first}}”
+  - if `{{hasMention}}`
+    - section
+      - “Mei”
+      - “{{sentence}}”
   - if `{{sending}}`
     - section
       - “Leen”
       - “{{delivery}}”
-      - “{{reply}}”
+      - “It works there too.”
   - if `{{removed}}`
     - if `{{notice}}`
       - p “{{notice}}”
-    - p “{{reply}}”
+    - p “It works there too.”
     - button “Copy text”
   - if `{{loading}}`
     - p “Loading Task...”
@@ -153,7 +158,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - if `{{ready}}`
   - footer
     - “{{draft}}”
-    - button “Reply”
+    - button “{{action}}”
     - if `{{refused}}` “This reply is too long.”
 
 ## Copy
@@ -165,17 +170,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Offline · Last read Dec 30, 10:42”
 - “Open the full Document on your computer.”
 - “Payment is due within 30 days.”
-- “In review · Iris”
-- “As support reported it”
 - “Leen”
 - “Mei”
+- “It works there too.”
 - “Copy text”
 - “Loading Task...”
 - “Update Sigo to open this Task”
 - “Update Sigo”
 - “Could not open this Task. Check your connection and try again.”
 - “Try again”
-- “Reply”
 - “This reply is too long.”
 
 ### Script (default data and state-switched copy)
@@ -184,18 +187,27 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “You no longer have access to this Document.”
 - “This Task was deleted.”
 - “You are no longer a member of this Workspace.”
+- “Original location unavailable”
 - “Document”
+- “PAY-46”
 - “PAY-41”
 - “Payment terms”
+- “Apple Pay on web checkout”
 - “Fix Safari pay click”
+- “Next up · zio-314”
+- “In review · Iris”
+- “Add Apple Pay to the web checkout.”
+- “As support reported it”
 - “We agreed on 14 days.”
+- “Does this cover Safari too?”
 - “The button works again in Safari 17.”
-- “Original location unavailable”
+- “Send”
+- “Reply”
 - “Sends when you are online”
 - “Sending”
 - “@Leen can you confirm the due date?”
 - “This comment was deleted.”
 - “@Leen can you check this in Safari 17.2?”
-- “Yes, 14 days.”
+- “Start a discussion...”
 - “It works there too.”
 - “Leave a reply...”

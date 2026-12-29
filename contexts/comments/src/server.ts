@@ -4,11 +4,12 @@ import { readFollowers } from "./server/followers.ts";
 import { handleSetFollowing } from "./server/following.ts";
 import { handleMarkUpdatesRead, handleUndoMarkUpdatesRead } from "./server/updates-reading.ts";
 export {
-  sendDueMentions,
-  stopWorkspaceMentions,
+  sendDueAlerts,
+  stopWorkspaceAlerts,
   waitingAlertMigrations,
-  type SendMention,
-} from "./server/mention-alerts.ts";
+  type SendAlert,
+  type WaitingAlert,
+} from "./server/waiting-alerts.ts";
 export { markMentionSummary } from "./server/mention-outbox.ts";
 export { followSubject, forgetFollower } from "./server/followers.ts";
 export {
@@ -23,6 +24,7 @@ export {
   markAllMentionSummaries,
   publishMentionSummaries,
   type PublishMentionSummaries,
+  type DescribeSubject,
   type MentionSummary,
 } from "./server/mention-summary.ts";
 import type { WorkspaceMutationHandler, WorkspaceSnapshotReader } from "@sigo/workspaces/server";
