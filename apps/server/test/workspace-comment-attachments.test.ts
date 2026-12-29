@@ -31,6 +31,9 @@ async function openStore(store = openNodeSqliteStore(":memory:")) {
   } as unknown as R2Bucket;
   const kernel = new WorkspaceStoreKernel({
     verifyOutgoing: true,
+    // Keep both histories past purge to prove redaction independently of retention cleanup.
+    changeLogRetentionMs: 120 * DAY,
+    mutationRetentionMs: 120 * DAY,
     store,
     now: () => now,
     modules: [
@@ -161,18 +164,59 @@ it("keeps the file of a deleted comment for as long as it can be restored, and f
   expect(s.has("file-gone")).toBe(false);
 });
 
-it("lets go of the files of a Task that is purged, and not of one in the trash", async () => {
-  const s = await openStore();
-  await s.send("tasks.create", { id: "task", title: "Pay" }, "ada");
-  const body = await s.upload("file-in-task");
-  await s.send("comments.post", { id: "why", subject: { kind: "task", id: "task" }, body });
-  await s.pass(40);
-  await s.send("tasks.delete", { id: "task" }, "ada");
-  await s.pass(29);
-  expect(s.has("file-in-task")).toBe(true);
-  await s.pass(50);
-  expect(s.has("file-in-task")).toBe(false);
-});
+it.each(subjects)(
+  "forgets a purged %s discussion and releases its files only after Trash",
+  async (kind) => {
+    const s = await openStore();
+    const start = await createSubject(s, kind);
+    const body = await s.upload("file-in-comment");
+    await s.send("comments.post", { id: "why", ...start, body: "PRIVATE first" });
+    await s.send("comments.edit", {
+      id: "why",
+      body: `PRIVATE second [@Ada](sigo://member/ada) ${body}`,
+    });
+    await s.send("comments.setReaction", { commentId: "why", emoji: "👍", reacted: true });
+    await s.pass(40);
+    await s.send(`${kind}s.delete`, { id: start.subject.id }, "ada");
+    await s.pass(29);
+    expect(s.has("file-in-comment")).toBe(true);
+    expect(s.store.all("SELECT id FROM comments")).toHaveLength(1);
+    const snapshot = await s.kernel.pull({ accountId: "ada", sinceSeq: 0 });
+    await s.pass(1);
+    for (const accountId of ["ada", "gus"]) {
+      const delta = await s.kernel.pull({ accountId, sinceSeq: snapshot.seq });
+      if (delta.mode !== "delta") throw new Error("Expected deletes");
+      const dropped = delta.changes.filter((c) => c.op === "delete").map((c) => c.collection);
+      expect(dropped).toEqual(
+        expect.arrayContaining([
+          "comments",
+          "comment_reactions",
+          "comment_threads",
+          "comment_followers",
+          ...(kind === "document" ? ["document_comment_anchors"] : []),
+        ]),
+      );
+    }
+    for (const table of [
+      "comments",
+      "comment_threads",
+      "comment_mentions",
+      "comment_reactions",
+      "comment_followers",
+      "comment_update_items",
+      "document_comment_anchors",
+      "collab_attachment_entity_refs",
+    ]) {
+      expect(s.store.all(`SELECT * FROM ${table}`)).toEqual([]);
+    }
+    expect(JSON.stringify(s.store.all("SELECT payload FROM ws_changes"))).not.toContain("PRIVATE");
+    expect(
+      JSON.stringify(s.store.all("SELECT result_json,changes_json FROM ws_mutations")),
+    ).not.toContain("PRIVATE");
+    await s.pass(50);
+    expect(s.has("file-in-comment")).toBe(false);
+  },
+);
 
 it("does not count a file of another Workspace", async () => {
   const s = await openStore();
@@ -281,7 +325,10 @@ it.each(subjects)(
       expect(changes.mode).toBe("delta");
       expect(JSON.stringify(changes)).not.toMatch(/Private question|Revised question|Because/);
     }
-    await s.pass(31);
+    await s.pass(30);
+    expect(
+      s.store.all("SELECT id FROM comments WHERE body IS NOT NULL OR excerpt IS NOT NULL"),
+    ).toEqual([]);
     await expect(s.send("comments.restore", { id: "why" })).rejects.toMatchObject({
       code: "NOT_FOUND",
     });

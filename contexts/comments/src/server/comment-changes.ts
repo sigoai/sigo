@@ -16,7 +16,6 @@ import {
   type PostCommentResult,
   type CommentRow,
 } from "../contract/comments.ts";
-import { COMMENT_UPDATES_COLLECTION } from "../contract/updates.ts";
 import { announceMentionedTasks, recordCommentMentions } from "./comment-mentions.ts";
 import { emitReactionsOf, forgetReactionsOf } from "./comment-reactions.ts";
 import {
@@ -25,6 +24,7 @@ import {
   emitThread,
   hasLiveComment,
   readComment,
+  redactCommentHistory,
   requireThread,
   syncCommentReferences,
   writeThreadResolution,
@@ -83,12 +83,7 @@ export function handleDeleteComment(ctx: CommentContext, raw: unknown): DeleteCo
   );
   syncCommentReferences(ctx, id, null);
   const place: CommentRow = { ...comment, body: null, deletedAt: ctx.now };
-  ctx.redactEntityHistory({
-    collection: COMMENTS_COLLECTION,
-    entityId: id,
-    redactResult: (result) => withoutText(result, id, ctx.now),
-    quotedIn: COMMENT_UPDATES_COLLECTION,
-  });
+  redactCommentHistory(ctx, id);
   announceUpdates();
   scheduleForgetting(ctx);
   announceMentionedTasks(ctx, id);
@@ -175,18 +170,6 @@ function scheduleForgetting(
   );
   if (oldest === null) ctx.cancelAlarm(FORGET_ALARM_OWNER);
   else ctx.scheduleAlarm(FORGET_ALARM_OWNER, oldest + COMMENT_RESTORE_WINDOW_MS);
-}
-
-/** A recorded result with the comment as it is after its deletion, wherever it stands in it. */
-function withoutText(result: unknown, id: string, deletedAt: number): unknown {
-  if (Array.isArray(result)) return result.map((item) => withoutText(item, id, deletedAt));
-  if (typeof result !== "object" || result === null) return result;
-  const copy = Object.fromEntries(
-    Object.entries(result).map(([key, value]) => [key, withoutText(value, id, deletedAt)]),
-  );
-  return copy["id"] === id && typeof copy["body"] === "string"
-    ? { ...copy, body: null, deletedAt }
-    : copy;
 }
 
 function requireComment(tx: SqliteExecutor, id: string): CommentRow {

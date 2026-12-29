@@ -6,6 +6,7 @@ import {
   EDIT_COMMENT_MUTATION,
   POST_COMMENT_MUTATION,
 } from "@sigo/comments/contract";
+import { deletedDocumentConflictDataSchema } from "@sigo/documents/contract";
 import { parseDeletedTaskConflict, tasksCollectionDescriptor } from "@sigo/tasks/client";
 import {
   isOutdatedWorkspaceChange,
@@ -75,6 +76,10 @@ const STILL_HERE = "Your text is still here.";
 export const COMMENT_NOT_SAVED_PROBLEM = `Not posted. Sigo could not save it. ${STILL_HERE}`;
 export const EDIT_NOT_SAVED_PROBLEM = `Not saved. Sigo could not save it. ${STILL_HERE}`;
 
+function deletedDocument(rejection: WorkspaceMutationRejection) {
+  return deletedDocumentConflictDataSchema.safeParse(rejection.data).data;
+}
+
 function problemOf(rejection: WorkspaceMutationRejection, target: TaskCommentDraftTarget): string {
   const { kind } = readDraftTarget(target);
   const isEdit = kind === "comment";
@@ -82,6 +87,7 @@ function problemOf(rejection: WorkspaceMutationRejection, target: TaskCommentDra
     if (isOutdatedWorkspaceChange(rejection)) return "It was written before Sigo was updated.";
     if (kind === "document" && rejection.code === "NOT_FOUND")
       return "This Document no longer exists.";
+    if (deletedDocument(rejection)) return "The Document was deleted.";
     if (parseDeletedTaskConflict(rejection)) return "The Task was deleted.";
     if (parseDeletedCommentConflict(rejection)) return "The comment was deleted.";
     if (rejection.code === "NOT_FOUND" && isEdit) return "This comment no longer exists.";
@@ -122,7 +128,7 @@ export function refusedTaskComment(
         ? id
         : gone?.reason === "comment_deleted"
           ? gone.subject.id
-          : (gone?.taskId ?? null),
+          : (gone?.taskId ?? deletedDocument(rejection)?.documentId ?? null),
     problem: problemOf(rejection, target),
   };
 }
@@ -181,6 +187,7 @@ function noticeOf(
   const message = isEdit ? "Your edit was not saved" : "Your comment was not posted";
   const deleted = parseDeletedTaskConflict(rejection);
   const place = () => {
+    if (deletedDocument(rejection)) return "The Document was deleted.";
     if (deleted) return `${deleted.identifier} was deleted by ${deleted.deletedByName}.`;
     if (parseDeletedCommentConflict(rejection)) return "The comment was deleted.";
     if (comment.taskId !== null) return null;

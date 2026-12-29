@@ -15,6 +15,8 @@ import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { pickCollabPresenceColor } from "../tasks/task-attachments.ts";
+import { UnsentTaskComments } from "../tasks/unsent-task-comments.tsx";
+import { useWorkspaceTasksSession } from "../tasks/workspace-tasks-sync-context.tsx";
 import { DocumentCollabSurface } from "./document-collab-surface.tsx";
 import { getPendingDocumentCreate } from "./document-create-tracker.ts";
 import {
@@ -315,6 +317,7 @@ export function DocumentEditor({
     );
   }, [active, workspaceId]);
 
+  const { commentDrafts } = useWorkspaceTasksSession();
   const isDeleted = document.deletedAt !== null || sessionReadOnlyReason === "deleted";
   const effectiveReadOnly = readOnly || sessionReadOnly || isDeleted;
   const savePaused = syncState.saveError !== null;
@@ -412,6 +415,7 @@ export function DocumentEditor({
           bannerSlot={
             <>
               {deletedBanner}
+              {isDeleted && <UnsentTaskComments drafts={commentDrafts} taskId={document.id} />}
               <DocumentSyncBanner
                 isOffline={isOffline}
                 isDesktop={isDesktop}

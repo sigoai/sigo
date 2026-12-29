@@ -1,3 +1,5 @@
+import { DOCUMENT_COMMENT_ANCHORS_COLLECTION } from "@sigo/comments/contract";
+import { purgeDiscussion, setUpdatesHidden } from "@sigo/comments/server";
 import type { SqliteExecutor } from "@sigo/sqlite-store";
 import {
   WorkspaceStoreError,
@@ -21,6 +23,7 @@ import {
   type TrashDocumentItem,
   type WorkspaceDocumentListItem,
 } from "../document-contract.ts";
+import { hasDiscussions } from "./document-comments.ts";
 import {
   documentListColumns,
   documentReturningColumns,
@@ -128,11 +131,13 @@ export function handleDeleteDocument(
     )
     .map((row) => workspaceDocumentListItemSchema.parse(row));
 
+  const discussions = hasDiscussions(ctx.tx);
   let updatedRoot: WorkspaceDocumentListItem | undefined;
   const deletedIds: string[] = [];
   for (const row of updatedRows) {
     if (row.id === target.id) updatedRoot = row;
     deletedIds.push(row.id);
+    if (discussions) setUpdatesHidden(ctx, { kind: "document", id: row.id }, true);
     emitDocument(ctx, row);
     ctx.emitLifecycleEvent({
       kind: "entity_deleted",
@@ -251,11 +256,13 @@ export function handleRestoreDocument(
     )
     .map((row) => workspaceDocumentListItemSchema.parse(row));
 
+  const discussions = hasDiscussions(ctx.tx);
   let restoredRoot: WorkspaceDocumentListItem | undefined;
   const restoredIds: string[] = [];
   for (const row of restoredRows) {
     if (row.id === target.id) restoredRoot = row;
     restoredIds.push(row.id);
+    if (discussions) setUpdatesHidden(ctx, { kind: "document", id: row.id }, false);
     emitDocument(ctx, row);
     ctx.emitLifecycleEvent({
       kind: "entity_restored",
@@ -366,7 +373,18 @@ export async function purgeExpiredDocuments(ctx: WorkspaceHookContext): Promise<
     const hasSearchTable = optionalTables.has("document_search");
     const hasBacklinksTable = optionalTables.has("document_backlinks");
 
+    const discussions = hasDiscussions(system.tx);
     for (const row of expiredRows) {
+      if (discussions) purgeDiscussion(system, { kind: "document", id: row.id });
+      for (const raw of system.tx.all(
+        "SELECT id FROM document_comment_anchors WHERE document_id=?",
+        row.id,
+      )) {
+        const entityId = idRowSchema.parse(raw).id;
+        const collection = DOCUMENT_COMMENT_ANCHORS_COLLECTION;
+        system.redactEntityHistory({ collection, entityId, redactResult: (result) => result });
+        system.emitChange({ collection, entityId, op: "delete", payload: null });
+      }
       if (hasSearchTable) {
         system.tx.run("DELETE FROM document_search WHERE document_id = ?", row.id);
       }

@@ -143,6 +143,19 @@ test("Document soft delete, live read-only and seamless Undo, Trash permissions,
     await meiPage.keyboard.type("Initial drill note.");
     await expect(meiBody).toContainText("Initial drill note.");
 
+    await meiBody
+      .locator("p")
+      .first()
+      .dblclick({ position: { x: 14, y: 9 } });
+    const comment = meiPage.getByRole("button", { name: "Comment", exact: true });
+    await comment.click();
+    await meiPage
+      .getByRole("textbox", { name: "Add a comment" })
+      .pressSequentially("Confirm drill date");
+    await comment.click();
+    const rail = meiPage.getByRole("complementary", { name: "Comments" });
+    await expect(rail).toContainText("Confirm drill date");
+
     // 2. Leen deletes "Checkout runbook" (with 1 nested child) via DocumentRowMenu -> NO confirm dialog, Undo toast appears!
     const runbookRow = leenPage.locator(
       `[data-slot="document-tree-row"][data-document-id="${runbookId}"]`,
@@ -174,6 +187,9 @@ test("Document soft delete, live read-only and seamless Undo, Trash permissions,
     );
     await expect(meiBody).toHaveAttribute("contenteditable", "false");
 
+    await expect(rail).toHaveCount(0);
+    await expect(meiBody.getByRole("mark")).toHaveCount(0);
+
     // 4. Leen clicks Undo -> subtree restores AND Mei seamlessly resumes editing WITHOUT reloading!
     await undoToast.getByRole("button", { name: /Undo/ }).click();
 
@@ -185,6 +201,8 @@ test("Document soft delete, live read-only and seamless Undo, Trash permissions,
     );
 
     await meiBody.click();
+    await expect(rail).toContainText("Confirm drill date");
+    await expect(meiBody.getByRole("mark")).toHaveText("Initial");
     await meiPage.keyboard.press("End");
     await meiPage.keyboard.type(" Resumed seamlessly after undo.");
     await expect(meiBody).toContainText("Resumed seamlessly after undo.");
@@ -193,11 +211,35 @@ test("Document soft delete, live read-only and seamless Undo, Trash permissions,
     await leenPage.getByRole("button", { name: "Expand Checkout runbook", exact: true }).click();
     await leenPage
       .getByRole("tree", { name: "Document tree" })
-      .getByRole("button", { name: "Safari drill notes", exact: true })
+      .getByRole("button", { name: "Safari drill notes, new comments", exact: true })
       .click();
     await expect(leenPage.getByRole("textbox", { name: "Document body" })).toContainText(
       "Resumed seamlessly after undo.",
     );
+
+    await meiPage
+      .locator(`[data-slot="document-tree-row"][data-document-id="${drillId}"]`)
+      .click({ button: "right" });
+    const pin = meiPage.getByRole("menuitemcheckbox", { name: "Available offline" });
+    if (!(await pin.isChecked())) await pin.click();
+    await expect(pin).toBeChecked();
+    await meiPage.keyboard.press("Escape");
+    await meiPage.context().setOffline(true);
+    await rail.getByRole("textbox", { name: "Reply" }).pressSequentially("Offline drill note");
+    await rail.getByRole("button", { name: "Reply", exact: true }).click();
+    await expect(rail).toContainText("Sends when you are online");
+    const changeDrill = (type: string) =>
+      ownerClient.mutate({ mutationId: crypto.randomUUID(), type, payload: { id: drillId } });
+    await changeDrill("documents.delete");
+    await meiPage.context().setOffline(false);
+    const returned = meiPage.getByRole("region", { name: "Your comment was not posted" });
+    await expect(returned).toContainText("Offline drill note", { timeout: 20000 });
+    await meiPage.bringToFront();
+    await meiPage.context().grantPermissions(["clipboard-write", "clipboard-read"]);
+    await returned.getByRole("button", { name: "Copy text" }).click();
+    expect(await meiPage.evaluate(() => navigator.clipboard.readText())).toBe("Offline drill note");
+    await changeDrill("documents.restore");
+    await expect(rail.getByRole("textbox", { name: "Reply" })).toContainText("Offline drill note");
 
     // 5. Set up Trash items:
     //    - Mei deletes "Release checklist" (child of "Q4 launch") first,

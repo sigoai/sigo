@@ -7,7 +7,7 @@ import { copyText } from "../../ui/lib/clipboard.ts";
 import { CommentBody } from "../comments/comment-body.tsx";
 import { readDraftTarget, type TaskCommentDraftStore } from "./task-comment-drafts.ts";
 
-/** What was written on a Task that has no field for it any more (DeskTaskDetail `deleted-comment`). */
+/** What was written on a Task or Document that has no field for it any more (DeskTaskDetail `deleted-comment`). */
 export function UnsentTaskComments({
   drafts,
   taskId,
@@ -17,7 +17,7 @@ export function UnsentTaskComments({
 }) {
   const all = useStore(drafts, (state) => state);
   return Object.entries(all)
-    .filter(([, draft]) => draft.taskId === taskId)
+    .filter(([, draft]) => draft.taskId === taskId && draft.text.length > 0)
     .map(([target, { text }]) => <UnsentTaskComment key={target} target={target} text={text} />);
 }
 

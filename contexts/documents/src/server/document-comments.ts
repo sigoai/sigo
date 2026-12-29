@@ -7,7 +7,13 @@ import type { DocumentComments } from "@sigo/comments/server";
 import type { SqliteExecutor } from "@sigo/sqlite-store";
 import { WorkspaceStoreError, type WorkspaceSystemTxContext } from "@sigo/workspaces/server";
 
+import type { DeletedDocumentConflictData } from "../document-contract.ts";
 import { readDocumentMeta } from "./workspace-document-rows.ts";
+
+// Documents also run independently of the discussion module.
+export function hasDiscussions(tx: SqliteExecutor): boolean {
+  return !!tx.get("SELECT 1 FROM sqlite_master WHERE name='comment_followers'");
+}
 
 export const documentComments: DocumentComments = {
   describe(tx, id) {
@@ -19,8 +25,14 @@ export const documentComments: DocumentComments = {
   requireLive(ctx, id) {
     const document = readDocumentMeta(ctx.tx, id);
     if (!document) throw new WorkspaceStoreError("NOT_FOUND", "Document not found.");
-    if (document.deletedAt !== null)
-      throw new WorkspaceStoreError("CONFLICT", "Restore this Document before commenting.");
+    if (document.deletedAt !== null) {
+      const data: DeletedDocumentConflictData = { reason: "document_deleted", documentId: id };
+      throw new WorkspaceStoreError(
+        "CONFLICT",
+        "This Document was deleted. Restore it before commenting.",
+        data,
+      );
+    }
     return { title: document.title, identifier: document.shortId };
   },
   started(ctx, documentId, id, anchor) {
