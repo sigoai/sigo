@@ -9,6 +9,7 @@ import {
   type NewBotDecisionPayload,
 } from "@sigo/bots/contract";
 import { autoPickedCodingPlan, type CodingPlanReadiness } from "@sigo/model-access/contract";
+import { formatRoutineTrigger } from "@sigo/routines/headless";
 import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 
@@ -90,7 +91,7 @@ export function BotProposalCard({
         </View>
       </View>
       <View className="mt-3.5">
-        <Row first label="Starts" value={newBotStartLabel(start)} />
+        <Row first label="Starts" value={newBotStartLabel(start, formatRoutineTrigger)} />
         {uses.map(({ connectorId, service, account, level, signIn }) => {
           const permission = level === "read" ? "Read only" : "Read and write";
           const identity = account ? service + " " + account : service;
@@ -266,7 +267,7 @@ export function BotProposalLine({
   readonly onOpenBot: ((id: string) => void) | undefined;
 }) {
   const colors = useThemeColors();
-  const line = newBotLine(card, device);
+  const line = newBotLine(card, device, formatRoutineTrigger);
   if (!line) return null;
   const { answer } = card;
   if (answer?.decision !== "created" || !onOpenBot)

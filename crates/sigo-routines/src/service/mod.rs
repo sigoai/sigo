@@ -295,6 +295,48 @@ impl RoutinesServiceState {
         })
     }
 
+    /// Add the Bot's one enabled Routine inside its creation transaction.
+    pub fn insert_bot_proposal_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot_id: &BotId,
+        trigger: RoutineTrigger,
+        name: &str,
+        instructions: &str,
+        now_ms: i64,
+    ) -> Result<(), sigo_store::StoreError> {
+        if matches!(trigger, RoutineTrigger::Webhook(_)) {
+            return Err(std::io::Error::other("A Bot proposal cannot create a Webhook").into());
+        }
+        ensure_can_run(&trigger, true).map_err(std::io::Error::other)?;
+        let id = format!("rtn_{}", short_hex_12())
+            .parse()
+            .map_err(std::io::Error::other)?;
+        let next_run_at = initial_next_run_at(&id, &trigger, true, UnixMs(now_ms))
+            .ok_or_else(|| std::io::Error::other("No next Routine time"))?;
+        crate::store::insert_routine_tx(
+            tx,
+            &InsertRoutineParams {
+                id,
+                environment_id: self.environment_id.clone(),
+                bot_id: bot_id.clone(),
+                name: name.to_owned(),
+                instructions: instructions.to_owned(),
+                trigger,
+                enabled: true,
+                cooldown_ms: DEFAULT_ROUTINE_COOLDOWN_MS,
+                next_run_at: Some(next_run_at.0),
+                webhook: None,
+                now_ms,
+            },
+        )
+    }
+
+    pub async fn routine_created(&self) {
+        self.refresh_next_wake().await;
+        self.notify_changed();
+    }
+
     async fn create_routine(&self, req: CreateRoutine) -> Result<RoutineChange, RoutineError> {
         let bot_id = req.bot_id;
         let name = req.name.trim();
@@ -339,8 +381,7 @@ impl RoutinesServiceState {
         };
 
         let routine = self.store.insert_routine(params).await?;
-        self.refresh_next_wake().await;
-        self.notify_changed();
+        self.routine_created().await;
 
         Ok(RoutineChange {
             routine,

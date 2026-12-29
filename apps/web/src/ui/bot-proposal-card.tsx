@@ -5,6 +5,7 @@ import {
   type NewBotDecisionAnswer,
   type NewBotDecisionPayload,
 } from "@sigo/bots/contract";
+import { formatRoutineTrigger } from "@sigo/routines/headless";
 import { useState, type ReactNode } from "react";
 
 import { AgentMark } from "./agent-mark.tsx";
@@ -90,7 +91,7 @@ export function BotProposalCard({
         </div>
       </div>
       <dl className="m-0 mt-3">
-        <Row label="Starts">{newBotStartLabel(start)}</Row>
+        <Row label="Starts">{newBotStartLabel(start, formatRoutineTrigger)}</Row>
         {uses.map(({ connectorId, service, account, level, signIn }, index) => (
           <Row key={connectorId} label={index === 0 ? "Uses" : ""}>
             <ConnectorMark mark={connectorId} />

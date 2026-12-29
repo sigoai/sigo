@@ -1,7 +1,10 @@
+mod start;
+
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sigo_types::id::{BotId, TurnId};
+use start::{Start, StartRequest};
 use std::io;
 
 use super::{
@@ -15,13 +18,14 @@ pub(super) const PROPOSE_BOT: &str = "bot_propose_bot";
 pub(super) fn tool() -> BrainToolSpec {
     BrainToolSpec {
         name: PROPOSE_BOT.to_owned(),
-        description: "Propose one new Bot on this computer. Ask only for missing information costly to guess, one question at a time, at most three. If clear, propose directly. Give the whole job, including all necessary context, and a one-sentence summary. The Bot starts when the owner messages it. Only the owner can create it in Sigo. If they request changes, propose again. Do not make a second confirmation.".to_owned(),
+        description: "Propose one new Bot on this computer. Ask only for missing information costly to guess, one question at a time, at most three. If clear, propose directly. Give the whole job, including all necessary context, and a one-sentence summary. Omit start to wait for the owner to message it. For immediate work use start.kind now. For a scheduled or repository-triggered job use start.kind routine with one trigger. Use UTC for cron and ask for the time zone if needed. The new Bot can propose a Webhook later. Only the owner can create it in Sigo. If they request changes, propose again. Do not make a second confirmation.".to_owned(),
         parameters: json!({
             "type":"object","additionalProperties":false,
             "properties":{
                 "name":{"type":"string","minLength":1,"maxLength":80},
                 "summary":{"type":"string","minLength":1,"maxLength":400},
-                "responsibility":{"type":"string","minLength":1,"maxLength":2000}
+                "responsibility":{"type":"string","minLength":1,"maxLength":2000},
+                "start":start::schema()
             },
             "required":["name","summary","responsibility"]
         }),
@@ -34,6 +38,8 @@ struct Draft {
     name: String,
     summary: String,
     responsibility: String,
+    #[serde(default)]
+    start: StartRequest,
 }
 
 impl Draft {
@@ -72,21 +78,6 @@ struct Proposal {
     model_id: Option<String>,
     computer: String,
     outside_text: bool,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-enum Start {
-    OnMessage,
-    Now,
-    Routine { trigger: Trigger, label: String },
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-enum Trigger {
-    Schedule(sigo_routines::ScheduleTrigger),
-    Condition(sigo_routines::ConditionTrigger),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -186,9 +177,13 @@ impl TurnEngine {
         }
         let Some(draft) = Draft::parse(args) else {
             return result(
-                "Give only a name of up to 80 characters, a one-sentence summary of up to 400, and the whole job of up to 2000.",
+                "Give a name of up to 80 characters, a one-sentence summary of up to 400, and the whole job of up to 2000. Choose just one start.",
                 true,
             );
+        };
+        let start = match draft.start.validate() {
+            Ok(start) => start,
+            Err(error) => return result(&error.to_string(), true),
         };
         let Ok(bot_id) = format!("bot_{}", store::short_hex_12()).parse() else {
             return result("Sigo could not prepare this proposal. Try again.", true);
@@ -204,7 +199,7 @@ impl TurnEngine {
             },
             summary: draft.summary,
             responsibility: draft.responsibility,
-            start: Start::OnMessage,
+            start,
             uses: Vec::new(),
             skills: Vec::new(),
             model_id: None,
@@ -306,14 +301,8 @@ impl TurnEngine {
         let Ok(proposal) = Proposal::deserialize(&card.payload) else {
             return Ok(reject("invalid_answer", "Ask the Bot to propose again."));
         };
-        if !matches!(proposal.start, Start::OnMessage)
-            || !proposal.uses.is_empty()
-            || !proposal.skills.is_empty()
-        {
-            return Ok(reject(
-                "invalid_answer",
-                "Ask the Bot to propose a Bot that starts when you message it.",
-            ));
+        if !proposal.uses.is_empty() || !proposal.skills.is_empty() {
+            return Ok(reject("invalid_answer", "Ask the Bot to propose again."));
         }
         let now = self.core.now_ms();
         let id = card.id.clone();
@@ -341,46 +330,8 @@ impl TurnEngine {
                 }) {
                     return Ok(reject("invalid_answer", "Choose a model on this computer."));
                 }
-                let requested = model_id.or(proposal.model_id);
-                let bot = proposal.bot_id;
-                let draft = BotDraft {
-                    name: proposal.name,
-                    preset: "blank".to_owned(),
-                    avatar: Some(proposal.avatar),
-                    responsibility: proposal.responsibility,
-                    runtime: String::new(),
-                    agent_driver: String::new(),
-                    imports: None,
-                };
-                let opening = format!("{}\n\nI start when you message me.", proposal.summary);
-                let model_access = self.ports.model_access.clone();
-                let new_bot = bot.clone();
-                let name = draft.name.clone();
-                self.core.create_bot(bot, draft, opening, move |tx| {
-                    if name_taken(tx, &name, Some(&new_bot))? {
-                        return Err(StoreError::Io(io::Error::other("Bot name already taken")));
-                    }
-                    let selected = match model_access {
-                        Some(port) => port.assign_proposal_model(tx, &new_bot, requested.as_deref(), now)?,
-                        None => None,
-                    };
-                    if selected.is_none() {
-                        let text = "I need a model. Choose one in Bot settings.";
-                        let message = json!({
-                            "kind":"assistant_message","turnId":format!("turn_{}",store::short_hex_12()),
-                            "parts":[{"id":"reply","kind":"text","text":text}]
-                        });
-                        store::append_conversation_item_tx(
-                            tx, &new_bot, "assistant_message", None, &message, now, Some(text), true,
-                        )?;
-                    }
-                    let result = Settled::Created {
-                        bot_id:new_bot,
-                        model_id:selected,
-                        needs_sign_in:None,
-                    };
-                    settle(tx, &id, version, &by, now, &json!(result))
-                }).await.map(|_|()).map_err(|err| StoreError::Io(io::Error::other(err)))
+                self.create_proposed_bot(proposal, model_id, id, version, by, now)
+                    .await
             }
         };
         let latest = self.core.turn_store.get_decision_card(&card.id).await?;
@@ -413,6 +364,80 @@ impl TurnEngine {
             "The Bot was not created, and nothing was changed. Check the computer and try again."
         };
         Ok(reject("invalid_answer", detail))
+    }
+
+    async fn create_proposed_bot(
+        &self,
+        proposal: Proposal,
+        model_id: Option<String>,
+        id: sigo_types::id::DecisionCardId,
+        version: u32,
+        by: String,
+        now: i64,
+    ) -> Result<(), StoreError> {
+        let requested = model_id.or(proposal.model_id);
+        let bot = proposal.bot_id;
+        let draft = BotDraft {
+            name: proposal.name,
+            preset: "blank".to_owned(),
+            avatar: Some(proposal.avatar),
+            responsibility: proposal.responsibility,
+            runtime: String::new(),
+            agent_driver: String::new(),
+            imports: None,
+        };
+        let opening = proposal.start.opening(&proposal.summary);
+        let state_dir = self.core.state_dir.clone();
+        let routines = self.ports.routines.clone();
+        let instructions = draft.responsibility.clone();
+        let dispatch = proposal.start.dispatch(bot.clone());
+        let require_wake = dispatch.is_some();
+        let model_access = self.ports.model_access.clone();
+        let new_bot = bot.clone();
+        let name = draft.name.clone();
+        self.core.create_bot(bot, draft, opening, move |tx| {
+                    if name_taken(tx, &name, Some(&new_bot))? {
+                        return Err(StoreError::Io(io::Error::other("Bot name already taken")));
+                    }
+                    match proposal.start {
+                        Start::OnMessage => {}
+                        Start::Now => start::queue_now(tx, &new_bot, now)?,
+                        Start::Routine { trigger, .. } => {
+                            let routines = routines.ok_or_else(|| io::Error::other("Routines unavailable"))?;
+                            routines.insert_bot_proposal_tx(tx, &new_bot, trigger, &name, &instructions, now)?;
+                        }
+                    }
+                    let selected = match model_access {
+                        Some(port) => port.assign_proposal_model(tx, &new_bot, requested.as_deref(), now)?,
+                        None => None,
+                    };
+                    if selected.is_none() {
+                        let text = "I need a model. Choose one in Bot settings.";
+                        let message = json!({
+                            "kind":"assistant_message","turnId":format!("turn_{}",store::short_hex_12()),
+                            "parts":[{"id":"reply","kind":"text","text":text}]
+                        });
+                        store::append_conversation_item_tx(
+                            tx, &new_bot, "assistant_message", None, &message, now, Some(text), true,
+                        )?;
+                    }
+                    let result = Settled::Created {
+                        bot_id:new_bot,
+                        model_id:selected,
+                        needs_sign_in:None,
+                    };
+                    settle(tx, &id, version, &by, now, &json!(result))?;
+                    // A crash between commit and dispatch must wake the Host. The database
+                    // alone decides which work is due, even if commit itself fails.
+                    if require_wake {
+                        sigo_host_state::set_routine_recovery(&state_dir, true)?;
+                    }
+                    Ok(())
+                }).await.map_err(|err| StoreError::Io(io::Error::other(err)))?;
+        if let Some(dispatch) = dispatch {
+            dispatch.after_commit(self).await;
+        }
+        Ok(())
     }
 
     async fn replay_new_bot(&self, card: DecisionCardView) -> Result<CardAnswer, TurnCommandError> {

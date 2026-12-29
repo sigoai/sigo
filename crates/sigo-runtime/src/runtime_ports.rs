@@ -376,6 +376,19 @@ impl RoutinesPort for RoutinesAdapter {
         Box::pin(self.state.propose_delete_from_tool(args, open_card))
     }
 
+    fn insert_bot_proposal_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot_id: &BotId,
+        trigger: sigo_routines::RoutineTrigger,
+        name: &str,
+        instructions: &str,
+        now_ms: i64,
+    ) -> Result<(), StoreError> {
+        self.state
+            .insert_bot_proposal_tx(tx, bot_id, trigger, name, instructions, now_ms)
+    }
+
     fn import_migration_routines_tx(
         &self,
         tx: &rusqlite::Connection,
@@ -397,7 +410,7 @@ impl RoutinesPort for RoutinesAdapter {
 
     fn refresh_next_wake(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
-            let _ = self.state.refresh_next_wake().await;
+            self.state.routine_created().await;
         })
     }
 }

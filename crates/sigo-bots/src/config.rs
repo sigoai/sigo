@@ -194,6 +194,15 @@ pub trait RoutinesPort: Send + Sync + 'static {
         args: &'a Value,
         open_card: &'a ProposalCardOpener<'_>,
     ) -> BoxFuture<'a, Result<(RoutineProposalId, Option<DecisionCardId>), AutomationError>>;
+    fn insert_bot_proposal_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot_id: &BotId,
+        trigger: sigo_routines::RoutineTrigger,
+        name: &str,
+        instructions: &str,
+        now_ms: i64,
+    ) -> Result<(), StoreError>;
     fn import_migration_routines_tx(
         &self,
         tx: &Connection,

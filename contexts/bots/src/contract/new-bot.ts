@@ -161,18 +161,24 @@ export type SettledNewBotAnswer =
 export const settledNewBotAnswerSchema: z.ZodType<SettledNewBotAnswer> = settledNewBotAnswer;
 export type NewBotCard = Extract<BotDecisionCardView, { kind: "new_bot" }>;
 
-export function newBotStartLabel(start: NewBotStart): string {
+type FormatRoutine = (trigger: Extract<NewBotStart, { kind: "routine" }>["trigger"]) => string;
+
+export function newBotStartLabel(start: NewBotStart, formatRoutine?: FormatRoutine): string {
   switch (start.kind) {
     case "on_message":
       return "When you message it";
     case "now":
       return "Now";
     case "routine":
-      return start.label;
+      return formatRoutine?.(start.trigger) ?? start.label;
   }
 }
 
-export function newBotLine(card: NewBotCard, currentDeviceLabel: string): SettledLine | undefined {
+export function newBotLine(
+  card: NewBotCard,
+  currentDeviceLabel: string,
+  formatRoutine?: FormatRoutine,
+): SettledLine | undefined {
   const { name, start } = card.payload;
   if (card.status === "pending") return undefined;
   if (card.status === "superseded") return { result: `Changed the proposal of ${name}`, note: "" };
@@ -190,6 +196,6 @@ export function newBotLine(card: NewBotCard, currentDeviceLabel: string): Settle
         ? "Starts when you message it"
         : start.kind === "now"
           ? "Starts now"
-          : `Starts ${start.label}`;
+          : `Starts ${newBotStartLabel(start, formatRoutine)}`;
   return { result: `Created ${name}`, note };
 }

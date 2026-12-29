@@ -43,7 +43,7 @@ pub use schedule::{
     DEFAULT_CONDITION_POLL_INTERVAL_MS, DEFAULT_ROUTINE_COOLDOWN_MS,
     MAX_CONDITION_POLL_INTERVAL_MS, MAX_ROUTINE_COOLDOWN_MS, MAX_SCHEDULE_INTERVAL_MS,
     MIN_ROUTINE_INTERVAL_MS, MIN_SCHEDULE_INTERVAL_MS, ParsedCron, ScheduleError,
-    WEBHOOK_DELIVERY_MAX_AGE_MS, civil_from_days, compute_next_schedule_at,
+    WEBHOOK_DELIVERY_MAX_AGE_MS, bot_proposal_label, civil_from_days, compute_next_schedule_at,
     compute_stagger_offset_ms, days_from_civil, format_trigger_summary, initial_next_run_at,
     parse_cron_expression, validate_schedule_trigger,
 };

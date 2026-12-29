@@ -422,6 +422,51 @@ pub(crate) struct InsertRoutineParams {
     pub now_ms: i64,
 }
 
+pub(crate) fn insert_routine_tx(
+    tx: &Connection,
+    input: &InsertRoutineParams,
+) -> Result<(), StoreError> {
+    let trigger_kind = input.trigger.kind();
+    let trigger_json = encode_trigger_json(&input.trigger)?;
+    tx.execute(
+        "INSERT INTO routine_routines (
+                    id, environment_id, bot_id, name, instructions, trigger_kind, trigger_json,
+                    enabled, cooldown_ms, last_notified_at, last_fired_at,
+                    next_run_at, version, created_at, updated_at
+                 ) VALUES (
+                    ?1, ?2, ?3, ?4, ?5, ?6, ?7,
+                    ?8, ?9, NULL, NULL,
+                    ?10, 1, ?11, ?11
+                 )",
+        params![
+            input.id.as_str(),
+            input.environment_id.as_str(),
+            input.bot_id.as_str(),
+            input.name,
+            input.instructions,
+            trigger_kind,
+            trigger_json,
+            i32::from(input.enabled),
+            input.cooldown_ms,
+            input.next_run_at,
+            input.now_ms,
+        ],
+    )?;
+
+    if trigger_kind == "condition" {
+        tx.execute(
+                    "INSERT INTO routine_condition_states (
+                        routine_id, state, baseline_value, last_value, last_fingerprint,
+                        last_checked_at, triggered_at, rearmed_at, consecutive_errors,
+                        last_error, updated_at
+                     ) VALUES (?1, 'uninitialized', NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, ?2)",
+                    params![input.id.as_str(), input.now_ms],
+                )?;
+    }
+
+    Ok(())
+}
+
 pub(crate) struct RecordHit {
     pub operation_id: sigo_types::id::OperationId,
     pub hit: RoutineHit,
@@ -624,13 +669,11 @@ impl RoutineStore {
 
     pub(crate) async fn insert_routine(
         &self,
-        input: InsertRoutineParams,
+        mut input: InsertRoutineParams,
     ) -> Result<RoutineSummary, StoreError> {
-        let trigger_kind = input.trigger.kind().to_owned();
-        let trigger_json = encode_trigger_json(&input.trigger)?;
         let vault = self.vault.clone();
 
-        let encrypted_webhook = if let Some(wh) = input.webhook {
+        let encrypted_webhook = if let Some(wh) = input.webhook.take() {
             let priv_enc = vault
                 .encrypt(wh.ingress_private_key_pkcs8_b64.expose_secret())
                 .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
@@ -647,54 +690,21 @@ impl RoutineStore {
             None
         };
 
-        self.sqlite.write_async(move |conn| {
-            let tx = conn.transaction()?;
-            tx.execute(
-                "INSERT INTO routine_routines (
-                    id, environment_id, bot_id, name, instructions, trigger_kind, trigger_json,
-                    enabled, cooldown_ms, last_notified_at, last_fired_at,
-                    next_run_at, version, created_at, updated_at
-                 ) VALUES (
-                    ?1, ?2, ?3, ?4, ?5, ?6, ?7,
-                    ?8, ?9, NULL, NULL,
-                    ?10, 1, ?11, ?11
-                 )",
-                params![
-                    input.id.as_str(),
-                    input.environment_id.as_str(),
-                    input.bot_id.as_str(),
-                    input.name,
-                    input.instructions,
-                    trigger_kind,
-                    trigger_json,
-                    i32::from(input.enabled),
-                    input.cooldown_ms,
-                    input.next_run_at,
-                    input.now_ms,
-                ],
-            )?;
+        self.sqlite
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                insert_routine_tx(&tx, &input)?;
+                if let Some((wh, priv_enc, hmac_enc)) = encrypted_webhook {
+                    upsert_webhook_tx(&tx, &wh, &priv_enc, hmac_enc.as_deref())?;
+                }
 
-            if trigger_kind == "condition" {
-                tx.execute(
-                    "INSERT INTO routine_condition_states (
-                        routine_id, state, baseline_value, last_value, last_fingerprint,
-                        last_checked_at, triggered_at, rearmed_at, consecutive_errors,
-                        last_error, updated_at
-                     ) VALUES (?1, 'uninitialized', NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, ?2)",
-                    params![input.id.as_str(), input.now_ms],
-                )?;
-            }
-
-            if let Some((wh, priv_enc, hmac_enc)) = encrypted_webhook {
-                upsert_webhook_tx(&tx, &wh, &priv_enc, hmac_enc.as_deref())?;
-            }
-
-            let routine = query_routine_by_id(&tx, &input.id)?.ok_or_else(|| {
-                StoreError::Io(std::io::Error::other("inserted routine missing"))
-            })?;
-            tx.commit()?;
-            Ok(routine)
-        }).await
+                let routine = query_routine_by_id(&tx, &input.id)?.ok_or_else(|| {
+                    StoreError::Io(std::io::Error::other("inserted routine missing"))
+                })?;
+                tx.commit()?;
+                Ok(routine)
+            })
+            .await
     }
 
     pub(crate) async fn update_routine(

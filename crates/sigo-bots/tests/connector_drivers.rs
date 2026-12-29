@@ -6,6 +6,8 @@
 mod common;
 #[path = "connector_drivers/concurrency.rs"]
 mod concurrency;
+#[path = "connector_drivers/proposal_starts.rs"]
+mod proposal_starts;
 mod test_bench;
 
 use std::collections::VecDeque;
@@ -837,7 +839,7 @@ async fn a_bot_proposal_creates_once_even_after_restart() {
         replies(protocol,"Ready for review."),
     ]).await;
     let brain = Arc::new(HttpModelAccess { protocol, base_url });
-    let bench = Bench::start(&root.0, brain.clone()).await;
+    let bench = Bench::start(&root.0, Arc::<HttpModelAccess>::clone(&brain)).await;
     bench.says("Ready for review.").await;
     let details = bench.bot().await;
     assert_eq!(details.decision_cards_json.len(), 1);
@@ -889,7 +891,7 @@ async fn a_bot_proposal_creates_once_even_after_restart() {
         .unwrap();
     let failed = create(&bench.state, "Mac").await;
     assert!(!failed.ok);
-    assert!(!failed.detail.is_empty());
+    assert_ne!(failed.detail, "");
     assert_eq!(
         serde_json::from_str::<Value>(&failed.card_json).unwrap()["status"],
         "pending"
