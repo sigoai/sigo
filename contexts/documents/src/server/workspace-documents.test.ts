@@ -274,10 +274,11 @@ it("upgrades existing v1 document_items through v4 without losing data and creat
   const store = openNodeSqliteStore(":memory:");
   try {
     const documentsModule = createWorkspaceDocumentsModule();
-    if (!documentsModule.migrations) throw new Error("Expected a migration set");
+    const { migrations } = documentsModule;
+    if (!migrations || !("migrations" in migrations)) throw new Error("Expected a migration set");
     const historical: NamespaceMigrationSet = {
-      ...documentsModule.migrations,
-      migrations: documentsModule.migrations.migrations.filter(({ version }) => version === 1),
+      ...migrations,
+      migrations: migrations.migrations.filter(({ version }) => version === 1),
     };
     runNamespaceMigrations(store, [historical]);
 
