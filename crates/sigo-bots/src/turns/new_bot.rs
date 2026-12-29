@@ -4,7 +4,7 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sigo_connectors::{ProposalGrant, ProposalGrantResult, ProposalRequest};
-use sigo_types::id::{BotId, TurnId};
+use sigo_types::id::{BotId, ModelId, TurnId};
 use start::{Start, StartRequest};
 use std::io;
 
@@ -57,7 +57,7 @@ struct Draft {
     #[serde(default)]
     skills: Vec<String>,
     #[serde(rename = "modelId")]
-    model_id: Option<String>,
+    model_id: Option<ModelId>,
 }
 
 impl Draft {
@@ -98,7 +98,7 @@ struct Proposal {
     start: Start,
     uses: Vec<ProposalGrant>,
     skills: Vec<sigo_skills::ProposalSkill>,
-    model_id: Option<String>,
+    model_id: Option<ModelId>,
     computer: String,
     outside_text: bool,
 }
@@ -112,7 +112,7 @@ struct Proposal {
 enum Settled {
     Created {
         bot_id: BotId,
-        model_id: Option<String>,
+        model_id: Option<ModelId>,
         #[serde(skip_serializing_if = "Option::is_none")]
         needs_sign_in: Option<String>,
     },
@@ -128,7 +128,7 @@ enum Settled {
 )]
 enum Answer {
     Create {
-        model_id: Option<String>,
+        model_id: Option<ModelId>,
         #[serde(default)]
         full_text_opened: bool,
     },
@@ -250,7 +250,7 @@ impl TurnEngine {
                 if name_taken(&tx, &proposal.name, None)? {
                     return Ok(Err("That Bot name is taken. Choose another name and propose again.".to_owned()));
                 }
-                if let Some(id) = proposal.model_id.as_deref() {
+                if let Some(id) = proposal.model_id.as_ref() {
                     let ready = match models {
                         Some(port) => port.proposal_model_ready(&tx, id)?,
                         None => false,
@@ -367,7 +367,7 @@ impl TurnEngine {
                 }
                 if model_id
                     .as_ref()
-                    .is_some_and(|id| sigo_model_access::coding_plan_name(id).is_none())
+                    .is_some_and(|id| sigo_model_access::coding_plan_name(id.as_str()).is_none())
                 {
                     return Ok(reject("invalid_answer", "Choose a model on this computer."));
                 }
@@ -410,7 +410,7 @@ impl TurnEngine {
     async fn create_proposed_bot(
         &self,
         proposal: Proposal,
-        model_id: Option<String>,
+        model_id: Option<ModelId>,
         id: sigo_types::id::DecisionCardId,
         version: u32,
         by: String,
@@ -455,13 +455,13 @@ impl TurnEngine {
                     }
                 }
                 let selected = match model_access {
-                    Some(port) => port.assign_proposal_model(tx, &new_bot, requested.as_deref(), now)?,
+                    Some(port) => port.assign_proposal_model(tx, &new_bot, requested.as_ref(), now)?,
                     None => None,
                 };
                 let mut notices = Vec::new();
                 let needs_sign_in = add_services(tx, &new_bot, &name, &proposal.uses, connectors.as_deref(), &mut notices, now)?;
                 if selected.is_none() {
-                    let text = match requested.as_deref().and_then(sigo_model_access::coding_plan_name) {
+                    let text = match requested.as_ref().and_then(|id| sigo_model_access::coding_plan_name(id.as_str())) {
                         Some(name) => format!("{name} is no longer ready. Choose a model in Bot settings."),
                         None => "I need a model. Choose one in Bot settings.".to_owned(),
                     };

@@ -154,7 +154,7 @@ impl ModelAccessServiceState {
     pub fn proposal_model_ready(
         &self,
         tx: &rusqlite::Transaction<'_>,
-        requested: &str,
+        requested: &ModelId,
     ) -> Result<bool, sigo_store::StoreError> {
         Ok(ready_proposal_model(tx, Some(requested))?.is_some())
     }
@@ -164,9 +164,9 @@ impl ModelAccessServiceState {
         &self,
         tx: &rusqlite::Transaction<'_>,
         bot_id: &BotId,
-        requested: Option<&str>,
+        requested: Option<&ModelId>,
         now_ms: i64,
-    ) -> Result<Option<String>, sigo_store::StoreError> {
+    ) -> Result<Option<ModelId>, sigo_store::StoreError> {
         let Some(plan) = ready_proposal_model(tx, requested)? else {
             return Ok(None);
         };
@@ -179,7 +179,9 @@ impl ModelAccessServiceState {
             effort: None,
         };
         ModelAccessStore::upsert_bot_model_tx(tx, bot_id, &brain, now_ms)?;
-        Ok(Some(plan.coding_plan))
+        Ok(Some(
+            ModelId::try_from(plan.coding_plan).map_err(std::io::Error::other)?,
+        ))
     }
 
     /// Auto-assigns the first ready Coding coding_plan to a newly created Bot (ADR-0057 / SIGO-638).
@@ -464,13 +466,14 @@ pub use rpc::ModelAccessRpc;
 
 fn ready_proposal_model(
     tx: &rusqlite::Transaction<'_>,
-    requested: Option<&str>,
+    requested: Option<&ModelId>,
 ) -> Result<Option<super::readiness::CodingPlanReadiness>, sigo_store::StoreError> {
     let discovery = ModelAccessStore::cli_detections(tx)?;
     let quotas = ModelAccessStore::quota_windows(tx)?;
     Ok(coding_plan_readiness(&discovery, &[], &quotas)
         .into_iter()
         .find(|plan| {
-            plan.readiness.state == "ready" && requested.is_none_or(|id| id == plan.coding_plan)
+            plan.readiness.state == "ready"
+                && requested.is_none_or(|id| id.as_str() == plan.coding_plan)
         }))
 }

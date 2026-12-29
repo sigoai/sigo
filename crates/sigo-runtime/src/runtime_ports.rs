@@ -1,6 +1,7 @@
 //! Port adapters wiring `sigo-bots` and the four capability crates to the Runtime shell.
 use sigo_types::id::{
-    BotId, CredentialId, DecisionCardId, EnvironmentId, RoutineId, RoutineProposalId, TurnId,
+    BotId, CredentialId, DecisionCardId, EnvironmentId, ModelId, RoutineId, RoutineProposalId,
+    TurnId,
 };
 
 use std::sync::Arc;
@@ -88,7 +89,7 @@ impl ModelAccessPort for ModelAccessAdapter {
     fn proposal_model_ready(
         &self,
         tx: &rusqlite::Transaction<'_>,
-        requested: &str,
+        requested: &ModelId,
     ) -> Result<bool, StoreError> {
         self.state.proposal_model_ready(tx, requested)
     }
@@ -97,9 +98,9 @@ impl ModelAccessPort for ModelAccessAdapter {
         &self,
         tx: &rusqlite::Transaction<'_>,
         bot_id: &BotId,
-        requested: Option<&str>,
+        requested: Option<&ModelId>,
         now_ms: i64,
-    ) -> Result<Option<String>, StoreError> {
+    ) -> Result<Option<ModelId>, StoreError> {
         self.state
             .assign_proposal_model(tx, bot_id, requested, now_ms)
     }

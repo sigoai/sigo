@@ -292,11 +292,11 @@ impl ConnectorsServiceState {
 pub fn finish_proposal_grant_tx(
     tx: &Transaction<'_>,
     bot_id: &BotId,
-    connector_id: &str,
+    connector_id: &ConnectorId,
 ) -> Result<(), StoreError> {
     tx.execute(
         "DELETE FROM conn_proposal_grants WHERE bot_id = ?1 AND connector_id = ?2",
-        params![bot_id.as_str(), connector_id],
+        params![bot_id.as_str(), connector_id.as_str()],
     )?;
     Ok(())
 }

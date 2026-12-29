@@ -1,6 +1,7 @@
 //! Construction-time configuration and narrow constructor-injected Ports for `sigo-bots`.
 use sigo_types::id::{
-    BotId, CredentialId, DecisionCardId, EnvironmentId, RoutineId, RoutineProposalId, TurnId,
+    BotId, CredentialId, DecisionCardId, EnvironmentId, ModelId, RoutineId, RoutineProposalId,
+    TurnId,
 };
 
 use std::collections::HashMap;
@@ -59,7 +60,7 @@ pub trait ModelAccessPort: Send + Sync + 'static {
     fn proposal_model_ready(
         &self,
         _tx: &rusqlite::Transaction<'_>,
-        _requested: &str,
+        _requested: &ModelId,
     ) -> Result<bool, StoreError> {
         Ok(false)
     }
@@ -69,9 +70,9 @@ pub trait ModelAccessPort: Send + Sync + 'static {
         &self,
         _tx: &rusqlite::Transaction<'_>,
         _bot_id: &BotId,
-        _requested: Option<&str>,
+        _requested: Option<&ModelId>,
         _now_ms: i64,
-    ) -> Result<Option<String>, StoreError> {
+    ) -> Result<Option<ModelId>, StoreError> {
         Ok(None)
     }
     fn auto_assign_ready_coding_plan<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ()>;

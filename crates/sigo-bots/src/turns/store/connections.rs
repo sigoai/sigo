@@ -14,7 +14,7 @@ use crate::turn_machine::{
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use sigo_store::row_id;
-use sigo_types::id::{BotId, ConversationId, DecisionCardId, TurnId};
+use sigo_types::id::{BotId, ConnectorId, ConversationId, DecisionCardId, TurnId};
 use sigo_types::time::UnixMs;
 
 /// What became of a call that needs a connection.
@@ -94,12 +94,14 @@ fn update_proposal(
     card: &DecisionCardView,
     now: i64,
 ) -> Result<Option<(DecisionCardView, BotSummary)>, StoreError> {
-    let connector = card
+    let connector: ConnectorId = card
         .payload
         .get("connectorId")
         .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| missing("Missing connector"))?;
-    sigo_connectors::finish_proposal_grant_tx(tx, &card.bot_id, connector)?;
+        .ok_or_else(|| missing("Missing connector"))?
+        .parse()
+        .map_err(std::io::Error::other)?;
+    sigo_connectors::finish_proposal_grant_tx(tx, &card.bot_id, &connector)?;
     let next: Option<String> = tx
         .query_row(
             "SELECT json_extract(payload_json, '$.service') FROM bot_decision_cards
