@@ -12,11 +12,12 @@ import {
 } from "../preferences/palette-account.ts";
 import { forgetBotWorkOf } from "./bot-drafts.ts";
 
-// Unsent Bot messages on this device, one per account, Environment and Bot. They survive a reload, so recovering from
-// a crashed page loses no text. Sending or deleting the Bot clears its draft; sign-out clears the Service's drafts and
-// revocation clears that Environment's.
+// Unsent Bot messages on this device, one per account, Environment, Bot and conversation. They survive a reload, so
+// recovering from a crashed page loses no text. Sending or deleting the Bot clears its draft; sign-out clears the
+// Service's drafts and revocation clears that Environment's.
 
-const BOT_DRAFT_STORAGE_PREFIX = "sigo:bot-draft:v1:";
+/** Both versions are in use: v1 holds the draft of the Main conversation, v2 those of Side conversations. */
+const BOT_DRAFT_STORAGE_PREFIXES = ["sigo:bot-draft:v1:", "sigo:bot-draft:v2:"];
 
 const stores = new Map<string, PersistedStore<string>>();
 const NO_DRAFT = createStore(() => "");
@@ -25,9 +26,15 @@ function draftStore(
   account: PaletteAccount,
   environmentId: string,
   botId: string,
+  conversation: string | undefined,
 ): PersistedStore<string> {
-  // Inline template so the storage inventory can read the documented `sigo:bot-draft:v1:*` prefix.
-  const name = `sigo:bot-draft:v1:${paletteAccountKey(account)}:${encodeURIComponent(environmentId)}:${encodeURIComponent(botId)}`;
+  const bot = `${paletteAccountKey(account)}:${encodeURIComponent(environmentId)}:${encodeURIComponent(botId)}`;
+  // Inline templates so the storage inventory can read the documented `sigo:bot-draft:v1:*` and
+  // `sigo:bot-draft:v2:*` prefixes. The Main conversation keeps the key that a Bot's draft always had.
+  const name =
+    conversation === undefined
+      ? `sigo:bot-draft:v1:${bot}`
+      : `sigo:bot-draft:v2:${bot}:${encodeURIComponent(conversation)}`;
   const existing = stores.get(name);
   if (existing) return existing;
   const store = createPersistedStore({
@@ -49,22 +56,38 @@ function writeDraft(store: PersistedStore<string>, value: string): void {
   }
 }
 
-/** The unsent message of one Bot and its setter. Typed text wins over the stored draft while the account loads. */
+/**
+ * The unsent message of one conversation of a Bot and its setter: of the Main conversation when no
+ * conversation is named. Typed text wins over the stored draft while the account loads.
+ */
 export function useBotDraft(
   environmentId: string,
   botId: string,
+  conversation?: string,
 ): readonly [draft: string, setDraft: (value: string) => void] {
   const account = usePaletteAccount();
-  const store = account ? draftStore(account, environmentId, botId) : undefined;
+  const store = account ? draftStore(account, environmentId, botId, conversation) : undefined;
   const stored = useStore(store ?? NO_DRAFT, (value) => value);
-  const [typed, setTyped] = useState<string>();
+  // What was typed belongs to the conversation it was typed in.
+  const place = JSON.stringify([environmentId, botId, conversation ?? null]);
+  const [typed, setTyped] = useState<{ readonly place: string; readonly text: string }>();
   return [
-    typed ?? stored,
+    typed?.place === place ? typed.text : stored,
     (value) => {
-      setTyped(value);
+      setTyped({ place, text: value });
       if (store) writeDraft(store, value);
     },
   ];
+}
+
+/** Forgets the draft of a conversation that is no longer there. */
+export function forgetBotConversationDraft(
+  account: PaletteAccount,
+  environmentId: string,
+  botId: string,
+  conversation: string,
+): void {
+  writeDraft(draftStore(account, environmentId, botId, conversation), "");
 }
 
 export type BotDraftScope =
@@ -74,13 +97,18 @@ export type BotDraftScope =
 /** Removes the drafts a sign-out or Environment revocation no longer allows on this device. */
 export function forgetBotDrafts(scope: BotDraftScope): void {
   forgetBotWorkOf(scope.kind === "environment" ? scope.environmentId : undefined);
-  const prefix = BOT_DRAFT_STORAGE_PREFIX + paletteOriginKey(scope.origin);
+  const prefixes = BOT_DRAFT_STORAGE_PREFIXES.map(
+    (version) => version + paletteOriginKey(scope.origin),
+  );
   try {
-    const names = Array.from({ length: localStorage.length }, (_, index) =>
-      localStorage.key(index),
-    );
+    // A draft that this page holds is forgotten too when storage no longer names it.
+    const names = new Set([
+      ...Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)),
+      ...stores.keys(),
+    ]);
     for (const name of names) {
-      if (!name?.startsWith(prefix)) continue;
+      const prefix = prefixes.find((candidate) => name?.startsWith(candidate));
+      if (!name || !prefix) continue;
       const [, environmentId] = name.slice(prefix.length).split(":");
       if (scope.kind === "environment" && environmentId !== encodeURIComponent(scope.environmentId))
         continue;
