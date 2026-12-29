@@ -283,11 +283,28 @@ async fn mutate(
     mutation: &sigo_workspace_replica::ReplicaMutation,
     wait: bool,
 ) -> Result<WorkspaceReply, LocalClientError> {
+    let recovery_generation = client
+        .workspace_catalog(
+            &CatalogRequest {
+                credential: Some(credential.clone()),
+            },
+            REPLICA_RPC_TIMEOUT,
+        )
+        .await?
+        .generations
+        .into_iter()
+        .find(|g| g.workspace_id == workspace_id.as_str())
+        .map(|g| g.recovery_generation)
+        .filter(|generation| *generation > 0)
+        .ok_or_else(|| {
+            LocalClientError::Rpc("Update the Computer service and refresh the Workspace.".into())
+        })?;
     let payload_json = serde_json::to_string(&mutation.payload)
         .map_err(|err| LocalClientError::Rpc(err.to_string()))?;
     let resp = client
         .workspace_mutate(
             &MutateRequest {
+                recovery_generation,
                 credential: Some(credential),
                 workspace_id: workspace_id.to_string(),
                 mutation_id: mutation.mutation_id.to_string(),

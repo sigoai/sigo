@@ -79,6 +79,8 @@ impl HostClient {
                 mutation_id: write.id.to_string(),
                 mutation_type: write.mutation,
                 payload_json: write.payload.to_string(),
+                recovery_generation: write.recovery_generation,
+                first_attempt_at: write.first_attempt_at,
             };
             if let Err(error) = self.0.queue_workspace_work(&request, options()).await {
                 tracing::warn!(%error, "Workspace write will be retried");

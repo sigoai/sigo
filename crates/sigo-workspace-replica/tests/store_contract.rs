@@ -1019,6 +1019,11 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
         conn.execute_batch(
             "DELETE FROM replica_entities WHERE collection = 'project_events';
              ALTER TABLE replica_sync DROP COLUMN needs_content_snapshot;
+             DROP TRIGGER retire_workspace_write;
+             DROP TABLE replica_retired_writes;
+             ALTER TABLE replica_outbox DROP COLUMN recovery_generation;
+             ALTER TABLE replica_workspaces DROP COLUMN recovery_generation;
+             ALTER TABLE replica_workspaces DROP COLUMN resetting;
              ALTER TABLE replica_outbox DROP COLUMN archived;
              ALTER TABLE replica_outbox DROP COLUMN contract_version;
              ALTER TABLE replica_outbox DROP COLUMN told_at;
@@ -1402,6 +1407,21 @@ async fn contract_version_change_rebuilds_the_replica_and_keeps_queued_changes()
         )
         .await
         .unwrap();
+    let unseen = edit("Accepted but not pulled");
+    store.enqueue(&scope, &ws.id, unseen.clone()).await.unwrap();
+    let entry = store.next_mutation(&scope).await.unwrap().unwrap();
+    store.begin_attempt(&scope, &entry).await.unwrap();
+    store
+        .finish_mutation(
+            &scope,
+            &entry,
+            MutationOutcome::Confirmed {
+                seq: 6,
+                result: json!({}),
+            },
+        )
+        .await
+        .unwrap();
     store.enqueue(&scope, &ws.id, queued.clone()).await.unwrap();
     store.close().await;
 
@@ -1441,6 +1461,10 @@ async fn contract_version_change_rebuilds_the_replica_and_keeps_queued_changes()
     );
     assert!(updated.catalog(&scope).await.unwrap().is_some());
 
+    assert_eq!(
+        updated.unsent_changes(&scope).await.unwrap()[0].mutation,
+        unseen
+    );
     // The queued change is never replayed, and its content stays on this device.
     assert_eq!(updated.next_mutation(&scope).await.unwrap(), None);
     let Some(MutationOutcome::Rejected { code, message }) = updated
@@ -2090,4 +2114,160 @@ async fn finished_writes_leave_after_a_day_without_a_new_write() {
     assert!(!text.contains("was "), "{text}");
     assert!(text.contains("not sent yet"));
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn recovery_rejects_late_frames_and_keeps_all_three_write_states_across_restart() {
+    let dir = temp_state_dir("recovery");
+    let scope = WorkspaceReplicaScope {
+        service: "https://api.example.test".into(),
+        account_id: acct("a"),
+        receipt_id: None,
+    };
+    let ws = sample_workspace("ws-a", "PAY", "Payments", WorkspaceRole::Owner);
+    let meta = || WorkspaceSyncMetadata {
+        key: ws.key.clone(),
+        role: ws.role,
+    };
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock())
+        .await
+        .unwrap();
+    store.save_catalog(&scope, vec![ws.clone()]).await.unwrap();
+    store
+        .apply_snapshot(&scope, &ws.id, 92, vec![], meta())
+        .await
+        .unwrap();
+    for id in ["seen", "accepted", "unknown", "unsent"] {
+        let mutation = ReplicaMutation {
+            mutation_id: id.parse().unwrap(),
+            mutation_type: UPDATE_TASK_MUTATION.into(),
+            payload: json!({"id":"task-1","title":id}),
+        };
+        store.enqueue(&scope, &ws.id, mutation).await.unwrap();
+    }
+    let seen = store.next_mutation(&scope).await.unwrap().unwrap();
+    store
+        .finish_mutation(
+            &scope,
+            &seen,
+            MutationOutcome::Confirmed {
+                seq: 92,
+                result: json!({}),
+            },
+        )
+        .await
+        .unwrap();
+    let head = store.next_mutation(&scope).await.unwrap().unwrap();
+    store.begin_attempt(&scope, &head).await.unwrap();
+    let ack = MutationOutcome::Confirmed {
+        seq: 93,
+        result: json!({}),
+    };
+    store
+        .finish_mutation(&scope, &head, ack.clone())
+        .await
+        .unwrap();
+    let delayed = store.next_mutation(&scope).await.unwrap().unwrap();
+    store.begin_attempt(&scope, &delayed).await.unwrap();
+    store.observe_recovery(&scope, &ws.id, 2).await.unwrap();
+    assert!(!store.begin_attempt(&scope, &delayed).await.unwrap());
+    store.close().await;
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock())
+        .await
+        .unwrap();
+    assert!(store.checkpoint(&scope, &ws.id).await.unwrap().is_none());
+    assert!(store.next_mutation(&scope).await.unwrap().is_none());
+    let current = store.observe_recovery(&scope, &ws.id, 2).await.unwrap();
+    current
+        .apply_snapshot(
+            &scope,
+            &ws.id,
+            70,
+            vec![sample_task_entity("task-1", 1, "Restored", "none")],
+            meta(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        current
+            .read_task_view(&scope, &ws.id, Some(1), None)
+            .await
+            .unwrap()
+            .unwrap()
+            .task
+            .title,
+        "Restored"
+    );
+    assert_eq!(
+        current
+            .enqueue(&scope, &ws.id, seen.mutation)
+            .await
+            .unwrap(),
+        EnqueueResult::Conflict
+    );
+    current
+        .apply_snapshot(&scope, &ws.id, 92, vec![], meta())
+        .await
+        .unwrap();
+    assert_eq!(
+        store.apply_delta(&scope, &ws.id, 93, None).await.unwrap(),
+        SyncResult::Unavailable
+    );
+    assert!(store.observe_recovery(&scope, &ws.id, 1).await.is_err());
+    store.finish_mutation(&scope, &delayed, ack).await.unwrap();
+    let changes = store.unsent_changes(&scope).await.unwrap();
+    assert_eq!(
+        changes.iter().map(|c| c.state).collect::<Vec<_>>(),
+        ["confirmed_unobserved", "unknown", "unsent"]
+    );
+    assert_eq!(store.checkpoint(&scope, &ws.id).await.unwrap(), Some(92));
+    store.save_catalog(&scope, vec![]).await.unwrap();
+    assert!(store.unsent_changes(&scope).await.unwrap().is_empty());
+    store.close().await;
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn a_lost_reply_does_not_restart_the_retry_clock() {
+    let clock = test_clock();
+    let dir = temp_state_dir("lost-reply");
+    let scope = WorkspaceReplicaScope {
+        service: "https://api.example.test".into(),
+        account_id: acct("a"),
+        receipt_id: None,
+    };
+    let ws = sample_workspace("ws-a", "PAY", "Payments", WorkspaceRole::Owner);
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, clock.clone())
+        .await
+        .unwrap();
+    store.save_catalog(&scope, vec![ws.clone()]).await.unwrap();
+    store
+        .enqueue(
+            &scope,
+            &ws.id,
+            ReplicaMutation {
+                mutation_id: "write".parse().unwrap(),
+                mutation_type: UPDATE_TASK_MUTATION.into(),
+                payload: json!({"id":"task-1","title":"new"}),
+            },
+        )
+        .await
+        .unwrap();
+    let entry = store.next_mutation(&scope).await.unwrap().unwrap();
+    assert!(store.begin_attempt(&scope, &entry).await.unwrap());
+    clock.advance(Duration::from_secs(6 * 86400));
+    assert!(store.begin_attempt(&scope, &entry).await.unwrap());
+    store.close().await;
+    clock.advance(Duration::from_secs(86400 - 60));
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, clock)
+        .await
+        .unwrap();
+    assert!(!store.begin_attempt(&scope, &entry).await.unwrap());
+    assert_eq!(
+        store.unsent_changes(&scope).await.unwrap()[0].state,
+        "unknown"
+    );
+    assert!(store.next_mutation(&scope).await.unwrap().is_none());
+    store.close().await;
+    fs::remove_dir_all(dir).unwrap();
 }

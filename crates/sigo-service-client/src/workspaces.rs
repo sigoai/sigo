@@ -238,6 +238,38 @@ pub enum WorkspaceSyncEvent {
 }
 
 #[derive(Serialize)]
+struct StampedRequest<'a, T> {
+    #[serde(rename = "recoveryGeneration")]
+    generation: i64,
+    #[serde(flatten)]
+    input: &'a T,
+}
+
+#[derive(Deserialize)]
+struct StampedResponse<T> {
+    #[serde(rename = "recoveryGeneration")]
+    generation: i64,
+    #[serde(flatten)]
+    value: T,
+}
+
+impl<T> StampedResponse<T> {
+    fn validated(self, expected: i64) -> ServiceResult<T> {
+        check_generation(self.generation, expected)?;
+        Ok(self.value)
+    }
+}
+
+fn check_generation(actual: i64, expected: i64) -> ServiceResult<()> {
+    if actual != expected || actual <= 0 {
+        return Err(ServiceError::Protocol(
+            "Workspace changed during recovery. Refresh the Workspace.".into(),
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
 struct OrpcEnvelope<T: Serialize> {
     json: T,
 }
@@ -328,6 +360,11 @@ async fn parse_orpc_mutate_response<T: for<'de> Deserialize<'de>>(
             Some(err) => (err.code, err.message),
             None => (None, None),
         };
+        if status == 409 && code.is_none() {
+            return Err(ServiceError::Protocol(
+                "Workspace changed. Refresh before retrying.".into(),
+            ));
+        }
         return Err(ServiceError::Status {
             status,
             code,
@@ -362,6 +399,11 @@ async fn parse_orpc_response<T: for<'de> Deserialize<'de>>(
         }
         if status == 403 {
             return Err(ServiceError::Forbidden { code });
+        }
+        if status == 409 && code.is_none() {
+            return Err(ServiceError::Protocol(
+                "Workspace changed. Refresh before retrying.".into(),
+            ));
         }
         return Err(ServiceError::Status {
             status,
@@ -576,12 +618,68 @@ impl ServiceClient {
         Ok(())
     }
 
+    /// Reauthorize this Workspace before opening a sync session or starting a new write.
+    pub async fn workspace_generation(
+        &self,
+        bearer: &str,
+        workspace_id: &WorkspaceId,
+    ) -> ServiceResult<i64> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Status {
+            version: u32,
+            phase: String,
+            recovery_generation: i64,
+        }
+        let url = self.endpoint(&format!("{WORKSPACES_PATH}/{workspace_id}/recovery"))?;
+        let response = self.http().get(url).bearer_auth(bearer).send().await?;
+        match response.status().as_u16() {
+            403 => return Err(ServiceError::Forbidden { code: None }),
+            404 => {
+                // Older Services have no status endpoint. Never purge offline work on that signal alone.
+                if self
+                    .list_workspaces(bearer)
+                    .await?
+                    .iter()
+                    .any(|w| w.id == *workspace_id)
+                {
+                    return Err(ServiceError::SyncContractMismatch {
+                        required_version: None,
+                    });
+                }
+                return Err(ServiceError::NotFound);
+            }
+            426 => {
+                return Err(ServiceError::SyncContractMismatch {
+                    required_version: None,
+                });
+            }
+            _ => {}
+        }
+        let status: Status = parse_rest_response(response).await?;
+        if status.version != 1 || !(1..=9_007_199_254_740_991).contains(&status.recovery_generation)
+        {
+            return Err(ServiceError::Protocol(
+                "Unknown Workspace recovery status. Update Sigo.".into(),
+            ));
+        }
+        if status.phase != "open" {
+            return Err(ServiceError::Status {
+                status: 503,
+                code: Some("workspace_recovering".into()),
+                message: Some("Workspace recovery is in progress. Retry later.".into()),
+            });
+        }
+        Ok(status.recovery_generation)
+    }
+
     /// Posts one sync RPC call with this build's contract version, and recognizes its refusal.
     async fn send_sync_rpc<T: Serialize + Sync>(
         &self,
         bearer: &str,
         workspace_id: &WorkspaceId,
         operation: &str,
+        generation: i64,
         input: &T,
     ) -> ServiceResult<reqwest::Response> {
         let url = self.endpoint(&format!(
@@ -595,7 +693,10 @@ impl ServiceClient {
                 WORKSPACE_SYNC_CONTRACT_HEADER,
                 WORKSPACE_SYNC_CONTRACT_VERSION,
             )
-            .json(&OrpcEnvelope { json: input })
+            .header("x-sigo-recovery-generation", generation)
+            .json(&OrpcEnvelope {
+                json: StampedRequest { generation, input },
+            })
             .send()
             .await?;
         if response.status() != StatusCode::UPGRADE_REQUIRED {
@@ -616,15 +717,19 @@ impl ServiceClient {
         workspace_id: &WorkspaceId,
         since_seq: i64,
     ) -> ServiceResult<WorkspacePullOutput> {
+        let generation = self.workspace_generation(bearer, workspace_id).await?;
         let response = self
             .send_sync_rpc(
                 bearer,
                 workspace_id,
                 "pull",
+                generation,
                 &PullInput::first_view(since_seq),
             )
             .await?;
-        parse_orpc_response(response).await
+        parse_orpc_response::<StampedResponse<_>>(response)
+            .await?
+            .validated(generation)
     }
 
     /// Calls `POST /v1/workspaces/:id/sync/rpc/pull` and streams snapshot collection items directly
@@ -635,12 +740,19 @@ impl ServiceClient {
         bearer: &str,
         workspace_id: &WorkspaceId,
         since_seq: i64,
+        generation: i64,
     ) -> ServiceResult<StreamedPull> {
+        #[derive(Deserialize)]
+        struct Stamp {
+            #[serde(rename = "recoveryGeneration")]
+            generation: i64,
+        }
         let response = self
             .send_sync_rpc(
                 bearer,
                 workspace_id,
                 "pull",
+                generation,
                 &PullInput::first_view(since_seq),
             )
             .await?;
@@ -670,6 +782,9 @@ impl ServiceClient {
             });
         }
         let body = response.bytes().await?;
+        let stamp: OrpcResponseEnvelope<Stamp> =
+            serde_json::from_slice(&body).map_err(ServiceError::InvalidJson)?;
+        check_generation(stamp.json.generation, generation)?;
         Ok(StreamedPull(body))
     }
 
@@ -680,10 +795,25 @@ impl ServiceClient {
         workspace_id: &WorkspaceId,
         input: &WorkspaceMutateInput,
     ) -> ServiceResult<WorkspaceMutateOutput> {
+        let generation = self.workspace_generation(bearer, workspace_id).await?;
+        self.mutate_workspace_at(bearer, workspace_id, generation, input)
+            .await
+    }
+
+    /// A persisted mutation always carries the generation observed at enqueue.
+    pub async fn mutate_workspace_at(
+        &self,
+        bearer: &str,
+        workspace_id: &WorkspaceId,
+        generation: i64,
+        input: &WorkspaceMutateInput,
+    ) -> ServiceResult<WorkspaceMutateOutput> {
         let response = self
-            .send_sync_rpc(bearer, workspace_id, "mutate", input)
+            .send_sync_rpc(bearer, workspace_id, "mutate", generation, input)
             .await?;
-        parse_orpc_mutate_response(response).await
+        parse_orpc_mutate_response::<StampedResponse<_>>(response)
+            .await?
+            .validated(generation)
     }
 
     /// Resolves a Task identifier (`PAY-41` or former Workspace key) via `GET /v1/workspaces/tasks/resolve`.
@@ -733,10 +863,13 @@ impl ServiceClient {
         workspace_id: &WorkspaceId,
         input: &WorkspaceQueryInput,
     ) -> ServiceResult<WorkspaceQueryOutput> {
+        let generation = self.workspace_generation(bearer, workspace_id).await?;
         let response = self
-            .send_sync_rpc(bearer, workspace_id, "query", input)
+            .send_sync_rpc(bearer, workspace_id, "query", generation, input)
             .await?;
-        parse_orpc_response(response).await
+        parse_orpc_response::<StampedResponse<_>>(response)
+            .await?
+            .validated(generation)
     }
 
     /// Opens a hibernating WebSocket sync stream (`GET /v1/workspaces/:id/sync`, [`WORKSPACE_SYNC_PROTOCOL`])
@@ -746,9 +879,12 @@ impl ServiceClient {
         bearer: &str,
         workspace_id: &WorkspaceId,
         since_seq: i64,
+        generation: i64,
     ) -> ServiceResult<WorkspaceSyncStream> {
         let path = format!("{WORKSPACES_PATH}/{workspace_id}/sync");
-        let url = self.origin().ws_url(&path)?;
+        let mut url = self.origin().ws_url(&path)?;
+        url.query_pairs_mut()
+            .append_pair("recoveryGeneration", &generation.to_string());
         let mut request = url
             .as_str()
             .into_client_request()
@@ -801,7 +937,7 @@ impl ServiceClient {
             "i": "1",
             "p": {
                 "u": "/sync",
-                "b": { "json": { "sinceSeq": since_seq } }
+                "b": { "json": { "sinceSeq": since_seq,"recoveryGeneration":generation } }
             }
         });
         stream
@@ -813,6 +949,7 @@ impl ServiceClient {
             stream,
             stream_id: StreamId::from_static("1"),
             opened: false,
+            generation,
         })
     }
 }
@@ -822,6 +959,7 @@ pub struct WorkspaceSyncStream {
     stream: WebSocketStream<MaybeTlsStream<TcpStream>>,
     stream_id: StreamId,
     opened: bool,
+    generation: i64,
 }
 
 #[derive(Deserialize)]
@@ -900,6 +1038,13 @@ impl WorkspaceSyncStream {
                                             "missing event payload data".to_owned(),
                                         )
                                     })?;
+                                    check_generation(
+                                        data.json
+                                            .get("recoveryGeneration")
+                                            .and_then(Value::as_i64)
+                                            .unwrap_or_default(),
+                                        self.generation,
+                                    )?;
                                     let event: WorkspaceSyncEvent =
                                         serde_json::from_value(data.json)
                                             .map_err(ServiceError::InvalidJson)?;

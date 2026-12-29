@@ -285,6 +285,17 @@ pub async fn workspace_request(
             client.close();
             match result {
                 Ok(reply) => Ok(reply),
+                // A lost daemon response can follow a committed enqueue. Never send it again over HTTP.
+                Err(err)
+                    if is_replica_offline(&err)
+                        && matches!(&action, WorkspaceOperation::Mutate { .. }) =>
+                {
+                    Err(CliError::new(
+                        ErrorCode::Failed,
+                        "The write outcome is unknown. Check the Workspace before retrying.",
+                        "sigo workspace unsent",
+                    ))
+                }
                 Err(err) if is_replica_offline(&err) => {
                     handle_offline_fallback(state_dir, action).await
                 }

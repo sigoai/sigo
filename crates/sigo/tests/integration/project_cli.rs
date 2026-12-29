@@ -179,6 +179,12 @@ fn handle_mock_request(
         );
     }
 
+    if method == "GET" && path == format!("/v1/workspaces/{}/recovery", guard.workspace_id) {
+        return (
+            200,
+            json!({"version":1,"phase":"open","recoveryGeneration":1}),
+        );
+    }
     let pull_path = format!("/v1/workspaces/{}/sync/rpc/pull", guard.workspace_id);
     if method == "POST" && path == pull_path {
         let projects: Vec<Value> = guard
@@ -190,6 +196,7 @@ fn handle_mock_request(
             200,
             json!({
                 "json": {
+                    "recoveryGeneration": 1,
                     "mode": "snapshot",
                     "seq": guard.seq,
                     "workspaceKey": "PAY",
@@ -249,6 +256,7 @@ fn handle_mock_request(
                     200,
                     json!({
                         "json": {
+                            "recoveryGeneration": 1,
                             "mutationId": mutation_id,
                             "seq": guard.seq,
                             "result": { "project": proj },
@@ -303,6 +311,7 @@ fn handle_mock_request(
                     200,
                     json!({
                         "json": {
+                            "recoveryGeneration": 1,
                             "mutationId": mutation_id,
                             "seq": guard.seq,
                             "result": { "project": updated },
@@ -341,6 +350,7 @@ fn handle_mock_request(
                     200,
                     json!({
                         "json": {
+                            "recoveryGeneration": 1,
                             "mutationId": mutation_id,
                             "seq": guard.seq,
                             "result": { "project": deleted },
@@ -383,6 +393,7 @@ fn handle_mock_request(
                     200,
                     json!({
                         "json": {
+                            "recoveryGeneration": 1,
                             "mutationId": mutation_id,
                             "seq": guard.seq,
                             "result": { "project": restored },
@@ -392,7 +403,9 @@ fn handle_mock_request(
                     }),
                 );
             }
-            _ => return (400, json!({ "json": { "code": "INVALID_MUTATION" } })),
+            _ => {
+                return (400, json!({ "json": { "code": "INVALID_MUTATION" } }));
+            }
         }
     }
 

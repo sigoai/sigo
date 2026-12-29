@@ -53,7 +53,7 @@ impl WorkspaceReplicaStore {
                 }
                 let outcome = super::outbox::read_outcome(conn, &key, &workspace, &work)?;
                 if let Some(MutationOutcome::Rejected { code, message }) = &outcome
-                    && code != "unconfirmed"
+                    && !matches!(code.as_str(), "unconfirmed" | "paused")
                 {
                     return Ok(crate::WorkCheck::Rejected(
                         message.clone().unwrap_or_else(|| START_REFUSED.into()),

@@ -522,6 +522,11 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
         sql: "ALTER TABLE bot_conversations ADD COLUMN webhook_verified INTEGER
               CHECK (webhook_verified IS NULL OR (scope IS 'routine' AND webhook_verified IN (0,1)));",
     },
+    Migration {
+        version: 36,
+        name: "workspace_recovery",
+        sql: include_str!("../../../sigo-attempts/src/workspace_recovery.sql"),
+    },
 ];
 
 /// The migration that writes into the `tasks` namespace.

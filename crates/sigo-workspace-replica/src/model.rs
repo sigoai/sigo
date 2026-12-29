@@ -32,14 +32,17 @@ pub enum EnqueueResult {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogSnapshot {
+    pub generations: Vec<(sigo_types::id::WorkspaceId, i64)>,
     pub workspaces: Vec<Workspace>,
     pub default_id: Option<sigo_types::id::WorkspaceId>,
     pub cache: CacheInfo,
 }
 
-/// A change that an older version of Sigo queued and that was never sent.
+/// A paused change retained for review by the originating Account.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UnsentChange {
+    pub state: &'static str,
+    pub recovery_generation: i64,
     pub workspace: Workspace,
     pub mutation: ReplicaMutation,
     pub queued_at: i64,
