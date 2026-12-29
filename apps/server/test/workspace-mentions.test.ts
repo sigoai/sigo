@@ -2,6 +2,10 @@ import { createDecipheriv, randomBytes, randomUUID } from "node:crypto";
 
 import {
   accountPushDevicePath,
+  pushCredentialIssuedSchema,
+  pushCredentialPath,
+  pushInstallationPath,
+  pushCredentialSendSchema,
   pushContentSchema,
   pushEnvelopeSchema,
   pushAssociatedData,
@@ -340,7 +344,7 @@ test("the account Inbox publishes a Document link through D1 and clears it on re
   await expect.poll(async () => (await s.inbox(ada.sessionToken)).waitingMentions).toBeUndefined();
 });
 
-test("seals a Task mention for a keyed iPhone and skips older registrations", async () => {
+async function encryptedMention(platform: "ios" | "android") {
   const messages: unknown[] = [];
   const s = await setup(async (request) => {
     messages.push(await request.json());
@@ -359,20 +363,13 @@ test("seals a Task mention for a keyed iPhone and skips older registrations", as
         Authorization: `Bearer ${s.ada.sessionToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ token: "ExpoPushToken[" + id + "]", platform: "ios", encryptionKey }),
+      body: JSON.stringify({ token: "ExpoPushToken[" + id + "]", platform, encryptionKey }),
     });
     expect(response.status).toBe(200);
   }
   await s.mention(s.ada, s.payments.id, "first");
   await expect.poll(() => messages.length, { timeout: 15_000 }).toBe(1);
   const message = messages[0];
-  expect(message).toMatchObject({
-    title: "Sigo",
-    mutableContent: true,
-    interruptionLevel: "active",
-    to: "ExpoPushToken[" + device + "]",
-    data: { registration: device },
-  });
   expect(JSON.stringify(message)).not.toMatch(/Bea|Pay suppliers|launch code|PAY-1/);
   expect(openNotification(message, key)).toMatchObject({
     title: "Bea in PAY-1",
@@ -384,7 +381,154 @@ test("seals a Task mention for a keyed iPhone and skips older registrations", as
       reason: "mention",
     },
   });
+  return { s, device, key, messages, message };
+}
+
+test("seals a Task mention for a keyed iPhone and skips older registrations", async () => {
+  const { message, device } = await encryptedMention("ios");
+  expect(message).toMatchObject({
+    title: "Sigo",
+    mutableContent: true,
+    interruptionLevel: "active",
+    to: "ExpoPushToken[" + device + "]",
+    data: { registration: device },
+  });
 }, 30_000);
+
+test("sends a data-only Android Task mention and withdraws it on the same tag", async () => {
+  const { s, device, key, messages, message } = await encryptedMention("android");
+  expect(message).toEqual({
+    priority: "high",
+    to: "ExpoPushToken[" + device + "]",
+    data: { registration: device, sealed: expect.any(String) },
+    ttl: 86400,
+  });
+  await s.send(s.ada, s.payments.id, "comments.markUpdatesRead", {
+    subjects: [{ kind: "task", id: "task" }],
+    through: 100,
+  });
+  await expect.poll(() => messages.length).toBe(2);
+  const collapse = openNotification(message, key).collapse;
+  expect(collapse).toBeTruthy();
+  expect(openNotification(messages[1], key)).toMatchObject({
+    state: "handled",
+    collapse,
+  });
+  expect(messages[1]).not.toHaveProperty("sound");
+}, 30_000);
+
+test("a self-hosted Service sends and withdraws a sealed Task alert through the official gateway", async () => {
+  const delivered: unknown[] = [];
+  const tickets: string[] = [];
+  const receipts: string[] = [];
+  const gateway = await startService({
+    origin: "https://api.sigo.sh",
+    outbound: async (request) => {
+      if (request.url.endsWith("/getReceipts")) {
+        const { ids } = (await request.json()) as { ids: string[] };
+        receipts.push(...ids);
+        return Response.json({ data: Object.fromEntries(ids.map((id) => [id, { status: "ok" }])) });
+      }
+      delivered.push(await request.json());
+      const id = randomUUID();
+      tickets.push(id);
+      return Response.json({ data: { status: "ok", id } });
+    },
+  });
+  onTestFinished(() => gateway.dispose());
+  const device = randomUUID();
+  const key = randomBytes(32);
+  const token = "ExpoPushToken[iphone]";
+  const installation = pushInstallationPath(randomUUID());
+  const headers = {
+    Authorization: "Bearer " + randomBytes(32).toString("base64url"),
+    "Content-Type": "application/json",
+  };
+  const issued = await gateway.fetch(installation + "/credentials", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ registration: device, token, platform: "ios" }),
+  });
+  const { credential } = pushCredentialIssuedSchema.parse(await issued.json());
+  const plaintext = await gateway.fetch(pushCredentialPath("send"), {
+    method: "POST",
+    headers: { Authorization: "Bearer " + credential, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      id: randomUUID(),
+      message: {
+        ttl: 60,
+        priority: "high",
+        data: { registration: device, sealed: randomBytes(64).toString("base64"), text: SECRET },
+      },
+    }),
+  });
+  expect(plaintext.status).toBe(400);
+  expect(delivered).toHaveLength(0);
+  const routes: string[] = [];
+  const forwards: string[] = [];
+  const s = await setup(async (request) => {
+    const url = new URL(request.url);
+    routes.push(url.origin + url.pathname);
+    if (url.origin !== gateway.origin.origin) return new Response(null, { status: 599 });
+    const body = await request.text();
+    if (url.pathname === pushCredentialPath("send")) {
+      forwards.push(body);
+      if (routes.length === 1) return Response.json({ error: "rate_limited" }, { status: 429 });
+    }
+    return gateway.dispatchApi(url.pathname, { method: "POST", headers: request.headers, body });
+  });
+  const register = (origin: string) =>
+    s.request(s.ada, "PUT", accountPushDevicePath(device), {
+      token,
+      platform: "ios",
+      encryptionKey: key.toString("base64"),
+      gatewayCredential: { gateway: origin, credential },
+    });
+  expect((await register("https://untrusted.example")).status).toBe(400);
+  expect((await register(gateway.origin.origin)).status).toBe(200);
+  await s.mention(s.ada, s.payments.id, "first");
+  await expect.poll(() => delivered.length, { timeout: 55_000 }).toBe(1);
+  expect(delivered[0]).toMatchObject({ to: token, interruptionLevel: "active", sound: "default" });
+  expect(JSON.stringify(delivered[0])).not.toMatch(
+    /Bea|Pay suppliers|launch code|PAY-1|service.test/,
+  );
+  const alert = openNotification(delivered[0], key);
+  expect(alert).toMatchObject({
+    title: "Bea in PAY-1",
+    message: "@You " + SECRET,
+    workspace: {
+      service: s.service.origin.origin,
+      workspaceId: s.payments.id,
+      taskId: "task",
+      commentId: "first",
+      reason: "mention",
+    },
+  });
+  await s.send(s.ada, s.payments.id, "comments.markUpdatesRead", {
+    subjects: [{ kind: "task", id: "task" }],
+    through: 100,
+  });
+  await expect.poll(() => delivered.length).toBe(2);
+  expect(delivered[1]).toMatchObject({ collapseId: alert.collapse, interruptionLevel: "passive" });
+  expect(delivered[1]).not.toHaveProperty("sound");
+  expect(openNotification(delivered[1], key)).toMatchObject({ state: "handled", message: null });
+  expect(routes).toEqual(Array(3).fill(gateway.origin.origin + pushCredentialPath("send")));
+  for (const body of forwards) {
+    expect(body).not.toMatch(/Bea|Pay suppliers|launch code|PAY-1|ExpoPushToken|service.test/);
+    expect(pushCredentialSendSchema.parse(JSON.parse(body)).message.data.registration).toBe(device);
+  }
+  const worker = await s.service.miniflare.getWorker();
+  await worker.scheduled({
+    cron: "*/5 * * * *",
+    scheduledTime: new Date(Date.now() + 16 * 60_000),
+  });
+  expect(receipts.sort()).toEqual(tickets.sort());
+  expect(routes[3]).toBe(gateway.origin.origin + pushCredentialPath("receipts"));
+  expect((await gateway.fetch(installation, { method: "DELETE", headers })).status).toBe(200);
+  await s.mention(s.ada, s.payments.id, "next");
+  await expect.poll(() => routes.length, { timeout: 15_000 }).toBe(5);
+  expect(delivered).toHaveLength(2);
+}, 120_000);
 
 function openNotification(message: unknown, key: Buffer) {
   const envelope = pushEnvelopeSchema.parse(Reflect.get(Object(message), "data"));

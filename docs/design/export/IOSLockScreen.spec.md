@@ -3,7 +3,7 @@
 # iOS · Lock screen notifications and live activity (IOSLockScreen)
 
 - Source: [IOSLockScreen.dc.html](../IOSLockScreen.dc.html)
-- Source hash: `sha256:ae17bdb9de747435`
+- Source hash: `sha256:1bac82ba416f0581`
 - Page title: Sigo iOS lock screen notifications
 - Group: iOS
 - Preview size: 390 × 844
@@ -16,14 +16,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | needsYou / done / bots / working / mention / handled | "needsYou" |
+| `state` | enum | needsYou / done / bots / working / mention / handled / private | "needsYou" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=mention / handled, platform=ios | ios | partial | 0 |
-| state=mention / handled, platform=android | android | not-started | 0 |
+| state=mention / handled / private, platform=ios | ios | partial | 0 |
+| state=mention / handled / private, platform=android | android | partial | 0 |
 | platform=ios, state=needsYou / working | ios | partial | 1 |
 | platform=ios, state=done | ios | not-started | 0 |
 | platform=ios, state=bots | ios | partial | 1 |
@@ -35,8 +35,10 @@ State screenshots (run `pnpm design:render IOSLockScreen` into `docs/design/expo
 | --- | --- | --- |
 | platform=ios, state=mention | fixed | `IOSLockScreen/platform-ios__state-mention.fixed.png` |
 | platform=ios, state=handled | fixed | `IOSLockScreen/platform-ios__state-handled.fixed.png` |
+| platform=ios, state=private | fixed | `IOSLockScreen/platform-ios__state-private.fixed.png` |
 | platform=android, state=mention | fixed | `IOSLockScreen/platform-android__state-mention.fixed.png` |
 | platform=android, state=handled | fixed | `IOSLockScreen/platform-android__state-handled.fixed.png` |
+| platform=android, state=private | fixed | `IOSLockScreen/platform-android__state-private.fixed.png` |
 | platform=ios, state=needsYou | fixed | `IOSLockScreen/platform-ios__state-needsYou.fixed.png` |
 | platform=ios, state=working | fixed | `IOSLockScreen/platform-ios__state-working.fixed.png` |
 | platform=ios, state=done | fixed | `IOSLockScreen/platform-ios__state-done.fixed.png` |
@@ -88,6 +90,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “Sigo”
+- “Notification”
+- “Content hidden”
 - “Mei in PAY-41”
 - “Handled elsewhere”
 - “@Leen can you check this in Safari 17.2?”

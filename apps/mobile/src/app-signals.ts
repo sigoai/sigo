@@ -74,9 +74,10 @@ export function createAppSignals() {
     }
     function queue(next: NotificationResponse) {
       if (!current || !opensInApp(next)) return;
-      const { identifier } = next.notification.request;
-      if (identifier === lastResponseId) return;
-      lastResponseId = identifier;
+      // Android reuses the Task's tag for later comments. Deduplicate the delivery, not the tag.
+      const id = JSON.stringify([next.notification.request.identifier, next.notification.date]);
+      if (id === lastResponseId) return;
+      lastResponseId = id;
       store.setState({ response: next });
     }
     const shown = Keyboard.addListener("keyboardDidShow", () => setKeyboard(true));
