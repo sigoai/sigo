@@ -13,6 +13,8 @@ import { noLocalTasks } from "./no-local-tasks.ts";
 /** What the native list, the message field and the system's question were told to do. */
 export const native = {
   scrollToEnd: vi.fn(),
+  /** Of a row that moves sideways. */
+  scrollTo: vi.fn(),
   focus: vi.fn(),
   /** Presses the first answer of the last system question, which is the one that goes on. */
   confirm: () => {
@@ -40,7 +42,10 @@ export function reactNativeMock() {
     Modal: "Modal",
     Platform: { OS: "ios", Version: 18 },
     Pressable: "Pressable",
-    ScrollView: "ScrollView",
+    ScrollView: ({ ref, ...props }: { readonly ref?: Ref<unknown> }) => {
+      useImperativeHandle(ref, () => ({ scrollTo: native.scrollTo }));
+      return createElement("ScrollView", props);
+    },
     StyleSheet: { absoluteFill: {}, hairlineWidth: 0.5, create: <T,>(styles: T) => styles },
     Text: "Text",
     TextInput: ({ ref, ...props }: { readonly ref?: Ref<{ readonly focus: () => void }> }) => {

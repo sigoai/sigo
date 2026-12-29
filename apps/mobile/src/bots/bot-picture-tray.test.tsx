@@ -145,6 +145,14 @@ function open({
       root.container
         .queryAll(({ props }) => props.testID === "bot-picture-tile")
         .map((tile) => textOf(tile)),
+    /** The system places a tile this far from the start of the row. */
+    place: (label: string, x: number) =>
+      act(() => {
+        const tile = root.container
+          .queryAll(({ props }) => props.testID === "bot-picture-tile")
+          .find((each) => textOf(each).startsWith(label));
+        tile?.props.onLayout({ nativeEvent: { layout: { x } } });
+      }),
     text: () => textOf(root.container),
     press: (label: string) => press(root, label),
     type: (text: string) => act(() => void field().onChangeText(text)),
@@ -276,6 +284,16 @@ test("a file has the limits of a picture, and says why in its own place", async 
   await chat.press("Try again with app.log");
   await settled();
   expect(chat.uploads.filter((name) => name === "app.log")).toHaveLength(2);
+});
+
+test("the row comes to rest on a file that was not added, although it is as wide as before", async () => {
+  const log = slow();
+  const chat = open({ put: (name) => (name === "a.txt" ? attachment(name, "file") : log.answer) });
+  await chat.choose({ name: "a.txt", size: 1 }, { name: "app.log", size: 1 });
+  chat.place("app.log", 272);
+  expect(native.scrollTo).not.toHaveBeenCalled();
+  await log.end(Promise.reject(NOT_ADDED));
+  expect(native.scrollTo).toHaveBeenLastCalledWith({ x: 258 });
 });
 
 test("a file that is only called a picture stands as a file once the computer has read it", async () => {

@@ -8,7 +8,7 @@ import {
 } from "@sigo/bots/contract";
 import type { BotActionTarget } from "@sigo/bots/headless";
 import { useBotSeesImages } from "@sigo/model-access/headless";
-import { useRef, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, type ReactNode } from "react";
 import { Image, Pressable, ScrollView, Text, View, type ScrollViewInstance } from "react-native";
 
 import { isImage, type TrayPicture } from "../picture-tray.ts";
@@ -115,6 +115,13 @@ function TrayTile({
   const { overlay } = useElevations();
   // It is tried again by itself when the computer is back.
   const trouble = item.state === "unsaved" && (live || !item.again) ? item : undefined;
+  const start = useRef(0);
+  const rest = useEffectEvent(() => onTrouble(start.current));
+  const inTrouble = trouble !== undefined;
+  useEffect(() => {
+    // A file has the same width as before, so no layout tells it.
+    if (inTrouble) rest();
+  }, [inTrouble]);
   const busy = live && item.state === "uploading";
   const picture = isImage(item);
   const label = busy ? `Uploading ${name}` : name;
@@ -122,7 +129,10 @@ function TrayTile({
   return (
     <View
       testID="bot-picture-tile"
-      onLayout={trouble && (({ nativeEvent }) => onTrouble(nativeEvent.layout.x))}
+      onLayout={({ nativeEvent }) => {
+        start.current = nativeEvent.layout.x;
+        if (trouble) onTrouble(start.current);
+      }}
       className={`h-[72px] flex-row items-center rounded-[16px] ${trouble || !picture ? "w-[250px] bg-fill-regular" : "w-[72px]"}`}
     >
       {picture ? (

@@ -1,4 +1,4 @@
-import type { DaemonRpcClient } from "@sigo/daemon-protocol";
+import { isDaemonRpcError, type DaemonRpcClient } from "@sigo/daemon-protocol";
 
 import {
   ATTACHMENT_OVER_SIZE,
@@ -87,10 +87,23 @@ export function attachmentUploads(
     return { savedAs: attachment.id, isImage: attachment.kind.type === "image" };
   }
 
+  /**
+   * Without an answer of the computer the connection was cut, as it is after an app was not on the screen while the
+   * person chose a file. The next call waits for a new one, and the same operation ID stores nothing twice.
+   */
+  async function putAgain(...upload: Parameters<typeof put>): Promise<AttachmentUploadResult> {
+    try {
+      return await put(...upload);
+    } catch (error) {
+      if (isDaemonRpcError(error)) throw error;
+      return put(...upload);
+    }
+  }
+
   return {
     async upload(file, signal, operationId) {
       try {
-        return await inTurn(() => put(file, signal, operationId));
+        return await inTurn(() => putAgain(file, signal, operationId));
       } catch (error) {
         const { text, again } = attachmentTrouble(error, computerName);
         return { problem: text, again };
