@@ -257,7 +257,6 @@ export const SERVICE_API_ROUTES: readonly ServiceApiRoute[] = [
         workspaceStore: env.WORKSPACE_STORE,
         collabRooms: env.COLLAB_ROOM,
         cloudStorage: env.CLOUD_STORAGE,
-        expoAccessToken: env.EXPO_ACCESS_TOKEN,
       });
     },
   ),

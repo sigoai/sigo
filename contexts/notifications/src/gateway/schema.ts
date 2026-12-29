@@ -83,7 +83,7 @@ export const accountPushTokens: Table<
     platform: NotNull<Text<"platform">>;
     registeredAt: NotNull<Timestamp<"registered_at">>;
     development: Flag<"development">;
-    encryptionKey: Text<"encryption_key">;
+    encryptionKey: NotNull<Text<"encryption_key">>;
     gatewayCredential: Text<"gateway_credential">;
   }
 > = sqliteTable(
@@ -95,7 +95,7 @@ export const accountPushTokens: Table<
     platform: text("platform").notNull(),
     registeredAt: timestamp("registered_at").notNull(),
     development: developmentBuild(),
-    encryptionKey: text("encryption_key"),
+    encryptionKey: text("encryption_key").notNull(),
     gatewayCredential: text("gateway_credential"),
   },
   (table) => [

@@ -17,6 +17,7 @@ const os = vi.hoisted(() => ({
   task: undefined as ((event: { data: unknown; error: null }) => Promise<void>) | undefined,
   dismiss: vi.fn(),
   presented: vi.fn(),
+  membership: [] as { request: { identifier: string; content: { data: unknown } } }[],
 }));
 vi.mock("expo-notifications", () => ({
   AndroidImportance: { HIGH: 6, DEFAULT: 5, LOW: 4 },
@@ -118,6 +119,16 @@ beforeEach(async () => {
         through: 8,
       },
     };
+    if (identifier === "invitation" || identifier === "transfer") {
+      delete content.workspace;
+      content.title = "Payments";
+      content.message = "Mei wants you to own Payments";
+      const target = { service: origin, workspaceId, workspaceName: "Payments" };
+      content.membership =
+        identifier === "invitation"
+          ? { ...target, kind: "workspace_invitation", invitationId: "invitation" }
+          : { ...target, kind: "workspace_transfer", transferId: "transfer" };
+    }
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const data = await crypto.subtle.encrypt(
       { name: "AES-GCM", iv, additionalData: new TextEncoder().encode(pushAssociatedData(device)) },
@@ -128,6 +139,11 @@ beforeEach(async () => {
     return { request: { identifier, content: { data: { registration: device, sealed } } } };
   }
   os.withdrawal = await notification("stale", "pay", service.origin, true);
+  const membership = await Promise.all([
+    notification("invitation", "pay"),
+    notification("transfer", "pay"),
+  ]);
+  os.membership = membership;
   os.presented.mockResolvedValue(
     await Promise.all([
       notification("stale", "pay"),
@@ -168,6 +184,36 @@ it("clears only absent Tasks from a fresh complete Inbox and leaves everything o
     "document",
     "stale",
   ]);
+});
+
+it("decodes sealed membership taps and clears resolved items from the Inbox", async () => {
+  const [invitation, transfer] = os.membership;
+  if (!invitation || !transfer) throw new Error("Missing notifications.");
+  os.presented.mockResolvedValue(os.membership);
+  expect(await decodePush(invitation.request.content.data)).toMatchObject({
+    service,
+    workspace: { kind: "workspace_invitation", invitationId: "invitation" },
+  });
+  expect(await decodePush(transfer.request.content.data)).toMatchObject({
+    service,
+    workspace: { kind: "workspace_transfer", transferId: "transfer" },
+  });
+  await clearStaleWorkspacePresented(service, {
+    items: [
+      {
+        kind: "invitation",
+        id: "invitation",
+        workspace: { id: "pay", name: "Payments", color: "tile-1" },
+        inviterName: "Mei",
+        role: "member",
+        canJoin: true,
+        createdAt: 1,
+        expiresAt: 2,
+      },
+    ],
+    notifications: [],
+  });
+  expect(os.dismiss.mock.calls).toEqual([["transfer"]]);
 });
 
 it("dismisses only the displayed Document mention, even when a Task shares its ID", async () => {

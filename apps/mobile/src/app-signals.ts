@@ -21,7 +21,7 @@ import { AppState, Keyboard } from "react-native";
 import { probeMobileChannels, setMobileChannelForeground } from "./environment/relay.ts";
 import { flushPendingMarks, OPEN_QUICK_REPLY } from "./notification-actions.ts";
 import { isBotQuestionAction, pushActionIntent } from "./push-actions.ts";
-import { CONFIRM_ACTIONS_IN_APP, decodePush, decodeWorkspacePush } from "./push-notifications.ts";
+import { CONFIRM_ACTIONS_IN_APP, decodePush } from "./push-notifications.ts";
 
 interface AppSignals {
   readonly keyboardVisible: boolean;
@@ -183,14 +183,6 @@ export function usePushResponses(active: boolean, onOpen: (inbox: PushInbox) => 
     let current = true;
     const stillCurrent = () => current && store.getState().response === response;
     const { data } = response.notification.request.content;
-    const workspacePush = decodeWorkspacePush(data);
-    if (workspacePush) {
-      store.setState({ failed: false });
-      open({ service: workspacePush.service, workspace: workspacePush.payload });
-      clearLastNotificationResponse();
-      store.setState({ response: undefined });
-      return;
-    }
     // Local action-result notifications or actions requiring in-app confirmation open the Quick reply view.
     const toQuickReply =
       response.actionIdentifier !== DEFAULT_ACTION_IDENTIFIER || data?.[OPEN_QUICK_REPLY] === true;

@@ -1,6 +1,8 @@
 import { inboxRequestSchema, type InboxRequest } from "@sigo/terminals/contract";
 import { z } from "zod";
 
+import { workspacePushPayloadSchema, type WorkspacePushPayload } from "./workspace-push.ts";
+
 /** Platform of the push registration: iOS carries placeholder copy rewritten by Notification Service Extension; Android uses data messages. */
 export const PUSH_PLATFORMS = ["ios", "android"] as const;
 export type PushPlatform = (typeof PUSH_PLATFORMS)[number];
@@ -167,6 +169,7 @@ export type WorkspacePushTarget = z.infer<typeof workspaceTargetSchema>;
 
 export interface PushContent {
   workspace?: WorkspacePushTarget | undefined;
+  membership?: WorkspacePushPayload | undefined;
   deliveryId: string;
   state: PushContentState;
   title: string;
@@ -180,6 +183,7 @@ export interface PushContent {
 
 export const pushContentSchema: z.ZodType<PushContent> = z.object({
   workspace: workspaceTargetSchema.optional(),
+  membership: workspacePushPayloadSchema.optional(),
   deliveryId: z.uuid(),
   state: z.enum(PUSH_CONTENT_STATES),
   title: z.string(),

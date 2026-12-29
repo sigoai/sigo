@@ -19,22 +19,10 @@ export type SendInvitationEmail = (
   input: InvitationEmailDeliveryInput,
 ) => Promise<InvitationEmailDeliveryStatus>;
 
-export interface WorkspaceInvitationPushInput {
-  readonly recipientAccountId: string;
-  readonly workspaceId: string;
-  readonly workspaceName: string;
-  readonly inviterName: string;
-  readonly role: WorkspaceInviteRole;
-  readonly invitationId: string;
-}
-
-export type SendWorkspaceInvitationPush = (input: WorkspaceInvitationPushInput) => Promise<void>;
-
 export interface InvitationStoreDeps {
   readonly memberProfiles: MemberProfiles;
   readonly memberProfilesByEmails?: MemberProfilesByEmails | undefined;
   readonly sendInvitationEmail: SendInvitationEmail;
-  readonly notifyInvitationPush?: SendWorkspaceInvitationPush | undefined;
   readonly entitlement: WorkspaceEntitlement;
 }
 

@@ -30,8 +30,6 @@ import {
   PREFLIGHT,
   rateLimitedResponse,
   WORKSPACES_RATE_LIMIT,
-  workspaceInvitationPushSender,
-  workspaceTransferPushSender,
 } from "./workspaces-api-shared.ts";
 import { handleWorkspaceSyncApi } from "./workspaces-api-sync.ts";
 import {
@@ -57,20 +55,10 @@ export async function handleWorkspacesApi(
     workspaceStore: DurableObjectNamespace<WorkspaceStore>;
     collabRooms: DurableObjectNamespace<CollabRoom>;
     cloudStorage: R2Bucket;
-    expoAccessToken?: string | undefined;
   },
 ): Promise<Response> {
-  const {
-    db,
-    accounts,
-    config,
-    entitlement,
-    email,
-    workspaceStore,
-    collabRooms,
-    cloudStorage,
-    expoAccessToken,
-  } = deps;
+  const { db, accounts, config, entitlement, email, workspaceStore, collabRooms, cloudStorage } =
+    deps;
   const cors = new WebCors(config.webOrigin);
   if (request.method === "OPTIONS") return cors.preflight(request, PREFLIGHT);
 
@@ -133,8 +121,13 @@ export async function handleWorkspacesApi(
       memberProfiles: (accountIds) => readAccountProfiles(db, accountIds),
       memberProfilesByEmails: (emails) => readAccountProfilesByEmails(db, emails),
       sendInvitationEmail: invitationEmailSender(email, config),
-      notifyInvitationPush: workspaceInvitationPushSender(db, config, expoAccessToken),
-      notifyTransferPush: workspaceTransferPushSender(db, config, expoAccessToken),
+      wakeMembershipAlerts: async (id) => {
+        // The D1 action has committed. The periodic sweep recovers a missed wake-up.
+        await workspaceStore
+          .getByName(id)
+          .wakeMembershipAlerts(id)
+          .catch(() => undefined);
+      },
       buildJoinUrl: (token) => invitationJoinUrl(config, token),
       workspaceStore: createWorkspaceStorePort(workspaceStore),
       refreshMentionSummary: (workspaceId, accountId) =>

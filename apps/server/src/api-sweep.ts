@@ -7,6 +7,7 @@ import { openDatabase } from "./database.ts";
 import { sweepExplainerDepartures } from "./explainer-departures.ts";
 import { sweepExplainerReports } from "./explainer-report-store.ts";
 import { readApns } from "./live-activity.ts";
+import { recoverMembershipAlerts } from "./workspace-store-membership-alerts.ts";
 import { createWorkspaceStorePort } from "./workspace-store.ts";
 
 async function logFailure(job: string, run: Promise<void>): Promise<void> {
@@ -26,6 +27,7 @@ export async function sweepApi(env: ApiEnv, scheduledTime = Date.now()): Promise
   const db = openDatabase(env.DB);
   // Each job runs to completion even when the other fails; failures are logged per job and fail the cron run together.
   const results = await Promise.allSettled([
+    logFailure("Membership alerts", recoverMembershipAlerts(db, env, scheduledTime)),
     logFailure("Desktop sign-in sweep", pruneDesktopSignInRequests(db)),
     logFailure(
       "Account push receipts",

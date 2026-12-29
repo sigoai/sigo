@@ -76,3 +76,37 @@ it("switches Service and refreshes Needs you for a bundle of assignments", () =>
   expect(accountCache.getQueryState(key)?.isInvalidated).toBe(true);
   accountCache.clear();
 });
+
+it("opens the join page for an invitation and Inbox for a transfer", () => {
+  const service = new URL("https://service.example");
+  const deps = {
+    service,
+    accountCache: createTestQueryClient(),
+    chooseService: vi.fn(),
+    goToInbox: vi.fn(),
+    dismissDetailOverlays: vi.fn(),
+    openWorkspaceJoin: vi.fn(),
+    setVerification: vi.fn(),
+    setNav: vi.fn(),
+  };
+  const target = { service: service.origin, workspaceId: "pay", workspaceName: "Payments" };
+  openMobilePush(
+    { service, workspace: { ...target, kind: "workspace_invitation", invitationId: "invitation" } },
+    deps,
+  );
+  expect(deps.openWorkspaceJoin).toHaveBeenCalledWith(
+    {
+      kind: "invitationId",
+      invitationId: "invitation",
+      workspaceId: "pay",
+      workspaceName: "Payments",
+    },
+    service,
+  );
+  expect(deps.goToInbox).not.toHaveBeenCalled();
+  openMobilePush(
+    { service, workspace: { ...target, kind: "workspace_transfer", transferId: "transfer" } },
+    deps,
+  );
+  expect(deps.goToInbox).toHaveBeenCalledOnce();
+});
