@@ -109,7 +109,6 @@ function TrayItem({
   // It is tried again by itself when the computer is back.
   const trouble = image.state === "unsaved" && (online || !image.again) ? image : undefined;
   const busy = online && image.state === "uploading";
-  const faint = (busy || trouble) && "opacity-40";
   return (
     <div
       data-slot="bot-attachment-tray-item"
@@ -123,12 +122,19 @@ function TrayItem({
           <FileImage
             file={image.file}
             alt={name}
-            className={cn("block size-full object-cover object-top", faint)}
+            className={cn(
+              "block size-full object-cover object-top",
+              (busy || trouble) && "opacity-40",
+            )}
           />
         </span>
       ) : (
         <span className="grid w-11 flex-none place-items-center text-fg-muted">
-          <FileIcon aria-hidden="true" className={cn("size-5", faint)} strokeWidth={1.7} />
+          <FileIcon
+            aria-hidden="true"
+            className={cn("size-5", busy && "opacity-40")}
+            strokeWidth={1.7}
+          />
         </span>
       )}
       {busy && (

@@ -11,7 +11,7 @@ import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { startDesktopWorkspace, type Stops } from "./desktop-native-workspace-fixture.ts";
 import { installScriptedCodingAgent } from "./fake-coding-agent.ts";
 
-// Images in a Bot conversation in the Desktop window (ADR-0124): the message field and the text are the Web page, but
+// Images and files in a Bot conversation in the Desktop window (ADR-0124): the message field and the text are the Web page, but
 // pasting, dropping, drawing the bytes and saving go through WebKit and the window.
 
 test.describe("native Desktop Bot attachments @desktop-native", () => {
@@ -24,7 +24,7 @@ test.describe("native Desktop Bot attachments @desktop-native", () => {
   const stops: Stops = [];
   test.afterEach(() => cleanUp(...stops.splice(0)));
 
-  test("pictures are pasted and dropped, sent, opened in full and saved", async () => {
+  test("pictures and files are pasted and dropped, sent, read by the Bot and saved", async () => {
     test.setTimeout(240_000);
     const root = mkdtempSync("/tmp/sigo-bot-attachments-");
     stops.push(() => rmSync(root, { recursive: true, force: true }));
@@ -58,12 +58,16 @@ test.describe("native Desktop Bot attachments @desktop-native", () => {
     await shows(`return page?.querySelector("textarea") !== null && page !== null;`).toBe(true);
 
     const original = solidPng(1440, 900);
-    const hand = (how: "paste" | "drop", names: readonly string[]) =>
+    const hand = (
+      how: "paste" | "drop",
+      names: readonly string[],
+      { data, type } = { data: original, type: "image/png" },
+    ) =>
       page(`
-        const bytes = Uint8Array.from(atob("${original.toString("base64")}"), (c) => c.charCodeAt(0));
+        const bytes = Uint8Array.from(atob("${data.toString("base64")}"), (c) => c.charCodeAt(0));
         const held = new DataTransfer();
         for (const name of ${JSON.stringify(names)})
-          held.items.add(new File([bytes], name, { type: "image/png" }));
+          held.items.add(new File([bytes], name, { type: "${type}" }));
         const options = { bubbles: true, cancelable: true };
         const area = page.querySelector('[data-slot="attachment-drop-area"]');
         if ("${how}" === "paste")
@@ -111,5 +115,29 @@ test.describe("native Desktop Bot attachments @desktop-native", () => {
       .poll(() => readdirSync(downloads), { timeout: 25_000 })
       .toEqual(["safari-pay.png"]);
     expect(readFileSync(join(downloads, "safari-pay.png")).equals(original)).toBe(true);
+    await page(`${viewer}.querySelector('[aria-label="Close"]').click(); return true;`);
+
+    const data = Buffer.from("GET /pay 502 upstream closed\n");
+    await hand("paste", ["app.log"], { data, type: "text/plain" });
+    await uploaded(1);
+    await page(`
+      const field = page.querySelector("textarea");
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set
+        .call(field, "Read the file");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    `);
+    await picture("tray-file");
+    await send();
+    await shows(`return page.querySelectorAll('[data-slot="message-file"]').length;`).toBe(1);
+    // The Bot called its tool, and what it says is what is in the file.
+    await shows(`return page.textContent.includes("The file says:") &&
+      page.textContent.includes("502 upstream closed");`).toBe(true);
+    await picture("timeline-file");
+    await page(`page.querySelector('[data-slot="message-file"]').click(); return true;`);
+    await expect
+      .poll(() => readdirSync(downloads).sort(), { timeout: 25_000 })
+      .toEqual(["app.log", "safari-pay.png"]);
+    expect(readFileSync(join(downloads, "app.log")).equals(data)).toBe(true);
   });
 });

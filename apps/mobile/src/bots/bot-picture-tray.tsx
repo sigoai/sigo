@@ -117,7 +117,6 @@ function TrayTile({
   const trouble = item.state === "unsaved" && (live || !item.again) ? item : undefined;
   const busy = live && item.state === "uploading";
   const picture = isImage(item);
-  const faint = busy || trouble ? "opacity-40" : "";
   const label = busy ? `Uploading ${name}` : name;
   const { size } = item.picked;
   return (
@@ -135,7 +134,7 @@ function TrayTile({
             source={{ uri: item.picked.uri }}
             // Android would keep a photo of many megapixels in memory for this.
             resizeMethod="resize"
-            className={`size-full ${faint}`}
+            className={`size-full ${busy || trouble ? "opacity-40" : ""}`}
           />
           <View
             pointerEvents="none"
@@ -145,7 +144,7 @@ function TrayTile({
         </View>
       ) : (
         <View className="w-[52px] items-center justify-center self-stretch">
-          <View className={faint}>
+          <View className={busy ? "opacity-40" : ""}>
             <Icon accessible={false} name="document-outline" size={20} color={colors.fgMuted} />
           </View>
           {busy && <Busy />}
