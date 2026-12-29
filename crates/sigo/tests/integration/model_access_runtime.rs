@@ -393,7 +393,6 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
             &UpdateSlotsRequest {
                 bot_id: bot_id.clone(),
                 brain: Some(replacement),
-                routine_cheap: None,
             },
             RpcCallOptions::default(),
         )

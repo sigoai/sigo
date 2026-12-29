@@ -130,7 +130,6 @@ pub(crate) fn builtin_tool_specs() -> Vec<BrainToolSpec> {
                     "name": { "type": "string", "minLength": 1, "maxLength": 120 },
                     "instructions": { "type": "string", "minLength": 1, "maxLength": 4000 },
                     "trigger": { "type": "object" },
-                    "modelSlot": { "type": "string", "enum": ["routineCheap", "brain"] },
                     "cooldownMs": { "type": "number" },
                     "enabled": { "type": "boolean" }
                 },
@@ -148,7 +147,6 @@ pub(crate) fn builtin_tool_specs() -> Vec<BrainToolSpec> {
                     "name": { "type": "string" },
                     "instructions": { "type": "string" },
                     "trigger": { "type": "object" },
-                    "modelSlot": { "type": "string" },
                     "cooldownMs": { "type": "number" },
                     "enabled": { "type": "boolean" }
                 },

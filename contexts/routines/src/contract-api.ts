@@ -5,10 +5,8 @@ import {
   botIdPattern,
   conditionStateKindSchema,
   routineIdPattern,
-  routineModelSlotSchema,
   routineTriggerInputSchema,
   type ConditionStateKind,
-  type RoutineModelSlot,
   type RoutineTriggerInput,
 } from "./contract-triggers.ts";
 import {
@@ -60,7 +58,6 @@ export interface CreateRoutineRequest {
   readonly name: string;
   readonly instructions: string;
   readonly trigger: RoutineTriggerInput;
-  readonly modelSlot?: RoutineModelSlot | undefined;
   readonly enabled?: boolean | undefined;
   readonly cooldownMs?: number | undefined;
 }
@@ -69,7 +66,6 @@ export const createRoutineRequestSchema: z.ZodType<CreateRoutineRequest> = z.obj
   name: z.string().trim().min(1).max(120),
   instructions: z.string().trim().min(1).max(4000),
   trigger: routineTriggerInputSchema,
-  modelSlot: routineModelSlotSchema.optional(),
   enabled: z.boolean().optional(),
   cooldownMs: z
     .number()
@@ -95,7 +91,6 @@ export interface UpdateRoutineRequest {
   readonly name?: string | undefined;
   readonly instructions?: string | undefined;
   readonly trigger?: RoutineTriggerInput | undefined;
-  readonly modelSlot?: RoutineModelSlot | undefined;
   readonly enabled?: boolean | undefined;
   readonly cooldownMs?: number | undefined;
   readonly rotateWebhookToken?: boolean | undefined;
@@ -106,7 +101,6 @@ export const updateRoutineRequestSchema: z.ZodType<UpdateRoutineRequest> = z.obj
   name: z.string().trim().min(1).max(120).optional(),
   instructions: z.string().trim().min(1).max(4000).optional(),
   trigger: routineTriggerInputSchema.optional(),
-  modelSlot: routineModelSlotSchema.optional(),
   enabled: z.boolean().optional(),
   cooldownMs: z
     .number()

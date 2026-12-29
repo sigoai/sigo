@@ -1,12 +1,12 @@
 # Desktop Release Operations
 
-## Environment protocol 8 (SIGO-1405)
+## Environment protocol 10 (SIGO-1445)
 
-Release Desktop first and verify that its update feed offers a build speaking Environment protocol 8
-before releasing Web and Mobile (ADR-0108). The new clients use `sigo.tasks.v1.TasksService` for
-Local Tasks, Reviews, Requests, lending and Attempt reports. The Host daemon and clients require
-the same Environment protocol. If the computer still speaks version 7, update Sigo on that
-computer. If the client still speaks version 7, update Sigo on the device.
+Release Desktop first and verify that its update feed offers Environment protocol 10 before
+releasing Web and Mobile (ADR-0108). Routines use the Bot model (ADR-0122). Earlier clients
+expect separate model fields in Routine and Bot settings. The Host daemon and clients must
+agree on protocol 10. Update Sigo on the computer if it still speaks version 9 or earlier,
+or on the device if the client is older. Terminal records stay at revision 10.
 
 ## Auto-update feed (`updates.sigo.sh`)
 

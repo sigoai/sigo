@@ -66,6 +66,8 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
       const beforeData = (await beforeConfirm.json()) as { routines: unknown[] };
       expect(beforeData.routines).toHaveLength(0);
 
+      await expect(automationCard).not.toContainText("Fast routine model");
+      await expect(automationCard).not.toContainText("Main brain model");
       // 3. Confirm the SettingsCard -> creates routine and displays one-time Webhook URL banner.
       await automationCard.getByRole("button", { name: "Create routine" }).click();
 
@@ -97,9 +99,9 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
         .prepare(
           `INSERT INTO routine_routines (
              id, environment_id, bot_id, name, instructions, trigger_kind, trigger_json,
-             model_slot, enabled, cooldown_ms, next_run_at, version, created_at, updated_at
+             enabled, cooldown_ms, next_run_at, version, created_at, updated_at
            ) SELECT 'rtn_service1', environment_id, bot_id, 'Linear watch', 'Look at new issues.',
-             'condition', ?, model_slot, 1, 0, 1, 1, created_at + 1, updated_at
+             'condition', ?, 1, 0, 1, 1, created_at + 1, updated_at
            FROM routine_routines WHERE bot_id = ? LIMIT 1`,
         )
         .run(
@@ -136,7 +138,22 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
       // 6. Create a Schedule Routine in the form.
       await section.locator('[data-slot="routine-add-button"]').click();
       await section.locator('[data-slot="routine-name-input"]').fill("Morning triage");
-      await section.locator('[data-slot="routine-repeat-select"]').selectOption("cron");
+      const repeat = section.locator('[data-slot="routine-repeat-select"]');
+      await repeat.selectOption("interval");
+      await section.locator('[data-slot="routine-interval-input"]').fill("4");
+      await section.locator('[data-slot="routine-instructions-input"]').fill("Check new issues.");
+      await section.locator('[data-slot="routine-save-button"]').click();
+      await expect(
+        section.getByText("Five minutes is the shortest. Write 5 or more."),
+      ).toBeVisible();
+      await page.screenshot({ path: test.info().outputPath("short-interval.png") });
+      await repeat.selectOption("cron");
+      await section.locator('[data-slot="routine-cron-input"]').fill("1,58 * * * *");
+      await section.locator('[data-slot="routine-save-button"]').click();
+      await expect(
+        section.getByText("Leave at least five minutes between scheduled times.", { exact: true }),
+      ).toBeVisible();
+      await page.screenshot({ path: test.info().outputPath("short-cron.png") });
       await section.locator('[data-slot="routine-cron-input"]').fill("0 9 * * 1-5");
       await section
         .locator('[data-slot="routine-instructions-input"]')

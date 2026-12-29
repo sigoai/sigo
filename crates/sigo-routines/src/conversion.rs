@@ -79,7 +79,6 @@ impl TryFrom<wire::CreateRoutineRequest> for CreateRoutine {
             trigger: input
                 .trigger
                 .map_or(RoutineTriggerInput::Missing, Into::into),
-            model_slot: input.model_slot,
             enabled: !input.has_enabled || input.enabled,
             cooldown_ms: if input.has_cooldown_ms {
                 input.cooldown_ms
@@ -106,7 +105,6 @@ impl TryFrom<wire::UpdateRoutineRequest> for UpdateRoutine {
             name: input.has_name.then_some(input.name),
             instructions: input.has_instructions.then_some(input.instructions),
             trigger: input.trigger.map(Into::into),
-            model_slot: input.has_model_slot.then_some(input.model_slot),
             enabled: input.has_enabled.then_some(input.enabled),
             cooldown_ms: input.has_cooldown_ms.then_some(input.cooldown_ms),
             rotate_webhook_token: input.rotate_webhook_token,
@@ -193,7 +191,6 @@ impl From<RoutineSummary> for wire::RoutineSummary {
             name: r.name,
             instructions: r.instructions,
             trigger: Some(r.trigger.into()),
-            model_slot: r.model_slot,
             enabled: r.enabled,
             cooldown_ms: r.cooldown_ms,
             has_last_notified_at: r.last_notified_at.is_some(),
@@ -223,7 +220,6 @@ impl From<RoutineOutputRecord> for wire::RoutineOutputRecord {
             trigger_kind: output.trigger_kind,
             trigger_summary: output.trigger_summary,
             output_text: output.output_text,
-            model_slot: output.model_slot,
             tainted: output.tainted,
             has_push_suppressed_reason: output.push_suppressed_reason.is_some(),
             push_suppressed_reason: output.push_suppressed_reason.unwrap_or_default(),

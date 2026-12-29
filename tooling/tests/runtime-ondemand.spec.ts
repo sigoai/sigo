@@ -59,7 +59,7 @@ async function fetchRoutineDetail(owner: LocalOwnerFetch, routineId: string) {
 test("on-demand Runtime wakes for requests, Relay webhooks, schedules, and conditions, preserves baselines and dedup across exits and restarts, and returns to idle", async ({
   browser,
 }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(190_000);
   const root = mkdtempSync("/tmp/sigo-runtime-ondemand-");
   const stateDirectory = join(root, "state");
   const repoDir = join(root, "repo");
@@ -169,11 +169,14 @@ test("on-demand Runtime wakes for requests, Relay webhooks, schedules, and condi
     await expect.poll(stops, { timeout: 15_000 }).toBeGreaterThan(stopsAfterCondDisable);
 
     // 4. Due Schedule Routine wakes Runtime on demand and returns to idle exit!
+    // Pick the first whole UTC minute at least ten seconds away so the Runtime
+    // has time to exit. This fires once an hour and respects the five-minute floor.
+    const minute = Math.ceil((Date.now() + 10_000) / 60_000) % 60;
     const createdSchedRes = await owner("/api/routines/create", {
       botId,
       name: "Short Schedule",
       instructions: "Run quick scheduled check.",
-      trigger: { kind: "schedule", scheduleKind: "interval", intervalMs: 3_500 },
+      trigger: { kind: "schedule", scheduleKind: "cron", cron: `${minute} * * * *` },
     });
     expect(createdSchedRes.status).toBe(200);
     const schedRoutine = z
@@ -182,14 +185,14 @@ test("on-demand Runtime wakes for requests, Relay webhooks, schedules, and condi
     const initialNextRunAt = schedRoutine.nextRunAt;
     expect(initialNextRunAt).not.toBeNull();
 
-    // Wait for Runtime to idle-exit before the 3.5s schedule fires.
+    // Wait for Runtime to idle-exit before the schedule fires.
     const stopsBeforeSched = stops();
     await expect.poll(stops, { timeout: 15_000 }).toBeGreaterThan(stopsBeforeSched);
     const pidsBeforeSchedWake = runtimePids().length;
 
     // Supervisor wake timer wakes Runtime when nextRunAt arrives and advances the schedule!
     await expect
-      .poll(() => runtimePids().length, { timeout: 15_000 })
+      .poll(() => runtimePids().length, { timeout: 80_000 })
       .toBeGreaterThan(pidsBeforeSchedWake);
     await expect
       .poll(async () => (await fetchRoutineDetail(owner, schedRoutine.id)).routine.nextRunAt, {

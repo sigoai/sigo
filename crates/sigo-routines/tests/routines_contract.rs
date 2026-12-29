@@ -145,7 +145,9 @@ async fn tool_proposals_round_trip_without_changing_stored_bytes() {
     let bot: BotId = "bot_test1".parse().unwrap();
     let create = json!({"name": " Check ", "instructions": "Verify", "trigger": {"kind": "schedule", "cron": "0 9 * * *"}, "enabled": false, "cooldownMs": 0});
     let create_card = state
-        .propose_create_from_tool(&bot, &create, |_, _| {
+        .propose_create_from_tool(&bot, &create, |_, payload| {
+            assert!(payload["details"].get("modelSlot").is_none());
+            assert!(payload["details"].get("triggerSummary").is_some());
             Box::pin(std::future::ready(Ok("create-card".parse().unwrap())))
         })
         .await
@@ -160,7 +162,9 @@ async fn tool_proposals_round_trip_without_changing_stored_bytes() {
     assert_eq!(routine.cooldown_ms, 0);
     let update = json!({"routineId": routine.id, "enabled": true});
     let card = state
-        .propose_update_from_tool(&update, |_, _| {
+        .propose_update_from_tool(&update, |_, payload| {
+            assert!(payload["details"].get("modelSlot").is_none());
+            assert!(payload["details"].get("triggerSummary").is_some());
             Box::pin(std::future::ready(Ok("update-card".parse().unwrap())))
         })
         .await
@@ -287,7 +291,6 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
                         url_origin: "https://hooks.example.test".to_owned(),
                     })),
                 }),
-                model_slot: "routineCheap".to_owned(),
                 has_enabled: true,
                 enabled: true,
                 has_cooldown_ms: true,
@@ -473,7 +476,6 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
                         poll_interval_ms: 1_000,
                     })),
                 }),
-                model_slot: "routineCheap".to_owned(),
                 has_enabled: true,
                 enabled: true,
                 has_cooldown_ms: false,
@@ -645,7 +647,6 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
                         timezone: "UTC".to_owned(),
                     })),
                 }),
-                model_slot: "brain".to_owned(),
                 has_enabled: true,
                 enabled: true,
                 has_cooldown_ms: false,
@@ -781,12 +782,11 @@ async fn generated_routines_service_works_over_the_rpc_router() {
                     trigger: Some(InputTrigger::Schedule(ScheduleTrigger {
                         schedule_kind: "interval".to_owned(),
                         has_interval_ms: true,
-                        interval_ms: 60_000,
+                        interval_ms: 300_000,
                         cron: String::new(),
                         timezone: String::new(),
                     })),
                 }),
-                model_slot: "routineCheap".to_owned(),
                 has_enabled: true,
                 enabled: true,
                 has_cooldown_ms: false,
@@ -798,13 +798,13 @@ async fn generated_routines_service_works_over_the_rpc_router() {
         .unwrap();
     let mut routine = created.routine.unwrap();
     assert_eq!(routine.name, "RPC Routine");
-    // Normalize only the random ID. The remaining bytes were captured before the refactor.
+    // Normalize only the random ID. The Bot model has no Routine field on the wire.
     routine.id = "rtn_fixture".to_owned();
     assert_eq!(
         routine.encode_to_vec(),
         b"\x0a\x0brtn_fixture\x12$01234567-89ab-4cde-8012-3456789abcde\
         \x1a\x09bot_test1\x22\x0bRPC Routine*\x04Run.2\x12\x0a\x10\x0a\x08interval\
-        \x10\x01\x18\xe0\xd4\x03:\x0croutineCheap@\x01H\xe0\xa7\x12p\x01x\xe0\xd4\xb6\xc1\x9c3\
+        \x10\x01\x18\xe0\xa7\x12@\x01H\xe0\xa7\x12p\x01x\xe0\xa7\xc5\xc1\x9c\x33\
         \x80\x01\x01\x90\x01\x80\x80\xb3\xc1\x9c3\x98\x01\x80\x80\xb3\xc1\x9c3"
     );
     let listed = client
@@ -839,7 +839,7 @@ async fn generated_routines_service_works_over_the_rpc_router() {
     assert!(
         matches!(invalid_schedule, RpcError::Status { status, domain_code, message, details }
         if status == StatusCode::InvalidArgument as i32 && domain_code == codes::INVALID_SCHEDULE
-            && message == "Interval schedules require intervalMs between 1000 and 2592000000."
+            && message == "Choose an interval between five minutes and 30 days."
             && details.is_empty())
     );
 
@@ -969,7 +969,6 @@ async fn a_moved_webhook_routine_rejects_deliveries_until_its_secret_is_entered_
                 "hasHmacSecret": true,
                 "relayRegistered": true,
             },
-            "modelSlot": "routineCheap",
             "enabled": true,
             "cooldownMs": 0,
             "webhookRoute": {

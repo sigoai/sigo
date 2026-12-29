@@ -53,7 +53,7 @@ vi.mock("../environment/relay.ts", () => ({
       if (method === "DetectCliAgents")
         return { detectedClis: [], recommendedCodingCli: "claude-code" };
       return {
-        slots: { botId: "bot_1", brain: body["brain"], routineCheap: body["brain"], updatedAt: 1 },
+        slots: { botId: "bot_1", brain: body["brain"], updatedAt: 1 },
         readiness: { state: "ready", fix: null, checkedAt: 1 },
       };
     }),
@@ -198,7 +198,7 @@ describe("BotModelSection (IOSBotChat model)", () => {
     const { row, tap } = await open({
       credentials: [key],
       codingPlans: [codex],
-      botModel: { botId: "bot_1", brain: sonnet, routineCheap: sonnet, updatedAt: 1 },
+      botModel: { botId: "bot_1", brain: sonnet, updatedAt: 1 },
     });
     expect(row("credential-row-cred_1").accessibilityLabel).toContain("API key ••••4f2a");
     expect(row("credential-row-cred_1").accessibilityState).toEqual({ checked: true });
@@ -214,7 +214,7 @@ describe("BotModelSection (IOSBotChat model)", () => {
   it("asks for a new key in place of a rejected one, whose models are not offered", async () => {
     const { root, row, tap } = await open({
       credentials: [{ ...key, status: "invalid_key" }],
-      botModel: { botId: "bot_1", brain: sonnet, routineCheap: sonnet, updatedAt: 1 },
+      botModel: { botId: "bot_1", brain: sonnet, updatedAt: 1 },
     });
     expect(row("credential-row-cred_1").accessibilityLabel).toMatch(/Replace key$/);
     expect(shows(root, "bot-model-options-cred_1")).toBe(false);

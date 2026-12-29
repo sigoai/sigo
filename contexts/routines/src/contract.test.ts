@@ -5,6 +5,8 @@ import {
   buildWebhookHooksOrigin,
   buildWebhookIngressUrl,
   scrubWebhookTokens,
+  routineTriggerSchema,
+  routineTriggerInputSchema,
 } from "./contract.ts";
 
 test("scrubs accidental webhook URLs and raw tokens pasted into chat", () => {
@@ -21,4 +23,11 @@ test("scrubs accidental webhook URLs and raw tokens pasted into chat", () => {
   expect(scrubbed.scrubbedText).not.toContain("wh_anotherSecretToken9876543210");
   expect(scrubbed.scrubbedText).toContain("[redacted webhook URL]");
   expect(scrubbed.scrubbedText).toContain("[redacted webhook token]");
+});
+
+test("a short interval can be read after an upgrade but cannot be saved", () => {
+  const old = { kind: "schedule", scheduleKind: "interval", intervalMs: 299_999 };
+  expect(routineTriggerSchema.parse(old)).toEqual(old);
+  expect(routineTriggerInputSchema.safeParse(old).success).toBe(false);
+  expect(routineTriggerInputSchema.safeParse({ ...old, intervalMs: 300_000 }).success).toBe(true);
 });

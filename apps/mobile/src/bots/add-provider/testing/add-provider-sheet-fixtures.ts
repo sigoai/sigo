@@ -109,12 +109,6 @@ export function createAddProviderTransportHarness(): AddProviderTransportHarness
               modelId: "claude-sonnet-4-6",
               credentialId: "cred_anth_1",
             },
-            routineCheap: {
-              mode: "byok_api",
-              provider: "anthropic",
-              modelId: "claude-sonnet-4-6",
-              credentialId: "cred_anth_1",
-            },
             updatedAt: 1,
           },
           readiness: { state: "ready", credentialId: "cred_anth_1", fix: null, checkedAt: 1 },
@@ -215,7 +209,6 @@ export function createAddProviderTransportHarness(): AddProviderTransportHarness
           slots: {
             botId: String(body["botId"] ?? "bot_iris"),
             brain: body["brain"],
-            routineCheap: body["brain"],
             updatedAt: 2,
           },
           readiness: { state: "ready", fix: null, checkedAt: 2 },

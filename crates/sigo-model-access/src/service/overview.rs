@@ -137,7 +137,6 @@ impl ModelAccessServiceState {
         &self,
         bot_id: BotId,
         brain: Result<Option<StoredSlotTarget>, RequestError>,
-        routine_cheap: Result<Option<StoredSlotTarget>, RequestError>,
     ) -> Result<(SlotConfig, ModelReadiness), RequestError> {
         self.check_bot_exists(&bot_id).await?;
         let existing = self.store.get_bot_model(&bot_id).await?;
@@ -147,7 +146,7 @@ impl ModelAccessServiceState {
                 RequestError::Model(NormalizedModelError {
                     kind: "invalid_request".to_owned(),
                     code: "bot_model_required".to_owned(),
-                    message: "Choose a Bot model before setting the Routine model.".to_owned(),
+                    message: "Choose a Bot model.".to_owned(),
                     retryable: false,
                     billing_mode: None,
                     resets_at: None,
@@ -155,14 +154,9 @@ impl ModelAccessServiceState {
                 })
             })?;
 
-        let routine_cheap = match routine_cheap? {
-            Some(r) => Some(r),
-            None => self.store.get_routine_model_override(&bot_id).await?,
-        };
-
         let slots = self
             .store
-            .upsert_bot_model(&bot_id, &brain, routine_cheap.as_ref(), self.clock.now().0)
+            .upsert_bot_model(&bot_id, &brain, self.clock.now().0)
             .await?;
         let readiness = self.readiness_of(&bot_id).await?;
         self.notify_readiness_changed();
