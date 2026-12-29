@@ -7,7 +7,7 @@ use super::{
 };
 
 pub(super) enum MessageTarget<'a> {
-    Main(&'a str),
+    Owner(&'a str),
     Routine(&'a sigo_routines::RoutineTurn),
     Direct { quote: Option<&'a str> },
     Outside(&'a ConversationId, &'a OutsideMessage<'a>),
@@ -63,10 +63,22 @@ impl TurnEngine {
                 routine = Some(turn);
                 (turn.conversation_id.clone(), None, None)
             }
-            MessageTarget::Main(id) if id != bot.owner_conversation_id.as_str() => {
-                return Err(TurnCommandError::WrongConversation);
+            MessageTarget::Owner(id) if id != bot.owner_conversation_id.as_str() => {
+                let id = id
+                    .parse()
+                    .map_err(|_| TurnCommandError::WrongConversation)?;
+                if !self
+                    .core
+                    .turn_store
+                    .conversation_kind(&bot_id, &id)
+                    .await?
+                    .is_some_and(|kind| kind.is_routine())
+                {
+                    return Err(TurnCommandError::WrongConversation);
+                }
+                (id, None, None)
             }
-            MessageTarget::Main(_) => (bot.owner_conversation_id.clone(), None, None),
+            MessageTarget::Owner(_) => (bot.owner_conversation_id.clone(), None, None),
             MessageTarget::Direct { quote } => (bot.owner_conversation_id.clone(), quote, None),
             MessageTarget::Outside(id, message) => (id.clone(), None, Some(message)),
         };

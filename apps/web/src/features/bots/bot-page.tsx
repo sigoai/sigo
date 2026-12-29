@@ -2,7 +2,7 @@ import { isBotFirstMessageState, localTaskHome } from "@sigo/bots/contract";
 import { decisionTarget, freshStartOf, waitingAsks, type LocalTaskCard } from "@sigo/bots/headless";
 import { formatQuotaResetTime } from "@sigo/cloud-environments/headless";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { useNow } from "../../ui/lib/clock.tsx";
 import { useCloudUsage } from "../cloud/cloud-api.ts";
@@ -10,8 +10,6 @@ import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { useOpenTerminalPane as useOpenWorkbenchTerminal } from "../environment/use-open-terminal-pane.ts";
 import { RoutineConversation } from "../routines/routine-conversation.tsx";
-import type { OpenRoutine } from "../routines/routine-detail.tsx";
-import { useBotRoutines } from "../routines/routines-api.ts";
 import { settingsLink } from "../settings/settings-links.ts";
 import { useRestoredFallback } from "../shell/restore-location.ts";
 import { useBotSkills } from "../skills/skills-api.ts";
@@ -34,6 +32,7 @@ import { BotWorkCards } from "./bot-work-cards.tsx";
 import { useBotComputer, useBotConversation, useBotLocalTasks } from "./bots-api.ts";
 import { useBotChatHandlers } from "./use-bot-chat-handlers.ts";
 import { useBotHome } from "./use-bot-home.ts";
+import { useBotPageConversation } from "./use-bot-page-conversation.ts";
 import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
 import { useLivePreview } from "./use-live-preview.ts";
 
@@ -68,7 +67,6 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
   );
   /** The result whose changes the next words say. */
   const [changesTo, setChangesTo] = useState<LocalTaskCard>();
-  const [routine, setRoutine] = useState<OpenRoutine>();
   /** The Task that the person went to; what it asks comes first. */
   const [taskId, setTaskId] = useState<string>();
   const [composerDraft, setComposerDraft] = useBotDraft(environmentId, botId);
@@ -97,7 +95,6 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
     loadingEarlier,
     loadEarlierMessages,
     stopTurn,
-    markRead,
     updateBot,
     saveDocument,
     deleteBot,
@@ -111,18 +108,14 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
   // Model readiness stays current on its own: app focus refreshes host runtime discovery (ADR-0057).
   useDiscoveryRefreshOnFocus(environmentId, canReadLive);
   const { skills } = useBotSkills(environmentId, botId, canReadLive);
-  const { claimProposalUrl, invalidate: invalidateRoutines } = useBotRoutines(
-    environmentId,
-    botId,
-    canReadLive,
-  );
-
+  const thread = useBotPageConversation(environmentId, botId, decision, controller);
+  const { routine, setRoutine, conversations } = thread;
   const { bot, items, documents, decisionCards, activeTurn } = view;
   const lend = useBotLend(localTasks, { id: botId, name: bot?.name ?? "The Bot" });
   const botFailed = !isLoading && (Boolean(failure) || !bot);
   const home = useBotHome(bot !== undefined, request);
   const cardsById = new Map(decisionCards.map((card) => [card.id, card]));
-  const linked = decisionTarget(decision, cardsById, localTasks, !canReadLive);
+  const linked = decisionTarget(thread.decision, cardsById, localTasks, !canReadLive);
   const livePreview = useLivePreview({
     environmentId,
     botId,
@@ -130,19 +123,6 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
     desktopHost,
     openPreview,
   });
-
-  // Sync multi-device read boundary automatically while viewing this conversation (skipped on zero-wake snapshot reads).
-  const lastMarkedRef = useRef<{ botId: string; seq: number }>({ botId: "", seq: 0 });
-  const botUnread = bot?.unread ?? false;
-  const latestSeq = bot?.lastMessageSeq ?? 0;
-  useEffect(() => {
-    if (routine || failure || !bot || !botUnread || readOnlySource === "snapshot" || avoidWake)
-      return;
-    if (lastMarkedRef.current.botId === bot.id && latestSeq <= lastMarkedRef.current.seq) return;
-    lastMarkedRef.current = { botId: bot.id, seq: latestSeq };
-    markRead.mutate(latestSeq);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once per unread seq boundary
-  }, [routine, bot?.id, botUnread, latestSeq, readOnlySource, avoidWake, failure?.kind]);
 
   const isPaused = bot?.status === "paused";
 
@@ -162,7 +142,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
     isPaused,
     activeTurn,
     conversation: controller,
-    routines: { claimProposalUrl, invalidate: invalidateRoutines },
+    routines: thread,
     navigate,
     timelineRef,
     composerRef,
@@ -182,7 +162,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
     onOpenTab: (tab: "tasks" | "settings") => home.show({ page: tab }),
     panelHost,
   };
-  if (botFailed || isLoading || !bot) {
+  if (botFailed || isLoading || !bot || thread.resolving) {
     return (
       <BotPageLayout
         {...page}
@@ -227,10 +207,11 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
     offline: isLocalOffline ? computerName : undefined,
   });
   const nobodyWroteYet =
+    !conversations.some(({ hit }) => hit.state.kind === "reported") &&
     !localTasks.failed &&
     !localTasks.tasks?.length &&
     isBotFirstMessageState({ items, activeTurn, hasEarlierMessages });
-  const asks = waitingAsks(decisionCards, localTasks.cards, {
+  const asks = waitingAsks(thread.mainCards, localTasks.cards, {
     answering: activeTurn !== null,
     taskId,
     linked: linked?.key,
@@ -318,6 +299,11 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
             online={canReadLive}
             bot={bot}
             selection={routine}
+            skills={skills}
+            onAnswer={handleAnswerCard}
+            answering={answerDecision.isPending}
+            block={block}
+            modelReady={!view.modelReadiness || view.modelReadiness.state === "ready"}
             cards={decisionCards}
             onShow={() => home.show({ page: "routines", routineId: routine.hit.routineId })}
           />
@@ -335,6 +321,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
                 timelineRef={timelineRef}
                 linked={linked?.key}
                 items={items}
+                routines={{ conversations, now, open: setRoutine }}
                 taskCards={
                   <BotWorkCards
                     botName={bot.name}

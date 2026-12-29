@@ -818,6 +818,41 @@ test("Webhook signatures decide whether work starts or waits for the owner", asy
     await expect.poll(() => requests.length).toBe(6);
     requests[5]!.reply.call("bot_update_memory", { entry: "Remember the deployment." });
     await expect.poll(snapshot).toContain("Approve MEMORY.md update");
+
+    const conversationId = (await unsigned.hits())[0]!.conversationId;
+    const response = await owner("/api/bots/message", {
+      botId,
+      conversationId,
+      text: "Start the work now.",
+      operationId: crypto.randomUUID(),
+    });
+    const { userItem } = z
+      .object({ userItem: z.object({ seq: z.number() }) })
+      .parse(await response.json());
+    await expect.poll(() => requests.length).toBe(7);
+    const followUp = requests[6]!;
+    expect(followUp.body).toContain("bot_propose_task");
+    expect(followUp.body).not.toContain("bot_create_task");
+    followUp.reply.call("bot_propose_task", {
+      messageSeq: userItem.seq,
+      title: "Review recovery",
+      description: "Review recovery",
+      checklist: ["Build succeeds"],
+    });
+    await expect
+      .poll(async () =>
+        (await getBot(rpc, botId)).decisionCards.filter(
+          (card) =>
+            card.conversationId === conversationId &&
+            card.kind === "question" &&
+            card.payload.proposal,
+        ),
+      )
+      .toHaveLength(2);
+    expect(await tasks()).toHaveLength(1);
+    await expect.poll(() => requests.length).toBe(8);
+    requests[7]!.reply.send("You can start the review.");
+    requests[7]!.reply.finish();
   } finally {
     client.close();
     await close();

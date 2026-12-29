@@ -16742,17 +16742,7 @@
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
       "status": "partial",
-      "fixture": "manual:verify-desktop",
-      "exceptions": [
-        {
-          "state": {
-            "state": "routineOpen"
-          },
-          "what": "The conversation shows the Bot reply and cards without a reply field.",
-          "reason": "Replies from the Web page follow in SIGO-1468.",
-          "ticket": "SIGO-1467"
-        }
-      ]
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskBotChat",
@@ -16768,17 +16758,7 @@
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
       "status": "partial",
-      "fixture": "manual:verify-desktop",
-      "exceptions": [
-        {
-          "state": {
-            "state": "routineOpen"
-          },
-          "what": "The conversation shows the Bot reply and cards without a reply field.",
-          "reason": "Replies from the Web page follow in SIGO-1468.",
-          "ticket": "SIGO-1467"
-        }
-      ]
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskBotChat",
@@ -16794,17 +16774,7 @@
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
       "status": "partial",
-      "fixture": "manual:verify-web",
-      "exceptions": [
-        {
-          "state": {
-            "state": "routineOpen"
-          },
-          "what": "The conversation shows the Bot reply and cards without a reply field.",
-          "reason": "Replies from the Web page follow in SIGO-1468.",
-          "ticket": "SIGO-1467"
-        }
-      ]
+      "fixture": "manual:verify-web"
     },
     {
       "board": "DeskBotChat",
@@ -16820,17 +16790,7 @@
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
       "status": "partial",
-      "fixture": "manual:verify-web",
-      "exceptions": [
-        {
-          "state": {
-            "state": "routineOpen"
-          },
-          "what": "The conversation shows the Bot reply and cards without a reply field.",
-          "reason": "Replies from the Web page follow in SIGO-1468.",
-          "ticket": "SIGO-1467"
-        }
-      ]
+      "fixture": "manual:verify-web"
     },
     {
       "board": "ChatComposer",

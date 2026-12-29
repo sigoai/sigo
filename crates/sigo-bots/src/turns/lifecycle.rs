@@ -577,7 +577,7 @@ impl TurnEngine {
                 && let Ok(Some(kind)) = self
                     .core
                     .turn_store
-                    .conversation_kind(&conversation_id)
+                    .conversation_kind(bot_id, &conversation_id)
                     .await
                 && let Some(last) = items.last()
                 && let Ok((post_system_prompt, post_history, post_epoch)) = self

@@ -405,7 +405,9 @@ impl TurnStore {
                 ).optional()?;
                 let steered = active.is_some();
                 let turn_id = active.unwrap_or(input.turn_id);
-                let effective_tainted = kind.always_tainted() || input.tainted || (main && context_tainted_conn(&tx, &input.bot_id)?);
+                let effective_tainted = kind.always_tainted() || input.tainted ||
+                    super::machine::load_conversation_state_conn(&tx, &conversation, "")?
+                        .is_some_and(|state| state.context_tainted());
 
                 if steered {
                     let now: TurnReply = tx.query_row(

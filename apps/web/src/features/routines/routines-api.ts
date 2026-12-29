@@ -1,8 +1,8 @@
 import { getRoutine } from "@sigo/routines/client";
-import type { RoutineHit, GetRoutineResponse } from "@sigo/routines/contract";
+import type { RoutineHit, GetRoutineResponse, RoutineSummary } from "@sigo/routines/contract";
 import { useBotRoutines as useSharedRoutines } from "@sigo/routines/headless";
 import { queryKeys } from "@sigo/state/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient, queryOptions } from "@tanstack/react-query";
 
 import { computerClient, environmentKey } from "../environment/environment-api.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
@@ -13,14 +13,12 @@ export function useBotRoutines(environmentId: string, botId: string, enabled = t
   return useSharedRoutines(environmentKey(client.target), client.rpc, botId, enabled);
 }
 
-export function useRoutineHistory(
-  environmentId: string,
+function historyOptions(
+  client: ReturnType<typeof computerClient>,
   botId: string,
   routineId: string,
   online: boolean,
 ) {
-  const client = computerClient(useEnvironmentContext(), environmentId);
-  const cache = useQueryClient();
   const queryKey = queryKeys.environment(
     environmentKey(client.target),
     "routines",
@@ -28,7 +26,7 @@ export function useRoutineHistory(
     botId,
     routineId,
   );
-  const query = useQuery({
+  return queryOptions({
     queryKey,
     queryFn: async ({ signal }) => {
       const result = await getRoutine(client.rpc, { routineId }, signal);
@@ -46,6 +44,36 @@ export function useRoutineHistory(
         ? 2000
         : 15000,
   });
+}
+export function useRoutineConversations(
+  environmentId: string,
+  botId: string,
+  online: boolean,
+  routines: readonly RoutineSummary[] | undefined,
+) {
+  const client = computerClient(useEnvironmentContext(), environmentId);
+  const histories = useQueries({
+    queries: (routines ?? []).map((routine) => historyOptions(client, botId, routine.id, online)),
+  });
+  return {
+    pending: histories.some((query) => query.isPending),
+    conversations: histories.flatMap(({ data }) =>
+      data ? data.hits.map((hit) => ({ name: data.routine.name, hit })) : [],
+    ),
+  };
+}
+
+export function useRoutineHistory(
+  environmentId: string,
+  botId: string,
+  routineId: string,
+  online: boolean,
+) {
+  const client = computerClient(useEnvironmentContext(), environmentId);
+  const cache = useQueryClient();
+  const options = historyOptions(client, botId, routineId, online);
+  const { queryKey } = options;
+  const query = useQuery(options);
   function refresh(hit?: RoutineHit) {
     if (hit && hit.botId === botId && hit.routineId === routineId) {
       cache.setQueryData<GetRoutineResponse>(queryKey, (current) =>

@@ -895,15 +895,17 @@ impl TurnStore {
 
     pub(crate) async fn conversation_kind(
         &self,
+        bot: &BotId,
         conversation: &ConversationId,
     ) -> Result<Option<ConversationKind>, StoreError> {
+        let bot = bot.clone();
         let conversation = conversation.clone();
         self.sqlite
             .read_async(move |conn| {
                 Ok(conn
                     .query_row(
-                        "SELECT kind, access_level, scope, webhook_verified FROM bot_conversations WHERE id = ?1",
-                        [conversation.as_str()],
+                        "SELECT kind, access_level, scope, webhook_verified FROM bot_conversations WHERE id = ?1 AND bot_id = ?2 AND ended = 0",
+                        [conversation.as_str(), bot.as_str()],
                         |row| conversation_kind(row, 0),
                     )
                     .optional()?)

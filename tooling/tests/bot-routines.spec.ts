@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { expect, test } from "@playwright/test";
 
+import { getRoutineResponseSchema } from "../../contexts/routines/src/contract.ts";
 import { openBotSettings } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
@@ -191,6 +192,7 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
       await scheduleRow.locator('[data-slot="routine-toggle-switch"]').click();
       await expect(scheduleRow).toHaveAttribute("data-enabled", "true");
 
+      const routineId = await scheduleRow.getAttribute("data-routine-id");
       // The row opens history. A manual start stays on that page (decision 0233).
       await scheduleRow.locator('[data-slot="routine-open-button"]').click();
       await expect(section.getByText("Summarize open issues and PR checks.")).toBeVisible();
@@ -217,7 +219,8 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
       });
       await history.getByRole("button").click();
       await expect(page.getByText("Started by you", { exact: false })).toBeVisible();
-      await expect(composer).toHaveCount(0);
+      const reply = page.getByPlaceholder("Reply to Orion about this");
+      await expect(reply).toBeVisible();
       await expect(page.locator('[data-slot="bot-user-message"]')).toHaveCount(0);
       await expect(page.locator('[data-slot="bot-assistant-message"]')).toContainText(
         "Ready for the next step.",
@@ -225,6 +228,23 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
       await page.screenshot({ path: test.info().outputPath("routine-conversation.png") });
       await page.getByRole("button", { name: "Back to Orion" }).click();
       await expect(composer).toBeVisible();
+      const report = page
+        .locator('[data-slot="routine-report"]')
+        .filter({ hasText: "Morning triage" });
+      await expect(report).toContainText("Ready for the next step.");
+      await page.screenshot({ path: test.info().outputPath("routine-main.png") });
+      await report.click();
+      await reply.fill("merge the second one");
+      await reply.press("Enter");
+      await expect(page.locator('[data-slot="bot-user-message"]')).toHaveText(
+        "merge the second one",
+      );
+      await expect(page.locator('[data-slot="bot-assistant-message"]')).toHaveCount(2, {
+        timeout: 30000,
+      });
+      await page.screenshot({ path: test.info().outputPath("routine-replied.png") });
+      await page.getByRole("button", { name: "Back to Orion" }).click();
+      await expect(page.getByText("merge the second one")).toHaveCount(0);
       await section.getByRole("button", { name: "Edit\u2026" }).click();
       await section.locator('[data-slot="routine-name-input"]').fill("Morning triage updated");
       await section.locator('[data-slot="routine-save-button"]').click();
@@ -285,6 +305,16 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
       expect(finalData.notificationsMuted).toBe(true);
       expect(finalData.routines.map((r) => r.name)).toContain("Morning triage updated");
       expect(finalData.routines.map((r) => r.name)).not.toContain("Branch drift watch");
+      const detail = getRoutineResponseSchema.parse(
+        await (await owner("/api/routines/get", { routineId })).json(),
+      );
+      const link = new URL(page.url());
+      link.searchParams.set("decision", `routine:${routineId}:${detail.hits[0]!.turnId}`);
+      await page.goto(link.href, { waitUntil: "domcontentloaded" });
+      await expect(reply).toBeVisible({ timeout: 20000 });
+      await expect(page.locator('[data-slot="bot-user-message"]')).toHaveText(
+        "merge the second one",
+      );
     } finally {
       await localEnv?.dispose();
       await core.stop();

@@ -381,7 +381,10 @@ impl TurnEngine {
         if current.status != "running" {
             return None;
         }
-        let Ok(Some(kind)) = store.conversation_kind(&turn.conversation_id).await else {
+        let Ok(Some(kind)) = store
+            .conversation_kind(&turn.bot_id, &turn.conversation_id)
+            .await
+        else {
             self.finish_failed(
                 &turn.bot_id,
                 &turn.id,

@@ -277,6 +277,9 @@ export function BotPageTitle({
         <ChevronLeft className="size-4" aria-hidden="true" />
       </button>
       <h1 className="m-0 truncate text-body font-semibold text-fg">{routine}</h1>
+      <span data-slot="bot-place" className="truncate text-body text-fg-subtle">
+        {bot.name} on {place}
+      </span>
     </>
   ) : (
     <>

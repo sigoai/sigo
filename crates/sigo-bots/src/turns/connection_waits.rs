@@ -393,7 +393,9 @@ impl TurnEngine {
                 match store.next_turn_goes_on(&bot_id, engine.core.now_ms()).await {
                     Ok(Some((turn, call))) => {
                         if matches!(
-                            store.conversation_kind(&turn.conversation_id).await,
+                            store
+                                .conversation_kind(&turn.bot_id, &turn.conversation_id)
+                                .await,
                             Ok(Some(crate::ConversationKind::MAIN))
                         ) {
                             engine.supervisor.wait_for_active_run(&bot_id).await;

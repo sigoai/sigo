@@ -72,10 +72,10 @@ Manifest records (`docs/design/manifest.json`):
 | platform=web, panel=closed, state=first / working, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=closed, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / mention, width=wide, fresh=none | web | not-started | 0 |
 | platform=web, panel=task, state=botAnswered, width=wide, fresh=none | web | partial | 1 |
-| platform=desktop, panel=routine, state=routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed, width=wide, fresh=none | desktop | partial | 1 |
-| platform=desktop, panel=routine, state=routineOpen, width=narrow, fresh=none | desktop | partial | 1 |
-| platform=web, panel=routine, state=routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed, width=wide, fresh=none | web | partial | 1 |
-| platform=web, panel=routine, state=routineOpen, width=narrow, fresh=none | web | partial | 1 |
+| platform=desktop, panel=routine, state=routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed, width=wide, fresh=none | desktop | partial | 0 |
+| platform=desktop, panel=routine, state=routineOpen, width=narrow, fresh=none | desktop | partial | 0 |
+| platform=web, panel=routine, state=routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed, width=wide, fresh=none | web | partial | 0 |
+| platform=web, panel=routine, state=routineOpen, width=narrow, fresh=none | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export/DeskBotChat/`, 2×, not committed):
 

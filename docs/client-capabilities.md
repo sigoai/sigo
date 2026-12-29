@@ -67,7 +67,11 @@ Open a Routine in Bot settings to see what starts it, its instructions and what 
 | Capability                           | Web                                 | Mobile  | Desktop       |
 | ------------------------------------ | ----------------------------------- | ------- | ------------- |
 | Read history and open a conversation | Yes, including replies and cards    | Not yet | Same Web page |
+| Open a report from Main              | Yes, one line per report            | Not yet | Same Web page |
+| Reply, steer or stop                 | Yes, in the original conversation   | Not yet | Same Web page |
 | Start now and switch on or off       | Yes, when the computer is available | Not yet | Same Web page |
 | Create, edit or delete               | Yes                                 | No      | Same Web page |
+
+Opening the conversation marks its report as read. A report link in Main stays out of the Bot's model context. A reply keeps the original permissions, so a Webhook without a verified signature can still only propose a Task. Conversations with an owner reply stay available beyond the latest 100 starts until the Routine is deleted.
 
 When the computer goes offline, a page already open keeps its last results. Start now is unavailable and nothing is queued on the device. A Webhook requires a call that the computer can reuse.

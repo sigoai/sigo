@@ -242,7 +242,7 @@ export const sendBotMessageResponseSchema: z.ZodType<SendBotMessageResponse> = z
     ({ bot, userItem, conversationId }) =>
       userItem.botId === bot.id &&
       userItem.conversationId === conversationId &&
-      conversationId === bot.ownerConversationId,
+      userItem.kind === "user_message",
   );
 
 export interface StopBotTurnRequest {

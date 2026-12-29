@@ -52,7 +52,7 @@ impl TurnEngine {
                         label: untrusted_source.to_owned(),
                     }
                 },
-                super::messaging::MessageTarget::Main(&req.conversation_id),
+                super::messaging::MessageTarget::Owner(&req.conversation_id),
             )
             .await
             .map_err(|error| Trailer::from(error.into_domain_error()))?;

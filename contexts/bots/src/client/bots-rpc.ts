@@ -224,7 +224,11 @@ export async function sendBotMessage(
     },
     signal && { signal },
   );
-  return decodeSendBotMessageResponse(reply);
+  const result = decodeSendBotMessageResponse(reply);
+  if (result.bot.id !== request.botId || result.conversationId !== request.conversationId) {
+    throw new BotConversationError("invalid_response");
+  }
+  return result;
 }
 
 export async function stopBotTurn(
