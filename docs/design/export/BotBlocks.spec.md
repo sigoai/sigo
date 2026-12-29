@@ -3,7 +3,7 @@
 # Component · BotBlocks what only a Bot's conversation has (BotBlocks)
 
 - Source: [BotBlocks.dc.html](../BotBlocks.dc.html)
-- Source hash: `sha256:a28256f2f4296085`
+- Source hash: `sha256:3cce76aa4a5669ce`
 - Page title: Component · Bot blocks
 - Group: Shared components
 - Preview size: 680 × 240
@@ -159,7 +159,7 @@ State screenshots (run `pnpm design:render BotBlocks` into `docs/design/export/B
 
 ## Token
 
-`--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line`, `--line-control`, `--line-hair`, `--radius-panel`, `--radius-row`, `--surface-card`, `--surface-grouped`, `--surface-pane`, `--surface-popover`
+`--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line`, `--line-control`, `--line-hair`, `--radius-panel`, `--radius-row`, `--surface-card`, `--surface-card-plain`, `--surface-grouped`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 

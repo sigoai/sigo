@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:55e1c2c59300bdd9`
+- Source hash: `sha256:2e1b2ea4af10bc51`
 - Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844
@@ -334,9 +334,10 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 - **BotDecisionCard** (theme={{theme}}, platform={{platform}}, kind={{m.card}}, state={{m.state}}, cause={{m.cause}})
 - **ReviewCard** (theme={{theme}}, platform={{platform}}, state={{m.review}}, checks={{m.checks}}, pictures={{m.pictures}})
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{n.who}}, size=24, quiet={{n.quiet}})
+- **TabLight** (theme={{theme}}, count=62)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{k}}, size=20)
 - **BotDecisionCard** (bare={{ true }}, theme={{theme}}, platform={{platform}}, kind={{asked.card}}, state={{asked.state}}, cause={{asked.cause}})
-- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who.mark}}, size=24)
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who.mark}}, size=28)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who.mark}}, size=56)
 - **BotLendCard** (theme={{theme}}, platform={{platform}}, state=nobody)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, size=24)
@@ -345,7 +346,7 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--line-control`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-glass`, `--surface-grouped`, `--surface-modal`
+`--accent`, `--danger`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--line-control`, `--line-glass`, `--line-hair`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-modal`
 
 ## Structure
 
@@ -383,6 +384,8 @@ Only semantic elements, control flow (if / each) and component references are ke
             - component **MarkIcon**
             - “{{n.name}}”
             - “{{n.line}}”
+    - if `{{waits}}`
+      - component **TabLight**
     - if `{{crew}}`
       - button type=“button”
         - each `{{crew.marks}}` as `k`
@@ -407,6 +410,9 @@ Only semantic elements, control flow (if / each) and component references are ke
     - span role=“textbox” aria-label=“Message {{who.name}}” “{{draft}}”
     - if `{{stops}}`
       - button aria-label=“Stop” type=“button”
+        - svg
+    - if `{{dictates}}`
+      - button aria-label=“Dictate” type=“button”
         - svg
     - if `{{sends}}`
       - button aria-label=“Send” type=“button”
@@ -516,6 +522,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Add a picture”
 - “Message {{who.name}}”
 - “Stop”
+- “Dictate”
 - “Send”
 - “Navigation bar”
 - “Back”

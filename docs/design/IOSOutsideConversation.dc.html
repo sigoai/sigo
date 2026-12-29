@@ -24,7 +24,6 @@ body{margin:0}
   <header aria-label="Navigation bar" style="{{s.bar}}">
     <a href="IOSBotChat.dc.html" aria-label="Back" style="{{s.round}}"><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2"><path d="M10 3L5 8l5 5"></path></svg></sc-if><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11.500 5.500 5 12l6.500 6.500"></path></svg></sc-if></a>
     <div style="{{s.who}}"><h1 style="{{s.name}}">{{title}}</h1><span style="{{s.place}}">{{place}}</span></div>
-    <span aria-hidden="true" style="{{s.balance}}"></span>
   </header>
 
   <!-- It forgets for good, so it asks once (rule D10). What went wrong is one line above the button -->
@@ -58,12 +57,11 @@ class Component extends DCLogic {
       sheet: asks ? { notice: { answering: 'Iris is still answering. Wait until it is done, or stop it.', unconfirmed: 'The computer that runs Iris did not confirm it. Check the connection and try again.' }[state] ?? '', noticeStyle: 'margin: 16px 0 0; font-size: 15px; line-height: 20px; color: ' + (wrong ? 'var(--danger)' : 'var(--fg)') + ';', button: state === 'starting' ? 'Starting…' : wrong ? 'Try again' : 'Start fresh', off: waits, style: big + (waits ? ' background: var(--fill-strong); color: var(--fg-disabled);' : ' background: var(--fill-primary); color: var(--fg-on-primary);') } : null,
       s: {
         edge: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; pointer-events: none; ' + (ios ? 'height: 124px; background: linear-gradient(var(--surface-grouped) 80%, transparent);' : 'height: 100px; background: var(--surface-grouped);'),
-        bar: 'position: absolute; left: 0; right: 0; z-index: 3; box-sizing: border-box; display: flex; align-items: center; gap: 8px; ' + (ios ? 'top: 54px; height: 52px; padding: 0 16px;' : 'top: 36px; height: 64px; padding: 0 16px 0 4px;'),
-        round: ios ? 'width: 44px; height: 44px; flex: none; box-sizing: border-box; display: grid; place-items: center; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg);' : 'width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 999px; color: var(--fg);',
-        who: 'flex: 1; min-width: 0; display: flex; flex-direction: column;' + (ios ? ' text-align: center;' : ''),
+        bar: 'position: absolute; left: 0; right: 0; z-index: 3; box-sizing: border-box; display: flex; align-items: center; gap: 8px; ' + (ios ? 'top: 54px; height: 52px; padding: 0 6px 0 4px;' : 'top: 36px; height: 64px; padding: 0 16px 0 4px;'),
+        round: ios ? 'width: 44px; height: 44px; flex: none; box-sizing: border-box; display: grid; place-items: center; border: 0; border-radius: 999px; background: transparent; color: var(--fg);' : 'width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 999px; color: var(--fg);',
+        who: 'flex: 1; min-width: 0; display: flex; flex-direction: column;',
         name: 'margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: ' + (ios ? 17 : 18) + 'px; line-height: ' + (ios ? 22 : 24) + 'px; font-weight: ' + strong + ';',
         place: 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; line-height: 17px; color: var(--fg-muted);',
-        balance: ios ? 'width: 44px; flex: none;' : 'display: none;',
         sheet: 'position: absolute; left: 0; right: 0; bottom: 0; z-index: 7; box-sizing: border-box; display: flex; flex-direction: column; padding: 8px 20px 34px; border-radius: ' + (ios ? '34px 34px 0 0' : '28px 28px 0 0') + '; background: var(--surface-modal); color: var(--fg);',
         close: 'width: ' + (ios ? 44 : 48) + 'px; height: ' + (ios ? 44 : 48) + 'px; flex: none; display: grid; place-items: center; padding: 0; margin-right: -4px; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg);'
       }

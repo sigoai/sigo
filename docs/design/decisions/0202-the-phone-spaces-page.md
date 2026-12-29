@@ -7,7 +7,9 @@ date: 2026-12-25
 
 # 0202 The phone's third tab is Spaces: one row per Space that leads to its page, and a filter by computer
 
-> 2026-12-25. The owner asked whether the page needs to open every Space in place, and for the tab to be called Spaces with the computers as a filter. Boards [IOSSpaces](../IOSSpaces.dc.html), [IOSSpaceDetail](../IOSSpaceDetail.dc.html) and [PhoneTabs](../PhoneTabs.dc.html).
+> Superseded by [0234](./0234-the-phone-starts-with-terminals.md) (2026-12-29): there is no Spaces tab and no page of a Space. A Space is chosen in a sheet and narrows the list of agents.
+
+> 2026-12-25. The owner asked whether the page needs to open every Space in place, and for the tab to be called Spaces with the computers as a filter. Boards [IOSSpaces](../IOSSpaces.dc.html), `IOSSpaceDetail` and [PhoneTabs](../PhoneTabs.dc.html).
 
 ## Background
 

@@ -3,7 +3,7 @@
 # iOS · Chat view (IOSChat)
 
 - Source: [IOSChat.dc.html](../IOSChat.dc.html)
-- Source hash: `sha256:927b15e8439e8d6c`
+- Source hash: `sha256:f60e8ff61eec6ae0`
 - Page title: Sigo iOS chat view
 - Group: iOS
 - Preview size: 390 × 844
@@ -186,23 +186,24 @@ State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOS
 
 ## Shared components
 
-- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who}}, size=24)
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who}}, size=28)
 - **ChatPanel** (platform={{platform}}, theme={{theme}}, panel=whole, title={{whole.title}})
-- **MarkIcon** (theme={{theme}}, platform={{platform}}, who=iris, size=24)
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who=iris, size=30)
+- **TabLight** (theme={{theme}}, count=62)
 - **RequestCard** (platform={{platform}}, theme={{theme}}, request-mode={{request.mode}}, settled={{request.settled}}, question={{request.question}}, options={{request.options}}, text-scale={{request.scale}})
 - **ChatPanel** (platform={{platform}}, theme={{theme}}, panel={{panel}})
 - **ChatLimits** (platform={{platform}}, theme={{theme}}, bare={{ true }}, reading={{sheet.limits}})
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent-dim`, `--fg-on-primary`, `--fg-subtle`, `--fill-key-active`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--line`, `--line-control`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--surface-card`, `--surface-glass`, `--surface-ground`, `--surface-grouped`, `--surface-modal`, `--surface-pane`
+`--accent`, `--accent-dim`, `--danger`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent-dim`, `--fg-on-primary`, `--fg-subtle`, `--fill-key`, `--fill-key-active`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--line`, `--line-control`, `--line-glass`, `--line-hair`, `--surface-canvas`, `--surface-card`, `--surface-card-plain`, `--surface-ground`, `--surface-modal`, `--surface-pane`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - header aria-label=“Navigation bar”
-  - a aria-label=“Back to Home” → IOSInbox
+  - a aria-label=“Back to Terminals” → IOSInbox
     - if `{{ios}}`
       - svg
     - if `{{android}}`
@@ -300,12 +301,6 @@ Only semantic elements, control flow (if / each) and component references are ke
         - div role=“status”
           - “{{b.live}}”
           - “{{b.time}}”
-      - if `{{b.changes}}`
-        - a aria-label=“2 files changed, 38 lines added, 12 removed. Show changes” → IOSChanges
-          - “{{b.changes}}”
-          - “+38”
-          - “−12”
-          - svg
 - if `{{skeleton}}`
   - div role=“status” aria-label=“Loading the conversation”
     - each `{{skeleton}}` as `b`
@@ -324,18 +319,29 @@ Only semantic elements, control flow (if / each) and component references are ke
     - “3 new messages”
     - svg
 - if `{{next}}`
-  - a → IOSBotChat
+  - a aria-label=“Next, 2 left. Iris: Add an index to the orders table?” → IOSBotChat
     - component **MarkIcon**
-    - “Next: Iris”
-    - span role=“img” aria-label=“Needs you”
+    - “Next, 2 left”
     - “Add an index to the orders table?”
     - svg
 - if `{{home}}`
-  - a → IOSInbox “Back to Home”
+  - a → IOSInbox “Back to Terminals”
 - if `{{finished}}`
-  - div role=“group” aria-label=“Next step”
-    - button type=“button” “Open a pull request”
-    - button type=“button” “Explain it to me”
+  - section aria-label=“Result”
+    - h2 “Two wrong shortcuts are fixed”
+    - p “Split left and Reopen closed tab now match the keymap.”
+    - div role=“img” aria-label=“Screenshot of the two shortcuts”
+      - each `{{shot}}` as `k`
+        - “{{k.name}}”
+        - “{{k.keys}}”
+    - a aria-label=“2 files changed, 38 lines added, 12 removed. Show changes” → IOSChanges
+      - “2 files changed”
+      - “+38”
+      - “−12”
+      - svg
+    - div role=“group” aria-label=“Next step”
+      - button type=“button” “Change something…”
+      - button type=“button” “Looks good”
 - if `{{page.buttons}}`
   - each `{{page.buttons}}` as `b`
     - button type=“button” “{{b.text}}”
@@ -360,70 +366,76 @@ Only semantic elements, control flow (if / each) and component references are ke
             - if `{{c.hint}}` “{{c.hint}}”
             - “{{c.source}}”
             - “{{c.line}}”
-- if `{{note}}`
-  - section role=“status”
-    - h2 “{{note.title}}”
-    - p “{{note.text}}”
-    - if `{{note.buttons}}`
-      - each `{{note.buttons}}` as `b`
-        - button type=“button” “{{b.text}}”
-- if `{{beside}}`
-  - section aria-label=“Working”
-    - each `{{beside}}` as `r`
-      - button aria-expanded=“{{r.open}}” type=“button”
-        - “{{r.name}}”
-        - if `{{r.now}}` “{{r.now}}”
-        - svg
-      - each `{{r.items}}` as `k`
-        - if `{{k.done}}`
+- if `{{waits}}`
+  - component **TabLight**
+- if `{{speaks}}`
+  - if `{{note}}`
+    - section role=“status”
+      - h2 “{{note.title}}”
+      - p “{{note.text}}”
+      - if `{{note.buttons}}`
+        - each `{{note.buttons}}` as `b`
+          - button type=“button” “{{b.text}}”
+  - if `{{beside}}`
+    - section aria-label=“Working”
+      - each `{{beside}}` as `r`
+        - button aria-expanded=“{{r.open}}” type=“button”
+          - “{{r.name}}”
+          - if `{{r.now}}` “{{r.now}}”
           - svg
-        - if `{{k.runs}}`
-          - span role=“img” aria-label=“Working”
-        - if `{{k.waits}}`
-        - “{{k.text}}”
-        - “{{k.note}}”
-- if `{{request}}`
-  - component **RequestCard**
-- if `{{panel}}`
-  - component **ChatPanel**
-- if `{{folded}}`
-  - button aria-label=“Show the options” type=“button”
-    - “{{folded}}”
-    - svg
-- if `{{divider}}`
-- if `{{attach}}`
-  - div role=“menu” aria-label=“Add”
-    - button role=“menuitem” type=“button”
+        - each `{{r.items}}` as `k`
+          - if `{{k.done}}`
+            - svg
+          - if `{{k.runs}}`
+            - span role=“img” aria-label=“Working”
+          - if `{{k.waits}}`
+          - “{{k.text}}”
+          - “{{k.note}}”
+  - if `{{request}}`
+    - component **RequestCard**
+  - if `{{panel}}`
+    - component **ChatPanel**
+  - if `{{folded}}`
+    - button aria-label=“Show the options” type=“button”
+      - “{{folded}}”
       - svg
-      - “Photo library”
-    - button role=“menuitem” type=“button”
-      - svg
-      - “Take a photo”
-    - button role=“menuitem” type=“button”
-      - svg
-      - “Paste picture”
-- if `{{images}}`
-  - div role=“group” aria-label=“Pictures”
-    - div role=“img” aria-label=“Picture 1”
-      - svg
-      - button aria-label=“Remove picture 1” type=“button”
+  - if `{{divider}}`
+  - if `{{attach}}`
+    - div role=“menu” aria-label=“Add”
+      - button role=“menuitem” type=“button”
         - svg
-    - div role=“img” aria-label=“Picture 2, being sent”
-      - svg
-      - button aria-label=“Remove picture 2” type=“button”
+        - “Photo library”
+      - button role=“menuitem” type=“button”
         - svg
-- if `{{tall}}`
-  - div role=“textbox” aria-label=“{{fieldLabel}}” “{{draft}}”
-- button aria-label=“Add a picture” type=“button”
-  - svg
-- span role=“textbox” aria-label=“{{fieldLabel}}” “{{line}}”
-- if `{{sends}}`
-  - button aria-label=“{{sendLabel}}” type=“button”
-    - “{{sendText}}”
+        - “Take a photo”
+      - button role=“menuitem” type=“button”
+        - svg
+        - “Paste picture”
+  - if `{{images}}`
+    - div role=“group” aria-label=“Pictures”
+      - div role=“img” aria-label=“Picture 1”
+        - svg
+        - button aria-label=“Remove picture 1” type=“button”
+          - svg
+      - div role=“img” aria-label=“Picture 2, being sent”
+        - svg
+        - button aria-label=“Remove picture 2” type=“button”
+          - svg
+  - if `{{tall}}`
+    - div role=“textbox” aria-label=“{{fieldLabel}}” “{{draft}}”
+  - button aria-label=“Add a picture” type=“button”
     - svg
-- if `{{stops}}`
-  - button aria-label=“Stop” type=“button”
-    - svg
+  - span role=“textbox” aria-label=“{{fieldLabel}}” “{{line}}”
+  - if `{{sends}}`
+    - button aria-label=“{{sendLabel}}” type=“button”
+      - “{{sendText}}”
+      - svg
+  - if `{{dictates}}`
+    - button aria-label=“Dictate” type=“button”
+      - svg
+  - if `{{stops}}`
+    - button aria-label=“Stop” type=“button”
+      - svg
 - if `{{keyboard}}`
   - each `{{keyboard}}` as `r`
     - each `{{r.keys}}` as `k`
@@ -458,7 +470,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Navigation bar”
-- “Back to Home”
+- “Back to Terminals”
 - “More”
 - “View”
 - “Chat”
@@ -477,18 +489,23 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Waits for this turn to end”
 - “Take back”
 - “Copy”
-- “2 files changed, 38 lines added, 12 removed. Show changes”
-- “+38”
-- “−12”
 - “Loading the conversation”
 - “Ideas”
 - “3 new messages”
-- “Next: Iris”
-- “Needs you”
+- “Next, 2 left. Iris: Add an index to the orders table?”
+- “Next, 2 left”
 - “Add an index to the orders table?”
+- “Result”
+- “Two wrong shortcuts are fixed”
+- “Split left and Reopen closed tab now match the keymap.”
+- “Screenshot of the two shortcuts”
+- “2 files changed, 38 lines added, 12 removed. Show changes”
+- “2 files changed”
+- “+38”
+- “−12”
 - “Next step”
-- “Open a pull request”
-- “Explain it to me”
+- “Change something…”
+- “Looks good”
 - “Try again”
 - “Working”
 - “Show the options”
@@ -502,6 +519,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Picture 2, being sent”
 - “Remove picture 2”
 - “Add a picture”
+- “Dictate”
 - “Stop”
 - “Back”
 - “Close”
@@ -513,13 +531,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M12 19V5M6 11l6-6 6 6”
 - “M19 6v6H6M10 7.500 5.500 12l4.500 4.500”
 - “SIGO-13 wrap-up”
-- “sigo · MacBook Pro”
 - “Audit terminal shortcuts”
 - “Translate checkout errors”
-- “edgex-web · MacBook Pro”
 - “Computer slowdown check”
 - “Metrics API”
-- “service-api · vps-tokyo”
 - “Claude Code”
 - “Review MR 769”
 - “Translate every checkout error and check that no language wraps badly”
@@ -558,7 +573,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Reading the docs page”
 - “3m 10s”
 - “Read 9 files, edited 2 files, ran 4 commands”
-- “Two wrong shortcuts are fixed: split left, and reopen closed tab. The other 44 already matched the keymap. Check passes.”
+- “The other 44 already matched the keymap. Check passes.”
 - “Make the shortcut list look like this.”
 - “How a shortcut is written”
 - “Action”
@@ -585,7 +600,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Write a test for my last change”
 - “Still waiting for MacBook Pro”
 - “It may be asleep or have a weak connection. The chat opens as soon as it replies.”
-- “Back to Home”
+- “Back to Terminals”
 - “The terminal has text that was not sent”
 - ““also run the tests on Android””
 - “Send mine instead”
@@ -681,3 +696,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Files”
 - “GLOSSARY.md”
 - “Send”
+- “Reopen closed tab”

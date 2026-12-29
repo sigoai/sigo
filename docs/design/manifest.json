@@ -1501,7 +1501,7 @@
         "component": "apps/mobile/src/ui/patterns/request-card/RequestCard.tsx#RequestCard"
       },
       "fixture": "mobile-gallery:RequestCard",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "RequestCard",
@@ -3188,18 +3188,8 @@
     {
       "board": "IOSInbox",
       "state": {
-        "state": "needsYou|longOptions|guardrail|terminalOnly|review|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|menu|long",
-        "handoff": "false",
+        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
         "scroll": "top"
-      },
-      "platform": "ios",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "IOSInbox",
-      "state": {
-        "handoff": "true"
       },
       "platform": "ios",
       "target": {},
@@ -3701,7 +3691,7 @@
       "board": "IOSLockScreen",
       "state": {
         "platform": "ios",
-        "state": "needsYou|question|working"
+        "state": "needsYou|working"
       },
       "platform": "ios",
       "target": {
@@ -3713,7 +3703,7 @@
         {
           "state": {
             "platform": "ios",
-            "state": "needsYou|question|working"
+            "state": "needsYou|working"
           },
           "what": "Native-only surface: the Lock Screen Live Activity and Dynamic Island are drawn by the SwiftUI widget extension (apps/mobile/plugins/live-activity/SigoLiveActivityWidget.swift), outside the React Native app",
           "reason": "Neither the mobile Gallery nor the simulator capture screen can show a Live Activity, so design:conformance cannot capture it; verify it by hand with verify-mobile.",
@@ -3727,11 +3717,21 @@
           "ticket": "SIGO-203"
         },
         {
-          "what": "Live-activity notification actions are still 1 / 2 / ⏎ keys; the board changes them to buttons with option text",
-          "reason": "Decision 0057 (2026-12-03): offer clickable options only when option text is visible; when options cannot be read, only 'Handle in terminal'; code pending follow-up",
+          "what": "Live-activity notification actions are still 1 / 2 / ⏎ keys; the board has no answers on the lock screen",
+          "reason": "Decision 0234 (2026-12-29): an answer is given in the app; code pending follow-up",
           "ticket": "SIGO-319"
         }
       ]
+    },
+    {
+      "board": "IOSLockScreen",
+      "state": {
+        "platform": "ios",
+        "state": "done"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "IOSLockScreen",
@@ -3768,7 +3768,7 @@
       "board": "IOSLockScreen",
       "state": {
         "platform": "android",
-        "state": "needsYou|question|bots|working"
+        "state": "needsYou|done|bots|working"
       },
       "platform": "android",
       "target": {},
@@ -4055,18 +4055,28 @@
     {
       "board": "IOSCompose",
       "state": {
-        "platform": "android",
-        "state": "empty|written|target|agents|notSent"
+        "platform": "ios",
+        "state": "empty|written|agents|spaces|noAgent|dictating|starting|offline|noConnection|notSent"
       },
-      "platform": "android",
+      "platform": "ios",
       "target": {},
       "status": "not-started"
     },
     {
       "board": "IOSCompose",
       "state": {
+        "platform": "android",
+        "state": "empty|written|agents|spaces|noAgent|dictating|starting|offline|noConnection|notSent"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSSpaces",
+      "state": {
         "platform": "ios",
-        "state": "empty|written|target|agents|dictating|starting|offline|noConnection|notSent|reply|replyNotSent|replyAnswered"
+        "state": "open|chosen|oneComputer|worktrees|offline|offlineMenu|remove|removeFailed|reconnecting|noConnection|noSpace|loading|waitingLong|long"
       },
       "platform": "ios",
       "target": {},
@@ -4075,204 +4085,12 @@
     {
       "board": "IOSSpaces",
       "state": {
-        "platform": "ios",
-        "state": "open|filterMenu|filtered|addMenu|oneComputer|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|worktrees|reconnecting"
-      },
-      "platform": "ios",
-      "target": {
-        "component": "apps/mobile/src/account/spaces-home.tsx#SpacesHome"
-      },
-      "status": "partial",
-      "fixture": "mobile-gallery:SpacesHome",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "ios",
-            "state": "open|filterMenu|filtered|addMenu|oneComputer|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|worktrees|reconnecting"
-          },
-          "what": "The tab bar still says Inbox, and has no Hand something off above it and no Search tab; Search is the system field in this page's bar",
-          "reason": "Home, handing something off and the search tab of decision 0177 are not built yet; this page ships first (decision 0202)"
-        },
-        {
-          "state": {
-            "platform": "ios",
-            "state": "open|filterMenu|filtered|addMenu|oneComputer|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|worktrees|reconnecting"
-          },
-          "what": "Every computer has the laptop icon",
-          "reason": "The Account does not know the kind of a computer"
-        },
-        {
-          "state": {
-            "platform": "ios",
-            "state": "open|filterMenu|filtered|addMenu|oneComputer|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|worktrees|reconnecting"
-          },
-          "what": "The menus of the filter and of `+` are the system's own; on Android they are the sheet every menu of the bar uses, and a chosen filter shows no arrow",
-          "reason": "Decision 0126 pins the system bar, and the app has one menu per platform"
-        }
-      ]
-    },
-    {
-      "board": "IOSSpaces",
-      "state": {
-        "platform": "ios",
-        "state": "offlineMenu|remove|removeFailed"
-      },
-      "platform": "ios",
-      "target": {
-        "component": "apps/mobile/src/account/computer-section-header.tsx#ComputerSectionHeader"
-      },
-      "fixture": "manual:verify-mobile",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "ios",
-            "state": "offlineMenu|remove|removeFailed"
-          },
-          "what": "The tab bar still says Inbox, and has no Hand something off above it and no Search tab; Search is the system field in this page's bar",
-          "reason": "Home, handing something off and the search tab of decision 0177 are not built yet; this page ships first (decision 0202)"
-        },
-        {
-          "state": {
-            "platform": "ios",
-            "state": "offlineMenu|remove|removeFailed"
-          },
-          "what": "The menu and the alert are the system's own; on Android the menu is the sheet every action menu of the app uses",
-          "reason": "Decision 0190 asks for the system's alert, and the app has one action menu per platform"
-        }
-      ]
-    },
-    {
-      "board": "IOSSpaces",
-      "state": {
         "platform": "android",
-        "state": "open|filterMenu|addMenu|worktrees"
+        "state": "open|chosen|oneComputer|worktrees|offline|offlineMenu|remove|removeFailed|reconnecting|noConnection|noSpace|loading|waitingLong|long"
       },
       "platform": "android",
-      "target": {
-        "component": "apps/mobile/src/account/spaces-home.tsx#SpacesHome"
-      },
-      "status": "partial",
-      "fixture": "mobile-gallery:SpacesHome",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "android",
-            "state": "open|filterMenu|addMenu|worktrees"
-          },
-          "what": "The tab bar still says Inbox, and has no Hand something off above it and no Search tab; Search is the system field in this page's bar",
-          "reason": "Home, handing something off and the search tab of decision 0177 are not built yet; this page ships first (decision 0202)"
-        },
-        {
-          "state": {
-            "platform": "android",
-            "state": "open|filterMenu|addMenu|worktrees"
-          },
-          "what": "Every computer has the laptop icon",
-          "reason": "The Account does not know the kind of a computer"
-        },
-        {
-          "state": {
-            "platform": "android",
-            "state": "open|filterMenu|addMenu|worktrees"
-          },
-          "what": "The menus of the filter and of `+` are the system's own; on Android they are the sheet every menu of the bar uses, and a chosen filter shows no arrow",
-          "reason": "Decision 0126 pins the system bar, and the app has one menu per platform"
-        }
-      ]
-    },
-    {
-      "board": "IOSSpaces",
-      "state": {
-        "platform": "android",
-        "state": "offlineMenu|remove|removeFailed"
-      },
-      "platform": "android",
-      "target": {
-        "component": "apps/mobile/src/account/computer-section-header.tsx#ComputerSectionHeader"
-      },
-      "fixture": "manual:verify-mobile",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "android",
-            "state": "offlineMenu|remove|removeFailed"
-          },
-          "what": "The tab bar still says Inbox, and has no Hand something off above it and no Search tab; Search is the system field in this page's bar",
-          "reason": "Home, handing something off and the search tab of decision 0177 are not built yet; this page ships first (decision 0202)"
-        },
-        {
-          "state": {
-            "platform": "android",
-            "state": "offlineMenu|remove|removeFailed"
-          },
-          "what": "The menu and the alert are the system's own; on Android the menu is the sheet every action menu of the app uses",
-          "reason": "Decision 0190 asks for the system's alert, and the app has one action menu per platform"
-        }
-      ]
-    },
-    {
-      "board": "IOSSpaceDetail",
-      "state": {
-        "platform": "android",
-        "state": "open|menu|offline"
-      },
-      "platform": "android",
-      "target": {
-        "component": "apps/mobile/src/account/space-detail.tsx#SpaceDetail"
-      },
-      "status": "partial",
-      "fixture": "mobile-gallery:SpaceDetail",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "android",
-            "state": "open|menu|offline"
-          },
-          "what": "There is no Changes group, no Hand something off, and More holds New terminal, Start Claude and Start Codex",
-          "reason": "Changes of a whole Space, handing something off, and renaming or closing a Space from the phone are not built yet"
-        },
-        {
-          "state": {
-            "platform": "android",
-            "state": "offline"
-          },
-          "what": "The page says that what it shows is the last known state, and an agent keeps the line it said last",
-          "reason": "The app cannot rewrite what an agent said"
-        }
-      ]
-    },
-    {
-      "board": "IOSSpaceDetail",
-      "state": {
-        "platform": "ios",
-        "state": "open|split|outside|nothingRuns|offline|menu|long"
-      },
-      "platform": "ios",
-      "target": {
-        "component": "apps/mobile/src/account/space-detail.tsx#SpaceDetail"
-      },
-      "status": "partial",
-      "fixture": "mobile-gallery:SpaceDetail",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "ios",
-            "state": "open|split|outside|nothingRuns|offline|menu|long"
-          },
-          "what": "There is no Changes group, no Hand something off, and More holds New terminal, Start Claude and Start Codex",
-          "reason": "Changes of a whole Space, handing something off, and renaming or closing a Space from the phone are not built yet"
-        },
-        {
-          "state": {
-            "platform": "ios",
-            "state": "offline"
-          },
-          "what": "The page says that what it shows is the last known state, and an agent keeps the line it said last",
-          "reason": "The app cannot rewrite what an agent said"
-        }
-      ]
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "IOSSearch",
@@ -4307,7 +4125,7 @@
       "board": "IOSSettings",
       "state": {
         "platform": "ios",
-        "state": "open|notificationsOff|account"
+        "state": "open|notifications|notificationsOff|account"
       },
       "platform": "ios",
       "target": {
@@ -4330,7 +4148,7 @@
       "board": "IOSSettings",
       "state": {
         "platform": "android",
-        "state": "open|account|notificationsOff"
+        "state": "open|account|notifications|notificationsOff"
       },
       "platform": "android",
       "target": {
@@ -4486,8 +4304,7 @@
     {
       "board": "AndroidInbox",
       "state": {
-        "state": "needsYou|longOptions|guardrail|terminalOnly|review|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|menu|long",
-        "handoff": "false",
+        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
         "scroll": "top"
       },
       "platform": "android",
@@ -4498,15 +4315,6 @@
       "board": "AndroidInbox",
       "state": {
         "scroll": "scrolled"
-      },
-      "platform": "android",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "AndroidInbox",
-      "state": {
-        "handoff": "true"
       },
       "platform": "android",
       "target": {},
@@ -15067,8 +14875,8 @@
       "board": "PhoneTabs",
       "state": {
         "platform": "ios",
-        "tab": "home|bots|spaces",
-        "handoff": "true|false"
+        "tab": "terminals|bots|tasks",
+        "tasks": "true|false"
       },
       "platform": "ios",
       "target": {},
@@ -15078,8 +14886,8 @@
       "board": "PhoneTabs",
       "state": {
         "platform": "android",
-        "tab": "home|bots|spaces",
-        "handoff": "true|false"
+        "tab": "terminals|bots|tasks",
+        "tasks": "true|false"
       },
       "platform": "android",
       "target": {},
@@ -17347,6 +17155,50 @@
       },
       "status": "implemented",
       "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Project brief versions"
+    },
+    {
+      "board": "PhoneTerminals",
+      "state": {
+        "platform": "ios",
+        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
+        "scroll": "top|scrolled"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "PhoneTerminals",
+      "state": {
+        "platform": "android",
+        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
+        "scroll": "top|scrolled"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "SpaceMark",
+      "state": {
+        "platform": "ios|desk",
+        "space": "sigo|edgex-web|acme-app|explainers|media|service-api|relay",
+        "quiet": "true|false"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "SpaceMark",
+      "state": {
+        "platform": "android",
+        "space": "sigo|edgex-web|acme-app|explainers|media|service-api|relay",
+        "quiet": "true|false"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
     }
   ]
 }

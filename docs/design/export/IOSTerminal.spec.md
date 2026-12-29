@@ -3,7 +3,7 @@
 # iOS · Terminal (IOSTerminal)
 
 - Source: [IOSTerminal.dc.html](../IOSTerminal.dc.html)
-- Source hash: `sha256:887e6bac76451f76`
+- Source hash: `sha256:af37cce21ec385a5`
 - Page title: Sigo iOS Terminal
 - Group: iOS
 - Preview size: 390 × 844
@@ -102,19 +102,20 @@ State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export
 
 ## Shared components
 
-- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who}}, size=24)
-- **MarkIcon** (theme={{theme}}, platform={{platform}}, who=iris, size=24)
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who}}, size=28)
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who=iris, size=30)
+- **TabLight** (theme={{theme}}, count=62)
 
 ## Token
 
-`--accent`, `--accent-dim`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-accent-dim`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key-active`, `--fill-primary`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-glass`, `--surface-ground`, `--surface-modal`, `--surface-pane`, `--surface-terminal`
+`--accent`, `--accent-dim`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-accent-dim`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key`, `--fill-key-active`, `--fill-primary`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--line`, `--line-glass`, `--line-hair`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-modal`, `--surface-pane`, `--surface-terminal`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - header aria-label=“Navigation bar”
-  - a aria-label=“Back to Home” → IOSInbox
+  - a aria-label=“Back to Terminals” → IOSInbox
     - if `{{ios}}`
       - svg
     - if `{{android}}`
@@ -181,15 +182,15 @@ Only semantic elements, control flow (if / each) and component references are ke
       - each `{{note.buttons}}` as `b`
         - button type=“button” “{{b.text}}”
 - if `{{next}}`
-  - a → IOSBotChat
+  - a aria-label=“Next, 2 left. Iris: Add an index to the orders table?” → IOSBotChat
     - component **MarkIcon**
-    - “Next: Iris”
-    - span role=“img” aria-label=“Needs you”
+    - “Next, 2 left”
     - “Add an index to the orders table?”
     - svg
 - if `{{home}}`
-  - a → IOSInbox “Back to Home”
+  - a → IOSInbox “Back to Terminals”
 - if `{{chips}}`
+  - component **TabLight**
   - div role=“group” aria-label=“Options”
     - each `{{chips}}` as `c`
       - button type=“button”
@@ -268,7 +269,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Navigation bar”
-- “Back to Home”
+- “Back to Terminals”
 - “More”
 - “View”
 - “Chat”
@@ -284,8 +285,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “15 pt”
 - “On this phone only”
 - “Go to the end”
-- “Next: Iris”
-- “Needs you”
+- “Next, 2 left. Iris: Add an index to the orders table?”
+- “Next, 2 left”
 - “Add an index to the orders table?”
 - “Options”
 - “Message box”
@@ -313,9 +314,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M12 19V5M6 11l6-6 6 6”
 - “M19 6v6H6M10 7.500 5.500 12l4.500 4.500”
 - “Computer slowdown check”
-- “sigo · MacBook Pro”
 - “Metrics API”
-- “service-api · vps-tokyo”
 - “pnpm dev:web”
 - “SIGO-13 wrap-up”
 - “SIGO-22 is merged into feat/sigo-13 as”
@@ -383,7 +382,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “pnpm dev:web stopped at 9:12.”
 - “Still waiting for MacBook Pro”
 - “It may be asleep or have a weak connection. The terminal opens as soon as it replies.”
-- “Back to Home”
+- “Back to Terminals”
 - “Wait, I will test it tonight”
 - “Wait for Android and test it on a Pixel”
 - “Wait for Android. On a Pixel I will test: 1. Opening a terminal 2. Turning the screen 3. Typing Chinese names 4. The arrow keys 5. Dictation”

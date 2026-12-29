@@ -16,13 +16,13 @@
 body{margin:0}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; display: flex; flex-direction: column; background: var(--surface-grouped); color: var(--fg); font-family: {{font}}; -webkit-font-smoothing: antialiased">
-  <!-- The system's bar, pinned (decision 0126): on iOS without a background of its own, on Android the small Material 3 app bar, which takes the color of a card once something is under it: back, who works here and where, and one button with everything else (rule T7). It is the head of the card on Home -->
+<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; display: flex; flex-direction: column; background: var(--surface-canvas); color: var(--fg); font-family: {{font}}; -webkit-font-smoothing: antialiased">
+  <!-- The system's bar, pinned (decision 0126): on iOS without a background of its own, on Android the small Material 3 app bar, which takes the color of a card once something is under it: back, who works here and where, and one button with everything else (rule T7). Who and where stand at the left, as in the list (decision 0234) -->
   <div aria-hidden="true" style="{{s.edge}}"></div>
   <header aria-label="Navigation bar" style="{{s.bar}}">
-    <a href="IOSInbox.dc.html" aria-label="Back to Home" style="{{s.round}}"><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2"><path d="M10 3L5 8l5 5"></path></svg></sc-if><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11.500 5.500 5 12l6.500 6.500"></path></svg></sc-if></a>
+    <a href="IOSInbox.dc.html" aria-label="Back to Terminals" style="{{s.round}}"><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2"><path d="M10 3L5 8l5 5"></path></svg></sc-if><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11.500 5.500 5 12l6.500 6.500"></path></svg></sc-if></a>
     <div style="{{s.who}}">
-      <dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{who}}" size="24" hint-size="24px,24px"></dc-import>
+      <dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{who}}" size="28" hint-size="28px,28px"></dc-import>
       <span style="min-width: 0; display: flex; flex-direction: column"><span style="{{s.name}}">{{name}}</span><span style="{{s.place}}">{{place}}</span></span>
     </div>
     <button type="button" aria-label="More" aria-haspopup="menu" aria-expanded="{{menuOpen}}" style="{{s.round}}"><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.4"></circle><circle cx="8" cy="8" r="1.4"></circle><circle cx="13" cy="8" r="1.4"></circle></svg></sc-if><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5.500" r="1.7"></circle><circle cx="12" cy="12" r="1.7"></circle><circle cx="12" cy="18.500" r="1.7"></circle></svg></sc-if></button>
@@ -44,7 +44,7 @@ body{margin:0}
     </div>
   </sc-if>
 
-  <!-- The conversation, on the same ground as Home. The agent speaks without a bubble; what the person said is gray, at the right, as on Desktop (ChatThread) -->
+  <!-- The conversation, on the same ground as Terminals. The agent speaks without a bubble; what the person said is gray, at the right, as on Desktop (ChatThread) -->
   <sc-if value="{{blocks}}" hint-placeholder-val="{{ true }}">
   <main aria-label="Conversation" style="{{s.stream}}">
     <sc-for list="{{blocks}}" as="b" hint-placeholder-count="5">
@@ -78,10 +78,6 @@ body{margin:0}
       </sc-if>
       <!-- What runs now: the step, with a light that goes through its words, and the time since the last message. No mark and no spinner beside it -->
       <sc-if value="{{b.live}}" hint-placeholder-val="{{ false }}"><div role="status" style="{{s.live}}"><span style="{{s.light}}">{{b.live}}</span><span style="color: var(--fg-muted); font-variant-numeric: tabular-nums">{{b.time}}</span></div></sc-if>
-      <!-- The end of a turn that changed files; a row opens its change in IOSChanges -->
-      <sc-if value="{{b.changes}}" hint-placeholder-val="{{ false }}">
-        <a href="IOSChanges.dc.html" aria-label="2 files changed, 38 lines added, 12 removed. Show changes" style="{{s.changes}}"><span style="flex: 1; font-weight: {{strong}}">{{b.changes}}</span><span style="font-variant-numeric: tabular-nums"><span style="color: var(--fg-diff-added)">+38</span> <span style="color: var(--fg-diff-removed)">&#8722;12</span></span><span style="display: flex; color: var(--fg-subtle)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2" style="flex: none"><path d="M6 4l4 4-4 4"></path></svg></span></a>
-      </sc-if>
     </sc-for>
   </main>
   </sc-if>
@@ -108,19 +104,25 @@ body{margin:0}
     <sc-if value="{{jump}}" hint-placeholder-val="{{ false }}">
       <button type="button" style="{{s.jump}}">3 new messages<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.8"><path d="M8 3v10M3.500 8.500L8 13l4.500-4.500"></path></svg></button>
     </sc-if>
-    <!-- After the answer: the next thing that waits takes the place of the question, or the way back to Home when nothing does (rule A11). Like the card, it takes no tap for the first 600ms (rule A6) -->
+    <!-- After the answer: the next thing that waits takes the place of the question, or the way back to Terminals when nothing does (rule A11). Like the card, it takes no tap for the first 600ms (rule A6) -->
     <sc-if value="{{next}}" hint-placeholder-val="{{ false }}">
-      <a href="IOSBotChat.dc.html" style="{{s.nextRow}}">
-        <dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="iris" size="24" hint-size="24px,24px"></dc-import>
-        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="display: flex; align-items: center; gap: 8px; font-size: {{body}}px; line-height: 22px; font-weight: {{strong}}">Next: Iris<span role="img" aria-label="Needs you" style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span></span><span style="font-size: 15px; line-height: 20px; color: var(--fg-muted)">Add an index to the orders table?</span></span>
+      <a href="IOSBotChat.dc.html" aria-label="Next, 2 left. Iris: Add an index to the orders table?" style="{{s.nextRow}}">
+        <dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="iris" size="30" hint-size="30px,30px"></dc-import>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 17px; color: var(--fg-muted)">Next, 2 left</span><span style="font-size: {{body}}px; line-height: 22px; font-weight: {{strong}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Add an index to the orders table?</span></span>
         <span style="display: flex; color: var(--fg-subtle)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2" style="flex: none"><path d="M6 4l4 4-4 4"></path></svg></span>
       </a>
     </sc-if>
-    <sc-if value="{{home}}" hint-placeholder-val="{{ false }}"><a href="IOSInbox.dc.html" style="{{s.filled}}">Back to Home</a></sc-if>
+    <sc-if value="{{home}}" hint-placeholder-val="{{ false }}"><a href="IOSInbox.dc.html" style="{{s.filled}}">Back to Terminals</a></sc-if>
 
-    <!-- What a finished turn leads to, the same two as on Home -->
+    <!-- A finished turn is one card (decision 0234): what came out in one sentence, a picture when there is one, and of the code only how many files changed. Looks good closes it and the terminal goes to Idle; Change something… puts the message field here -->
     <sc-if value="{{finished}}" hint-placeholder-val="{{ false }}">
-      <div role="group" aria-label="Next step" style="display: flex; flex-direction: column; gap: 8px"><button type="button" style="{{s.filled}}">Open a pull request</button><button type="button" style="{{s.second}}">Explain it to me</button></div>
+      <section aria-label="Result" style="{{s.card}} padding: 18px">
+        <h2 style="{{s.title}}">Two wrong shortcuts are fixed</h2>
+        <p style="margin: 4px 0 0; font-size: 15px; line-height: 21px; color: var(--fg-muted); text-wrap: pretty">Split left and Reopen closed tab now match the keymap.</p>
+        <div role="img" aria-label="Screenshot of the two shortcuts" style="{{s.shot}}"><sc-for list="{{shot}}" as="k" hint-placeholder-count="2"><span style="display: flex; align-items: center; justify-content: space-between">{{k.name}}<span style="padding: 0 7px; border-radius: 6px; background: var(--surface-card); font-size: 12px; line-height: 20px">{{k.keys}}</span></span></sc-for></div>
+        <a href="IOSChanges.dc.html" aria-label="2 files changed, 38 lines added, 12 removed. Show changes" style="{{s.changes}}"><span style="flex: 1">2 files changed</span><span style="font-variant-numeric: tabular-nums"><span style="color: var(--fg-diff-added)">+38</span> <span style="color: var(--fg-diff-removed)">&#8722;12</span></span><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.8" style="flex: none; color: var(--fg-muted)"><path d="M6 4l4 4-4 4"></path></svg></a>
+        <div role="group" aria-label="Next step" style="display: flex; gap: 8px; margin-top: 14px"><button type="button" style="{{s.half}} background: var(--fill-strong); color: var(--fg)">Change something…</button><button type="button" style="{{s.half}} flex: .65; background: var(--fill-primary); color: var(--fg-on-primary)">Looks good</button></div>
+      </section>
     </sc-if>
     <sc-if value="{{page.buttons}}" hint-placeholder-val="{{ false }}">
       <div style="display: flex; flex-direction: column; gap: 4px; padding: 0 4px"><sc-for list="{{page.buttons}}" as="b" hint-placeholder-count="1"><button type="button" style="{{b.style}}">{{b.text}}</button></sc-for></div>
@@ -128,7 +130,7 @@ body{margin:0}
 
     <!-- @ files: what fits the last word, above the message field; a tap puts it in -->
     <sc-if value="{{picks}}" hint-placeholder-val="{{ false }}">
-      <div role="listbox" aria-label="{{picksLabel}}" style="overflow: hidden; border-radius: {{radius}}px; background: var(--surface-card)">
+      <div role="listbox" aria-label="{{picksLabel}}" style="overflow: hidden; border-radius: {{radius}}px; background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-glass), var(--elevation-overlay)">
         <sc-for list="{{picks}}" as="p" hint-placeholder-count="3"><div role="option" aria-selected="false" style="{{p.style}}"><span style="font-size: 16px; line-height: 21px">{{p.name}}</span><span style="font-size: 13px; line-height: 18px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{p.line}}</span></div></sc-for>
       </div>
     </sc-if>
@@ -162,6 +164,9 @@ body{margin:0}
     </sc-if>
 
     <!-- One card for what is asked now and for the message, as on Desktop: whatever needs the person stands right above the field that answers it, and nothing else at the bottom has a frame -->
+    <!-- The light of the front tab on Desktop falls on the card for as long as the agent waits for the person (decision 0234) -->
+    <sc-if value="{{waits}}" hint-placeholder-val="{{ true }}"><div style="{{s.fall}}"><dc-import name="TabLight" theme="{{theme}}" count="62" hint-size="230px,9px"></dc-import></div></sc-if>
+    <sc-if value="{{speaks}}" hint-placeholder-val="{{ true }}">
     <div style="{{s.card}}">
       <!-- What happened to this terminal or its computer: a quiet block at the bottom, one sentence, one line for the person, then the buttons (rule M7 at touch size) -->
       <sc-if value="{{note}}" hint-placeholder-val="{{ false }}">
@@ -216,10 +221,12 @@ body{margin:0}
           <button type="button" aria-label="Add a picture" style="{{s.target}}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.8"><path d="M12 5v14M5 12h14"></path></svg></button>
           <span role="textbox" aria-label="{{fieldLabel}}" style="{{s.line}}">{{line}}</span>
           <sc-if value="{{sends}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="{{sendLabel}}" aria-disabled="{{cannotSend}}" style="{{s.target}}{{s.targetWide}}"><span style="{{s.send}}">{{sendText}}<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2.4"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></span></button></sc-if>
+          <sc-if value="{{dictates}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Dictate" style="{{s.target}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"></path></svg></button></sc-if>
           <sc-if value="{{stops}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Stop" style="{{s.target}}"><span style="{{s.stop}}"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="0" y="0" width="12" height="12" rx="3" fill="currentColor"></rect></svg></span></button></sc-if>
         </div>
       </div>
     </div>
+    </sc-if>
     <!-- The system keyboard, drawn for scale only -->
     <sc-if value="{{keyboard}}" hint-placeholder-val="{{ false }}">
       <div aria-hidden="true" style="{{s.keyboard}}">
@@ -256,7 +263,7 @@ class Component extends DCLogic {
     const ios = platform === 'ios';
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
     const radius = ios ? 26 : 24, strong = ios ? 600 : 500, heavy = ios ? 700 : 400, body = ios ? 17 : 16, tap = ios ? 50 : 48;
-    // question: what a tap on Home or on a notification opens. The names are those of Desktop (ChatThread) where the state is the same. next, home: answered here, and something else waits or nothing does. answeredElsewhere: the answer came from the computer while the notification was still on the lock screen.
+    // question: what a tap on a row or on a notification opens. The names are those of Desktop (ChatThread) where the state is the same. next, home: answered here, and something else waits or nothing does. answeredElsewhere: the answer came from the computer while the notification was still on the lock screen.
     // steps: a run of calls, opened. plan, agents: what goes on beside the text. queued: a message sent while the agent works. older: earlier messages load above while new ones arrive below. largeText: the largest text size and a long name
     // panel, page, password, signIn, stopFailed: the agent's own screen (ChatPanel). unsent: the terminal has text nobody sent. settings, settingsModel: the agent's own settings and limits, behind Model and limits in the menu
     // commands: `/` alone, the groups from the top. commandsMore: the same list moved on to its end. commandsFilter: `/de`, one ranked list. commandsLoading, commandsNone, commandsFailed: what stands there when there is no list.
@@ -277,16 +284,16 @@ class Component extends DCLogic {
     const droidKeyboard = (send) => { const abc = (word) => word.split('').map((c) => droid(c)); return [keyRow(['tonight', 'today', 'tomorrow'].map((word) => droid(word, 1, 'word'))), keyRow(abc('qwertyuiop')), keyRow(abc('asdfghjkl'), 18), keyRow([droid('⇧', 1.5, 'side'), ...abc('zxcvbnm'), droid('⌫', 1.5, 'side')]),
       keyRow([droid('?123', 1.5, 'side'), droid(','), droid('English', 5), droid('.'), droid('', 1.5, 'enter', send ? 'M12 19V5M6 11l6-6 6 6' : 'M19 6v6H6M10 7.500 5.500 12l4.500 4.500')])]; };
 
-    const sigo = { who: 'claude', name: 'SIGO-13 wrap-up', place: 'sigo · MacBook Pro' };
-    const audit = { who: 'claude', name: 'Audit terminal shortcuts', place: 'sigo · MacBook Pro' };
+    const sigo = { who: 'claude', name: 'SIGO-13 wrap-up', place: 'sigo' };
+    const audit = { who: 'claude', name: 'Audit terminal shortcuts', place: 'sigo' };
     const who = {
       longOptions: audit, result: audit, steps: audit, blocks: audit,
-      longList: { who: 'codex', name: 'Translate checkout errors', place: 'edgex-web · MacBook Pro' },
-      password: { who: 'agy', name: 'Computer slowdown check', place: 'sigo · MacBook Pro' },
-      offline: { who: 'agy', name: 'Metrics API', place: 'service-api · vps-tokyo' },
-      notStarted: { who: 'claude', name: 'Claude Code', place: 'sigo · MacBook Pro' },
-      codexCommands: { who: 'codex', name: 'Review MR 769', place: 'edgex-web · MacBook Pro' }, codexSkills: { who: 'codex', name: 'Review MR 769', place: 'edgex-web · MacBook Pro' },
-      largeText: { who: 'codex', name: 'Translate every checkout error and check that no language wraps badly', place: 'edgex-web · MacBook Pro' }
+      longList: { who: 'codex', name: 'Translate checkout errors', place: 'edgex-web' },
+      password: { who: 'agy', name: 'Computer slowdown check', place: 'sigo' },
+      offline: { who: 'agy', name: 'Metrics API', place: 'service-api' },
+      notStarted: { who: 'claude', name: 'Claude Code', place: 'sigo' },
+      codexCommands: { who: 'codex', name: 'Review MR 769', place: 'edgex-web' }, codexSkills: { who: 'codex', name: 'Review MR 769', place: 'edgex-web' },
+      largeText: { who: 'codex', name: 'Translate every checkout error and check that no language wraps badly', place: 'edgex-web' }
     }[state] ?? sigo;
 
     // The same words as Desktop shows for the same conversation
@@ -313,7 +320,7 @@ class Component extends DCLogic {
       steps: [auditAsk, { text: 'One test fails. Fixing the shortcut and running it again.' }, { calls: 'Ran 2 commands, edited 2 files', rows: [
         row('Ran', 'pnpm test keymap', '1 failed', true, 'FAIL  keymap.test.ts > split left\nexpected "Cmd+Shift+D" to be "Cmd+D"'),
         row('Edited', 'keymap.ts', '+4 −2'), row('Edited', 'keymap.test.ts', '+34 −10'), row('Ran', 'pnpm test keymap', '46 passed')] }, { live: 'Reading the docs page', time: '3m 10s' }],
-      result: [auditAsk, auditStart, { calls: 'Read 9 files, edited 2 files, ran 4 commands' }, { text: 'Two wrong shortcuts are fixed: split left, and reopen closed tab. The other 44 already matched the keymap. Check passes.' }, { changes: '2 files changed' }],
+      result: [auditAsk, auditStart, { calls: 'Read 9 files, edited 2 files, ran 4 commands' }, { text: 'The other 44 already matched the keymap. Check passes.' }],
       blocks: [{ picture: true }, { user: 'Make the shortcut list look like this.' }, { heading: 'How a shortcut is written' }, { text: 'Every entry has one name and one set of keys:' },
         { lang: 'ts', snippet: 'export const keymap = {\n  splitLeft: "Cmd+D",\n  reopenTab: "Cmd+Shift+T",\n};' },
         { text: 'These two changed:' }, { table: [['Action', 'Before', 'Now'], ['Split left', '⌘⇧D', '⌘D'], ['Reopen tab', '⌘⇧R', '⌘⇧T']].map((t, i) => ({ name: t[0], one: t[1], two: t[2], style: 'display: flex; gap: 12px; padding: 11px 16px;' + (i ? ' box-shadow: inset 0 .5px 0 var(--line-hair);' : ' font-weight: ' + strong + ';') })) }],
@@ -337,7 +344,7 @@ class Component extends DCLogic {
       notStarted: { title: 'What should we work on?', text: 'Claude Code is ready in sigo, on the branch feat/sigo-13.', ideas: ['Fix the failing check', 'Explain this repo to me', 'Write a test for my last change'] }
     };
     const notes = {
-      loadingLong: { title: 'Still waiting for MacBook Pro', text: 'It may be asleep or have a weak connection. The chat opens as soon as it replies.', buttons: [{ text: 'Back to Home', style: capsule + ' background: var(--fill-regular); color: var(--fg);' }] },
+      loadingLong: { title: 'Still waiting for MacBook Pro', text: 'It may be asleep or have a weak connection. The chat opens as soon as it replies.', buttons: [{ text: 'Back to Terminals', style: capsule + ' background: var(--fill-regular); color: var(--fg);' }] },
       unsent: { title: 'The terminal has text that was not sent', text: '“also run the tests on Android”', buttons: [{ text: 'Send mine instead', style: capsule + ' background: var(--fill-primary); color: var(--fg-on-primary);' }, { text: 'Edit that text', style: capsule + ' background: var(--fill-regular); color: var(--fg);' }] },
       error: { title: 'This conversation did not load', text: 'Until it does, you see what the terminal shows.', buttons: [{ text: 'Try again', style: capsule + ' background: var(--fill-regular); color: var(--fg);' }] },
       offline: { title: 'vps-tokyo is offline', text: 'Its agents keep running. Your message stays here until you can send it.' }
@@ -361,6 +368,8 @@ class Component extends DCLogic {
     const group = (i, name, now, items) => ({ name, now, open: String(!!items), style: listRow(i) + ' min-height: 50px; align-items: center; gap: 10px; padding: 8px 16px 8px 18px; font-size: 16px; line-height: 22px;', chevron: 'display: flex; color: var(--fg-subtle);' + (items ? ' transform: rotate(90deg);' : ''),
       items: (items ?? []).map(([text, mode, note], n, all) => ({ text, note: note ?? '', done: mode === 'done', runs: mode === 'runs', waits: mode === 'waits', style: 'min-height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 6px 18px; font-size: 16px; line-height: 22px; color: ' + (mode === 'runs' ? 'var(--fg)' : 'var(--fg-muted)') + ';' + (n === all.length - 1 ? ' margin-bottom: 8px;' : ''), noteStyle: 'flex: none; font-size: 15px; color: ' + (note === 'Failed' ? 'var(--danger)' : 'var(--fg-muted)') + ';' })) });
     const inputText = slash || is('image', 'offline', 'password', 'unsent');
+    // With nothing written there is nothing to send, so the microphone is in that place
+    const silent = !(ready || ticked || inputText || tall);
     const choice = (name, line, on) => ({ name, line, on, value: '', opens: false, role: 'radio', checked: String(!!on) }), opener = (name, value) => ({ name, line: '', on: false, value, opens: true, role: 'button' });
     const sheets = {
       settings: { title: agent, back: false, role: 'group', rows: [opener('Model', 'Opus 5.6'), opener('Effort', 'High')], note: 'Only for this conversation.', limits: 'normal' },
@@ -418,23 +427,24 @@ class Component extends DCLogic {
       beside: is('plan') ? [group(0, '2 of 4 done', '', [['Merge SIGO-19 to SIGO-22', 'done'], ['Review the code and the spec', 'done'], ['Run the full check', 'runs', '1m'], ['Tick acceptance in SIGO-13', 'waits']])]
         : is('agents') ? [group(0, '2 of 4 done', 'Running the full check'), group(1, '2 agents in the background', '', [['Explore: which screens have no Android test', 'runs', '2m'], ['Review: read the pairing page again', '', 'Failed']])] : null,
       cmds: cmds ? cmds() : null, picksLabel: 'Files',
-      picks: (is('mention') ? [['GLOSSARY.md', 'sigo'], ['glossary.test.ts', 'packages/i18n/src']] : []).map((p, i) => ({ name: p[0], line: p[1], style: listRow(i) + ' flex-direction: column; justify-content: center; min-height: 56px; padding: 6px 18px;' })),
+      picks: !is('mention') ? null : [['GLOSSARY.md', 'sigo'], ['glossary.test.ts', 'packages/i18n/src']].map((p, i) => ({ name: p[0], line: p[1], style: listRow(i) + ' flex-direction: column; justify-content: center; min-height: 56px; padding: 6px 18px;' })),
       panel, whole: is('unavailable') ? {} : is('error') ? { title: '' } : null, sheet, tap: ios ? 44 : 48,
-      divider: !!(asks || panel || notes[state] || is('typing', 'plan', 'agents')), sendText: ticked ? 'Send ' + ticked : '', sendLabel: ticked ? 'Send ' + ticked + ' answers' : 'Send', attach: is('attach'), images: is('image'), tall, draft: typed[state] ?? '', line, fieldLabel: hint,
-      sends: !works, stops: works, cannotSend: String(!ready && !ticked),
+      divider: !!(is('many', 'longList') || panel || notes[state] || is('typing', 'plan', 'agents')), sendText: ticked ? 'Send ' + ticked : '', sendLabel: ticked ? 'Send ' + ticked + ' answers' : 'Send', attach: is('attach'), images: is('image'), tall, draft: typed[state] ?? '', line, fieldLabel: hint,
+      waits: (asks && !is('answeredElsewhere')) || is('typing', 'password'), speaks: !is('result'), shot: [{ name: 'Split left', keys: '⌘D' }, { name: 'Reopen closed tab', keys: '⌘⇧T' }],
+      sends: !works && !silent, dictates: !works && silent, stops: works, cannotSend: String(!ready && !ticked),
       keyboard: is('typing', 'mention') || menus ? (ios ? keyboard('return') : droidKeyboard(false)) : null,
       s: {
-        edge: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; pointer-events: none; ' + (ios ? 'height: 124px; background: linear-gradient(var(--surface-grouped) 80%, transparent);' : 'height: 100px; background: var(' + (under ? '--surface-card' : '--surface-grouped') + ');'),
-        bar: 'position: absolute; left: 0; right: 0; z-index: 3; box-sizing: border-box; display: flex; align-items: center; gap: 4px; ' + (ios ? 'top: 54px; height: 52px; padding: 0 16px;' : 'top: 36px; height: 64px; padding: 0 4px;'),
-        who: 'flex: 1; min-width: 0; display: flex; align-items: center; ' + (ios ? 'justify-content: center; gap: 8px;' : 'gap: 12px;'),
-        round: ios ? 'width: 44px; height: 44px; flex: none; box-sizing: border-box; display: grid; place-items: center; padding: 0; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg);' : 'width: 48px; height: 48px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fg);',
+        edge: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; pointer-events: none; ' + (ios ? 'height: 124px; background: linear-gradient(var(--surface-canvas) 80%, transparent);' : 'height: 100px; background: var(' + (under ? '--surface-card' : '--surface-canvas') + ');'),
+        bar: 'position: absolute; left: 0; right: 0; z-index: 3; box-sizing: border-box; display: flex; align-items: center; gap: 4px; ' + (ios ? 'top: 54px; height: 52px; padding: 0 6px 0 4px;' : 'top: 36px; height: 64px; padding: 0 4px;'),
+        who: 'flex: 1; min-width: 0; display: flex; align-items: center; ' + (ios ? 'gap: 10px;' : 'gap: 12px;'),
+        round: 'width: ' + (ios ? 44 : 48) + 'px; height: ' + (ios ? 44 : 48) + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fg);',
         name: 'font-size: ' + (ios ? 17 : 18) + 'px; line-height: ' + (ios ? 22 : 24) + 'px; font-weight: ' + strong + '; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
         place: 'font-size: 13px; line-height: 17px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
         menu: 'position: absolute; z-index: 5; width: 272px; box-sizing: border-box; ' + (ios ? 'top: 112px; right: 16px; padding: 6px 0; border-radius: ' + radius + 'px;' : 'top: 96px; right: 12px; padding: 8px 0; border-radius: 16px;') + ' background: var(--surface-modal); box-shadow: var(--elevation-overlay);',
         menuRow: 'width: 100%; height: ' + (ios ? 46 : 48) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 0 18px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: ' + body + 'px; text-align: left; text-decoration: none;',
         // At most one button is filled, the second is fill-strong, the rest is plain text (rule T8)
         filled: capsule + ' background: var(--fill-primary); color: var(--fg-on-primary);', second: capsule + ' background: var(--fill-strong); color: var(--fg);', plain: capsule + ' color: var(--fg); font-weight: 500;',
-        nextRow: 'box-sizing: border-box; min-height: 66px; display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-radius: ' + radius + 'px; background: var(--surface-card); color: var(--fg); text-decoration: none;' + ring,
+        nextRow: 'box-sizing: border-box; min-height: 66px; display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-radius: ' + radius + 'px; background: var(--fill-key); color: var(--fg); text-decoration: none;' + ring,
         note: 'padding: 18px 18px ' + (is('offline') ? 16 : 18) + 'px;',
         whole: 'flex: 1; min-height: 0; box-sizing: border-box; padding: ' + (ios ? 118 : 112) + 'px 16px 4px;',
         sheet: 'position: absolute; left: 0; right: 0; bottom: 0; z-index: 7; box-sizing: border-box; display: flex; flex-direction: column; padding: 8px 16px 34px; border-radius: ' + (ios ? '38px 38px' : '28px 28px') + ' 0 0; background: var(--surface-modal); color: var(--fg);',
@@ -449,20 +459,22 @@ class Component extends DCLogic {
         calls: 'align-self: flex-start; min-height: 44px; margin: -10px 0; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--fg-muted); font: inherit; font-size: 15px; line-height: 20px; text-align: left;',
         steps: 'display: flex; flex-direction: column; margin-top: -6px;',
         step: 'width: 100%; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 15px; line-height: 20px; text-align: left;',
-        output: "margin: 0 0 6px; padding: 12px 14px; border-radius: 16px; background: var(--surface-card); color: var(--fg-muted); font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 19px; white-space: pre-wrap; overflow-wrap: anywhere;",
-        snippet: 'flex: none; margin: 0; overflow: hidden; border-radius: 20px; background: var(--surface-card);',
+        output: "margin: 0 0 6px; padding: 12px 14px; border-radius: 16px; background: var(--surface-card-plain); color: var(--fg-muted); font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 19px; white-space: pre-wrap; overflow-wrap: anywhere;",
+        snippet: 'flex: none; margin: 0; overflow: hidden; border-radius: 20px; background: var(--surface-card-plain);',
         snippetText: "margin: -4px 0 0; padding: 0 16px 14px; overflow-x: auto; font-family: 'JetBrains Mono', monospace; font-size: 14px; line-height: 21px;",
-        tableBox: 'flex: none; overflow-x: auto; border-radius: 20px; background: var(--surface-card);',
+        tableBox: 'flex: none; overflow-x: auto; border-radius: 20px; background: var(--surface-card-plain);',
         live: 'display: flex; align-items: center; gap: 9px; font-size: 15px; line-height: 20px; color: var(--fg-muted);',
-        changes: 'flex: none; min-height: 50px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 12px 16px 12px 18px; border-radius: ' + radius + 'px; background: var(--surface-card); color: var(--fg); font-size: 16px; line-height: 22px; text-decoration: none;',
-        bottom: 'position: relative; z-index: 2; flex: none; display: flex; flex-direction: column; gap: 10px; padding: 8px 16px ' + (ios ? 30 : 28) + 'px; background: var(--surface-grouped);',
+        changes: 'min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 12px 0 0; box-shadow: inset 0 .5px 0 var(--line-hair); color: var(--fg); font-size: 16px; line-height: 22px; text-decoration: none;',
+        title: 'margin: 0; font-size: 18px; line-height: 24px; font-weight: ' + strong + '; text-wrap: pretty;', half: 'flex: 1; min-width: 0; height: 48px; padding: 0 10px; border: 0; border-radius: 999px; font: inherit; font-size: 16px; font-weight: ' + strong + '; white-space: nowrap;',
+        shot: 'display: flex; flex-direction: column; gap: 10px; margin-top: 14px; padding: 14px 16px; border-radius: 16px; background: var(--fill-regular); font-size: 13px; line-height: 20px;',
+        bottom: 'position: relative; z-index: 2; flex: none; display: flex; flex-direction: column; gap: 10px; padding: 8px 16px ' + (ios ? 30 : 28) + 'px; background: var(--surface-canvas);',
         jump: 'position: absolute; top: -52px; left: 50%; transform: translateX(-50%); height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--surface-modal); box-shadow: var(--elevation-overlay); color: var(--fg); font: inherit; font-size: 15px; font-weight: ' + strong + '; white-space: nowrap;',
         folded: 'width: 100%; min-height: 50px; display: flex; align-items: center; gap: 12px; padding: 14px 16px 14px 18px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 16px; line-height: 22px; font-weight: ' + strong + '; text-align: left; text-wrap: pretty;',
-        card: 'position: relative; border-radius: ' + (ios ? 26 : 28) + 'px; background: var(--surface-card);' + (ios ? ' box-shadow: 0 0 0 .5px var(--line-glass), var(--elevation-overlay);' : ''),
+        fall: 'width: 230px; height: 9px; margin: 0 auto -5px;', card: 'position: relative; border-radius: 28px; background: var(--surface-card);' + (ios ? ' box-shadow: 0 0 0 .5px var(--line-glass), var(--elevation-overlay);' : ''),
         divider: 'height: 1px; margin: 0 18px; background: linear-gradient(var(--line-hair), var(--line-hair)) top / 100% .5px no-repeat;',
         light,
         field: 'position: relative; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; ' + (ios ? 'min-height: 50px;' : 'min-height: 56px; padding: 0 4px;'),
-        cmds: 'flex: none; max-height: 320px; overflow: hidden; border-radius: ' + radius + 'px; background: var(--surface-card);',
+        cmds: 'flex: none; max-height: 320px; overflow: hidden; border-radius: ' + radius + 'px; background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-glass), var(--elevation-overlay);',
         cmdName: "flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: 'JetBrains Mono', monospace; font-size: 15px; line-height: 21px;",
         cmdStatus: 'box-sizing: border-box; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 18px; font-size: 15px; line-height: 20px; color: var(--fg-muted);',
         retry: 'flex: none; height: ' + (ios ? 44 : 48) + 'px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 15px; line-height: 20px; font-weight: ' + strong + '; white-space: nowrap;',

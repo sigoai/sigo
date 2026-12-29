@@ -3,7 +3,7 @@
 # iOS · Lock screen notifications and live activity (IOSLockScreen)
 
 - Source: [IOSLockScreen.dc.html](../IOSLockScreen.dc.html)
-- Source hash: `sha256:4cf2610331013b2c`
+- Source hash: `sha256:6c6dee343c740797`
 - Page title: Sigo iOS lock screen notifications
 - Group: iOS
 - Preview size: 390 × 844
@@ -16,26 +16,27 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | needsYou / question / bots / working | "needsYou" |
+| `state` | enum | needsYou / done / bots / working | "needsYou" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=needsYou / question / working | ios | partial | 1 |
+| platform=ios, state=needsYou / working | ios | partial | 1 |
+| platform=ios, state=done | ios | not-started | 0 |
 | platform=ios, state=bots | ios | partial | 1 |
-| platform=android, state=needsYou / question / bots / working | android | not-started | 0 |
+| platform=android, state=needsYou / done / bots / working | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSLockScreen` into `docs/design/export/IOSLockScreen/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
 | platform=ios, state=needsYou | fixed | `IOSLockScreen/platform-ios__state-needsYou.fixed.png` |
-| platform=ios, state=question | fixed | `IOSLockScreen/platform-ios__state-question.fixed.png` |
 | platform=ios, state=working | fixed | `IOSLockScreen/platform-ios__state-working.fixed.png` |
+| platform=ios, state=done | fixed | `IOSLockScreen/platform-ios__state-done.fixed.png` |
 | platform=ios, state=bots | fixed | `IOSLockScreen/platform-ios__state-bots.fixed.png` |
 | platform=android, state=needsYou | fixed | `IOSLockScreen/platform-android__state-needsYou.fixed.png` |
-| platform=android, state=question | fixed | `IOSLockScreen/platform-android__state-question.fixed.png` |
+| platform=android, state=done | fixed | `IOSLockScreen/platform-android__state-done.fixed.png` |
 | platform=android, state=bots | fixed | `IOSLockScreen/platform-android__state-bots.fixed.png` |
 | platform=android, state=working | fixed | `IOSLockScreen/platform-android__state-working.fixed.png` |
 
@@ -45,7 +46,7 @@ State screenshots (run `pnpm design:render IOSLockScreen` into `docs/design/expo
 
 ## Token
 
-`--accent`, `--fg`, `--fg-bot-2`, `--fg-muted`, `--fg-subtle`, `--fill-key-active`, `--line`, `--line-glass-highlight`, `--surface-canvas`, `--surface-glass`, `--surface-ground`, `--surface-modal`
+`--accent`, `--fg`, `--fg-bot-2`, `--fg-muted`, `--fg-subtle`, `--line`, `--line-glass-highlight`, `--surface-canvas`, `--surface-glass`, `--surface-ground`, `--surface-modal`
 
 ## Structure
 
@@ -61,15 +62,14 @@ Only semantic elements, control flow (if / each) and component references are ke
     - svg
 - each `{{news}}` as `n`
   - section aria-label=“{{n.name}}”
-    - component **MarkIcon**
+    - if `{{n.who}}`
+      - component **MarkIcon**
+    - if `{{n.several}}`
+      - svg
     - “{{n.name}}”
     - “{{n.time}}”
     - “{{n.text}}”
     - if `{{n.about}}` “{{n.about}}”
-    - if `{{n.options}}`
-      - div role=“group” aria-label=“Options”
-        - each `{{n.options}}` as `o`
-          - button type=“button” “{{o}}”
 
 ## Copy
 
@@ -78,7 +78,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Wednesday, December 23”
 - “9:41”
 - “Sigo, live”
-- “Options”
 
 ### Script (default data and state-switched copy)
 
@@ -89,10 +88,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Production writes need your approval.”
 - “SIGO-13 wrap-up”
 - “Mark the Android items as unverified and move on to done?”
-- “All four sub-tickets are merged and check passes. Android was only tested up to the pairing page.”
-- “Mark as unverified”
-- “Wait for Android”
-- “Other reply…”
+- “Audit terminal shortcuts and Translate checkout errors”
 - “Sentry on-call”
 - “Could not reach the staging database.”
 - “It stopped and waits for you.”

@@ -285,7 +285,7 @@ The cross-computer list of agents grouped in priority order: `Pinned`, `Needs yo
 _Avoid_: Pending items (as the name of the Inbox view or notification channel)
 
 **Home**:
-The first tab of the phone and tablet app: what waits for me, the longest wait as a card that is answered there. The desktop app has no Home: its sidebar lists what needs me under `Agents` ([Design Decision 0177](./docs/design/decisions/0177-the-phone-follows-the-same-line.md), [Design Decision 0179](./docs/design/decisions/0179-tabs-on-top-places-and-agents.md)).
+The first page of the iPad app: what waits for me, the longest wait as a card that is answered there. The phone starts with the list of its **Terminals** ([Design Decision 0234](./docs/design/decisions/0234-the-phone-starts-with-terminals.md)), and the desktop lists what needs me under `Agents` in its sidebar ([Design Decision 0177](./docs/design/decisions/0177-the-phone-follows-the-same-line.md), [Design Decision 0179](./docs/design/decisions/0179-tabs-on-top-places-and-agents.md)).
 _Avoid_: Dashboard, Start page, Bot home (that is the panel of one Bot)
 
 **Done**:
@@ -708,7 +708,7 @@ A person ending the loan of a **Lent terminal**. The Task is assigned to the per
 _Avoid_: Revoke, reclaim, detach
 
 **Decision card**:
-A structured prompt on the Task it is about, or in the **Bot conversation** it came from when it is about no Task (also surfaced in `Agents` on the desktop and on `Home` on the phone; [ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet: today every card is in the bot conversation), requiring an explicit human decision of one of three kinds: `Question`, `Guardrail`, or `Review` (a **Review request**). Each names exactly one person who may answer it, and a Bot never answers a `Guardrail` or a `Review`. A failure that needs a person is a `Question` that states what failed and offers the next steps; it is shown in the error style and is not a fourth kind ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). Answering on any trusted device settles the card everywhere; invalidated premises mark it `Expired`.
+A structured prompt on the Task it is about, or in the **Bot conversation** it came from when it is about no Task (also surfaced in `Agents` on the desktop and under `Bots` on the phone; [ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet: today every card is in the bot conversation), requiring an explicit human decision of one of three kinds: `Question`, `Guardrail`, or `Review` (a **Review request**). Each names exactly one person who may answer it, and a Bot never answers a `Guardrail` or a `Review`. A failure that needs a person is a `Question` that states what failed and offers the next steps; it is shown in the error style and is not a fourth kind ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). Answering on any trusted device settles the card everywhere; invalidated premises mark it `Expired`.
 _Avoid_: Approval, proposal, Error card (as a kind), request card (reserved for terminal `Request`)
 
 **Settings card**:

@@ -118,14 +118,14 @@
     },
     "IOSCompose.dc.html": {
       "h": 844,
-      "title": "iOS · Hand something off",
+      "title": "iOS · New",
       "w": 390,
       "x": 1410,
       "y": 1260
     },
     "IOSInbox.dc.html": {
       "h": 844,
-      "title": "iOS · Home",
+      "title": "iOS · Terminals",
       "w": 390,
       "x": 0,
       "y": 1260
@@ -160,7 +160,7 @@
     },
     "IOSSpaces.dc.html": {
       "h": 844,
-      "title": "iOS · Spaces",
+      "title": "iOS · Choose a Space",
       "w": 390,
       "x": 1880,
       "y": 1260
@@ -244,7 +244,7 @@
       "y": 6951,
       "w": 412,
       "h": 915,
-      "title": "Android · Home"
+      "title": "Android · Terminals"
     },
     "MainCards.dc.html": {
       "x": 1520,
@@ -523,13 +523,6 @@
       "w": 390,
       "h": 844,
       "title": "iOS · Bot session"
-    },
-    "IOSSpaceDetail.dc.html": {
-      "h": 844,
-      "title": "iOS · Space",
-      "w": 390,
-      "x": 7050,
-      "y": 1260
     },
     "DeskTaskDetail.dc.html": {
       "x": 24360,
@@ -1036,7 +1029,7 @@
       "y": -3600
     },
     "PhoneTabs.dc.html": {
-      "h": 176,
+      "h": 104,
       "title": "Component · PhoneTabs phone tabs",
       "w": 390,
       "x": 16440,
@@ -1259,6 +1252,20 @@
       "w": 390,
       "h": 844,
       "title": "iOS · Bot Routine"
+    },
+    "SpaceMark.dc.html": {
+      "h": 48,
+      "title": "Component · SpaceMark mark of a Space",
+      "w": 48,
+      "x": 16320,
+      "y": -3500
+    },
+    "PhoneTerminals.dc.html": {
+      "h": 844,
+      "title": "Component · PhoneTerminals list of terminals",
+      "w": 390,
+      "x": 21640,
+      "y": -3600
     }
   },
   "createdOnFiles": {
@@ -1362,7 +1369,6 @@
     "IOSPaneMap.dc.html",
     "IOSCompose.dc.html",
     "IOSSpaces.dc.html",
-    "IOSSpaceDetail.dc.html",
     "IOSSearch.dc.html",
     "IOSSettings.dc.html",
     "IOSAddProvider.dc.html",
@@ -1470,6 +1476,8 @@
     "AndroidExplainers.dc.html",
     "MarkIcon.dc.html",
     "PhoneTabs.dc.html",
+    "PhoneTerminals.dc.html",
+    "SpaceMark.dc.html",
     "PhoneHome.dc.html",
     "IPadPortrait.dc.html",
     "BrandMark.dc.html",

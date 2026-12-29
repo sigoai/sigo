@@ -3,7 +3,7 @@
 # iOS · Bots (IOSBotsList)
 
 - Source: [IOSBotsList.dc.html](../IOSBotsList.dc.html)
-- Source hash: `sha256:5c2cc0008dcacfb7`
+- Source hash: `sha256:7572ee91471a5a60`
 - Page title: Phone · Bots
 - Group: iOS
 - Preview size: 390 × 844
@@ -51,20 +51,20 @@ State screenshots (run `pnpm design:render IOSBotsList` into `docs/design/export
 
 ## Shared components
 
-- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, letter={{r.letter}}, quiet={{r.off}}, size=40)
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, quiet={{r.off}}, size=44)
 - **StateMark** (theme={{theme}}, platform={{platform}}, size=16, state=working)
-- **PhoneTabs** (theme={{theme}}, platform={{platform}}, tab=bots, badge={{badge}})
+- **EmptyArt** (theme={{theme}}, shape=mark)
+- **PhoneTabs** (theme={{theme}}, platform={{platform}}, tab=bots, terminals={{terminals}}, bots={{waiting}})
 
 ## Token
 
-`--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-primary`, `--fill-strong`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--surface-card`, `--surface-glass`, `--surface-grouped`
+`--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-primary`, `--fill-strong`, `--status-attention`, `--surface-canvas`, `--surface-card-plain`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - main aria-label=“Bots”
-  - h1 “Bots”
   - if `{{note}}`
     - p role=“status” “{{note}}”
   - if `{{limit}}`
@@ -72,35 +72,30 @@ Only semantic elements, control flow (if / each) and component references are ke
       - h2 “Today’s cloud time is used up”
       - p “Iris goes on tomorrow. With more cloud time it goes on now.”
       - button type=“button” “See plans”
-  - if `{{rows}}`
-    - each `{{rows}}` as `r`
-      - button aria-label=“{{r.label}}” type=“button”
-        - if `{{r.who}}`
-          - component **MarkIcon**
-        - if `{{r.icon}}`
-          - svg
-        - “{{r.name}}”
-        - if `{{r.needs}}`
-          - span role=“img” aria-label=“Needs you”
-        - if `{{r.runs}}`
-          - component **StateMark**
-        - if `{{r.time}}` “{{r.time}}”
-        - “{{r.line}}”
+  - each `{{rows}}` as `r`
+    - button aria-label=“{{r.label}}” type=“button”
+      - component **MarkIcon**
+      - if `{{r.needs}}`
+      - “{{r.name}}”
+      - if `{{r.time}}` “{{r.time}}”
+      - if `{{r.runs}}`
+        - component **StateMark**
+      - “{{r.line}}”
   - if `{{loading}}`
     - each `{{shapes}}` as `b`
 - if `{{empty}}`
+  - component **EmptyArt**
   - h2 “A Bot watches something for you”
   - p “New errors, pull requests or a nightly check. It does the work and tells you when it needs you.”
   - button type=“button” “New Bot”
 - header aria-label=“Bots bar”
-  - “{{inline}}”
+  - h1 “Bots”
   - if `{{android}}`
     - button aria-label=“Search” type=“button”
       - svg
   - if `{{canAdd}}`
     - button aria-label=“New Bot” type=“button”
       - svg
-- if `{{scrolled}}`
 - component **PhoneTabs**
 
 ## Copy
@@ -112,7 +107,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Today’s cloud time is used up”
 - “Iris goes on tomorrow. With more cloud time it goes on now.”
 - “See plans”
-- “Needs you”
 - “A Bot watches something for you”
 - “New errors, pull requests or a nightly check. It does the work and tells you when it needs you.”
 - “New Bot”
@@ -121,9 +115,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
-- “Needs you”
-- “Working”
-- “Done”
+- “needs you”
 - “Iris”
 - “Paused until tomorrow”
 - “Add an index to the orders table?”
@@ -131,7 +123,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mac mini is offline · 2 errors wait”
 - “Tracing checkout error 8F21”
 - “PR acceptance”
-- “Nothing new to check”
+- “Nothing to do”
 - “Nightly dependency updates for every package in the repository”
 - “Updated 14 packages, two wait for a new major version”
 - “Release notes”

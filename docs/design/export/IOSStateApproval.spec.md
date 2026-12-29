@@ -3,7 +3,7 @@
 # State · Waiting for approval (IOSStateApproval)
 
 - Source: [IOSStateApproval.dc.html](../IOSStateApproval.dc.html)
-- Source hash: `sha256:9274b60b00b2f082`
+- Source hash: `sha256:30e03c644d8e48a9`
 - Page title: iOS · Approve this phone
 - Group: iOS states
 - Preview size: 390 × 844

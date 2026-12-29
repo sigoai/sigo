@@ -3,7 +3,7 @@
 # iOS · Search (IOSSearch)
 
 - Source: [IOSSearch.dc.html](../IOSSearch.dc.html)
-- Source hash: `sha256:7addb17827394761`
+- Source hash: `sha256:ad6f0fbdfcdf5f01`
 - Page title: Phone · Search
 - Group: iOS
 - Preview size: 390 × 844
@@ -51,6 +51,7 @@ State screenshots (run `pnpm design:render IOSSearch` into `docs/design/export/I
 ## Shared components
 
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, letter=, quiet={{r.off}}, size=24)
+- **SpaceMark** (theme={{theme}}, platform={{platform}}, space={{r.space}}, size=22)
 - **StateMark** (theme={{theme}}, platform={{platform}}, size=16, state=working)
 
 ## Token
@@ -70,20 +71,21 @@ Only semantic elements, control flow (if / each) and component references are ke
         - button role=“option” aria-label=“{{r.label}}” aria-selected=“false” type=“button”
           - if `{{r.who}}`
             - component **MarkIcon**
+          - if `{{r.space}}`
+            - component **SpaceMark**
           - if `{{r.icon}}`
             - svg
           - each `{{r.parts}}` as `p` “{{p.text}}”
+          - “{{r.where}}”
           - if `{{r.needs}}`
-            - span role=“img” aria-label=“Needs you”
           - if `{{r.runs}}`
             - component **StateMark**
-          - “{{r.line}}”
   - if `{{foot}}`
     - p role=“status” “{{foot}}”
 - if `{{none}}`
   - h1 “Nothing found”
-  - p “No agent, Space, Bot, Task or setting has “{{query}}” in its name.”
-  - button type=“button” “Hand it off”
+  - p “Nothing has “{{query}}” in its name.”
+  - button type=“button” “Start an agent with this”
 - if `{{android}}`
   - div role=“search”
     - button aria-label=“Close search” type=“button”
@@ -111,41 +113,31 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Search results”
-- “Needs you”
 - “Nothing found”
-- “No agent, Space, Bot, Task or setting has “{{query}}” in its name.”
-- “Hand it off”
+- “Nothing has “{{query}}” in its name.”
+- “Start an agent with this”
 - “Close search”
 - “Clear”
 
 ### Script (default data and state-switched copy)
 
-- “M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z”
-- “M6 3h8l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM8.500 11h7M8.500 15h7”
-- “M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 1 0 0-17z”
 - “M12.220 2h-.440a2 2 0 0 0-2 2v.180a2 2 0 0 1-1 1.730l-.430.250a2 2 0 0 1-2 0l-.150-.080a2 2 0 0 0-2.730.730l-.220.380a2 2 0 0 0 .730 2.730l.150.100a2 2 0 0 1 1 1.720v.510a2 2 0 0 1-1 1.740l-.150.090a2 2 0 0 0-.730 2.730l.220.380a2 2 0 0 0 2.730.730l.150-.080a2 2 0 0 1 2 0l.430.250a2 2 0 0 1 1 1.730V20a2 2 0 0 0 2 2h.440a2 2 0 0 0 2-2v-.180a2 2 0 0 1 1-1.730l.430-.250a2 2 0 0 1 2 0l.150.080a2 2 0 0 0 2.730-.730l.220-.390a2 2 0 0 0-.730-2.730l-.150-.080a2 2 0 0 1-1-1.740v-.500a2 2 0 0 1 1-1.740l.150-.090a2 2 0 0 0 .730-2.730l-.220-.380a2 2 0 0 0-2.730-.730l-.150.080a2 2 0 0 1-2 0l-.430-.250a2 2 0 0 1-1-1.730V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6z”
-- “Needs you”
-- “Working”
-- “login redirect”
+- “Space”
+- “needs you”
+- “fix login redirect”
 - “Audit terminal shortcuts”
-- “Agent · sigo”
-- “Space · MacBook Pro”
+- “MacBook Pro”
 - “Iris”
-- “Bot · Cloud computer”
-- “Fix Safari pay click”
-- “Task PAY-41 · Payments”
+- “Bot”
+- “Review MR 769”
 - “SIGO-13 wrap-up”
 - “Sentry on-call”
-- “Bot · Mac mini”
-- “Space · vps-tokyo”
-- “What happens when you sign in”
-- “Explainer · sigo”
-- “Terminal size”
-- “Settings · Appearance”
-- “Space · Mac mini”
+- “Computer slowdown check”
+- “Text size”
+- “Settings”
+- “Mac mini”
 - “Metrics API”
-- “Agent · service-api”
 - “Recent”
 - “Results”
 - “vps-tokyo is offline, so its newest work may be missing.”
-- “Agents, Tasks, settings”
+- “Search”

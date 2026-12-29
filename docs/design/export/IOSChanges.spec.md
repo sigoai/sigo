@@ -3,7 +3,7 @@
 # iOS · Changes view (IOSChanges)
 
 - Source: [IOSChanges.dc.html](../IOSChanges.dc.html)
-- Source hash: `sha256:f5878aed2e928a89`
+- Source hash: `sha256:cf2037f0841254a1`
 - Page title: Sigo iOS changes view
 - Group: iOS
 - Preview size: 390 × 844
@@ -53,7 +53,7 @@ State screenshots (run `pnpm design:render IOSChanges` into `docs/design/export/
 
 ## Token
 
-`--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--line-glass`, `--line-glass-highlight`, `--surface-card`, `--surface-glass`, `--surface-grouped`, `--surface-modal`
+`--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--surface-card`, `--surface-grouped`, `--surface-modal`
 
 ## Structure
 
@@ -122,7 +122,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Script (default data and state-switched copy)
 
 - “Audit terminal shortcuts”
-- “sigo · MacBook Pro”
 - “Iris”
 - “Cloud computer”
 - “Computer slowdown check”
@@ -149,8 +148,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “This terminal is in Downloads, which is not a Git repository.”
 - “The changes did not load”
 - “MacBook Pro took too long to read them. The files are not affected.”
-- “Open a pull request”
-- “Explain it to me”
+- “Looks good”
+- “Change something…”
 - “Accept”
 - “Request changes…”
 - “Try again”

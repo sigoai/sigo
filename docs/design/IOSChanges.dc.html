@@ -62,7 +62,7 @@ body{margin:0}
     </main>
   </sc-if>
 
-  <!-- What the result leads to, the same words as in the chat and on Home. A Bot's delivery is accepted or sent back (answering rules) -->
+  <!-- What the result leads to, the same words as in the chat. A Bot's delivery is accepted or sent back (answering rules) -->
   <sc-if value="{{buttons}}" hint-placeholder-val="{{ true }}">
     <div role="group" aria-label="Next step" style="{{s.bottom}}"><sc-for list="{{buttons}}" as="b" hint-placeholder-count="2"><button type="button" style="{{b.style}}">{{b.text}}</button></sc-for></div>
   </sc-if>
@@ -83,8 +83,8 @@ class Component extends DCLogic {
     const capsule = 'width: 100%; min-height: ' + tap + 'px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-size: ' + body + 'px; line-height: 22px; font-weight: ' + strong + '; text-decoration: none;';
     const ring = '';
     const many = state === 'many';
-    const audit = { who: 'claude', name: 'Audit terminal shortcuts', place: 'sigo · MacBook Pro' };
-    const who = many ? { who: 'iris', name: 'Iris', place: 'Cloud computer' } : ['ready', 'loading'].includes(state) ? audit : state === 'noHistory' ? { who: 'agy', name: 'Computer slowdown check', place: 'sigo · MacBook Pro' } : { who: 'claude', name: 'SIGO-13 wrap-up', place: 'sigo · MacBook Pro' };
+    const audit = { who: 'claude', name: 'Audit terminal shortcuts', place: 'sigo' };
+    const who = many ? { who: 'iris', name: 'Iris', place: 'Cloud computer' } : ['ready', 'loading'].includes(state) ? audit : state === 'noHistory' ? { who: 'agy', name: 'Computer slowdown check', place: 'sigo' } : { who: 'claude', name: 'SIGO-13 wrap-up', place: 'sigo' };
     const line = (l) => {
       const [k, no, text] = l;
       const tint = k === '+' ? 'var(--fill-diff-added)' : k === '-' ? 'var(--fill-diff-removed)' : 'transparent';
@@ -103,7 +103,7 @@ class Component extends DCLogic {
       failed: { title: 'The changes did not load', text: 'MacBook Pro took too long to read them. The files are not affected.' }
     };
     const filled = capsule + ' background: var(--fill-primary); color: var(--fg-on-primary);', second = capsule + ' background: var(--fill-strong); color: var(--fg);';
-    const actions = { ready: ['Open a pull request', 'Explain it to me'], many: ['Accept', 'Request changes…'], failed: ['Try again'] }[state];
+    const actions = { ready: ['Looks good', 'Change something…'], many: ['Accept', 'Request changes…'], failed: ['Try again'] }[state];
     const bone = (h) => 'display: block; flex: none; height: ' + h + 'px; border-radius: ' + radius + 'px; background: var(--surface-card);';
     return {
       theme, platform, ios, android: !ios, font, radius, strong, heavy, body, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), ...who, page: pages[state] ?? null,
@@ -113,9 +113,9 @@ class Component extends DCLogic {
       buttons: actions ? actions.map((text, i) => ({ text, style: i ? second : filled })) : null,
       s: {
         edge: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; pointer-events: none; ' + (ios ? 'height: 124px; background: linear-gradient(var(--surface-grouped) 80%, transparent);' : 'height: 100px; background: var(' + (under ? '--surface-card' : '--surface-grouped') + ');'),
-        bar: 'position: absolute; left: 0; right: 0; z-index: 3; box-sizing: border-box; display: flex; align-items: center; gap: 4px; ' + (ios ? 'top: 54px; height: 52px; padding: 0 16px;' : 'top: 36px; height: 64px; padding: 0 4px;'),
-        who: 'flex: 1; min-width: 0; display: flex; align-items: center; ' + (ios ? 'justify-content: center; gap: 8px;' : 'gap: 12px;'),
-        round: ios ? 'width: 44px; height: 44px; flex: none; box-sizing: border-box; display: grid; place-items: center; padding: 0; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg);' : 'width: 48px; height: 48px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fg);',
+        bar: 'position: absolute; left: 0; right: 0; z-index: 3; box-sizing: border-box; display: flex; align-items: center; gap: 4px; ' + (ios ? 'top: 54px; height: 52px; padding: 0 6px 0 4px;' : 'top: 36px; height: 64px; padding: 0 4px;'),
+        who: 'flex: 1; min-width: 0; display: flex; align-items: center; ' + (ios ? 'gap: 10px;' : 'gap: 12px;'),
+        round: ios ? 'width: 44px; height: 44px; flex: none; box-sizing: border-box; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fg);' : 'width: 48px; height: 48px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fg);',
         name: 'font-size: ' + (ios ? 17 : 18) + 'px; line-height: ' + (ios ? 22 : 24) + 'px; font-weight: ' + strong + '; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
         place: 'font-size: 13px; line-height: 17px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
         menu: 'position: absolute; z-index: 5; width: 272px; box-sizing: border-box; ' + (ios ? 'top: 112px; right: 16px; padding: 6px 0; border-radius: ' + radius + 'px;' : 'top: 96px; right: 12px; padding: 8px 0; border-radius: 16px;') + ' background: var(--surface-modal); box-shadow: var(--elevation-overlay);',

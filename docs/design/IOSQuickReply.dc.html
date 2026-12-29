@@ -16,21 +16,21 @@
 body{margin:0}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: {{font}}; -webkit-font-smoothing: antialiased">
-  <!-- Long press on an agent on Home, in Computers or in Search: the context menu, on Android with Material's menu. The preview is the end of its terminal and opens it; under it is what can be done, the answers first -->
-  <div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: {{home}}px; filter: blur(12px)"><dc-import name="PhoneHome" theme="{{theme}}" platform="{{platform}}" state="needsYou" hint-size="100%,1100px"></dc-import></div>
+<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: {{font}}; -webkit-font-smoothing: antialiased">
+  <!-- Long press on an agent in the list of Terminals or in Search: the context menu, on Android with Material's menu. The preview is the end of its terminal and opens it; under it is what can be done, the answers first -->
+  <div aria-hidden="true" style="position: absolute; inset: 0; filter: blur(12px)"><dc-import name="PhoneTerminals" theme="{{theme}}" platform="{{platform}}" state="open" hint-size="390px,844px"></dc-import></div>
   <div style="position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 40px 16px 34px; background: var(--fill-scrim)">
     <a href="IOSTerminal.dc.html" aria-label="Open {{name}}" style="{{s.preview}}">
       <span style="display: flex; align-items: center; gap: 10px; padding: 14px 18px 12px">
         <dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{who}}" size="24" hint-size="24px,24px"></dc-import>
         <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-size: {{body}}px; line-height: 22px; font-weight: {{strong}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{name}}</span><span style="font-size: 13px; line-height: 18px; color: var(--fg-muted)">{{place}}</span></span>
         <sc-if value="{{time}}" hint-placeholder-val="{{ true }}"><time style="font-size: 13px; line-height: 18px; color: var(--fg-muted)">{{time}}</time></sc-if>
-        <sc-if value="{{runs}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" stroke="var(--line)"></circle><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--fg-subtle)"></path></svg></sc-if>
+        <sc-if value="{{runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 9.14px; height: 16px"><dc-import name="StateMark" theme="{{theme}}" platform="{{platform}}" size="16" state="working" hint-size="9px,16px"></dc-import></span></sc-if>
       </span>
       <pre aria-label="End of the terminal" style="{{s.end}}"><sc-for list="{{end}}" as="l" hint-placeholder-count="8"><span style="{{l.style}}">{{l.text}}</span></sc-for></pre>
     </a>
     <div role="menu" aria-label="Actions" style="{{s.menu}}">
-      <!-- The answers in whole words, all alike, in the agent's order. A tap answers as on Home: it leaves five seconds later and can be taken back (rules A2, A5, A12) -->
+      <!-- The answers in whole words, all alike, in the agent's order. A tap answers: it leaves five seconds later and can be taken back (rules A2, A5, A12) -->
       <sc-if value="{{options}}" hint-placeholder-val="{{ true }}">
         <div role="group" aria-label="Options"><sc-for list="{{options}}" as="o" hint-placeholder-count="2"><button type="button" role="menuitem" style="{{s.option}}">{{o}}</button></sc-for></div>
         <div role="separator" style="height: .5px; margin: 6px 18px; background: var(--line-hair)"></div>
@@ -52,13 +52,13 @@ class Component extends DCLogic {
     const state = this.props.state ?? 'question';
     const d = (text) => ({ text, style: 'display: block; color: var(--fg-terminal-dim);' }), f = (text) => ({ text, style: 'display: block;' }), gap = d(' ');
     const views = {
-      question: { who: 'claude', name: 'SIGO-13 wrap-up', place: 'sigo · MacBook Pro', time: '12m', options: ['Mark as unverified', 'Wait for Android'],
+      question: { who: 'claude', name: 'SIGO-13 wrap-up', place: 'sigo', time: '12m', options: ['Mark as unverified', 'Wait for Android'],
         end: [f('All four sub-tickets are merged and check passes. Android was only tested up to the pairing page.'), gap, f('? Mark the Android items as unverified and move on to done?'), gap, f('❯ 1  Mark as unverified'), d('  2  Wait for Android'), d('  3  Other reply…')] },
-      longOptions: { who: 'claude', name: 'Audit terminal shortcuts', place: 'sigo · MacBook Pro', time: '14m', options: ['Change the app to match the keymap, as the docs say', 'Change the keymap to match the app, because people already use it'],
+      longOptions: { who: 'claude', name: 'Audit terminal shortcuts', place: 'sigo', time: '14m', options: ['Change the app to match the keymap, as the docs say', 'Change the keymap to match the app, because people already use it'],
         end: [f('44 of 46 shortcuts match. Split left and reopen closed tab do not: the app does one thing, the keymap says another.'), gap, f('? Two shortcuts differ from the keymap. Which one is right?')] },
-      terminalOnly: { who: 'agy', name: 'Computer slowdown check', place: 'sigo · MacBook Pro', time: '4m',
+      terminalOnly: { who: 'agy', name: 'Computer slowdown check', place: 'sigo', time: '4m',
         end: [f('The next command measures power per process. macOS asks for your password before it runs.'), gap, d('● sudo powermetrics -n 1'), f('  Password: ▮')] },
-      running: { who: 'codex', name: 'Review MR 769', place: 'edgex-web · MacBook Pro', runs: true,
+      running: { who: 'codex', name: 'Review MR 769', place: 'edgex-web', runs: true,
         end: [d('> Review MR 769 and write what must change.'), gap, f('The new order list asks the server once per row. I look for the place that should ask once for all.'), gap, d('● Read src/routes/orders.ts'), d('● Read src/api/orders.ts')] }
     };
     const view = { options: null, time: '', runs: false, ...views[state] };
@@ -73,7 +73,7 @@ class Component extends DCLogic {
     const lend = this.props.lend ? [{ label: this.props.lend, icon: 'M4 12h12M11 7l5 5-5 5M20 5v14' }] : [];
     const rest = [item('Pin', 'pin'), item('Remind in 1 hour', 'remind'), item('Mute', 'mute'), ...lend];
     return {
-      theme, platform, font, radius, strong, body, home: ios ? 108 : 100, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), ...view,
+      theme, platform, font, radius, strong, body, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), ...view,
       actions: { terminalOnly: [item('Open chat', 'chat'), ...rest], running: [item('Pin', 'pin'), item('Mute', 'mute'), ...lend, item('Stop', 'stop')] }[state] ?? rest,
       s: {
         preview: 'flex: none; overflow: hidden; border-radius: ' + radius + 'px; background: var(--surface-modal); box-shadow: var(--elevation-overlay); color: var(--fg); text-decoration: none;',

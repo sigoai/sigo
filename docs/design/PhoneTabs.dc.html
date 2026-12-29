@@ -16,60 +16,54 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- Bottom of every root screen (decisions 0177 and 0202): the three places of the phone, and handing something off, always in reach of the thumb -->
-<div class="{{themeClass}}" style="{{root}}">
-  <sc-if value="{{ios}}" hint-placeholder-val="{{ true }}">
-    <!-- iOS: the system tab bar with its bottom accessory and its search tab (Liquid Glass) -->
-    <button type="button" style="{{s.accessory}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="color: var(--accent)"><path d="M12 5v14M5 12h14"></path></svg>Hand something off</button>
-    <div style="display: flex; justify-content: space-between; gap: 10px">
-      <nav aria-label="Main navigation" style="{{s.bar}}">
-        <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><button type="button" aria-label="{{t.label}}" aria-current="{{t.current}}" style="{{t.style}}"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{t.icon}}"></path></svg>{{t.text}}<sc-if value="{{t.badge}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.badge}}">{{t.badge}}</span></sc-if></button></sc-for>
-      </nav>
-      <button type="button" aria-label="Search" style="{{s.search}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 1 0 0-13zM15.500 15.500 20 20"></path></svg></button>
-    </div>
-  </sc-if>
-  <sc-if value="{{android}}" hint-placeholder-val="{{ false }}">
-    <!-- Android: Material 3 extended floating action button and navigation bar -->
-    <button type="button" style="{{s.fab}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Hand something off</button>
-    <nav aria-label="Main navigation" style="{{s.bar}}">
-      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><button type="button" aria-label="{{t.label}}" aria-current="{{t.current}}" style="{{t.style}}"><span style="{{t.pill}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{t.icon}}"></path></svg><sc-if value="{{t.badge}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.badge}}">{{t.badge}}</span></sc-if></span>{{t.text}}</button></sc-for>
-    </nav>
-  </sc-if>
+<!-- Bottom of every root screen (decision 0234): the places of the phone, and Search as a button of its own on iOS. Android has Search in the app bar -->
+<div class="{{themeClass}}" style="{{s.root}}">
+  <nav aria-label="Main navigation" style="{{s.bar}}">
+    <sc-for list="{{tabs}}" as="t" hint-placeholder-count="2"><button type="button" aria-label="{{t.label}}" aria-current="{{t.current}}" style="{{s.tab}} {{t.look}}"><span style="{{t.pill}}">
+      <svg width="{{icon}}" height="{{icon}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <sc-if value="{{t.fill}}" hint-placeholder-val="{{ true }}"><path d="{{t.fill}}" fill="currentColor" fill-rule="evenodd" stroke="none"></path></sc-if>
+        <sc-if value="{{t.line}}" hint-placeholder-val="{{ true }}"><path d="{{t.line}}"></path></sc-if>
+        <sc-if value="{{t.cut}}" hint-placeholder-val="{{ false }}"><path d="{{t.cut}}" stroke-width="1.9" style="stroke: {{under}}"></path></sc-if>
+      </svg><sc-if value="{{t.badge}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.badge}}">{{t.badge}}</span></sc-if></span>{{t.text}}</button></sc-for>
+  </nav>
+  <sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Search" style="{{s.search}}"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 4.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 1 0 0-13zM16 16l4 4"></path></svg></button></sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"tab":{"editor":"enum","options":["home","bots","spaces"],"default":"home"},"badge":{"editor":null},"handoff":{"editor":"boolean","default":true},"$preview":{"width":390,"height":176}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"tab":{"editor":"enum","options":["terminals","bots","tasks"],"default":"terminals"},"tasks":{"editor":"boolean","default":false},"terminals":{"editor":null},"bots":{"editor":null},"$preview":{"width":390,"height":104}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const ios = (this.props.platform ?? 'ios') === 'ios';
-    const tab = this.props.tab ?? 'home';
-    const badge = String(this.props.badge ?? '3');
-    // handoff false: nowhere to hand it off to yet, no computer is connected
-    const handoff = !(this.props.handoff === false || this.props.handoff === 'false');
-    const glass = 'box-sizing: border-box; border: .5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight), var(--elevation-floating);';
+    const tab = this.props.tab ?? 'terminals';
+    // terminals, bots: how many need you there. tasks: the third place, only once the phone can read the Tasks of a Workspace
+    const counts = { terminals: String(this.props.terminals ?? '2'), bots: String(this.props.bots ?? '1') };
+    const tasks = tab === 'tasks' || this.props.tasks === true || this.props.tasks === 'true';
+    const eyes = 'M9.250 11.900a1.350 1.650 0 1 0 0 3.300a1.350 1.650 0 1 0 0-3.300zM14.750 11.900a1.350 1.650 0 1 0 0 3.300a1.350 1.650 0 1 0 0-3.300z';
+    const ball = 'M12 1.900a1.500 1.500 0 1 0 0 3a1.500 1.500 0 1 0 0-3z', ears = 'M12 7V4.300M1.600 12.400v2.400M22.400 12.400v2.400';
+    const box = (x, y, w, h, r) => 'M' + (x + r) + ' ' + y + 'h' + (w - 2 * r) + 'a' + r + ' ' + r + ' 0 0 1 ' + r + ' ' + r + 'v' + (h - 2 * r) + 'a' + r + ' ' + r + ' 0 0 1-' + r + ' ' + r + 'h-' + (w - 2 * r) + 'a' + r + ' ' + r + ' 0 0 1-' + r + '-' + r + 'v-' + (h - 2 * r) + 'a' + r + ' ' + r + ' 0 0 1 ' + r + '-' + r + 'z';
+    const prompt = 'M7.200 9.400 9.900 12 7.200 14.600M12.600 14.800H16.600', tick = 'M8.100 12.300 10.800 15 15.900 9.400';
+    // A thin line, and filled when it is the place in front
     const defs = [
-      ['home', 'Home', 'm3.500 11 8.500-7 8.500 7M5.500 9.500V20h4.500v-6h4v6h4.500V9.500'],
-      ['bots', 'Bots', 'M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 1 0 0-17zM12 8h.01M12 12h.01M12 16h.01M8 10h.01M16 10h.01M8 14h.01M16 14h.01'],
-      ['spaces', 'Spaces', 'M5 10h14a1.500 1.500 0 0 1 1.500 1.500v7A1.500 1.500 0 0 1 19 20H5a1.500 1.500 0 0 1-1.500-1.500v-7A1.500 1.500 0 0 1 5 10zM5.500 7h13M7.500 4h9']
+      ['terminals', 'Terminals', { line: box(3.35, 4.85, 17.3, 14.3, 3.9) + prompt }, { fill: box(2.5, 4, 19, 16, 4.6), cut: prompt }],
+      ['bots', 'Bots', { line: ears + box(4.45, 7.65, 15.1, 11.7, 4.1), fill: ball + eyes }, { line: ears, fill: ball + box(3.6, 6.8, 16.8, 13.4, 4.8) + eyes }],
+      ...(tasks ? [['tasks', 'Tasks', { line: 'M12 3.450a8.550 8.550 0 1 0 0 17.100a8.550 8.550 0 1 0 0-17.100z' + tick }, { fill: 'M12 2.600a9.400 9.400 0 1 0 0 18.800a9.400 9.400 0 1 0 0-18.800z', cut: tick }]] : [])
     ];
-    const tabs = defs.map(([id, text, icon]) => {
-      const on = id === tab, count = id === 'home' && badge !== '0' && badge !== '' ? badge : '';
-      return { text, icon, badge: count, current: on ? 'page' : 'false', label: text + (count ? ', ' + count + ' need you' : ''),
-        pill: 'position: relative; width: 64px; height: 32px; display: grid; place-items: center; border-radius: 999px; background: ' + (on ? 'var(--accent-dim)' : 'transparent') + ';',
-        style: ios
-          ? 'position: relative; width: 88px; height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0; border: 0; border-radius: 999px; background: ' + (on ? 'var(--fill-selected)' : 'transparent') + '; color: ' + (on ? 'var(--accent)' : 'var(--fg)') + '; font: inherit; font-size: 11px; line-height: 13px; font-weight: ' + (on ? 600 : 500) + ';'
-          : 'flex: 1; height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0; border: 0; background: transparent; color: ' + (on ? 'var(--fg)' : 'var(--fg-muted)') + '; font: inherit; font-size: 12px; line-height: 16px; font-weight: ' + (on ? 600 : 500) + ';' };
+    const tabs = defs.map(([id, text, open, chosen]) => {
+      const on = id === tab, badge = counts[id] && counts[id] !== '0' ? counts[id] : '';
+      return { text, line: '', fill: '', cut: '', ...(on ? chosen : open), badge, current: on ? 'page' : 'false', label: text + (badge ? ', ' + badge + ' need you' : ''),
+        pill: 'position: relative; display: grid; place-items: center;' + (ios ? '' : ' width: 64px; height: 32px; border-radius: 999px; background: ' + (on ? 'var(--accent-dim)' : 'transparent') + ';'),
+        look: ios ? 'background: ' + (on ? 'var(--fill-selected)' : 'transparent') + '; font-weight: 600;' : 'color: ' + (on ? 'var(--fg)' : 'var(--fg-muted)') + '; font-weight: ' + (on ? 600 : 500) + ';' };
     });
+    const glass = 'box-sizing: border-box; border: .5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight), var(--elevation-floating);';
     return {
-      ios, android: !ios, tabs,
+      ios, tabs, icon: ios ? 27 : 24, under: ios ? 'var(--surface-canvas)' : 'var(--surface-card)',
       themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'),
-      root: 'position: relative; box-sizing: border-box; background: ' + (ios ? 'linear-gradient(transparent, var(--surface-grouped) 60%)' : 'transparent') + '; color: var(--fg); display: flex; flex-direction: column; -webkit-font-smoothing: antialiased; ' + (ios ? "gap: 10px; padding: 20px 21px 28px; font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif;" : 'font-family: Roboto, system-ui, sans-serif;'),
       s: {
-        accessory: glass + ' width: 100%; height: 50px; display: ' + (handoff ? 'flex' : 'none') + '; align-items: center; gap: 10px; padding: 0 16px; border-radius: 999px; color: var(--fg-muted); font: inherit; font-size: 17px; line-height: 22px; text-align: left;',
-        bar: ios ? glass + ' height: 62px; display: flex; align-items: center; padding: 3px; border-radius: 999px;' : 'height: 80px; box-sizing: border-box; display: flex; align-items: center; padding: 0 8px 0; background: var(--surface-card);',
+        root: 'position: relative; box-sizing: border-box; color: var(--fg); -webkit-font-smoothing: antialiased; ' + (ios ? "display: flex; justify-content: center; gap: 10px; padding: 21px; background: linear-gradient(transparent, var(--surface-canvas)); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif;" : 'font-family: Roboto, system-ui, sans-serif;'),
+        bar: ios ? glass + ' height: 62px; display: flex; padding: 3px; border-radius: 999px;' : 'height: 80px; box-sizing: border-box; display: flex; align-items: center; padding: 0 8px; background: var(--surface-card);',
+        tab: 'position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0; border: 0; color: inherit; font: inherit; ' + (ios ? 'width: ' + (tasks ? 88 : 104) + 'px; gap: 2px; border-radius: 999px; font-size: 10px; line-height: 12px;' : 'flex: 1; height: 64px; gap: 4px; background: transparent; font-size: 12px; line-height: 16px;'),
         search: glass + ' width: 62px; height: 62px; flex: none; display: grid; place-items: center; padding: 0; border-radius: 999px; color: var(--fg);',
-        fab: 'align-self: flex-end; height: 56px; margin: 0 16px 16px; display: ' + (handoff ? 'flex' : 'none') + '; align-items: center; gap: 12px; padding: 0 20px 0 16px; border: 0; border-radius: 16px; background: linear-gradient(var(--accent-dim), var(--accent-dim)), var(--surface-card); color: var(--fg-on-accent-dim); box-shadow: var(--elevation-overlay); font: inherit; font-size: 14px; line-height: 20px; font-weight: 500;',
-        badge: 'position: absolute; top: ' + (ios ? 4 : 0) + 'px; left: ' + (ios ? 50 : 36) + 'px; min-width: 18px; height: 18px; box-sizing: border-box; padding: 0 5px; border-radius: 999px; background: ' + (ios ? 'var(--fill-badge)' : 'var(--status-attention)') + '; color: var(--fg-on-danger); font-size: 12px; line-height: 18px; font-weight: 600; text-align: center;'
+        badge: 'position: absolute; top: ' + (ios ? -6 : -2) + 'px; left: ' + (ios ? 19 : 36) + 'px; min-width: ' + (ios ? 20 : 16) + 'px; height: ' + (ios ? 20 : 16) + 'px; box-sizing: border-box; padding: 0 ' + (ios ? 6 : 4) + 'px; border-radius: 999px; background: ' + (ios ? 'var(--fill-badge)' : 'var(--status-attention)') + '; color: var(--fg-on-danger); font-size: ' + (ios ? 13 : 11) + 'px; line-height: ' + (ios ? 20 : 16) + 'px; font-weight: 500; text-align: center;'
       }
     };
   }
