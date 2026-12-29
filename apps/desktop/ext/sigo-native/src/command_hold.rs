@@ -40,11 +40,10 @@ impl CommandHold {
 
     /// The modifier keys changed.
     pub(crate) fn set_held(&self, held: bool) {
+        let current = &self.0.hold;
         if !held {
-            self.0
-                .hold
-                .send_if_modified(|hold| std::mem::take(hold) != 0);
-        } else if *self.0.hold.borrow() == 0 {
+            current.send_if_modified(|hold| std::mem::take(hold) != 0);
+        } else if *current.borrow() == 0 {
             self.publish_next();
         }
     }
