@@ -286,6 +286,14 @@ export async function purgeAccountWorkspaces(
     .where(
       or(
         eq(workspaces.ownerAccountId, accountId),
+        // A former member may still own a private View in a historical point.
+        inArray(
+          workspaces.id,
+          db
+            .select({ id: workspaceMemberEvents.workspaceId })
+            .from(workspaceMemberEvents)
+            .where(eq(workspaceMemberEvents.subjectAccountId, accountId)),
+        ),
         inArray(
           workspaces.id,
           db

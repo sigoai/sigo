@@ -10,6 +10,7 @@ import {
 import { recoverDocument, type CollabRoomStorage, yDocToMarkdown } from "@sigo/collab/server";
 
 import type { CollabRoomBindings } from "./collab-room.ts";
+import { eraseRetired } from "./workspace-branch-erasure.ts";
 import { importTables, type ReadPage, type RebuildRoom } from "./workspace-rebuild-tables.ts";
 import { candidateFor } from "./workspace-rebuild.ts";
 import type { WorkspaceRoute } from "./workspace-recovery.ts";
@@ -89,6 +90,11 @@ export abstract class RecoverableCollabRoom extends BaseCollabRoom<CollabRoomBin
   readRecoverySlice(pointId: string, name: string, offset: number) {
     return readSlice(this.ctx.storage, "collab", pointId, name, offset);
   }
+  private importing = false;
+  async disposeRetired() {
+    if (this.importing) throw new Error("Room import pending");
+    await eraseRetired(this.ctx, this.roomEnv.WORKSPACE_GRANTS);
+  }
   async importRecoveryRoom(
     frozen: WorkspaceRoute,
     room: RebuildRoom,
@@ -98,7 +104,24 @@ export abstract class RecoverableCollabRoom extends BaseCollabRoom<CollabRoomBin
     const candidate = await candidateFor(this.roomEnv.WORKSPACE_GRANTS, frozen);
     if (this.ctx.id.name !== candidate.bindingId + "/" + room.roomId)
       throw new Error("Wrong recovery room");
-    return rebuildRoom(this.ctx.storage, this.collabStorage, room, read, anchors);
+    if (this.importing || !candidate.operationId) throw new Error("Room import pending");
+    this.importing = true;
+    try {
+      const route = await this.roomEnv.WORKSPACE_GRANTS.getByName(frozen.workspaceId).recovery(
+        frozen.workspaceId,
+        {
+          type: "candidate",
+          bindingId: frozen.bindingId,
+          recoveryGeneration: frozen.recoveryGeneration,
+          operationId: candidate.operationId,
+          roomId: room.roomId,
+        },
+      );
+      if (route?.bindingId !== candidate.bindingId) throw new Error("Room import revoked");
+      return await rebuildRoom(this.ctx.storage, this.collabStorage, room, read, anchors);
+    } finally {
+      this.importing = false;
+    }
   }
 
   async sealForRecovery(operationId: string) {

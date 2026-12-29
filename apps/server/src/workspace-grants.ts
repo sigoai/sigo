@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { openDatabase } from "./database.ts";
 import { accounts } from "./schema.ts";
+import { disposeRooms } from "./workspace-branch-erasure.ts";
 import { fingerprint, WorkspaceGrantLog } from "./workspace-grant-log.ts";
 import {
   captureRegistry,
@@ -35,20 +36,6 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
   constructor(ctx: DurableObjectState, env: RecoveryBindings) {
     super(ctx, env);
     this.log = new WorkspaceGrantLog(ctx);
-    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS issued_bindings(binding TEXT PRIMARY KEY)");
-    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS active_work(ticket TEXT PRIMARY KEY)");
-    ctx.storage.sql.exec(
-      "CREATE TABLE IF NOT EXISTS routed_rooms(binding TEXT,room TEXT,PRIMARY KEY(binding,room))",
-    );
-    ctx.storage.sql.exec(
-      "CREATE TABLE IF NOT EXISTS recovery_operations(operation TEXT PRIMARY KEY)",
-    );
-    ctx.storage.sql.exec(
-      "CREATE TABLE IF NOT EXISTS grant_log(seq INTEGER PRIMARY KEY,event TEXT NOT NULL,token TEXT NOT NULL,operation TEXT NOT NULL,subject TEXT,actor TEXT,state TEXT NOT NULL,hash TEXT NOT NULL UNIQUE)",
-    );
-    ctx.storage.sql.exec(
-      "CREATE TABLE IF NOT EXISTS grant_head(singleton INTEGER PRIMARY KEY CHECK(singleton=1), hash TEXT NOT NULL)",
-    );
   }
 
   private readonly log: WorkspaceGrantLog;
@@ -270,16 +257,38 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
     );
   }
 
+  backupCut(id: string, hash?: string, revision = 0) {
+    return this.log.backupCut(id, hash, revision);
+  }
+
+  async canDispose(id: string, binding: string) {
+    if (
+      id !== this.ctx.id.name ||
+      (binding !== id &&
+        !this.ctx.storage.sql
+          .exec("SELECT 1 FROM issued_bindings WHERE binding=?", binding)
+          .toArray().length)
+    )
+      return false;
+    if (await this.confirmedPurge(id)) return true;
+    const current = await this.recovery(id, { type: "status" });
+    return (
+      (current?.phase === "open" || current?.phase === "smoke") && current.bindingId !== binding
+    );
+  }
+
+  async disposeBranch(id: string, binding: string) {
+    if (!(await this.canDispose(id, binding))) throw new Error("Workspace branch not retired");
+    await disposeRooms(this.env, this.ctx.storage.sql, binding);
+    await this.env.WORKSPACE_STORE.getByName(binding).disposeRetired();
+  }
+
   async purgeBindings(id: string) {
     if (!(await this.confirmedPurge(id)))
       throw new Error("Missing permanent Workspace purge decision");
-    return [
-      id,
-      ...this.ctx.storage.sql
-        .exec<{ binding: string }>("SELECT binding FROM issued_bindings")
-        .toArray()
-        .map((row) => row.binding),
-    ];
+    const bindings = this.log.bindings(id);
+    for (const binding of bindings) await disposeRooms(this.env, this.ctx.storage.sql, binding);
+    return bindings;
   }
 
   async confirmedPurge(id: string) {
@@ -311,23 +320,8 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
     });
   }
 
-  // Read-only recovery evidence remains available even when D1 has disappeared. A pending
-  // intent makes the previous state diagnostic only, never usable for admission.
   evidence(id: string) {
-    return this.ctx.blockConcurrencyWhile(async () => {
-      const last = await this.log.latest(id);
-      return last
-        ? {
-            sequence: last.seq,
-            hash: last.hash,
-            phase: last.event,
-            operation: last.operation,
-            subject: last.subject,
-            actor: last.actor,
-            state: last.state,
-          }
-        : null;
-    });
+    return this.log.evidence(id);
   }
 
   // A privileged migration must compare this proposal against independently reviewed records.
@@ -417,6 +411,16 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
       }
       if (grants && (operation === "baseline" || operation === "create"))
         await initializeRecovery(this.ctx.storage, id);
+      // Persist the floor before exposing a committed departure. Replaying
+      // the intent after a crash must not extend the erasure deadline.
+      if (operation === "purge" && actor && grants && state !== last.state) {
+        const previous = await this.ctx.storage.get<{ seq: number }>("account-erasure");
+        if (previous?.seq !== last.seq + 1)
+          await this.ctx.storage.put("account-erasure", {
+            seq: last.seq + 1,
+            decidedAt: Date.now(),
+          });
+      }
       await this.log.append(id, last, { event: "commit", token, operation, subject, actor, state });
     });
   }

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { digest } from "./workspace-grant-state.ts";
+import { erasedAccounts } from "./workspace-redaction.ts";
 
 const recordSchema = z.object({
   seq: z.int().positive(),
@@ -35,7 +36,74 @@ export class WorkspaceGrantLog {
   private readonly ctx: DurableObjectState;
   constructor(ctx: DurableObjectState) {
     this.ctx = ctx;
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS issued_bindings(binding TEXT PRIMARY KEY)");
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS active_work(ticket TEXT PRIMARY KEY)");
+    ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS routed_rooms(binding TEXT,room TEXT,PRIMARY KEY(binding,room))",
+    );
+    ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS recovery_operations(operation TEXT PRIMARY KEY)",
+    );
+    ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS grant_log(seq INTEGER PRIMARY KEY,event TEXT NOT NULL,token TEXT NOT NULL,operation TEXT NOT NULL,subject TEXT,actor TEXT,state TEXT NOT NULL,hash TEXT NOT NULL UNIQUE)",
+    );
+    ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS grant_head(singleton INTEGER PRIMARY KEY CHECK(singleton=1), hash TEXT NOT NULL)",
+    );
   }
+  async backupCut(id: string, hash?: string, revision = 0) {
+    if (this.ctx.id.name !== id) throw new Error("Wrong Workspace journal");
+    const cut = await this.ctx.storage.get<{ seq: number; decidedAt: number }>("account-erasure");
+    const last = await this.latest(id);
+    if (hash) {
+      if (
+        !last ||
+        last.state === "null" ||
+        (last.operation === "purge" && last.event === "intent") ||
+        (cut?.seq ?? 0) !== revision ||
+        !this.ctx.storage.sql
+          .exec("SELECT 1 FROM grant_log WHERE hash=? AND event='commit'", hash)
+          .toArray().length
+      )
+        throw new Error("Workspace recovery point revoked");
+    }
+    if (!cut || hash) return null;
+    if (!last || last.seq < cut.seq) throw new Error("Unconfirmed Account erasure");
+    return {
+      ...cut,
+      actors: erasedAccounts(this.ctx.storage.sql),
+      bindings: this.bindings(id),
+    };
+  }
+  bindings(id: string) {
+    return [
+      id,
+      ...this.ctx.storage.sql
+        .exec<{ binding: string }>("SELECT binding FROM issued_bindings")
+        .toArray()
+        .map((row) => row.binding),
+    ];
+  }
+
+  // Read-only recovery evidence remains available even when D1 has disappeared. A pending
+  // intent makes the previous state diagnostic only, never usable for admission.
+  evidence(id: string) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const last = await this.latest(id);
+      return last
+        ? {
+            sequence: last.seq,
+            hash: last.hash,
+            phase: last.event,
+            operation: last.operation,
+            subject: last.subject,
+            actor: last.actor,
+            state: last.state,
+          }
+        : null;
+    });
+  }
+
   private verified: RecordRow | undefined;
   async latest(id: string, verify = false) {
     if (verify) this.verified = undefined;

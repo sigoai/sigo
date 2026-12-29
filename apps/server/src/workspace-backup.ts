@@ -10,14 +10,21 @@ import { workspaceFileSchema } from "./workspace-files.ts";
 import { beforeSchema, digest } from "./workspace-grant-state.ts";
 
 export interface BackupBindings extends ArchiveBindings {
+  WORKSPACE_GRANTS?: import("./workspace-admission.ts").GrantNamespace;
   POINTS: R2Bucket;
   POINT_SIGNING_KEY: string;
 }
 export const day = 86400000;
 export const retention = 30 * day;
 
-function pageRoot(env: BackupBindings, id: string, capturedAt: number) {
-  return backupPrefix(env, id) + "pages/" + Math.floor(capturedAt / day) + "/";
+function pageRoot(env: BackupBindings, id: string, capturedAt: number, revision = 0) {
+  return (
+    backupPrefix(env, id) +
+    "pages/" +
+    Math.floor(capturedAt / day) +
+    "/" +
+    (revision ? revision + "/" : "")
+  );
 }
 const segment = z.string().regex(/^[\w-]{1,128}$/);
 const count = z.int().nonnegative();
@@ -28,6 +35,7 @@ const tables = z.array(
 const roomId = z.string().min(1);
 const captureSchema = z.strictObject({
   format: z.literal(1),
+  redactedThrough: count.optional(),
   workspaceId: segment,
   bindingId: z.string().min(1),
   phase: z.literal("open"),
@@ -144,13 +152,26 @@ async function readPage(
   return rows.length(size).parse(JSON.parse(raw));
 }
 
+async function available(
+  env: BackupBindings,
+  id: string,
+  point: { grantHash: string; redactedThrough?: number | undefined },
+) {
+  await assertRecoverable(env, id);
+  await env.WORKSPACE_GRANTS?.getByName(id).backupCut(
+    id,
+    point.grantHash,
+    point.redactedThrough ?? 0,
+  );
+}
+
 export async function publishWorkspacePoint(
   env: BackupBindings & FileSources,
   source: unknown,
   read: Read,
 ) {
   const point = captureSchema.parse(source);
-  await assertRecoverable(env, point.workspaceId);
+  await available(env, point.workspaceId, point);
   if (
     point.grants.id !== point.workspaceId ||
     point.grants.version !== point.version ||
@@ -175,7 +196,7 @@ export async function publishWorkspacePoint(
       value instanceof ArrayBuffer ? { blob: base64(value) } : value,
     );
     const page = { ...slot, byteLength: utf8.encode(raw).length, digest: await digest(raw) };
-    const directory = pageRoot(env, point.workspaceId, point.capturedAt);
+    const directory = pageRoot(env, point.workspaceId, point.capturedAt, point.redactedThrough);
     const key = directory + page.digest;
     if (!(await env.POINTS.head(key))) await env.POINTS.put(key, raw, options);
     await readPage(env, directory, page, size);
@@ -189,7 +210,7 @@ export async function publishWorkspacePoint(
       files: await files.protect(env, point.workspaceId),
     }),
   );
-  await assertRecoverable(env, point.workspaceId);
+  await available(env, point.workspaceId, point);
   const signature = base64(
     await crypto.subtle.sign("HMAC", await signingKey(env), utf8.encode(payload)),
   );
@@ -232,7 +253,7 @@ export async function verifiedWorkspacePoint(
     point.rosterVersion !== point.grants.rosterVersion
   )
     throw new Error("Invalid recovery scope");
-  await assertRecoverable(env, id);
+  await available(env, id, point);
   for (const ref of point.files) {
     if (ref.workspaceId !== id) throw new Error("Wrong file scope");
     await verifyArchivedFile(env, ref);
@@ -247,21 +268,25 @@ export async function verifiedWorkspacePoint(
       page.offset !== slot.offset
     )
       throw new Error("Missing recovery slice");
-    const load = () => readPage(env, pageRoot(env, id, point.capturedAt), page, slot.size);
+    const load = () =>
+      readPage(env, pageRoot(env, id, point.capturedAt, point.redactedThrough), page, slot.size);
     await load();
     index.set(JSON.stringify([slot.name, slot.offset, slot.roomId]), load);
   }
   if (index.size !== pages.length) throw new Error("Invalid recovery inventory");
+  await available(env, id, point);
   return {
     ...point,
     digest: await digest(payload),
     async read(name, offset, room) {
-      await assertRecoverable(env, id);
+      await available(env, id, point);
       if (Date.now() - point.capturedAt >= retention || (await env.POINTS.head(root + "withdrawn")))
         throw new Error("Recovery point unavailable");
       const load = index.get(JSON.stringify([name, offset, room]));
       if (!load) throw new Error("Unknown recovery slice");
-      return load();
+      const result = await load();
+      await available(env, id, point);
+      return result;
     },
   };
 }

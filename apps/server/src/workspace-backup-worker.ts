@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { FileSources } from "./workspace-backup-files.ts";
 import { refreshCoverage } from "./workspace-backup-scheduler.ts";
 import { publishWorkspacePoint, type BackupBindings } from "./workspace-backup.ts";
+import { sweepErasures, refreshAfterDeparture } from "./workspace-erasure.ts";
 import type { WorkspaceGrants } from "./workspace-grants.ts";
 import type { RecoveryBindings } from "./workspace-recovery.ts";
 
@@ -12,14 +13,20 @@ interface Bindings extends BackupBindings, FileSources, RecoveryBindings {
 }
 
 async function capture(env: Bindings, id: string) {
+  const cut = await env.WORKSPACE_GRANTS.getByName(id).backupCut(id);
   const source = await env.WORKSPACE_GRANTS.getByName(id).capture(id);
   if (!source || source.workspaceId !== id) return null;
-  return publishWorkspacePoint(env, source, async (name, offset, roomId) => {
-    const object = roomId
-      ? env.COLLAB_ROOM.getByName(source.bindingId + "/" + roomId)
-      : env.WORKSPACE_STORE.getByName(source.bindingId);
-    return object.readRecoverySlice(source.pointId, name, offset);
-  });
+
+  return publishWorkspacePoint(
+    env,
+    cut ? { ...source, redactedThrough: cut.seq } : source,
+    async (name, offset, roomId) => {
+      const object = roomId
+        ? env.COLLAB_ROOM.getByName(source.bindingId + "/" + roomId)
+        : env.WORKSPACE_STORE.getByName(source.bindingId);
+      return object.readRecoverySlice(source.pointId, name, offset);
+    },
+  );
 }
 
 const workspace = z.object({
@@ -35,6 +42,8 @@ export default {
       return new Response(null, { status: 404 });
     try {
       const id = workspace.shape.id.parse(await request.text());
+      if (await env.WORKSPACE_GRANTS.getByName(id).backupCut(id))
+        return new Response(null, { status: 409 });
       await env.WORKSPACE_STORE.getByName(id).prepareInitialBaseline(id);
       const point = await capture(env, id);
       if (point) {
@@ -51,7 +60,7 @@ export default {
     return new Response(null, { status: 503 });
   },
   async scheduled(_controller: ScheduledController, env: Bindings) {
-    let ready = true;
+    let ready = await sweepErasures(env);
     const seen = new Set<string>();
     let capturedAt = Date.now();
     let cursor = "";
@@ -66,7 +75,7 @@ export default {
         cursor = id;
         seen.add(id);
         try {
-          const health = await refreshCoverage(env, id, createdAt, () => capture(env, id));
+          const health = await refreshAfterDeparture(env, id, createdAt, () => capture(env, id));
           capturedAt = Math.min(capturedAt, health.capturedAt);
           ready &&= health.ready;
         } catch {
