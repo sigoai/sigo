@@ -83,5 +83,5 @@ pub use slices::{
 };
 pub use waiting::{
     AnswerPlace, AnsweredDevice, AnsweringComputer, AskingTask, BotAsk, DEVICE_REQUEST_LIFETIME_MS,
-    DeviceAnswer, DeviceRequest, InFront, Place, PlaceCounts, WaitingSlice, WaitingSubject, WaitingThing,
+    DeviceAnswer, DeviceRequest, InFront, PlaceCounts, WaitingSlice, WaitingSubject, WaitingThing,
 };

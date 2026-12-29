@@ -2810,6 +2810,12 @@ export interface UpdaterSnapshot {
   menuEnabled: boolean;
 }
 
+/** A Bot, on the Computer that has it. */
+export interface WaitingBotVm {
+  environmentId: string;
+  botId: string;
+}
+
 /** A new device that waits to be let in to a Computer. */
 export interface WaitingDeviceVm {
   environmentId: string;
@@ -2841,6 +2847,8 @@ export interface WaitingThingVm {
   name: string;
   agent: string;
   device?: WaitingDeviceVm | null;
+  /** The Bot that asks. `None` for a Task that its owner supervises. */
+  bot?: WaitingBotVm | null;
   /** Where it waits, for what waits in a Workspace. */
   workspace?: WaitingWorkspaceVm | null;
 }

@@ -1,4 +1,6 @@
-use crate::{PageZoomLevel, Place, PlacePages, WebHostPhase};
+use sigo_types::page_route::Place;
+
+use crate::{PageZoomLevel, PlacePages, WebHostPhase};
 use sigo_account_client::{
     AccountIdentity, BridgeDensityPreference, BridgeRightPanel, BridgeThemePreference,
 };

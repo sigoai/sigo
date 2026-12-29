@@ -1,3 +1,4 @@
+import { FIRST_BOT } from "@sigo/commands/page-routes";
 import type { z } from "zod";
 
 import type { SpaceAddress } from "../../environment/use-computer-places.ts";
@@ -25,9 +26,6 @@ export type PageInFront =
   | { readonly kind: "home" | "computers" | "explainers" }
   | { readonly kind: "workspaces"; readonly requested: string; readonly page: WorkspacePage }
   | ({ readonly kind: "computer" } & ComputerInFront);
-
-/** The Bot that the first message makes has no ID yet. */
-export const FIRST_BOT = "first";
 
 export function pageInFront({
   params,

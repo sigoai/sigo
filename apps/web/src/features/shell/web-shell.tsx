@@ -1,4 +1,5 @@
 import type { Scope } from "@sigo/commands";
+import { FIRST_BOT } from "@sigo/commands/page-routes";
 import { isRelayId } from "@sigo/relay/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -43,7 +44,7 @@ import { useLastFailure } from "./last-failure.ts";
 import { lastLocationOf, recordLastLocation } from "./last-location.ts";
 import { ListFoldedContext } from "./list-folded.ts";
 import { Navigation } from "./navigation/navigation.tsx";
-import { FIRST_BOT, pageInFront, placeOf, type PageInFront } from "./navigation/page-in-front.ts";
+import { pageInFront, placeOf, type PageInFront } from "./navigation/page-in-front.ts";
 import { placePageOf, type PlacePages } from "./navigation/place-pages.ts";
 import { placeLinks, usePlacePages } from "./navigation/use-place-pages.ts";
 import { placesInFront, useRecordedVisits } from "./palette-visits.ts";

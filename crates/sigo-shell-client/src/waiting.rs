@@ -7,7 +7,10 @@
 
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::LocalTaskWaitKind;
-use sigo_types::id::{ApprovalRequestId, BotId, DeviceId, EnvironmentId, TaskId, WorkspaceId};
+use sigo_types::{
+    id::{ApprovalRequestId, BotId, DeviceId, EnvironmentId, TaskId, WorkspaceId},
+    page_route::Place,
+};
 
 use crate::projection::page_route;
 use crate::slices::TerminalTarget;
@@ -15,15 +18,6 @@ use crate::slices::TerminalTarget;
 /// How long a new device waits for an answer, so also since when: only its end is known.
 /// Independent of the Host's constant, as the table is what holds the clients to it.
 pub const DEVICE_REQUEST_LIFETIME_MS: i64 = 10 * 60 * 1000;
-
-/// One of the three parts of Sigo that the navigation leads to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Place {
-    Bots,
-    Terminals,
-    Workspaces,
-}
 
 /// Where a thing is answered: the table in `docs/design/rules/answering.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

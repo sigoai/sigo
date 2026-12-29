@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
-import type { SidebarBotsSliceVm, WebSurfaceSnapshot } from "sigo-native";
+import type { SidebarBotsSliceVm, WaitingSliceVm, WebSurfaceSnapshot } from "sigo-native";
 
-import { makeFixturePageSurface as page } from "../shell/fixture-snapshots.ts";
+import { makeFixturePageSurface as page, makeFixtureWaiting } from "../shell/fixture-snapshots.ts";
 import { makeFixtureBot, makeFixtureBotsSlice } from "../sidebar/bots-fixture-data.ts";
 import { openPlace } from "./open-place.ts";
 import { selectionOf } from "./page-selection.ts";
@@ -64,11 +64,12 @@ function press(
   place: Place,
   bots: SidebarBotsSliceVm,
   surface: WebSurfaceSnapshot = page("", { presentation: { kind: "workbench" } }),
+  waiting: WaitingSliceVm = makeFixtureWaiting(),
 ): string {
   let did = "";
   openPlace(
     place,
-    { surface, bots },
+    { surface, bots, waiting },
     {
       openPage: (tabId, route) => (did += `open ${tabId} ${route}`),
       selectPage: (tabId) => (did += `select ${tabId}`),
@@ -121,13 +122,25 @@ test("the icon of Bots leads to the Bot that has waited longest, not to the one 
     presentation: { kind: "workbench" },
     placePages: { bots: "/?bot=iris&env=mac", workspaces: null },
   });
-  const asks = (bot: typeof iris, sinceMs: number) => ({
-    ...bot,
-    activity: "Needs you" as const,
-    sinceMs,
+  const asks = (key: string, bot: WaitingSliceVm["things"][number]["bot"], since: number) => ({
+    key,
+    since,
+    place: "bots" as const,
+    name: "",
+    agent: "",
+    ...(bot && { bot }),
   });
-  const waiting = { ...bots, bots: [iris, asks({ ...iris, botId: "late" }, 200), asks(nova, 100)] };
-  expect(press("bots", waiting, surface)).toBe("open bot:nova /?bot=nova&env=mini");
+  // The shell client says who waits longest, and the list says no other order.
+  const waiting = {
+    ...makeFixtureWaiting({ bots: 3 }),
+    things: [
+      asks("own", null, 50),
+      asks("gone", { environmentId: "mac", botId: "gone" }, 60),
+      asks("nova", { environmentId: "mini", botId: "nova" }, 100),
+      asks("iris", { environmentId: "mac", botId: "iris" }, 100),
+    ],
+  };
+  expect(press("bots", bots, surface, waiting)).toBe("open bot:nova /?bot=nova&env=mini");
 });
 
 /** Where the app opens after `waited` milliseconds. */
@@ -137,7 +150,7 @@ function onReturn(
   waited = 0,
   opening: "bots" | "workspaces" = "bots",
 ): string | undefined {
-  return pageOnReturn(page("", { opening, placePages: left }), slice, waited)?.route;
+  return pageOnReturn(page("", { opening, placePages: left }), slice, undefined, waited)?.route;
 }
 
 const here = { ...bots, newBotRoute: "/?bot=new&env=mac" };

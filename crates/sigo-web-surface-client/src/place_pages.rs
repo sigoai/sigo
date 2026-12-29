@@ -7,34 +7,16 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use sigo_types::id::AccountId;
+use sigo_types::{
+    id::AccountId,
+    page_route::{FIRST_BOT, Place, WORKSPACE_CONTENT},
+};
+
+use crate::routes::{bot_of_route, query_of_route};
 
 const PLACE_PAGES_FILE: &str = "desktop-place-pages.json";
-/// Version 1 had no `last`, and its pages are read as they are.
-const PLACE_PAGES_VERSION: u32 = 2;
+const PLACE_PAGES_VERSION: u32 = 1;
 const MAX_ID_LENGTH: usize = 256;
-
-/// Search params that say what was open in a Workspace, as `CONTENT_KEYS` in `place-pages.ts`.
-const WORKSPACE_KEYS: &[&str] = &[
-    "workspaces",
-    "tab",
-    "task",
-    "document",
-    "project",
-    "sharedExplainer",
-    "taskView",
-    "taskLabel",
-    "taskStatus",
-];
-
-/// Where work waits and is found again (decision 0227).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Place {
-    Bots,
-    Terminals,
-    Workspaces,
-}
 
 /// Routes to return to. `None` where nothing was open yet.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,12 +35,8 @@ enum PlacePage {
 /// What to remember of a route. `None` for a dialog, a Bot that does not exist yet, and a page that
 /// belongs to no Place.
 fn place_page(route: &str) -> Option<PlacePage> {
-    let url = url::Url::parse(&format!("https://desktop.local{route}")).ok()?;
-    let query: Vec<(String, String)> = url.query_pairs().into_owned().collect();
     let value = |name: &str| {
-        let found = query.iter().find(|(key, _)| key == name);
-        found
-            .map(|(_, value)| value.as_str())
+        query_of_route(route, name)
             .filter(|value| !value.is_empty() && value.len() <= MAX_ID_LENGTH)
     };
     let route_of = |keys: &[&str]| {
@@ -70,10 +48,10 @@ fn place_page(route: &str) -> Option<PlacePage> {
             .finish();
         format!("/?{query}")
     };
-    if query.iter().any(|(key, _)| key == "bot") {
+    if bot_of_route(route).is_some() {
         let bot = value("bot")?;
         value("env")?;
-        let exists = !matches!(bot, "new" | "first") && value("task").is_none();
+        let exists = bot != "new" && bot != FIRST_BOT && value("task").is_none();
         return exists.then(|| PlacePage::Bots(route_of(&["bot", "env"])));
     }
     if value("explainers").is_some() {
@@ -81,13 +59,13 @@ fn place_page(route: &str) -> Option<PlacePage> {
     }
     let workspace = value("workspaces")?;
     // The page picks one, or makes one.
-    (!matches!(workspace, "open" | "new")).then(|| PlacePage::Workspaces(route_of(WORKSPACE_KEYS)))
+    (!matches!(workspace.as_str(), "open" | "new"))
+        .then(|| PlacePage::Workspaces(route_of(&[&["workspaces"], WORKSPACE_CONTENT].concat())))
 }
 
 /// The Place of a page. `None` for a page that belongs to none, as the computers.
 fn place_of(route: &str) -> Option<Place> {
-    let url = url::Url::parse(&format!("https://desktop.local{route}")).ok()?;
-    let has = |name: &str| url.query_pairs().any(|(key, _)| key == name);
+    let has = |name: &str| query_of_route(route, name).is_some();
     if has("bot") {
         Some(Place::Bots)
     } else {
@@ -99,10 +77,11 @@ fn place_of(route: &str) -> Option<Place> {
 /// Workspaces only where one of the two changes.
 #[must_use]
 pub fn workspace_of_route(route: &str) -> Option<(String, bool)> {
-    let url = url::Url::parse(&format!("https://desktop.local{route}")).ok()?;
-    let value = |name: &str| url.query_pairs().find(|(key, _)| key == name);
-    let (_, workspace) = value("workspaces")?;
-    Some((workspace.into_owned(), value("workspaceSettings").is_some()))
+    let workspace = query_of_route(route, "workspaces")?;
+    Some((
+        workspace,
+        query_of_route(route, "workspaceSettings").is_some(),
+    ))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,8 +90,7 @@ struct AccountPages {
     service: String,
     /// `None` while signed out.
     account: Option<AccountId>,
-    /// The Place in front when the app was closed. `None` before the first one, and in version 1.
-    #[serde(default)]
+    /// The Place in front when the app was closed. `None` before the first one.
     last: Option<Place>,
     #[serde(flatten)]
     pages: PlacePages,
@@ -132,7 +110,7 @@ impl PlacePagesStore {
         let stored = std::fs::read_to_string(file(data_dir))
             .ok()
             .and_then(|raw| serde_json::from_str::<Stored>(&raw).ok())
-            .filter(|stored| (1..=PLACE_PAGES_VERSION).contains(&stored.version));
+            .filter(|stored| stored.version == PLACE_PAGES_VERSION);
         let mut accounts = stored.map(|stored| stored.accounts).unwrap_or_default();
         for AccountPages { pages, .. } in &mut accounts {
             pages.bots = pages
@@ -311,6 +289,30 @@ mod tests {
     }
 
     #[test]
+    fn the_pages_of_the_shared_table() {
+        let table: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../packages/golden-vectors/vectors/navigation/pages.json"
+        ))
+        .unwrap();
+        assert_eq!(table["firstBot"], FIRST_BOT);
+        assert_eq!(table["restored"], sigo_types::page_route::RESTORED);
+        assert_eq!(
+            table["workspaceContent"],
+            serde_json::json!(WORKSPACE_CONTENT)
+        );
+        let routes = table["routes"].as_array().unwrap();
+        assert!(!routes.is_empty());
+        for row in routes {
+            let route = row["route"].as_str().unwrap();
+            assert_eq!(serde_json::json!(place_of(route)), row["place"], "{route}");
+            let kept = place_page(route).map(|page| match page {
+                PlacePage::Bots(route) | PlacePage::Workspaces(route) => route,
+            });
+            assert_eq!(serde_json::json!(kept), row["kept"], "{route}");
+        }
+    }
+
+    #[test]
     fn each_account_has_its_own_pages_and_signing_out_forgets_them() {
         let zoe = AccountId::from_static("zoe");
         let max = AccountId::from_static("max");
@@ -350,7 +352,7 @@ mod tests {
             std::fs::write(file(&dir), content).unwrap();
             PlacePagesStore::load(&dir).pages(SERVICE, None)
         };
-        let swapped = r#"{"version":1,"accounts":[{"service":"https://api.sigo.sh","account":null,"bots":"/?settings=account","workspaces":"/?workspaces=pay"}]}"#;
+        let swapped = r#"{"version":1,"accounts":[{"service":"https://api.sigo.sh","account":null,"last":"workspaces","bots":"/?settings=account","workspaces":"/?workspaces=pay"}]}"#;
         assert_eq!(
             read(swapped),
             PlacePages {
@@ -387,30 +389,6 @@ mod tests {
         assert!(store.forget_page(SERVICE, None, "/?explainers=e1"));
         assert_eq!(store.last(SERVICE, None), Place::Bots);
         assert_eq!(store.pages(SERVICE, None), PlacePages::default());
-    }
-
-    #[test]
-    fn a_file_of_version_1_keeps_its_pages_and_opens_on_bots() {
-        let dir = std::env::temp_dir().join(format!("sigo-place-pages-v1-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let before = r#"{"version":1,"accounts":[{"service":"https://api.sigo.sh","account":null,"bots":"/?bot=iris&env=mac","workspaces":"/?workspaces=pay"}]}"#;
-        std::fs::write(file(&dir), before).unwrap();
-        let mut store = PlacePagesStore::load(&dir);
-        assert_eq!(store.last(SERVICE, None), Place::Bots);
-        assert_eq!(
-            store.pages(SERVICE, None),
-            PlacePages {
-                bots: Some("/?bot=iris&env=mac".into()),
-                workspaces: Some("/?workspaces=pay".into())
-            }
-        );
-        store.visit(SERVICE, None, None);
-        store.save(&dir).unwrap();
-        let written = std::fs::read_to_string(file(&dir)).unwrap();
-        assert!(written.contains(r#""version":2"#), "{written}");
-        assert!(written.contains(r#""last":"terminals""#), "{written}");
-        assert_eq!(PlacePagesStore::load(&dir), store);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

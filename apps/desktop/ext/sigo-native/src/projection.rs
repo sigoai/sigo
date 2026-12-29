@@ -411,7 +411,7 @@ impl From<sigo_shell_client::WaitingSlice> for WaitingSliceVm {
 
 impl From<sigo_shell_client::WaitingThing> for WaitingThingVm {
     fn from(thing: sigo_shell_client::WaitingThing) -> Self {
-        use sigo_shell_client::{Place, WaitingSubject};
+        use sigo_shell_client::WaitingSubject;
         Self {
             workspace: match &thing.subject {
                 WaitingSubject::WorkspaceRequest {
@@ -427,11 +427,14 @@ impl From<sigo_shell_client::WaitingThing> for WaitingThingVm {
                 }),
                 _ => None,
             },
-            place: match thing.subject.place() {
-                Place::Bots => PlaceVm::Bots,
-                Place::Terminals => PlaceVm::Terminals,
-                Place::Workspaces => PlaceVm::Workspaces,
+            bot: match &thing.subject {
+                WaitingSubject::BotAsk(ask) => ask.bot_id.as_ref().map(|bot_id| WaitingBotVm {
+                    environment_id: ask.environment_id.clone().into(),
+                    bot_id: bot_id.clone().into(),
+                }),
+                _ => None,
             },
+            place: thing.subject.place().into(),
             key: thing.key,
             since: thing.since,
             name: thing.name,

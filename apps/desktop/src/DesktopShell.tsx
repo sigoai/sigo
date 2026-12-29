@@ -235,7 +235,7 @@ export function DesktopShell(props: DesktopShellProps) {
   };
 
   watchUnreachedComputers(props.account);
-  useReturnToPlace(props.webSurface, props.sidebarBots);
+  useReturnToPlace(props.webSurface, props.sidebarBots, props.waiting);
 
   // Devices are let in on the Devices page of Settings; the account leads there.
   const deviceWaiting = computed(() => waitingDevices(props.waiting?.()).length > 0);

@@ -1,7 +1,7 @@
 use crate::{
     PageZoom, PageZoomLevel, Presentation, Snapshot, Tab, WebHost, WebHostEffect, WebHostEvent,
     WebHostPhase,
-    place_pages::{Place, PlacePagesStore},
+    place_pages::PlacePagesStore,
     routes::{
         bot_of_route, is_dialog_route, normalize_web_route, settings_section_of, title_for_route,
     },
@@ -11,8 +11,11 @@ use sigo_account_client::{
     AccountIdentity, BridgeDensityPreference, BridgeOutgoing, BridgeRightPanel,
     BridgeThemePreference, encode_bridge_outgoing, encode_connector_sign_in_returned,
 };
-use sigo_types::id::{AccountId, BotId, OperationId, TabId};
-use sigo_types::secret::SecretString;
+use sigo_types::{
+    id::{AccountId, BotId, OperationId, TabId},
+    page_route::{Place, RESTORED},
+    secret::SecretString,
+};
 use std::collections::{HashMap, VecDeque};
 
 pub enum Command {
@@ -113,10 +116,6 @@ pub(crate) enum Effect {
 
 /// Maximum mounted Web tabs tracked in the bounded SPA tab pool (ADR-0087 §5).
 pub const MAX_WEB_TABS: usize = 8;
-
-/// Ends the route of a page that the app returned to by itself (`restored` in
-/// `desktop-web-tab-pool-state.ts`).
-const RESTORED: &str = "restored=1";
 
 /// Maximum queued outgoing frames before `WebSurfaceReady` arrives.
 const MAX_PENDING_OUTGOING_FRAMES: usize = 32;
@@ -251,7 +250,7 @@ impl State {
     /// Tells the page that nobody asked for it now, so it leads home when what it shows is gone.
     fn route_for_page(&self, route: String) -> String {
         if self.returned_at == Some(self.snapshot.navigation_epoch) {
-            format!("{route}&{RESTORED}")
+            format!("{route}{RESTORED}")
         } else {
             route
         }
@@ -445,7 +444,7 @@ impl State {
     }
     fn open_tab(&mut self, tab_id: Option<TabId>, route: &str, title: Option<String>) {
         let asked = normalize_web_route(route);
-        let restored = asked.strip_suffix(&format!("&{RESTORED}"));
+        let restored = asked.strip_suffix(RESTORED);
         let returned = restored.is_some();
         let normalized_route = restored.unwrap_or(&asked).to_owned();
         let tid = if let Some(id) = tab_id {

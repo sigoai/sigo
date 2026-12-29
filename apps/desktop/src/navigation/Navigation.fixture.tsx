@@ -1,5 +1,5 @@
 import { mount, setColorScheme, signal, Storage, Text, View } from "nsh";
-import type { WebSurfaceSnapshot } from "sigo-native";
+import type { WaitingSliceVm, WebSurfaceSnapshot } from "sigo-native";
 
 import { makeSettingsAccountSnap } from "../settings/settings-account-fixture-data.ts";
 import {
@@ -20,7 +20,19 @@ setColorScheme(theme);
 const signedIn = signal(true);
 const empty = signal(false);
 const deviceWaiting = signal(false);
-const waiting = signal(makeFixtureWaiting({ bots: 1, terminals: 2 }));
+const waiting = signal<WaitingSliceVm>({
+  ...makeFixtureWaiting({ bots: 1, terminals: 2 }),
+  things: [
+    {
+      key: "bot_question/env-local/bot-iris/q1",
+      since: 1,
+      place: "bots",
+      name: "Iris",
+      agent: "",
+      bot: { environmentId: "env-local", botId: "bot-iris" },
+    },
+  ],
+});
 const surface = signal<WebSurfaceSnapshot>(makeFixtureWebSurface(theme));
 const did = signal("");
 

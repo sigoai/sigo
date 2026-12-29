@@ -1,4 +1,10 @@
-import type { SidebarBotItemSliceVm, SidebarBotsSliceVm, WebSurfaceSnapshot } from "sigo-native";
+import { FIRST_BOT } from "@sigo/commands/page-routes";
+import type {
+  SidebarBotItemSliceVm,
+  SidebarBotsSliceVm,
+  WaitingSliceVm,
+  WebSurfaceSnapshot,
+} from "sigo-native";
 
 import { stageRoute } from "../web-surface/index.ts";
 import { selectionOf } from "./page-selection.ts";
@@ -87,24 +93,35 @@ export function explainersPage(): PageToOpen {
 /** The first Bot of this computer, which its page makes with the first message. */
 function firstBotHere({ newBotRoute }: SidebarBotsSliceVm): PageToOpen {
   const environmentId = routeParams(newBotRoute).get("env") ?? "";
-  const params = new URLSearchParams({ bot: "first", env: environmentId });
+  const params = new URLSearchParams({ bot: FIRST_BOT, env: environmentId });
   return firstBotPage({ route: `/?${params.toString()}`, name: "Bots" });
 }
 
-/** The Bot that has waited longest for the person. */
-function longestWaiting({ bots }: SidebarBotsSliceVm): SidebarBotItemSliceVm | undefined {
-  return bots
-    .filter(({ activity }) => activity === "Needs you")
-    .toSorted((a, b) => (a.sinceMs ?? 0) - (b.sinceMs ?? 0))[0];
+/** The Bot that has waited longest for the person. What waits is in that order already. */
+function longestWaiting(
+  { bots }: SidebarBotsSliceVm,
+  waiting: WaitingSliceVm | undefined,
+): SidebarBotItemSliceVm | undefined {
+  for (const { bot: asks } of waiting?.things ?? []) {
+    const bot = bots.find(
+      ({ botId, environmentId }) => botId === asks?.botId && environmentId === asks.environmentId,
+    );
+    if (bot) return bot;
+  }
+  return undefined;
 }
 
 /**
  * The Bot that waits longest, else the page that Bots was left on, else its first Bot, else the page
  * that makes one.
  */
-export function pageOfBots(bots: SidebarBotsSliceVm, left: string | null | undefined): PageToOpen {
-  const waiting = longestWaiting(bots);
-  if (waiting) return botPage(waiting);
+export function pageOfBots(
+  bots: SidebarBotsSliceVm,
+  waiting: WaitingSliceVm | undefined,
+  left: string | null | undefined,
+): PageToOpen {
+  const asks = longestWaiting(bots, waiting);
+  if (asks) return botPage(asks);
   const selection = left ? selectionOf(left, []) : null;
   if (left && selection?.kind === "bot") {
     const { botId, environmentId } = selection;
@@ -135,9 +152,11 @@ export function openPlace(
   {
     surface,
     bots,
+    waiting,
   }: {
     readonly surface: WebSurfaceSnapshot | undefined;
     readonly bots: SidebarBotsSliceVm | undefined;
+    readonly waiting: WaitingSliceVm | undefined;
   },
   actions: PageActions,
 ): void {
@@ -148,5 +167,5 @@ export function openPlace(
   const left = surface?.placePages;
   if (place === "workspaces") {
     openPageInTab(pageOfWorkspaces(left?.workspaces), surface, actions);
-  } else if (bots) openPageInTab(pageOfBots(bots, left?.bots), surface, actions);
+  } else if (bots) openPageInTab(pageOfBots(bots, waiting, left?.bots), surface, actions);
 }

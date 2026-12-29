@@ -1,3 +1,4 @@
+import { FIRST_BOT } from "@sigo/commands/page-routes";
 import type { SidebarWorkspaceItemSliceVm } from "sigo-native";
 
 import { routeParams } from "./places.ts";
@@ -5,9 +6,6 @@ import { routeParams } from "./places.ts";
 /** The pages of a Workspace that are built, in the order of the list. */
 export const WORKSPACE_PAGES = ["Tasks", "Projects", "Documents", "Explainers"] as const;
 export type WorkspacePage = (typeof WORKSPACE_PAGES)[number];
-
-/** The Bot that the first message makes has no ID yet. */
-const FIRST_BOT = "first";
 
 /** What a page shows, as the rows of the lists name it. A page of a terminal is not one. */
 export type PageSelection =

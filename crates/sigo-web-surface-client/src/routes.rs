@@ -40,7 +40,7 @@ pub(crate) fn settings_section_of(route: &str) -> Option<String> {
 }
 
 /// The first `name` in the query of a route.
-fn query_of_route(route: &str, name: &str) -> Option<String> {
+pub(crate) fn query_of_route(route: &str, name: &str) -> Option<String> {
     let url = url::Url::parse(&format!("https://desktop.local{route}")).ok()?;
     let (_, value) = url.query_pairs().find(|(key, _)| key == name)?;
     Some(value.into_owned())
