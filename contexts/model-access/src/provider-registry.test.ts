@@ -54,6 +54,19 @@ describe("shared model provider registry", () => {
     }
   });
 
+  it("says of each listed model whether it sees images", () => {
+    const blind = MODEL_PROVIDERS.flatMap((provider) => provider.models)
+      .filter((model) => !model.seesImages)
+      .map((model) => model.id);
+    expect(blind).toEqual([
+      "deepseek/deepseek-chat-v3-0324",
+      "deepseek-chat",
+      "deepseek-reasoner",
+      "kimi-k2-turbo-preview",
+    ]);
+    expect(findCuratedModel("anthropic", "claude-sonnet-4-6")?.seesImages).toBe(true);
+  });
+
   it("maps provider display names, protocols, and balance support accurately", () => {
     expect(getModelProviderLabel("anthropic")).toBe("Anthropic");
     expect(getModelProviderLabel("openai")).toBe("OpenAI");
