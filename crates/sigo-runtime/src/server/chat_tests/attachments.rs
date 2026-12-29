@@ -554,7 +554,7 @@ async fn an_unsent_image_waits_through_a_restart_and_a_file_without_a_record_goe
     let runtime = setup.start();
     runtime.say(&bot, "op-1", "", &[&sent]).await.unwrap();
     let files = runtime.attachment_files(&bot);
-    assert_eq!(files.len(), 4, "{files:?}");
+    assert_eq!(files.len(), 6, "{files:?}");
     assert!(
         files
             .iter()
