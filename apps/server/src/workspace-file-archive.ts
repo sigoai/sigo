@@ -11,11 +11,22 @@ export interface ArchiveBindings {
   ENVIRONMENT: string;
 }
 
+function receiptPath(ref: Omit<WorkspaceFile, "digest" | "byteLength">) {
+  return (
+    "v1/" +
+    ref.environment +
+    "/" +
+    ref.workspaceId +
+    "/refs/" +
+    [ref.kind, ref.logicalId, ref.version, ref.variant].join("/")
+  );
+}
+
 function paths(ref: WorkspaceFile) {
   const prefix = "v1/" + ref.environment + "/" + ref.workspaceId + "/";
   return {
     blob: prefix + "bytes/" + ref.digest,
-    receipt: prefix + "refs/" + [ref.kind, ref.logicalId, ref.version, ref.variant].join("/"),
+    receipt: receiptPath(ref),
   };
 }
 
@@ -32,7 +43,7 @@ function sealKey(env: ArchiveBindings, workspaceId: string) {
   return `sealed/v1/${env.ENVIRONMENT}/${workspaceId}`;
 }
 
-async function assertRecoverable(env: ArchiveBindings, workspaceId: string) {
+export async function assertRecoverable(env: ArchiveBindings, workspaceId: string) {
   if (await env.FILES.head(sealKey(env, workspaceId)))
     throw new Error("Workspace permanent deletion");
 }
@@ -128,5 +139,28 @@ export async function repairWorkspaceFile(
   )
     throw new Error("Unverified Workspace file repair");
   await assertRecoverable(env, workspaceId);
+  return ref;
+}
+
+export async function verifyArchivedFile(env: ArchiveBindings, ref: WorkspaceFile) {
+  if (
+    ref.environment !== env.ENVIRONMENT ||
+    (await (await env.FILES.get(paths(ref).receipt))?.text()) !== JSON.stringify(ref)
+  )
+    throw new Error("Unknown archived Workspace file");
+  await readBytes(env.FILES, ref);
+}
+
+export async function archivedFile(env: ArchiveBindings, key: string) {
+  const identity = fileIdentity(key);
+  const receipt = workspaceFileSchema
+    .pick({ workspaceId: true, kind: true, logicalId: true, version: true, variant: true })
+    .parse(identity);
+  const path = receiptPath({ ...receipt, environment: env.ENVIRONMENT });
+  const object = await env.FILES.get(path);
+  if (!object) return null;
+  const ref = workspaceFileSchema.parse(await object.json());
+  if (paths(ref).receipt !== path) throw new Error("Mismatched archive receipt");
+  await verifyArchivedFile(env, ref);
   return ref;
 }

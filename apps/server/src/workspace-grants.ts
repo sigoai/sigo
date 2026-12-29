@@ -2,6 +2,7 @@ import { workspaceRoleSchema } from "@sigo/workspaces/contract";
 import type { WorkspaceRosterSnapshot } from "@sigo/workspaces/server";
 import { DurableObject } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
+import { z } from "zod";
 
 import { openDatabase } from "./database.ts";
 import { accounts } from "./schema.ts";
@@ -233,8 +234,24 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
     });
   }
 
-  recovery(id: string, command: RecoveryCommand) {
+  // The backup Worker calls back into capture(). Never hold the journal input
+  // gate over this RPC. Admissions remain closed until publication succeeds.
+  private async baseline(id: string) {
+    if (!this.env.WORKSPACE_BACKUPS) return this.env.SIGO_WORKSPACE_ISOLATION !== "1";
+    if (await this.ctx.storage.get("verified-baseline")) return true;
+    const response = await this.env.WORKSPACE_BACKUPS.fetch("https://backup.internal/baseline", {
+      method: "POST",
+      body: id,
+    });
+    if (!response.ok) return false;
+    await this.ctx.storage.put("verified-baseline", z.uuid().parse(await response.text()));
+    return true;
+  }
+
+  async recovery(id: string, command: RecoveryCommand): ReturnType<typeof recoverWorkspace> {
     if (this.ctx.id.name !== id) throw new Error("Wrong recovery journal");
+    if ((command.type === "status" || command.type === "admit") && !(await this.baseline(id)))
+      return null;
     return this.ctx.blockConcurrencyWhile(() =>
       recoverWorkspace(this.ctx.storage, this.env, id, command, async () => {
         const last = await this.log.latest(id, true);

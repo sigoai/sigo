@@ -775,3 +775,12 @@ it("refuses manual and automatic rollback to an API version without Workspace is
   expect(retry.stderr).toContain("Workspace isolation");
   expect(readEvents()).not.toMatch(/rollback production/u);
 });
+
+it("blocks a Service promotion before D1 migration when independent coverage is stale", () => {
+  const options = stage();
+  writeFileSync(join(directory, "stale-coverage"), "");
+  const deploy = deployArtifact("production", options);
+  expect(deploy.status).toBe(1);
+  expect(deploy.stderr).toContain("Workspace backup");
+  expect(readEvents()).not.toContain("migrations production");
+});

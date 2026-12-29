@@ -14,6 +14,7 @@ import {
 } from "./baseline.ts";
 import {
   requireWorkspaceIsolation,
+  requireWorkspaceCoverage,
   readDeployments,
   workerName,
   type Deployments,
@@ -166,6 +167,7 @@ export async function deploy(
   }
 
   if (units.includes("service")) {
+    await requireWorkspaceCoverage(env, token);
     wrangler(
       MIGRATIONS_DIRECTORY,
       ["d1", "migrations", "apply", "DB", "--remote", "--env", env],

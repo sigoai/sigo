@@ -170,3 +170,31 @@ export async function requireWorkspaceIsolation(env: ReleaseEnvironment, version
   )
     throw new Error("Rollback blocked. Verify Workspace isolation on the destination API version.");
 }
+
+// The independent scheduler alone may write this bucket. Release credentials
+// can read health but cannot inspect content, replace backups or sign points.
+export async function requireWorkspaceCoverage(env: ReleaseEnvironment, token: string) {
+  const suffix = env === "staging" ? "-staging" : "";
+  const response = await accountRequest(
+    "r2/buckets/sigo-workspace-coverage" + suffix + "/objects/coverage.json",
+    "GET",
+    undefined,
+    token,
+  );
+  const coverage = z
+    .strictObject({
+      environment: z.literal(env),
+      ready: z.literal(true),
+      capturedAt: z.int().positive(),
+    })
+    .safeParse(response.ok ? await response.json() : null);
+  const now = Date.now();
+  if (
+    !coverage.success ||
+    coverage.data.capturedAt > now ||
+    now - coverage.data.capturedAt >= 15 * 60000
+  )
+    throw new Error(
+      "Workspace backup unverifiable. Resolve the coverage incident and verify a new export before applying migrations.",
+    );
+}

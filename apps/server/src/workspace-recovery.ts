@@ -5,6 +5,8 @@ import type { CollabRoom } from "./collab-room.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 
 export interface RecoveryBindings {
+  WORKSPACE_BACKUPS?: Fetcher;
+  SIGO_WORKSPACE_ISOLATION?: string;
   DB: D1Database;
   WORKSPACE_STORE: DurableObjectNamespace<WorkspaceStore>;
   COLLAB_ROOM: DurableObjectNamespace<CollabRoom>;

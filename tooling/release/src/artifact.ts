@@ -137,6 +137,10 @@ const wranglerEnvironmentSchema = z.strictObject({
       z.union([
         z.strictObject({ binding: z.string(), service: z.string(), entrypoint: z.string() }),
         z.strictObject({
+          binding: z.literal("WORKSPACE_BACKUPS"),
+          service: z.enum(["sigo-workspace-backups", "sigo-workspace-backups-staging"]),
+        }),
+        z.strictObject({
           binding: z.literal("WORKSPACE_FILE_ARCHIVE"),
           service: z.enum(["sigo-workspace-files", "sigo-workspace-files-staging"]),
         }),
@@ -155,6 +159,14 @@ const wranglerConfigSchema = wranglerEnvironmentSchema.extend({
 function validateConfig(input: unknown, target: (typeof TARGETS)[number]) {
   const config = wranglerConfigSchema.parse(input);
   for (const env of ["staging", "production"] as const) {
+    const backup = config.env[env].services?.filter((s) => s.binding === "WORKSPACE_BACKUPS") ?? [];
+    const worker = env === "staging" ? "sigo-workspace-backups-staging" : "sigo-workspace-backups";
+    if (
+      target.name === "server"
+        ? backup.length !== 1 || backup[0]?.service !== worker || "entrypoint" in backup[0]
+        : backup.length > 0
+    )
+      throw new Error("Invalid Workspace backup binding");
     const archive =
       config.env[env].services?.filter((service) => service.binding === "WORKSPACE_FILE_ARCHIVE") ??
       [];

@@ -43,6 +43,7 @@ import { rebuildStore } from "./workspace-rebuild.ts";
 import type { WorkspaceRoute } from "./workspace-recovery.ts";
 import { pinStore, readSlice, type CaptureRequest } from "./workspace-store-capture.ts";
 import { WorkspaceStoreWithExplainers } from "./workspace-store-explainers.ts";
+import { applyVerifiedRoster } from "./workspace-store-roster.ts";
 
 // Collab admission, body-settled snapshot + attachment sync, attachment upload registration,
 // and revision recording helpers for `WorkspaceStore` (ADR-0060, ADR-0069).
@@ -62,6 +63,21 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
     } finally {
       this.rebuilding = false;
     }
+  }
+
+  // A new Workspace has no store roster before its first fenced push. An
+  // existing or damaged store must never be initialized through this path.
+  async prepareInitialBaseline(id: string) {
+    if (this.ctx.id.name !== id || (await this.ctx.storage.get("sealed-operation")))
+      throw new Error("Wrong baseline binding");
+    const evidence = await this.env.WORKSPACE_GRANTS.getByName(id).evidence(id);
+    if (evidence?.sequence !== 2 || evidence.phase !== "commit" || evidence.operation !== "create")
+      return;
+    const current = await this.env.WORKSPACE_GRANTS.getByName(id).roster(id);
+    if (!current) throw new Error("Unverified baseline roster");
+    await this.ensureMigrated();
+    if (this.kernel.getRosterVersion() === 0)
+      await applyVerifiedRoster(this.kernel, this.env.DB, current);
   }
 
   async pinRecoverySlice(request: CaptureRequest, workspaceId: string, rosterVersion: number) {

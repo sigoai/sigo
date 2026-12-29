@@ -103,6 +103,7 @@
       },
       "services": [
         { "binding": "WORKSPACE_FILE_ARCHIVE", "service": "sigo-workspace-files" },
+        { "binding": "WORKSPACE_BACKUPS", "service": "sigo-workspace-backups" },
         { "binding": "RELAY_CONTROL", "service": "sigo-relay", "entrypoint": "RelayControl" },
       ],
     },
@@ -150,6 +151,7 @@
       },
       "services": [
         { "binding": "WORKSPACE_FILE_ARCHIVE", "service": "sigo-workspace-files-staging" },
+        { "binding": "WORKSPACE_BACKUPS", "service": "sigo-workspace-backups-staging" },
         {
           "binding": "RELAY_CONTROL",
           "service": "sigo-relay-staging",

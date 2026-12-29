@@ -66,6 +66,7 @@ export interface ServiceFaults {
 }
 
 export interface ServiceOptions extends ServiceFaults {
+  workspaceBackups?: boolean;
   /** Run the built combined Service and Relay Worker used by self-hosted deployments. */
   selfHosted?: boolean;
   /** Public API origin; Seam 1 uses a synthetic https origin, while browser tests pass the real listen address. */
@@ -284,6 +285,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
         ...options.bindings,
       },
       serviceBindings: {
+        ...(options.workspaceBackups && { WORKSPACE_BACKUPS: "workspace-backups" }),
         RELAY_CONTROL: relayFault
           ? RELAY_CONTROL_OUTAGE
           : { name: RELAY, entrypoint: "RelayControl" },
@@ -368,6 +370,35 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
       workers: [
         server,
         relay,
+        ...(options.workspaceBackups
+          ? [
+              {
+                name: "workspace-backups",
+                compatibilityDate: "2026-02-01",
+                compatibilityFlags: ["nodejs_compat"],
+                modules: true as const,
+                script: readFileSync(
+                  fileURLToPath(
+                    new URL("../dist/test-backup/workspace-backup-host.js", import.meta.url).href,
+                  ),
+                  "utf8",
+                ),
+                bindings: { ENVIRONMENT: "local", POINT_SIGNING_KEY: randomUUID() },
+                d1Databases,
+                r2Buckets: {
+                  ...r2Buckets,
+                  FILES: archiveBucket,
+                  POINTS: randomUUID(),
+                  READINESS: randomUUID(),
+                },
+                durableObjects: {
+                  WORKSPACE_GRANTS: grantFixtureWorker.durableObjects.GRANTS,
+                  WORKSPACE_STORE: grantFixtureWorker.durableObjects.STORE,
+                  COLLAB_ROOM: grantFixtureWorker.durableObjects.ROOMS,
+                },
+              },
+            ]
+          : []),
         ...(!options.bundleRoot
           ? [
               {

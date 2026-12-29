@@ -153,6 +153,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     }
 
     if (url.hostname === "api.cloudflare.com") {
+      const coverage = url.pathname.match(
+        /\/sigo-workspace-coverage(-staging)?\/objects\/coverage.json$/u,
+      );
+      if (coverage)
+        return Response.json({
+          environment: coverage[1] ? "staging" : "production",
+          ready: true,
+          capturedAt: Date.now() - (existsSync(join(directory, "stale-coverage")) ? 900000 : 0),
+        });
       if (url.pathname.endsWith("/sigo-release-state/objects")) {
         if (existsSync(join(directory, "release-bucket-missing"))) {
           return new Response(null, { status: 404 });

@@ -85,7 +85,10 @@ export async function protectWorkspaceFile(
     new Request("https://archive.internal/" + archiveKey, {
       method: "PUT",
       body: bytes,
-      headers: { "x-file": encodeURIComponent(JSON.stringify(ref)) },
+      headers: {
+        "Content-Length": String(bytes.byteLength),
+        "x-file": encodeURIComponent(JSON.stringify(ref)),
+      },
     }),
   );
   if (
