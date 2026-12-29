@@ -46,7 +46,10 @@ pub use service::{
     RoutineChangeHook, RoutineRuntimeSnapshot, RoutinesRpc, RoutinesServiceState,
     routine_trigger_kind,
 };
-pub use store::{PushableRoutineReport, WebhookEndpointRecord, fail_turn_tx, report_turn_tx};
+pub use store::{
+    PushableRoutineReport, WebhookEndpointRecord, admit_turn_tx, fail_turn_tx, report_turn_tx,
+    share_routine_tx,
+};
 
 /// Copy-rehearsed schema migration plan for the `routines` namespace inside `bots.sqlite`.
 pub const fn schema_plan() -> sigo_store::SchemaPlan {

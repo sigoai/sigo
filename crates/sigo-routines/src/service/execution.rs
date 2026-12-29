@@ -19,15 +19,26 @@ impl RoutinesServiceState {
         self.start_due_schedules(now_ms).await;
         let _ = self.check_conditions(None, None, false).await;
         self.flush_queued_deliveries(now_ms).await;
+        self.retry_waiting().await;
         self.refresh_next_wake().await;
     }
 
     /// The Host's cached wake may lag the database after a shutdown.
     pub async fn resume_schedules(&self) {
         let _lease = self.activity.acquire_lease();
-        let _ = self.start_pending_hits(None).await;
         self.start_due_schedules(self.now_ms()).await;
+        self.retry_waiting().await;
         self.refresh_next_wake().await;
+    }
+
+    pub async fn retry_waiting(&self) {
+        if self
+            .start_pending_hits(None)
+            .await
+            .is_ok_and(|s| s.is_some())
+        {
+            self.notify_changed();
+        }
     }
 
     async fn start_due_schedules(&self, now_ms: i64) {
@@ -135,8 +146,8 @@ impl RoutinesServiceState {
         {
             return Ok(RunResult::Duplicate);
         }
-        if self.start_pending_hits(Some(&hit.id)).await? {
-            hit.state = crate::model::HitState::Working;
+        if let Some(state) = self.start_pending_hits(Some(&hit.id)).await? {
+            hit.state = state;
         }
         self.notify_changed();
         Ok(RunResult::Executed(Box::new(hit)))
@@ -145,11 +156,12 @@ impl RoutinesServiceState {
     async fn start_pending_hits(
         &self,
         id: Option<&sigo_types::id::RoutineHitId>,
-    ) -> Result<bool, RoutineError> {
+    ) -> Result<Option<crate::HitState>, RoutineError> {
         let Some(starter) = self.starter.get() else {
-            return Ok(false);
+            return Ok(None);
         };
-        let mut started = false;
+        let _dispatch = self.dispatch.lock().await;
+        let mut started = None;
         for mut pending in self.store.pending_hits(id).await? {
             if !self.is_bot_active(&pending.turn.bot_id).await? {
                 continue;
@@ -178,6 +190,8 @@ impl RoutinesServiceState {
                 pending.name,
                 if pending.manual {
                     "Start now"
+                } else if pending.condition {
+                    "Condition"
                 } else {
                     "Schedule"
                 },
@@ -186,10 +200,18 @@ impl RoutinesServiceState {
                 format_rfc3339_millis(UnixMs(self.now_ms())),
                 previous
             );
-            if starter.start(pending.turn).await.is_ok() {
-                self.store.started(pending.id).await?;
-                started = true;
-            }
+            let (status, state) = match starter.start(pending.turn).await {
+                Ok(()) => ("working", crate::HitState::Working),
+                Err(err) if err.code == sigo_types::error::codes::BOT_TURN_ACTIVE => {
+                    ("capacity", crate::HitState::WaitingForCapacity)
+                }
+                Err(err) if err.code == sigo_types::error::codes::MODEL_NOT_READY => {
+                    ("waiting", crate::HitState::WaitingForModel)
+                }
+                Err(_) => continue,
+            };
+            self.store.record_admission(pending.id, status).await?;
+            started = Some(state);
         }
         Ok(started)
     }

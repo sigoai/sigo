@@ -521,7 +521,11 @@ fn upsert_tool_call_tx(conn: &Connection, call: &ToolCallState) -> Result<(), St
     Ok(())
 }
 
-fn insert_card_tx(conn: &Connection, card: &DecisionCardState) -> Result<(), StoreError> {
+fn insert_card_tx(
+    conn: &Connection,
+    card: &DecisionCardState,
+    turn: &TurnId,
+) -> Result<(), StoreError> {
     let payload_json = json_string(&card.payload)?;
     let answer_json = match card.answer.as_ref() {
         Some(answer) => Some(json_string(answer)?),
@@ -532,7 +536,7 @@ fn insert_card_tx(conn: &Connection, card: &DecisionCardState) -> Result<(), Sto
             id, scope_id, conversation_id, kind, intent_hash, status, version, payload_json, answer_json,
             answered_by, superseded_by, stale_reason, created_at, updated_at, expires_at,
             settled_at
-         ) VALUES (?1, ?2, (SELECT id FROM bot_conversations WHERE bot_id = ?2 AND scope = 'main'), ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+         ) VALUES (?1, ?2, ?16, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         params![
             card.id.as_str(),
             card.bot_id.as_str(),
@@ -549,6 +553,7 @@ fn insert_card_tx(conn: &Connection, card: &DecisionCardState) -> Result<(), Sto
             card.updated_at,
             card.expires_at,
             card.settled_at,
+            super::turn_conversation(conn,&card.bot_id,turn)?.as_str(),
         ],
     )?;
     Ok(())
@@ -704,7 +709,7 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
             now,
         } => {
             if *card_created {
-                insert_card_tx(conn, card)?;
+                insert_card_tx(conn, card, &turn.progress.id)?;
             }
             if let Some(item) = card_item {
                 insert_item_tx(conn, item, false)?;
@@ -816,7 +821,7 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
                 insert_item_tx(conn, item, false)?;
             }
             if *card_created && let Some(card) = error_card {
-                insert_card_tx(conn, card)?;
+                insert_card_tx(conn, card, &turn.id)?;
             }
             recompute_needs_you_count_tx(conn, &turn.bot_id, *now)?;
         }
@@ -843,7 +848,7 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
                 upsert_tool_call_tx(conn, call)?;
             }
             if *card_created && let Some(card) = error_card {
-                insert_card_tx(conn, card)?;
+                insert_card_tx(conn, card, &turn.id)?;
             }
             if let Some(item) = card_item {
                 insert_item_tx(conn, item, false)?;

@@ -268,6 +268,7 @@ pub enum CliCursorResolution {
 /// Outcome of inserting a user turn with `operation_id` idempotency.
 #[derive(Debug, Clone)]
 pub enum UserTurnAdmission {
+    AtCapacity,
     Accepted(Box<InsertUserTurnOutcome>),
     Paused(String),
     Unavailable,

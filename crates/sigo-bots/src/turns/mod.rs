@@ -136,6 +136,8 @@ impl IntoDomainError for TurnContextError {
 /// A turn command rejected before it could complete.
 #[derive(Debug, Error)]
 enum TurnCommandError {
+    #[error("Waiting for a free Bot turn.")]
+    AtCapacity,
     #[error("Bot not found.")]
     BotNotFound,
     #[error("Invalid AnswerDecisionCardRequest.")]
@@ -168,6 +170,7 @@ impl store::UserTurnAdmission {
     fn accepted(self) -> Result<store::InsertUserTurnOutcome, TurnCommandError> {
         match self {
             Self::Accepted(outcome) => Ok(*outcome),
+            Self::AtCapacity => Err(TurnCommandError::AtCapacity),
             Self::Paused(name) => Err(TurnCommandError::BotPaused(name)),
             Self::Unavailable => Err(TurnCommandError::BotNotFound),
         }
@@ -184,7 +187,9 @@ impl IntoDomainError for TurnCommandError {
             }
             Self::DecisionNotFound => (ErrorKind::NotFound, codes::DECISION_NOT_FOUND),
             Self::BotPaused(_) => (ErrorKind::FailedPrecondition, codes::BOT_PAUSED),
-            Self::TurnActive(_) => (ErrorKind::FailedPrecondition, codes::BOT_TURN_ACTIVE),
+            Self::AtCapacity | Self::TurnActive(_) => {
+                (ErrorKind::FailedPrecondition, codes::BOT_TURN_ACTIVE)
+            }
             Self::ModelNotReady(error) => return error.into_domain_error(),
             Self::Store(_) | Self::Id(_) | Self::Context(_) => (ErrorKind::Internal, ""),
         };

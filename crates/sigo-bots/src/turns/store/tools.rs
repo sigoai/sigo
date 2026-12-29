@@ -182,12 +182,13 @@ impl TurnStore {
                 if query_bot_by_id(&tx, &input.bot_id)?.is_none() {
                     return Ok(None);
                 }
+                let conversation = super::turn_conversation(&tx, &input.bot_id, &input.turn_id)?;
                 let payload =
                     crate::turn_machine::card_payload_for_turn(input.card_payload, &input.turn_id);
                 let (created_card, card) = create_or_dedupe_card_tx(
                     &tx,
                     &input.bot_id,
-                    &crate::store::main_conversation(&tx, &input.bot_id)?,
+                    &conversation,
                     "guardrail",
                     &input.intent_hash,
                     &payload,
@@ -200,7 +201,7 @@ impl TurnStore {
                     bot_id, conversation_id, pi_tool_call_id, turn_id, tool_name, effect_class,
                     args_json, args_hash, status, result_json, task_id, signal_key, card_id,
                     tainted_at_call, updated_at
-                 ) VALUES (?1, (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND scope = 'main'), ?2, ?3, ?4, ?5, ?6, ?7, 'parked', NULL, NULL, ?8, ?9, ?10, ?11)
+                 ) VALUES (?1, ?12, ?2, ?3, ?4, ?5, ?6, ?7, 'parked', NULL, NULL, ?8, ?9, ?10, ?11)
                  ON CONFLICT (conversation_id, pi_tool_call_id) DO UPDATE SET
                     status = 'parked',
                     signal_key = excluded.signal_key,
@@ -218,6 +219,7 @@ impl TurnStore {
                         card.id.as_str(),
                         i32::from(input.tainted_at_call),
                         input.now_ms,
+                        conversation.as_str(),
                     ],
                 )?;
 
@@ -227,12 +229,13 @@ impl TurnStore {
                      parked_card_id = ?1,
                      parked_call_id = ?2,
                      updated_at = ?3
-                 WHERE id = ?4 AND conversation_id IN (SELECT id FROM bot_conversations WHERE scope = 'main')",
+                 WHERE id = ?4 AND conversation_id = ?5",
                     params![
                         card.id.as_str(),
                         input.call_id.as_str(),
                         input.now_ms,
-                        input.turn_id.as_str()
+                        input.turn_id.as_str(),
+                        conversation.as_str()
                     ],
                 )?;
 

@@ -228,6 +228,7 @@ pub async fn serve_runtime_unix_stream(
 }
 
 async fn resume_schedules(
+    lifecycle: &RuntimeLifecycle,
     state_dir: &std::path::Path,
     bots: Option<&BotsServices>,
     routines: Option<&Arc<RoutinesServiceState>>,
@@ -237,7 +238,34 @@ async fn resume_schedules(
             bots: Arc::downgrade(&bots.state),
             state_dir: state_dir.to_owned(),
         }));
+        let mut events = bots.state.subscribe_events();
         routines.resume_schedules().await;
+        let routines = Arc::clone(routines);
+        let token = lifecycle.runtime_token.clone();
+        lifecycle.tracker.spawn(async move {
+            use tokio::sync::broadcast::error::RecvError;
+            loop {
+                let event = tokio::select! {
+                    biased;
+                    () = token.cancelled() => break,
+                    event = events.recv() => event,
+                };
+                let retry = match event {
+                    Err(RecvError::Closed) => break,
+                    Err(RecvError::Lagged(_)) => true,
+                    Ok(event) => matches!(
+                        event.kind.as_str(),
+                        "bots_updated"
+                            | "model_readiness_updated"
+                            | "turn_finished"
+                            | "decision_card_updated"
+                    ),
+                };
+                if retry {
+                    routines.retry_waiting().await;
+                }
+            }
+        });
     }
 }
 
@@ -477,6 +505,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         database.chat_apps.ready().map(|()| sqlite.clone()),
     );
     resume_schedules(
+        &lifecycle,
         &config.state_dir,
         bots_services.ready(),
         routines_state.ready(),

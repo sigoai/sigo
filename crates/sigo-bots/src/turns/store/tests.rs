@@ -804,3 +804,237 @@ async fn a_chat_message_goes_on_once_after_a_restart_unless_a_cli_began_it() {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
+
+#[tokio::test]
+async fn routine_decisions_release_shared_capacity_and_stay_out_of_main() {
+    let dir = std::env::temp_dir().join(format!("sigo-routine-{}", Uuid::new_v4()));
+    ensure_private_dir(&dir).unwrap();
+    let bots = BotStore::open_in_state_dir(&dir).await.unwrap();
+    seed_test_bot(&bots, "bot_1").await;
+    let bot = "bot_1".parse().unwrap();
+    let store = TurnStore::new(bots.sqlite().clone());
+    let path = dir.join("bots.sqlite");
+    store.sqlite().write_async(move |conn| {
+        sigo_store::rehearse_and_apply(&path,conn,&sigo_routines::schema_plan())?;
+        for i in 1..=4 {
+            conn.execute("INSERT INTO routine_routines (id,environment_id,bot_id,name,instructions,trigger_kind,trigger_json,created_at,updated_at)
+             VALUES (?1,'env_test','bot_1','Digest','Check','schedule','{}',1000,1000)", [format!("rtn_{i}")])?;
+        }
+        for i in 1..=4 {
+            conn.execute("INSERT INTO routine_hits (id,operation_id,routine_id,bot_id,turn_id,conversation_id,name,instructions,trigger_kind,trigger_summary,trigger_input,manual,scheduled_for,created_at,tainted,status)
+              VALUES (?1,?1,?2,'bot_1',?1,?1,'Digest','Check','schedule','Digest','',0,1000,1000,0,'waiting')", [format!("turn_{i}"),format!("rtn_{i}")])?;
+        }
+        Ok(())
+    }).await.unwrap();
+    let hit = |i| InsertUserTurnInput {
+        routine_context: Some("Check".into()),
+        conversation_id: format!("turn_{i}").parse().unwrap(),
+        speaker: None,
+        bot_id: "bot_1".parse().unwrap(),
+        turn_id: format!("turn_{i}").parse().unwrap(),
+        operation_id: format!("turn_{i}").parse().unwrap(),
+        display_text: "Check".into(),
+        source: crate::MessageSource::TrustedDevice,
+        quote: None,
+        prompt_text: "Check".into(),
+        tainted: false,
+        taint_source: None,
+        reply_to_card_id: None,
+        reply_to_title: None,
+        reply: crate::turns::TurnReply::Always,
+        now_ms: 2000,
+    };
+    for i in 1..=3 {
+        store
+            .insert_user_turn_and_message(hit(i))
+            .await
+            .unwrap()
+            .accepted()
+            .unwrap();
+    }
+    insert_turn(&store, "turn_main", false, 2000).await;
+    assert_eq!(
+        store
+            .get_turn(&"turn_main".parse().unwrap())
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        "running"
+    );
+    assert!(matches!(
+        store.insert_user_turn_and_message(hit(4)).await.unwrap(),
+        UserTurnAdmission::AtCapacity
+    ));
+    store
+        .settle_turn_done(&bot, &hit(1).turn_id, "Done", &[], 10, 2010)
+        .await
+        .unwrap()
+        .unwrap();
+    store
+        .insert_user_turn_and_message(hit(4))
+        .await
+        .unwrap()
+        .accepted()
+        .unwrap();
+    let state = store
+        .load_conversation_state(&hit(4).conversation_id)
+        .await
+        .unwrap()
+        .unwrap();
+    let (_, effects) = step(
+        state,
+        TurnEvent::ToolCall {
+            turn_id: hit(4).turn_id,
+            call_id: "call_send".parse().unwrap(),
+            tool_name: "send".into(),
+            effect: ToolEffect::ExternalSend,
+            args: serde_json::json!({}),
+            approved_for_call: false,
+            expires_at: None,
+        },
+        UnixMs(2020),
+    )
+    .unwrap();
+    for effect in effects {
+        store.apply_turn_effect(&effect).await.unwrap();
+    }
+    let parked = store
+        .load_conversation_state(&hit(4).conversation_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(parked.cards.len(), 1);
+    assert_eq!(
+        bots.get_bot(&bot).await.unwrap().unwrap().needs_you_count,
+        1
+    );
+    store.sqlite().write_async(|conn| {
+        conn.execute("INSERT INTO routine_hits (id,operation_id,routine_id,bot_id,turn_id,conversation_id,name,instructions,trigger_kind,trigger_summary,trigger_input,manual,scheduled_for,created_at,tainted,status)
+              VALUES ('turn_5','turn_5','rtn_4','bot_1','turn_5','turn_5','Digest','Check','schedule','Digest','',0,2020,2020,0,'waiting')", [])?;
+        Ok(())
+    }).await.unwrap();
+    store
+        .insert_user_turn_and_message(hit(5))
+        .await
+        .unwrap()
+        .accepted()
+        .unwrap();
+    assert_eq!(
+        store
+            .get_decision_card(&parked.cards[0].id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        "superseded"
+    );
+    assert_eq!(
+        bots.get_bot(&bot).await.unwrap().unwrap().needs_you_count,
+        0
+    );
+    let card = store
+        .park_turn_for_decision(ParkTurnDecisionInput {
+            bot_id: bot.clone(),
+            turn_id: hit(5).turn_id,
+            call_id: "call_next".parse().unwrap(),
+            tool_name: "send".into(),
+            effect: ToolEffect::ExternalSend,
+            args_json: "{}".into(),
+            args_hash: "hash".into(),
+            tainted_at_call: false,
+            signal_key: "gate:turn_5".into(),
+            intent_hash: "send".into(),
+            card_payload: serde_json::json!({}),
+            expires_at: None,
+            now_ms: 2030,
+        })
+        .await
+        .unwrap()
+        .unwrap()
+        .card;
+    // Changing to a webhook keeps the earlier pending decision independent.
+    store.sqlite().write_async(|conn| {
+        conn.execute("INSERT INTO routine_hits (id,operation_id,routine_id,bot_id,turn_id,conversation_id,name,instructions,trigger_kind,trigger_summary,trigger_input,manual,scheduled_for,created_at,tainted,status)
+              VALUES ('turn_6','turn_6','rtn_4','bot_1','turn_6','turn_6','Digest','Check','webhook','Digest','',0,2031,2031,1,'waiting')", [])?;
+        Ok(())
+    }).await.unwrap();
+    store
+        .insert_user_turn_and_message(hit(6))
+        .await
+        .unwrap()
+        .accepted()
+        .unwrap();
+    store
+        .settle_turn_done(&bot, &hit(2).turn_id, "Done", &[], 10, 2035)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut reply = hit(7);
+    reply.routine_context = None;
+    reply.conversation_id = hit(2).conversation_id;
+    store
+        .insert_user_turn_and_message(reply)
+        .await
+        .unwrap()
+        .accepted()
+        .unwrap();
+    store
+        .settle_turn_done(&bot, &hit(7).turn_id, "Thanks", &[], 10, 2039)
+        .await
+        .unwrap()
+        .unwrap();
+    store
+        .sqlite()
+        .write_async(move |conn| {
+            let tx = conn.transaction()?;
+            assert!(TurnStore::remove_routine_conversation_tx(
+                &tx,
+                &hit(1).conversation_id,
+                false
+            )?);
+            assert!(!TurnStore::remove_routine_conversation_tx(
+                &tx,
+                &hit(2).conversation_id,
+                false
+            )?);
+            assert!(!TurnStore::remove_routine_conversation_tx(
+                &tx,
+                &hit(5).conversation_id,
+                false
+            )?);
+            tx.commit()?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert!(
+        store
+            .load_conversation_state(&hit(1).conversation_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let answer = serde_json::json!({"decision":"reject"});
+    assert!(matches!(
+        store
+            .answer_decision_card(&bot, &card.id, 1, &answer, "Mac", 2040, None)
+            .await
+            .unwrap(),
+        AnswerCardOutcome::Answered {
+            resume_parked: true,
+            ..
+        }
+    ));
+    assert!(store.next_turn_goes_on(&bot, 2045).await.unwrap().is_none());
+    store
+        .settle_turn_done(&bot, &hit(6).turn_id, "Done", &[], 10, 2048)
+        .await
+        .unwrap()
+        .unwrap();
+    let (resumed, _) = store.next_turn_goes_on(&bot, 2050).await.unwrap().unwrap();
+    assert_eq!(resumed.id, hit(5).turn_id);
+    assert_eq!(resumed.conversation_id, hit(5).conversation_id);
+    bots.close().await;
+    std::fs::remove_dir_all(dir).unwrap();
+}

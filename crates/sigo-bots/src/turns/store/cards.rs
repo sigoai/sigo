@@ -204,7 +204,7 @@ impl TurnStore {
                 let resume_parked = settled.kind == "guardrail" && tx.query_row(
                     "SELECT EXISTS (SELECT 1 FROM bot_turns
                      WHERE conversation_id = ?1 AND status = 'parked_decision' AND parked_card_id = ?2)",
-                    params![crate::store::main_conversation(&tx, &bot_id)?.as_str(), card_id.as_str()],
+                    params![settled.conversation_id.as_str(), card_id.as_str()],
                     |row| row.get::<_, bool>(0),
                 )?;
 

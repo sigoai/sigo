@@ -25,6 +25,8 @@ use sigo_types::secret::SecretString;
 use crate::condition::create_uninitialized_condition_state;
 use crate::crypto::RoutineVault;
 
+mod admission;
+pub use admission::{admit_turn_tx, share_routine_tx};
 mod rows;
 mod webhooks;
 use rows::{
@@ -321,6 +323,11 @@ const ROUTINES_MIGRATIONS: &[Migration] = &[
         version: 6,
         name: "hit_outcomes",
         sql: include_str!("outcomes.sql"),
+    },
+    Migration {
+        version: 7,
+        name: "admission",
+        sql: include_str!("admission.sql"),
     },
 ];
 
@@ -798,6 +805,7 @@ impl RoutineStore {
 
     pub(crate) async fn delete_routine(
         &self,
+        starter: Option<std::sync::Arc<dyn crate::RoutineTurnPort>>,
         routine_id: &RoutineId,
         expected_version: Option<u32>,
         now_ms: i64,
@@ -821,6 +829,7 @@ impl RoutineStore {
                 {
                     return Ok(Err(CasFailure::VersionConflict));
                 }
+                admission::prune_tx(&tx, &routine_id, starter.as_deref(), true)?;
                 invalidate_proposals_tx(&tx, &routine_id, now_ms)?;
                 let changed = if let Some(exp) = expected_version {
                     tx.execute(

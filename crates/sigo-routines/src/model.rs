@@ -205,6 +205,9 @@ pub struct RecentReport {
 pub enum HitState {
     Working,
     WaitingForModel,
+    WaitingForCapacity,
+    WaitingForDecision,
+    Superseded,
     NothingToReport,
     Reported(String),
     Failed { reason: String, next_step: String },

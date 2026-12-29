@@ -241,6 +241,10 @@ Sections 2 to 4 describe what runs today. The Host identifies the calling agent 
 
 ### Routine hits and turns
 
+Main reserves one Bot turn slot. Routine and Outside conversations share the other three. A hit waits for a ready Bot model (the owner can choose one in Models), a shared slot, or the previous Routine turn to finish. Only the latest waiting Schedule or Condition hit survives. Waiting does not count as a failure. Paused Bots do not start hits.
+
+A turn waiting for an owner decision releases its slot. Admission of a newer Schedule or Condition hit supersedes earlier unanswered cards for that Routine and ends the corresponding first turns. Webhook cards remain independent. Each Routine keeps its latest 100 hits and conversations plus those with a pending decision or an owner reply. Deleting the Routine removes the retained conversations too (P1, P2).
+
 The `routines` context owns each Routine hit, its operation ID, due time, instructions and report. It reserves the first turn and conversation IDs in the same transaction that advances the schedule. A repeated wake for the same scheduled time finds the existing operation. After downtime, Sigo advances from the current time and tells the Bot when the hit was originally due.
 
 The Runtime implements `RoutineTurnPort` by calling `bots`, which owns the private Routine conversation and its turns. The first turn uses the Bot model. The transaction that ends this turn records the final reply as the report and evaluates push suppression. A report marks the Bot unread without creating a decision. See [ADR-0122](./adr/0122-routine-conversations.md) (P2, P4).

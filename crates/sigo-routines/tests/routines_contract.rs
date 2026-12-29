@@ -677,6 +677,16 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
     assert!(detail.routine.unwrap().next_run_at > clock.now().0);
     {
         let calls = starts.0.lock().unwrap();
+        assert!(
+            calls
+                .iter()
+                .any(|turn| turn.instructions == "Alert on dirty repo."
+                    && turn.context.contains("Trigger: Condition"))
+        );
+        let calls = calls
+            .iter()
+            .filter(|turn| turn.instructions == "Run every 5 min.")
+            .collect::<Vec<_>>();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].instructions, "Run every 5 min.");
         assert_eq!(calls[0].turn_id.as_str(), detail.hits[0].turn_id);
@@ -1189,15 +1199,41 @@ async fn a_moved_webhook_routine_rejects_deliveries_until_its_secret_is_entered_
 }
 
 #[derive(Default)]
-struct FakeStarter(Mutex<Vec<sigo_routines::RoutineTurn>>);
+struct FakeStarter(
+    Mutex<Vec<sigo_routines::RoutineTurn>>,
+    Mutex<Option<&'static str>>,
+);
 
 impl sigo_routines::RoutineTurnPort for FakeStarter {
+    fn awaits_decision(
+        &self,
+        _db: &rusqlite::Connection,
+        _bot: &BotId,
+        _turn: &sigo_types::id::TurnId,
+    ) -> Result<bool, sigo_store::StoreError> {
+        Ok(false)
+    }
+    fn remove_conversation_tx(
+        &self,
+        _tx: &rusqlite::Transaction<'_>,
+        _conversation: &sigo_types::id::ConversationId,
+        _deleting: bool,
+    ) -> Result<bool, sigo_store::StoreError> {
+        Ok(true)
+    }
     fn require_recovery(&self) -> std::io::Result<()> {
         Ok(())
     }
 
     fn start(&self, turn: sigo_routines::RoutineTurn) -> BoxFuture<'_, Result<(), DomainError>> {
         Box::pin(async move {
+            if let Some(code) = *self.1.lock().unwrap() {
+                return Err(DomainError::new(
+                    ErrorKind::FailedPrecondition,
+                    code,
+                    "Waiting.",
+                ));
+            }
             self.0.lock().unwrap().push(turn);
             Ok(())
         })
@@ -1242,5 +1278,259 @@ async fn startup_replays_the_recorded_schedule_hit_with_its_original_due_time_on
     assert_eq!(calls[0].instructions, "Check inbox");
     drop(calls);
     drop(restarted);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn only_the_latest_waiting_schedule_starts_when_the_model_recovers() {
+    let root = std::env::temp_dir().join(format!("sigo-replay-{}", Uuid::new_v4()));
+    sigo_store::ensure_private_dir(&root).unwrap();
+    let clock = Arc::new(FakeClock::new(base_time()));
+    let state = open_state(&root, &clock, true).await;
+    let bot: BotId = "bot_replay".parse().unwrap();
+    let create = serde_json::json!({"name":"Digest","instructions":"Check inbox","trigger":{"kind":"schedule","cron":"0 9 * * *"},"enabled":true});
+    state
+        .propose_create_from_tool(&bot, &create, |_, _| {
+            Box::pin(std::future::ready(Ok("create-card".parse().unwrap())))
+        })
+        .await
+        .unwrap();
+    state
+        .apply_proposal_by_card_id(&"create-card".parse().unwrap())
+        .await
+        .unwrap();
+    let routine = state.list_routines_for_bot(&bot).await.unwrap().remove(0);
+    let due = routine.next_run_at.unwrap();
+
+    let starts = Arc::new(FakeStarter::default());
+    *starts.1.lock().unwrap() = Some(codes::MODEL_NOT_READY);
+    state.set_turn_starter(Arc::<FakeStarter>::clone(&starts));
+    let latest = due + 86_400_000;
+    for at in [due, latest] {
+        clock.set(UnixMs(at));
+        state.tick_due_work().await;
+    }
+    let client = rpc_client(&state);
+    let detail = client
+        .get_routine(
+            &GetRoutineRequest {
+                routine_id: routine.id.to_string(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(detail.hits.len(), 1);
+    assert_eq!(detail.hits[0].scheduled_for, latest);
+    assert_eq!(
+        detail.hits[0].state,
+        Some(sigo_protocol::routines::v1::routine_hit::State::Waiting(
+            sigo_protocol::routines::v1::RoutineWaitReason::Model as i32
+        ))
+    );
+    *starts.1.lock().unwrap() = Some(codes::BOT_TURN_ACTIVE);
+    let paused = open_state(&root, &clock, false).await;
+    paused.set_turn_starter(Arc::<FakeStarter>::clone(&starts));
+    let manual = rpc_client(&paused)
+        .run_routine_now(
+            &RunRoutineNowRequest {
+                routine_id: routine.id.to_string(),
+                trigger_summary: String::new(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(!manual.executed && manual.hit.is_none());
+    paused.tick_due_work().await;
+    assert!(starts.0.lock().unwrap().is_empty());
+    drop(paused);
+    state.tick_due_work().await;
+    let blocked = client
+        .get_routine(
+            &GetRoutineRequest {
+                routine_id: routine.id.to_string(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        blocked.hits[0].state,
+        Some(sigo_protocol::routines::v1::routine_hit::State::Waiting(
+            sigo_protocol::routines::v1::RoutineWaitReason::Capacity as i32
+        ))
+    );
+    *starts.1.lock().unwrap() = None;
+    state.tick_due_work().await;
+    assert_eq!(starts.0.lock().unwrap().len(), 1);
+    assert_eq!(
+        starts.0.lock().unwrap()[0].turn_id.as_str(),
+        detail.hits[0].turn_id
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+struct ScriptedTurns {
+    db: std::path::PathBuf,
+    parked: std::sync::atomic::AtomicBool,
+    pinned: Mutex<Option<String>>,
+    removed: Mutex<Vec<String>>,
+}
+
+impl sigo_routines::RoutineTurnPort for ScriptedTurns {
+    fn awaits_decision(
+        &self,
+        _db: &rusqlite::Connection,
+        _bot: &BotId,
+        _turn: &sigo_types::id::TurnId,
+    ) -> Result<bool, sigo_store::StoreError> {
+        Ok(self.parked.load(Ordering::SeqCst))
+    }
+    fn remove_conversation_tx(
+        &self,
+        _tx: &rusqlite::Transaction<'_>,
+        conversation: &sigo_types::id::ConversationId,
+        force: bool,
+    ) -> Result<bool, sigo_store::StoreError> {
+        if !force && self.pinned.lock().unwrap().as_deref() == Some(conversation.as_str()) {
+            return Ok(false);
+        }
+        self.removed.lock().unwrap().push(conversation.to_string());
+        Ok(true)
+    }
+
+    fn require_recovery(&self) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn start(&self, turn: sigo_routines::RoutineTurn) -> BoxFuture<'_, Result<(), DomainError>> {
+        Box::pin(async move {
+            let mut conn = rusqlite::Connection::open(&self.db).unwrap();
+            let tx = conn.transaction().unwrap();
+            let admitted = sigo_routines::admit_turn_tx(
+                &tx,
+                &turn.bot_id,
+                &turn.turn_id,
+                base_time().0,
+                |_, replace| {
+                    assert!(replace);
+                    Ok(self.parked.swap(false, Ordering::SeqCst))
+                },
+            )
+            .unwrap();
+            if !admitted {
+                return Err(DomainError::new(
+                    ErrorKind::FailedPrecondition,
+                    codes::BOT_TURN_ACTIVE,
+                    "Waiting for another turn.",
+                ));
+            }
+            tx.commit().unwrap();
+            Ok(())
+        })
+    }
+}
+
+#[tokio::test]
+async fn newer_schedule_waits_for_work_but_replaces_an_unanswered_decision() {
+    use sigo_protocol::routines::v1::{RoutineWaitReason, routine_hit::State};
+    let root = std::env::temp_dir().join(format!("sigo-wait-{}", Uuid::new_v4()));
+    sigo_store::ensure_private_dir(&root).unwrap();
+    let clock = Arc::new(FakeClock::new(base_time()));
+    let state = open_state(&root, &clock, true).await;
+    let turns = Arc::new(ScriptedTurns {
+        db: root.join("bots.sqlite"),
+        parked: false.into(),
+        pinned: Mutex::default(),
+        removed: Mutex::default(),
+    });
+    state.set_turn_starter(Arc::<ScriptedTurns>::clone(&turns));
+    let client = rpc_client(&state);
+    let routine = client
+        .create_routine(
+            &CreateRoutineRequest {
+                bot_id: "bot_test1".into(),
+                name: "Digest".into(),
+                instructions: "Check".into(),
+                trigger: Some(RoutineTriggerInput {
+                    trigger: Some(InputTrigger::Schedule(ScheduleTrigger {
+                        schedule_kind: "cron".into(),
+                        cron: "0 9 * * *".into(),
+                        timezone: "UTC".into(),
+                        ..Default::default()
+                    })),
+                }),
+                has_enabled: true,
+                enabled: true,
+                ..Default::default()
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap()
+        .routine
+        .unwrap();
+    let get = GetRoutineRequest {
+        routine_id: routine.id,
+    };
+    for i in 0..3 {
+        clock.set(UnixMs(routine.next_run_at + 86_400_000 * i));
+        state.tick_due_work().await;
+    }
+    let detail = client
+        .get_routine(&get, RpcCallOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(detail.hits.len(), 2);
+    assert_eq!(
+        detail.hits[0].state,
+        Some(State::Waiting(RoutineWaitReason::Capacity as i32))
+    );
+    assert_eq!(detail.hits[1].state, Some(State::Working(true)));
+    turns.parked.store(true, Ordering::SeqCst);
+    let waiting = client
+        .get_routine(&get, RpcCallOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        waiting.hits[1].state,
+        Some(State::Waiting(RoutineWaitReason::Decision as i32))
+    );
+    state.retry_waiting().await;
+    let detail = client
+        .get_routine(&get, RpcCallOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(detail.hits[0].state, Some(State::Working(true)));
+    assert_eq!(detail.hits[1].state, Some(State::Superseded(true)));
+    let protected = detail.hits[1].conversation_id.clone();
+    *turns.pinned.lock().unwrap() = Some(protected.clone());
+    for i in 3..103 {
+        turns.parked.store(true, Ordering::SeqCst);
+        clock.set(UnixMs(routine.next_run_at + 86_400_000 * i));
+        state.tick_due_work().await;
+    }
+    assert_eq!(
+        *turns.removed.lock().unwrap(),
+        vec![detail.hits[0].conversation_id.clone()]
+    );
+    let retained = client
+        .get_routine(&get, RpcCallOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(retained.hits.len(), 101);
+    assert_eq!(retained.hits.last().unwrap().conversation_id, protected);
+    client
+        .delete_routine(
+            &DeleteRoutineRequest {
+                routine_id: get.routine_id,
+                ..Default::default()
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(turns.removed.lock().unwrap().contains(&protected));
     fs::remove_dir_all(root).unwrap();
 }

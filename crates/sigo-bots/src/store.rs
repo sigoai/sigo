@@ -60,7 +60,7 @@ pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &BotId) -> Resu
 pub(crate) const CAN_GO_ON_SQL: &str = "FROM bot_turns t
     JOIN bot_decision_cards c ON c.id = t.parked_card_id AND c.conversation_id = t.conversation_id
     JOIN bot_bots b ON b.id = t.bot_id
-    JOIN bot_conversations main ON main.id = t.conversation_id AND main.scope = 'main'
+    JOIN bot_conversations owner ON owner.id = t.conversation_id AND owner.kind = 'owner'
     WHERE t.status = 'parked_decision' AND ((c.kind = 'connector' AND c.status != 'pending')
            OR (c.kind = 'guardrail' AND c.status = 'answered'))
       AND b.status = 'active'";

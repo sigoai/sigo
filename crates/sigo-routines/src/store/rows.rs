@@ -267,6 +267,8 @@ pub(super) fn map_hit_row(row: &Row<'_>) -> rusqlite::Result<RoutineHit> {
                 next_step: row.get(16)?,
             },
             "working" => crate::model::HitState::Working,
+            "capacity" => crate::model::HitState::WaitingForCapacity,
+            "superseded" => crate::model::HitState::Superseded,
             "waiting" => crate::model::HitState::WaitingForModel,
             _ => return Err(rusqlite::Error::InvalidQuery),
         },

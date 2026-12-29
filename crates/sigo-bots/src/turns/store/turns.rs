@@ -30,7 +30,7 @@ pub(super) fn owner_idle(conn: &Connection, bot: &BotId) -> Result<bool, StoreEr
 const MAX_CONCURRENT_TURNS: u32 = 4;
 const SHARED_SLOTS: u32 = MAX_CONCURRENT_TURNS - 1;
 
-fn shared_slots(conn: &Connection, bot: &BotId) -> Result<u32, StoreError> {
+pub(super) fn shared_slots(conn: &Connection, bot: &BotId) -> Result<u32, StoreError> {
     let used: u32 = conn.query_row(
         "SELECT COUNT(*) FROM bot_turns t JOIN bot_conversations c ON c.id = t.conversation_id WHERE t.bot_id = ?1 AND c.scope IS NOT 'main'
          AND status IN ('running', 'compacting')",
@@ -422,6 +422,12 @@ impl TurnStore {
                         "SELECT EXISTS (SELECT 1 FROM bot_turns t JOIN bot_conversations c ON c.id = t.conversation_id WHERE t.bot_id = ?1 AND c.scope IS NOT 'main' AND status = 'queued')",
                         [input.bot_id.as_str()], |row| row.get::<_, bool>(0)
                     )?);
+                    if input.routine_context.is_some() && (queued || !sigo_routines::admit_turn_tx(
+                        &tx, &input.bot_id, &turn_id, input.now_ms,
+                        |previous, replace| super::routine::parked_decision(&tx, &input.bot_id, previous, replace, input.now_ms),
+                    )?) {
+                        return Ok(super::UserTurnAdmission::AtCapacity);
+                    }
                 tx.execute(
                     "INSERT INTO bot_turns (
                     id, bot_id, conversation_id, operation_id, kind, status, tainted, taint_source,

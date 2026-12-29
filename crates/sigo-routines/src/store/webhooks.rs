@@ -17,6 +17,7 @@ pub(crate) struct PendingHit {
     pub manual: bool,
     pub scheduled_for: i64,
     pub summary: String,
+    pub condition: bool,
     pub turn: crate::RoutineTurn,
 }
 
@@ -420,8 +421,15 @@ impl RoutineStore {
             if inserted == 0 {
                 return Ok(false);
             }
-            if let Some(starter) = starter {
+            if let Some(starter) = &starter {
                 starter.require_recovery()?;
+            }
+            if matches!(hit.trigger_kind.as_str(), "schedule" | "condition") {
+                tx.execute(
+                    "DELETE FROM routine_hits WHERE routine_id = ?1
+                       AND trigger_kind IN ('schedule','condition') AND status IN ('waiting','capacity')",
+                    [hit.routine_id.as_str()],
+                )?;
             }
             tx.execute(
                 "INSERT INTO routine_hits (
@@ -432,6 +440,7 @@ impl RoutineStore {
                     hit.turn_id.as_str(), hit.conversation_id.as_str(), routine.name,
                     routine.instructions, hit.trigger_kind, hit.trigger_summary, trigger_input, hit.manual, hit.scheduled_for, hit.created_at, hit.tainted],
             )?;
+            super::admission::prune_tx(&tx,&hit.routine_id,starter.as_deref(),false)?;
             let (advance, next) = match next_run_at {
                 Patch::Set(next) => (true, next),
                 Patch::Keep => (false, None),
@@ -463,9 +472,9 @@ impl RoutineStore {
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
                     "SELECT id, routine_id, name, manual, scheduled_for, trigger_summary,
-                        operation_id, bot_id, turn_id, conversation_id, instructions
+                        operation_id, bot_id, turn_id, conversation_id, instructions, trigger_kind = 'condition'
                  FROM routine_hits
-                 WHERE status = 'waiting' AND (trigger_kind = 'schedule' OR manual)
+                 WHERE status IN ('waiting','capacity') AND (trigger_kind IN ('schedule','condition') OR manual)
                    AND (?1 IS NULL OR id = ?1) ORDER BY rowid",
                 )?;
                 let rows = stmt.query_map(
@@ -479,6 +488,7 @@ impl RoutineStore {
                             manual: row.get(3)?,
                             scheduled_for: row.get(4)?,
                             summary: row.get(5)?,
+                            condition: row.get(11)?,
                             turn: crate::RoutineTurn {
                                 operation_id: row_id(row, 6)?,
                                 bot_id: row_id(row, 7)?,
@@ -495,9 +505,13 @@ impl RoutineStore {
             .await
     }
 
-    pub(crate) async fn started(&self, id: sigo_types::id::RoutineHitId) -> Result<(), StoreError> {
+    pub(crate) async fn record_admission(
+        &self,
+        id: sigo_types::id::RoutineHitId,
+        status: &'static str,
+    ) -> Result<(), StoreError> {
         self.sqlite.write_async(move |conn| {
-            conn.execute("UPDATE routine_hits SET status = 'working' WHERE id = ?1 AND status = 'waiting'", [id.as_str()])?;
+            conn.execute("UPDATE routine_hits SET status = ?2 WHERE id = ?1 AND status IN ('waiting','capacity') AND status != ?2", [id.as_str(), status])?;
             Ok(())
         }).await
     }
@@ -543,7 +557,7 @@ impl RoutineStore {
     pub(crate) async fn list_recent_hits(
         &self,
         routine_id: &RoutineId,
-        limit: u32,
+        starter: Option<std::sync::Arc<dyn crate::RoutineTurnPort>>,
     ) -> Result<Vec<RoutineHit>, StoreError> {
         let routine_id = routine_id.to_owned();
         self.sqlite
@@ -553,13 +567,17 @@ impl RoutineStore {
                         report, tainted, push_suppressed_reason, created_at, conversation_id, scheduled_for, manual, status, finished_at, failure_reason, next_step
                  FROM routine_hits
                  WHERE routine_id = ?1
-                 ORDER BY created_at DESC
-                 LIMIT ?2",
+                 ORDER BY created_at DESC, rowid DESC",
                 )?;
-                let rows = stmt.query_map(params![routine_id.as_str(), limit], map_hit_row)?;
+                let rows = stmt.query_map([routine_id.as_str()], map_hit_row)?;
                 let mut out = Vec::new();
                 for r in rows {
-                    out.push(r?);
+                    let mut hit = r?;
+                    if hit.state == crate::HitState::Working && let Some(port) = &starter
+                        && port.awaits_decision(conn,&hit.bot_id,&hit.turn_id)? {
+                        hit.state = crate::HitState::WaitingForDecision;
+                    }
+                    out.push(hit);
                 }
                 Ok(out)
             })

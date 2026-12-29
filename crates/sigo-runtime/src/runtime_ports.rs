@@ -244,6 +244,22 @@ pub(crate) struct RoutineStarter {
 }
 
 impl sigo_routines::RoutineTurnPort for RoutineStarter {
+    fn awaits_decision(
+        &self,
+        db: &rusqlite::Connection,
+        bot: &BotId,
+        turn: &TurnId,
+    ) -> Result<bool, StoreError> {
+        sigo_bots::TurnStore::awaits_decision(db, bot, turn)
+    }
+    fn remove_conversation_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        conversation: &sigo_types::id::ConversationId,
+        deleting: bool,
+    ) -> Result<bool, StoreError> {
+        sigo_bots::TurnStore::remove_routine_conversation_tx(tx, conversation, deleting)
+    }
     fn require_recovery(&self) -> std::io::Result<()> {
         sigo_host_state::set_routine_recovery(&self.state_dir, true)
     }

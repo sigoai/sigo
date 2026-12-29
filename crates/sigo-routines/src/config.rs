@@ -40,6 +40,19 @@ pub struct RoutineTurn {
 pub trait RoutineTurnPort: Send + Sync {
     /// Called on the SQLite writer before committing a new hit.
     fn require_recovery(&self) -> std::io::Result<()>;
+    fn awaits_decision(
+        &self,
+        db: &rusqlite::Connection,
+        bot: &BotId,
+        turn: &sigo_types::id::TurnId,
+    ) -> Result<bool, sigo_store::StoreError>;
+    /// Return false to preserve a conversation with owner participation or pending decisions.
+    fn remove_conversation_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        conversation: &sigo_types::id::ConversationId,
+        deleting: bool,
+    ) -> Result<bool, sigo_store::StoreError>;
     fn start(&self, turn: RoutineTurn) -> sigo_types::BoxFuture<'_, Result<(), DomainError>>;
 }
 

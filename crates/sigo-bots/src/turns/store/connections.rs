@@ -14,7 +14,7 @@ use crate::turn_machine::{
 };
 use rusqlite::{Connection, params};
 use sigo_store::row_id;
-use sigo_types::id::{BotId, ConversationId, DecisionCardId};
+use sigo_types::id::{BotId, ConversationId, DecisionCardId, TurnId};
 use sigo_types::time::UnixMs;
 
 /// What became of a call that needs a connection.
@@ -51,13 +51,40 @@ fn stored_item(
 ) -> Result<BotConversationItem, StoreError> {
     Ok(conn.query_row(
         "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
-         FROM bot_conversation_items WHERE id = ?1 AND conversation_id = ?2",
-        params![
-            item.id.as_str(),
-            crate::store::main_conversation(conn, &item.bot_id)?.as_str()
-        ],
+         FROM bot_conversation_items WHERE id = ?1 AND bot_id = ?2",
+        params![item.id.as_str(), item.bot_id.as_str()],
         map_item_row,
     )?)
+}
+
+fn next_conversation(
+    tx: &rusqlite::Transaction<'_>,
+    bot: &BotId,
+) -> Result<Option<ConversationId>, StoreError> {
+    let slots = super::turns::shared_slots(tx, bot)?;
+    let mut candidates = tx.prepare(&format!(
+        "SELECT t.conversation_id, t.id, t.kind = 'routine' {CAN_GO_ON_SQL} AND t.bot_id = ?1
+         AND (owner.scope = 'main' OR ?2 > 0)
+         AND NOT EXISTS (SELECT 1 FROM bot_turns busy WHERE busy.conversation_id = t.conversation_id
+             AND busy.status IN ('running','compacting'))
+         ORDER BY t.started_at, t.id"
+    ))?;
+    let mut rows = candidates.query(params![bot.as_str(), slots])?;
+    'candidate: while let Some(row) = rows.next()? {
+        if row.get::<_, bool>(2)? {
+            let turn = row_id::<TurnId>(row, 1)?;
+            let mut active = tx.prepare(
+                "SELECT id FROM bot_turns WHERE bot_id=?1 AND kind='routine' AND status IN ('running','compacting','queued')"
+            )?;
+            for other in active.query_map([bot.as_str()], |r| row_id::<TurnId>(r, 0))? {
+                if sigo_routines::share_routine_tx(tx, &turn, &other?)? {
+                    continue 'candidate;
+                }
+            }
+        }
+        return Ok(Some(row_id(row, 0)?));
+    }
+    Ok(None)
 }
 
 impl TurnStore {
@@ -72,7 +99,8 @@ impl TurnStore {
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                let Some(state) = super::machine::load_main_state(&tx, &bot_id)? else {
+                let conversation = super::turn_conversation(&tx, &bot_id, &wait.turn_id)?;
+                let Some(state) = load_conversation_state_conn(&tx, &conversation, "")? else {
                     return Ok(None);
                 };
                 let event = TurnEvent::WaitForConnection(wait);
@@ -122,7 +150,12 @@ impl TurnStore {
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                let Some(state) = super::machine::load_main_state(&tx, &bot_id)? else {
+                let Some(card) = query_card_by_id(&tx, &card_id)?.filter(|c| c.bot_id == bot_id)
+                else {
+                    return Ok(None);
+                };
+                let Some(state) = load_conversation_state_conn(&tx, &card.conversation_id, "")?
+                else {
                     return Ok(None);
                 };
                 let event = TurnEvent::EndConnectionWait {
@@ -230,17 +263,10 @@ impl TurnStore {
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                // A queued wake may already own the slot before the supervisor sees its run.
-                if !super::turns::owner_idle(&tx, &bot_id)?
-                    || !tx.query_row(
-                        &format!("SELECT EXISTS (SELECT 1 {CAN_GO_ON_SQL} AND t.bot_id = ?1)"),
-                        [bot_id.as_str()],
-                        |row| row.get::<_, bool>(0),
-                    )?
-                {
+                let Some(conversation) = next_conversation(&tx, &bot_id)? else {
                     return Ok(None);
-                }
-                let Some(state) = super::machine::load_main_state(&tx, &bot_id)? else {
+                };
+                let Some(state) = load_conversation_state_conn(&tx, &conversation, "")? else {
                     return Ok(None);
                 };
                 let Some(turn_id) = state.next_to_go_on().cloned() else {
@@ -287,7 +313,7 @@ impl TurnStore {
                     "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
                         answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
                  FROM bot_decision_cards
-                 WHERE conversation_id IN (SELECT id FROM bot_conversations WHERE scope = 'main') AND status = 'pending' AND kind = ?1
+                 WHERE conversation_id IN (SELECT id FROM bot_conversations WHERE kind = 'owner') AND status = 'pending' AND kind = ?1
                  ORDER BY created_at ASC, id ASC",
                 )?;
                 let rows = stmt.query_map([CONNECTOR_CARD_KIND], map_card_row)?;

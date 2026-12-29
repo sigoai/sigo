@@ -225,6 +225,13 @@ impl From<RoutineHit> for wire::RoutineHit {
             finished_at: hit.finished_at.unwrap_or_default(),
             state: Some(match hit.state {
                 crate::model::HitState::Working => wire::routine_hit::State::Working(true),
+                crate::model::HitState::Superseded => wire::routine_hit::State::Superseded(true),
+                crate::model::HitState::WaitingForCapacity => {
+                    wire::routine_hit::State::Waiting(wire::RoutineWaitReason::Capacity as i32)
+                }
+                crate::model::HitState::WaitingForDecision => {
+                    wire::routine_hit::State::Waiting(wire::RoutineWaitReason::Decision as i32)
+                }
                 crate::model::HitState::WaitingForModel => {
                     wire::routine_hit::State::Waiting(wire::RoutineWaitReason::Model as i32)
                 }

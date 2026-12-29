@@ -75,6 +75,7 @@ pub struct RoutinesServiceState {
     bots: Arc<dyn BotDirectoryPort>,
     relay: RelayWebhookHttpClient,
     pending_proposal_urls: Arc<Mutex<HashMap<DecisionCardId, (String, RoutineId)>>>,
+    dispatch: Arc<tokio::sync::Mutex<()>>,
     starter: Arc<std::sync::OnceLock<Arc<dyn crate::RoutineTurnPort>>>,
     on_change: Arc<Mutex<Option<RoutineChangeHook>>>,
 }
@@ -96,6 +97,7 @@ impl RoutinesServiceState {
             bots: config.bots,
             relay,
             pending_proposal_urls: Arc::new(Mutex::new(HashMap::new())),
+            dispatch: Arc::default(),
             starter: Arc::default(),
             on_change: Arc::new(Mutex::new(None)),
         };
@@ -277,7 +279,10 @@ impl RoutinesServiceState {
         let Some(routine) = self.store.get_routine(routine_id).await? else {
             return Err(RoutineError::NotFound);
         };
-        let hits = self.store.list_recent_hits(routine_id, 100).await?;
+        let hits = self
+            .store
+            .list_recent_hits(routine_id, self.starter.get().cloned())
+            .await?;
         Ok(RoutineDetail { routine, hits })
     }
 
@@ -494,7 +499,12 @@ impl RoutinesServiceState {
         validate_version(expected_version)?;
         let res = self
             .store
-            .delete_routine(routine_id, expected_version, self.now_ms())
+            .delete_routine(
+                self.starter.get().cloned(),
+                routine_id,
+                expected_version,
+                self.now_ms(),
+            )
             .await?;
         match res {
             Ok(()) => {
