@@ -468,25 +468,28 @@ impl RoutineStore {
                  WHERE status = 'waiting' AND (trigger_kind = 'schedule' OR manual)
                    AND (?1 IS NULL OR id = ?1) ORDER BY rowid",
                 )?;
-                let rows = stmt.query_map([id.as_ref().map(|id| id.as_str())], |row| {
-                    use sigo_store::row_id;
-                    Ok(PendingHit {
-                        id: row_id(row, 0)?,
-                        routine_id: row_id(row, 1)?,
-                        name: row.get(2)?,
-                        manual: row.get(3)?,
-                        scheduled_for: row.get(4)?,
-                        summary: row.get(5)?,
-                        turn: crate::RoutineTurn {
-                            operation_id: row_id(row, 6)?,
-                            bot_id: row_id(row, 7)?,
-                            turn_id: row_id(row, 8)?,
-                            conversation_id: row_id(row, 9)?,
-                            instructions: row.get(10)?,
-                            context: String::new(),
-                        },
-                    })
-                })?;
+                let rows = stmt.query_map(
+                    [id.as_ref().map(sigo_types::id::RoutineHitId::as_str)],
+                    |row| {
+                        use sigo_store::row_id;
+                        Ok(PendingHit {
+                            id: row_id(row, 0)?,
+                            routine_id: row_id(row, 1)?,
+                            name: row.get(2)?,
+                            manual: row.get(3)?,
+                            scheduled_for: row.get(4)?,
+                            summary: row.get(5)?,
+                            turn: crate::RoutineTurn {
+                                operation_id: row_id(row, 6)?,
+                                bot_id: row_id(row, 7)?,
+                                turn_id: row_id(row, 8)?,
+                                conversation_id: row_id(row, 9)?,
+                                instructions: row.get(10)?,
+                                context: String::new(),
+                            },
+                        })
+                    },
+                )?;
                 Ok(rows.collect::<Result<_, _>>()?)
             })
             .await
