@@ -23,3 +23,23 @@ export function syncContractRangeAt(cwd, ref) {
 }
 
 export const serves = ({ oldest, version }, client) => client >= oldest && client <= version;
+
+/** An annotated tag dates the accepted upload, even when the build used an older commit (ADR-0125). */
+export function publishedMobileBuilds(cwd, now = Date.now()) {
+  const cutoff = now - 90 * 24 * 60 * 60 * 1000;
+  const tags = git(cwd, [
+    "for-each-ref",
+    "--sort=-version:refname",
+    "--sort=-creatordate",
+    "--format=%(creatordate:unix) %(refname:short)",
+    "refs/tags/mobile-v*",
+  ]);
+  const builds = [];
+  for (const line of tags.split("\n")) {
+    const [seconds, tag] = line.split(" ");
+    if (!/^mobile-v\d+\.\d+\.\d+-\d+(?:\.\d+)*$/u.test(tag)) continue;
+    if (builds.length && Number(seconds) * 1000 < cutoff) break;
+    builds.push({ tag, contract: syncContractRangeAt(cwd, tag).version });
+  }
+  return builds;
+}

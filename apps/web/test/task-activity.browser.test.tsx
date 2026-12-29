@@ -157,7 +157,8 @@ test.each([
   await readingStarts();
   const before = top(comment);
   show({ height, history: events(6) });
-  expect(activity().getAllByText("Mei")).toHaveLength(7);
+  expect(activity().getAllByText("Codex")).toHaveLength(6);
+  expect(within(comment).getByText("Mei")).toBeVisible();
   await new Promise(requestAnimationFrame);
   expect(top(comment)).toBe(before);
   // Scrolling back shows them: nothing is out of reach.

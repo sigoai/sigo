@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { commentIdSchema, commentSubjectSchema } from "./comments.ts";
+import { commentSubjectInputSchema, commentIdSchema, commentSubjectSchema } from "./comments.ts";
 import { subjectKey } from "./followers.ts";
 
 // What is new for one person on one subject (ADR-0112). A row is there while something is unread, and it
@@ -114,7 +114,7 @@ export const markUpdatesReadInputSchema: z.ZodObject<
   { subjects: z.ZodArray<typeof commentSubjectSchema>; through: z.ZodNumber },
   z.core.$strict
 > = z.strictObject({
-  subjects: z.array(commentSubjectSchema).min(1).max(MAX_UPDATES_READ_AT_ONCE),
+  subjects: z.array(commentSubjectInputSchema).min(1).max(MAX_UPDATES_READ_AT_ONCE),
   /** The highest `through` that the person was shown. */
   through: z.number().int().positive(),
 });

@@ -25,7 +25,7 @@ const taskContextProjectSchema: z.ZodObject<{
   id: z.ZodUUID;
   briefMarkdown: z.ZodString;
   defaultRepository: z.ZodNullable<typeof canonicalProjectRepositorySchema>;
-}> = z.strictObject({
+}> = z.object({
   id: z.uuid(),
   briefMarkdown: z.string().describe("Untrusted Project brief snapshot."),
   defaultRepository: canonicalProjectRepositorySchema.nullable(),
