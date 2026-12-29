@@ -38,9 +38,11 @@ import {
   REVISION_SWEEP,
   REVISION_SWEEP_INTERVAL_MS,
 } from "./collab-rooms-module.ts";
+import { eraseRetired } from "./workspace-branch-erasure.ts";
 import type { RebuildPoint, ReadPage } from "./workspace-rebuild-tables.ts";
 import { rebuildStore } from "./workspace-rebuild.ts";
 import type { WorkspaceRoute } from "./workspace-recovery.ts";
+import { scrubStore } from "./workspace-redaction.ts";
 import { pinStore, readSlice, type CaptureRequest } from "./workspace-store-capture.ts";
 import { WorkspaceStoreWithExplainers } from "./workspace-store-explainers.ts";
 import { applyVerifiedRoster } from "./workspace-store-roster.ts";
@@ -53,7 +55,18 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
   protected abstract now(): number;
   protected abstract ensureMigrated(): Promise<void>;
 
-  private rebuilding = false;
+  protected rebuilding = false;
+  async scrubAccounts(id: string) {
+    const binding = this.ctx.id.name;
+    if (!binding || this.rebuilding) throw new Error("Workspace cleanup pending");
+    const cut = await this.env.WORKSPACE_GRANTS.getByName(id).backupCut(id);
+    if (!cut?.bindings.includes(binding)) throw new Error("Unknown Workspace branch");
+    scrubStore(this.ctx.storage, cut.actors);
+  }
+  async disposeRetired() {
+    if (this.rebuilding) throw new Error("Import pending");
+    await eraseRetired(this.ctx, this.env.WORKSPACE_GRANTS);
+  }
   async rebuildCandidate(frozen: WorkspaceRoute, point: RebuildPoint, read: ReadPage) {
     if (this.rebuilding) throw new Error("Candidate import busy");
     this.rebuilding = true;

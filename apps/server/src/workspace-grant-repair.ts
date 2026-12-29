@@ -8,6 +8,7 @@ import {
 import { z } from "zod";
 
 import { beforeSchema, readGrants } from "./workspace-grant-state.ts";
+import { scrubGrants, erasedAccounts } from "./workspace-redaction.ts";
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const grantsSchema = beforeSchema.extend({
@@ -16,7 +17,6 @@ const grantsSchema = beforeSchema.extend({
   rosterVersion: z.int().positive(),
   members: z
     .array(z.object({ accountId: z.string().min(1), role: workspaceRoleSchema }))
-    .min(1)
     .max(MAX_MEMBERS_PER_WORKSPACE),
 });
 export const installSchema = z.object({
@@ -66,8 +66,9 @@ export function repairTarget(sql: SqlStorage, id: string, state: string, input: 
   if (
     !anchor ||
     input.pointGrants.id !== id ||
-    JSON.stringify(grantsSchema.parse(JSON.parse(anchor.state))) !==
-      JSON.stringify(input.pointGrants)
+    JSON.stringify(
+      scrubGrants(grantsSchema.parse(JSON.parse(anchor.state)), erasedAccounts(sql)),
+    ) !== JSON.stringify(input.pointGrants)
   )
     throw new Error("Unverified Workspace grant anchor");
   const grants = grantsSchema.parse(JSON.parse(state));

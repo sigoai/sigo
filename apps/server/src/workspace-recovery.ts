@@ -30,7 +30,7 @@ const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("release"), ticket: z.uuid() }),
   z.object({ type: z.literal("status") }),
   z.object({ type: z.literal("reserve"), bindingId: z.string(), minimum: z.int().nonnegative() }),
-  stamp.extend({ type: z.literal("candidate") }),
+  stamp.extend({ type: z.literal("candidate"), roomId: z.string().min(1).optional() }),
   stamp.extend({ type: z.literal("freeze") }),
   stamp.extend({ type: z.literal("switch") }),
   stamp.extend({ type: z.literal("open") }),
@@ -232,13 +232,16 @@ export async function recoverWorkspace(
     return transition({ ...current, phase: "frozen" });
   }
   if (command.type === "freeze" && current.phase === "frozen") return current;
-  if (command.type === "candidate" && current.phase === "frozen" && ledger.candidate)
+  if (command.type === "candidate" && current.phase === "frozen" && ledger.candidate) {
+    if (command.roomId)
+      sql.exec("INSERT OR IGNORE INTO routed_rooms VALUES(?,?)", ledger.candidate, command.roomId);
     return {
       ...current,
       bindingId: ledger.candidate,
       recoveryGeneration: current.recoveryGeneration + 1,
       taskNumberLimit: ledger.taskNumberLimit,
     };
+  }
   if (command.type === "switch" && current.phase === "frozen" && ledger.candidate) {
     return transition({
       ...current,

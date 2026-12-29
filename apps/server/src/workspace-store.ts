@@ -231,6 +231,7 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
       !(await this.env.WORKSPACE_GRANTS.getByName(id).confirmedPurge(id))
     )
       throw new Error("Missing permanent Workspace purge decision");
+    if (this.rebuilding) throw new Error("Workspace import cleanup pending");
     this.permanentlyDeleted = true;
     await this.exclusiveExplainerStorage(async () => {
       if (!this.env.CLOUD_STORAGE || !this.env.EXPLAINER_CONTENT || !this.env.COLLAB_ROOM)
