@@ -8,12 +8,14 @@ import {
   type WorkspaceSyncAdapter,
 } from "@sigo/workspaces/server";
 
+import { COMMENT_SUBJECTS_STEP } from "./workspace-sync-step-v4.ts";
+
 /**
  * How the Service serves clients of each older contract version, the oldest first (ADR-0090). A
  * breaking change adds one step here; `pnpm check:sync-contract` says what the step has to cover and
  * when an old one may go.
  */
-export const WORKSPACE_SYNC_STEPS: readonly SyncContractStep[] = [];
+export const WORKSPACE_SYNC_STEPS: readonly SyncContractStep[] = [COMMENT_SUBJECTS_STEP];
 
 const adapters = new Map<number, WorkspaceSyncAdapter>();
 for (
