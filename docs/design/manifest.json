@@ -16816,7 +16816,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "desk",
-        "state": "onItsWay|away"
+        "state": "onItsWay"
       },
       "platform": "desktop",
       "target": {},
@@ -16826,7 +16826,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "desk",
-        "state": "removedByYou|removedForRoom|notMoved"
+        "state": "removedByYou|removedForRoom|notMoved|away"
       },
       "platform": "desktop",
       "target": {
@@ -16875,7 +16875,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "ios",
-        "state": "onItsWay|away"
+        "state": "onItsWay"
       },
       "platform": "ios",
       "target": {},
@@ -16908,7 +16908,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "ios",
-        "state": "removedByYou|removedForRoom|notMoved"
+        "state": "removedByYou|removedForRoom|notMoved|away"
       },
       "platform": "ios",
       "target": {
@@ -16934,7 +16934,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "android",
-        "state": "onItsWay|away"
+        "state": "onItsWay"
       },
       "platform": "android",
       "target": {},
@@ -16967,7 +16967,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "android",
-        "state": "removedByYou|removedForRoom|notMoved"
+        "state": "removedByYou|removedForRoom|notMoved|away"
       },
       "platform": "android",
       "target": {

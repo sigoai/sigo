@@ -34,6 +34,26 @@ impl Setup {
         )
     }
 
+    /// Another computer with the same model, onto which the Bot has moved, and its directory.
+    pub(super) async fn start_moved(
+        &self,
+        bundle: &sigo_protocol::bots::v1::ImportMigrationRequest,
+    ) -> (Runtime, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+        let runtime = Runtime::start_on(
+            dir.clone(),
+            &self.telegram,
+            Arc::clone(&self.clock),
+            Some(Arc::clone(&self.model)),
+            "env-destination",
+        );
+        BotSnapshotsServiceClient::new(runtime.rpc.clone())
+            .import_migration(bundle, RpcCallOptions::default())
+            .await
+            .unwrap();
+        (runtime, dir)
+    }
+
     /// Pushes the message and stops the Runtime at the boundary.
     pub(super) async fn crash_at(&self, runtime: Runtime, boundary: Boundary, update: Value) {
         let reached = self.telegram.stop_at(boundary).await;
@@ -376,18 +396,7 @@ async fn a_stored_message_moves_with_its_bot() {
     let bundle = runtime.check_migration(&bot).await;
     runtime.stop().await;
 
-    let destination = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
-    let runtime = Runtime::start_on(
-        destination.clone(),
-        &setup.telegram,
-        Arc::clone(&setup.clock),
-        Some(Arc::clone(&setup.model)),
-        "env-destination",
-    );
-    BotSnapshotsServiceClient::new(runtime.rpc.clone())
-        .import_migration(&bundle, RpcCallOptions::default())
-        .await
-        .unwrap();
+    let (runtime, destination) = setup.start_moved(&bundle).await;
     runtime.submit(&bot, TOKEN).await.unwrap();
     wait_for_replies(&setup.telegram, 2).await;
     runtime.settled(&setup.telegram).await;

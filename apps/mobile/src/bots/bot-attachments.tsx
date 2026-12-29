@@ -5,6 +5,7 @@ import {
   attachmentSize,
   cutAttachmentName,
   missingBytesReason,
+  missingPictureReason,
   pictureSize,
   skippedAttachmentLines,
   type BotAttachment,
@@ -187,7 +188,7 @@ function PictureTile({
   readonly size: PictureSize;
   readonly onOpen: () => void;
 }) {
-  const { live } = useReach();
+  const { live, computerName } = useReach();
   const { data, failed, retry } = useBotPicture(place, picture, "preview", live);
   const look = `items-center justify-center overflow-hidden rounded-banner ${data ? "bg-surface-ground" : "bg-fill-regular"}`;
   const name = (
@@ -195,20 +196,18 @@ function PictureTile({
       {picture.name}
     </Text>
   );
-  const reason = missingBytesReason(picture);
-  if (!data && (!live || picture.bytes.state !== "kept"))
+  const reason = missingPictureReason(picture, { name: computerName, online: live });
+  if (!data && reason !== undefined)
     return (
       <View
         accessible
         accessibilityRole="image"
-        accessibilityLabel={reason ? `${picture.name}. ${reason}` : picture.name}
+        accessibilityLabel={`${picture.name}. ${reason}`}
         className={look}
         style={size}
       >
         {name}
-        {reason !== undefined && (
-          <Text className="max-w-full px-1.5 text-center text-label text-fg-muted">{reason}</Text>
-        )}
+        <Text className="max-w-full px-1.5 text-center text-label text-fg-muted">{reason}</Text>
       </View>
     );
   return (

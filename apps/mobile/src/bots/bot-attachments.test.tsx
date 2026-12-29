@@ -180,7 +180,7 @@ test("without its bytes or its computer a picture keeps its place and cannot be 
   const away = await show([picture("pay")], { live: false });
   for (const [root, label] of [
     [await show([removed]), "pay.png. Removed by you"],
-    [away, "pay.png"],
+    [away, "pay.png. Shows when Mac mini is online"],
   ] as const) {
     const place = labeled(root, label).props;
     expect(place).toMatchObject({ accessibilityRole: "image", style: { width: 272, height: 170 } });

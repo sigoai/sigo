@@ -23,6 +23,9 @@ const OF_TASK: &str = "task_id IN (SELECT id FROM task_tasks WHERE assignee_bot 
 const OF_ATTEMPT: &str = "attempt_id IN (SELECT id FROM attempt_history
     WHERE task_id IN (SELECT id FROM task_tasks WHERE assignee_bot = ?1))";
 
+const OF_ATTACHMENT: &str = "attachment_id IN (SELECT id FROM bot_attachments
+    WHERE bot_id = ?1 AND item_id IS NOT NULL)";
+
 /// The encrypted bundle names these collections after their original tables. Keep the wire
 /// names stable across the ownership transfer. The local reviewer is always the computer owner.
 fn local_table(wire_name: &str) -> &str {
@@ -43,7 +46,7 @@ fn local_table(wire_name: &str) -> &str {
 
 /// What moves, parents first. Left out is what only means something on the computer that has the
 /// terminals and repositories: launches, report tokens, baselines, kept Worktrees, loans and effects.
-const MOVES: [(&str, &str); 14] = [
+const MOVES: [(&str, &str); 15] = [
     ("task_tasks", "assignee_bot = ?1"),
     ("task_requirements", OF_TASK),
     ("bot_task_work", OF_TASK),
@@ -61,6 +64,8 @@ const MOVES: [(&str, &str); 14] = [
     ("bot_delivery_previews", OF_ATTEMPT),
     ("bot_delivery_revisions", OF_TASK),
     ("bot_earlier_records", "bot_id = ?1"),
+    // Also what a Workspace Task names, whose row is not on this computer.
+    ("bot_task_attachments", OF_ATTACHMENT),
 ];
 
 /// The agent of an unfinished Attempt is not on this computer, so only the owner can say how the
@@ -161,12 +166,6 @@ pub(super) fn write_moved_rows(
             if table == "task_tasks" {
                 row.insert("assignee_bot".to_owned(), Value::from(bot_id.as_str()));
             }
-            // Older bundles carried the role of a Bot in the Request row.
-            if table == "attempt_requests"
-                && row.get("asked_of").and_then(Value::as_str) == Some("bot")
-            {
-                row.insert("asked_of".to_owned(), Value::from("supervisor"));
-            }
             if table == "attempt_work"
                 && let Some(proposal) = row.remove("proposal_id")
             {
@@ -200,6 +199,19 @@ pub(super) fn write_moved_rows(
                 )?;
                 if !valid {
                     return Err(unknown("proposal line"));
+                }
+            }
+            if table == "bot_task_attachments" {
+                let own: bool = conn.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM bot_attachments WHERE id = ?1 AND bot_id = ?2)",
+                    [
+                        row.get("attachment_id").and_then(Value::as_str),
+                        Some(bot_id.as_str()),
+                    ],
+                    |row| row.get(0),
+                )?;
+                if !own {
+                    return Err(unknown("Attachment of a Task"));
                 }
             }
             if row

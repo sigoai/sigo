@@ -12,6 +12,7 @@ mod lark_groups;
 mod lark_pictures;
 mod lark_recovery;
 mod log;
+mod moved_pictures;
 mod notices;
 mod routines;
 mod telegram_pictures;
@@ -212,7 +213,7 @@ impl Runtime {
             .unwrap()
     }
 
-    async fn check_migration(&self, bot: &str) -> sigo_protocol::bots::v1::ImportMigrationRequest {
+    async fn export(&self, bot: &str) -> sigo_protocol::bots::v1::ImportMigrationRequest {
         use sigo_protocol::bots::v1::{BotSnapshotsServiceClient, ExportMigrationRequest};
 
         let bundle = BotSnapshotsServiceClient::new(self.rpc.clone())
@@ -228,7 +229,7 @@ impl Runtime {
             .await
             .unwrap();
         assert_eq!(bundle.status, "ready");
-        let request = sigo_protocol::bots::v1::ImportMigrationRequest {
+        sigo_protocol::bots::v1::ImportMigrationRequest {
             migration_id: bundle.migration_id,
             bot_id: bot.into(),
             source_environment_id: bundle.source_environment_id,
@@ -236,12 +237,16 @@ impl Runtime {
             ciphertext: bundle.ciphertext,
             content_hash: bundle.content_hash,
             key_base64_url: bundle.key_base64_url,
-        };
+        }
+    }
+
+    async fn check_migration(&self, bot: &str) -> sigo_protocol::bots::v1::ImportMigrationRequest {
+        let request = self.export(bot).await;
         let bundle = carried::open_bundle(&request);
         let plaintext = bundle.to_string();
         assert!(!plaintext.contains(TOKEN));
         assert!(!plaintext.contains("credential_envelope"));
-        assert_eq!(bundle["version"], 11);
+        assert_eq!(bundle["version"], 12);
         request
     }
 

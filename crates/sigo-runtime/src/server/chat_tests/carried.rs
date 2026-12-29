@@ -327,41 +327,6 @@ async fn exported(telegram: &FakeTelegram) -> (String, ChatAccount, ImportMigrat
 }
 
 #[tokio::test]
-async fn a_bundle_with_numbers_for_ids_arrives_with_its_pairing_and_groups() {
-    let telegram = FakeTelegram::start().await;
-    let (bot, account, request) = exported(&telegram).await;
-    let mut bundle = open_bundle(&request);
-    bundle["version"] = json!(9);
-    let core = bundle["core"].as_object_mut().unwrap();
-    core.remove("routineHits");
-    core.remove("routineDeliveries");
-    bundle["extensions"] = json!({
-        "id": account.id, "telegramId": 123_456_789, "name": "Ada", "username": "ada_bot",
-        "ownerId": 9, "pairedAtMs": 1, "updates": [[701, "turn-a"]],
-        "replies": [{"turnId":"turn-a","reply":null,"sent":false,"parts":"[{\"text\":\"Unsent\"}]","nextPart":0}],
-        "notices": [{"source":"decision","card":"card-a","version":1,"message":41}],
-        "noticeReplies": [702],
-        "groups": [{"id": Uuid::new_v4().to_string(), "chat": -100, "name": "Payments", "state": "allowed",
-            "access": "read", "question": null, "warned": false, "modelBlocked": false,
-            "pausedAt": null, "limitedAt": null, "threads": []}]
-    });
-    let (runtime, dir) = moved(&telegram, &seal_bundle(&request, &bundle)).await;
-    assert_eq!(task_titles(&runtime, &bot).await, ["Fix the login page"]);
-    let arrived = runtime.account(&bot).await;
-    assert_eq!(arrived.status(), ChatAccountStatus::CredentialNeeded);
-    assert_eq!(arrived.groups[0].access(), GroupAccess::Read);
-    runtime.submit(&bot, TOKEN).await.unwrap();
-    wait_for_replies(&telegram, 1).await;
-    assert_eq!(
-        telegram.sent().await,
-        [json!({"chat_id":9,"text":"Unsent"})]
-    );
-    wait_status(&runtime, &bot, ChatAccountStatus::Connected).await;
-    runtime.stop().await;
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[tokio::test]
 async fn a_bot_keeps_one_account_on_each_chat_app_when_it_moves() {
     let telegram = FakeTelegram::start().await;
     let (bot, account, request) = exported(&telegram).await;
@@ -370,7 +335,7 @@ async fn a_bot_keeps_one_account_on_each_chat_app_when_it_moves() {
         "id": Uuid::new_v4().to_string(),
         "identity": {"id":"cli_sample","name":"Ada for Payments","profile":{"app":"lark","region":"feishu"}},
         "pairing": {"owner":"ou_owner","chat":"oc_direct","atMs":1,"usedAtMs":2},
-        "events": [{"id":"om_1","turn":"turn-a"}], "replies": [],
+        "events": [{"id":"om_1","turn":"turn-a"}], "replies": [], "reports": [],
         "notices": [{"source":"decision","card":"card-a","version":1,"message":"om_9","waits":true}],
         "groups": [{"id": Uuid::new_v4().to_string(), "chat":"oc_group", "name":"Release", "state":"allowed",
             "access":"answer_only", "question":null, "warned":false, "modelBlocked":false,
@@ -429,6 +394,13 @@ async fn a_bot_keeps_one_account_on_each_chat_app_when_it_moves() {
         accounts[0].id
     );
     assert_eq!(list().await[1], accounts[1]);
+
+    let mut earlier = bundle.clone();
+    earlier["extensions"]["version"] = json!(10);
+    let refused = BotSnapshotsServiceClient::new(runtime.rpc.clone())
+        .import_migration(&seal_bundle(&request, &earlier), RpcCallOptions::default())
+        .await;
+    assert!(refused.is_err());
 
     bundle["extensions"]["accounts"][0] = lark;
     let twice = seal_bundle(&request, &bundle);

@@ -84,10 +84,21 @@ const skipped: readonly SkippedAttachment[] = [
   { name: "safari-trace.zip", reason: "too_large" },
 ];
 
-export function GalleryAttachments({ children }: { readonly children: ReactNode }) {
+export function GalleryAttachments({
+  live = true,
+  children,
+}: {
+  readonly live?: boolean;
+  readonly children: ReactNode;
+}) {
   return (
     <QueryClientProvider client={cache}>
-      <BotAttachmentsProvider target={TARGET} live botName="Iris" computerName="Cloud computer">
+      <BotAttachmentsProvider
+        target={TARGET}
+        live={live}
+        botName="Iris"
+        computerName="Cloud computer"
+      >
         {children}
       </BotAttachmentsProvider>
     </QueryClientProvider>
@@ -147,6 +158,12 @@ const STATES: Readonly<Record<string, ReactNode>> = {
   viaLark: message(ask, [pay], { via: true }),
   cannotSee: message(ask, [pay], { cannotSee: true }),
   ...gone,
+  // This device has shown the first one before.
+  away: message("Nothing happens in Safari. In Chrome it works.", [
+    pay,
+    { ...log, id: "new-log" },
+    { ...chrome, id: "new-chrome" },
+  ]),
   outside: outside([EXPORT_PICTURE]),
   outsideFile: outside([EXPORT_FILE]),
 };
@@ -157,7 +174,7 @@ export const attachmentGalleryEntries: readonly GalleryEntry[] = [
     states: Object.entries(STATES).map(([state, shown]) => ({
       label: `state=${state}`,
       render: () => (
-        <GalleryAttachments>
+        <GalleryAttachments live={state !== "away"}>
           <View className="bg-surface-canvas p-4">{shown}</View>
         </GalleryAttachments>
       ),

@@ -123,7 +123,8 @@ Migration 36 adds the records of Attachments ([ADR-0124](./adr/0124-a-bot-conver
 - **Removing.** `RemoveBotAttachment` deletes a staged record. The record of a sent one stays with `bytes = 'removed'` and `removed_reason = 'by_owner'`. The transaction commits before the files are deleted, so a `kept` record always has its files, and what a crash leaves goes at the next start. When the files cannot be deleted the call fails, and doing it again deletes them. The CLI cursors of the conversation go in the same transaction, because the session of a CLI still holds the picture. A turn that works meanwhile does not save its session either: it counts the removals before it reads its messages, and the write that saves the cursor does nothing when there was one since. Sigo does not delete the session files of a CLI.
 - **Making room.** The transaction that adds a staged record also applies the bound: 4 GiB for the conversations with the owner and 1 GiB for the Outside conversations of a Bot, counted by `stored_size`. The oldest sent ones lose their bytes with `removed_reason = 'no_room'`. A staged one and one that a Task names stay, unless that Task is known to be finished. There is no timer.
 - A message whose Attachments changed is sent again as `conversation_item`, with `bots_updated` after it.
-- `bot_task_attachments(task_id, position, attachment_id)` holds what a Task names for its agents. Nothing writes it yet (SIGO-1507).
+- `bot_task_attachments(task_id, position, attachment_id)` holds what a Task names for its agents. Only the import of a moved Bot writes it yet (SIGO-1507).
+- **A moved Bot** brings the records of what was sent, not the bytes. The transaction of the import adds them with the messages. Bytes that this computer still has from before, with the same hash, stay `kept`; the others are `removed` with `not_moved`. Files that lost their record are deleted after the commit, or at the next start.
 
 ---
 

@@ -192,6 +192,7 @@ export {
   cutAttachmentName,
   lastPictureMessage,
   missingBytesReason,
+  missingPictureReason,
   outOfSpace,
   PICTURE_NOT_REMOVED,
   removePictureQuestion,

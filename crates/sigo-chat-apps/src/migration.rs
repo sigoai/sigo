@@ -3,12 +3,10 @@
 //! Account identity, pairing and delivery records travel. Credentials, pairing links and connection
 //! state belong to the source Environment.
 
-mod earlier;
 mod groups;
 
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use sigo_store::StoreError;
 use sigo_types::id::{BotId, ConversationId, DecisionCardId, TurnId};
 
@@ -19,13 +17,38 @@ use crate::{
     inbox::Work,
 };
 
-/// The bundle version from which the accounts have this form.
-pub const BUNDLE_VERSION: u32 = 10;
+/// The form of this part of the bundle. Version 11 has the files that a waiting message names.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+struct Version;
+
+impl Version {
+    const NUMBER: u32 = 11;
+}
+
+impl From<Version> for u32 {
+    fn from(_: Version) -> Self {
+        Version::NUMBER
+    }
+}
+
+impl TryFrom<u32> for Version {
+    type Error = &'static str;
+
+    fn try_from(number: u32) -> Result<Self, Self::Error> {
+        if number == Self::NUMBER {
+            Ok(Self)
+        } else {
+            Err("another version of the chat accounts")
+        }
+    }
+}
 
 /// All chat accounts of one Bot, at most one for each chat app.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ChatAccounts {
+    version: Version,
     accounts: Vec<Account>,
 }
 
@@ -38,7 +61,6 @@ struct Account {
     events: Vec<Event>,
     replies: Vec<Delivery>,
     notices: Vec<Notice>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     reports: Vec<ReportPart>,
     groups: Vec<groups::SavedGroup>,
     cards: Vec<WorkingCard>,
@@ -105,16 +127,6 @@ struct Delivery {
     next_part: i64,
 }
 
-impl ChatAccounts {
-    /// Reads the accounts of a bundle of `version`. Earlier versions carry one Telegram account.
-    pub fn read(version: u32, data: Value) -> serde_json::Result<Self> {
-        if version < BUNDLE_VERSION {
-            return serde_json::from_value::<earlier::TelegramAccount>(data).map(Self::from);
-        }
-        serde_json::from_value(data)
-    }
-}
-
 /// How far the reply of a turn in a group is, as Bots says inside the transaction of the export.
 pub type ReplyOf<'a> = dyn Fn(&ConversationId, &TurnId) -> Result<GroupReply, StoreError> + 'a;
 
@@ -155,7 +167,10 @@ pub fn export(
     for account in &mut accounts {
         read_records(conn, account, reply_of)?;
     }
-    Ok((!accounts.is_empty()).then_some(ChatAccounts { accounts }))
+    Ok((!accounts.is_empty()).then_some(ChatAccounts {
+        version: Version,
+        accounts,
+    }))
 }
 
 fn read_records(

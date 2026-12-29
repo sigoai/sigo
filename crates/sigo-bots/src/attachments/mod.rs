@@ -1,6 +1,7 @@
 //! Images and files that come with the messages of a Bot's conversations (ADR-0124).
 
 mod error;
+mod moved;
 mod picture;
 mod rpc;
 mod storage;
@@ -10,6 +11,7 @@ use sigo_types::id::{AttachmentId, EnvironmentId, IdError};
 use unicode_general_category::{GeneralCategory, get_general_category};
 
 pub(crate) use error::AttachmentError;
+pub(crate) use moved::{BytesHere, MovedAttachment};
 pub(crate) use picture::ProgramPictures;
 pub use picture::{
     ForModel, PICTURE_WORKER_ARGUMENT, Picture, PicturePort, PictureRefusal, Preview,
@@ -87,6 +89,17 @@ pub enum RemovedReason {
     NoRoom,
     /// The Bot moved without it.
     NotMoved,
+}
+
+impl RemovedReason {
+    /// As `bot_attachments` has it.
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::ByOwner => "by_owner",
+            Self::NoRoom => "no_room",
+            Self::NotMoved => "not_moved",
+        }
+    }
 }
 
 /// What came with a message and was not taken. It has no id and no bytes.

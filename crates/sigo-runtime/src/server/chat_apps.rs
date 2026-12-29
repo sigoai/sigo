@@ -686,11 +686,10 @@ impl sigo_bots::MigrationPort for Migration {
         &self,
         conn: &rusqlite::Connection,
         bot: &BotId,
-        version: u32,
         data: Option<serde_json::Value>,
     ) -> Result<(), sigo_store::StoreError> {
         let accounts = data
-            .map(|data| sigo_chat_apps::migration::ChatAccounts::read(version, data))
+            .map(serde_json::from_value::<sigo_chat_apps::migration::ChatAccounts>)
             .transpose()
             .map_err(|_| rusqlite::Error::InvalidQuery)?;
         sigo_chat_apps::migration::import(conn, bot, accounts.as_ref())

@@ -269,9 +269,21 @@ test("offline, a picture that was shown before still shows, and another keeps it
     { attachments: [picture("b", "two.png"), file("f", "a.csv", "text/csv")] },
     { online: false },
   );
-  expect(screen.getByRole("img", { name: "two.png" })).toBeVisible();
+  const place = screen.getByRole("img", { name: "two.png. Shows when Mac mini is online" });
+  expect(place.parentElement).toHaveStyle({ width: "320px", aspectRatio: "320 / 200" });
   expect(screen.getByRole("button", { name: /^Save a.csv/ })).toBeDisabled();
   expect(other.reply).not.toHaveBeenCalled();
+});
+
+test("a picture that did not load says when it can be read, once the computer is offline", async () => {
+  const shown = show(
+    { attachments: [picture("a", "one.png")] },
+    { answer: () => Promise.reject(new Error("gone")) },
+  );
+  expect(await screen.findByRole("button", { name: "Try again with one.png" })).toBeVisible();
+  shown.setOnline(false);
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.getByRole("img", { name: "one.png. Shows when Mac mini is online" })).toBeVisible();
 });
 
 test("what was skipped is a quiet line under where the message came from", () => {

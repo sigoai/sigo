@@ -26,7 +26,8 @@ use crate::turns::taint::sha256_hex;
 const STAGED_MS: i64 = 86_400_000;
 
 /// The record of an [`Attachment`] as one JSON object, from a row of `bot_attachments`.
-const RECORD: &str = "json_object('id', id, 'name', name, 'mediaType', media_type, 'size', size,
+pub(super) const RECORD: &str =
+    "json_object('id', id, 'name', name, 'mediaType', media_type, 'size', size,
     'width', width, 'height', height, 'quoted', quoted, 'bytes', bytes,
     'environment', awaited_environment, 'computer', awaited_computer, 'reason', removed_reason)";
 
@@ -78,7 +79,7 @@ impl Row {
     }
 }
 
-fn read_records(json: &str) -> Result<Vec<Attachment>, StoreError> {
+pub(super) fn read_records(json: &str) -> Result<Vec<Attachment>, StoreError> {
     let rows: Vec<Row> = serde_json::from_str(json).map_err(std::io::Error::other)?;
     rows.into_iter().map(Row::attachment).collect()
 }
@@ -153,16 +154,11 @@ fn let_go_tx(
     id: &AttachmentId,
     reason: RemovedReason,
 ) -> Result<BotConversationItem, StoreError> {
-    let reason = match reason {
-        RemovedReason::ByOwner => "by_owner",
-        RemovedReason::NoRoom => "no_room",
-        RemovedReason::NotMoved => "not_moved",
-    };
     conn.execute(
         "UPDATE bot_attachments SET bytes = 'removed', removed_reason = ?2, stored_size = 0,
              awaited_environment = NULL, awaited_computer = NULL
          WHERE id = ?1 AND bytes <> 'removed'",
-        [id.as_str(), reason],
+        [id.as_str(), reason.as_str()],
     )?;
     // The session of a CLI still holds the picture, so the next turn starts a new one.
     conn.execute(
@@ -671,6 +667,12 @@ impl Attachments {
     /// Before anything is served: what a crash left behind has no record, and goes.
     pub(crate) async fn clean_up(&self, now_ms: i64) -> Result<(), StoreError> {
         self.forget_unsent(now_ms).await?;
+        self.delete_unrecorded().await
+    }
+
+    /// Deletes every file without a record, also after another copy of a Bot took its place.
+    pub(crate) async fn delete_unrecorded(&self) -> Result<(), StoreError> {
+        let _storing = self.storing.lock().await;
         let kept: HashSet<String> = self
             .sqlite
             .read_async(|conn| {
