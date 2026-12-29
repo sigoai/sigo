@@ -52,9 +52,43 @@ pub fn report_turn_tx(
         params![text, at, turn.as_str(), bot.as_str()],
     )?;
     if changed == 1 {
-        tx.execute("UPDATE routine_routines SET last_notified_at = ?1
-             WHERE id IN (SELECT routine_id FROM routine_hits WHERE turn_id = ?2 AND push_suppressed_reason IS NULL)",
+        tx.execute("UPDATE routine_routines SET consecutive_failures = 0,
+             last_notified_at = CASE WHEN EXISTS (SELECT 1 FROM routine_hits WHERE turn_id = ?2 AND push_suppressed_reason IS NULL)
+               THEN ?1 ELSE last_notified_at END
+             WHERE id = (SELECT routine_id FROM routine_hits WHERE turn_id = ?2)",
              params![at, turn.as_str()])?;
+    }
+    Ok(())
+}
+
+/// Settle only the initial turn, in the same transaction as its terminal state.
+/// Keep the notification timestamp independent of report cooldown and hit retention.
+pub fn fail_turn_tx(
+    tx: &Connection,
+    bot: &BotId,
+    turn: &TurnId,
+    reason: &str,
+    next_step: &str,
+    at: i64,
+) -> Result<(), StoreError> {
+    let id: Option<RoutineId> = tx.query_row(
+        "UPDATE routine_hits SET status = 'failed', failure_reason = ?1, next_step = ?2, finished_at = ?3,
+         push_suppressed_reason = CASE WHEN EXISTS (
+           SELECT 1 FROM routine_routines WHERE id = routine_hits.routine_id
+             AND ?3 - last_failure_notified_at < 86400000
+         ) THEN 'cooldown' END
+         WHERE turn_id = ?4 AND bot_id = ?5 AND status IN ('working','waiting') RETURNING routine_id",
+        params![reason, next_step, at, turn.as_str(), bot.as_str()], |row| sigo_store::row_id(row, 0),
+    ).optional()?;
+    let Some(id) = id else { return Ok(()) };
+    tx.execute("UPDATE routine_routines SET consecutive_failures = consecutive_failures + 1,
+        last_failure_notified_at = CASE WHEN EXISTS (SELECT 1 FROM routine_hits WHERE turn_id = ?1 AND push_suppressed_reason IS NULL)
+          THEN ?2 ELSE last_failure_notified_at END WHERE id = ?3",params![turn.as_str(),at,id.as_str()])?;
+    if tx.execute("UPDATE routine_routines SET enabled = 0, next_run_at = NULL,
+        disabled_reason = 'Turned off after five consecutive failures. Check the latest failure and turn this Routine on again.',
+        version = version + 1, updated_at = ?1
+        WHERE id = ?2 AND enabled AND consecutive_failures >= 5", params![at,id.as_str()])? == 1 {
+        invalidate_proposals_tx(tx, &id, at)?;
     }
     Ok(())
 }
@@ -279,6 +313,11 @@ const ROUTINES_MIGRATIONS: &[Migration] = &[
             );
             CREATE INDEX routine_hits_recent ON routine_hits(routine_id, created_at DESC);
         ",
+    },
+    Migration {
+        version: 6,
+        name: "hit_outcomes",
+        sql: include_str!("outcomes.sql"),
     },
 ];
 
@@ -668,7 +707,8 @@ impl RoutineStore {
                      instructions = ?2,
                      trigger_kind = ?3,
                      trigger_json = coalesce(?4, trigger_json),
-                     disabled_reason = CASE WHEN ?4 IS NULL THEN disabled_reason END,
+                     disabled_reason = CASE WHEN ?4 IS NULL AND NOT ?5 THEN disabled_reason END,
+                     consecutive_failures = CASE WHEN ?5 AND NOT enabled THEN 0 ELSE consecutive_failures END,
                      enabled = ?5,
                      cooldown_ms = ?6,
                      next_run_at = ?7,

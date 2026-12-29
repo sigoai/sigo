@@ -719,26 +719,93 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
     assert_eq!(reports.len(), 1);
     assert_eq!(reports[0].report, "Committed reply");
     assert_eq!(reports[0].turn_id, id);
+    for index in 0..7 {
+        clock.set(UnixMs(
+            clock.now().0 + if index == 6 { 86_400_000 } else { 1 },
+        ));
+        let start = client
+            .run_routine_now(
+                &RunRoutineNowRequest {
+                    routine_id: sched_id.clone(),
+                    trigger_summary: "Retry".into(),
+                },
+                RpcCallOptions::default(),
+            )
+            .await
+            .unwrap();
+        let turn = start.turn_id.parse().unwrap();
+        let tx = connection.transaction().unwrap();
+        if index == 1 {
+            sigo_routines::report_turn_tx(&tx, &bot, &turn, "OK", clock.now().0).unwrap();
+        } else {
+            for _ in 0..2 {
+                sigo_routines::fail_turn_tx(
+                    &tx,
+                    &bot,
+                    &turn,
+                    "Model unavailable.",
+                    "Retry.",
+                    clock.now().0,
+                )
+                .unwrap();
+            }
+        }
+        tx.commit().unwrap();
+        let detail = client
+            .get_routine(
+                &GetRoutineRequest {
+                    routine_id: sched_id.clone(),
+                },
+                RpcCallOptions::default(),
+            )
+            .await
+            .unwrap();
+        let summary = detail.routine.unwrap();
+        assert_eq!(summary.enabled, index < 6);
+        if index != 1 {
+            let Some(sigo_protocol::routines::v1::routine_hit::State::Failed(failure)) =
+                &detail.hits[0].state
+            else {
+                panic!("missing failure")
+            };
+            assert_eq!(failure.reason, "Model unavailable.");
+            assert_eq!(failure.next_step, "Retry.");
+            assert_eq!(
+                restarted
+                    .runtime_snapshot(clock.now().0)
+                    .await
+                    .pushable_reports
+                    .iter()
+                    .any(|r| r.turn_id == turn),
+                index == 0 || index == 6
+            );
+        }
+        if index == 6 {
+            assert!(summary.disabled_reason.contains("five"));
+            assert!(summary.can_enable);
+            assert!(!summary.has_next_run_at);
+        }
+    }
     let toggled = client
         .toggle_routine(
             &ToggleRoutineRequest {
                 routine_id: sched_id.clone(),
-                enabled: false,
+                enabled: true,
                 has_expected_version: true,
-                expected_version: 1,
+                expected_version: 2,
             },
             RpcCallOptions::default(),
         )
         .await
         .unwrap();
-    assert!(!toggled.routine.as_ref().unwrap().enabled);
-    assert!(!toggled.routine.as_ref().unwrap().has_next_run_at);
+    assert!(toggled.routine.as_ref().unwrap().enabled);
+    assert!(toggled.routine.as_ref().unwrap().has_next_run_at);
     let deleted = client
         .delete_routine(
             &DeleteRoutineRequest {
                 routine_id: sched_id.clone(),
                 has_expected_version: true,
-                expected_version: 2,
+                expected_version: 3,
             },
             RpcCallOptions::default(),
         )
@@ -866,7 +933,7 @@ async fn generated_routines_service_works_over_the_rpc_router() {
         b"\x0a\x0brtn_fixture\x12$01234567-89ab-4cde-8012-3456789abcde\
         \x1a\x09bot_test1\x22\x0bRPC Routine*\x04Run.2\x12\x0a\x10\x0a\x08interval\
         \x10\x01\x18\xe0\xa7\x12@\x01H\xe0\xa7\x12p\x01x\xe0\xa7\xc5\xc1\x9c\x33\
-        \x80\x01\x01\x90\x01\x80\x80\xb3\xc1\x9c3\x98\x01\x80\x80\xb3\xc1\x9c3"
+        \x80\x01\x01\x90\x01\x80\x80\xb3\xc1\x9c3\x98\x01\x80\x80\xb3\xc1\x9c3\xb0\x01\x01"
     );
     let listed = client
         .list_routines(

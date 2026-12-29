@@ -261,6 +261,10 @@ pub(super) fn map_hit_row(row: &Row<'_>) -> rusqlite::Result<RoutineHit> {
         trigger_summary: row.get(5)?,
         state: match row.get::<_, String>(13)?.as_str() {
             "reported" => crate::model::HitState::Reported(row.get(6)?),
+            "failed" => crate::model::HitState::Failed {
+                reason: row.get(15)?,
+                next_step: row.get(16)?,
+            },
             "working" => crate::model::HitState::Working,
             "waiting" => crate::model::HitState::WaitingForModel,
             _ => return Err(rusqlite::Error::InvalidQuery),

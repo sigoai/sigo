@@ -58,6 +58,7 @@ export interface RoutineSummary {
   readonly createdAt: number;
   readonly updatedAt: number;
   /** Why Sigo turned the Routine off, and what to do next. */
+  readonly canEnable: boolean;
   readonly disabledReason: string | null;
 }
 
@@ -81,6 +82,7 @@ export const routineSummarySchema: z.ZodType<RoutineSummary> = z.object({
   conditionState: conditionStateSnapshotSchema.optional(),
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
+  canEnable: z.boolean(),
   disabledReason: z.string().max(1000).nullable(),
 });
 

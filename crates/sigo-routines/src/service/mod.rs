@@ -601,7 +601,7 @@ fn validate_and_normalize_condition(
 }
 
 /// A condition without a source stays off until it gets another trigger.
-fn ensure_can_run(trigger: &RoutineTrigger, enabled: bool) -> Result<(), RoutineError> {
+pub(crate) fn ensure_can_run(trigger: &RoutineTrigger, enabled: bool) -> Result<(), RoutineError> {
     if enabled && let RoutineTrigger::Schedule(schedule) = trigger {
         validate_schedule_trigger(schedule)?;
     }

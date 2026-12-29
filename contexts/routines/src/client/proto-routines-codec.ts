@@ -174,6 +174,7 @@ export function decodeProtoRoutineSummary(proto: ProtoRoutineSummary): RoutineSu
     }),
     createdAt: proto.createdAt,
     updatedAt: proto.updatedAt,
+    canEnable: proto.canEnable,
     disabledReason: proto.hasDisabledReason ? proto.disabledReason : null,
   });
 }

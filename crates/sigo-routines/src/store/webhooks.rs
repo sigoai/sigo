@@ -474,7 +474,7 @@ impl RoutineStore {
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
                     "SELECT id, routine_id, bot_id, turn_id, trigger_kind, trigger_summary,
-                        report, tainted, push_suppressed_reason, created_at, conversation_id, scheduled_for, manual, status, finished_at
+                        report, tainted, push_suppressed_reason, created_at, conversation_id, scheduled_for, manual, status, finished_at, failure_reason, next_step
                  FROM routine_hits
                  WHERE routine_id = ?1
                  ORDER BY created_at DESC
@@ -569,9 +569,9 @@ impl RoutineStore {
         self.sqlite
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
-                    "SELECT routine_id, bot_id, turn_id, name, report, finished_at
+                    "SELECT routine_id, bot_id, turn_id, name, coalesce(report, failure_reason || ' ' || next_step), finished_at
                  FROM routine_hits
-                 WHERE status = 'reported' AND push_suppressed_reason IS NULL
+                 WHERE status IN ('reported', 'failed') AND push_suppressed_reason IS NULL
                  ORDER BY finished_at DESC, id DESC
                  LIMIT ?1",
                 )?;

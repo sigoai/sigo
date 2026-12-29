@@ -137,6 +137,7 @@ message RoutineSummary {
   // Why Sigo turned the Routine off, and what the owner does next. A new trigger clears it.
   bool has_disabled_reason = 20;
   string disabled_reason = 21;
+  bool can_enable = 22;
 }
 
 message RoutineHit {

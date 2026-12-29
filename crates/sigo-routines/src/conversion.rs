@@ -190,6 +190,7 @@ impl From<RoutineSummary> for wire::RoutineSummary {
             bot_id: r.bot_id.into_inner(),
             name: r.name,
             instructions: r.instructions,
+            can_enable: crate::service::ensure_can_run(&r.trigger, true).is_ok(),
             trigger: Some(r.trigger.into()),
             enabled: r.enabled,
             cooldown_ms: r.cooldown_ms,
@@ -226,6 +227,9 @@ impl From<RoutineHit> for wire::RoutineHit {
                 crate::model::HitState::Working => wire::routine_hit::State::Working(true),
                 crate::model::HitState::WaitingForModel => {
                     wire::routine_hit::State::Waiting(wire::RoutineWaitReason::Model as i32)
+                }
+                crate::model::HitState::Failed { reason, next_step } => {
+                    wire::routine_hit::State::Failed(wire::RoutineFailure { reason, next_step })
                 }
                 crate::model::HitState::Reported(text) => wire::routine_hit::State::Reported(text),
             }),

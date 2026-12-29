@@ -198,6 +198,7 @@ pub enum HitState {
     Working,
     WaitingForModel,
     Reported(String),
+    Failed { reason: String, next_step: String },
 }
 
 pub(crate) struct CreateRoutine {
