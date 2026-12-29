@@ -6,6 +6,7 @@ import type {
   BotDocumentKind,
   BotSummary,
 } from "@sigo/bots/contract";
+import type { OwnerConversation } from "@sigo/bots/headless";
 import type { useNavigate } from "@tanstack/react-router";
 
 import { toast } from "../../ui/index.ts";
@@ -31,8 +32,11 @@ interface UseBotChatHandlersOptions {
   readonly environmentId: string;
   readonly bot: BotSummary | undefined;
   readonly isPaused: boolean;
+  /** The turn of the conversation that is open. */
   readonly activeTurn: BotChatController["view"]["activeTurn"];
   readonly conversation: BotChatController;
+  /** Sends and stops in the conversation that is open. */
+  readonly owner: Pick<OwnerConversation, "send" | "stop">;
   readonly routines: BotChatRoutines;
   readonly navigate: ReturnType<typeof useNavigate>;
   readonly timelineRef: { readonly current: BotTimelineHandle | null };
@@ -66,6 +70,7 @@ export function useBotChatHandlers({
   isPaused,
   activeTurn,
   conversation,
+  owner,
   routines,
   navigate,
   timelineRef,
@@ -74,8 +79,8 @@ export function useBotChatHandlers({
   setClaimedWebhookUrl,
 }: UseBotChatHandlersOptions): BotChatHandlers {
   function handleStop() {
-    if (!activeTurn || conversation.stopTurn.isPending) return;
-    conversation.stopTurn.mutate(activeTurn.turnId, {
+    if (!activeTurn || owner.stop.isPending) return;
+    owner.stop.mutate(activeTurn.turnId, {
       onError: (error) => toast.error(error.message),
     });
   }
@@ -98,7 +103,7 @@ export function useBotChatHandlers({
   }
 
   function handleSend(text: string) {
-    conversation.sendMessage.mutate(text, {
+    owner.send.mutate(text, {
       onError(error) {
         giveBack(text);
         // The card at the bottom shows what is missing, from the readiness that the refusal streams (decision 0122).

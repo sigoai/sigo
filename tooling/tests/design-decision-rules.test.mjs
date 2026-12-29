@@ -86,6 +86,25 @@ export function A({ unread, online, noticeCount }: { unread: boolean; online: bo
   );
 }
 `,
+  // The one named exception (design decision 0238): the Done mark of a conversation that was not opened.
+  "apps/web/src/features/bots/bot-conversation-unread-mark.tsx": `
+import { StatusDot } from "../../ui/index.ts";
+export function BotConversationUnreadMark({ unread }: { unread: boolean }) {
+  return (
+    <span>
+      {unread && <StatusDot status="done" />}
+      {unread && <StatusDot status="attention" />}
+      {unread && <span className="size-2 rounded-capsule bg-status-done" />}
+    </span>
+  );
+}
+`,
+  "apps/web/src/features/bots/unread-elsewhere-bad.tsx": `
+import { StatusDot } from "../../ui/index.ts";
+export function A({ unread }: { unread: boolean }) {
+  return <div>{unread && <StatusDot status="done" />}</div>;
+}
+`,
 
   // ---- no-dim-unfocused-pane
   "apps/web/src/features/dim-bad.tsx": `
@@ -169,6 +188,8 @@ const EXPECTED = {
   "apps/web/src/features/blue-bad.tsx": { "blue-in-progress-only": 3 },
   "apps/mobile/src/inbox/blue-bad.tsx": { "blue-in-progress-only": 2 },
   "apps/web/src/features/unread-bad.tsx": { "no-unread-dot": 3 },
+  "apps/web/src/features/bots/bot-conversation-unread-mark.tsx": { "no-unread-dot": 2 },
+  "apps/web/src/features/bots/unread-elsewhere-bad.tsx": { "no-unread-dot": 1 },
   "apps/web/src/features/dim-bad.tsx": { "no-dim-unfocused-pane": 5 },
   "apps/web/src/features/emoji-bad.tsx": { "no-emoji-icon": 4 },
 };

@@ -15,6 +15,7 @@ import { flushSync } from "react-dom";
 import { BotAvatar, cn } from "../../ui/index.ts";
 import { useShortcut } from "../keyboard/shortcuts.ts";
 import { isComposingKey } from "../keyboard/terminal-keyboard-scope.ts";
+import { BotConversationUnreadMark } from "./bot-conversation-unread-mark.tsx";
 import { CloseBotHomeContext } from "./bot-home-card.tsx";
 import { BOT_HOME_TABS, type BotHomeTab } from "./bot-home-view.ts";
 import type { BotPanelHost, BotPanelState } from "./bot-panel-host.ts";
@@ -26,8 +27,8 @@ export const RevealConversationContext = createContext<() => void>(() => undefin
 
 /**
  * The two cards of the Bot page (DeskBotChat board, decisions 0203 and 0225): the conversation, and Bot home beside it
- * or, while the page leaves the conversation less than 480px, over it. `Tasks` and `Settings` in the title row open it,
- * and a second press closes it. It needs nothing from the shell around it.
+ * or, while the page leaves the conversation less than 480px, over it. `Conversations`, `Tasks` and `Settings` in the
+ * title row open it, and a second press closes it. It needs nothing from the shell around it.
  */
 export function BotPageLayout({
   label,
@@ -36,6 +37,7 @@ export function BotPageLayout({
   tab,
   onOpenChange,
   onOpenTab,
+  notRead = 0,
   home,
   homeLabel,
   panelHost,
@@ -45,10 +47,12 @@ export function BotPageLayout({
   /** The start of the title row: what the page is about. */
   readonly title: ReactNode;
   readonly open: boolean;
-  /** Which of the two words is shown, or was last. */
+  /** Which of the three words is shown, or was last. */
   readonly tab: BotHomeTab;
   readonly onOpenChange: (open: boolean) => void;
   readonly onOpenTab: (tab: BotHomeTab) => void;
+  /** How many conversations other than the open one were answered and not opened since. */
+  readonly notRead?: number | undefined;
   /** Bot home; `undefined` while there is no Bot to show it for. */
   readonly home: ReactNode | undefined;
   readonly homeLabel: string;
@@ -106,6 +110,7 @@ export function BotPageLayout({
             <nav aria-label="Beside the conversation" className="ml-auto flex flex-none gap-0.5">
               {BOT_HOME_TABS.map(({ id, label: name }) => {
                 const on = open && tab === id;
+                const marked = id === "conversations" && notRead > 0;
                 return (
                   <button
                     key={id}
@@ -114,15 +119,17 @@ export function BotPageLayout({
                     data-slot={`bot-${id}-button`}
                     aria-pressed={on}
                     aria-controls={homeId}
+                    aria-label={marked ? `${name}, ${notRead} not read` : undefined}
                     onClick={() => (on ? onOpenChange(false) : onOpenTab(id))}
                     className={cn(
-                      "h-7 cursor-pointer rounded-row border-0 px-2.5 text-body font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset",
+                      "flex h-7 flex-none cursor-pointer items-center gap-1.75 rounded-row border-0 px-2.5 text-body font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset",
                       on
                         ? "bg-fill-selected text-fg"
                         : "bg-transparent text-fg-muted hover:bg-fill-hover hover:text-fg",
                     )}
                   >
                     {name}
+                    <BotConversationUnreadMark unread={marked} />
                   </button>
                 );
               })}
@@ -258,41 +265,62 @@ export function BotPageTitle({
   place,
   muted,
   routine,
+  side,
   onBack,
 }: {
   readonly bot: BotSummary;
   readonly place: string;
   readonly muted: boolean;
   readonly routine: string | undefined;
+  /** The name of the Side conversation that stands in the place of the Main conversation, or `New conversation`. */
+  readonly side?: string | undefined;
   readonly onBack: () => void;
 }) {
-  return routine ? (
+  const avatar = (
+    <BotAvatar
+      seed={bot.avatar.seed}
+      tone={bot.avatar.tone}
+      size="xs"
+      className="size-4.5"
+      muted={muted}
+    />
+  );
+  if (routine === undefined && side === undefined)
+    return (
+      <>
+        {avatar}
+        <h1 className="m-0 truncate text-body font-semibold text-fg">{bot.name}</h1>
+        <span data-slot="bot-place" className="truncate text-body text-fg-subtle">
+          {place}
+        </span>
+      </>
+    );
+  return (
     <>
       <button
         type="button"
-        className="right-rail-icon-btn"
-        aria-label={"Back to " + bot.name}
+        // The arrow stands at the edge of the row, where the avatar stands without it (DeskBotChat board).
+        className="right-rail-icon-btn -mr-1.25 -ml-1.5"
+        aria-label={
+          routine === undefined
+            ? `Back to the conversation with ${bot.name}`
+            : "Back to " + bot.name
+        }
         onClick={onBack}
       >
         <ChevronLeft className="size-4" aria-hidden="true" />
       </button>
-      <h1 className="m-0 truncate text-body font-semibold text-fg">{routine}</h1>
-      <span data-slot="bot-place" className="truncate text-body text-fg-subtle">
+      {routine === undefined && avatar}
+      <h1 className="m-0 truncate text-body font-semibold text-fg">{routine ?? side}</h1>
+      <span
+        data-slot="bot-place"
+        className={cn(
+          "truncate text-body text-fg-subtle",
+          // A narrow page has room for the name only (DeskBotChat board, `width=narrow`).
+          routine === undefined && "in-data-[placement=over]:hidden",
+        )}
+      >
         {bot.name} on {place}
-      </span>
-    </>
-  ) : (
-    <>
-      <BotAvatar
-        seed={bot.avatar.seed}
-        tone={bot.avatar.tone}
-        size="xs"
-        className="size-4.5"
-        muted={muted}
-      />
-      <h1 className="m-0 truncate text-body font-semibold text-fg">{bot.name}</h1>
-      <span data-slot="bot-place" className="truncate text-body text-fg-subtle">
-        {place}
       </span>
     </>
   );

@@ -247,7 +247,7 @@ function useBotAvoidWake(environmentId: string, cloudAvoidWake: boolean) {
   );
 }
 
-const newOperationId = () => `web_${crypto.randomUUID()}`;
+export const newOperationId = () => `web_${crypto.randomUUID()}`;
 
 export function useBotConversation(environmentId: string, botId: string, avoidWake: boolean) {
   const workbench = useEnvironmentContext();

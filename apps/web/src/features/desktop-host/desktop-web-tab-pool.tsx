@@ -81,7 +81,22 @@ function DesktopWebTabContent({
         request={{
           connectors: target.connectors,
           outside: target.outside,
-          onTaken: () => onReplaceRoute(desktopBotRoute(target.botId, target.environmentId ?? "")),
+          onTaken: () =>
+            onReplaceRoute(
+              desktopBotRoute(target.botId, target.environmentId ?? "", {
+                ...(target.conversation && { conversation: target.conversation }),
+              }),
+            ),
+        }}
+        address={{
+          id: target.conversation,
+          // A tab has one route and no way back, so every step replaces it.
+          go: (conversation) =>
+            onReplaceRoute(
+              desktopBotRoute(target.botId, target.environmentId ?? "", {
+                ...(conversation && { conversation }),
+              }),
+            ),
         }}
       />
     );
@@ -121,7 +136,7 @@ function DesktopWebTabContent({
         botId={target.botId}
         taskId={target.taskId}
         onOpenChat={(outside) =>
-          onReplaceRoute(desktopBotRoute(target.botId, target.environmentId ?? "", outside))
+          onReplaceRoute(desktopBotRoute(target.botId, target.environmentId ?? "", { outside }))
         }
         onClose={() => onReplaceRoute("/")}
       />

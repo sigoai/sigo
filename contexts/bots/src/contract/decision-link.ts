@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { botIdSchema } from "./core-schemas.ts";
+import { botIdSchema, conversationIdSchema } from "./core-schemas.ts";
 
 /** DecisionCardId is opaque, limited in UTF-8 bytes, and never interpreted as JSON. */
 export const decisionIdSchema: z.ZodString = z
@@ -11,15 +11,34 @@ export const decisionIdSchema: z.ZodString = z
     (value) => !/[\p{Cc}\p{Cs}]/u.test(value) && new TextEncoder().encode(value).length <= 128,
   );
 
-export function readDecisionSearch(search: string): string | undefined {
-  const match = /^\?decision=([^&#]+)$/.exec(search);
-  if (!match?.[1]) return;
+/**
+ * One value of the search of an address, beside whatever else the address carries. It is read from
+ * the text as it stands, never as a number or as JSON. A name that stands twice names nothing.
+ */
+function readSearchId(search: string, name: string, schema: z.ZodString): string | undefined {
+  if (!search.startsWith("?")) return;
+  const named = search
+    .slice(1)
+    .split("#", 1)[0]
+    ?.split("&")
+    .filter((pair) => pair.startsWith(name + "="));
+  if (named?.length !== 1 || !named[0]) return;
   try {
-    const id = decodeURIComponent(match[1].replaceAll("+", " "));
-    return decisionIdSchema.safeParse(id).data;
+    const id = decodeURIComponent(named[0].slice(name.length + 1).replaceAll("+", " "));
+    return schema.safeParse(id).data;
   } catch {
     return;
   }
+}
+
+/** The decision that the search of an address names. */
+export function readDecisionSearch(search: string): string | undefined {
+  return readSearchId(search, "decision", decisionIdSchema);
+}
+
+/** The conversation of a Bot with its owner that the search of an address names. None is the Main conversation. */
+export function readConversationSearch(search: string): string | undefined {
+  return readSearchId(search, "conversation", conversationIdSchema);
 }
 
 export function readDecisionLink(input: string):

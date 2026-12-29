@@ -27,15 +27,15 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, panel=closed / tasks, state=guardrail, width=wide | desktop | partial | 1 |
-| platform=desktop, panel=tasks, state=guardrail, width=narrow | desktop | partial | 1 |
+| platform=desktop, panel=closed / tasks, state=guardrail, width=wide | desktop | partial | 0 |
+| platform=desktop, panel=tasks, state=guardrail, width=narrow | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=offline / outOfTime, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=noModel / notInstalled / signIn / limitReached / keyRejected | desktop | partial | 0 |
 | platform=desktop, panel=settings, state=guardrail / keyRejected | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=notLoaded / updateNeeded / deleted | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=question / working / modelError / interrupted / loading / loadingLong, width=wide | desktop | partial | 0 |
-| platform=web, panel=closed / tasks, state=guardrail, width=wide | web | partial | 1 |
-| platform=web, panel=tasks, state=guardrail, width=narrow | web | partial | 1 |
+| platform=web, panel=closed / tasks, state=guardrail, width=wide | web | partial | 0 |
+| platform=web, panel=tasks, state=guardrail, width=narrow | web | partial | 0 |
 | platform=web, panel=closed, state=offline / outOfTime | web | partial | 0 |
 | platform=web, panel=closed, state=noModel / notInstalled / signIn / limitReached / keyRejected | web | partial | 0 |
 | platform=web, panel=settings, state=guardrail / keyRejected | web | partial | 0 |
@@ -76,18 +76,22 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, panel=routine, state=routineOpen, width=narrow, fresh=none | desktop | partial | 0 |
 | platform=web, panel=routine, state=routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=routine, state=routineOpen, width=narrow, fresh=none | web | partial | 0 |
-| platform=desktop, panel=conversationsOne / conversations / conversationsArchived, state=guardrail, width=wide, fresh=none | desktop | not-started | 0 |
-| platform=desktop, panel=closed / conversationsUnread, state=unread, width=wide, fresh=none | desktop | not-started | 0 |
-| platform=desktop, panel=conversations, state=new / side / sideWaits / sideArchived / sideDelete, width=wide, fresh=none | desktop | not-started | 0 |
-| platform=desktop, panel=closed, state=new / side / sideMenu / sideRename, width=wide, fresh=none | desktop | not-started | 0 |
+| platform=desktop, panel=conversationsOne / conversations / conversationsArchived, state=guardrail, width=wide, fresh=none | desktop | partial | 0 |
+| platform=desktop, panel=closed / conversationsUnread, state=unread, width=wide, fresh=none | desktop | partial | 0 |
+| platform=desktop, panel=conversations, state=new / side, width=wide, fresh=none | desktop | partial | 1 |
+| platform=desktop, panel=conversations, state=sideWaits / sideArchived / sideDelete, width=wide, fresh=none | desktop | not-started | 0 |
+| platform=desktop, panel=closed, state=new / side, width=wide, fresh=none | desktop | partial | 1 |
+| platform=desktop, panel=closed, state=sideMenu / sideRename, width=wide, fresh=none | desktop | not-started | 0 |
 | platform=desktop, panel=conversationsMenu / conversationsRename, state=side, width=wide, fresh=none | desktop | not-started | 0 |
-| platform=desktop, panel=closed / conversations, state=side, width=narrow, fresh=none | desktop | not-started | 0 |
-| platform=web, panel=conversationsOne / conversations / conversationsArchived, state=guardrail, width=wide, fresh=none | web | not-started | 0 |
-| platform=web, panel=closed / conversationsUnread, state=unread, width=wide, fresh=none | web | not-started | 0 |
-| platform=web, panel=conversations, state=new / side / sideWaits / sideArchived / sideDelete, width=wide, fresh=none | web | not-started | 0 |
-| platform=web, panel=closed, state=new / side / sideMenu / sideRename, width=wide, fresh=none | web | not-started | 0 |
+| platform=desktop, panel=closed / conversations, state=side, width=narrow, fresh=none | desktop | partial | 1 |
+| platform=web, panel=conversationsOne / conversations / conversationsArchived, state=guardrail, width=wide, fresh=none | web | partial | 0 |
+| platform=web, panel=closed / conversationsUnread, state=unread, width=wide, fresh=none | web | partial | 0 |
+| platform=web, panel=conversations, state=new / side, width=wide, fresh=none | web | partial | 1 |
+| platform=web, panel=conversations, state=sideWaits / sideArchived / sideDelete, width=wide, fresh=none | web | not-started | 0 |
+| platform=web, panel=closed, state=new / side, width=wide, fresh=none | web | partial | 1 |
+| platform=web, panel=closed, state=sideMenu / sideRename, width=wide, fresh=none | web | not-started | 0 |
 | platform=web, panel=conversationsMenu / conversationsRename, state=side, width=wide, fresh=none | web | not-started | 0 |
-| platform=web, panel=closed / conversations, state=side, width=narrow, fresh=none | web | not-started | 0 |
+| platform=web, panel=closed / conversations, state=side, width=narrow, fresh=none | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export/DeskBotChat/`, 2×, not committed):
 

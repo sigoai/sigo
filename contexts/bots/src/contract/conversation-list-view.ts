@@ -1,0 +1,105 @@
+import type { BotConversationSummary } from "./conversation-list-schemas.ts";
+
+/** What stands for `New conversation` where the ID of a conversation would stand, as in an address. */
+export const NEW_BOT_CONVERSATION = "new";
+
+/**
+ * The one thing at the end of a row that matters more than the time of its last message
+ * (design decision 0238): a card waits there, the Bot answers there, or it answered and the
+ * conversation was not opened since.
+ */
+export type BotConversationMark = "needs" | "working" | "unread";
+
+export interface BotConversationRow {
+  readonly id: string;
+  readonly main: boolean;
+  /** `Main conversation`, or the title that the list gives a Side conversation. */
+  readonly name: string;
+  /** How its newest message begins. */
+  readonly preview: string;
+  readonly lastActivityAt: number;
+  readonly mark: BotConversationMark | undefined;
+  /** It stands in the place of the conversation now. */
+  readonly open: boolean;
+}
+
+export interface BotConversationListView {
+  /** Main, then the Side conversations by their last message. */
+  readonly rows: readonly BotConversationRow[];
+  /** The archived ones, folded at the end of the list. */
+  readonly archived: readonly BotConversationRow[];
+  /** How many listed conversations other than the open one were answered and not opened since. */
+  readonly notRead: number;
+}
+
+/** The list of a Bot's conversations as Bot home shows it. `list` is in the order of the list. */
+export function botConversationListView(
+  list: readonly BotConversationSummary[],
+  state: {
+    /** The conversation that is open, Main when no other is. */
+    readonly openId: string | undefined;
+    /** The conversations in which something waits for the owner. */
+    readonly waiting: ReadonlySet<string>;
+    /** The conversations in which the Bot answers now. */
+    readonly working: ReadonlySet<string>;
+  },
+): BotConversationListView {
+  const row = (summary: BotConversationSummary): BotConversationRow => {
+    const open = summary.id === state.openId;
+    let mark: BotConversationMark | undefined;
+    if (state.waiting.has(summary.id)) mark = "needs";
+    else if (state.working.has(summary.id)) mark = "working";
+    else if (summary.unread && !open) mark = "unread";
+    return {
+      id: summary.id,
+      main: summary.scope === "main",
+      name: summary.scope === "main" ? "Main conversation" : summary.title,
+      preview: summary.lastMessagePreview,
+      lastActivityAt: summary.lastActivityAt,
+      mark,
+      open,
+    };
+  };
+  const rows = list.filter(({ archivedAt }) => archivedAt === null).map(row);
+  return {
+    rows,
+    archived: list.filter(({ archivedAt }) => archivedAt !== null).map(row),
+    notRead: list.filter(
+      ({ id, unread, archivedAt }) => unread && archivedAt === null && id !== state.openId,
+    ).length,
+  };
+}
+
+/** Which conversation stands in the place of the conversation, as an address or a press asked. */
+export type OpenBotConversation =
+  | { readonly kind: "main"; readonly id: string }
+  /** `New conversation` was pressed, and nothing is stored until its first message. */
+  | { readonly kind: "new" }
+  /** `summary` is missing only between the first message and the list that names its conversation. */
+  | {
+      readonly kind: "side";
+      readonly id: string;
+      readonly summary: BotConversationSummary | undefined;
+    }
+  /** No list is here yet, so nothing says whether the conversation exists. */
+  | { readonly kind: "unknown"; readonly id: string }
+  /** The list has no such conversation. */
+  | { readonly kind: "gone"; readonly id: string };
+
+export function openBotConversation(
+  requested: string | undefined,
+  known: {
+    readonly mainId: string;
+    readonly list: readonly BotConversationSummary[];
+    /** Whether this client holds messages of the requested conversation. */
+    readonly held: boolean;
+  },
+): OpenBotConversation {
+  if (requested === undefined || requested === known.mainId) {
+    return { kind: "main", id: known.mainId };
+  }
+  if (requested === NEW_BOT_CONVERSATION) return { kind: "new" };
+  const summary = known.list.find(({ id, scope }) => id === requested && scope === "side");
+  if (summary || known.held) return { kind: "side", id: requested, summary };
+  return { kind: known.list.length ? "gone" : "unknown", id: requested };
+}

@@ -1,6 +1,10 @@
 import { createStore, type StoreApi } from "@sigo/state";
 
 import type { BotConversationItem, BotReplyPart, BotStreamEvent } from "../contract.ts";
+import {
+  mainConversationSummary,
+  type BotConversationSummary,
+} from "../contract/conversation-list-schemas.ts";
 import type { BotConversationRead, BotSnapshotReaderPort } from "./bot-snapshots.client.ts";
 import {
   addBotConversationItems,
@@ -92,6 +96,23 @@ export function projectBotConversation(
   };
 }
 
+/**
+ * The list of conversations while the stream is away: what the saved snapshot lists, or, for a
+ * read from the computer, what the stream last said.
+ */
+function awayConversationList(
+  read: BotConversationRead,
+  last: readonly BotConversationSummary[],
+): readonly BotConversationSummary[] {
+  if (read.source !== "snapshot") return last;
+  return [
+    mainConversationSummary(read.snapshot.bot),
+    ...read.snapshot.sideConversations.map(
+      ({ items: _items, compactedThroughSeq: _compacted, ...summary }) => summary,
+    ),
+  ];
+}
+
 function project(updates: ConversationProjection, read: BotConversationRead | undefined) {
   const { online, live, pages, loadingPage } = updates;
   const refs = read?.source === "snapshot" ? read.snapshot.archivePages : [];
@@ -101,7 +122,12 @@ function project(updates: ConversationProjection, read: BotConversationRead | un
   });
   const current = online || live.deleted;
   const { conversations: _conversations, ...bot } =
-    current || !read ? live : initialBotConversationsState(read.conversation);
+    current || !read
+      ? live
+      : {
+          ...initialBotConversationsState(read.conversation),
+          conversationList: awayConversationList(read, live.conversationList),
+        };
   const main = projectBotConversation(
     botConversationContent(live, bot.bot?.ownerConversationId),
     read?.main,

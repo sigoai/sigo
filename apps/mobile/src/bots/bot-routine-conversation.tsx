@@ -5,7 +5,7 @@ import {
   type BotDecisionCardView,
   type BotDecisionAnswer,
 } from "@sigo/bots/contract";
-import { useRoutineConversation, type BotActionTarget } from "@sigo/bots/headless";
+import { useOwnerConversation, type BotActionTarget } from "@sigo/bots/headless";
 import type { RoutineHit } from "@sigo/routines/contract";
 import { clockTime } from "@sigo/routines/headless";
 import { randomUUID } from "expo-crypto";
@@ -57,13 +57,12 @@ export function BotRoutineConversation({
   readonly problem?: string | undefined;
 }) {
   const { conversationId } = hit;
-  const { transcript, content, send, stop } = useRoutineConversation(
+  const { content, loading, failed, retry, send, stop } = useOwnerConversation(
     target,
     bot.id,
     conversation,
-    conversationId,
-    online,
-    randomUUID,
+    { id: conversationId, source: "own" },
+    { online, newOperationId: randomUUID },
   );
   const [draft, setDraft] = useState("");
   const active = content?.activeTurn;
@@ -77,7 +76,7 @@ export function BotRoutineConversation({
       ? "Was due at " + clockTime(hit.scheduledFor)
       : hit.triggerSummary;
   const words = draft.trim();
-  const canSend = online && !blocked && !!transcript.data && !send.isPending && !!words;
+  const canSend = online && !blocked && !!content && !send.isPending && !!words;
   function cardView(card: BotDecisionCardView) {
     return (
       <BotDecisionCard
@@ -115,12 +114,8 @@ export function BotRoutineConversation({
             {reason}
           </Text>
         </Pressable>
-        {online && transcript.isPending && <WorkingText>Loading the conversation</WorkingText>}
-        {online && transcript.isError && (
-          <Button onPress={() => void transcript.refetch()}>
-            Try loading the conversation again
-          </Button>
-        )}
+        {loading && <WorkingText>Loading the conversation</WorkingText>}
+        {failed && <Button onPress={retry}>Try loading the conversation again</Button>}
         {items.map((item) => {
           if (item.kind === "user_message")
             return item.turnId === hit.turnId && !item.steered && !item.replyToCardId ? null : (

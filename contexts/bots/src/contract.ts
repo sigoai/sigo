@@ -1,5 +1,6 @@
 export {
   decisionIdSchema,
+  readConversationSearch,
   readDecisionLink,
   readDecisionSearch,
 } from "./contract/decision-link.ts";
@@ -356,11 +357,21 @@ export {
   botConversationListSchema,
   botConversationSummarySchema,
   listBotConversationsResponseSchema,
+  mainConversationSummary,
   sortBotConversations,
   upsertBotConversation,
   type BotConversationSummary,
   type BotConversationTitleSource,
   type ListBotConversationsResponse,
 } from "./contract/conversation-list-schemas.ts";
+export {
+  NEW_BOT_CONVERSATION,
+  botConversationListView,
+  openBotConversation,
+  type BotConversationListView,
+  type BotConversationMark,
+  type BotConversationRow,
+  type OpenBotConversation,
+} from "./contract/conversation-list-view.ts";
 export type { MessageSource } from "./contract/message-source.ts";
 export { outsideMessages, type OutsideMessage } from "./contract/outside-messages.ts";

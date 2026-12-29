@@ -10,7 +10,7 @@ import {
 import {
   botDetailQueryOptions,
   useBotConversationSubscription,
-  useBotMutations,
+  useOwnerConversation,
 } from "@sigo/bots/headless";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
@@ -302,10 +302,16 @@ test("uses a warm conversation on its first render while both live transports ar
   const seen: (string | undefined)[] = [];
   function Conversation() {
     const model = useBotConversationSubscription(client, iris.id, {});
-    const mutations = useBotMutations(client, iris.id, model.conversation, () => "op1");
+    const main = useOwnerConversation(
+      client,
+      iris.id,
+      model.conversation,
+      { id: model.view.bot?.ownerConversationId, source: "bot" },
+      { online: true, newOperationId: () => "op1" },
+    );
     seen.push(model.view.bot?.name);
     return (
-      <button type="button" onClick={() => mutations.markRead.mutate(4)}>
+      <button type="button" onClick={() => main.send.mutate("Hello")}>
         {model.view.bot?.name}
       </button>
     );
@@ -321,8 +327,13 @@ test("uses a warm conversation on its first render while both live transports ar
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith(
         expect.objectContaining({
-          method: "MarkBotRead",
-          input: { botId: iris.id, conversationId: iris.ownerConversationId, readSeq: 4 },
+          method: "SendBotMessage",
+          input: expect.objectContaining({
+            botId: iris.id,
+            conversationId: iris.ownerConversationId,
+            text: "Hello",
+            operationId: "op1",
+          }),
         }),
       ),
     );

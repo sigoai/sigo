@@ -50,6 +50,7 @@ export function HomePanel({
             environmentId="env_local"
             bot={iris}
             conversation={conversation}
+            conversations={null}
             livePreview={idleLivePreview}
             modelReadiness={undefined}
             documents={irisDocuments}

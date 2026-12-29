@@ -12,6 +12,7 @@ import {
   useBotConversationSubscription,
   useBotMutations,
   useListedBot,
+  useOwnerConversation,
   type BotActionTarget,
   type OutsideWindow,
   type BotConversationFailure,
@@ -21,7 +22,6 @@ import {
 import { routinesQueryOptions, useRoutineConversations } from "@sigo/routines/headless";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { useEffect, useRef } from "react";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import type { RoutineSelection } from "./bot-routine-conversation.tsx";
@@ -114,18 +114,18 @@ export function useBotConversation({
     refetchInterval: 15000,
   });
   const reports = useRoutineConversations(target, botId, live, list.data?.routines);
-  const latestSeq = conversation.view.bot?.lastMessageSeq ?? 0;
-  const unread = readingMain && latestSeq > (conversation.view.bot?.readSeq ?? 0);
-  const failed = conversation.failure !== null;
-  const lastMarked = useRef<{ key: string; seq: number } | undefined>(undefined);
-  const readKey = JSON.stringify([target.environmentKey, botId]);
-  const markRead = mutations.markRead.mutate;
-  useEffect(() => {
-    if (!active || failed || !unread || readOnlySource === "snapshot") return;
-    if (lastMarked.current?.key === readKey && lastMarked.current.seq >= latestSeq) return;
-    lastMarked.current = { key: readKey, seq: latestSeq };
-    markRead(latestSeq);
-  }, [active, failed, unread, readOnlySource, readKey, latestSeq, markRead]);
+  // The Main conversation is read with the Bot, and marked read while its page shows it.
+  const main = useOwnerConversation(
+    target,
+    botId,
+    conversation.conversation,
+    { id: conversation.view.bot?.ownerConversationId, source: "bot" },
+    {
+      online: readOnlySource === "live",
+      newOperationId: randomUUID,
+      reading: active && readingMain && conversation.failure === null,
+    },
+  );
 
   return {
     state: conversation.view,
@@ -137,8 +137,8 @@ export function useBotConversation({
     loading: conversation.isLoading,
     failure: conversation.failure,
     retry: conversation.retry,
-    sending: mutations.sendMessage.isPending,
-    stopping: mutations.stopTurn.isPending,
+    sending: main.send.isPending,
+    stopping: main.stop.isPending,
     answeringCardId: mutations.answerDecision.isPending
       ? mutations.answerDecision.variables.cardId
       : null,
@@ -153,10 +153,10 @@ export function useBotConversation({
     loadEarlierMessages: conversation.loadEarlierMessages,
     async sendMessage(text) {
       const trimmed = text.trim();
-      if (trimmed) await mutations.sendMessage.mutateAsync(trimmed);
+      if (trimmed) await main.send.mutateAsync(trimmed);
     },
     async stopTurn(turnId) {
-      await mutations.stopTurn.mutateAsync(turnId);
+      await main.stop.mutateAsync(turnId);
     },
     answerCard: async (cardId, expectedVersion, answer) => {
       const result = await mutations.answerDecision.mutateAsync({
