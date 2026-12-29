@@ -1,7 +1,7 @@
+import { clockTime, dayLabel } from "@sigo/routines/headless";
 import { ChevronRight } from "lucide-react";
 
 import type { OpenRoutine } from "./routine-detail.tsx";
-import { clockTime, dayLabel } from "./routine-history.tsx";
 
 export interface RoutineReports {
   readonly conversations: readonly OpenRoutine[];

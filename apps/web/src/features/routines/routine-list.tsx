@@ -1,5 +1,6 @@
 import type { RoutineSummary } from "@sigo/routines/contract";
 import { formatConditionStateLabel } from "@sigo/routines/headless";
+import { formatRoutineTrigger, localOffsetMinutes } from "@sigo/routines/headless";
 import { Ellipsis } from "lucide-react";
 
 import {
@@ -15,7 +16,6 @@ import {
   BotSettingsNote,
   BotSettingsRowText,
 } from "../bots/bot-settings-section.tsx";
-import { formatRoutineTrigger, localOffsetMinutes } from "./routine-schedule.ts";
 
 /** Quiet until the row is hovered or the trigger is focused or open. */
 const ROW_MENU_TRIGGER =

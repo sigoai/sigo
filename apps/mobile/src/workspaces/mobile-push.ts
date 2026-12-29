@@ -49,6 +49,7 @@ export function openMobilePush(
       openBotFromPush(current, {
         ref: { environmentId: bot.environmentId, botId: bot.botId },
         name: bot.botName,
+        ...(bot.category !== "pairing" && { decision: bot.cardId }),
       }),
     );
     deps.dismissDetailOverlays();

@@ -9,6 +9,7 @@ import type {
 } from "@sigo/bots/contract";
 import type { BotActionTarget, UnreadTasks } from "@sigo/bots/headless";
 import { botComputerName } from "@sigo/model-access/headless";
+import type { RoutineSummary } from "@sigo/routines/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import type { ReactNode } from "react";
 import { View } from "react-native";
@@ -18,7 +19,7 @@ import { Segmented, Sheet, SheetHeader } from "../ui/index.ts";
 import { BotAnsweringPage, BotLimitsPage } from "./bot-answering-page.tsx";
 import { botChatStyles } from "./bot-chat-styles.ts";
 import { BotDocumentPage } from "./bot-document-page.tsx";
-import { HomeScroll } from "./bot-home-parts.tsx";
+import { HomeScroll, HomeText } from "./bot-home-parts.tsx";
 import {
   BotHomeKnowledge,
   BotHomeSettings,
@@ -27,6 +28,7 @@ import {
 import { BotHomeTasks } from "./bot-home-tasks.tsx";
 import { BotModelSection } from "./bot-model-section.tsx";
 import { BotOutsideList, LiveOutsideList } from "./bot-outside-list.tsx";
+import { BotRoutineList } from "./bot-routine-list.tsx";
 import { ChatAppsPage } from "./chat-apps-page.tsx";
 import { LocalTaskView, type LocalTaskPlace } from "./local-task-view.tsx";
 import { SheetNoticeBar } from "./sheet-notice-bar.tsx";
@@ -54,6 +56,7 @@ export interface BotHomeProps extends Omit<BotHomeSettingsProps, "onOpen"> {
   readonly taskPlace: LocalTaskPlace;
   /** The computer of the Bot, to read what people asked in chat apps. */
   readonly outsideTarget: BotActionTarget | undefined;
+  readonly onOpenRoutine: (routine: RoutineSummary) => void;
   readonly onOpenOutside: (id: string) => void;
   readonly onWrite: () => void;
   readonly onSaveDocument: (kind: BotDocumentKind, content: string) => Promise<void>;
@@ -181,6 +184,19 @@ function HomePage({
     }
     case "settings":
       return <BotHomeSettings {...props} onOpen={home.show} />;
+    case "routines":
+      return props.outsideTarget ? (
+        <BotRoutineList
+          target={props.outsideTarget}
+          bot={bot}
+          online={place.online && !props.taskPlace.offline}
+          now={props.now}
+          onOpen={props.onOpenRoutine}
+          onWrite={props.onWrite}
+        />
+      ) : (
+        <HomeText>Computer offline</HomeText>
+      );
     case "model":
       return (
         <BotModelSection

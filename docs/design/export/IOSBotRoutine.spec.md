@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, view=reports / working / needsYou / failed / failedRestart / waitsModel / waitsComputer / waitsTurn / late / superseded / empty / condition / webhook / webhookUnsigned / webhookNew / off / offInterval / offFailures / offCondition / long / loading / loadingLong | ios | not-started | 0 |
-| platform=android, view=reports / working / needsYou / failed / failedRestart / waitsModel / waitsComputer / waitsTurn / late / superseded / empty / condition / webhook / webhookUnsigned / webhookNew / off / offInterval / offFailures / offCondition / long / loading / loadingLong | android | not-started | 0 |
+| platform=ios, view=reports / working / needsYou / failed / failedRestart / waitsModel / waitsComputer / waitsTurn / late / superseded / empty / condition / webhook / webhookUnsigned / webhookNew / off / offInterval / offFailures / offCondition / long / loading / loadingLong | ios | partial | 0 |
+| platform=android, view=reports / working / needsYou / failed / failedRestart / waitsModel / waitsComputer / waitsTurn / late / superseded / empty / condition / webhook / webhookUnsigned / webhookNew / off / offInterval / offFailures / offCondition / long / loading / loadingLong | android | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSBotRoutine` into `docs/design/export/IOSBotRoutine/`, 2×, not committed):
 

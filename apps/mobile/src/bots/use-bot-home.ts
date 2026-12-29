@@ -12,6 +12,7 @@ export type BotHomePage =
   | "asks"
   | "limits"
   | "chatApps"
+  | "routines"
   | "knowledge"
   | "rules"
   | "memory"
@@ -29,6 +30,7 @@ export const BOT_HOME_TITLES: Readonly<Record<BotHomePage, string>> = {
   asks: ANSWERING_TITLE,
   limits: "What Sigo makes sure of",
   chatApps: "Chat apps",
+  routines: "Routines",
   knowledge: "Knowledge",
   rules: "Rules",
   memory: "Memory",
@@ -44,6 +46,7 @@ export const BOT_HOME_PARENTS: Readonly<
   asks: "settings",
   limits: "asks",
   chatApps: "settings",
+  routines: "settings",
   knowledge: "settings",
   rules: "knowledge",
   memory: "knowledge",

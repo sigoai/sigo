@@ -4,6 +4,7 @@ import {
   type BotDecisionCardView,
 } from "@sigo/bots/contract";
 import { useRoutineConversation } from "@sigo/bots/headless";
+import { clockTime, dayLabel } from "@sigo/routines/headless";
 import type { SkillSummary } from "@sigo/skills/contract";
 import { useState } from "react";
 
@@ -17,7 +18,6 @@ import type { BotBlock } from "../bots/bot-chat-top.tsx";
 import type { BotHomeLocalTasks } from "../bots/bot-home-panel.tsx";
 import { BotTimeline } from "../bots/bot-timeline.tsx";
 import type { OpenRoutine } from "./routine-detail.tsx";
-import { clockTime, dayLabel } from "./routine-history.tsx";
 
 export function RoutineConversation({
   selection,

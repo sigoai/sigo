@@ -1,6 +1,9 @@
 import type { BotDecisionCardView } from "@sigo/bots/contract";
 import type { RoutineSummary, RoutineHit } from "@sigo/routines/contract";
+import { routineStartBlock } from "@sigo/routines/headless";
 import type { BotRoutines } from "@sigo/routines/headless";
+import { dayLabel, clockTime } from "@sigo/routines/headless";
+import { formatRoutineTrigger, localOffsetMinutes } from "@sigo/routines/headless";
 import { useState } from "react";
 
 import { Switch, cn, Skeleton } from "../../ui/index.ts";
@@ -10,8 +13,7 @@ import {
   BOT_SETTINGS_PILL_ACTION_CLASS as pill,
   BOT_SETTINGS_TEXT_ACTION_CLASS,
 } from "../bots/bot-settings-section.tsx";
-import { RoutineHistoryRow, dayLabel, clockTime } from "./routine-history.tsx";
-import { formatRoutineTrigger, localOffsetMinutes } from "./routine-schedule.ts";
+import { RoutineHistoryRow } from "./routine-history.tsx";
 import { useRoutineHistory } from "./routines-api.ts";
 
 export interface OpenRoutine {
@@ -26,32 +28,6 @@ export interface RoutineContext {
   readonly cards?: readonly BotDecisionCardView[];
   readonly openId?: string | undefined;
   readonly onConversation?: (selection: OpenRoutine) => void;
-}
-
-function startBlock(bot: string, blocked: RoutineContext["blocked"], hits: readonly RoutineHit[]) {
-  if (blocked === "paused") return "Resume " + bot + " first.";
-  if (blocked === "quota") return "Wait for the allowance to reset.";
-  if (blocked === "model") return bot + " needs a model first.";
-  for (const { state } of hits) {
-    if (state.kind === "working") return bot + " is on it now.";
-    if (state.kind === "waiting") {
-      switch (state.reason) {
-        case "model":
-          return bot + " needs a model first.";
-        case "capacity":
-          return "It starts by itself in a moment.";
-        case "decision":
-          return "Answer " + bot + " first.";
-        case "offline":
-          return "Computer offline";
-        case "paused":
-          return "Resume " + bot + " first.";
-        case "quota":
-          return "Wait for the allowance to reset.";
-      }
-    }
-  }
-  return null;
 }
 
 const heading = cn(BOT_SETTINGS_FIELD_LABEL_CLASS, "mt-0 mb-1");
@@ -101,7 +77,7 @@ export function RoutineDetail({
           ? "Choose what to watch first."
           : webhook && call === undefined
             ? "It uses the last call, and there has not been one yet. Send one from the other service first."
-            : startBlock(botName, blocked, hits);
+            : routineStartBlock(botName, blocked, hits);
   const disabled = !!reason || runNow.isPending || toggle.isPending;
   const start = () => {
     if (!disabled)
