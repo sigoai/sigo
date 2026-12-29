@@ -630,7 +630,7 @@ async fn typed_words_that_answer_a_question_are_kept_as_a_message_in_the_main_co
 
     assert_eq!(item.conversation_id, summary.owner_conversation_id);
     assert_eq!(item.text, "/project");
-    let payload: serde_json::Value = serde_json::from_str(&item.payload_json).unwrap();
+    let payload: Value = serde_json::from_str(&item.payload_json).unwrap();
     assert_eq!(payload["replyToCardId"], card.id.as_str());
     bots.close().await;
     std::fs::remove_dir_all(&dir).unwrap();
