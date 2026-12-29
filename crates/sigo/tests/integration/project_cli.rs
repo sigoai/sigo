@@ -182,7 +182,16 @@ fn handle_mock_request(
     if method == "GET" && path == format!("/v1/workspaces/{}/recovery", guard.workspace_id) {
         return (
             200,
-            json!({"version":1,"phase":"open","recoveryGeneration":1, "timeline":{"pointAt":1797850800000_i64, "frozenAt":1798110000000_i64,"updatedAt":1798110000000_i64}}),
+            json!({
+                "version": 1,
+                "phase": "open",
+                "recoveryGeneration": 1,
+                "timeline": {
+                    "pointAt": 1_797_850_800_000_i64,
+                    "frozenAt": 1_798_110_000_000_i64,
+                    "updatedAt": 1_798_110_000_000_i64,
+                },
+            }),
         );
     }
     let pull_path = format!("/v1/workspaces/{}/sync/rpc/pull", guard.workspace_id);
