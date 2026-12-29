@@ -183,6 +183,17 @@ export {
   type ConnectorDecisionPayload,
 } from "./contract/tasks.ts";
 export {
+  MAX_ATTACHMENT_BYTES,
+  MAX_MESSAGE_ATTACHMENTS,
+  SKIPPED_ATTACHMENT_REASONS,
+  botAttachmentSchema,
+  skippedAttachmentSchema,
+  type BotAttachment,
+  type BotAttachmentBytes,
+  type BotAttachmentKind,
+  type SkippedAttachment,
+} from "./contract/attachments.ts";
+export {
   BOT_CODING_PLANS,
   BOT_MODEL_READINESS_STATES,
   botModelReadinessSchema,
@@ -253,6 +264,9 @@ export {
   sendBotMessageResponseSchema,
   stopBotTurnRequestSchema,
   stopBotTurnResponseSchema,
+  type BotAttachmentData,
+  type PutBotAttachmentRequest,
+  type ReadBotAttachmentRequest,
   type StopBotTurnRequest,
   type StopBotTurnResponse,
   truncatePreview,

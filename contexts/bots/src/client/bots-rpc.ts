@@ -1,9 +1,11 @@
-import { BotsService, type DaemonRpcClient } from "@sigo/daemon-protocol";
+import { BotAttachmentForm, BotsService, type DaemonRpcClient } from "@sigo/daemon-protocol";
 
 import {
   BOT_CONVERSATION_PROTOCOL_VERSION,
   type AnswerDecisionCardRequest,
   type AnswerDecisionCardResponse,
+  type BotAttachment,
+  type BotAttachmentData,
   type BotDocumentKind,
   type CreateBotRequest,
   type CreateBotResponse,
@@ -14,6 +16,8 @@ import {
   type OutsideTranscript,
   type ListBotsResponse,
   type MarkBotReadResponse,
+  type PutBotAttachmentRequest,
+  type ReadBotAttachmentRequest,
   type ReplyDecisionCardRequest,
   type ReplyDecisionCardResponse,
   type SaveBotDocumentResponse,
@@ -34,6 +38,7 @@ import {
   decodeGetBotResponse,
   decodeListBotsResponse,
   decodeMarkBotReadResponse,
+  decodePutBotAttachmentResponse,
   decodeReplyDecisionCardResponse,
   decodeSaveBotDocumentResponse,
   decodeSendBotMessageResponse,
@@ -201,10 +206,45 @@ export async function sendBotMessage(
       text: request.text,
       operationId: request.operationId,
       untrustedSource: request.untrustedSource ?? "",
+      attachmentIds: [...(request.attachmentIds ?? [])],
     },
     signal && { signal },
   );
   return decodeSendBotMessageResponse(reply);
+}
+
+/** Uploads one Attachment. It waits, for up to a day, until a message of its conversation names it. */
+export async function putBotAttachment(
+  rpc: DaemonRpcClient,
+  request: PutBotAttachmentRequest,
+  signal?: AbortSignal,
+): Promise<BotAttachment> {
+  const { botId, conversationId, operationId, name, data } = request;
+  const reply = await rpc.unary(
+    BotsService.method.putBotAttachment,
+    { botId, target: { case: "new", value: { conversationId, operationId, name } }, data },
+    signal && { signal },
+  );
+  return decodePutBotAttachmentResponse(reply);
+}
+
+/** An Attachment never changes, so what was read once can be kept. */
+export async function readBotAttachment(
+  rpc: DaemonRpcClient,
+  request: ReadBotAttachmentRequest,
+  signal?: AbortSignal,
+): Promise<BotAttachmentData> {
+  const { botId, conversationId, attachmentId, form } = request;
+  const { data, mediaType } = await rpc.unary(
+    BotsService.method.readBotAttachment,
+    {
+      botId,
+      attachment: { conversationId, attachmentId },
+      form: form === "preview" ? BotAttachmentForm.PREVIEW : BotAttachmentForm.ORIGINAL,
+    },
+    signal && { signal },
+  );
+  return { data, mediaType };
 }
 
 export async function stopBotTurn(
