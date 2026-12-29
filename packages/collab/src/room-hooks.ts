@@ -1,6 +1,7 @@
 // Host hooks and default timings for a collab room Durable Object (room.ts).
 import { YServer } from "y-partyserver";
 
+import type { CommentCompaction } from "./room-compaction.ts";
 import type {
   CollabAdmissionResult,
   CollabBodySettledPayload,
@@ -26,6 +27,10 @@ import type {
 export abstract class CollabRoomHooks<
   Env extends Cloudflare.Env = Cloudflare.Env,
 > extends YServer<Env> {
+  protected abstract loadCommentPositions(
+    identity: CollabRoomIdentity,
+  ): Promise<CommentCompaction | null>;
+
   /** Verifies the Account session (Bearer token or Desktop Account JWT) on connect. */
   protected abstract authenticateRequest(request: Request): Promise<string | null>;
 

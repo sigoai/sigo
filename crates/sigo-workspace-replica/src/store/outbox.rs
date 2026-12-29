@@ -1,4 +1,4 @@
-use crate::comments::{POST_TASK_COMMENT_MUTATION, TASK_COMMENTS_COLLECTION};
+use crate::comments::{COMMENTS_COLLECTION, POST_COMMENT_MUTATION};
 use crate::types::WorkspaceScopeKey;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
@@ -440,11 +440,7 @@ fn is_without_text(existing: &str, mutation: &ReplicaMutation) -> Result<bool, S
         .payload
         .as_object_mut()
         .and_then(|payload| payload.remove("body"));
-    Ok(
-        taken.is_some()
-            && mutation.mutation_type == POST_TASK_COMMENT_MUTATION
-            && existing == asked,
-    )
+    Ok(taken.is_some() && mutation.mutation_type == POST_COMMENT_MUTATION && existing == asked)
 }
 
 /// Takes the text out of finished comment posts whose comment was edited or deleted since, wherever
@@ -482,8 +478,8 @@ pub(super) fn forget_replaced_comments_tx(
         params![
             scope_id,
             workspace_id.as_str(),
-            TASK_COMMENTS_COLLECTION,
-            POST_TASK_COMMENT_MUTATION,
+            COMMENTS_COLLECTION,
+            POST_COMMENT_MUTATION,
             now_ms
         ],
     )?;

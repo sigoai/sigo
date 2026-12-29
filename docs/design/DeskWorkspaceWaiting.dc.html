@@ -37,7 +37,7 @@ body{margin:0}
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["invitation","overQuota","accessRequest","transfer","explainerRequest","update","mention"],"default":"invitation"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["invitation","overQuota","accessRequest","transfer","explainerRequest","update","mention","document-mention"],"default":"invitation"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light', state = this.props.state ?? 'invitation';
@@ -49,7 +49,8 @@ class Component extends DCLogic {
       transfer: ['Ana', 'owns Design Crit', '1h', 'Take over Design Crit?', 'Ana wants you to be its Owner.', ['Review']],
       explainerRequest: ['Leen', 'opened a link to an Explainer', '6m', 'Let Leen read \u201cHow a terminal reaches your phone\u201d?', 'It is private. Leen would be able to read it and add comments.', ['Allow', 'Decline']],
       update: ['Leen', 'answered', '3m', 'Leen is now the Owner of Side project', 'It runs on Leen\u2019s plan. You stay a Member and keep your access.', ['Got it']],
-      mention: ['Leen', 'mentioned you in PAY-41', '12m', 'Fix Safari pay click', '\u201c@zio-314 does that settle it for you?\u201d', ['Open']]
+      mention: ['Leen', 'mentioned you in PAY-41', '12m', 'Fix Safari pay click', '\u201c@zio-314 does that settle it for you?\u201d', ['Open']],
+      'document-mention': ['Mei', 'mentioned you in a Document', '20m', 'Checkout runbook', '\u201c@zio-314 can you check this in Safari 17.2?\u201d', ['Open']]
     }[state];
     return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop', tasks: state !== 'explainerRequest', explainers: state === 'explainerRequest',
       who, letter: who[0], place, time, ask, about, role: role ?? '', later: state !== 'update', buttons: answers.map((text, i) => ({ text, cls: 'btn' + (i ? '' : ' main') })) };

@@ -1,3 +1,12 @@
+import { COMMENT_UPDATES_COLLECTION } from "@sigo/comments/contract";
+import {
+  COMMENT_MIGRATIONS,
+  forgetDeletedComments,
+  readUpdates,
+  markAllMentionSummaries,
+  publishMentionSummaries,
+  type PublishMentionSummaries,
+} from "@sigo/comments/server";
 import {
   WorkspaceStoreError,
   type WorkspaceContentModule,
@@ -65,7 +74,6 @@ import {
 } from "../contract/task-label-lifecycle.ts";
 import { MANUAL_ORDER_TASKS_MUTATION } from "../contract/task-manual-order.ts";
 import { TASKS_SYNC_CONTRACT } from "../contract/task-sync-contract.ts";
-import { TASK_UPDATES_COLLECTION } from "../contract/task-updates.ts";
 import {
   CREATE_TASK_VIEW_MUTATION,
   DELETE_TASK_VIEW_MUTATION,
@@ -74,8 +82,7 @@ import {
   UPDATE_TASK_VIEW_MUTATION,
 } from "../contract/task-views.ts";
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
-import { forgetDeletedTaskComments } from "./task-comment-changes.ts";
-import { TASK_COMMENT_MUTATIONS, readTaskCommentCollections } from "./task-comment-module.ts";
+import { commentMutationsForSubjects, readTaskCommentCollections } from "./task-comment-module.ts";
 import { handleEditTaskLabelGroups } from "./task-label-group-store.ts";
 import {
   handleArchiveTaskLabel,
@@ -90,11 +97,6 @@ import { handleSearchTaskLabelsQuery } from "./task-label-search-query.ts";
 import { handleCreateTaskLabel, handleUpdateTaskLabel } from "./task-label-store.ts";
 import { handleUndoTaskLabels } from "./task-label-undo.ts";
 import { releaseTasksOfMember } from "./task-member-departure.ts";
-import {
-  markAllMentionSummaries,
-  publishMentionSummaries,
-  type PublishMentionSummaries,
-} from "./task-mention-summary.ts";
 import { handleSearchTasksQuery } from "./task-search-query.ts";
 import { handleDeleteTaskStatus, handleUndoTaskStatusDelete } from "./task-status-delete.ts";
 import { readTaskStatuses, seedDefaultStatuses } from "./task-status-records.ts";
@@ -140,7 +142,6 @@ import {
   readStoredTask,
   toTaskRow,
 } from "./task-store-schema.ts";
-import { readTaskUpdates } from "./task-updates.ts";
 import {
   handleCreateTaskView,
   handleDeleteTaskView,
@@ -198,9 +199,11 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): U
 
 /** Registers the full Tasks content module with `WorkspaceStoreKernel`. */
 export function createTasksWorkspaceModule({
+  documentComments,
   resolveEnvironment,
   publishMentions = () => Promise.resolve(),
 }: {
+  readonly documentComments?: import("@sigo/comments/server").DocumentComments;
   readonly resolveEnvironment?: ResolveEnvironment;
   /** Copies who waits for whom to where the account Inbox reads it. */
   readonly publishMentions?: PublishMentionSummaries | undefined;
@@ -208,7 +211,7 @@ export function createTasksWorkspaceModule({
   return {
     name: "tasks",
     syncContract: TASKS_SYNC_CONTRACT,
-    migrations: TASKS_DO_MIGRATIONS,
+    migrations: [TASKS_DO_MIGRATIONS, COMMENT_MIGRATIONS],
     prepareMutations: {
       [START_TASK_WORK_MUTATION]: prepareWork(startTaskWorkInputSchema, resolveEnvironment),
       [END_TASK_WORK_MUTATION]: prepareWork(endTaskWorkInputSchema, resolveEnvironment),
@@ -247,7 +250,7 @@ export function createTasksWorkspaceModule({
         [MOVE_TASK_BOARD_MUTATION]: handleTaskBoardMove,
         [DELETE_TASK_MUTATION]: handleDeleteTask,
         [RESTORE_TASK_MUTATION]: handleRestoreTask,
-        ...TASK_COMMENT_MUTATIONS,
+        ...commentMutationsForSubjects(documentComments),
         [CREATE_TASK_VIEW_MUTATION]: handleCreateTaskView,
         [UPDATE_TASK_VIEW_MUTATION]: handleUpdateTaskView,
         [DELETE_TASK_VIEW_MUTATION]: handleDeleteTaskView,
@@ -255,7 +258,8 @@ export function createTasksWorkspaceModule({
       }).map(([type, handler]) => [type, withTaskWriteAttribution(handler)]),
     ),
     queries: {
-      [LIST_TASK_EVENTS_QUERY]: handleListEventsQuery,
+      [LIST_TASK_EVENTS_QUERY]: (ctx, payload) =>
+        handleListEventsQuery(ctx, payload, documentComments),
       [LIST_PROJECT_TASK_COMPLETIONS_QUERY]: handleProjectCompletionsQuery,
       [GET_DELETED_TASK_INFO_QUERY]: handleGetDeletedInfoQuery,
       [GET_TASK_CONTEXT_QUERY]: handleGetTaskContextQuery,
@@ -324,7 +328,7 @@ export function createTasksWorkspaceModule({
       );
 
       return [
-        { collection: TASK_UPDATES_COLLECTION, items: readTaskUpdates(tx, accountId) },
+        { collection: COMMENT_UPDATES_COLLECTION, items: readUpdates(tx, accountId) },
         { collection: TASK_VIEWS_COLLECTION, items: readTaskViews(tx, accountId) },
         { collection: TASK_LABEL_GROUPS_COLLECTION, items: readTaskLabelGroups(tx) },
         { collection: TASK_LABELS_COLLECTION, items: readTaskLabels(tx) },
@@ -382,10 +386,14 @@ export function createTasksWorkspaceModule({
       }
     },
     async onAlarm(ctx) {
-      await publishMentionSummaries(ctx, publishMentions);
+      await publishMentionSummaries(ctx, publishMentions, (tx, subject) => {
+        if (subject.kind === "document") return documentComments?.describe(tx, subject.id) ?? null;
+        const task = readStoredTask(tx, subject.id);
+        return task ? { kind: "task", id: task.id, number: task.number, title: task.title } : null;
+      });
       await purgeExpiredTaskLabels(ctx);
       await purgeExpiredTaskBatches(ctx);
-      await forgetDeletedTaskComments(ctx);
+      await forgetDeletedComments(ctx);
     },
   };
 }

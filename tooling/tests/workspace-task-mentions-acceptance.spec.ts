@@ -274,7 +274,7 @@ test("a mention reaches every device once, is read on all of them, and nobody el
     await expect(updatesTab(mei)).toHaveCount(0);
     const all = received.join("\n");
     expect(all).toContain("可以合并了吗？");
-    for (const word of ["task_updates", "mentionedAt", "firstCommentId", "through"])
+    for (const word of ["comment_updates", "mentionedAt", "firstCommentId", "through"])
       expect(all).not.toContain(word);
 
     // The answer ends it, on both devices and after a new start.

@@ -1,3 +1,4 @@
+import { commentThreadViewSchema } from "@sigo/comments/contract";
 import {
   calculateProjectProgress,
   canonicalProjectRepositorySchema,
@@ -7,7 +8,6 @@ import {
 import { z } from "zod";
 
 import { resolveTaskStatus, taskStatusRowSchema, type TaskStatusRow } from "../domain/statuses.ts";
-import { taskCommentThreadViewSchema } from "./task-comments.ts";
 import { taskIdSchema, taskRowSchema, type TaskRow } from "./tasks.ts";
 
 export const getTaskContextInputSchema: z.ZodType<{
@@ -39,13 +39,13 @@ const taskContextContentTrustSchema: z.ZodLiteral<"untrusted"> = z
 export const taskContextSchema: z.ZodObject<{
   task: typeof taskRowSchema;
   status: z.ZodNullable<typeof taskStatusRowSchema>;
-  commentThreads: z.ZodArray<typeof taskCommentThreadViewSchema>;
+  commentThreads: z.ZodArray<typeof commentThreadViewSchema>;
   project: z.ZodNullable<typeof taskContextProjectSchema>;
   contentTrust: typeof taskContextContentTrustSchema;
 }> = z.strictObject({
   task: taskRowSchema,
   status: taskStatusRowSchema.nullable(),
-  commentThreads: z.array(taskCommentThreadViewSchema),
+  commentThreads: z.array(commentThreadViewSchema),
   project: taskContextProjectSchema.nullable(),
   contentTrust: taskContextContentTrustSchema,
 });

@@ -1,3 +1,4 @@
+import { COMMENT_FOLLOWERS_COLLECTION, followerId } from "@sigo/comments/contract";
 import {
   optimisticProjectAutoStart,
   type WorkspaceOptimisticOp,
@@ -13,7 +14,6 @@ import {
   MOVE_TASK_MUTATION,
   RESTORE_TASK_MUTATION,
   TASKS_COLLECTION,
-  TASK_FOLLOWERS_COLLECTION,
   TASK_LABELS_COLLECTION,
   UPDATE_TASK_MUTATION,
   createTaskResultSchema,
@@ -24,7 +24,6 @@ import {
   leadingManualTaskKey,
   previewTaskMove,
   resolveTaskStatus,
-  taskFollowerId,
   taskSiblings,
   restoreTaskResultSchema,
   updateTaskResultSchema,
@@ -167,9 +166,13 @@ export function createTaskOptimistically(
           accountId
             ? [
                 {
-                  collection: TASK_FOLLOWERS_COLLECTION,
+                  collection: COMMENT_FOLLOWERS_COLLECTION,
                   op: "upsert" as const,
-                  item: { id: taskFollowerId(id, accountId), taskId: id, accountId },
+                  item: {
+                    id: followerId({ kind: "task", id }, accountId),
+                    subject: { kind: "task", id },
+                    accountId,
+                  },
                 },
               ]
             : [],

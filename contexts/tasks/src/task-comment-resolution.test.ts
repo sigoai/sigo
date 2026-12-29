@@ -4,7 +4,7 @@ import { expect, it, onTestFinished } from "vitest";
 
 import { createTasksWorkspaceModule } from "./server.ts";
 
-const SET_RESOLUTION = "tasks.setCommentThreadResolution";
+const SET_RESOLUTION = "comments.setThreadResolution";
 
 /** A Task with one thread, `why`, that has the replies `because` and `answer`, and another, `other`. */
 async function openDiscussion() {
@@ -31,13 +31,13 @@ async function openDiscussion() {
   const mutate = (accountId: string, type: string, payload: unknown) =>
     kernel.executeMutation({ accountId, type, payload, mutationId: crypto.randomUUID() });
   const post = (accountId: string, payload: Record<string, unknown>) =>
-    mutate(accountId, "tasks.postComment", { body: "Text", ...payload });
+    mutate(accountId, "comments.post", { body: "Text", ...payload });
 
   await mutate("ada", "tasks.create", { id: "task", title: "Pay suppliers" });
-  await post("ada", { id: "why", taskId: "task" });
+  await post("ada", { id: "why", subject: { kind: "task" as const, id: "task" } });
   await post("bea", { id: "because", threadId: "why" });
   await post("bea", { id: "answer", threadId: "why" });
-  await post("bea", { id: "other", taskId: "task" });
+  await post("bea", { id: "other", subject: { kind: "task" as const, id: "task" } });
   now = 2_000;
 
   return {
@@ -49,9 +49,7 @@ async function openDiscussion() {
     resolution: async () => {
       const pulled = await kernel.pull({ accountId: "gus", sinceSeq: 0 });
       if (pulled.mode !== "snapshot") throw new Error("Expected a snapshot.");
-      const threads = pulled.collections.find(
-        ({ collection }) => collection === "task_comment_threads",
-      );
+      const threads = pulled.collections.find(({ collection }) => collection === "comment_threads");
       const thread = threads?.items.find((item) => (item as { id: string }).id === "why");
       return (thread as { resolution: unknown }).resolution;
     },
@@ -60,7 +58,7 @@ async function openDiscussion() {
       if (pulled.mode !== "delta") throw new Error("Expected a delta.");
       // What is new for whom is in `task-updates.test.ts`.
       return pulled.changes.filter(
-        ({ collection }) => collection !== "task_updates" && collection !== "withheld",
+        ({ collection }) => collection !== "comment_updates" && collection !== "withheld",
       );
     },
   };
@@ -71,11 +69,15 @@ const byGus = { resolvedBy: "gus", resolvedByName: "Gus", resolvedAt: 2_000 };
 it("lets a Guest resolve a thread and open it again, on every replica", async () => {
   const f = await openDiscussion();
   const { seq, result } = await f.settle("gus", { conclusionId: null });
-  const thread = { id: "why", taskId: "task", resolution: { ...byGus, conclusionId: null } };
+  const thread = {
+    id: "why",
+    subject: { kind: "task" as const, id: "task" },
+    resolution: { ...byGus, conclusionId: null },
+  };
   expect(result).toEqual({ thread });
   expect(await f.resolution()).toEqual(thread.resolution);
   expect(await f.changesSince(seq - 1)).toMatchObject([
-    { collection: "task_comment_threads", op: "upsert", entityId: "why", payload: thread },
+    { collection: "comment_threads", op: "upsert", entityId: "why", payload: thread },
   ]);
 
   await f.settle("gus", null);
@@ -121,7 +123,7 @@ it("opens a resolved thread again in the transaction of a reply", async () => {
   expect(await f.changesSince(seq)).toMatchObject([
     { entityId: "why", payload: { id: "why", resolution: null } },
     { entityId: "but", payload: { threadId: "why" } },
-    { entityId: "task:gus" },
+    { entityId: "task:task:gus" },
   ]);
 
   // A reply that is refused leaves the thread as it was.

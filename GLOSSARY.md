@@ -412,19 +412,19 @@ What one Workspace member or Guest wrote on a Workspace Task, always inside one 
 _Avoid_: Note, message, reply (for the first comment of a thread), Bot comment (for one a person's coding agent wrote)
 
 **Comment thread**:
-A Task comment and the replies to it, one level deep. It is open or resolved, may name one of its comments as the **conclusion**, and opens again when someone replies.
+One comment and its replies, one level deep, on a Task or anchored in a Document. It is open or resolved, may name one of its comments as the **conclusion**, and opens again when someone replies.
 _Avoid_: Conversation (which is a coding agent's), discussion, nested reply
 
 **Reaction**:
-One emoji that a person adds to a Task comment. A person adds each emoji once to a comment and can take it back. It goes and comes back with its comment.
+One emoji that a person adds to a Task or Document comment. A person adds each emoji once to a comment and can take it back. It goes and comes back with its comment.
 _Avoid_: Like, vote
 
-**Task follower**:
-A Workspace member or Guest who hears about a Workspace Task. Whoever creates, owns, comments on, or is mentioned in a Task follows it until they stop, and only they can then follow it again. Every member sees who follows a Task.
+**Follower**:
+A Workspace member or Guest who hears about a subject (a Task or Document). Its creator, anyone who comments or is mentioned, and a Task's Assignee follow it until they stop. Only they can then follow it again. Every member sees who follows the subject.
 _Avoid_: Subscriber, watcher
 
-**Task update**:
-Something new on a Task a person follows, unread until that person opens the Task on any device. A mention is the only Task update that waits for the person; the others are quiet.
+**Update**:
+Something new on a subject (a Task or Document), unread until the person reads it on any device. A mention is the only update that waits for the person. It reaches them even after they stop following the subject.
 _Avoid_: Notification (as the name of the unread item), Inbox item
 
 **Task status**:
@@ -560,8 +560,12 @@ A Document, Task, or Project that mentions a given Document, listed on that Docu
 _Avoid_: Reference, inbound link
 
 **Document comment**:
-A threaded, resolvable discussion anchored to a span of text in a Document. When the anchored text is deleted, the thread stays open as `Original text removed`; it is never resolved automatically. Guests can comment.
+What one Workspace member or Guest wrote in a **Comment thread** on a Document.
 _Avoid_: Annotation, inline note, remark
+
+**Comment anchor**:
+The body range a Document thread refers to, with its starting block and quoted text. If the words disappear, the thread keeps the quote under `These words are gone:`. Removing the block moves the thread to the end until the block returns.
+_Avoid_: Mark, revision
 
 **Design**:
 A shared set of **Frames** on one Workspace that Bots generate and members review and refine. A Frame is a self-contained HTML file rendered at a fixed size in a sandbox without scripts or network. Designs and Documents are separate systems that only link to each other ([ADR-0034](./docs/adr/0034-board-docs-and-designs.md)).

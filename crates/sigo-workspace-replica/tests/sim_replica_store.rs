@@ -567,13 +567,18 @@ impl Model {
         let account_id = self.account_for(workspace_id);
         let mut threads: Vec<TaskCommentThreadView> = Vec::new();
         for entry in self.overlay_entries(workspace_id) {
-            if entry.mutation.mutation_type != POST_TASK_COMMENT_MUTATION {
+            if entry.mutation.mutation_type != POST_COMMENT_MUTATION {
                 continue;
             }
             let Some(obj) = entry.mutation.payload.as_object() else {
                 continue;
             };
-            if obj.get("taskId").and_then(Value::as_str) != Some(task_id) {
+            if obj
+                .get("subject")
+                .and_then(|subject| subject.get("id"))
+                .and_then(Value::as_str)
+                != Some(task_id)
+            {
                 continue;
             }
             let Some(id) = obj.get("id").and_then(Value::as_str) else {
@@ -1185,10 +1190,10 @@ fn build_mutation(mid: u8, kind: u8, variant: u8) -> ReplicaMutation {
         },
         2 => ReplicaMutation {
             mutation_id: mutation_id.clone().parse().unwrap(),
-            mutation_type: POST_TASK_COMMENT_MUTATION.to_owned(),
+            mutation_type: POST_COMMENT_MUTATION.to_owned(),
             payload: json!({
                 "id": mutation_id,
-                "taskId": TASK_IDS[variant as usize % TASK_IDS.len()],
+                "subject":{"kind":"task","id":TASK_IDS[variant as usize % TASK_IDS.len()]},
                 "body": format!("Offline comment {variant}")
             }),
         },

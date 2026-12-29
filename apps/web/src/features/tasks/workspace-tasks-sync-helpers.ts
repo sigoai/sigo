@@ -10,9 +10,6 @@ import {
   type UpdateTaskOptimisticallyInput,
 } from "@sigo/tasks/client";
 import {
-  DELETE_TASK_COMMENT_MUTATION,
-  EDIT_TASK_COMMENT_MUTATION,
-  RESTORE_TASK_COMMENT_MUTATION,
   MOVE_TASK_MUTATION,
   MOVE_TASK_BOARD_MUTATION,
   taskBoardMoveInputSchema,
@@ -35,6 +32,7 @@ import type { DesktopHost } from "../desktop-host/desktop-host.ts";
 import { eraseWorkspaceDocumentOfflineReasons } from "../documents/document-offline-manager.ts";
 import { eraseWorkspaceDocumentSearchIndex } from "../documents/document-search-registry.ts";
 import { clearExpandedDocumentIds } from "../documents/document-tree-storage.ts";
+import { COMMENT_CHANGES } from "./refused-task-comments.ts";
 import type { TaskCommentDraftStore } from "./task-comment-drafts.ts";
 import { clearWorkspaceTaskDrafts, clearPendingNewTaskCollabIds } from "./task-draft-storage.ts";
 
@@ -365,13 +363,6 @@ export function readSessionSyncFields(
     workspaceKey: session.getWorkspaceKey(),
   };
 }
-
-/** The Service says what happened to the comment, and Guests may send these. */
-const COMMENT_CHANGES: ReadonlySet<string> = new Set([
-  EDIT_TASK_COMMENT_MUTATION,
-  DELETE_TASK_COMMENT_MUTATION,
-  RESTORE_TASK_COMMENT_MUTATION,
-]);
 
 /** Formats a server mutation rejection into clear, non-blocking toast copy (Decision 0124). */
 export function formatMutationRejectionMessage(rejection: WorkspaceMutationRejection): string {

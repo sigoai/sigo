@@ -821,8 +821,8 @@ describe("TaskListView", () => {
     act(() => {
       emitRejection({
         mutationId: "m-1",
-        type: "tasks.postComment",
-        payload: { id: "c-1", taskId: "t-41", body: "Refused words" },
+        type: "comments.post",
+        payload: { id: "c-1", subject: { kind: "task", id: "t-41" }, body: "Refused words" },
         code: "INVALID_MUTATION",
         reason: "No",
       });

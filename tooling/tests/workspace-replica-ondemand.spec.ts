@@ -12,11 +12,8 @@ import { z } from "zod";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
-import {
-  POST_TASK_COMMENT_MUTATION,
-  CREATE_TASK_MUTATION,
-  UPDATE_TASK_MUTATION,
-} from "../../contexts/tasks/src/contract.ts";
+import { POST_COMMENT_MUTATION } from "../../contexts/comments/src/contract.ts";
+import { CREATE_TASK_MUTATION, UPDATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import {
   WORKSPACES_PATH,
   workspaceInviteLinkSchema,
@@ -601,8 +598,8 @@ test("compiled Workspace outbox delivers pending writes without live subscriptio
           service,
           payments.id,
           headers,
-          POST_TASK_COMMENT_MUTATION,
-          { id: replayWrite.id, taskId, body: replayBody },
+          POST_COMMENT_MUTATION,
+          { id: replayWrite.id, subject: { kind: "task", id: taskId }, body: replayBody },
           replayWrite.mutationId,
         )
       ).status,
@@ -640,8 +637,8 @@ test("compiled Workspace outbox delivers pending writes without live subscriptio
       service,
       payments.id,
       headers,
-      POST_TASK_COMMENT_MUTATION,
-      { id: replayWrite.id, taskId, body: replayBody },
+      POST_COMMENT_MUTATION,
+      { id: replayWrite.id, subject: { kind: "task", id: taskId }, body: replayBody },
       replayWrite.mutationId,
     );
     expect(dedupCheck.status).toBe(200);

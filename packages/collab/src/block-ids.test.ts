@@ -191,7 +191,7 @@ describe("@sigo/collab blockId schema and editor plugin", () => {
     expect(new Set(afterInsert).size).toBe(4);
   });
 
-  it("regenerates blockIds on paste and programmatic block duplication while preserving original blockIds", () => {
+  it("retains cut block IDs and assigns fresh IDs to copies and duplicates", () => {
     const schema = getCollabProseMirrorSchema();
     const { state: initialState, plugin } = docFromJson({
       type: "doc",
@@ -209,15 +209,19 @@ describe("@sigo/collab blockId schema and editor plugin", () => {
       ],
     });
 
-    // 1. Copy & paste: transformPasted strips blockId after DOM paste event, then appendTransaction generates fresh ID.
+    // 1. The same clipboard slice is a move only when its owner is gone.
     const handlePaste = plugin.props.handleDOMEvents?.paste;
     const transformPasted = plugin.props.transformPasted;
-    expect(handlePaste).toBeDefined();
     expect(transformPasted).toBeDefined();
     handlePaste?.({} as never, {} as never);
     const copiedSlice = new Slice(Fragment.from(initialState.doc.child(0)), 0, 0);
     const transformed = transformPasted?.(copiedSlice, {} as never, false) ?? copiedSlice;
-    expect(transformed.content.firstChild?.attrs[COLLAB_BLOCK_ID_ATTRIBUTE]).toBeNull();
+    const cut = initialState.apply(initialState.tr.delete(0, initialState.doc.child(0).nodeSize));
+    const end = cut.doc.content.size;
+    expect(topBlockIds(cut.apply(cut.tr.replaceRange(end, end, transformed)))).toEqual([
+      "keep-b",
+      "keep-a",
+    ]);
 
     let state = initialState.apply(
       initialState.tr.replaceRange(

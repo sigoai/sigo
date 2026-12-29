@@ -9,7 +9,7 @@ use super::helpers::{
     update_workspace_metadata, write_task_checkpoint,
 };
 use super::outbox::{clear_journal_if, forget_replaced_comments_tx, is_receipt_revoked};
-use crate::comments::TASK_COMMENTS_COLLECTION;
+use crate::comments::COMMENTS_COLLECTION;
 use crate::model::SyncResult;
 use crate::mutations::{ReplicaChange, ReplicaEntity, WorkspaceSyncMetadata};
 use crate::store::WorkspaceReplicaStore;
@@ -303,7 +303,7 @@ impl WorkspaceReplicaStore {
                 }
                 write_task_checkpoint(&tx, &scope_id, &workspace_id, seq, now_ms)?;
                 let is_comment =
-                    change.is_some_and(|change| change.collection() == TASK_COMMENTS_COLLECTION);
+                    change.is_some_and(|change| change.collection() == COMMENTS_COLLECTION);
                 let forgotten = is_comment
                     && forget_replaced_comments_tx(&tx, &scope_id, &workspace_id, now_ms)?;
                 tx.commit()?;

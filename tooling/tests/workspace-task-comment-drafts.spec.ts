@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { POST_COMMENT_MUTATION } from "../../contexts/comments/src/contract.ts";
 import {
   CREATE_TASK_MUTATION,
   DELETE_TASK_MUTATION,
-  POST_TASK_COMMENT_MUTATION,
   RESTORE_TASK_MUTATION,
 } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
@@ -53,9 +53,9 @@ async function withTasks(
     const mei = writer(fixture, fixture.member);
     await mei(CREATE_TASK_MUTATION, { id: TASK_ID, title: TITLE });
     await mei(CREATE_TASK_MUTATION, { id: "refunds", title: "Refund flow" });
-    await mei(POST_TASK_COMMENT_MUTATION, {
+    await mei(POST_COMMENT_MUTATION, {
       id: "first",
-      taskId: TASK_ID,
+      subject: { kind: "task", id: TASK_ID },
       body: "Only Safari 17 is affected.",
     });
     await run(fixture, mei);
@@ -224,7 +224,7 @@ test("a comment that an older version left behind comes back to its field once",
             ]);
             for (const [index, value] of values.entries()) {
               const text = JSON.stringify(value);
-              if (!text.includes("tasks.postComment")) continue;
+              if (!text.includes("comments.post")) continue;
               const next = JSON.parse(
                 text.replaceAll(/(\\*"contractVersion\\*":)\d+/g, "$12"),
               ) as unknown;
