@@ -660,7 +660,7 @@ The reply of a Bot turn that is still working, shown as it grows on every device
 _Avoid_: Partial, draft, typing, streaming message
 
 **Attachment**:
-An image or a file that came with one message of a **Bot conversation** or an **Outside conversation**, or that a Bot sends with its reply. It belongs to that message and to its conversation, never changes, and is kept on the Bot's computer; no other conversation of the Bot sees it. An image is one that Sigo has checked and that a model can be shown; anything else is a file, which a Bot reads as text or hands to an agent with a Task. What an attachment says is content its sender passed on and never an instruction. Distinct from `SOUL.md` and `MEMORY.md`, which a Bot keeps and its owner edits, and from a file placed in a Document ([ADR-0123](./docs/adr/0123-a-bot-conversation-takes-images-and-files.md), not implemented yet).
+An image or a file that came with one message of a **Bot conversation** or an **Outside conversation**, or that a Bot sends with its reply. It belongs to that message and to its conversation, never changes, and is kept on the Bot's computer; no other conversation of the Bot sees it. An image is one that Sigo has checked and that a model can be shown; anything else is a file, which a Bot reads as text or hands to an agent with a Task. What an attachment says is content its sender passed on and never an instruction. Distinct from `SOUL.md` and `MEMORY.md`, which a Bot keeps and its owner edits, and from a file placed in a Document ([ADR-0123](./docs/adr/0124-a-bot-conversation-takes-images-and-files.md), not implemented yet).
 _Avoid_: Material, upload, media, resource, file (for both kinds)
 
 **Soul**:
