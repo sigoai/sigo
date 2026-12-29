@@ -152,6 +152,7 @@ export interface CollabDocumentSession {
   isReadOnly(): boolean;
   getReadOnlyReason(): CollabReadOnlyReason | null;
   subscribe(listener: () => void): () => void;
+  subscribeRevisions(listener: () => void): () => void;
   subscribeAwareness(listener: () => void): () => void;
   getMarkdown(): string;
   /** Reads the body fragment as plain text without allocating a ProseMirror editor. */
@@ -318,6 +319,7 @@ export function applyServerWireMessage(
   handlers: {
     onError?: (error: CollabSessionError) => void;
     onReadOnlyChange?: (readOnly: boolean, reason?: CollabReadOnlyReason) => void;
+    onRevisionsChanged?: () => void;
     onGeneration?: (generation: number) => void;
     onStaleGeneration?: (generation: number | undefined) => void;
   },
@@ -330,6 +332,10 @@ export function applyServerWireMessage(
   }
   const parsed = collabWireMessageSchema.safeParse(parsedJson);
   if (!parsed.success) return undefined;
+  if (parsed.data.type === "revisions_changed") {
+    handlers.onRevisionsChanged?.();
+    return undefined;
+  }
   if (parsed.data.type === "error") {
     handlers.onError?.({
       code: parsed.data.code,

@@ -94,6 +94,7 @@ export {
   collabRevisionBodySchema,
   collabRevisionDetailSchema,
   collabRevisionSummarySchema,
+  collabRevisionNameSchema,
   collabRoomSyncRequestSchema,
   collabRoomSyncResponseSchema,
   workspaceAttachmentUploadResponseSchema,

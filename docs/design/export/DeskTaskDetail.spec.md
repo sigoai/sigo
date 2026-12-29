@@ -73,10 +73,10 @@ Manifest records (`docs/design/manifest.json`):
 | state=working / confirm-unassign / confirm-assign, platform=desktop, width=wide / narrow | desktop | partial | 1 |
 | state=unassigned / former-member / assignee-picker, platform=web, width=wide / narrow | web | partial | 1 |
 | state=working / confirm-unassign / confirm-assign, platform=web, width=wide / narrow | web | partial | 1 |
-| state=history-open / history-name / history-name-now / history-restored, platform=desktop, width=wide | desktop | partial | 1 |
+| state=history-open / history-name / history-name-now / history-restored, platform=desktop, width=wide | desktop | partial | 0 |
 | state=history, platform=desktop, width=narrow | desktop | implemented | 0 |
 | state=history / history-open, platform=desktop, width=small | desktop | implemented | 0 |
-| state=history-open / history-name / history-name-now / history-restored, platform=web, width=wide | web | partial | 1 |
+| state=history-open / history-name / history-name-now / history-restored, platform=web, width=wide | web | partial | 0 |
 | state=history, platform=web, width=narrow | web | implemented | 0 |
 | state=history / history-open, platform=web, width=small | web | implemented | 0 |
 

@@ -185,6 +185,7 @@ function decodeSegment(segment: string): string | undefined {
  * - `/v1/workspaces/:id/rooms/:roomId` (WebSocket)
  * - `/v1/workspaces/:id/rooms/:roomId/revisions` (GET)
  * - `/v1/workspaces/:id/rooms/:roomId/revisions/:revisionId` (GET)
+ * - `/v1/workspaces/:id/rooms/:roomId/revisions/:revisionId/name` (POST, use now for the current text)
  * - `/v1/workspaces/:id/rooms/:roomId/revisions/:revisionId/restore` (POST)
  */
 export function readCollabRoomRoute(pathname: string): CollabRoomRouteMatch | undefined {
@@ -217,10 +218,20 @@ export function readCollabRoomRoute(pathname: string): CollabRoomRouteMatch | un
     if (!revisionId) return undefined;
     return { workspaceId, roomId, mode: "get_revision", revisionId };
   }
-  if (parts.length === 6 && parts[3] === "revisions" && parts[4] && parts[5] === "restore") {
+  if (
+    parts.length === 6 &&
+    parts[3] === "revisions" &&
+    parts[4] &&
+    (parts[5] === "restore" || parts[5] === "name")
+  ) {
     const revisionId = decodeSegment(parts[4]);
     if (!revisionId) return undefined;
-    return { workspaceId, roomId, mode: "restore_revision", revisionId };
+    return {
+      workspaceId,
+      roomId,
+      mode: parts[5] === "name" ? "name_revision" : "restore_revision",
+      revisionId,
+    };
   }
   return undefined;
 }

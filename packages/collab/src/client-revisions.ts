@@ -54,6 +54,7 @@ async function requestRevision(
   options: CollabRevisionApiOptions,
   suffix: string,
   method: "GET" | "POST",
+  body?: { name: string },
 ): Promise<unknown> {
   const token = await options.getToken();
   const fetcher = options.fetch ?? globalThis.fetch;
@@ -61,7 +62,9 @@ async function requestRevision(
     `${options.serviceOrigin}${collabRoomPath(options.workspaceId, options.roomId)}/revisions${suffix}`,
     {
       method,
+      ...(body && { body: JSON.stringify(body) }),
       headers: {
+        ...(body && { "Content-Type": "application/json" }),
         [COLLAB_CONTRACT_HEADER]: String(COLLAB_CONTRACT_VERSION),
         ...(token && { Authorization: `Bearer ${token}` }),
       },
@@ -91,6 +94,15 @@ export async function getCollabRevision(
   return detailSchema.parse(
     await requestRevision(options, `/${encodeURIComponent(options.revisionId)}`, "GET"),
   ).revision;
+}
+
+export async function nameCollabRevision(
+  options: CollabRevisionApiOptions & { readonly revisionId: string | null; readonly name: string },
+): Promise<CollabRevisionSummary> {
+  const id = encodeURIComponent(options.revisionId ?? "now");
+  return z
+    .object({ revision: collabRevisionSummarySchema })
+    .parse(await requestRevision(options, `/${id}/name`, "POST", { name: options.name })).revision;
 }
 
 export async function restoreCollabRevision(

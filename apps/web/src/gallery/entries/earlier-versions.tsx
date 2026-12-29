@@ -54,12 +54,13 @@ const authors = [
   ["zio-314"],
 ];
 function VersionsGallery() {
+  const [rows, setRows] = useState(versions);
   const [selected, select] = useState<string | null>("1");
   return (
     <GalleryState title="Earlier versions" code="state=chosen">
       <div className="bg-surface-pane p-10">
         <EarlierVersions
-          versions={versions.map((v, i) =>
+          versions={rows.map((v, i) =>
             Object.assign({}, v, {
               id: String(i + 1),
               revisionNumber: versions.length - i,
@@ -76,6 +77,14 @@ function VersionsGallery() {
           now={now}
           state="ready"
           narrow={false}
+          onName={(id, name) => {
+            setRows((previous) =>
+              previous.map((row, index) =>
+                index === Number(id ?? 1) - 1 ? { ...row, name: name || null } : row,
+              ),
+            );
+            return Promise.resolve(null);
+          }}
           onSelect={select}
           onClose={() => select(null)}
           onRetry={() => {}}

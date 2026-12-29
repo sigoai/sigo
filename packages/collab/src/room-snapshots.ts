@@ -166,32 +166,42 @@ export class RoomSnapshots {
   }
 
   async closePendingRevision(now: number): Promise<boolean> {
+    return this.revisionWrites.enqueue(() => this.#close(now));
+  }
+
+  /** Keep a concurrent restore from becoming the target of Name now. */
+  async nameRevision<T>(current: boolean, save: () => Promise<T>): Promise<T> {
     return this.revisionWrites.enqueue(async () => {
-      const host = this.#host;
-      const identity = host.resolveIdentity();
-      if (!identity) return false;
-      await this.flushIfDirty(now);
-      const pending = host.collabStorage.readPendingState();
-      if (!pending.dirty || host.isPurged()) return false;
-      const doc = host.getDocument();
-      const content = revisionContent(doc, identity.entityType === "document");
-      await host.recordRevision(identity, {
-        ...content,
-        cause: "edit",
-        restoredFromId: null,
-        restoredFromCreatedAt: null,
-        editorAccountIds: pending.editors,
-        editorNames: pending.editorNames,
-      });
-      if (
-        !host.isPurged() &&
-        JSON.stringify(content) ===
-          JSON.stringify(revisionContent(host.getDocument(), identity.entityType === "document"))
-      ) {
-        host.collabStorage.consumePendingRevision(now);
-      }
-      return true;
+      if (current) await this.#close(this.#host.now());
+      return save();
     });
+  }
+
+  async #close(now: number): Promise<boolean> {
+    const host = this.#host;
+    const identity = host.resolveIdentity();
+    if (!identity) return false;
+    await this.flushIfDirty(now);
+    const pending = host.collabStorage.readPendingState();
+    if (!pending.dirty || host.isPurged()) return false;
+    const doc = host.getDocument();
+    const content = revisionContent(doc, identity.entityType === "document");
+    await host.recordRevision(identity, {
+      ...content,
+      cause: "edit",
+      restoredFromId: null,
+      restoredFromCreatedAt: null,
+      editorAccountIds: pending.editors,
+      editorNames: pending.editorNames,
+    });
+    if (
+      !host.isPurged() &&
+      JSON.stringify(content) ===
+        JSON.stringify(revisionContent(host.getDocument(), identity.entityType === "document"))
+    ) {
+      host.collabStorage.consumePendingRevision(now);
+    }
+    return true;
   }
 
   /** Close pending work and compact if oversized once the last open socket leaves (ADR-0060/0069). */

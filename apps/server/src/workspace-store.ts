@@ -43,6 +43,7 @@ import {
   registerCollabAttachmentUpload,
   reserveCollabTaskDescriptionWrite,
   undoCollabDescriptionConversion,
+  type NameRevisionInput,
   type RecordCollabRevisionInput,
   type TaskDescriptionWrite,
 } from "./workspace-store-collab.ts";
@@ -334,6 +335,11 @@ export class WorkspaceStore extends WorkspaceStoreWithExplainers {
       input,
       this.now(),
     );
+  }
+
+  async nameCollabRevision(workspaceId: string, input: NameRevisionInput) {
+    await this.ensureReady(workspaceId);
+    return this.revisions.nameRevision(input.roomId, input.revisionId, input.name);
   }
 
   /** Lists Document revisions for a room (newest first). */

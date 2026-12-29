@@ -235,3 +235,21 @@ it("continues a bounded sweep after a restart and accepts new writes between bat
     sqlite.close();
   }
 });
+
+it("keeps a named version beyond 30 days until its name is cleared", async () => {
+  const sqlite = openNodeSqliteStore(":memory:");
+  try {
+    const store = new CollabRevisionStore(sqlite);
+    await store.recordRevision({ ...edit("first", 1), id: "first" });
+    await store.recordRevision(edit("second", 2));
+    expect(store.nameRevision("another-room", "first", "Wrong")).toBeNull();
+    store.nameRevision(roomId, "first", "Milestone");
+    await store.sweepRevisions(365 * 86400000);
+    expect(await store.getRevision("first")).toMatchObject({ name: "Milestone" });
+    store.nameRevision(roomId, "first", null);
+    await store.sweepRevisions(366 * 86400000);
+    expect(await store.getRevision("first")).toBeNull();
+  } finally {
+    sqlite.close();
+  }
+});

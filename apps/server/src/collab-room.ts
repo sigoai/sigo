@@ -226,17 +226,42 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     identity: CollabRoomIdentity,
     input: CollabRevisionInput,
   ): Promise<CollabRevisionSummary | null> {
-    return this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).recordCollabRevision(
+    const revision = await this.roomEnv.WORKSPACE_STORE.getByName(
       identity.workspaceId,
-      {
-        roomId: identity.roomId,
-        entityType: identity.entityType,
-        entityId: identity.entityId,
-        ...input,
-        editorAccountIds: [...input.editorAccountIds],
-        editorNames: { ...input.editorNames },
-      },
-    );
+    ).recordCollabRevision(identity.workspaceId, {
+      roomId: identity.roomId,
+      entityType: identity.entityType,
+      entityId: identity.entityId,
+      ...input,
+      editorAccountIds: [...input.editorAccountIds],
+      editorNames: { ...input.editorNames },
+    });
+    if (revision) this.notifyRevisionsChanged();
+    return revision;
+  }
+
+  private notifyRevisionsChanged() {
+    for (const connection of this.getConnections()) {
+      if (connection.readyState === 1)
+        this.sendWireMessage(connection, { type: "revisions_changed" });
+    }
+  }
+
+  async nameRevision(
+    revisionId: string | null,
+    name: string | null,
+  ): Promise<CollabRevisionSummary | null> {
+    await this.__unsafe_ensureInitialized();
+    const identity = this.resolveIdentity();
+    if (!identity) return null;
+    return this.snapshots.nameRevision(revisionId === null, async () => {
+      if (this.purged) return null;
+      const revision = await this.roomEnv.WORKSPACE_STORE.getByName(
+        identity.workspaceId,
+      ).nameCollabRevision(identity.workspaceId, { roomId: identity.roomId, revisionId, name });
+      if (revision) this.notifyRevisionsChanged();
+      return revision;
+    });
   }
 
   protected override async readRevision(

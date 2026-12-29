@@ -88,6 +88,12 @@ export async function registerCollabAttachmentUpload(
   );
 }
 
+export interface NameRevisionInput {
+  readonly roomId: string;
+  readonly revisionId: string | null;
+  readonly name: string | null;
+}
+
 export interface RecordCollabRevisionInput extends CollabRevisionInput {
   readonly roomId: string;
   readonly entityType: string;

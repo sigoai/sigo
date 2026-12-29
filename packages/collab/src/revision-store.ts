@@ -181,6 +181,23 @@ export class CollabRevisionStore {
     return revision;
   }
 
+  nameRevision(
+    roomId: string,
+    id: string | null,
+    name: string | null,
+  ): CollabRevisionSummary | null {
+    this.ensureMigrated();
+    const target = id ?? this.latest(roomId)?.id;
+    if (!target) return null;
+    const row = this.store.get(
+      `UPDATE collab_revisions SET name=? WHERE room_id=? AND id=? RETURNING ${columns}`,
+      name,
+      roomId,
+      target,
+    );
+    return row ? summary(row) : null;
+  }
+
   listRevisions(roomId: string, before?: number): CollabRevisionPage {
     this.ensureMigrated();
     const rows = this.store.all(
