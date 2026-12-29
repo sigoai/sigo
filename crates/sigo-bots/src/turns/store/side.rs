@@ -3,14 +3,14 @@
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use sigo_store::{StoreError, row_id};
-use sigo_types::id::{BotId, ConversationId, OperationId};
+use sigo_types::id::{BotId, ConversationId, OperationId, TurnId};
 
 use crate::presets::truncate_preview;
 use crate::records::{BotConversationSummary, TitleSource};
 use crate::turn_machine::OwnerScope;
 
-/// How much of the first message a new Side conversation shows as its title.
-const TITLE_CHARS: usize = 60;
+/// How long the title of a Side conversation is at most, from the first message or from the Bot.
+pub(crate) const TITLE_CHARS: usize = 60;
 
 /// The title of a Side conversation until the Bot or the owner names it.
 pub(crate) fn first_words(message: &str) -> String {
@@ -153,6 +153,53 @@ impl super::TurnStore {
                         map_summary,
                     )
                     .optional()?)
+            })
+            .await
+    }
+
+    /// The Bot names a Side conversation. Only a title that is still the beginning of the first
+    /// message is replaced, so the Bot names a conversation once at most and never over the owner.
+    pub(crate) async fn name_side_by_bot(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        title: String,
+    ) -> Result<bool, StoreError> {
+        let (bot, conversation) = (bot.clone(), conversation.clone());
+        self.sqlite
+            .write_async(move |conn| {
+                let named = conn.execute(
+                    "UPDATE bot_conversations SET title = ?3, title_source = ?4
+                     WHERE bot_id = ?1 AND id = ?2 AND scope = 'side' AND title_source = ?5",
+                    params![
+                        bot.as_str(),
+                        conversation.as_str(),
+                        title,
+                        TitleSource::Bot.as_str(),
+                        TitleSource::FirstWords.as_str()
+                    ],
+                )?;
+                Ok(named == 1)
+            })
+            .await
+    }
+
+    /// Whether `turn` is the first of its conversation that the Bot answers: no turn before it
+    /// ended with an answer.
+    pub(crate) async fn answers_first(
+        &self,
+        conversation: &ConversationId,
+        turn: &TurnId,
+    ) -> Result<bool, StoreError> {
+        let (conversation, turn) = (conversation.clone(), turn.clone());
+        self.sqlite
+            .read_async(move |conn| {
+                Ok(conn.query_row(
+                    "SELECT NOT EXISTS (SELECT 1 FROM bot_turns
+                     WHERE conversation_id = ?1 AND id <> ?2 AND status = 'done')",
+                    [conversation.as_str(), turn.as_str()],
+                    |row| row.get(0),
+                )?)
             })
             .await
     }

@@ -18,6 +18,7 @@ pub(crate) use connections::ConnectionWaitStarted;
 pub(crate) use helpers::*;
 pub(crate) use machine::load_conversation_state_conn;
 pub(super) use outside::outside_reply;
+pub(crate) use side::TITLE_CHARS;
 pub(crate) use side::list_conn as owner_conversations_conn;
 pub(crate) use turns::context_tainted_conn;
 pub use types::*;

@@ -1,5 +1,6 @@
 use super::connection_waits::REQUEST_CONNECTION;
 use super::connector_calls::{CALL_TOOL, SEARCH_TOOLS, connector_tool_specs};
+use super::conversation_tools::NAME_CONVERSATION;
 use super::{
     AsyncMutex, AutomationError, BotConversationItem, BotSummary, BrainMessage, BrainToolSpec,
     DecisionCardView, McpToolCallResult, ModelToolCall, ToolCallFlow, ToolEffect,
@@ -85,6 +86,11 @@ impl TurnEngine {
         }
         if tool_name == super::reply::DECIDE_REPLY {
             return self.decide_reply(turn_id, args).await;
+        }
+        if tool_name == NAME_CONVERSATION {
+            return self
+                .name_conversation(bot_id, turn_id, args, tainted, kind)
+                .await;
         }
         if tool_name == super::proposals::PROPOSE_TASK {
             return Box::pin(self.propose_task(bot_id, turn_id, args, kind)).await;

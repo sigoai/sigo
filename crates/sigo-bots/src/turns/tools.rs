@@ -182,7 +182,9 @@ pub(crate) fn tool_effect_for_name(name: &str) -> Option<ToolEffect> {
         | "routine_nothing_to_report"
         | "list_routines"
         | SEARCH_TOOLS
-        | super::reply::DECIDE_REPLY => Some(ToolEffect::Read),
+        | super::reply::DECIDE_REPLY
+        // Changes only the title of its own conversation, and refuses in a tainted turn.
+        | super::conversation_tools::NAME_CONVERSATION => Some(ToolEffect::Read),
         super::proposals::PROPOSE_TASK
         | "bot_create_task"
         | "bot_dispatch_task"

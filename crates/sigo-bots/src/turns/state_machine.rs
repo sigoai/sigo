@@ -311,8 +311,7 @@ impl TurnEngine {
             return;
         };
 
-        let mut step_index = 0usize;
-        let mut final_reply = String::new();
+        let (mut step_index, mut final_reply) = (0usize, String::new());
 
         loop {
             if self.end_silent_turn(&initial_turn).await {
@@ -391,7 +390,7 @@ impl TurnEngine {
                         target: target.clone(),
                         system_prompt: system_prompt.clone(),
                         messages: messages.clone(),
-                        tools: self.turn_tools(kind, turn.reply, turn.kind == "routine"),
+                        tools: self.step_tools(kind, &turn, &target).await,
                         cli_session_id: None,
                         mode_delta: false,
                         mcp_executor,
@@ -479,6 +478,7 @@ impl TurnEngine {
                     cli_session_id,
                     ..
                 } => {
+                    let tool_calls = self.named(&initial_turn, &text, tool_calls).await;
                     if !text.is_empty() {
                         final_reply = text;
                     }

@@ -14,6 +14,7 @@ pub(crate) mod adapters;
 pub(crate) mod compaction;
 mod connection_waits;
 mod connector_calls;
+mod conversation_tools;
 mod conversations;
 mod decisions;
 mod direct_reply;
