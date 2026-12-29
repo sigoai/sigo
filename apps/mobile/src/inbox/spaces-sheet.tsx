@@ -22,7 +22,8 @@ const SLOW_AFTER_MS = 10_000;
 const SHAPES = [120, 156, 96] as const;
 const FOOT = Platform.OS === "android" ? "min-h-[48px]" : "min-h-[46px]";
 /** The width of the round button beside them. */
-const ROUND = Platform.OS === "android" ? "w-[48px] shrink-0" : "w-[46px] shrink-0";
+const ROUND =
+  Platform.OS === "android" ? "w-[48px] shrink-0 self-center" : "w-[46px] shrink-0 self-center";
 const ROW = `${FOOT} w-full flex-row items-center gap-[14px] px-[4px] py-[6px] active:opacity-60`;
 
 export interface SpacesSheetProps {
