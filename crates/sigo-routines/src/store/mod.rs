@@ -205,6 +205,8 @@ WHERE trigger_kind = 'condition'
 /// Stored with, and shown for, a Routine whose condition has nothing it can watch.
 pub(crate) const CONDITION_SOURCE_REMOVED_REASON: &str = "A condition can only watch a repository, not a service. Edit this routine and choose Schedule or Webhook, then turn it on.";
 
+pub(crate) const SCHEDULE_REASON: &str = "Turned off because scheduled times were less than five minutes apart. Edit the schedule, then turn it on.";
+
 const ROUTINES_MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
@@ -220,6 +222,18 @@ const ROUTINES_MIGRATIONS: &[Migration] = &[
         version: 3,
         name: "turn_off_connector_conditions",
         sql: ROUTINES_MIG_V3_SQL,
+    },
+    Migration {
+        version: 4,
+        name: "bot_model_and_schedule_floor",
+        sql: "
+            ALTER TABLE routine_routines DROP COLUMN model_slot;
+            ALTER TABLE routine_outputs DROP COLUMN model_slot;
+            UPDATE routine_proposals SET proposal_json = json_remove(proposal_json, '$.input.modelSlot')
+                WHERE json_type(proposal_json, '$.input.modelSlot') IS NOT NULL;
+            UPDATE routine_routines SET disabled_reason = 'schedule_pending_validation'
+                WHERE trigger_kind = 'schedule' AND disabled_reason IS NULL;
+        ",
     },
 ];
 
@@ -283,7 +297,6 @@ pub(crate) struct InsertRoutineParams {
     pub name: String,
     pub instructions: String,
     pub trigger: RoutineTrigger,
-    pub model_slot: String,
     pub enabled: bool,
     pub cooldown_ms: i64,
     pub next_run_at: Option<i64>,
@@ -299,7 +312,6 @@ pub(crate) struct UpdateRoutineParams {
     pub name: Option<String>,
     pub instructions: Option<String>,
     pub trigger: Option<RoutineTrigger>,
-    pub model_slot: Option<String>,
     pub enabled: Option<bool>,
     pub cooldown_ms: Option<i64>,
     pub next_run_at: Patch<Option<i64>>,
@@ -328,6 +340,47 @@ impl RoutineStore {
         Self { sqlite, vault }
     }
 
+    /// Finish v4 with the same cron parser as writes, before publishing any wakes.
+    /// A crash leaves the marker in place for the next open.
+    pub(crate) async fn migrate_schedules(&self) -> Result<(), StoreError> {
+        self.sqlite
+            .write_async(|conn| {
+                let tx = conn.transaction()?;
+                let schedules = {
+                    let mut stmt = tx.prepare(
+                        "SELECT id, trigger_json FROM routine_routines
+                    WHERE disabled_reason = 'schedule_pending_validation'",
+                    )?;
+                    stmt.query_map([], |row| {
+                        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                    })?
+                    .collect::<Result<Vec<_>, _>>()?
+                };
+                for (id, json) in schedules {
+                    let RoutineTrigger::Schedule(schedule) = serde_json::from_str(&json)
+                        .map_err(|e| StoreError::Io(std::io::Error::other(e)))?
+                    else {
+                        continue;
+                    };
+                    if crate::validate_schedule_trigger(&schedule).is_err() {
+                        tx.execute(
+                            "UPDATE routine_routines SET enabled = 0, next_run_at = NULL,
+                        disabled_reason = ?1, version = version + 1 WHERE id = ?2",
+                            params![SCHEDULE_REASON, id],
+                        )?;
+                    } else {
+                        tx.execute(
+                            "UPDATE routine_routines SET disabled_reason = NULL WHERE id = ?1",
+                            [id],
+                        )?;
+                    }
+                }
+                tx.commit()?;
+                Ok(())
+            })
+            .await
+    }
+
     pub(crate) fn vault(&self) -> &RoutineVault {
         &self.vault
     }
@@ -343,7 +396,7 @@ impl RoutineStore {
                 if let Some(ref bid) = bot_id {
                     let mut stmt = conn.prepare(
                         "SELECT id, environment_id, bot_id, name, instructions, trigger_kind,
-                            trigger_json, model_slot, enabled, cooldown_ms, last_notified_at,
+                            trigger_json, enabled, cooldown_ms, last_notified_at,
                             last_fired_at, next_run_at, version, created_at, updated_at, disabled_reason
                      FROM routine_routines
                      WHERE bot_id = ?1
@@ -356,7 +409,7 @@ impl RoutineStore {
                 } else {
                     let mut stmt = conn.prepare(
                         "SELECT id, environment_id, bot_id, name, instructions, trigger_kind,
-                            trigger_json, model_slot, enabled, cooldown_ms, last_notified_at,
+                            trigger_json, enabled, cooldown_ms, last_notified_at,
                             last_fired_at, next_run_at, version, created_at, updated_at, disabled_reason
                      FROM routine_routines
                      ORDER BY created_at ASC",
@@ -394,7 +447,7 @@ impl RoutineStore {
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
                 "SELECT r.id, r.environment_id, r.bot_id, r.name, r.instructions, r.trigger_kind,
-                        r.trigger_json, r.model_slot, r.enabled, r.cooldown_ms, r.last_notified_at,
+                        r.trigger_json, r.enabled, r.cooldown_ms, r.last_notified_at,
                         r.last_fired_at, r.next_run_at, r.version, r.created_at, r.updated_at,
                         r.disabled_reason
                  FROM routine_routines r
@@ -470,12 +523,12 @@ impl RoutineStore {
             tx.execute(
                 "INSERT INTO routine_routines (
                     id, environment_id, bot_id, name, instructions, trigger_kind, trigger_json,
-                    model_slot, enabled, cooldown_ms, last_notified_at, last_fired_at,
+                    enabled, cooldown_ms, last_notified_at, last_fired_at,
                     next_run_at, version, created_at, updated_at
                  ) VALUES (
                     ?1, ?2, ?3, ?4, ?5, ?6, ?7,
-                    ?8, ?9, ?10, NULL, NULL,
-                    ?11, 1, ?12, ?12
+                    ?8, ?9, NULL, NULL,
+                    ?10, 1, ?11, ?11
                  )",
                 params![
                     input.id.as_str(),
@@ -485,7 +538,6 @@ impl RoutineStore {
                     input.instructions,
                     trigger_kind,
                     trigger_json,
-                    input.model_slot,
                     i32::from(input.enabled),
                     input.cooldown_ms,
                     input.next_run_at,
@@ -558,7 +610,6 @@ impl RoutineStore {
                 Some((kind, json)) => (kind, Some(json)),
                 None => (current.trigger.kind().to_owned(), None),
             };
-            let next_model_slot = input.model_slot.unwrap_or(current.model_slot);
             let next_enabled = input.enabled.unwrap_or(current.enabled);
             let next_cooldown = input.cooldown_ms.unwrap_or(current.cooldown_ms);
             let next_run_at = match input.next_run_at {
@@ -573,19 +624,17 @@ impl RoutineStore {
                      trigger_kind = ?3,
                      trigger_json = coalesce(?4, trigger_json),
                      disabled_reason = CASE WHEN ?4 IS NULL THEN disabled_reason END,
-                     model_slot = ?5,
-                     enabled = ?6,
-                     cooldown_ms = ?7,
-                     next_run_at = ?8,
+                     enabled = ?5,
+                     cooldown_ms = ?6,
+                     next_run_at = ?7,
                      version = version + 1,
-                     updated_at = ?9
-                 WHERE id = ?10 AND version = ?11",
+                     updated_at = ?8
+                 WHERE id = ?9 AND version = ?10",
                 params![
                     next_name,
                     next_instructions,
                     next_kind,
                     next_trigger_json,
-                    next_model_slot,
                     i32::from(next_enabled),
                     next_cooldown,
                     next_run_at,

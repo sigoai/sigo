@@ -441,8 +441,8 @@ impl RoutineStore {
             tx.execute(
                 "INSERT INTO routine_outputs (
                     id, routine_id, bot_id, turn_id, trigger_kind, trigger_summary,
-                    output_text, model_slot, tainted, push_suppressed_reason, created_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                    output_text, tainted, push_suppressed_reason, created_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
                     output.id.as_str(),
                     output.routine_id.as_str(),
@@ -451,7 +451,6 @@ impl RoutineStore {
                     output.trigger_kind,
                     output.trigger_summary,
                     output.output_text,
-                    output.model_slot,
                     i32::from(output.tainted),
                     output.push_suppressed_reason,
                     output.created_at,
@@ -504,7 +503,7 @@ impl RoutineStore {
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
                     "SELECT id, routine_id, bot_id, turn_id, trigger_kind, trigger_summary,
-                        output_text, model_slot, tainted, push_suppressed_reason, created_at
+                        output_text, tainted, push_suppressed_reason, created_at
                  FROM routine_outputs
                  WHERE routine_id = ?1
                  ORDER BY created_at DESC

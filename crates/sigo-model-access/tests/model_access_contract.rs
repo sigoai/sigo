@@ -185,6 +185,10 @@ impl Fixture {
         ensure_private_dir(&dir).unwrap();
         let sqlite =
             SqliteStore::open(dir.join("bots.sqlite"), None, StoreConfig::default()).unwrap();
+        Self::open(dir, sqlite).await
+    }
+
+    async fn open(dir: PathBuf, sqlite: SqliteStore) -> Self {
         let clock = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
         let config = Config::new(
             EnvironmentId::try_from("env-contract".to_owned()).unwrap(),
@@ -271,7 +275,6 @@ async fn overview_slots_quota_and_activity_ports_follow_fake_clock() {
         UpdateSlotsRequest {
             bot_id: "bot_alpha".to_owned(),
             brain: Some(target.clone()),
-            routine_cheap: None,
         },
     )
     .await
@@ -295,7 +298,6 @@ async fn overview_slots_quota_and_activity_ports_follow_fake_clock() {
         UpdateSlotsRequest {
             bot_id: "bot_unknown".to_owned(),
             brain: Some(target),
-            routine_cheap: None,
         },
     )
     .await
@@ -382,7 +384,6 @@ async fn overview_slots_quota_and_activity_ports_follow_fake_clock() {
                 cli_kind: "claude-code".to_owned(),
                 effort: String::new(),
             }),
-            routine_cheap: None,
         },
     )
     .await
@@ -554,5 +555,35 @@ async fn model_access_errors_preserve_wire_messages_and_details() {
         rejected.details.get("normalized_error").unwrap(),
         r#"{"kind":"endpoint_rejected","code":"https_required","message":"Custom endpoints must use HTTPS; plain HTTP URLs are rejected.","retryable":false,"billingMode":"custom_https"}"#
     );
+    fixture.cleanup();
+}
+
+#[tokio::test]
+async fn upgrading_a_bot_with_a_routine_override_keeps_the_bot_model() {
+    let dir = std::env::temp_dir().join(format!("sigo-ma-upgrade-{}", Uuid::new_v4()));
+    ensure_private_dir(&dir).unwrap();
+    let plan = sigo_model_access::schema_plan();
+    let previous = sigo_store::SchemaPlan {
+        namespace: plan.namespace,
+        migrations: &plan.migrations[..1],
+    };
+    let sqlite = SqliteStore::open(
+        dir.join("bots.sqlite"),
+        Some(&previous),
+        StoreConfig::default(),
+    )
+    .unwrap();
+    sqlite.write_async(|conn| {
+        conn.execute("INSERT INTO model_bot_models(bot_id, brain_json, routine_cheap_json, updated_at)
+             VALUES ('bot_alpha', ?1, ?2, 1000)", [
+            r#"{"mode":"subscription_cli","provider":"claude-agent-sdk","modelId":"opus","cliKind":"claude-code"}"#,
+            r#"{"mode":"subscription_cli","provider":"claude-agent-sdk","modelId":"haiku","cliKind":"claude-code"}"#,
+        ])?;
+        Ok(())
+    }).await.unwrap();
+    let fixture = Fixture::open(dir, sqlite).await;
+    let saved = overview(&fixture.rpc, "bot_alpha").await.bot_model.unwrap();
+    assert_eq!(saved.brain.unwrap().model_id, "opus");
+    assert_eq!(saved.updated_at, 1000);
     fixture.cleanup();
 }

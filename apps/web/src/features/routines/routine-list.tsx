@@ -71,7 +71,7 @@ export function RoutineList({
         <BotSettingsRowText
           title={routine.name}
           sub={
-            routine.trigger === null ? (
+            routine.trigger === null || routine.disabledReason !== null ? (
               <span data-slot="routine-disabled-reason">
                 {routine.disabledReason ??
                   "It has nothing to watch. Edit it and choose another trigger."}
@@ -122,7 +122,7 @@ export function RoutineList({
         data-slot="routine-toggle-switch"
         size="md"
         checked={routine.enabled}
-        disabled={togglePending || routine.trigger === null}
+        disabled={togglePending || routine.trigger === null || routine.disabledReason !== null}
         onCheckedChange={(enabled) => onToggle(routine, enabled)}
         className="ml-1"
       />

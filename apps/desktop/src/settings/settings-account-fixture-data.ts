@@ -234,7 +234,6 @@ export function makeModelsFixtureEntries(
               cliKind: "codex",
               effort: "medium",
             },
-            routineCheap: null,
             updatedAt: 1_766_200_000_000,
           },
           {
@@ -247,7 +246,6 @@ export function makeModelsFixtureEntries(
               cliKind: "",
               effort: "",
             },
-            routineCheap: null,
             updatedAt: 1_766_200_000_000,
           },
         ],

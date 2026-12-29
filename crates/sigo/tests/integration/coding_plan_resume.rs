@@ -441,7 +441,6 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
                         cli_kind: case.cli_kind.to_owned(),
                         effort: String::new(),
                     }),
-                    routine_cheap: None,
                 },
                 RpcCallOptions::default(),
             )
@@ -634,7 +633,6 @@ async fn cursor_invalidates_on_model_switch_soul_edit_compaction_and_session_err
                         cli_kind: "claude-code".to_owned(),
                         effort: String::new(),
                     }),
-                    routine_cheap: None,
                 },
                 RpcCallOptions::default(),
             )
@@ -1100,7 +1098,6 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
                     cli_kind: "claude-code".to_owned(),
                     effort: String::new(),
                 }),
-                routine_cheap: None,
             },
             RpcCallOptions::default(),
         )
@@ -1459,7 +1456,6 @@ exit 1
                     cli_kind: "codex".to_owned(),
                     effort: String::new(),
                 }),
-                routine_cheap: None,
             },
             RpcCallOptions::default(),
         )

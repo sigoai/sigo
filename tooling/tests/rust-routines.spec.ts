@@ -70,7 +70,7 @@ test("Rust on-demand Runtime wakes for schedules, conditions, and Relay webhooks
   browser,
 }) => {
   await requireRustProtoDaemon();
-  test.setTimeout(120_000);
+  test.setTimeout(190_000);
   const root = mkdtempSync("/tmp/sigo-rust-routines-ondemand-");
   const stateDirectory = join(root, "state");
   const repoDir = join(root, "repo");
@@ -175,11 +175,14 @@ test("Rust on-demand Runtime wakes for schedules, conditions, and Relay webhooks
     await expect.poll(stops, { timeout: 15_000 }).toBeGreaterThan(stopsAfterCondDisable);
 
     // 4. Due Schedule Routine wakes stopped Runtime on demand, advances nextRunAt, and exits cleanly!
+    // Pick the first whole UTC minute at least ten seconds away so the Runtime
+    // has time to exit. This fires once an hour and respects the five-minute floor.
+    const minute = Math.ceil((Date.now() + 10_000) / 60_000) % 60;
     const createdSchedRes = await owner("/api/routines/create", {
       botId,
       name: "Short Schedule",
       instructions: "Run quick scheduled check.",
-      trigger: { kind: "schedule", scheduleKind: "interval", intervalMs: 3_500 },
+      trigger: { kind: "schedule", scheduleKind: "cron", cron: `${minute} * * * *` },
     });
     expect(createdSchedRes.status).toBe(200);
     const schedRoutine = createRoutineResponseSchema.parse(await createdSchedRes.json()).routine;
@@ -191,7 +194,7 @@ test("Rust on-demand Runtime wakes for schedules, conditions, and Relay webhooks
     const pidsBeforeSchedWake = runtimePids().length;
 
     await expect
-      .poll(() => runtimePids().length, { timeout: 15_000 })
+      .poll(() => runtimePids().length, { timeout: 80_000 })
       .toBeGreaterThan(pidsBeforeSchedWake);
     await expect
       .poll(async () => (await fetchRoutineDetail(owner, schedRoutine.id)).routine.nextRunAt, {

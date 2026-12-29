@@ -120,7 +120,8 @@ message RoutineSummary {
   string name = 4;
   string instructions = 5;
   RoutineTrigger trigger = 6;
-  string model_slot = 7;
+  reserved 7;
+  reserved "model_slot";
   bool enabled = 8;
   int64 cooldown_ms = 9 [jstype = JS_NUMBER];
   bool has_last_notified_at = 10;
@@ -147,7 +148,8 @@ message RoutineOutputRecord {
   string trigger_kind = 6;
   string trigger_summary = 7;
   string output_text = 8;
-  string model_slot = 9;
+  reserved 9;
+  reserved "model_slot";
   bool tainted = 10;
   bool has_push_suppressed_reason = 11;
   string push_suppressed_reason = 12;
@@ -193,7 +195,8 @@ message CreateRoutineRequest {
   string name = 2;
   string instructions = 3;
   RoutineTriggerInput trigger = 4;
-  string model_slot = 5;
+  reserved 5;
+  reserved "model_slot";
   bool has_enabled = 6;
   bool enabled = 7;
   bool has_cooldown_ms = 8;
@@ -214,8 +217,10 @@ message UpdateRoutineRequest {
   bool has_instructions = 6;
   string instructions = 7;
   RoutineTriggerInput trigger = 8;
-  bool has_model_slot = 9;
-  string model_slot = 10;
+  reserved 9;
+  reserved "has_model_slot";
+  reserved 10;
+  reserved "model_slot";
   bool has_enabled = 11;
   bool enabled = 12;
   bool has_cooldown_ms = 13;

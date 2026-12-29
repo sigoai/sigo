@@ -17,6 +17,7 @@ import {
 export function RoutineEditorForm({
   form,
   setForm,
+  cronError,
   createPending,
   updatePending,
   onSubmit,
@@ -24,6 +25,7 @@ export function RoutineEditorForm({
 }: {
   readonly form: RoutineFormState;
   readonly setForm: (next: RoutineFormState | null) => void;
+  readonly cronError: string | undefined;
   readonly createPending: boolean;
   readonly updatePending: boolean;
   readonly onSubmit: () => void;
@@ -89,7 +91,9 @@ export function RoutineEditorForm({
         </div>
       </FieldGroup>
 
-      {form.triggerKind === "schedule" && <ScheduleFields form={form} set={set} />}
+      {form.triggerKind === "schedule" && (
+        <ScheduleFields cronError={cronError} form={form} set={set} />
+      )}
       {form.triggerKind === "condition" && <ConditionFields form={form} set={set} />}
       {form.triggerKind === "webhook" && <WebhookFields form={form} set={set} />}
 

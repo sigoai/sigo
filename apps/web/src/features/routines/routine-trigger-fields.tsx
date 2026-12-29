@@ -1,6 +1,10 @@
-import { type ConditionOperator, type RepositoryConditionMetric } from "@sigo/routines/contract";
+import {
+  MIN_SCHEDULE_MINUTES,
+  type ConditionOperator,
+  type RepositoryConditionMetric,
+} from "@sigo/routines/contract";
 import { ChevronRight } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
 import {
@@ -54,12 +58,21 @@ export function FieldGroup({
 }
 
 export function ScheduleFields({
+  cronError,
   form,
   set,
 }: {
+  readonly cronError: string | undefined;
   readonly form: RoutineFormState;
   readonly set: SetForm;
 }) {
+  const messageId = useId();
+  const error =
+    form.repeat === "interval" && Number(form.intervalMinutes) < MIN_SCHEDULE_MINUTES
+      ? "Five minutes is the shortest. Write 5 or more."
+      : form.repeat === "cron"
+        ? cronError
+        : undefined;
   const preset = form.repeat !== "interval" && form.repeat !== "cron" ? form.repeat : null;
   const help = preset
     ? formatPresetHelp(preset, form.time, localOffsetMinutes())
@@ -67,7 +80,18 @@ export function ScheduleFields({
       ? "Cron runs in UTC."
       : "Minutes between runs.";
   return (
-    <FieldGroup label="Repeat" help={help}>
+    <FieldGroup
+      label="Repeat"
+      help={
+        error ? (
+          <span id={messageId} role="alert" className="text-danger">
+            {error}
+          </span>
+        ) : (
+          help
+        )
+      }
+    >
       <div className="flex gap-1.5">
         <select
           aria-label="Repeat"
@@ -95,24 +119,28 @@ export function ScheduleFields({
         {form.repeat === "interval" && (
           <input
             type="number"
-            min={1}
+            min={MIN_SCHEDULE_MINUTES}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? messageId : undefined}
             aria-label="Minutes"
             value={form.intervalMinutes}
             onChange={(event) => set({ intervalMinutes: event.target.value })}
             data-slot="routine-interval-input"
-            className={cn(BOT_SETTINGS_INPUT_CLASS, "w-20 flex-none")}
+            className={cn(BOT_SETTINGS_INPUT_CLASS, "w-20 flex-none", error && "ring-danger")}
           />
         )}
       </div>
       {form.repeat === "cron" && (
         <input
           type="text"
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? messageId : undefined}
           aria-label="Cron expression (UTC)"
           value={form.cron}
           onChange={(event) => set({ cron: event.target.value })}
           placeholder="0 9 * * 1-5"
           data-slot="routine-cron-input"
-          className={MONO_INPUT_CLASS}
+          className={cn(MONO_INPUT_CLASS, error && "ring-danger")}
         />
       )}
     </FieldGroup>

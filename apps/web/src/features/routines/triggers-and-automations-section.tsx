@@ -1,3 +1,4 @@
+import { DOMAIN_CODES, isDaemonRpcError } from "@sigo/daemon-protocol";
 import type { RoutineSummary } from "@sigo/routines/contract";
 import { Check, Copy, X } from "lucide-react";
 import { useState } from "react";
@@ -95,15 +96,26 @@ export function RoutinesPage({
     setCopiedUrl(false);
   }
 
+  const mutation = form?.mode === "create" ? create : update;
+  const submitted = mutation.variables?.trigger;
+  const cronError =
+    submitted?.kind === "schedule" &&
+    submitted.cron === form?.cron.trim() &&
+    isDaemonRpcError(mutation.error) &&
+    mutation.error.domainCode === DOMAIN_CODES.INVALID_SCHEDULE
+      ? mutation.error.rpcMessage
+      : undefined;
+
   function handleSubmit() {
     if (!form) return;
+    const trigger = buildTriggerFromForm(form);
+    if (!trigger && form.triggerKind === "schedule" && form.repeat === "interval") return;
     const name = form.name.trim();
     const instructions = form.instructions.trim();
     if (!name || !instructions) {
       toast.error("Name and instructions are required.");
       return;
     }
-    const trigger = buildTriggerFromForm(form);
     if (!trigger) {
       toast.error("Check the trigger configuration and try again.");
       return;
@@ -112,17 +124,26 @@ export function RoutinesPage({
     const cooldownMs =
       Number.isFinite(cooldownMins) && cooldownMins >= 0 ? Math.round(cooldownMins * 60_000) : 0;
 
+    function showFailure(error: unknown, message: string) {
+      // The cron parser belongs to the Runtime. Its correction appears under the field.
+      if (
+        isDaemonRpcError(error) &&
+        error.domainCode === DOMAIN_CODES.INVALID_SCHEDULE &&
+        form?.repeat === "cron"
+      )
+        return;
+      toast.error(message);
+    }
     if (form.mode === "create") {
       // Not the callbacks of `mutate`: they are not called once Settings is left.
-      void create
-        .mutateAsync({ name, instructions, trigger, modelSlot: form.modelSlot, cooldownMs })
-        .then(
-          (res) => {
-            finish(res);
-            toast.success(`Created routine "${res.routine.name}".`);
-          },
-          () => toast.error("Could not create routine. Check schedule syntax and fields."),
-        );
+      void create.mutateAsync({ name, instructions, trigger, cooldownMs }).then(
+        (res) => {
+          finish(res);
+          toast.success(`Created routine "${res.routine.name}".`);
+        },
+        (error: unknown) =>
+          showFailure(error, "Could not create routine. Check schedule syntax and fields."),
+      );
       return;
     }
 
@@ -134,7 +155,6 @@ export function RoutinesPage({
         name,
         instructions,
         trigger,
-        modelSlot: form.modelSlot,
         cooldownMs,
       })
       .then(
@@ -142,7 +162,8 @@ export function RoutinesPage({
           finish(res);
           toast.success(`Updated routine "${res.routine.name}".`);
         },
-        () => toast.error("Could not update routine (it may have changed concurrently)."),
+        (error: unknown) =>
+          showFailure(error, "Could not update routine (it may have changed concurrently)."),
       );
   }
 
@@ -244,6 +265,7 @@ export function RoutinesPage({
         <RoutineEditorForm
           form={form}
           setForm={setForm}
+          cronError={cronError}
           createPending={create.isPending}
           updatePending={update.isPending}
           onSubmit={handleSubmit}
