@@ -102,6 +102,39 @@ describe("Local Tasks client", () => {
     expect(asked).toEqual(["bot_a"]);
   });
 
+  it("reads what the agents of a Task are handed, and refuses one without its record", async () => {
+    const record = {
+      id: "att_1",
+      name: "receipts.csv",
+      mediaType: "text/csv",
+      size: 12,
+      kind: { case: "file" as const, value: {} },
+      quoted: false,
+    };
+    const awaited = { environmentId: "env_old", computerName: "MacBook Pro" };
+    let attachments: object[] = [
+      {
+        conversationId: "conv_1",
+        attachment: { ...record, bytes: { case: "awaited" as const, value: awaited } },
+      },
+    ];
+    const rpc = await serveTestRpc((server) => {
+      server.handleUnary(TasksService.method.listLocalTasks, async () => ({
+        tasks: [{ ...waiting, attachments }],
+      }));
+    });
+    expect((await listLocalTasks(rpc, "bot_a")).tasks[0]?.attachments).toEqual([
+      {
+        conversationId: "conv_1",
+        attachment: { ...record, kind: { type: "file" }, bytes: { state: "awaited", ...awaited } },
+      },
+    ]);
+    attachments = [{ conversationId: "conv_1" }];
+    await expect(listLocalTasks(rpc, "bot_a")).rejects.toMatchObject({
+      kind: "invalid_response",
+    });
+  });
+
   it("sends each decision with what the person saw and the ID of the click", async () => {
     const sent: unknown[] = [];
     const rpc = await serveTestRpc((server) => {

@@ -1,5 +1,6 @@
 // The Local Tasks of one Bot as rows: in its conversation, and beside it on `Tasks` (decision 0225). The same state has
 // the same words everywhere.
+import { cutAttachmentName } from "./attachment-view.ts";
 import type { BotAgentDriver } from "./core-schemas.ts";
 import type { CapturedChanges, DeliveryPreview } from "./delivery-evidence.ts";
 import type { LocalTask, TaskAttempt } from "./local-tasks.ts";
@@ -97,7 +98,7 @@ export function localTaskRow(task: LocalTask, context: LocalTaskRowContext): Loc
 }
 
 function taskNow(
-  { state, openDecisions, attempts, coreUnreachable, lent }: LocalTask,
+  { state, openDecisions, attachments, attempts, coreUnreachable, lent }: LocalTask,
   { agent, now, offline }: LocalTaskRowContext,
 ): Pick<LocalTaskRow, "line" | "sign"> {
   const attempt = attempts.at(-1);
@@ -118,7 +119,7 @@ function taskNow(
           ? "Finish what you typed in its terminal"
           : "Look at its terminal to go on",
     };
-  if (attempt?.state === "queued") return { line: "Starts next" };
+  if (attempt?.state === "queued") return { line: waitsForFiles(attachments) ?? "Starts next" };
   if (attempt?.state === "waiting_for_limit")
     return {
       line:
@@ -127,6 +128,19 @@ function taskNow(
           : `Your plan is used up until ${clockTime(attempt.limitResetsAt, now)}`,
     };
   return { sign: "working", line: `${agentLabel(agentOf(attempt, agent))} is working on it` };
+}
+
+const LONGEST_FILE_NAME = 34;
+
+/** An agent starts when every file of its Task is on the computer, or will not come. */
+function waitsForFiles(attachments: LocalTask["attachments"]): string | undefined {
+  const [first, ...more] = (attachments ?? []).filter(
+    ({ attachment }) => attachment.bytes.state === "awaited",
+  );
+  if (!first) return undefined;
+  if (more.length > 0) return `Waits for ${String(more.length + 1)} files`;
+  // The name is from outside, so its direction is isolated.
+  return `Waits for \u2068${cutAttachmentName(first.attachment.name, LONGEST_FILE_NAME)}\u2069`;
 }
 
 /** Another day than today is named. */

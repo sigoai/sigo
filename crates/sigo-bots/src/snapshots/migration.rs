@@ -348,7 +348,11 @@ pub(super) async fn build_migration_bundle(
             let conn = &*tx;
             let owner = crate::store::main_conversation(conn, &bid)?;
             let items = crate::store::query_items_by_conversation(conn, &owner)?;
-            let cards = crate::turns::store::query_bot_cards(conn, &bid)?;
+            let mut cards = crate::turns::store::query_bot_cards(conn, &bid)?;
+            // The records are in the bundle once, and a proposal names them by their ids.
+            for card in &mut cards {
+                card.attachments.clear();
+            }
             let attachments = MovedAttachment::read_all(conn, &bid)?;
             let work = read_moved_rows(conn, &bid)?;
             let skills = export_skills_bundle(conn, &bid)?;

@@ -17,8 +17,7 @@ use super::decisions::CardAnswer;
 use super::store::ConnectionWaitStarted;
 use super::{
     BotSummary, BrainToolSpec, DecisionCardView, ModelToolCall, StoreError, ToolCallFlow,
-    ToolEffect, ToolRunError, TurnCommandError, TurnEngine, bot_summary_to_json,
-    compute_intent_hash,
+    ToolEffect, ToolRunError, TurnCommandError, TurnEngine, compute_intent_hash,
 };
 use crate::config::ConnectorsPort;
 use crate::turn_machine::{
@@ -349,7 +348,7 @@ impl TurnEngine {
             Some(Err(error)) => return Ok(Some(Err(error))),
             None => return Ok(None),
         };
-        self.emit_card_updated(&ended.card, &ended.bot);
+        self.core.emit_card_updated(&ended.card, &ended.bot);
         self.emit_bots_updated().await;
 
         self.go_on_later(bot_id).await;
@@ -410,21 +409,5 @@ impl TurnEngine {
                 }
             }
         })
-    }
-
-    pub(super) fn emit_card_updated(&self, card: &DecisionCardView, bot: &BotSummary) {
-        let rev = self.next_revision();
-        self.emit_event(
-            "decision_card_updated",
-            rev,
-            Some(&card.bot_id),
-            &serde_json::json!({
-                "kind": "decision_card_updated",
-                "revision": rev,
-                "botId": card.bot_id,
-                "card": card,
-                "bot": bot_summary_to_json(bot),
-            }),
-        );
     }
 }

@@ -187,7 +187,7 @@ fn load_items(
             kind: row.get(3)?,
             turn_id: row_optional_id(row, 4)?,
             payload: serde_json::from_str(&payload).unwrap_or(Value::Null),
-            attachments: crate::attachments::read_item_attachments(&row.get::<_, String>(8)?)?,
+            attachments: crate::attachments::read_attachments_column(&row.get::<_, String>(8)?)?,
             created_at: row.get(6)?,
         })
     })?;

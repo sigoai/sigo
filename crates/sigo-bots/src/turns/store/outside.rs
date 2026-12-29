@@ -1,13 +1,18 @@
 //! Outside conversations belong to the Bot. Ending one closes admission and keeps its transcript.
 
+use super::helpers::{card_columns, map_card_row};
 use super::machine::{apply_effect_tx, load_conversation_state_conn};
-use super::{BotConversationItem, StoreError, TurnStore, map_item_row, short_hex_12};
+use super::{
+    BotConversationItem, BotSummary, StoreError, TurnStore, map_item_row, query_bot_by_id,
+    short_hex_12,
+};
 use crate::OutsideAccess;
+use crate::attachments::{NotNamed, name_for_task_tx, nameable};
 use crate::turn_machine::{TurnEvent, step};
 use crate::turns::{OutsideReply, TurnReply};
 use rusqlite::Connection;
 use rusqlite::{OptionalExtension, params};
-use sigo_types::id::{BotId, ConversationId, TurnId};
+use sigo_types::id::{AttachmentId, BotId, ConversationId, TurnId};
 use sigo_types::time::UnixMs;
 
 const OUTSIDE_IDLE_MS: i64 = 30 * 24 * 60 * 60 * 1000;
@@ -224,8 +229,9 @@ impl TurnStore {
         turn: &TurnId,
         message_seq: u32,
         mut payload: serde_json::Value,
+        attachments: Vec<AttachmentId>,
         now: i64,
-    ) -> Result<super::OpenDecisionCardOutcome, StoreError> {
+    ) -> Result<super::OpenDecisionCardOutcome, NotNamed> {
         let bot = bot.clone();
         let turn = turn.clone();
         self.sqlite.write_async(move |conn| {
@@ -250,6 +256,17 @@ impl TurnStore {
                     Ok((origin, outside))
                 },
             )?;
+            match nameable(&tx, &origin.conversation_id, &attachments) {
+                Ok(ids) if ids.is_empty() => {}
+                Ok(ids) => {
+                    let proposal = payload
+                        .get_mut("proposal")
+                        .and_then(serde_json::Value::as_object_mut)
+                        .ok_or(rusqlite::Error::InvalidQuery)?;
+                    proposal.insert("attachmentIds".to_owned(), serde_json::json!(ids));
+                }
+                Err(refused) => return Ok(Err(refused)),
+            }
             let intent = super::compute_intent_hash(&serde_json::json!([message_seq, payload]));
             let fields = payload.as_object_mut().ok_or(rusqlite::Error::InvalidQuery)?;
             fields.insert("origin".to_owned(), serde_json::json!(origin));
@@ -261,12 +278,46 @@ impl TurnStore {
                 tx.execute("INSERT INTO bot_proposal_lines (card_id,position,kind) VALUES (?1,1,'asked')", [opened.card.id.as_str()])?;
             }
             tx.commit()?;
-            Ok(opened)
-        }).await
+            Ok(Ok(opened))
+        }).await?
     }
 }
 
-/// A successful CAS and the Local Task commit together. The same missing-place Question as a
+impl TurnStore {
+    /// The proposals that wait for the owner and name one of `ids`.
+    pub(crate) async fn open_proposals_naming(
+        &self,
+        ids: Vec<AttachmentId>,
+    ) -> Result<Vec<(super::DecisionCardView, BotSummary)>, StoreError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.sqlite
+            .read_async(move |conn| {
+                let mut stmt = conn.prepare(&format!(
+                    "SELECT {} FROM bot_decision_cards WHERE status = 'pending' AND EXISTS (
+                         SELECT 1 FROM json_each(payload_json, '$.proposal.attachmentIds') AS named
+                         JOIN json_each(?1) AS wanted ON wanted.value = named.value)",
+                    card_columns()
+                ))?;
+                let ids = serde_json::json!(ids).to_string();
+                let cards = stmt
+                    .query_map([ids], map_card_row)?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                let mut open = Vec::new();
+                for card in cards {
+                    if let Some(bot) = query_bot_by_id(conn, &card.bot_id)? {
+                        open.push((card, bot));
+                    }
+                }
+                Ok(open)
+            })
+            .await
+    }
+}
+
+/// A successful CAS and the Local Task commit together, with the Attachments that the proposal named:
+/// before this no Task names them, so no agent can be handed one. The same missing-place Question as a
 /// direct owner request keeps an Outside speaker from choosing a directory.
 pub(super) fn start_proposal(
     tx: &rusqlite::Transaction<'_>,
@@ -293,6 +344,11 @@ pub(super) fn start_proposal(
     .map_err(|err| fail(&err))?;
     crate::foreman::create_task_in(tx, work.tasks, &card.bot_id, &new, now)
         .map_err(|err| fail(&err))?;
+    let ids: Vec<AttachmentId> = match proposal.get("attachmentIds") {
+        Some(ids) => serde_json::from_value(ids.clone()).map_err(|err| fail(&err))?,
+        None => Vec::new(),
+    };
+    name_for_task_tx(tx, &new.id, &card.conversation_id, &ids).map_err(|err| fail(&err))?;
     tx.execute(
         "INSERT INTO bot_task_proposals (proposal_id, task_id) VALUES (?1, ?2)",
         [card.id.as_str(), new.id.as_str()],

@@ -163,6 +163,46 @@ const delivered: LocalTask = localTask("login", {
 });
 
 describe("BotHome (IOSBotChat), its pages", () => {
+  it("lists the files of a Task for its owner, and says which one it waits for", async () => {
+    const file = {
+      id: "log",
+      name: "log.csv",
+      mediaType: "text/csv",
+      size: 1_258_291,
+      kind: { type: "file" },
+      bytes: { state: "kept" },
+      quoted: false,
+    } as const;
+    const awaited = {
+      state: "awaited",
+      environmentId: "env_old",
+      computerName: "MacBook",
+    } as const;
+    const { root, show } = open({ tasks: [localTask("login"), localTask("plain")] });
+    act(() => byTestID(root, "bot-home-task-login").props.onPress());
+    expect(textOf(root.container)).not.toContain("Only you");
+    const [attempt] = localTask("login").attempts;
+    if (!attempt) throw new Error("No attempt");
+    show({
+      tasks: [
+        localTask("login", {
+          attempts: [{ ...attempt, state: "queued" }],
+          attachments: [
+            { conversationId: "group_1", attachment: file },
+            {
+              conversationId: "group_1",
+              attachment: { ...file, id: "b", name: "b.csv", bytes: awaited },
+            },
+          ],
+        }),
+      ],
+    });
+    const page = textOf(root.container);
+    expect(page).toContain("FilesOnly you");
+    expect(page).toContain("log.csv1.2 MB");
+    expect(page).toContain("b.csvOn its way from MacBook");
+    expect(page).toContain("Waits for \u2068b.csv\u2069");
+  });
   it("opens Routines from Settings and explains why an offline computer cannot start one", async () => {
     const { root, header, back } = open({
       place: {

@@ -85,7 +85,7 @@ pub(super) fn read_records(json: &str) -> Result<Vec<Attachment>, StoreError> {
 }
 
 /// The Attachments of a conversation item, as the last column of a query over
-/// `bot_conversation_items`. [`read_item_attachments`] reads it.
+/// `bot_conversation_items`. [`read_attachments_column`] reads it.
 pub(crate) fn item_attachments_column() -> String {
     format!(
         "(SELECT json_group_array({RECORD}) FROM (
@@ -96,7 +96,19 @@ pub(crate) fn item_attachments_column() -> String {
     )
 }
 
-pub(crate) fn read_item_attachments(json: &str) -> rusqlite::Result<Vec<Attachment>> {
+/// What a proposed Task names (`proposal.attachmentIds` of its card), as the last column of a query
+/// over `bot_decision_cards`. The card keeps only the ids, because the state of the bytes changes.
+pub(crate) fn card_attachments_column() -> String {
+    format!(
+        "(SELECT json_group_array({RECORD}) FROM (
+            SELECT a.* FROM json_each(bot_decision_cards.payload_json, '$.proposal.attachmentIds') AS named
+            JOIN bot_attachments AS a ON a.id = named.value
+            WHERE a.conversation_id = bot_decision_cards.conversation_id
+            ORDER BY named.key))"
+    )
+}
+
+pub(crate) fn read_attachments_column(json: &str) -> rusqlite::Result<Vec<Attachment>> {
     read_records(json).map_err(|error| {
         rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error))
     })
@@ -159,6 +171,13 @@ fn let_go_tx(
              awaited_environment = NULL, awaited_computer = NULL
          WHERE id = ?1 AND bytes <> 'removed'",
         [id.as_str(), reason.as_str()],
+    )?;
+    // What the owner starts is what they saw, so an open proposal that names it is another version.
+    conn.execute(
+        "UPDATE bot_decision_cards SET version = version + 1
+         WHERE conversation_id = ?1 AND status = 'pending' AND EXISTS (
+             SELECT 1 FROM json_each(payload_json, '$.proposal.attachmentIds') WHERE value = ?2)",
+        [conversation.as_str(), id.as_str()],
     )?;
     // The session of a CLI still holds the picture, so the next turn starts a new one.
     conn.execute(
