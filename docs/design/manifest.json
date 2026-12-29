@@ -9263,6 +9263,26 @@
           "what": "Rows are 36px high, as in every other Task list, and not 34px.",
           "reason": "`Updates` has the row of the other Task lists of the app.",
           "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "updates",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "Documents are not listed yet. The count and the groups hold Tasks only.",
+          "reason": "Following a Document and its updates are built after the board.",
+          "ticket": "SIGO-1455"
+        },
+        {
+          "state": {
+            "state": "updates-empty",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "The sentence names Tasks only.",
+          "reason": "It names Documents once they can be followed.",
+          "ticket": "SIGO-1455"
         }
       ]
     },
@@ -9299,6 +9319,26 @@
           "what": "Rows are 36px high, as in every other Task list, and not 34px.",
           "reason": "`Updates` has the row of the other Task lists of the app.",
           "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "updates",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "Documents are not listed yet. The count and the groups hold Tasks only.",
+          "reason": "Following a Document and its updates are built after the board.",
+          "ticket": "SIGO-1455"
+        },
+        {
+          "state": {
+            "state": "updates-empty",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "The sentence names Tasks only.",
+          "reason": "It names Documents once they can be followed.",
+          "ticket": "SIGO-1455"
         }
       ]
     },
@@ -12186,8 +12226,30 @@
     {
       "board": "DeskWorkspaceDocuments",
       "state": {
-        "state": "comments|suggestion",
+        "state": "suggestion",
         "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "comments|comments-selected|comments-menu|comments-select|comments-new|comments-offline|comments-resolved|comments-end|comments-guest|comments-empty|tree-unread",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "comments|comments-selected|comments-new",
+        "platform": "desktop",
+        "width": "narrow"
       },
       "platform": "desktop",
       "target": {},
@@ -12242,8 +12304,30 @@
     {
       "board": "DeskWorkspaceDocuments",
       "state": {
-        "state": "comments|suggestion",
+        "state": "suggestion",
         "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "comments|comments-selected|comments-menu|comments-select|comments-new|comments-offline|comments-resolved|comments-end|comments-guest|comments-empty|tree-unread",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "comments|comments-selected|comments-new",
+        "platform": "web",
+        "width": "narrow"
       },
       "platform": "web",
       "target": {},
@@ -15363,6 +15447,16 @@
     {
       "board": "DeskWorkspaceWaiting",
       "state": {
+        "state": "document-mention",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceWaiting",
+      "state": {
         "state": "mention",
         "platform": "web"
       },
@@ -15392,6 +15486,16 @@
           "ticket": "SIGO-1384"
         }
       ]
+    },
+    {
+      "board": "DeskWorkspaceWaiting",
+      "state": {
+        "state": "document-mention",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "OutsideConversation",

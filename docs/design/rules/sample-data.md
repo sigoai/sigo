@@ -146,6 +146,11 @@ Design Crit has the key `CRIT`; Ana owns it, Leen and zio-314 are members.
 - Brief of `Payments v2`: `Before the ledger moved` (Leen, Dec 9).
 - Names being typed: `Before the new checkout`, `Before the Safari 17.2 release`, `Checked with support`.
 
+## Comments and updates
+
+- On `Checkout runbook`, three open threads: Leen asks `Does this cover Apple Pay too?` (2d), Mei `Should going back come first?` (5m) and Mei `@zio-314 can you check this in Safari 17.2?` (20m). That mention waits in Workspaces and in `Updates` until zio-314 opens it here and answers `It works there too.` (now). A guest is not mentioned and sees two; the end of the Document shows two others, whose text is gone.
+- `Updates` has 6: `PAY-41` (12m) and `Checkout runbook` (20m) mention you; `PAY-46` (35m), `PAY-39` (1h), `Incident log` (2h, Ana: `The second outage of Dec 9 is missing.`) and `PAY-38` (3h) are new.
+
 ## Codes, dates and versions
 
 - Changes in `sigo` that are not committed: 5 files, `+46 −12`: `workbench-layout.tsx` +18 −4, `pane-drop.ts` new +11, `pane-frame.tsx` +12 −3, `pane-legacy.tsx` deleted −5, `package.json` +5.

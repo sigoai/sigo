@@ -3,7 +3,7 @@
 # Desktop · Someone waits in Workspaces (DeskWorkspaceWaiting)
 
 - Source: [DeskWorkspaceWaiting.dc.html](../DeskWorkspaceWaiting.dc.html)
-- Source hash: `sha256:08e216b94443cf1d`
+- Source hash: `sha256:ae1093ec077b24ca`
 - Page title: Desktop · Someone waits in Workspaces
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | invitation / overQuota / accessRequest / transfer / explainerRequest / update / mention | "invitation" |
+| `state` | enum | invitation / overQuota / accessRequest / transfer / explainerRequest / update / mention / document-mention | "invitation" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -26,7 +26,9 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, state=invitation / overQuota / accessRequest / transfer / explainerRequest / update | desktop | not-started | 0 |
 | platform=web, state=invitation / overQuota / accessRequest / transfer / explainerRequest / update | web | not-started | 0 |
 | state=mention, platform=desktop | desktop | partial | 2 |
+| state=document-mention, platform=desktop | desktop | not-started | 0 |
 | state=mention, platform=web | web | partial | 2 |
+| state=document-mention, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceWaiting` into `docs/design/export/DeskWorkspaceWaiting/`, 2×, not committed):
 
@@ -58,8 +60,12 @@ State screenshots (run `pnpm design:render DeskWorkspaceWaiting` into `docs/desi
 | platform=web, state=update | light | `DeskWorkspaceWaiting/platform-web__state-update.light.png` |
 | platform=desktop, state=mention | dark | `DeskWorkspaceWaiting/platform-desktop__state-mention.dark.png` |
 | platform=desktop, state=mention | light | `DeskWorkspaceWaiting/platform-desktop__state-mention.light.png` |
+| platform=desktop, state=document-mention | dark | `DeskWorkspaceWaiting/platform-desktop__state-document-mention.dark.png` |
+| platform=desktop, state=document-mention | light | `DeskWorkspaceWaiting/platform-desktop__state-document-mention.light.png` |
 | platform=web, state=mention | dark | `DeskWorkspaceWaiting/platform-web__state-mention.dark.png` |
 | platform=web, state=mention | light | `DeskWorkspaceWaiting/platform-web__state-mention.light.png` |
+| platform=web, state=document-mention | dark | `DeskWorkspaceWaiting/platform-web__state-document-mention.dark.png` |
+| platform=web, state=document-mention | light | `DeskWorkspaceWaiting/platform-web__state-document-mention.light.png` |
 
 ## Shared components
 
@@ -136,3 +142,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Fix Safari pay click”
 - ““@zio-314 does that settle it for you?””
 - “Open”
+- “Mei”
+- “mentioned you in a Document”
+- “Checkout runbook”
+- ““@zio-314 can you check this in Safari 17.2?””
