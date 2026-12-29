@@ -9,7 +9,7 @@ use super::{
     ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent, ResolvedBrainTarget,
     ToolCallFlow, ToolRunError, TurnContextError, TurnEngine, TurnMcpToolExecutor, TurnRecord,
     TurnReply, UnixMs, WAKE_TURN_KIND, compaction_trigger_tokens, compute_cli_cursor_prefix_hash,
-    estimate_tokens, invoke_brain_provider, io, is_session_resume_failure, mpsc,
+    estimate_tokens, invoke_brain_provider, io, is_session_resume_failure, mpsc, request_images,
     tool_effect_for_name, wait_at_barrier,
 };
 use crate::turn_machine::{
@@ -351,7 +351,7 @@ impl TurnEngine {
             let prepared = async {
                 let turn = self.turn_progress(&turn_id).await?;
                 let prompt = self
-                    .prepare_turn_prompt(&bot_id, conversation, kind, &turn, step_index == 1)
+                    .prepare_turn_prompt(&target, conversation, kind, &turn, step_index == 1)
                     .await?;
                 Ok::<_, TurnContextError>((turn, prompt))
             };
@@ -641,16 +641,18 @@ impl TurnEngine {
 
     async fn prepare_turn_prompt(
         &self,
-        bot_id: &BotId,
+        target: &ResolvedBrainTarget,
         conversation: &sigo_types::id::ConversationId,
         kind: crate::ConversationKind,
         turn: &TurnRecord,
         first_step: bool,
     ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
-        let turn_id = &turn.id;
+        let (bot_id, turn_id) = (&turn.bot_id, &turn.id);
+        let images = &self.core.attachments;
         let (mut system_prompt, mut messages, mut epoch) = self
             .build_turn_prompt(bot_id, conversation, kind, turn_id)
             .await?;
+        request_images::choose(images, bot_id, target, &mut messages).await;
         // Automatic context compaction if transcript exceeds budget; rebuild prompt and
         // compaction epoch immediately so stale CLI session cursors are invalidated.
         if first_step {
@@ -666,7 +668,7 @@ impl TurnEngine {
                 estimate_tokens(&system_prompt)
                     + messages
                         .iter()
-                        .map(|m| estimate_tokens(&m.announced_text()))
+                        .map(request_images::estimate_message_tokens)
                         .sum::<usize>()
             });
             if tokens > budget {
@@ -678,6 +680,7 @@ impl TurnEngine {
                         (system_prompt, messages, epoch) = self
                             .build_turn_prompt(bot_id, conversation, kind, turn_id)
                             .await?;
+                        request_images::choose(images, bot_id, target, &mut messages).await;
                     }
                     Err(err @ TurnContextError::Limit(_)) => return Err(err),
                     Err(err) => tracing::warn!(%err,"Skipped automatic compaction"),
@@ -941,6 +944,7 @@ fn finished_session(
     };
     let cli_session_id = session.filter(|session| !session.as_str().is_empty())?;
     Some(FinishedCliSession {
+        target,
         adapter,
         model_id,
         cli_session_id,

@@ -174,10 +174,10 @@ fn load_items(
     conn: &Connection,
     conversation_id: &ConversationId,
 ) -> Result<Vec<ConversationItemState>, StoreError> {
-    let mut stmt = conn.prepare(
-        "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
-         FROM bot_conversation_items WHERE conversation_id = ?1 ORDER BY seq ASC",
-    )?;
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {} FROM bot_conversation_items WHERE conversation_id = ?1 ORDER BY seq ASC",
+        crate::store::item_columns()
+    ))?;
     let rows = stmt.query_map(params![conversation_id.as_str()], |row| {
         let payload: String = row.get(5)?;
         Ok(ConversationItemState {
@@ -187,6 +187,7 @@ fn load_items(
             kind: row.get(3)?,
             turn_id: row_optional_id(row, 4)?,
             payload: serde_json::from_str(&payload).unwrap_or(Value::Null),
+            attachments: crate::attachments::read_item_attachments(&row.get::<_, String>(8)?)?,
             created_at: row.get(6)?,
         })
     })?;

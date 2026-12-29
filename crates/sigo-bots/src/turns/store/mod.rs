@@ -76,7 +76,9 @@ pub(crate) fn compute_cli_cursor_prefix_hash(
             hasher.update(tool_name.as_bytes());
         }
         hasher.update(b"|");
-        hasher.update(msg.text.as_bytes());
+        // With the id of each Attachment and whether its picture went along, so that a session goes
+        // on only when it has seen the same ones.
+        hasher.update(msg.announced_text().as_bytes());
         hasher.update(b"\n");
     }
     let digest = hasher.finalize();
