@@ -1,5 +1,7 @@
 import "fake-indexeddb/auto";
 import {
+  COLLAB_CONTRACT_HEADER,
+  COLLAB_CONTRACT_VERSION,
   collabRoomSyncPath,
   formatTaskDescriptionRoomId,
   markdownToYjsState,
@@ -94,6 +96,7 @@ test("paused projection admission prevents a mixed cut across concurrent closed 
         headers: {
           Authorization: "Bearer " + owner.sessionToken,
           "Content-Type": "application/json",
+          [COLLAB_CONTRACT_HEADER]: String(COLLAB_CONTRACT_VERSION),
           "x-sigo-recovery-generation": "1",
         },
         body: JSON.stringify({

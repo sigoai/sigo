@@ -15,6 +15,28 @@ export const grantFixtureWorker = {
  const {id,operation,token,actor,subject,applied}=await request.json();
  const journal=env.GRANTS.getByName(id);
  if(operation==="capture")return Response.json(await journal.capture(id));
+ if(operation==="rebuild"){
+  const {point,frozen,fault}=JSON.parse(subject);
+  const candidate=await journal.recovery(id,{...frozen,type:"candidate"});
+  if(fault==="history")point.tables.find(t=>t.name==="collab_revisions").rows=1;
+  const read=async (name,offset,roomId)=>{
+   if(fault==="history"&&name==="collab_revisions")return [{
+   id:"lost",room_id:point.rooms[0].roomId,entity_type:"task",entity_id:"first",
+   revision_number:1,schema_version:2,body_json:null,r2_key:"workspaces/"+id+"/revisions/lost.json",
+   title:null,byte_length:50,editors_json:"[]",cause:"start",restored_from_id:null,name:null,
+   changes_json:null,created_at:1,restored_from_created_at:null,superseded:0}];
+   const object=roomId?env.ROOMS.getByName(id+"/"+roomId):env.STORE.getByName(id);
+   const rows=await object.readRecoverySlice(point.pointId,name,offset);
+   if(fault==="migration"&&name==="schema_migrations")rows[0].name="unreviewed";
+   if(fault==="number"&&name==="tasks")rows[0].number=2048;
+   if(fault==="tree"&&name==="tasks"){rows[0].parent_task_id="missing";rows[0].sub_task_order_key="a0";}
+   if(fault==="body"&&(name==="collab_update_log"||name==="collab_snapshot"))return [];
+   return rows;
+  };
+  try {return Response.json(await env.STORE.getByName(candidate.bindingId).rebuildCandidate(frozen,
+    {...point,environment:"test",digest:"a".repeat(64),files:[]},read));}
+  catch(error){return new Response(error.message,{status:409});}
+ }
  if(operation==="register"){await env.STORE.getByName(id).registerRoom(JSON.parse(subject));return Response.json(true);}
  if(operation==="slice"){const {pointId,table,roomId}=JSON.parse(subject);
  const object=roomId?env.ROOMS.getByName(id+"/"+roomId):env.STORE.getByName(id);

@@ -1,7 +1,6 @@
 import { createAccountService, readAccountServiceConfig } from "@sigo/accounts/server";
 import { fenced } from "@sigo/collab/room";
 import {
-  BaseCollabRoom,
   type CollabAdmissionResult,
   type CollabBodySettledPayload,
   type CollabRoomIdentity,
@@ -25,7 +24,7 @@ import {
 } from "./account-sync-auth.ts";
 import { openDatabase } from "./database.ts";
 import { withObjectAdmission, workspaceIdOf } from "./workspace-admission.ts";
-import { pinRoom, readSlice, type CaptureRequest } from "./workspace-store-capture.ts";
+import { RecoverableCollabRoom } from "./workspace-rebuild-room.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 
 // Per-rich-text-body SQLite-backed Durable Object (ADR-0060).
@@ -51,7 +50,7 @@ export interface CollabRoomBindings extends Cloudflare.Env {
   APPLE_PRIVATE_KEY?: string;
 }
 
-export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
+export class CollabRoom extends RecoverableCollabRoom {
   override readonly admitWork = async <T>(run: () => Promise<T>, method: string): Promise<T> => {
     if (method === "purgeStorage" || method === "hasPersistedState") {
       const id = workspaceIdOf(this.storeBinding());
@@ -64,17 +63,6 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     if (!id) throw new Error("Missing room binding");
     return id;
   }
-  pinRecoverySlice(request: CaptureRequest) {
-    return pinRoom(this.ctx.storage, request);
-  }
-  readRecoverySlice(pointId: string, name: string, offset: number) {
-    return readSlice(this.ctx.storage, "collab", pointId, name, offset);
-  }
-  async sealForRecovery(operationId: string) {
-    await this.ctx.storage.put("sealed-operation", operationId);
-    for (const socket of this.ctx.getWebSockets()) socket.close(1013, "workspace_recovering");
-  }
-
   protected override async authenticateRequest(request: Request): Promise<string | null> {
     const config = readAccountServiceConfig(this.roomEnv);
     if (!config) return null;

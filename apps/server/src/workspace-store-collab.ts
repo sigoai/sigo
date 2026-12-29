@@ -38,6 +38,9 @@ import {
   REVISION_SWEEP,
   REVISION_SWEEP_INTERVAL_MS,
 } from "./collab-rooms-module.ts";
+import type { RebuildPoint, ReadPage } from "./workspace-rebuild-tables.ts";
+import { rebuildStore } from "./workspace-rebuild.ts";
+import type { WorkspaceRoute } from "./workspace-recovery.ts";
 import { pinStore, readSlice, type CaptureRequest } from "./workspace-store-capture.ts";
 import { WorkspaceStoreWithExplainers } from "./workspace-store-explainers.ts";
 
@@ -48,6 +51,18 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
   protected abstract readonly attachmentRefs: CollabAttachmentRefStore;
   protected abstract now(): number;
   protected abstract ensureMigrated(): Promise<void>;
+
+  private rebuilding = false;
+  async rebuildCandidate(frozen: WorkspaceRoute, point: RebuildPoint, read: ReadPage) {
+    if (this.rebuilding) throw new Error("Candidate import busy");
+    this.rebuilding = true;
+    try {
+      this.kernel.ensureMigrated();
+      return await rebuildStore(this.ctx, this.env, this.store, frozen, point, read);
+    } finally {
+      this.rebuilding = false;
+    }
+  }
 
   async pinRecoverySlice(request: CaptureRequest, workspaceId: string, rosterVersion: number) {
     await this.ensureMigrated();

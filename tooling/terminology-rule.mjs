@@ -58,6 +58,7 @@ const WORKSPACE_HOME = [
   /^apps\/server\/src\/workspace-explainer-(?:sharing|comments|copies)\.ts$/,
   /^apps\/server\/src\/workspace-(?:admission|recovery|route-schema)\.ts$/,
   /^apps\/server\/src\/workspace-grant(?:s|-state)\.ts$/,
+  /^apps\/server\/src\/workspace-rebuild(?:-.+)?\.ts$/,
   /^apps\/server\/src\/workspace-store(?:-.+)?\.ts$/,
   /^apps\/server\/src\/workspace-sync-(?:contract|steps)\.ts$/,
   /^apps\/server\/src\/collab-room\.ts$/,

@@ -16,3 +16,4 @@ export {
   updateDocumentCommentAnchors,
   type DocumentAnchorChange,
 } from "./server/document-comments.ts";
+export { replaceDocumentBacklinksForSource } from "./server/workspace-document-backlinks.ts";
