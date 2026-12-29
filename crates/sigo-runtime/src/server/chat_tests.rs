@@ -62,6 +62,9 @@ pub(super) fn in_a_test(
     }
 }
 
+/// At the end of a picture: the program that reads it does not start.
+const NO_PROGRAM: &[u8] = b"no program";
+
 /// Reads pictures in this process: the running program is the test, and no `sigo`.
 struct PicturesHere;
 
@@ -69,8 +72,13 @@ impl sigo_bots::PicturePort for PicturesHere {
     fn read<'a>(
         &'a self,
         bytes: &'a [u8],
-    ) -> BoxFuture<'a, Result<sigo_bots::Picture, sigo_bots::PictureRefusal>> {
-        Box::pin(std::future::ready(sigo_bots::prepare_picture(bytes)))
+    ) -> BoxFuture<'a, std::io::Result<sigo_bots::PictureRead>> {
+        Box::pin(async move {
+            if bytes.ends_with(NO_PROGRAM) {
+                return Err(std::io::ErrorKind::ResourceBusy.into());
+            }
+            Ok(sigo_bots::prepare_picture(bytes))
+        })
     }
 }
 

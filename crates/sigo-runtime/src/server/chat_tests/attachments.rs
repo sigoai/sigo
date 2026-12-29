@@ -1083,6 +1083,20 @@ async fn a_group_never_pushes_out_what_the_owner_sent() {
 }
 
 #[tokio::test]
+async fn a_picture_that_nobody_could_look_at_is_not_stored_as_a_file() {
+    let setup = Setup::new().await;
+    let runtime = setup.start();
+    let bot = runtime.create_bot().await;
+    let picture = [&png(4, 4), NO_PROGRAM].concat();
+    let put = runtime.put(&bot, "up-1", "a.png", picture).await;
+    assert_eq!(refusal(put), codes::ATTACHMENT_NOT_SAVED);
+    assert_eq!(runtime.attachment_files(&bot), Vec::<String>::new());
+    let put = runtime.put(&bot, "up-1", "a.png", png(4, 4)).await.unwrap();
+    assert!(matches!(put.kind, Some(Kind::Image(_))), "{put:?}");
+    setup.end(runtime).await;
+}
+
+#[tokio::test]
 async fn an_image_that_cannot_be_written_leaves_nothing_and_can_be_sent_again() {
     let setup = Setup::new().await;
     let runtime = setup.start();

@@ -363,7 +363,8 @@ impl Attachments {
             return Err(AttachmentError::NotFound);
         }
         // What is no picture that Sigo can open is a file, whatever it was called.
-        let picture = self.pictures.read(&new.bytes).await.ok();
+        let picture = self.pictures.read(&new.bytes).await;
+        let picture = picture.map_err(AttachmentError::NotSaved)?.ok();
 
         let _storing = self.storing.lock().await;
         self.forget_unsent(now_ms).await?;
@@ -627,7 +628,8 @@ impl Attachments {
             let Some(original) = original.map_err(StoreError::Io)? else {
                 return Ok(None);
             };
-            let bytes = self.pictures.read(&original).await?.for_model.0;
+            let picture = self.pictures.read(&original).await;
+            let bytes = picture.map_err(AttachmentError::NotSaved)??.for_model.0;
             files
                 .write_attachment(bot, id, AttachmentForm::Model, &bytes)
                 .await

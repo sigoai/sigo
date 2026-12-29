@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use sigo_types::BoxFuture;
 use sigo_types::image::{ImageFormat, ImageHeader};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 use tokio::sync::Semaphore;
 
 /// Makes `sigo` read one picture from its standard input.
@@ -73,8 +73,11 @@ pub enum PictureRefusal {
 
 /// Reads pictures away from the thread that serves the Runtime.
 pub trait PicturePort: Send + Sync {
-    fn read<'a>(&'a self, bytes: &'a [u8]) -> BoxFuture<'a, Result<Picture, PictureRefusal>>;
+    /// The outer error says nothing about the picture: nobody looked at it, and another try can.
+    fn read<'a>(&'a self, bytes: &'a [u8]) -> BoxFuture<'a, std::io::Result<PictureRead>>;
 }
+
+pub type PictureRead = Result<Picture, PictureRefusal>;
 
 /// Decodes `bytes` on the calling thread. Only a program that may end with them calls it.
 pub fn prepare_picture(bytes: &[u8]) -> Result<Picture, PictureRefusal> {
@@ -312,19 +315,22 @@ impl ProgramPictures {
         }
     }
 
-    async fn ask(&self, bytes: &[u8]) -> std::io::Result<Vec<u8>> {
+    fn start(&self) -> std::io::Result<Child> {
         let program = match &self.program {
             Some(program) => program.clone(),
             None => std::env::current_exe()?,
         };
-        let mut child = Command::new(program)
+        Command::new(program)
             .arg(PICTURE_WORKER_ARGUMENT)
             .env_clear()
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .kill_on_drop(true)
-            .spawn()?;
+            .spawn()
+    }
+
+    async fn ask(mut child: Child, bytes: &[u8]) -> std::io::Result<Vec<u8>> {
         let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             return Err(std::io::ErrorKind::BrokenPipe.into());
         };
@@ -345,7 +351,7 @@ impl ProgramPictures {
     }
 }
 
-fn read_answer(answer: &[u8]) -> Option<Result<Picture, PictureRefusal>> {
+fn read_answer(answer: &[u8]) -> Option<PictureRead> {
     let end = answer.iter().position(|&byte| byte == b'\n')?;
     let (line, forms) = answer.split_at_checked(end)?;
     Some(match serde_json::from_slice(line).ok()? {
@@ -369,17 +375,18 @@ fn read_answer(answer: &[u8]) -> Option<Result<Picture, PictureRefusal>> {
 }
 
 impl PicturePort for ProgramPictures {
-    fn read<'a>(&'a self, bytes: &'a [u8]) -> BoxFuture<'a, Result<Picture, PictureRefusal>> {
+    fn read<'a>(&'a self, bytes: &'a [u8]) -> BoxFuture<'a, std::io::Result<PictureRead>> {
         Box::pin(async move {
             // What the header already refuses needs no program.
-            let header = ImageHeader::read(bytes).ok_or(PictureRefusal::NotAnImage)?;
-            if header.pixels() > MAX_PIXELS {
-                return Err(PictureRefusal::TooManyPixels);
-            }
-            let Ok(_turn) = self.turn.acquire().await else {
-                return Err(PictureRefusal::CannotOpen);
+            let Some(header) = ImageHeader::read(bytes) else {
+                return Ok(Err(PictureRefusal::NotAnImage));
             };
-            let answer = match tokio::time::timeout(self.time_limit, self.ask(bytes)).await {
+            if header.pixels() > MAX_PIXELS {
+                return Ok(Err(PictureRefusal::TooManyPixels));
+            }
+            let _turn = self.turn.acquire().await.map_err(std::io::Error::other)?;
+            let answer = Self::ask(self.start()?, bytes);
+            let answer = match tokio::time::timeout(self.time_limit, answer).await {
                 Ok(Ok(answer)) => read_answer(&answer),
                 Ok(Err(error)) => {
                     tracing::warn!(%error, "A picture could not be read");
@@ -390,7 +397,7 @@ impl PicturePort for ProgramPictures {
                     None
                 }
             };
-            answer.unwrap_or(Err(PictureRefusal::CannotOpen))
+            Ok(answer.unwrap_or(Err(PictureRefusal::CannotOpen)))
         })
     }
 }
@@ -552,14 +559,14 @@ mod tests {
             "exit 0",
         ] {
             let (path, pictures) = program(script);
-            let read = pictures.read(&png).await;
+            let read = pictures.read(&png).await.unwrap();
             assert_eq!(read, Err(PictureRefusal::CannotOpen), "{script}");
             std::fs::remove_file(path).unwrap();
         }
         let (path, pictures) = program(
             r#"/bin/cat > /dev/null; printf '{"picture":{"format":"png","width":64,"height":32,"preview_size":5}}\nsmallmodel'"#,
         );
-        let picture = pictures.read(&png).await.unwrap();
+        let picture = pictures.read(&png).await.unwrap().unwrap();
         assert_eq!((picture.width, picture.height), (64, 32));
         assert_eq!(picture.preview, Preview(b"small".to_vec()));
         assert_eq!(picture.for_model, ForModel(b"model".to_vec()));
@@ -571,7 +578,21 @@ mod tests {
         let png = encoded(RgbImage::new(64, 64), image::ImageFormat::Png);
         let (path, mut pictures) = program("exec /bin/sleep 600");
         pictures.time_limit = Duration::from_millis(200);
-        assert_eq!(pictures.read(&png).await, Err(PictureRefusal::CannotOpen));
+        let read = pictures.read(&png).await.unwrap();
+        assert_eq!(read, Err(PictureRefusal::CannotOpen));
         std::fs::remove_file(path).unwrap();
+    }
+
+    /// As after an update that moved the program away while the Runtime runs.
+    #[tokio::test]
+    async fn a_program_that_does_not_start_says_nothing_about_the_picture() {
+        let png = encoded(RgbImage::new(64, 64), image::ImageFormat::Png);
+        let (path, pictures) = program("exit 0");
+        std::fs::remove_file(&path).unwrap();
+        let read = pictures.read(&png).await;
+        assert_eq!(read.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        // What needs no program is known without it.
+        let read = pictures.read(b"%PDF-1.7").await.unwrap();
+        assert_eq!(read, Err(PictureRefusal::NotAnImage));
     }
 }

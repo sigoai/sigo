@@ -34,8 +34,9 @@ mod turns;
 pub use attachments::{
     Attachment, AttachmentBytes, AttachmentKind, ForModel, MAX_ATTACHMENT_BYTES,
     MAX_MESSAGE_ATTACHMENTS, MAX_OUTSIDE_STORED_BYTES, MAX_OWNER_STORED_BYTES, MessageAttachments,
-    PICTURE_WORKER_ARGUMENT, Picture, PicturePort, PictureRefusal, Preview, RemovedReason,
-    SkippedAttachment, SkippedReason, StageAttachment, prepare_picture, run_picture_worker,
+    PICTURE_WORKER_ARGUMENT, Picture, PicturePort, PictureRead, PictureRefusal, Preview,
+    RemovedReason, SkippedAttachment, SkippedReason, StageAttachment, prepare_picture,
+    run_picture_worker,
 };
 pub use attempt_machine::{
     AgentReply, AgentRequest, AnswerStatus, AskedOf, Attempt, AttemptEffect, AttemptEnd, AttemptId,
