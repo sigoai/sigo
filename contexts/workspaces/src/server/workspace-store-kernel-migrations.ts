@@ -114,5 +114,10 @@ export const WORKSPACE_STORE_KERNEL_MIGRATIONS: NamespaceMigrationSet = {
         CREATE INDEX ws_mutations_created_at_idx ON ws_mutations (created_at);
       `,
     },
+    {
+      version: 14,
+      name: "pin_workspace_capture",
+      sql: "CREATE TABLE ws_capture_index(point_id TEXT NOT NULL,name TEXT PRIMARY KEY,rows INTEGER NOT NULL);",
+    },
   ],
 };

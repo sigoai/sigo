@@ -38,6 +38,7 @@ import {
   REVISION_SWEEP,
   REVISION_SWEEP_INTERVAL_MS,
 } from "./collab-rooms-module.ts";
+import { pinStore, readSlice, type CaptureRequest } from "./workspace-store-capture.ts";
 import { WorkspaceStoreWithExplainers } from "./workspace-store-explainers.ts";
 
 // Collab admission, body-settled snapshot + attachment sync, attachment upload registration,
@@ -47,6 +48,20 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
   protected abstract readonly attachmentRefs: CollabAttachmentRefStore;
   protected abstract now(): number;
   protected abstract ensureMigrated(): Promise<void>;
+
+  async pinRecoverySlice(request: CaptureRequest, workspaceId: string, rosterVersion: number) {
+    await this.ensureMigrated();
+    if (
+      this.kernel.getWorkspaceId() !== workspaceId ||
+      this.kernel.getRosterVersion() !== rosterVersion
+    )
+      throw new Error("Workspace capture identity changed");
+    return pinStore(this.ctx.storage, request, this.kernel.listRooms());
+  }
+
+  readRecoverySlice(pointId: string, name: string, offset: number) {
+    return readSlice(this.ctx.storage, "ws", pointId, name, offset);
+  }
 
   @fenced
   async registerRoom(input: {

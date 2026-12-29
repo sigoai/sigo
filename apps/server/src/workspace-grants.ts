@@ -9,10 +9,12 @@ import { accounts } from "./schema.ts";
 import { digest, readGrants, validChange } from "./workspace-grant-state.ts";
 import {
   recoverWorkspace,
+  captureRoute,
   initializeRecovery,
   type RecoveryBindings,
   type RecoveryCommand,
 } from "./workspace-recovery.ts";
+import { boundedCapture, pinRooms } from "./workspace-store-capture.ts";
 
 const recordSchema = z.object({
   seq: z.int().positive(),
@@ -124,6 +126,65 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
       sql.exec("INSERT OR REPLACE INTO grant_head VALUES(1,?)", hash);
     });
     this.verified = { seq, hash, ...event };
+  }
+
+  // Each content writer and projection callback holds active_work until completion.
+  // Never wait for an admission to drain inside the input gate that handles its release.
+  // Busy Workspaces skip this attempt. Idle ones queue new admissions only while pinning.
+  capture(id: string) {
+    if (this.ctx.id.name !== id) throw new Error("Wrong capture journal");
+    return this.ctx.blockConcurrencyWhile(() =>
+      boundedCapture((deadline) => this.captureUnderBarrier(id, deadline)),
+    );
+  }
+
+  private async captureUnderBarrier(id: string, deadline: number) {
+    const route = await captureRoute(this.ctx.storage, this.env, id);
+    if (!route) return null;
+    const last = await this.latest(id);
+    if (last?.event !== "commit") return null;
+    const grants = await readGrants(this.env.DB, id);
+    if (!grants || JSON.stringify(grants) !== last.state) return null;
+    const pointId = crypto.randomUUID();
+    const capturedAt = Date.now();
+    const store = await this.env.WORKSPACE_STORE.getByName(route.bindingId).pinRecoverySlice(
+      { pointId, deadline },
+      id,
+      grants.rosterVersion,
+    );
+    const routed = new Set(
+      this.ctx.storage.sql
+        .exec<{ room: string }>("SELECT room FROM routed_rooms WHERE binding=?", route.bindingId)
+        .toArray()
+        .map((row) => row.room),
+    );
+    if (Date.now() >= deadline) return null;
+    const rooms = await pinRooms(
+      this.env,
+      route.bindingId,
+      { pointId, deadline },
+      store.rooms,
+      routed,
+    );
+    if (
+      JSON.stringify(await readGrants(this.env.DB, id)) !== last.state ||
+      JSON.stringify(await captureRoute(this.ctx.storage, this.env, id)) !==
+        JSON.stringify(route) ||
+      Date.now() >= deadline
+    )
+      return null;
+    return {
+      ...route,
+      format: 1 as const,
+      tables: store.tables,
+      rooms,
+      pointId,
+      capturedAt,
+      grantHash: last.hash,
+      rosterVersion: grants.rosterVersion,
+      version: grants.version,
+      grants,
+    };
   }
 
   recovery(id: string, command: RecoveryCommand) {

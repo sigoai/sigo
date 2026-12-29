@@ -7,12 +7,19 @@ export const grantFixtureWorker = {
   modules: true,
   compatibilityDate: "2026-02-01",
   durableObjects: {
+    ROOMS: { className: "CollabRoom", scriptName: "sigo-server", useSQLite: true },
     STORE: { className: "WorkspaceStore", scriptName: "sigo-server", useSQLite: true },
     GRANTS: { className: "WorkspaceGrants", scriptName: "sigo-server", useSQLite: true },
   },
   script: `export default {async fetch(request,env){
  const {id,operation,token,actor,subject,applied}=await request.json();
  const journal=env.GRANTS.getByName(id);
+ if(operation==="capture")return Response.json(await journal.capture(id));
+ if(operation==="register"){await env.STORE.getByName(id).registerRoom(JSON.parse(subject));return Response.json(true);}
+ if(operation==="slice"){const {pointId,table,roomId}=JSON.parse(subject);
+ const object=roomId?env.ROOMS.getByName(id+"/"+roomId):env.STORE.getByName(id);
+ const rows=await object.readRecoverySlice(pointId,table,0);
+ return new Response(JSON.stringify(rows,(_,v)=>v instanceof ArrayBuffer?btoa(String.fromCharCode(...new Uint8Array(v))):v));}
  if(operation==="recovery"){try { return Response.json(await journal.recovery(id, JSON.parse(subject))); }catch(error){return new Response(error.message,{status:409});}}
  if(operation==="rooms"){try{return Response.json(await env.STORE.getByName(id).listRooms());}catch{return new Response("isolated",{status:409});}}
  if(operation==="current")return Response.json(Boolean(await journal.current(id)));

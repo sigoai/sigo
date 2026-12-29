@@ -42,6 +42,19 @@ interface Ledger {
 }
 const KEY = "workspace-route-v1";
 
+export async function captureRoute(
+  storage: DurableObjectStorage,
+  env: RecoveryBindings,
+  id: string,
+) {
+  if (storage.sql.exec("SELECT 1 FROM active_work LIMIT 1").toArray().length) return null;
+  const ledger = await storage.get<Ledger>(KEY);
+  const route = await readRoute(env.DB, id);
+  if (!ledger || ledger.pending || route?.phase !== "open" || !equal(ledger.route, route))
+    return null;
+  return { ...route, taskNumberLimit: ledger.taskNumberLimit };
+}
+
 export function initialRoute(id: string): WorkspaceRoute {
   return {
     workspaceId: id,
