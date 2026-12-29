@@ -129,6 +129,16 @@ export const COLLAB_REVISIONS_MIGRATIONS: NamespaceMigrationSet = {
         CREATE INDEX collab_revisions_entity_idx ON collab_revisions(entity_type,entity_id);
       `,
     },
+    {
+      version: 5,
+      name: "retain_restore_source_time",
+      sql: `
+        ALTER TABLE collab_revisions ADD COLUMN restored_from_created_at INTEGER;
+        UPDATE collab_revisions AS r SET restored_from_created_at = (
+          SELECT created_at FROM collab_revisions WHERE id = r.restored_from_id AND room_id = r.room_id
+        ) WHERE r.cause = 'restore';
+      `,
+    },
   ],
 };
 

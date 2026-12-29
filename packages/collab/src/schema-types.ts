@@ -97,6 +97,7 @@ export interface CollabRevisionSummary {
   editors: { kind: "member"; accountId: string; name: string }[];
   cause: "start" | "edit" | "restore";
   restoredFromId: string | null;
+  restoredFromCreatedAt: number | null;
   name: string | null;
   changes: {
     added: number;
@@ -141,6 +142,7 @@ const summary = z.object({
   ),
   cause: z.enum(["start", "edit", "restore"]),
   restoredFromId: z.string().nullable(),
+  restoredFromCreatedAt: z.number().int().nullable(),
   name: z.string().nullable(),
   changes: z
     .object({
@@ -174,6 +176,7 @@ export interface CollabRevisionInput {
   readonly title: string | null;
   readonly cause: CollabRevisionSummary["cause"];
   readonly restoredFromId: string | null;
+  readonly restoredFromCreatedAt: number | null;
   readonly editorAccountIds: readonly string[];
   readonly editorNames?: Readonly<Record<string, string>> | undefined;
 }

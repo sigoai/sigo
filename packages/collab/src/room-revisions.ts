@@ -69,6 +69,7 @@ export async function restoreCollabRevision(
     ...before,
     cause: "edit",
     restoredFromId: null,
+    restoredFromCreatedAt: null,
     editorAccountIds: pending.editors,
     editorNames: pending.editorNames,
   });
@@ -93,6 +94,7 @@ export async function restoreCollabRevision(
     ...restored,
     cause: "restore",
     restoredFromId: target.id,
+    restoredFromCreatedAt: target.createdAt,
     editorAccountIds: [input.actorAccountId],
     ...(input.actorName && { editorNames: { [input.actorAccountId]: input.actorName } }),
   });

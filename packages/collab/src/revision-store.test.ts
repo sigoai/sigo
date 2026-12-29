@@ -44,6 +44,7 @@ function edit(text: string, now: number) {
     cause: "edit" as const,
     title: null,
     restoredFromId: null,
+    restoredFromCreatedAt: null,
     body: {
       type: "doc",
       content: [

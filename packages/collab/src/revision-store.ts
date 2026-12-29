@@ -38,7 +38,7 @@ interface RecordInput extends CollabRevisionInput {
 
 const columns = `id,room_id AS roomId,entity_type AS entityType,entity_id AS entityId,
  revision_number AS revisionNumber,schema_version AS schemaVersion,byte_length AS byteLength,
- editors_json,cause,restored_from_id AS restoredFromId,name,changes_json,created_at AS createdAt`;
+ editors_json,cause,restored_from_id AS restoredFromId,restored_from_created_at AS restoredFromCreatedAt,name,changes_json,created_at AS createdAt`;
 const jsonRow = z.looseObject({ editors_json: z.string(), changes_json: z.string().nullable() });
 const contentRow = z.object({
   body_json: z.string().nullable(),
@@ -139,8 +139,8 @@ export class CollabRevisionStore {
           throw new Error("Revision changed during write.");
         tx.run(
           `INSERT INTO collab_revisions(id,room_id,entity_type,entity_id,revision_number,schema_version,
-       body_json,r2_key,title,byte_length,editors_json,cause,restored_from_id,changes_json,created_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       body_json,r2_key,title,byte_length,editors_json,cause,restored_from_id,restored_from_created_at,changes_json,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
           id,
           input.roomId,
           input.entityType,
@@ -154,6 +154,7 @@ export class CollabRevisionStore {
           JSON.stringify(editors),
           input.cause,
           input.restoredFromId,
+          input.restoredFromCreatedAt,
           changes ? JSON.stringify(changes) : null,
           input.now,
         );

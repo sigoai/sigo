@@ -152,6 +152,7 @@ export class RoomSnapshots {
           ...content,
           cause: "start",
           restoredFromId: null,
+          restoredFromCreatedAt: null,
           editorAccountIds: [],
         });
       }
@@ -175,6 +176,7 @@ export class RoomSnapshots {
         ...content,
         cause: "edit",
         restoredFromId: null,
+        restoredFromCreatedAt: null,
         editorAccountIds: pending.editors,
         editorNames: pending.editorNames,
       });

@@ -146,6 +146,7 @@ it("rejects unavailable or oversized restores without losing edits and restores 
       editorAccountIds: [],
       cause: "edit",
       restoredFromId: null,
+      restoredFromCreatedAt: null,
     });
     if (!oversized) throw new Error("Expected an oversized target.");
     await expect(
@@ -158,7 +159,12 @@ it("rejects unavailable or oversized restores without losing edits and restores 
     expect(yDocToMarkdown(host.document)).toBe("Beta");
     expect(yDocReadTitle(host.document)).toBe("Article");
     expect(room.list()).toMatchObject([
-      { cause: "restore", restoredFromId: start.id, editors: [{ name: "Alice" }] },
+      {
+        cause: "restore",
+        restoredFromId: start.id,
+        restoredFromCreatedAt: start.createdAt,
+        editors: [{ name: "Alice" }],
+      },
       { cause: "edit", id: restored.undoRevisionId, editors: [{ name: "Bob" }] },
       { id: oversized.id },
       { cause: "start" },

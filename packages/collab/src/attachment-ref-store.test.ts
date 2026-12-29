@@ -122,6 +122,7 @@ describe("CollabAttachmentRefStore registry and 30-day mark-and-sweep", () => {
         cause: "edit",
         title: null,
         restoredFromId: null,
+        restoredFromCreatedAt: null,
         body: {
           type: "doc",
           content: [
@@ -142,6 +143,7 @@ describe("CollabAttachmentRefStore registry and 30-day mark-and-sweep", () => {
         cause: "edit",
         title: null,
         restoredFromId: null,
+        restoredFromCreatedAt: null,
         body: {
           type: "doc",
           content: [
@@ -280,6 +282,7 @@ describe("CollabAttachmentRefStore registry and 30-day mark-and-sweep", () => {
         cause: "edit",
         title: null,
         restoredFromId: null,
+        restoredFromCreatedAt: null,
         body: {
           type: "doc",
           content: [
