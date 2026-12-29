@@ -3,7 +3,7 @@
 # Desktop · Connectors settings (DeskConnectors)
 
 - Source: [DeskConnectors.dc.html](../DeskConnectors.dc.html)
-- Source hash: `sha256:e5f51c3a71525de8`
+- Source hash: `sha256:6d9acac20ce4f5fe`
 - Page title: Desktop · Connectors settings
 - Group: Desktop / Web
 - Preview size: 1440 × 1120

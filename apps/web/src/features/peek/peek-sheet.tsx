@@ -8,7 +8,7 @@ export interface PeekSheetProps {
   readonly slot: "file-peek" | "terminal-peek";
   /** The name of the dialog. */
   readonly label: string;
-  /** `page` leaves the panes in view around it, out of focus (rule M19). `fill` covers them exactly. */
+  /** `page` leaves the panes dimmed around it (rule M19). `fill` covers them exactly. */
   readonly width: "page" | "fill";
   /** False while `Esc` belongs to the content, as in a terminal that this page controls. */
   readonly escapeCloses?: boolean;
@@ -52,7 +52,7 @@ export function PeekSheet({
         <div
           aria-hidden="true"
           data-slot="peek-veil"
-          className="absolute inset-0 rounded-card bg-fill-scrim/40 backdrop-blur-sm [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none"
+          className="absolute inset-0 rounded-card bg-fill-scrim/40"
           onClick={close}
         />
       )}

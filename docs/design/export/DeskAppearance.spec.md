@@ -3,7 +3,7 @@
 # Desktop · Appearance settings (DeskAppearance)
 
 - Source: [DeskAppearance.dc.html](../DeskAppearance.dc.html)
-- Source hash: `sha256:0e4cff9ab04581fa`
+- Source hash: `sha256:72aa2afda90dc01d`
 - Page title: Desktop · Appearance settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
