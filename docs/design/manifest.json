@@ -3731,7 +3731,7 @@
     {
       "board": "IOSTaskDetail",
       "state": {
-        "state": "mention|loading|sending|refused|unavailable"
+        "state": "mention|loading|sending|refused|unavailable|update"
       },
       "platform": "ios",
       "target": {
@@ -3743,7 +3743,7 @@
     {
       "board": "IOSTaskDetail",
       "state": {
-        "state": "mention|loading|sending|refused|unavailable"
+        "state": "mention|loading|sending|refused|unavailable|update"
       },
       "platform": "android",
       "target": {},
