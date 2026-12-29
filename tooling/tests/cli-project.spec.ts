@@ -345,6 +345,7 @@ test("compiled CLI replays offline writes, rebuilds an older replica, and keeps 
         ALTER TABLE replica_outbox DROP COLUMN told_at;
         DROP TABLE replica_snapshot_staging;
         DROP TABLE replica_contract;
+        DROP TABLE replica_rejected_starts;
         DROP INDEX replica_comment_threads_by_task;
         DROP INDEX replica_comments_by_thread;
         DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 4;

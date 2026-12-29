@@ -3,7 +3,7 @@
 # iOS · Bot Routine (IOSBotRoutine)
 
 - Source: [IOSBotRoutine.dc.html](../IOSBotRoutine.dc.html)
-- Source hash: `sha256:baf5d9d97bf6a0d7`
+- Source hash: `sha256:e07250c6cd24f79f`
 - Page title: iOS · Bot Routine
 - Group: iOS
 - Preview size: 390 × 844
@@ -125,7 +125,7 @@ State screenshots (run `pnpm design:render IOSBotRoutine` into `docs/design/expo
 
 ## Token
 
-`--danger`, `--fg`, `--fg-muted`, `--fill-regular`, `--fill-strong`, `--fill-switch-`, `--fill-switch-thumb`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--surface-card`, `--surface-glass`, `--surface-grouped`
+`--danger`, `--fg`, `--fg-muted`, `--fill-regular`, `--fill-strong`, `--fill-switch-`, `--fill-switch-thumb`, `--line-hair`, `--surface-card`, `--surface-grouped`
 
 ## Structure
 

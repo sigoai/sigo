@@ -15,6 +15,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use sigo_types::BoxFuture;
+
 use sigo_store::{SqliteStore, StoreConfig, StoreError, store::read_existing_async};
 use sigo_types::time::{Clock, SystemClock};
 
@@ -145,15 +147,20 @@ impl WorkspaceReplicaStore {
             .await
     }
 
-    pub async fn receipt_revoked(&self, scope: &WorkspaceReplicaScope) -> Result<bool, StoreError> {
-        let Some(ref receipt_id) = scope.receipt_id else {
-            return Ok(false);
-        };
-        let scope_id = scope.scope_key();
-        let receipt_id = receipt_id.clone();
-        self.backend
-            .read(move |conn| outbox::is_receipt_revoked(conn, &scope_id, Some(&receipt_id)))
-            .await
+    pub fn receipt_revoked<'a>(
+        &'a self,
+        scope: &'a WorkspaceReplicaScope,
+    ) -> BoxFuture<'a, Result<bool, StoreError>> {
+        Box::pin(async move {
+            let Some(ref receipt_id) = scope.receipt_id else {
+                return Ok(false);
+            };
+            let scope_id = scope.scope_key();
+            let receipt_id = receipt_id.clone();
+            self.backend
+                .read(move |conn| outbox::is_receipt_revoked(conn, &scope_id, Some(&receipt_id)))
+                .await
+        })
     }
 }
 

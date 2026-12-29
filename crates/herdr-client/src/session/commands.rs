@@ -10,6 +10,7 @@ use super::{
     TerminalLabelParams, TerminalListParams, TerminalReadParams, TerminalRmParams,
     TerminalRunParams, TerminalSendParams, Value, json,
 };
+use sigo_types::BoxFuture;
 
 impl CoreSession {
     // --- Typed convenience methods covering the core contract ---
@@ -23,9 +24,14 @@ impl CoreSession {
         .await
     }
 
-    pub async fn terminal_list(&self, params: TerminalListParams) -> Result<ListResult, CoreError> {
-        self.call_typed(METHOD_TERMINAL_LIST, &params, CoreRpcCallOptions::default())
-            .await
+    pub fn terminal_list(
+        &self,
+        params: TerminalListParams,
+    ) -> BoxFuture<'_, Result<ListResult, CoreError>> {
+        Box::pin(async move {
+            self.call_typed(METHOD_TERMINAL_LIST, &params, CoreRpcCallOptions::default())
+                .await
+        })
     }
 
     pub async fn terminal_get(&self, terminal: impl Into<String>) -> Result<Terminal, CoreError> {

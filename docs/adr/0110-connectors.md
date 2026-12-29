@@ -189,7 +189,7 @@ The first services tried are those the owner has accounts for: GitHub, Linear, S
 
 ## Routine connection failures
 
-The initial Routine turn runs unattended. Missing access ends the hit with the service name and a next step in Connectors. This follows the same once-per-Routine notification window of 24 hours as model failures ([ADR-0122](./0122-routine-conversations.md)). An owner message still waits on its connection card.
+The initial Routine turn runs unattended. Missing access ends the hit with the service name and a next step in Connectors. This follows the same once-per-Routine notification window of 24 hours as model failures ([ADR-0122](./0122-a-routine-hit-starts-its-own-conversation.md)). An owner message still waits on its connection card.
 
 ## Open
 

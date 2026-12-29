@@ -1,5 +1,6 @@
 //! Relay v2 host registration and paired data WebSocket clients (`sigo-v2`).
 
+use sigo_types::BoxFuture;
 use sigo_types::id::EnvironmentId;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -344,50 +345,54 @@ pub struct RelayDataChannel {
 
 impl RelayDataChannel {
     /// Connects a Host daemon data socket for a Relay `pool` or `dial` ticket.
-    pub async fn connect_host(
-        relay_origin: &ServiceOrigin,
-        environment_id: &EnvironmentId,
-        ticket: &str,
-    ) -> ServiceResult<Self> {
-        if !is_relay_id(ticket) {
-            return Err(ServiceError::Protocol("invalid relay ticket".to_owned()));
-        }
-        let path = format!("/v2/environments/{environment_id}/data?ticket={ticket}");
-        let url = relay_origin.ws_url(&path)?;
-        let mut request = url
-            .as_str()
-            .into_client_request()
-            .map_err(ServiceError::WebSocketTransport)?;
-        request.headers_mut().insert(
-            "Sec-WebSocket-Protocol",
-            HeaderValue::from_static(RELAY_PROTOCOL_V2),
-        );
-        Self::connect_request(request).await
+    pub fn connect_host<'a>(
+        relay_origin: &'a ServiceOrigin,
+        environment_id: &'a EnvironmentId,
+        ticket: &'a str,
+    ) -> BoxFuture<'a, ServiceResult<Self>> {
+        Box::pin(async move {
+            if !is_relay_id(ticket) {
+                return Err(ServiceError::Protocol("invalid relay ticket".to_owned()));
+            }
+            let path = format!("/v2/environments/{environment_id}/data?ticket={ticket}");
+            let url = relay_origin.ws_url(&path)?;
+            let mut request = url
+                .as_str()
+                .into_client_request()
+                .map_err(ServiceError::WebSocketTransport)?;
+            request.headers_mut().insert(
+                "Sec-WebSocket-Protocol",
+                HeaderValue::from_static(RELAY_PROTOCOL_V2),
+            );
+            Self::connect_request(request).await
+        })
     }
 
     /// Connects a client data socket (`Sec-WebSocket-Protocol: sigo-v2, <account_jwt>`).
-    pub async fn connect_client(
-        relay_origin: &ServiceOrigin,
-        environment_id: &EnvironmentId,
-        account_token: &str,
-        origin: &str,
-    ) -> ServiceResult<Self> {
-        let path = format!("/v2/environments/{environment_id}/client");
-        let url = relay_origin.ws_url(&path)?;
-        let mut request = url
-            .as_str()
-            .into_client_request()
-            .map_err(ServiceError::WebSocketTransport)?;
-        let proto_header = format!("{RELAY_PROTOCOL_V2}, {account_token}");
-        request.headers_mut().insert(
-            "Sec-WebSocket-Protocol",
-            HeaderValue::from_str(&proto_header).map_err(ServiceError::WebSocketHeader)?,
-        );
-        request.headers_mut().insert(
-            "Origin",
-            HeaderValue::from_str(origin).map_err(ServiceError::WebSocketHeader)?,
-        );
-        Self::connect_request(request).await
+    pub fn connect_client<'a>(
+        relay_origin: &'a ServiceOrigin,
+        environment_id: &'a EnvironmentId,
+        account_token: &'a str,
+        origin: &'a str,
+    ) -> BoxFuture<'a, ServiceResult<Self>> {
+        Box::pin(async move {
+            let path = format!("/v2/environments/{environment_id}/client");
+            let url = relay_origin.ws_url(&path)?;
+            let mut request = url
+                .as_str()
+                .into_client_request()
+                .map_err(ServiceError::WebSocketTransport)?;
+            let proto_header = format!("{RELAY_PROTOCOL_V2}, {account_token}");
+            request.headers_mut().insert(
+                "Sec-WebSocket-Protocol",
+                HeaderValue::from_str(&proto_header).map_err(ServiceError::WebSocketHeader)?,
+            );
+            request.headers_mut().insert(
+                "Origin",
+                HeaderValue::from_str(origin).map_err(ServiceError::WebSocketHeader)?,
+            );
+            Self::connect_request(request).await
+        })
     }
 
     async fn connect_request(request: http::Request<()>) -> ServiceResult<Self> {
@@ -442,28 +447,30 @@ impl RelayDataChannel {
     }
 
     /// Waits until Relay sends `"paired"` on this data socket (or an optional timeout elapses).
-    pub async fn wait_paired(&mut self, timeout: Option<Duration>) -> ServiceResult<()> {
-        let fut = async {
-            let val = self
-                .paired_rx
-                .wait_for(Option::is_some)
-                .await
-                .map_err(|err| ServiceError::RelayChannelClosed(Box::new(err)))?;
-            match val.as_ref() {
-                Some(Ok(())) => Ok(()),
-                Some(Err(closed)) => Err(closed.clone().into()),
-                None => Err(ServiceError::WebSocket(
-                    "relay data channel closed".to_owned(),
-                )),
+    pub fn wait_paired(&mut self, timeout: Option<Duration>) -> BoxFuture<'_, ServiceResult<()>> {
+        Box::pin(async move {
+            let fut = async {
+                let val = self
+                    .paired_rx
+                    .wait_for(Option::is_some)
+                    .await
+                    .map_err(|err| ServiceError::RelayChannelClosed(Box::new(err)))?;
+                match val.as_ref() {
+                    Some(Ok(())) => Ok(()),
+                    Some(Err(closed)) => Err(closed.clone().into()),
+                    None => Err(ServiceError::WebSocket(
+                        "relay data channel closed".to_owned(),
+                    )),
+                }
+            };
+            match timeout {
+                Some(dur) => tokio::time::timeout(dur, fut).await.map_err(|err| {
+                    self.closer.close("relay pairing timed out");
+                    ServiceError::RelayPairTimeout(err)
+                })?,
+                None => fut.await,
             }
-        };
-        match timeout {
-            Some(dur) => tokio::time::timeout(dur, fut).await.map_err(|err| {
-                self.closer.close("relay pairing timed out");
-                ServiceError::RelayPairTimeout(err)
-            })?,
-            None => fut.await,
-        }
+        })
     }
 
     /// Returns a cloneable closer handle for aborting the data channel before or after pairing.

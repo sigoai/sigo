@@ -107,7 +107,7 @@ class Component extends DCLogic {
         reportedHead: 'flex: none; max-width: 100%; display: flex; gap: 8px;', reportedName: one + ' font-weight: 500; color: var(--fg-muted);',
         report: one + ' min-width: 0; ' + (phone ? 'max-width: 100%; font-size: 15px; line-height: 20px; color: var(--fg);' : 'color: var(--fg-muted);'), reportedOpens: 'flex: none;' + (phone ? ' position: absolute; right: 6px; top: 50%; margin-top: -6px;' : ''),
         // An object to open, so it has a surface of its own, but it does not ask: no shadow like the card at the bottom
-        card: 'overflow: hidden; border-radius: ' + (ios ? '26px' : phone ? '24px' : 'var(--radius-panel)') + '; background: ' + (phone ? 'var(--surface-card)' : 'var(--surface-pane)') + ';' + (phone ? '' : ' box-shadow: inset 0 0 0 .5px var(--line);'),
+        card: 'overflow: hidden; border-radius: ' + (ios ? '26px' : phone ? '24px' : 'var(--radius-panel)') + '; background: ' + (phone ? 'var(--surface-card-plain)' : 'var(--surface-pane)') + ';' + (phone ? '' : ' box-shadow: inset 0 0 0 .5px var(--line);'),
         row: quiet + ' width: 100%; min-height: ' + (phone ? 66 : 58) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: ' + gap + 'px; padding: 8px ' + (side + 2) + 'px 8px ' + side + 'px; color: var(--fg);',
         mark: 'flex: none; width: ' + mark + 'px; display: grid; place-items: center;', sign: 'flex: none; display: grid; place-items: center;',
         // Nobody has it yet, so there is no mark to show

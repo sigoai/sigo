@@ -3,7 +3,7 @@
 # iOS · Settings (IOSSettings)
 
 - Source: [IOSSettings.dc.html](../IOSSettings.dc.html)
-- Source hash: `sha256:b2da1eb596784417`
+- Source hash: `sha256:551c3045425d0ee7`
 - Page title: Phone · Settings
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,14 +17,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | open / notificationsOff / account | "open" |
+| `state` | enum | open / notifications / notificationsOff / account | "open" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=open / notificationsOff / account | ios | not-started | 1 |
-| platform=android, state=open / account / notificationsOff | android | not-started | 1 |
+| platform=ios, state=open / notifications / notificationsOff / account | ios | not-started | 1 |
+| platform=android, state=open / account / notifications / notificationsOff | android | not-started | 1 |
 
 State screenshots (run `pnpm design:render IOSSettings` into `docs/design/export/IOSSettings/`, 2×, not committed):
 
@@ -32,6 +32,8 @@ State screenshots (run `pnpm design:render IOSSettings` into `docs/design/export
 | --- | --- | --- |
 | platform=ios, state=open | dark | `IOSSettings/platform-ios__state-open.dark.png` |
 | platform=ios, state=open | light | `IOSSettings/platform-ios__state-open.light.png` |
+| platform=ios, state=notifications | dark | `IOSSettings/platform-ios__state-notifications.dark.png` |
+| platform=ios, state=notifications | light | `IOSSettings/platform-ios__state-notifications.light.png` |
 | platform=ios, state=notificationsOff | dark | `IOSSettings/platform-ios__state-notificationsOff.dark.png` |
 | platform=ios, state=notificationsOff | light | `IOSSettings/platform-ios__state-notificationsOff.light.png` |
 | platform=ios, state=account | dark | `IOSSettings/platform-ios__state-account.dark.png` |
@@ -40,6 +42,8 @@ State screenshots (run `pnpm design:render IOSSettings` into `docs/design/export
 | platform=android, state=open | light | `IOSSettings/platform-android__state-open.light.png` |
 | platform=android, state=account | dark | `IOSSettings/platform-android__state-account.dark.png` |
 | platform=android, state=account | light | `IOSSettings/platform-android__state-account.light.png` |
+| platform=android, state=notifications | dark | `IOSSettings/platform-android__state-notifications.dark.png` |
+| platform=android, state=notifications | light | `IOSSettings/platform-android__state-notifications.light.png` |
 | platform=android, state=notificationsOff | dark | `IOSSettings/platform-android__state-notificationsOff.dark.png` |
 | platform=android, state=notificationsOff | light | `IOSSettings/platform-android__state-notificationsOff.light.png` |
 
@@ -98,6 +102,8 @@ Only semantic elements, control flow (if / each) and component references are ke
           - button role=“switch” aria-label=“{{r.name}}” aria-checked=“true” type=“button”
             - if `{{android}}`
               - svg
+      - if `{{g.foot}}`
+        - p “{{g.foot}}”
   - if `{{version}}`
     - p “Sigo 0.2.0”
 
@@ -122,17 +128,22 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Leave”
 - “Sign out”
 - “Delete account…”
-- “Plan”
-- “Pro”
-- “Devices”
-- “Notify me when an agent”
+- “Notifications”
 - “Your iPhone keeps Sigo quiet”
 - “Your phone keeps Sigo quiet”
 - “Allow notifications for Sigo to hear when an agent needs you.”
 - “Open iPhone Settings”
 - “Open phone settings”
-- “Needs you”
-- “Finishes”
+- “Notify me”
+- “An agent needs you”
+- “Always”
+- “An agent is done”
+- “While I use my Mac”
+- “Stay quiet while I use my Mac”
+- “Your phone will not tell you what is done while you work on your Mac. Questions still come through.”
+- “Plan”
+- “Pro”
+- “Devices”
 - “Appearance”
 - “Theme”
 - “System”

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iPad · Home and an agent</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- iPhone Duo, open and upright (decision 0235): one page at a time, like the phone, because two columns would both be too narrow. Bent like a laptop, what is read stands on the upper half and what is pressed lies on the lower one -->
+<div class="{{themeClass}}" style="position: relative; width: 669px; height: 951px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+  <sc-if value="{{terminals}}" hint-placeholder-val="{{ true }}"><dc-import name="PhoneTerminals" theme="{{theme}}" platform="ios" state="open" h="951" top="82" hint-size="100%,100%"></dc-import></sc-if>
+  <sc-if value="{{chat}}" hint-placeholder-val="{{ true }}"><dc-import name="IOSChat" theme="{{theme}}" platform="ios" state="question" w="669" h="951" top="82" fold="{{fold}}" hint-size="100%,100%"></dc-import></sc-if>
+  <sc-if value="{{terminal}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSTerminal" theme="{{theme}}" platform="ios" state="typing" w="669" h="951" top="82" fold="{{fold}}" hint-size="100%,100%"></dc-import></sc-if>
+  <!-- The system's own line, drawn for scale only -->
+  <div aria-hidden="true" style="position: absolute; z-index: 5; left: 0; right: 0; top: 24px; display: flex; align-items: center; justify-content: center"><span style="position: absolute; left: 34px; font-size: 16px; line-height: 21px; font-weight: 600; font-variant-numeric: tabular-nums">9:41</span><span style="width: 26px; height: 26px; border-radius: 999px; background: var(--fill-key-active)"></span></div>
+  <sc-if value="{{fold}}" hint-placeholder-val="{{ false }}"><!-- The 40 around the fold hold nothing to press. Drawn as a shade -->
+    <div aria-hidden="true" style="position: absolute; z-index: 5; left: 0; right: 0; top: 455px; height: 40px; background: linear-gradient(transparent, var(--fill-key-active), transparent)"></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["terminals","question","laptop","laptopTerminal"],"default":"terminals"},"$preview":{"width":669,"height":951}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    // laptop, laptopTerminal = half open on a table: the conversation above, the question below; the terminal above, its keys and the keyboard below
+    const state = this.props.state ?? 'terminals', is = (...names) => names.includes(state);
+    return { theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', terminals: is('terminals'), chat: is('question', 'laptop'), terminal: is('laptopTerminal'), fold: is('laptop', 'laptopTerminal') ? '475' : '' };
+  }
+}
+</script>
+</body>
+</html>

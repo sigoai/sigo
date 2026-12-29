@@ -1,0 +1,106 @@
+---
+id: 0234
+title: "The phone starts with Terminals: every agent by what it waits for, and answers only inside the agent"
+group: Mobile (decided 2026-12-29)
+date: 2026-12-29
+---
+
+# 0234 The phone starts with Terminals: every agent by what it waits for, and answers only inside the agent
+
+> 2026-12-29, decided by the owner after four rounds of questions and seven drafts. The phone was thought through again from how it is used, not from what was drawn before. Replaces [0177](./0177-the-phone-follows-the-same-line.md) for the phone and [0202](./0202-the-phone-spaces-page.md). No app code yet. Boards: [`PhoneTabs`](../PhoneTabs.dc.html), [`PhoneTerminals`](../PhoneTerminals.dc.html) with [`IOSInbox`](../IOSInbox.dc.html) and [`AndroidInbox`](../AndroidInbox.dc.html), [`IOSSpaces`](../IOSSpaces.dc.html), [`IOSCompose`](../IOSCompose.dc.html), [`IOSSearch`](../IOSSearch.dc.html), [`IOSChat`](../IOSChat.dc.html), [`IOSTerminal`](../IOSTerminal.dc.html), [`IOSBotsList`](../IOSBotsList.dc.html), [`IOSBotChat`](../IOSBotChat.dc.html), [`IOSLockScreen`](../IOSLockScreen.dc.html), [`IOSSettings`](../IOSSettings.dc.html).
+
+## Background
+
+- **Agents run while their owner is away.** The phone is taken out because it said something: the way in is a notification, seldom the app itself.
+- **0177 put an answer on the first page**, on one full card, with everything else under it. The owner answers in the app and wants to read before answering, so the card stood in front of a list that mattered more.
+- **The third tab listed places.** Away from the desk nobody goes through places; a place narrows the list of agents, and that is all it has to do.
+- **The page had no face.** Large titles, gray grounds and white cards took the first quarter of the screen and could have belonged to any app.
+
+## Decision
+
+### The places
+
+- **`Terminals` and `Bots`**, and Search as a round button of its own beside the tabs. On Android Search is in the app bar. The word is the one of the desktop, where a new one is made with `New terminal`; `Agents` would be too close to `Bots`.
+- **`Tasks` becomes the third tab when the phone can read the Tasks of a Workspace**, and not before (`tasks=true` on the board). There is no empty tab that promises it.
+- **Each tab has a red number of its own**: how many agents wait, and how many Bots. It is hidden at zero.
+- The icons are thin lines, and filled when chosen. The tab bar is the system's.
+
+### Terminals
+
+- **No large title.** The first line is the switcher, `All Spaces`, and `+` at the right. The list begins right under it.
+- **Every agent of every computer, in the groups and the order of the desktop**: `Needs you`, `Done`, `Working`, `Idle`. An empty group is not drawn. `Idle` starts folded and opens only by hand ([0231](./0231-agent-groups-fold-only-by-hand.md)).
+- **A row is the mark, the name with its Space, and the newest sentence under it**, up to two lines: the question, the result, or what runs now. At the right is the time, or the moving dots while it works.
+- **The red dot stands on the corner of the mark.** It is the same place on a Bot, on the switcher when something waits in another Space, and on the tab.
+- **Rows stand on the page, without a card and without lines between them**, 20pt from both edges.
+- **A Space has its mark of 3 by 3 dots** in its own color, the one of the desktop sidebar (`SpaceMark`). These dots, the light over a question and the faces of the Bots are what makes the app look like Sigo. The logo itself is not on the page.
+- **What people ask stands under `Needs you` too**, with their letter: an invitation, or somebody who wants to come in. Its row opens a sheet with one decision.
+- **A tap opens the agent. Nothing is answered in the list**, except by a long press ([0014](./0014-swipe-harmless-actions-only.md) still holds for a swipe).
+
+### Choosing a Space
+
+- **The switcher opens a sheet**: `All Spaces`, then every Space under its computer. A tap narrows the list to it. The sheet says where something waits.
+- **What belongs to places is at the foot of the sheet**: `New Space`, `Computer`, and a gear for Settings.
+- **With a Space chosen, the rows leave its name out, plain shells are listed too** under `Other terminals`, and `…` beside `+` holds what belongs to the Space: `Changes`, `Files`, `Rename…`, `Close Space…`. There is no page of a Space any more; `IOSSpaceDetail` is gone.
+
+### Starting something
+
+- **`+` on Terminals is one sentence**: what to do, who does it and where. Both are already chosen: as last time, or the Space that the list shows. A picture can be added and the sentence can be spoken. Sending opens a new terminal and leads to its chat.
+- **`+` on Bots makes a Bot.** `Hand something off` above the tabs is gone, with its words.
+
+### Inside an agent
+
+- **A notification opens the chat with the question at the bottom**, in the card with the message field. A dotted light lies over the card while the agent waits, as over the front tab of the desktop.
+- **Options are soft blocks**, whole words, all alike, without lines between them.
+- **After an answer nothing jumps.** A row above the message field says what waits next, `Next, 2 left`, or leads back to Terminals when nothing does.
+- **A result is one card**: one sentence, a picture when there is one, and how many files changed. `Looks good` closes it. `Change something…` opens the message field. The code is one press away and never in the way.
+- **The bar says who and where at the left**: the mark, the name, the Space. Back and `…` are plain, without glass circles.
+- **With nothing written the microphone is in the place of Send**, in every message field.
+
+### Bots
+
+- **A list of chats in a fixed order**, the one in which the Bots were made, so each is where it was. A Bot says in one sentence what it asks or does.
+- **The first page of the phone is not theirs.** What a Bot asks counts on its own tab.
+
+### Notifications
+
+- **The lock screen has no answers.** A notification says who, where and the whole sentence, and a tap opens it. So nothing is pressed that was not read whole.
+- **What needs you and errors always come through.** What is done has a switch.
+- **`Stay quiet while I use my Mac`** holds back what is done while the Mac is in use. The Mac counts as left when it is locked, asleep, or untouched for five minutes.
+- **Several that finish one after the other are one notification**: `2 agents are done`.
+- **The live activity stays**: how many wait and the first of them, without buttons. A tap opens the list.
+
+## Rationale
+
+The phone is taken out for a minute, because something asks. So the question is one tap from the notification and in reach of the thumb. Every agent has one row in one list, whatever it does, and nothing has to be looked for on a second page. Groups, words, marks and the order are those of the desktop, so whoever knows one knows the other.
+
+## Rejected alternatives
+
+- **Answering on the first page or on the lock screen.** One press less, and an answer to a question of which only a line was read.
+- **`Agents` as the name of the first tab.** Beside `Bots` it is the same thing twice.
+- **A tab for Spaces.** It answers where, and the question on a phone is who.
+- **Search as a third tab.** It is an action, not a place, and stood in the row as if it were one.
+- **The logo in the corner.** It says nothing on a phone that has just opened the app with that logo.
+- **A heading such as `When you are away`** in the settings. Nobody could tell what it does. The switch now says it in one sentence.
+- **Deciding that the computer was left when the phone opens the app.** People look at the phone at their desk too.
+
+## Not covered
+
+- **The newest sentence of an agent in the list** is not read by the phone today, but the computer can already give it: the question is in the Inbox entry, and what runs or was said last comes from the chat's `Watch` with one row, while the list is open ([ADR-0102](../../adr/0102-one-chat-state-computed-by-the-host.md)). Where it does not come, on a Remote machine or from an older computer, a row has only its first line. There is no placeholder.
+- **Whether the Mac is in use** has to be told by the computer. Until then the switch cannot be offered.
+- **iPad and iPhone Duo** are in [0235](./0235-wide-screens-put-the-list-beside-what-is-open.md).
+- **Pages of rows and settings** (Settings, a Routine, Changes, Models, Explainers) keep the gray ground with white cards. `Models`, `Explainers`, `Connectors` and the pages of the first run still have glass circles in their bar.
+- **Android** is drawn in the same change; the iPhone is built first.
+
+## Superseded old decisions
+
+- [0177](./0177-the-phone-follows-the-same-line.md), for the phone: `Home`, its title and its card that is answered in place, the three tabs, and `Hand something off` above them. Marks stay as they are there.
+- [0202](./0202-the-phone-spaces-page.md): the tab `Spaces`, its filter by computer and the page of a Space.
+- [0201](./0201-the-phone-computers-page.md): the page itself. Worktrees indented under their Space, Remote machines with a list of their own, the order of the rows and the gray line for a lost connection hold in the sheet.
+- [0126](./0126-mobile-native-pinned-navigation-bars.md): large titles on root screens and the name in the middle of the bar. Bars stay pinned and are the system's.
+- [0200](./0200-terminal-input-like-herdr.md): only the 12pt between the key bar and the edges; it is 16pt, like the cards.
+- [0013](./0013-quick-reply.md), [0053](./0053-mobile-bots.md), [0057](./0057-mobile-inbox-cards-match-desktop.md): answering from the lock screen.
+- [0169](./0169-one-main-line-and-home.md): a finished turn on the phone offers `Looks good` and `Change something…` instead of the next steps of the desktop.
+
+## Corresponding check rules
+
+- [Rules: phone and tablet](../rules/phone.md) and [answering](../rules/answering.md). `design:check` covers the boards, their tokens and the sample data.

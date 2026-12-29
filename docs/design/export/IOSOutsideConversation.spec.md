@@ -3,7 +3,7 @@
 # iOS · Outside conversation (IOSOutsideConversation)
 
 - Source: [IOSOutsideConversation.dc.html](../IOSOutsideConversation.dc.html)
-- Source hash: `sha256:7d6c8452439ed6a3`
+- Source hash: `sha256:761cf4cdaf9aa854`
 - Page title: iOS · Outside conversation
 - Group: iOS
 - Preview size: 390 × 844
@@ -101,7 +101,7 @@ State screenshots (run `pnpm design:render IOSOutsideConversation` into `docs/de
 
 ## Token
 
-`--danger`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fill-primary`, `--fill-scrim`, `--fill-strong`, `--line-glass`, `--line-glass-highlight`, `--surface-glass`, `--surface-grouped`, `--surface-modal`
+`--danger`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fill-primary`, `--fill-scrim`, `--fill-strong`, `--surface-grouped`, `--surface-modal`
 
 ## Structure
 

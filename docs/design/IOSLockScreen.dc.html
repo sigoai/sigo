@@ -20,7 +20,7 @@ body{margin:0}
 <div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; box-sizing: border-box; display: flex; flex-direction: column; padding: {{top}}px 10px 0; color: var(--fg); background: radial-gradient(120% 70% at 15% 5%, color-mix(in oklch, var(--accent) 42%, var(--surface-canvas)), transparent 65%), radial-gradient(100% 60% at 95% 85%, color-mix(in oklch, var(--fg-bot-2) 30%, var(--surface-canvas)), transparent 65%), var(--surface-ground); font-family: {{font}}; -webkit-font-smoothing: antialiased">
   <div style="{{s.clock}}"><div style="{{s.date}}">Wednesday, December 23</div><div style="{{s.time}}">9:41</div></div>
 
-  <!-- Live activity on iOS, live update on Android: one sentence that says how things are, the same as the title of Home, and one line about the first of them. Not a table of numbers -->
+  <!-- Live activity on iOS, live update on Android: one sentence that says how things are, and one line about the first of them. Not a table of numbers -->
   <section aria-label="Sigo, live" style="{{s.live}}">
     <svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="{{logo}}" fill="currentColor"></path></svg>
     <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-size: {{body}}px; line-height: 22px; font-weight: {{strong}}">{{live.title}}</span><span style="font-size: 15px; line-height: 20px; color: var(--fg-muted)">{{live.text}}</span></span>
@@ -29,34 +29,32 @@ body{margin:0}
 
   <div style="flex: 1; min-height: 0; display: flex; flex-direction: column; gap: {{gap}}px; margin-top: 8px">
     <sc-for list="{{news}}" as="n" hint-placeholder-count="3">
-      <!-- A notification says who, where and the whole sentence. A tap opens it; when it was answered elsewhere in the meantime, the chat opens with the settled card (IOSChat, answeredElsewhere) -->
+      <!-- A notification says who, where and the whole sentence. It has no answers (decision 0234): a tap opens the chat with the question at the bottom, and a long press only shows the whole text. When it was answered elsewhere in the meantime, the chat opens with the settled card (IOSChat, answeredElsewhere) -->
       <section aria-label="{{n.name}}" style="{{n.style}}">
         <div style="display: flex; align-items: flex-start; gap: 12px">
-          <dc-import name="MarkIcon" theme="dark" platform="{{platform}}" who="{{n.who}}" size="32" hint-size="32px,32px"></dc-import>
+          <sc-if value="{{n.who}}" hint-placeholder-val="{{ true }}"><dc-import name="MarkIcon" theme="dark" platform="{{platform}}" who="{{n.who}}" size="32" hint-size="32px,32px"></dc-import></sc-if>
+          <!-- Several that finish one after the other become one notification, with the mark of Sigo -->
+          <sc-if value="{{n.several}}" hint-placeholder-val="{{ false }}"><svg width="32" height="32" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="{{logo}}" fill="currentColor"></path></svg></sc-if>
           <div style="flex: 1; min-width: 0; font-size: 15px; line-height: 20px">
             <div style="display: flex; gap: 8px"><span style="flex: 1; min-width: 0; font-weight: {{strong}}">{{n.name}}</span><time style="flex: none; font-size: 13px; color: var(--fg-muted)">{{n.time}}</time></div>
             <div style="text-wrap: pretty">{{n.text}}</div>
             <sc-if value="{{n.about}}" hint-placeholder-val="{{ false }}"><div style="color: var(--fg-muted); text-wrap: pretty">{{n.about}}</div></sc-if>
           </div>
         </div>
-        <sc-if value="{{n.options}}" hint-placeholder-val="{{ false }}">
-          <!-- Opened by a long press on iOS and by its arrow on Android: only a question can be answered here, in whole words, and the phone wants to be unlocked before the answer leaves (rule A10) -->
-          <div role="group" aria-label="Options" style="{{s.options}}"><sc-for list="{{n.options}}" as="o" hint-placeholder-count="3"><button type="button" style="{{s.option}}">{{o}}</button></sc-for></div>
-        </sc-if>
       </section>
     </sc-for>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["needsYou","question","bots","working"],"default":"needsYou"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["needsYou","done","bots","working"],"default":"needsYou"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
-    // Android groups the notifications of one app into a stack and puts the answers side by side as far as they fit; words and data are the same
+    // Android groups the notifications of one app into a stack; words and data are the same
     const platform = this.props.platform ?? 'ios';
     const ios = platform === 'ios';
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
     const strong = ios ? 600 : 500, body = ios ? 17 : 16;
-    // needsYou: the three things of Home. question: long press on the first. bots: what can only be opened, a guardrail, a delivery and an error. working: nothing waits, one result came in
+    // needsYou: three wait. done: one waits, and two finished one after the other. bots: what can only be opened, a guardrail, a delivery and an error. working: nothing waits, one result came in
     const state = this.props.state ?? 'needsYou';
     const DOTS = [[8.1,5.245,1.05,0.266],[10.7,5.245,1.05,0.212],[13.3,5.245,1.05,0.121],[15.9,5.245,1.05,0.067],[6.8,7.497,1.05,0.321],[9.4,7.497,1.05,0.309],[14.6,7.497,1.05,0.024],[17.2,7.497,1.05,0.012],[8.1,9.748,1.05,0.376],[9.4,12,1.05,1],[12,12,1.05,0.5],[14.6,12,1.05,0.562],[15.9,14.252,1.05,0.624],[6.8,16.503,1.05,0.988],[9.4,16.503,1.05,0.976],[14.6,16.503,1.05,0.691],[17.2,16.503,1.05,0.679],[8.1,18.755,1.05,0.933],[10.7,18.755,1.05,0.879],[13.3,18.755,1.05,0.788],[15.9,18.755,1.05,0.734],[22.5,12,0.75,-1],[21.986,15.245,0.75,-1],[20.495,18.172,0.75,-1],[18.172,20.495,0.75,-1],[15.245,21.986,0.75,-1],[12,22.5,0.75,-1],[8.755,21.986,0.75,-1],[5.828,20.495,0.75,-1],[3.505,18.172,0.75,-1],[2.014,15.245,0.75,-1],[1.5,12,0.75,-1],[2.014,8.755,0.75,-1],[3.505,5.828,0.75,-1],[5.828,3.505,0.75,-1],[8.755,2.014,0.75,-1],[12,1.5,0.75,-1],[15.245,2.014,0.75,-1],[18.172,3.505,0.75,-1],[20.495,5.828,0.75,-1],[21.986,8.755,0.75,-1]];
     const news = {
@@ -65,7 +63,7 @@ class Component extends DCLogic {
         { who: 'iris', name: 'Iris', time: '9m', text: 'Add an index to the orders table?', about: 'Production writes need your approval.' },
         { who: 'claude', name: 'SIGO-13 wrap-up', time: '12m', text: 'Mark the Android items as unverified and move on to done?' }
       ],
-      question: [{ who: 'claude', name: 'SIGO-13 wrap-up', time: '12m', text: 'Mark the Android items as unverified and move on to done?', about: 'All four sub-tickets are merged and check passes. Android was only tested up to the pairing page.', options: ['Mark as unverified', 'Wait for Android', 'Other reply…'] }],
+done: [{ who: 'claude', name: 'SIGO-13 wrap-up', time: '12m', text: 'Mark the Android items as unverified and move on to done?' }, { who: '', several: true, name: '2 agents are done', time: '1h', text: 'Audit terminal shortcuts and Translate checkout errors' }],
       bots: [
         { who: 'sentry', name: 'Sentry on-call', time: '2m', text: 'Could not reach the staging database.', about: 'It stopped and waits for you.' },
         { who: 'iris', name: 'Iris', time: '9m', text: 'Add an index to the orders table?', about: 'Production writes need your approval.' },
@@ -75,20 +73,18 @@ class Component extends DCLogic {
     }[state];
     const live = state === 'working'
       ? { title: '3 agents are working', text: 'Review MR 769 is reading src/routes/orders.ts', busy: true }
-      : { title: state === 'bots' ? '5 things need you' : '3 things need you', text: state === 'bots' ? 'Iris has waited 18 minutes' : 'SIGO-13 wrap-up has waited 12 minutes', busy: false };
+      : { title: { bots: '5 things need you', done: '1 thing needs you' }[state] ?? '3 things need you', text: state === 'bots' ? 'Iris has waited 18 minutes' : 'SIGO-13 wrap-up has waited 12 minutes', busy: false };
     const card = ios ? 'flex: none; border-radius: 26px; background: var(--surface-glass); backdrop-filter: blur(30px) saturate(160%); box-shadow: inset 0 1px 0 var(--line-glass-highlight);' : 'flex: none; border-radius: 28px; background: var(--surface-modal);';
     const stacked = (i) => ios ? '' : ' border-radius: ' + (i ? 6 : 28) + 'px ' + (i ? 6 : 28) + 'px ' + (i < news.length - 1 ? '6px 6px;' : '28px 28px;');
     return {
       platform, font, strong, body, top: ios ? 66 : 60, gap: ios ? 8 : 2, themeClass: ios ? 'si-dark' : 'sa-dark',
-      live, news: news.map((n, i) => ({ about: '', options: null, ...n, style: card + ' padding: 14px 16px;' + stacked(i) })),
+      live, news: news.map((n, i) => ({ about: '', several: false, ...n, style: card + ' padding: 14px 16px;' + stacked(i) })),
       logo: DOTS.map(([x, y, r]) => 'M' + (x - r).toFixed(3) + ' ' + y + 'a' + r + ' ' + r + ' 0 1 0 ' + 2 * r + ' 0a' + r + ' ' + r + ' 0 1 0 ' + -2 * r + ' 0').join(''),
       s: {
         clock: 'flex: none; ' + (ios ? 'text-align: center;' : 'padding: 0 14px;'),
         date: ios ? 'font-size: 20px; line-height: 24px; font-weight: 600;' : 'font-size: 18px; line-height: 24px;',
         time: ios ? 'font-size: 92px; line-height: 100px; font-weight: 600; letter-spacing: -.02em;' : 'font-size: 72px; line-height: 80px; font-weight: 400;',
-        live: card + ' display: flex; align-items: center; gap: 14px; margin-top: 18px; padding: 16px 18px;',
-        options: 'display: flex; gap: 8px; margin-top: 14px; ' + (ios ? 'flex-direction: column;' : 'flex-wrap: wrap;'),
-        option: ios ? 'width: 100%; min-height: 50px; box-sizing: border-box; padding: 13px 16px; border: 0; border-radius: 16px; background: var(--fill-key-active); color: var(--fg); font: inherit; font-size: 17px; line-height: 22px; font-weight: 500; text-align: left; overflow-wrap: anywhere;' : 'min-height: 48px; max-width: 100%; padding: 12px 16px; border: 0; border-radius: 24px; background: var(--fill-key-active); color: var(--fg); font: inherit; font-size: 15px; line-height: 22px; font-weight: 500; text-align: left; overflow-wrap: anywhere;'
+        live: card + ' display: flex; align-items: center; gap: 14px; margin-top: 18px; padding: 16px 18px;'
       }
     };
   }

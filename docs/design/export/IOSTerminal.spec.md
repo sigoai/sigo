@@ -3,7 +3,7 @@
 # iOS · Terminal (IOSTerminal)
 
 - Source: [IOSTerminal.dc.html](../IOSTerminal.dc.html)
-- Source hash: `sha256:887e6bac76451f76`
+- Source hash: `sha256:790e2c34a8ebb500`
 - Page title: Sigo iOS Terminal
 - Group: iOS
 - Preview size: 390 × 844
@@ -20,6 +20,11 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `state` | enum | question / next / working / typing / ctrl / arrows / page2 / page3 / message / writing / draft / attach / picture / sendMenu / dictating / shell / scrolledUp / pinch / menu / otherDevice / reconnecting / noConnection / offline / restarted / restartedShell / opening | "question" |
 | `lendItem` | data | — | — |
 | `lentTo` | data | — | — |
+| `w` | data | — | — |
+| `h` | data | — | — |
+| `top` | data | — | — |
+| `pane` | data | — | — |
+| `fold` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -30,6 +35,9 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, state=reconnecting / noConnection | ios | partial | 0 |
 | platform=ios, state=next / shell / offline / restarted / restartedShell / opening | ios | not-started | 0 |
 | platform=android, state=question / typing / writing / menu / reconnecting / otherDevice | android | not-started | 0 |
+| platform=android, state=working / ctrl / arrows / page2 / page3 / message / draft / attach / picture / sendMenu / dictating / pinch / scrolledUp | android | not-started | 0 |
+| platform=android, state=noConnection | android | not-started | 0 |
+| platform=android, state=next / shell / offline / restarted / restartedShell / opening | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export/IOSTerminal/`, 2×, not committed):
 
@@ -99,26 +107,72 @@ State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export
 | platform=android, state=reconnecting | light | `IOSTerminal/platform-android__state-reconnecting.light.png` |
 | platform=android, state=otherDevice | dark | `IOSTerminal/platform-android__state-otherDevice.dark.png` |
 | platform=android, state=otherDevice | light | `IOSTerminal/platform-android__state-otherDevice.light.png` |
+| platform=android, state=working | dark | `IOSTerminal/platform-android__state-working.dark.png` |
+| platform=android, state=working | light | `IOSTerminal/platform-android__state-working.light.png` |
+| platform=android, state=ctrl | dark | `IOSTerminal/platform-android__state-ctrl.dark.png` |
+| platform=android, state=ctrl | light | `IOSTerminal/platform-android__state-ctrl.light.png` |
+| platform=android, state=arrows | dark | `IOSTerminal/platform-android__state-arrows.dark.png` |
+| platform=android, state=arrows | light | `IOSTerminal/platform-android__state-arrows.light.png` |
+| platform=android, state=page2 | dark | `IOSTerminal/platform-android__state-page2.dark.png` |
+| platform=android, state=page2 | light | `IOSTerminal/platform-android__state-page2.light.png` |
+| platform=android, state=page3 | dark | `IOSTerminal/platform-android__state-page3.dark.png` |
+| platform=android, state=page3 | light | `IOSTerminal/platform-android__state-page3.light.png` |
+| platform=android, state=message | dark | `IOSTerminal/platform-android__state-message.dark.png` |
+| platform=android, state=message | light | `IOSTerminal/platform-android__state-message.light.png` |
+| platform=android, state=draft | dark | `IOSTerminal/platform-android__state-draft.dark.png` |
+| platform=android, state=draft | light | `IOSTerminal/platform-android__state-draft.light.png` |
+| platform=android, state=attach | dark | `IOSTerminal/platform-android__state-attach.dark.png` |
+| platform=android, state=attach | light | `IOSTerminal/platform-android__state-attach.light.png` |
+| platform=android, state=picture | dark | `IOSTerminal/platform-android__state-picture.dark.png` |
+| platform=android, state=picture | light | `IOSTerminal/platform-android__state-picture.light.png` |
+| platform=android, state=sendMenu | dark | `IOSTerminal/platform-android__state-sendMenu.dark.png` |
+| platform=android, state=sendMenu | light | `IOSTerminal/platform-android__state-sendMenu.light.png` |
+| platform=android, state=dictating | dark | `IOSTerminal/platform-android__state-dictating.dark.png` |
+| platform=android, state=dictating | light | `IOSTerminal/platform-android__state-dictating.light.png` |
+| platform=android, state=pinch | dark | `IOSTerminal/platform-android__state-pinch.dark.png` |
+| platform=android, state=pinch | light | `IOSTerminal/platform-android__state-pinch.light.png` |
+| platform=android, state=scrolledUp | dark | `IOSTerminal/platform-android__state-scrolledUp.dark.png` |
+| platform=android, state=scrolledUp | light | `IOSTerminal/platform-android__state-scrolledUp.light.png` |
+| platform=android, state=noConnection | dark | `IOSTerminal/platform-android__state-noConnection.dark.png` |
+| platform=android, state=noConnection | light | `IOSTerminal/platform-android__state-noConnection.light.png` |
+| platform=android, state=next | dark | `IOSTerminal/platform-android__state-next.dark.png` |
+| platform=android, state=next | light | `IOSTerminal/platform-android__state-next.light.png` |
+| platform=android, state=shell | dark | `IOSTerminal/platform-android__state-shell.dark.png` |
+| platform=android, state=shell | light | `IOSTerminal/platform-android__state-shell.light.png` |
+| platform=android, state=offline | dark | `IOSTerminal/platform-android__state-offline.dark.png` |
+| platform=android, state=offline | light | `IOSTerminal/platform-android__state-offline.light.png` |
+| platform=android, state=restarted | dark | `IOSTerminal/platform-android__state-restarted.dark.png` |
+| platform=android, state=restarted | light | `IOSTerminal/platform-android__state-restarted.light.png` |
+| platform=android, state=restartedShell | dark | `IOSTerminal/platform-android__state-restartedShell.dark.png` |
+| platform=android, state=restartedShell | light | `IOSTerminal/platform-android__state-restartedShell.light.png` |
+| platform=android, state=opening | dark | `IOSTerminal/platform-android__state-opening.dark.png` |
+| platform=android, state=opening | light | `IOSTerminal/platform-android__state-opening.light.png` |
 
 ## Shared components
 
-- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who}}, size=24)
-- **MarkIcon** (theme={{theme}}, platform={{platform}}, who=iris, size=24)
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who}}, size=28)
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who=iris, size=30)
+- **TabLight** (theme={{theme}}, count=62)
 
 ## Token
 
-`--accent`, `--accent-dim`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-accent-dim`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key-active`, `--fill-primary`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-glass`, `--surface-ground`, `--surface-modal`, `--surface-pane`, `--surface-terminal`
+`--accent`, `--accent-dim`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-accent-dim`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key`, `--fill-key-active`, `--fill-primary`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--line`, `--line-glass`, `--line-hair`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-modal`, `--surface-pane`, `--surface-terminal`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - header aria-label=“Navigation bar”
-  - a aria-label=“Back to Home” → IOSInbox
-    - if `{{ios}}`
+  - if `{{back}}`
+    - a aria-label=“Back to Terminals” → IOSInbox
+      - if `{{ios}}`
+        - svg
+      - if `{{android}}`
+        - svg
+  - if `{{listButton}}`
+    - button aria-label=“{{listButton}}” type=“button”
       - svg
-    - if `{{android}}`
-      - svg
+      - if `{{listWaits}}`
   - component **MarkIcon**
   - “{{name}}”
   - “{{place}}”
@@ -181,15 +235,15 @@ Only semantic elements, control flow (if / each) and component references are ke
       - each `{{note.buttons}}` as `b`
         - button type=“button” “{{b.text}}”
 - if `{{next}}`
-  - a → IOSBotChat
+  - a aria-label=“Next, 2 left. Iris: Add an index to the orders table?” → IOSBotChat
     - component **MarkIcon**
-    - “Next: Iris”
-    - span role=“img” aria-label=“Needs you”
+    - “Next, 2 left”
     - “Add an index to the orders table?”
     - svg
 - if `{{home}}`
-  - a → IOSInbox “Back to Home”
+  - a → IOSInbox “Back to Terminals”
 - if `{{chips}}`
+  - component **TabLight**
   - div role=“group” aria-label=“Options”
     - each `{{chips}}` as `c`
       - button type=“button”
@@ -268,7 +322,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Navigation bar”
-- “Back to Home”
+- “Back to Terminals”
 - “More”
 - “View”
 - “Chat”
@@ -284,8 +338,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “15 pt”
 - “On this phone only”
 - “Go to the end”
-- “Next: Iris”
-- “Needs you”
+- “Next, 2 left. Iris: Add an index to the orders table?”
+- “Next, 2 left”
 - “Add an index to the orders table?”
 - “Options”
 - “Message box”
@@ -313,9 +367,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M12 19V5M6 11l6-6 6 6”
 - “M19 6v6H6M10 7.500 5.500 12l4.500 4.500”
 - “Computer slowdown check”
-- “sigo · MacBook Pro”
 - “Metrics API”
-- “service-api · vps-tokyo”
 - “pnpm dev:web”
 - “SIGO-13 wrap-up”
 - “SIGO-22 is merged into feat/sigo-13 as”
@@ -383,7 +435,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “pnpm dev:web stopped at 9:12.”
 - “Still waiting for MacBook Pro”
 - “It may be asleep or have a weak connection. The terminal opens as soon as it replies.”
-- “Back to Home”
+- “Back to Terminals”
 - “Wait, I will test it tonight”
 - “Wait for Android and test it on a Pixel”
 - “Wait for Android. On a Pixel I will test: 1. Opening a terminal 2. Turning the screen 3. Typing Chinese names 4. The arrow keys 5. Dictation”
@@ -412,6 +464,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “End”
 - “Page up”
 - “Page down”
+- “Hide the list”
+- “Show the list, 2 more need you”
 - “Lent to”
 - “Wait for Android”
 - “Listening…”

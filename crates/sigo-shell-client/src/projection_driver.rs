@@ -239,6 +239,9 @@ impl ProjectionDriver {
                 }
             };
             tokio::select! {
+                // A report from before a new sign-in belongs to the old one: left over, it would end the
+                // first question of the new one and leave the dot wrong until the next poll.
+                biased;
                 () = poll => {}
                 changed = sessions.changed() => if changed.is_err() { break },
             }
@@ -493,7 +496,10 @@ mod tests {
             loop {
                 let (mut socket, _) = listener.accept().await.unwrap();
                 let mut request = vec![0u8; 4096];
-                let read = socket.read(&mut request).await.unwrap();
+                // The client may open a connection that it then does not need.
+                let Ok(read @ 1..) = socket.read(&mut request).await else {
+                    continue;
+                };
                 assert!(request[..read].starts_with(b"GET /v1/workspaces/inbox "));
                 asked.notify_one();
                 let Some(body) = answers.recv().await else {

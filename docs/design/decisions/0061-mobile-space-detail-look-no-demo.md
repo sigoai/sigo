@@ -17,7 +17,7 @@ date: 2026-12-04
 
 ## Decision
 
-### Space detail ([`IOSSpaceDetail`](../IOSSpaceDetail.dc.html))
+### Space detail (`IOSSpaceDetail`)
 
 - Header: back, the Space name with its branch and computer, and `⋯`.
 - Tab chips: one per tab in the Space, with the status dot of its most urgent pane and its pane count.
@@ -49,4 +49,4 @@ date: 2026-12-04
 
 ## Corresponding check rules
 
-Pending check: no automated check yet; relies on design review. Boards: [`IOSSpaceDetail`](../IOSSpaceDetail.dc.html), [`IOSSettings`](../IOSSettings.dc.html), [`IOSTerminal`](../IOSTerminal.dc.html) (`pinch`), [`IOSStateEmpty`](../IOSStateEmpty.dc.html).
+Pending check: no automated check yet; relies on design review. Boards: `IOSSpaceDetail`, [`IOSSettings`](../IOSSettings.dc.html), [`IOSTerminal`](../IOSTerminal.dc.html) (`pinch`), [`IOSStateEmpty`](../IOSStateEmpty.dc.html).

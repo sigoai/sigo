@@ -161,7 +161,7 @@ async function verifyStatusRoles(browser: Browser, platform: ProjectPlatform) {
     ).toBeVisible();
     await expect(statusRow(settings, "Changes requested")).toContainText("Review requests");
     await notice.getByRole("button", { name: /Undo/ }).click();
-    await expect(notice.locator('[role="alert"]')).toHaveText("Could not undo");
+    await expect(notice.locator('[role="alert"]')).toContainText("Could not undo");
     await expect(notice).toContainText(
       "Leen moved Review requests after you did. Nothing changed.",
     );

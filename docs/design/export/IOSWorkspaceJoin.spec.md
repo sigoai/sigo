@@ -3,7 +3,7 @@
 # iOS · Join a Workspace (IOSWorkspaceJoin)
 
 - Source: [IOSWorkspaceJoin.dc.html](../IOSWorkspaceJoin.dc.html)
-- Source hash: `sha256:d1f384e0ea9527b5`
+- Source hash: `sha256:86d2ea9677c5e21c`
 - Page title: iOS · Join a Workspace
 - Group: iOS
 - Preview size: 390 × 844

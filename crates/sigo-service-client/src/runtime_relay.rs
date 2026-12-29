@@ -165,30 +165,32 @@ impl<'a> RuntimeRelayClient<'a> {
         &self.identity.environment_id
     }
 
-    pub(crate) async fn send(
+    pub(crate) fn send(
         &self,
         operation: RelayOperation,
         body: Vec<u8>,
-    ) -> ServiceResult<reqwest::Response> {
-        let (method, path) = operation.target(self.environment_id())?;
-        let url = self.client.endpoint(&path)?;
-        let digest = Sha256::digest(&body).into();
-        let secret = self
-            .relay
-            .authorize(self.identity.clone(), operation, digest)
-            .await?;
-        let mut auth = HeaderValue::from_str(secret.expose_secret())
-            .map_err(|err| ServiceError::invalid_payload("invalid Relay authorization", err))?;
-        auth.set_sensitive(true);
-        let mut request = self
-            .client
-            .http()
-            .request(method, url)
-            .header(AUTHORIZATION, auth);
-        if !body.is_empty() {
-            request = request.header(CONTENT_TYPE, "application/json").body(body);
-        }
-        Ok(request.send().await?)
+    ) -> BoxFuture<'_, ServiceResult<reqwest::Response>> {
+        Box::pin(async move {
+            let (method, path) = operation.target(self.environment_id())?;
+            let url = self.client.endpoint(&path)?;
+            let digest = Sha256::digest(&body).into();
+            let secret = self
+                .relay
+                .authorize(self.identity.clone(), operation, digest)
+                .await?;
+            let mut auth = HeaderValue::from_str(secret.expose_secret())
+                .map_err(|err| ServiceError::invalid_payload("invalid Relay authorization", err))?;
+            auth.set_sensitive(true);
+            let mut request = self
+                .client
+                .http()
+                .request(method, url)
+                .header(AUTHORIZATION, auth);
+            if !body.is_empty() {
+                request = request.header(CONTENT_TYPE, "application/json").body(body);
+            }
+            Ok(request.send().await?)
+        })
     }
 }
 

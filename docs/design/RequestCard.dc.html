@@ -40,7 +40,7 @@ body{margin:0}
   </sc-if>
 
   <sc-if value="{{open}}" hint-placeholder-val="{{ true }}">
-    <!-- How long it has waited is in the sidebar, and on the phone's Home; Desktop repeats it only above options that are rows -->
+    <!-- How long it has waited is in the sidebar, and on the phone in the list; Desktop repeats it only above options that are rows -->
     <sc-if value="{{hasWait}}" hint-placeholder-val="{{ false }}"><p style="{{s.waited}}">{{waited}}</p></sc-if>
     <!-- Several questions come one by one. The count is the way back to an earlier one; the last answer sends them all, so there is no page to confirm -->
     <sc-if value="{{step}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="{{stepLabel}}" style="{{s.step}}"><svg width="{{tick}}" height="{{tick}}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M10 3.500 5.500 8l4.500 4.500"></path></svg>{{step}}</button></sc-if>
@@ -50,16 +50,16 @@ body{margin:0}
     <sc-if value="{{command}}" hint-placeholder-val="{{ false }}"><pre aria-label="Will run" style="{{s.command}}">{{command}}</pre></sc-if>
     <!-- An answer that did not leave brings the card back; Sigo never sends it again by itself (rule A14) -->
     <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.problem}}">{{problem}}</p></sc-if>
-    <!-- The agent's own words in its own order, whole and all alike (rules A2, A5). The number key stands right before the words, in the column of the + below, so the eye never crosses the card; a box to tick takes its place. No numbers on the phone (rule T11). A long list scrolls inside the card, and the row that is cut shows that there is more. An answer in the person's own words goes into the message field below, on every device -->
+    <!-- The agent's own words in its own order, whole and all alike (rules A2, A5). The number key stands right before the words, in the column of the + below, so the eye never crosses the card; a box to tick takes its place. On the phone every option is a soft block of its own, without a number (rule T11, decision 0234). A long list scrolls inside the card, and the row that is cut shows that there is more. An answer in the person's own words goes into the message field below, on every device -->
       <div role="group" aria-label="Options" style="{{optionGroup}}">
         <sc-for list="{{rows}}" as="o" hint-placeholder-count="0">
-          <button type="button" class="rc-row" role="{{optionRole}}" aria-checked="{{o.checked}}" aria-label="{{o.label}}" style="{{s.option}}"><sc-if value="{{o.line}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{o.line}}"></span></sc-if><sc-if value="{{numbered}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="{{s.key}}">{{o.key}}</span></sc-if><sc-if value="{{picksMany}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{o.box}}"><sc-if value="{{o.on}}" hint-placeholder-val="{{ false }}"><svg width="{{tick}}" height="{{tick}}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.500 11.500 12.500 4.500"></path></svg></sc-if></span></sc-if><span style="{{s.optionBody}}"><span style="min-width: 0; overflow-wrap: anywhere">{{o.text}}</span><sc-if value="{{o.description}}" hint-placeholder-val="{{ false }}"><span style="{{s.optionDescription}}">{{o.description}}</span></sc-if></span></button>
+          <button type="button" class="rc-row" role="{{optionRole}}" aria-checked="{{o.checked}}" aria-label="{{o.label}}" style="{{s.option}}"><sc-if value="{{numbered}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="{{s.key}}">{{o.key}}</span></sc-if><sc-if value="{{picksMany}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{o.box}}"><sc-if value="{{o.on}}" hint-placeholder-val="{{ false }}"><svg width="{{tick}}" height="{{tick}}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.500 11.500 12.500 4.500"></path></svg></sc-if></span></sc-if><span style="{{s.optionBody}}"><span style="min-width: 0; overflow-wrap: anywhere">{{o.text}}</span><sc-if value="{{o.description}}" hint-placeholder-val="{{ false }}"><span style="{{s.optionDescription}}">{{o.description}}</span></sc-if></span></button>
         </sc-for>
       </div>
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","longOptions","question","many","several","longList","permission","longPermission","notSent","approval","approval-expired","approval-unavailable"],"default":"options"},"settled":{"editor":"boolean","default":false},"waited":{"editor":null},"question":{"editor":null},"options":{"editor":null},"textScale":{"editor":null},"$preview":{"width":560,"height":360}}'>
+<script type="text/x-dc" data-dc-script data-props='{"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","longOptions","question","many","several","longList","permission","longPermission","notSent","approval","approval-expired","approval-unavailable"],"default":"options"},"settled":{"editor":"boolean","default":false},"waited":{"editor":null},"question":{"editor":null},"options":{"editor":null},"textScale":{"editor":null},"keys":{"editor":null},"$preview":{"width":560,"height":360}}'>
 const LONG = `ssh -o BatchMode=yes -o ConnectTimeout=8 deploy@example.com 'hostname; date -Is; docker ps --filter name=app --format "{{.ID}} {{.Image}} {{.Status}} {{.Names}}"; docker compose version; df -h / /var/lib/docker'`;
 class Component extends DCLogic {
   renderVals() {
@@ -81,14 +81,14 @@ class Component extends DCLogic {
     const capsule = 'flex: 1; min-height: ' + tap + 'px; padding: 0 16px; border: 0; border-radius: 999px; font: inherit; font-weight: ' + strong + '; ' + type(body, 22);
     const deskCapsule = 'height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px; line-height: 18px; font-weight: 500; white-space: nowrap;';
     const s = phone ? {
-      box: "box-sizing: border-box; width: 100%; display: flex; flex-direction: column; padding: 18px 18px " + (list ? 0 : approval ? 18 : settled ? 16 : 4) + "px;" + (approval ? " border-radius: " + radius + "px; background: var(--surface-card);" : "") + " color: var(--fg); font-family: " + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif;" : 'Roboto, system-ui, sans-serif;'),
+      box: "box-sizing: border-box; width: 100%; display: flex; flex-direction: column; padding: 18px 18px " + (list ? 0 : approval ? 18 : settled ? 16 : 8) + "px;" + (approval ? " border-radius: " + radius + "px; background: var(--surface-card);" : "") + " color: var(--fg); font-family: " + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif;" : 'Roboto, system-ui, sans-serif;'),
       waited: '',
-      question: 'margin: 0; font-weight: ' + strong + '; text-wrap: pretty; ' + (ios ? type(20, 26) : type(22, 28)),
+      question: 'margin: 0; font-weight: ' + strong + '; text-wrap: pretty; ' + (ios ? type(18, 24) : type(20, 26)),
       about: 'margin: 6px 0 0; color: var(--fg-muted); text-wrap: pretty; ' + type(16, 22),
       problem: 'margin: 10px 0 0; color: var(--danger); ' + type(15, 20),
       note: 'margin: 14px 0 0; color: var(--fg-muted); ' + type(15, 20),
-      option: 'position: relative; background: transparent; width: 100%; min-height: ' + tap + 'px; flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 13px 18px; border: 0; color: var(--fg); font: inherit; font-weight: 500; text-align: left; ' + type(body, 22),
-      optionBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;', key: '',
+      option: 'background: var(--fill-key); border-radius: 16px; width: 100%; min-height: ' + tap + 'px; flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 13px 16px; border: 0; color: var(--fg); font: inherit; font-weight: 400; text-align: left; ' + type(body, 22),
+      optionBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;', key: 'width: 18px; flex: none; font-size: 15px; font-variant-numeric: tabular-nums; color: var(--fg-muted);',
       optionDescription: 'font-weight: 400; color: var(--fg-muted); ' + type(15, 20),
       settledQuestion: 'margin: 0; font-weight: ' + strong + '; color: var(--fg-muted); text-wrap: pretty; ' + type(body, 22),
       settledAnswer: 'margin: 10px 0 0; display: flex; flex-direction: column; gap: 2px; ' + type(16, 22),
@@ -128,9 +128,9 @@ class Component extends DCLogic {
     // The message field right below takes an answer in the person's own words, so there is no row for it (rule A5). The number keys end at 9; the arrow keys reach every row
     const own = this.props.options ?? words.map((text, i) => ({ key: i < 9 ? String(i + 1) : '', text, description: why[i] ?? '' }));
     const box = (on) => (phone ? 'width: 22px; height: 22px;' : 'width: 16px; height: 16px; margin: 2px 7px;') + ' flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: ' + (phone ? '7px; ' : 'var(--radius-inner); ') + (on ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'box-shadow: inset 0 0 0 1.5px var(--line-control);');
-    // On the phone a hairline shows where one row ends, as no pointer lights it; on Desktop the numbers do that
-    const line = phone ? 'position: absolute; inset: 0; pointer-events: none; background: linear-gradient(var(--line-hair), var(--line-hair)) center top / calc(100% - 36px) .5px no-repeat;' : '';
-    const options = own.map((o, i) => ({ description: '', ...o, on: many && i < 2, checked: many ? String(i < 2) : undefined, box: box(i < 2), line, key: phone ? '' : o.key, label: phone || typing || !o.key ? o.text : o.text + ', key ' + o.key }));
+    // keys: an iPad with a keyboard, which shows the numbers on the blocks of the phone (rule T11)
+    const bare = phone && this.props.keys !== 'true';
+    const options = own.map((o, i) => ({ description: '', ...o, on: many && i < 2, checked: many ? String(i < 2) : undefined, box: box(i < 2), key: bare ? '' : o.key, label: bare || typing || !o.key ? o.text : o.text + ', key ' + o.key }));
     const expired = { 'approval-expired': 'This request is too old now. Nothing was restarted. The agent can ask again.', 'approval-unavailable': 'Mac mini no longer has this request. Nothing was restarted. The agent can ask again.' }[mode];
     return {
       s, approval, approvalOpen: mode === 'approval' && !settled, approvalNote: expired ?? (settled ? 'Approved on ' + (phone ? 'MacBook Pro' : 'iPhone') : ''),
@@ -139,10 +139,10 @@ class Component extends DCLogic {
       hasWait: !phone && !!this.props.waited && !many && !permission && mode !== 'several', waited: this.props.waited ?? '',
       question: this.props.question ?? { longOptions: 'Two shortcuts differ from the keymap. Which one is right?', many: 'Which Android checks should I run first?', several: 'Which phone should I use?', longList: 'Which language should I check first?', permission: 'Allow this command?', longPermission: 'Would you like to run the following command?' }[mode] ?? 'Mark the Android items as unverified and move on to done?',
       about: many ? 'You can choose more than one.' : typing ? 'Allow a read-only check of the containers and the free disk space on the server?' : permission ? 'Merge the pull request of SIGO-13' : '', command: typing ? LONG : permission ? 'gh pr merge 45 --squash --delete-branch' : '',
-      step: mode === 'several' ? 'Question 2 of 2' : '', stepLabel: 'Question 2 of 2. Back to question 1', picksMany: many, numbered: !phone && !many, optionRole: many ? 'checkbox' : 'button', tick: phone ? 14 : 10,
+      step: mode === 'several' ? 'Question 2 of 2' : '', stepLabel: 'Question 2 of 2. Back to question 1', picksMany: many, numbered: !bare && !many, optionRole: many ? 'checkbox' : 'button', tick: phone ? 14 : 10,
       problem: mode === 'notSent' ? 'Not sent. MacBook Pro did not reply.' : '',
       answeredOn: 'Answered on ' + (phone ? 'MacBook Pro' : 'iPhone'), answer: options[0].text,
-      optionGroup: 'display: flex; flex-direction: column; ' + (phone ? 'margin: 14px -18px 0;' : 'margin-top: 6px; padding: 0 8px;') + (list ? ' overflow-y: auto; max-height: ' + (phone ? 272 : 224) + 'px;' : ''),
+      optionGroup: 'display: flex; flex-direction: column; ' + (phone ? 'gap: 8px; margin-top: 14px;' : 'margin-top: 6px; padding: 0 8px;') + (list ? ' overflow-y: auto; max-height: ' + (phone ? 272 : 224) + 'px;' : ''),
       label: approval ? 'Approval' : settled ? 'Answered' : 'Waiting for reply',
       themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark')
     };

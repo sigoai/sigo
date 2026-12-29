@@ -236,7 +236,9 @@ test("a mention stays in sight in a Workspace that cannot say yet who waits", as
     isHeld = false;
     await page.reload();
     await card(page).getByRole("button", { name: "Open" }).click();
-    await expect(page.getByRole("heading", { name: "Fix Safari pay click" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Fix Safari pay click", level: 1 }),
+    ).toBeVisible();
     await expect(icon(page)).toHaveAccessibleName("Workspaces");
     await expect(card(page)).toHaveCount(0);
     await context.close();

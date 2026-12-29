@@ -7,6 +7,7 @@ use prost::Message;
 use sigo_channel::limits::MAX_STREAMS;
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, MuxStream};
+use sigo_types::BoxFuture;
 use tokio::sync::mpsc;
 use tokio_util::task::TaskTracker;
 
@@ -269,16 +270,29 @@ impl RpcClient {
     }
 
     /// Performs a unary RPC call with raw protobuf payloads.
-    pub async fn unary_bytes(
+    ///
+    /// The future is boxed, so the executable holds it once instead of once per crate that awaits it.
+    pub fn unary_bytes(
         &self,
         method: impl Into<String>,
         request: Vec<u8>,
         options: RpcCallOptions,
-    ) -> Result<Vec<u8>, RpcError> {
-        let mut call = self.open_call(method, options)?;
-        call.send_request_bytes(request).await?;
-        call.close_requests();
-        call.recv_single_response_bytes().await
+    ) -> BoxFuture<'_, Result<Vec<u8>, RpcError>> {
+        self.unary_call(method.into(), request, options)
+    }
+
+    fn unary_call(
+        &self,
+        method: String,
+        request: Vec<u8>,
+        options: RpcCallOptions,
+    ) -> BoxFuture<'_, Result<Vec<u8>, RpcError>> {
+        Box::pin(async move {
+            let mut call = self.open_call(method, options)?;
+            call.send_request_bytes(request).await?;
+            call.close_requests();
+            call.recv_single_response_bytes().await
+        })
     }
 
     /// Performs a typed protobuf unary RPC call.

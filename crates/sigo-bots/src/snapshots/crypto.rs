@@ -4,6 +4,7 @@
 //! Wire format matches `contexts/cloud-environments/src/domain/snapshot-crypto.ts` byte-for-byte:
 //! `base64url_no_pad( version_u8(1) || iv[12] || ciphertext || tag[16] )` using `aws-lc-rs`.
 use crate::BOT_CONVERSATION_PROTOCOL_VERSION;
+use sigo_types::BoxFuture;
 use sigo_types::id::{ArchivePageId, BotId, EnvironmentId, MigrationId, SnapshotKeyId};
 
 use std::fmt::Write as _;
@@ -213,50 +214,52 @@ async fn read_snapshot_key(
 }
 
 /// Atomically replaces `<state_dir>/snapshot-key.json` with owner-only `0600` permissions.
-pub(crate) async fn write_snapshot_key(
-    state_dir: &Path,
-    key: &StoredSnapshotKey,
-) -> Result<(), SnapshotCryptoError> {
-    let mut encoded = serde_json::to_string_pretty(&SnapshotKeyFileRef {
-        key_id: &key.material.key_id,
-        key_base64_url: key.material.key_base64_url.expose_secret(),
-        revocation_epoch: key.revocation_epoch,
-        published: key.published,
-        snapshot_version: BOT_CONVERSATION_PROTOCOL_VERSION,
-    })
-    .map(Zeroizing::new)
-    .map_err(|source| SnapshotCryptoError::Json {
-        action: "serialize snapshot key",
-        source,
-    })?;
-    encoded.push('\n');
-    let tmp_path = state_dir.join(format!(
-        "{SNAPSHOT_KEY_FILE}.tmp.{}.{}",
-        std::process::id(),
-        uuid::Uuid::new_v4().simple()
-    ));
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    options.mode(0o600);
-    let write = async {
-        let mut file = options.open(&tmp_path).await?;
-        file.write_all(encoded.as_bytes()).await?;
-        file.flush().await
-    };
-    if let Err(source) = write.await {
-        let _ = fs::remove_file(&tmp_path).await;
-        return Err(SnapshotCryptoError::KeyFile {
-            action: "write temp",
-            source,
-        });
-    }
-    fs::rename(&tmp_path, state_dir.join(SNAPSHOT_KEY_FILE))
-        .await
-        .map_err(|source| SnapshotCryptoError::KeyFile {
-            action: "rename",
-            source,
+pub(crate) fn write_snapshot_key<'a>(
+    state_dir: &'a Path,
+    key: &'a StoredSnapshotKey,
+) -> BoxFuture<'a, Result<(), SnapshotCryptoError>> {
+    Box::pin(async move {
+        let mut encoded = serde_json::to_string_pretty(&SnapshotKeyFileRef {
+            key_id: &key.material.key_id,
+            key_base64_url: key.material.key_base64_url.expose_secret(),
+            revocation_epoch: key.revocation_epoch,
+            published: key.published,
+            snapshot_version: BOT_CONVERSATION_PROTOCOL_VERSION,
         })
+        .map(Zeroizing::new)
+        .map_err(|source| SnapshotCryptoError::Json {
+            action: "serialize snapshot key",
+            source,
+        })?;
+        encoded.push('\n');
+        let tmp_path = state_dir.join(format!(
+            "{SNAPSHOT_KEY_FILE}.tmp.{}.{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        options.mode(0o600);
+        let write = async {
+            let mut file = options.open(&tmp_path).await?;
+            file.write_all(encoded.as_bytes()).await?;
+            file.flush().await
+        };
+        if let Err(source) = write.await {
+            let _ = fs::remove_file(&tmp_path).await;
+            return Err(SnapshotCryptoError::KeyFile {
+                action: "write temp",
+                source,
+            });
+        }
+        fs::rename(&tmp_path, state_dir.join(SNAPSHOT_KEY_FILE))
+            .await
+            .map_err(|source| SnapshotCryptoError::KeyFile {
+                action: "rename",
+                source,
+            })
+    })
 }
 
 /// What a device presents to the Service to read snapshots of `environment_id`. Only a holder of the

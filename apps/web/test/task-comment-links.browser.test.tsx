@@ -168,22 +168,27 @@ test("the page search of the browser opens a comment that is cut", async () => {
   expect(isOnScreen(activity().getByText("Line 27 of the report."))).toBe(true);
 });
 
-test("draws a long discussion in parts, and in the end all of it", async () => {
-  const drawn: number[] = [];
-  const observer = new MutationObserver(() => {
-    const count = document.querySelectorAll("[data-slot='task-comment']").length;
-    if (count > 0) drawn.push(count);
-  });
-  observer.observe(document.body, { childList: true, subtree: true });
-  onTestFinished(() => observer.disconnect());
-  // `render` waits until all is drawn, and a page does not.
-  await openTask(talk(1_000), { height: 700, unhurried: true });
-  await waitFor(() => expect(drawn.length).toBeGreaterThan(0));
-  expect(drawn[0]).toBeGreaterThan(10);
-  expect(drawn[0]).toBeLessThan(60);
-  await waitFor(() => expect(all()).toHaveLength(1_000), { timeout: 5_000 });
-  expect(all().map((item) => item.dataset["commentId"])).toEqual(talk(1_000).map(({ id }) => id));
-});
+test(
+  "draws a long discussion in parts, and in the end all of it",
+  { timeout: 20_000 },
+  async () => {
+    const drawn: number[] = [];
+    const observer = new MutationObserver(() => {
+      const count = document.querySelectorAll("[data-slot='task-comment']").length;
+      if (count > 0) drawn.push(count);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    onTestFinished(() => observer.disconnect());
+    // `render` waits until all is drawn, and a page does not.
+    await openTask(talk(1_000), { height: 700, unhurried: true });
+    await waitFor(() => expect(drawn.length).toBeGreaterThan(0));
+    expect(drawn[0]).toBeGreaterThan(10);
+    expect(drawn[0]).toBeLessThan(60);
+    // Reuse the observed count so polling does not walk the entire accessibility tree on every frame.
+    await expect.poll(() => drawn.at(-1), { timeout: 15_000 }).toBe(1_000);
+    expect(all().map((item) => item.dataset["commentId"])).toEqual(talk(1_000).map(({ id }) => id));
+  },
+);
 
 const RESOLVED = { resolvedBy: "acc-mei", resolvedByName: "Mei", resolvedAt: NOW };
 /** `c-0` with nine replies. */

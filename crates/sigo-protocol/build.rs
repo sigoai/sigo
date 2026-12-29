@@ -1,7 +1,10 @@
 use std::error::Error;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
+use flate2::Compression;
+use flate2::write::ZlibEncoder;
 use prost::Message as _;
 use service_generator::SigoServiceGenerator;
 
@@ -107,9 +110,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         .include_source_info(false);
     runtime_compiler.open_files(&public_protos)?;
     let descriptors = runtime_compiler.file_descriptor_set();
+    // Compressed, because only `sigo api` reads it and it is a quarter of the size.
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::best());
+    encoder.write_all(&descriptors.encode_to_vec())?;
     fs::write(
-        out_dir.join("file_descriptor_set.bin"),
-        descriptors.encode_to_vec(),
+        out_dir.join("file_descriptor_set.bin.zz"),
+        encoder.finish()?,
     )?;
 
     // A service with every policy and call shape. Only `tests/generated_service.rs` includes it.

@@ -36,6 +36,7 @@ What an agent asks, on top of the card of `ChatComposer` ([RequestCard](../../..
 | `question`    | `answers.question`         | `chat-answers.ts` keeps the answers and sends them once, after the last |
 | `options`     | `answers.question.options` |                                                                         |
 | `textScale`   | -                          | Phones only                                                             |
+| `keys`        | -                          | iPad only                                                               |
 
 ## Tokens
 

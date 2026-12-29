@@ -1501,7 +1501,7 @@
         "component": "apps/mobile/src/ui/patterns/request-card/RequestCard.tsx#RequestCard"
       },
       "fixture": "mobile-gallery:RequestCard",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "RequestCard",
@@ -3188,18 +3188,8 @@
     {
       "board": "IOSInbox",
       "state": {
-        "state": "needsYou|longOptions|guardrail|terminalOnly|review|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|menu|long",
-        "handoff": "false",
+        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
         "scroll": "top"
-      },
-      "platform": "ios",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "IOSInbox",
-      "state": {
-        "handoff": "true"
       },
       "platform": "ios",
       "target": {},
@@ -3247,6 +3237,28 @@
       "target": {
         "component": "apps/mobile/src/inbox/quick-reply.tsx#QuickReply"
       },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSQuickReply",
+      "state": {
+        "platform": "android",
+        "state": "terminalOnly"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/inbox/quick-reply.tsx#QuickReply"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSQuickReply",
+      "state": {
+        "platform": "android",
+        "state": "longOptions|running"
+      },
+      "platform": "android",
+      "target": {},
       "status": "not-started"
     },
     {
@@ -3698,10 +3710,22 @@
       "fixture": "manual:verify-mobile"
     },
     {
+      "board": "IOSLend",
+      "state": {
+        "platform": "android",
+        "state": "terminalMenu|neverAsks|cannot|offline|lentMenu|judging|edit|draftOffline"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/lending/lending-host.tsx#LendingHost"
+      },
+      "status": "not-started"
+    },
+    {
       "board": "IOSLockScreen",
       "state": {
         "platform": "ios",
-        "state": "needsYou|question|working"
+        "state": "needsYou|working"
       },
       "platform": "ios",
       "target": {
@@ -3713,7 +3737,7 @@
         {
           "state": {
             "platform": "ios",
-            "state": "needsYou|question|working"
+            "state": "needsYou|working"
           },
           "what": "Native-only surface: the Lock Screen Live Activity and Dynamic Island are drawn by the SwiftUI widget extension (apps/mobile/plugins/live-activity/SigoLiveActivityWidget.swift), outside the React Native app",
           "reason": "Neither the mobile Gallery nor the simulator capture screen can show a Live Activity, so design:conformance cannot capture it; verify it by hand with verify-mobile.",
@@ -3727,11 +3751,21 @@
           "ticket": "SIGO-203"
         },
         {
-          "what": "Live-activity notification actions are still 1 / 2 / ⏎ keys; the board changes them to buttons with option text",
-          "reason": "Decision 0057 (2026-12-03): offer clickable options only when option text is visible; when options cannot be read, only 'Handle in terminal'; code pending follow-up",
+          "what": "Live-activity notification actions are still 1 / 2 / ⏎ keys; the board has no answers on the lock screen",
+          "reason": "Decision 0234 (2026-12-29): an answer is given in the app; code pending follow-up",
           "ticket": "SIGO-319"
         }
       ]
+    },
+    {
+      "board": "IOSLockScreen",
+      "state": {
+        "platform": "ios",
+        "state": "done"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "IOSLockScreen",
@@ -3768,7 +3802,7 @@
       "board": "IOSLockScreen",
       "state": {
         "platform": "android",
-        "state": "needsYou|question|bots|working"
+        "state": "needsYou|done|bots|working"
       },
       "platform": "android",
       "target": {},
@@ -3833,6 +3867,40 @@
       "target": {
         "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
       },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSTerminal",
+      "state": {
+        "platform": "android",
+        "state": "working|ctrl|arrows|page2|page3|message|draft|attach|picture|sendMenu|dictating|pinch|scrolledUp"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSTerminal",
+      "state": {
+        "platform": "android",
+        "state": "noConnection"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/terminal-connection-banner.tsx#TerminalConnectionBanner"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSTerminal",
+      "state": {
+        "platform": "android",
+        "state": "next|shell|offline|restarted|restartedShell|opening"
+      },
+      "platform": "android",
+      "target": {},
       "status": "not-started"
     },
     {
@@ -3994,6 +4062,40 @@
       "status": "not-started"
     },
     {
+      "board": "IOSChat",
+      "state": {
+        "platform": "android",
+        "state": "answeredElsewhere|steps|blocks|typing|image|loading|notStarted|unavailable|error|home|plan|agents|queued|mention|commandsMore|older|commandsLoading|commandsNone|codexCommands"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSChat",
+      "state": {
+        "platform": "android",
+        "state": "attach"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/terminal-chat-pictures.tsx#useChatPictures"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSChat",
+      "state": {
+        "platform": "android",
+        "state": "loadingLong"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "IOSChanges",
       "state": {
         "platform": "ios",
@@ -4042,6 +4144,28 @@
       "status": "not-started"
     },
     {
+      "board": "IOSChanges",
+      "state": {
+        "platform": "android",
+        "state": "many|empty|noHistory|failed"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/terminal-changes.tsx#TerminalChangesScreen"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSChanges",
+      "state": {
+        "platform": "android",
+        "state": "loading"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "IOSPaneMap",
       "state": {
         "state": "split|many|offline"
@@ -4055,18 +4179,28 @@
     {
       "board": "IOSCompose",
       "state": {
-        "platform": "android",
-        "state": "empty|written|target|agents|notSent"
+        "platform": "ios",
+        "state": "empty|written|agents|spaces|noAgent|dictating|starting|offline|noConnection|notSent"
       },
-      "platform": "android",
+      "platform": "ios",
       "target": {},
       "status": "not-started"
     },
     {
       "board": "IOSCompose",
       "state": {
+        "platform": "android",
+        "state": "empty|written|agents|spaces|noAgent|dictating|starting|offline|noConnection|notSent"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSSpaces",
+      "state": {
         "platform": "ios",
-        "state": "empty|written|target|agents|dictating|starting|offline|noConnection|notSent|reply|replyNotSent|replyAnswered"
+        "state": "open|chosen|oneComputer|worktrees|offline|offlineMenu|remove|removeFailed|reconnecting|noConnection|noSpace|loading|waitingLong|long"
       },
       "platform": "ios",
       "target": {},
@@ -4075,204 +4209,12 @@
     {
       "board": "IOSSpaces",
       "state": {
-        "platform": "ios",
-        "state": "open|filterMenu|filtered|addMenu|oneComputer|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|worktrees|reconnecting"
-      },
-      "platform": "ios",
-      "target": {
-        "component": "apps/mobile/src/account/spaces-home.tsx#SpacesHome"
-      },
-      "status": "partial",
-      "fixture": "mobile-gallery:SpacesHome",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "ios",
-            "state": "open|filterMenu|filtered|addMenu|oneComputer|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|worktrees|reconnecting"
-          },
-          "what": "The tab bar still says Inbox, and has no Hand something off above it and no Search tab; Search is the system field in this page's bar",
-          "reason": "Home, handing something off and the search tab of decision 0177 are not built yet; this page ships first (decision 0202)"
-        },
-        {
-          "state": {
-            "platform": "ios",
-            "state": "open|filterMenu|filtered|addMenu|oneComputer|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|worktrees|reconnecting"
-          },
-          "what": "Every computer has the laptop icon",
-          "reason": "The Account does not know the kind of a computer"
-        },
-        {
-          "state": {
-            "platform": "ios",
-            "state": "open|filterMenu|filtered|addMenu|oneComputer|scrolled|offline|noConnection|nothingRuns|loading|waitingLong|long|worktrees|reconnecting"
-          },
-          "what": "The menus of the filter and of `+` are the system's own; on Android they are the sheet every menu of the bar uses, and a chosen filter shows no arrow",
-          "reason": "Decision 0126 pins the system bar, and the app has one menu per platform"
-        }
-      ]
-    },
-    {
-      "board": "IOSSpaces",
-      "state": {
-        "platform": "ios",
-        "state": "offlineMenu|remove|removeFailed"
-      },
-      "platform": "ios",
-      "target": {
-        "component": "apps/mobile/src/account/computer-section-header.tsx#ComputerSectionHeader"
-      },
-      "fixture": "manual:verify-mobile",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "ios",
-            "state": "offlineMenu|remove|removeFailed"
-          },
-          "what": "The tab bar still says Inbox, and has no Hand something off above it and no Search tab; Search is the system field in this page's bar",
-          "reason": "Home, handing something off and the search tab of decision 0177 are not built yet; this page ships first (decision 0202)"
-        },
-        {
-          "state": {
-            "platform": "ios",
-            "state": "offlineMenu|remove|removeFailed"
-          },
-          "what": "The menu and the alert are the system's own; on Android the menu is the sheet every action menu of the app uses",
-          "reason": "Decision 0190 asks for the system's alert, and the app has one action menu per platform"
-        }
-      ]
-    },
-    {
-      "board": "IOSSpaces",
-      "state": {
         "platform": "android",
-        "state": "open|filterMenu|addMenu|worktrees"
+        "state": "open|chosen|oneComputer|worktrees|offline|offlineMenu|remove|removeFailed|reconnecting|noConnection|noSpace|loading|waitingLong|long"
       },
       "platform": "android",
-      "target": {
-        "component": "apps/mobile/src/account/spaces-home.tsx#SpacesHome"
-      },
-      "status": "partial",
-      "fixture": "mobile-gallery:SpacesHome",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "android",
-            "state": "open|filterMenu|addMenu|worktrees"
-          },
-          "what": "The tab bar still says Inbox, and has no Hand something off above it and no Search tab; Search is the system field in this page's bar",
-          "reason": "Home, handing something off and the search tab of decision 0177 are not built yet; this page ships first (decision 0202)"
-        },
-        {
-          "state": {
-            "platform": "android",
-            "state": "open|filterMenu|addMenu|worktrees"
-          },
-          "what": "Every computer has the laptop icon",
-          "reason": "The Account does not know the kind of a computer"
-        },
-        {
-          "state": {
-            "platform": "android",
-            "state": "open|filterMenu|addMenu|worktrees"
-          },
-          "what": "The menus of the filter and of `+` are the system's own; on Android they are the sheet every menu of the bar uses, and a chosen filter shows no arrow",
-          "reason": "Decision 0126 pins the system bar, and the app has one menu per platform"
-        }
-      ]
-    },
-    {
-      "board": "IOSSpaces",
-      "state": {
-        "platform": "android",
-        "state": "offlineMenu|remove|removeFailed"
-      },
-      "platform": "android",
-      "target": {
-        "component": "apps/mobile/src/account/computer-section-header.tsx#ComputerSectionHeader"
-      },
-      "fixture": "manual:verify-mobile",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "android",
-            "state": "offlineMenu|remove|removeFailed"
-          },
-          "what": "The tab bar still says Inbox, and has no Hand something off above it and no Search tab; Search is the system field in this page's bar",
-          "reason": "Home, handing something off and the search tab of decision 0177 are not built yet; this page ships first (decision 0202)"
-        },
-        {
-          "state": {
-            "platform": "android",
-            "state": "offlineMenu|remove|removeFailed"
-          },
-          "what": "The menu and the alert are the system's own; on Android the menu is the sheet every action menu of the app uses",
-          "reason": "Decision 0190 asks for the system's alert, and the app has one action menu per platform"
-        }
-      ]
-    },
-    {
-      "board": "IOSSpaceDetail",
-      "state": {
-        "platform": "android",
-        "state": "open|menu|offline"
-      },
-      "platform": "android",
-      "target": {
-        "component": "apps/mobile/src/account/space-detail.tsx#SpaceDetail"
-      },
-      "status": "partial",
-      "fixture": "mobile-gallery:SpaceDetail",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "android",
-            "state": "open|menu|offline"
-          },
-          "what": "There is no Changes group, no Hand something off, and More holds New terminal, Start Claude and Start Codex",
-          "reason": "Changes of a whole Space, handing something off, and renaming or closing a Space from the phone are not built yet"
-        },
-        {
-          "state": {
-            "platform": "android",
-            "state": "offline"
-          },
-          "what": "The page says that what it shows is the last known state, and an agent keeps the line it said last",
-          "reason": "The app cannot rewrite what an agent said"
-        }
-      ]
-    },
-    {
-      "board": "IOSSpaceDetail",
-      "state": {
-        "platform": "ios",
-        "state": "open|split|outside|nothingRuns|offline|menu|long"
-      },
-      "platform": "ios",
-      "target": {
-        "component": "apps/mobile/src/account/space-detail.tsx#SpaceDetail"
-      },
-      "status": "partial",
-      "fixture": "mobile-gallery:SpaceDetail",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "ios",
-            "state": "open|split|outside|nothingRuns|offline|menu|long"
-          },
-          "what": "There is no Changes group, no Hand something off, and More holds New terminal, Start Claude and Start Codex",
-          "reason": "Changes of a whole Space, handing something off, and renaming or closing a Space from the phone are not built yet"
-        },
-        {
-          "state": {
-            "platform": "ios",
-            "state": "offline"
-          },
-          "what": "The page says that what it shows is the last known state, and an agent keeps the line it said last",
-          "reason": "The app cannot rewrite what an agent said"
-        }
-      ]
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "IOSSearch",
@@ -4304,10 +4246,20 @@
       "status": "not-started"
     },
     {
+      "board": "IOSSearch",
+      "state": {
+        "platform": "android",
+        "state": "offline"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "IOSSettings",
       "state": {
         "platform": "ios",
-        "state": "open|notificationsOff|account"
+        "state": "open|notifications|notificationsOff|account"
       },
       "platform": "ios",
       "target": {
@@ -4330,7 +4282,7 @@
       "board": "IOSSettings",
       "state": {
         "platform": "android",
-        "state": "open|account|notificationsOff"
+        "state": "open|account|notifications|notificationsOff"
       },
       "platform": "android",
       "target": {
@@ -4464,30 +4416,9 @@
       "status": "not-started"
     },
     {
-      "board": "IPadSplit",
-      "state": {
-        "state": "home|agent|calm|offline"
-      },
-      "platform": "ipad",
-      "target": {
-        "component": "apps/mobile/src/split/split-shell.tsx#SplitShell"
-      },
-      "status": "not-started",
-      "exceptions": [
-        {
-          "state": {
-            "state": "home|agent|calm|offline"
-          },
-          "what": "Without known Bots, the list shows Could not load your Bots with Try again when a computer did not answer, and Open a computer to see its Bots when this device cannot open what the computer saved",
-          "reason": "The board has no failed state. An empty list must mean that there are no Bots, not that they did not load."
-        }
-      ]
-    },
-    {
       "board": "AndroidInbox",
       "state": {
-        "state": "needsYou|longOptions|guardrail|terminalOnly|review|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|menu|long",
-        "handoff": "false",
+        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
         "scroll": "top"
       },
       "platform": "android",
@@ -4498,15 +4429,6 @@
       "board": "AndroidInbox",
       "state": {
         "scroll": "scrolled"
-      },
-      "platform": "android",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "AndroidInbox",
-      "state": {
-        "handoff": "true"
       },
       "platform": "android",
       "target": {},
@@ -6569,7 +6491,7 @@
             "state": "review"
           },
           "what": "In the place of the card, one sentence with Close: “Nothing is left to decide here.”, or “Could not read this Task from <computer>.” with Try again",
-          "reason": "The row was answered elsewhere before its card was read, or the read failed; the phone's board PhoneHome draws the same as nothingLeft"
+          "reason": "The row was answered elsewhere before its card was read, or the read failed"
         }
       ]
     },
@@ -6651,7 +6573,7 @@
             "state": "review"
           },
           "what": "In the place of the card, one sentence with Close: “Nothing is left to decide here.”, or “Could not read this Task from <computer>.” with Try again",
-          "reason": "The row was answered elsewhere before its card was read, or the read failed; the phone's board PhoneHome draws the same as nothingLeft"
+          "reason": "The row was answered elsewhere before its card was read, or the read failed"
         }
       ]
     },
@@ -6963,6 +6885,18 @@
           "reason": "The board has no failed state. An empty list must mean that there are no Bots, not that they did not load."
         }
       ]
+    },
+    {
+      "board": "IOSBotsList",
+      "state": {
+        "platform": "android",
+        "state": "localOffline|quotaExhausted|noConnection|loading|long"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bots-list-screen.tsx#BotsListScreen"
+      },
+      "status": "not-started"
     },
     {
       "board": "IOSBotChat",
@@ -14972,103 +14906,12 @@
       "status": "not-started"
     },
     {
-      "board": "PhoneHome",
-      "state": {
-        "platform": "ios",
-        "state": "review|reviewOffline|reviewAnswered|reviewNotSent|nothingLeft|failure",
-        "handoff": "false"
-      },
-      "platform": "ios",
-      "target": {
-        "component": "apps/mobile/src/inbox/inbox-local-tasks.tsx#InboxLocalTasks"
-      },
-      "status": "partial",
-      "fixture": "manual:verify-mobile",
-      "exceptions": [
-        {
-          "state": {
-            "state": "review|reviewOffline|reviewAnswered|reviewNotSent|nothingLeft|failure"
-          },
-          "what": "The page is still titled Inbox, the card stands above the sections of today, and Next lists only Local Tasks",
-          "reason": "The rest of Home is not built yet: other questions, guardrails and terminals keep their rows below the card"
-        },
-        {
-          "state": {
-            "state": "nothingLeft"
-          },
-          "what": "The same card also says “Could not read this Task.” with Try again",
-          "reason": "A failed read has to show and has the place, look and one button of nothingLeft"
-        }
-      ]
-    },
-    {
-      "board": "PhoneHome",
-      "state": {
-        "platform": "ios",
-        "state": "needsYou|longOptions|guardrail|terminalOnly|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|long",
-        "handoff": "false"
-      },
-      "platform": "ios",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "PhoneHome",
-      "state": {
-        "platform": "ios",
-        "handoff": "true"
-      },
-      "platform": "ios",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "PhoneHome",
-      "state": {
-        "platform": "android",
-        "state": "review|reviewOffline|reviewAnswered|reviewNotSent|nothingLeft|failure",
-        "handoff": "false"
-      },
-      "platform": "android",
-      "target": {
-        "component": "apps/mobile/src/inbox/inbox-local-tasks.tsx#InboxLocalTasks"
-      },
-      "status": "partial",
-      "fixture": "manual:verify-mobile",
-      "exceptions": [
-        {
-          "state": {
-            "state": "review|reviewOffline|reviewAnswered|reviewNotSent|nothingLeft|failure"
-          },
-          "what": "The page is still titled Inbox, the card stands above the sections of today, and Next lists only Local Tasks",
-          "reason": "The rest of Home is not built yet: other questions, guardrails and terminals keep their rows below the card"
-        },
-        {
-          "state": {
-            "state": "nothingLeft"
-          },
-          "what": "The same card also says “Could not read this Task.” with Try again",
-          "reason": "A failed read has to show and has the place, look and one button of nothingLeft"
-        }
-      ]
-    },
-    {
-      "board": "PhoneHome",
-      "state": {
-        "platform": "android",
-        "state": "needsYou|longOptions|guardrail|terminalOnly|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|long",
-        "handoff": "false"
-      },
-      "platform": "android",
-      "target": {},
-      "status": "not-started"
-    },
-    {
       "board": "PhoneTabs",
       "state": {
         "platform": "ios",
-        "tab": "home|bots|spaces",
-        "handoff": "true|false"
+        "tab": "terminals|bots|tasks",
+        "tasks": "true|false",
+        "side": "false"
       },
       "platform": "ios",
       "target": {},
@@ -15078,8 +14921,9 @@
       "board": "PhoneTabs",
       "state": {
         "platform": "android",
-        "tab": "home|bots|spaces",
-        "handoff": "true|false"
+        "tab": "terminals|bots|tasks",
+        "tasks": "true|false",
+        "side": "false"
       },
       "platform": "android",
       "target": {},
@@ -15158,17 +15002,6 @@
       },
       "platform": "android",
       "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "IPadPortrait",
-      "state": {
-        "state": "home|sidebar|handoff|chat"
-      },
-      "platform": "ipad",
-      "target": {
-        "component": "apps/mobile/src/split/split-shell.tsx#SplitShell"
-      },
       "status": "not-started"
     },
     {
@@ -17139,6 +16972,66 @@
       "status": "not-started"
     },
     {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "answered|answeredElsewhere|tasks|taskDetails|loading|loadingSlow|connecting|offline|failed|update|gone|notSent|working|typing|modelError|interrupted|first|reconnectWaiting|reconnectNotSignedIn|reconnected|turnedOn"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "noModel|signIn|limitReached|keyRejected"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-model-fix-card.tsx#BotModelFixCard"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "model|modelProblem"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-model-section.tsx#BotModelSection"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "fresh|freshStarting|freshAnswering|freshDeciding|freshOffline|freshOutdated|freshUnconfirmed"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-fresh-start-sheet.tsx#BotFreshStartContent"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "freshDone"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-timeline.tsx#BotChatTimeline"
+      },
+      "status": "not-started"
+    },
+    {
       "board": "IOSBotRoutine",
       "state": {
         "platform": "ios",
@@ -17417,6 +17310,130 @@
       },
       "status": "implemented",
       "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Project brief versions"
+    },
+    {
+      "board": "PhoneTerminals",
+      "state": {
+        "platform": "ios",
+        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
+        "scroll": "top|scrolled"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "PhoneTerminals",
+      "state": {
+        "platform": "android",
+        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
+        "scroll": "top|scrolled"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "SpaceMark",
+      "state": {
+        "platform": "ios|desk",
+        "space": "sigo|edgex-web|acme-app|explainers|media|service-api|relay",
+        "quiet": "true|false"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "SpaceMark",
+      "state": {
+        "platform": "android",
+        "space": "sigo|edgex-web|acme-app|explainers|media|service-api|relay",
+        "quiet": "true|false"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IPadSplit",
+      "state": {
+        "state": "agent|keyboard|terminal|whole|changes|bots|calm|offline|spaces|compose|search"
+      },
+      "platform": "ipad",
+      "target": {
+        "component": "apps/mobile/src/split/split-shell.tsx#SplitShell"
+      },
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "state": "bots"
+          },
+          "what": "Without known Bots, the list shows Could not load your Bots with Try again when a computer did not answer, and Open a computer to see its Bots when this device cannot open what the computer saved",
+          "reason": "The board has no failed state. An empty list must mean that there are no Bots, not that they did not load."
+        }
+      ]
+    },
+    {
+      "board": "IPadPortrait",
+      "state": {
+        "state": "agent|keyboard|terminal|whole|changes|bots|calm|offline|spaces|compose|search"
+      },
+      "platform": "ipad",
+      "target": {
+        "component": "apps/mobile/src/split/split-shell.tsx#SplitShell"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "DuoClosed",
+      "state": {
+        "state": "terminals|question|terminal|bots|compose"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DuoOpen",
+      "state": {
+        "state": "question|book|terminal|whole|bots|calm|spaces|compose"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DuoUpright",
+      "state": {
+        "state": "terminals|question|laptop|laptopTerminal"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DuoColumn",
+      "state": {
+        "page": "terminals|bots|agent|wide|whole",
+        "calm": "false|true"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "PhoneTabs",
+      "state": {
+        "platform": "ios",
+        "tab": "terminals|bots|tasks",
+        "tasks": "false",
+        "side": "true"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
     }
   ]
 }

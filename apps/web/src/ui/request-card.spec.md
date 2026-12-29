@@ -36,6 +36,7 @@ What an agent asks, with its options: above the message field in [ChatThread](./
 | `question`    | `answers.question`         | `useRequestAnswers` keeps the answers and sends them once, after the last |
 | `options`     | `answers.question.options` |                                                                           |
 | `textScale`   | —                          | Phones only                                                               |
+| `keys`        | —                          | iPad only                                                                 |
 
 `keys` is false while a message is being written: a digit belongs to it.
 

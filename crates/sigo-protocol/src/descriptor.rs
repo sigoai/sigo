@@ -2,10 +2,12 @@
 //! powering descriptor-driven `sigo api <procedure>` calls (ADR-0072).
 
 use std::collections::{BTreeMap, HashMap};
+use std::io::Read as _;
 use std::sync::OnceLock;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD as BASE64_STD, URL_SAFE as BASE64_URL};
+use flate2::read::ZlibDecoder;
 use prost::Message as _;
 use prost::encoding::{WireType, decode_key, decode_varint, encode_key, encode_varint};
 use prost_types::field_descriptor_proto::{Label, Type as FieldType};
@@ -23,9 +25,17 @@ use scalar::{
     read_length_delimited, skip_unknown_field, u64_to_json,
 };
 
-/// Binary `FileDescriptorSet` compiled from all `proto/sigo/**/*.proto` definitions at build time.
-pub const FILE_DESCRIPTOR_SET_BYTES: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/file_descriptor_set.bin"));
+/// Zlib-compressed `FileDescriptorSet` compiled from the public `proto/sigo/**/*.proto` definitions at
+/// build time.
+const COMPRESSED_FILE_DESCRIPTOR_SET: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/file_descriptor_set.bin.zz"));
+
+/// Binary `FileDescriptorSet` that the executable carries.
+fn embedded_descriptor_set() -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    ZlibDecoder::new(COMPRESSED_FILE_DESCRIPTOR_SET).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
 
 const MAX_MESSAGE_DEPTH: usize = 64;
 const MAX_JS_SAFE_INTEGER_U64: u64 = (1u64 << 53) - 1;
@@ -133,12 +143,12 @@ impl DescriptorRegistry {
     /// Returns the lazily initialized global descriptor registry embedded from `proto/`.
     #[expect(
         clippy::expect_used,
-        reason = "build.rs encodes these bytes from a compiled FileDescriptorSet, so decoding cannot fail"
+        reason = "build.rs compresses these bytes from a compiled FileDescriptorSet, so decoding cannot fail"
     )]
     pub fn load() -> &'static Self {
         GLOBAL_REGISTRY.get_or_init(|| {
-            Self::from_bytes(FILE_DESCRIPTOR_SET_BYTES)
-                .expect("embedded FileDescriptorSet must decode cleanly")
+            let bytes = embedded_descriptor_set().expect("embedded descriptors must decompress");
+            Self::from_bytes(&bytes).expect("embedded FileDescriptorSet must decode cleanly")
         })
     }
 
@@ -776,7 +786,7 @@ mod tests {
 
     #[test]
     fn embedded_descriptor_omits_source_info_external_imports_and_internal_runtime() {
-        let fds = FileDescriptorSet::decode(FILE_DESCRIPTOR_SET_BYTES).unwrap();
+        let fds = FileDescriptorSet::decode(embedded_descriptor_set().unwrap().as_slice()).unwrap();
         assert_ne!(fds.file, Vec::<prost_types::FileDescriptorProto>::new());
         for file in &fds.file {
             assert!(

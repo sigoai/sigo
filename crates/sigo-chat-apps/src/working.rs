@@ -10,6 +10,8 @@ pub(crate) use store::Stop;
 
 use std::{collections::HashSet, time::Duration};
 
+use sigo_types::BoxFuture;
+
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use sigo_types::id::{ConversationId, TurnId};
 use tokio::time::Instant;
@@ -420,82 +422,86 @@ impl<'a> Follower<'a> {
 
     /// Sends the card. One that may be there already comes back with its message, because the key
     /// is the same, and shows what it did before.
-    async fn send(&mut self, face: Face, first: bool) -> Result<bool> {
-        let (context, connection) = (self.context, self.connection);
-        context.store.current(connection).await?;
-        // Whoever stops waits for a send that has begun, until its message is saved.
-        let _sending = connection.sending.read().await;
-        if first {
-            let begin = context
-                .store
-                .begin_card(&connection.id, &self.turn, self.begun_ms);
-            begin.await?;
-        }
-        let Some(part) = connection.platform.working(&face, &self.turn.id) else {
-            return self.give_up().await;
-        };
-        let (thread, reply) = match &self.turn.place {
-            Place::Direct => (None, None),
-            Place::Group {
-                chat_thread,
-                answers,
-                ..
-            } => (chat_thread.as_ref(), answers.as_ref()),
-        };
-        let sent = self
-            .connection
-            .platform
-            .show(Outbound {
-                chat: &self.turn.chat,
-                thread,
-                reply,
-                part: &part,
-                key: &SendKey::working(&self.turn.id),
-            })
-            .await;
-        let card = |message| Card {
-            message,
-            begun_ms: self.begun_ms,
-        };
-        match sent {
-            Ok(message) => {
-                #[cfg(feature = "test-support")]
-                connection.pause(Boundary::CardSent).await;
-                self.turn.card = Some(card(Some(message.clone())));
-                let saved = context
+    fn send(&mut self, face: Face, first: bool) -> BoxFuture<'_, Result<bool>> {
+        Box::pin(async move {
+            let (context, connection) = (self.context, self.connection);
+            context.store.current(connection).await?;
+            // Whoever stops waits for a send that has begun, until its message is saved.
+            let _sending = connection.sending.read().await;
+            if first {
+                let begin = context
                     .store
-                    .card_sent(&connection.id, &self.turn.id, &message);
-                saved.await?;
-                if first {
-                    self.is_shown(face);
+                    .begin_card(&connection.id, &self.turn, self.begun_ms);
+                begin.await?;
+            }
+            let Some(part) = connection.platform.working(&face, &self.turn.id) else {
+                return self.give_up().await;
+            };
+            let (thread, reply) = match &self.turn.place {
+                Place::Direct => (None, None),
+                Place::Group {
+                    chat_thread,
+                    answers,
+                    ..
+                } => (chat_thread.as_ref(), answers.as_ref()),
+            };
+            let sent = self
+                .connection
+                .platform
+                .show(Outbound {
+                    chat: &self.turn.chat,
+                    thread,
+                    reply,
+                    part: &part,
+                    key: &SendKey::working(&self.turn.id),
+                })
+                .await;
+            let card = |message| Card {
+                message,
+                begun_ms: self.begun_ms,
+            };
+            match sent {
+                Ok(message) => {
+                    #[cfg(feature = "test-support")]
+                    connection.pause(Boundary::CardSent).await;
+                    self.turn.card = Some(card(Some(message.clone())));
+                    let saved = context
+                        .store
+                        .card_sent(&connection.id, &self.turn.id, &message);
+                    saved.await?;
+                    if first {
+                        self.is_shown(face);
+                    }
+                    Ok(false)
                 }
-                Ok(false)
+                Err(Error::Refused) => self.give_up().await,
+                // The chat app answered, and there is no card. The answer of the turn may come before the next
+                // try, and then nothing is left to settle.
+                Err(
+                    error @ (Error::RateLimited(_)
+                    | Error::TurnedOff
+                    | Error::Rejected
+                    | Error::UnknownAccount),
+                ) if first => {
+                    self.give_up().await?;
+                    Err(error)
+                }
+                Err(error) => {
+                    self.turn.card = Some(card(None));
+                    Err(error)
+                }
             }
-            Err(Error::Refused) => self.give_up().await,
-            // The chat app answered, and there is no card. The answer of the turn may come before the next
-            // try, and then nothing is left to settle.
-            Err(
-                error @ (Error::RateLimited(_)
-                | Error::TurnedOff
-                | Error::Rejected
-                | Error::UnknownAccount),
-            ) if first => {
-                self.give_up().await?;
-                Err(error)
-            }
-            Err(error) => {
-                self.turn.card = Some(card(None));
-                Err(error)
-            }
-        }
+        })
     }
 
-    async fn give_up(&mut self) -> Result<bool> {
-        let store = &self.context.store;
-        store
-            .forget_card(&self.connection.id, &self.turn.id)
-            .await?;
-        self.turn.card = None;
-        Ok(true)
+    fn give_up(&mut self) -> BoxFuture<'_, Result<bool>> {
+        Box::pin(async move {
+            let store = &self.context.store;
+            store
+                .forget_card(&self.connection.id, &self.turn.id)
+                .await?;
+            self.turn.card = None;
+            Ok(true)
+        })
     }
 }

@@ -184,7 +184,7 @@ impl TurnEngine {
         let _ = self
             .supervisor
             .spawn_task(Box::pin(async move {
-                Box::pin(engine.execute_turn_async(turn, retry_item_id, None)).await;
+                engine.execute_turn_async(turn, retry_item_id, None).await;
             }))
             .await;
     }
@@ -341,27 +341,29 @@ impl TurnEngine {
     }
 
     /// Runs a turn until it ends or waits for a person, then lets a wake-up that waited for it in.
-    pub(super) async fn execute_turn_async(
+    pub(super) fn execute_turn_async(
         &self,
         initial_turn: TurnRecord,
         retry_item_id: Option<ConversationItemId>,
         preapproved_call_id: Option<ToolCallId>,
-    ) {
-        let bot = initial_turn.bot_id.clone();
-        let conversation = initial_turn.conversation_id.clone();
-        let turn = initial_turn.id.clone();
-        Box::pin(self.run_turn(initial_turn, retry_item_id, preapproved_call_id)).await;
-        if self
-            .turn_progress(&turn)
-            .await
-            .is_ok_and(|now| now.finished_at.is_some())
-        {
-            self.overheard.forget(&turn);
-        }
-        self.release_slot(&bot, &conversation).await;
-        if let Ok(work) = &self.ports.local_tasks {
-            work.attempts.look_again();
-        }
+    ) -> sigo_types::BoxFuture<'_, ()> {
+        Box::pin(async move {
+            let bot = initial_turn.bot_id.clone();
+            let conversation = initial_turn.conversation_id.clone();
+            let turn = initial_turn.id.clone();
+            Box::pin(self.run_turn(initial_turn, retry_item_id, preapproved_call_id)).await;
+            if self
+                .turn_progress(&turn)
+                .await
+                .is_ok_and(|now| now.finished_at.is_some())
+            {
+                self.overheard.forget(&turn);
+            }
+            self.release_slot(&bot, &conversation).await;
+            if let Ok(work) = &self.ports.local_tasks {
+                work.attempts.look_again();
+            }
+        })
     }
 
     async fn register_turn(

@@ -2,6 +2,7 @@
 //!
 //! Every action looks again before it presses a key, so an answer to something that is gone fails.
 
+use sigo_types::BoxFuture;
 use sigo_types::id::{ChatPanelId, ChatRequestId, ChatRowId, ChatSendId, CliSessionId};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -204,83 +205,88 @@ impl Session {
 
     // --- Looking ---
 
-    pub(crate) async fn refresh(&mut self) {
-        let host = Arc::clone(&self.host);
-        let Some(mut facts) = host
-            .port
-            .facts(&self.terminal)
-            .await
-            .filter(|facts| facts.live)
-        else {
-            return self.show_nothing(ChatUnavailableReason::NoTerminal, "This terminal has ended");
-        };
-        // Until the agent reports that it went on, it does what the answer let it do.
-        if facts.blocked()
-            && self
-                .done_with
-                .as_ref()
-                .is_some_and(|(_, since)| *since == facts.state_ms)
-        {
-            facts.state = Some(AgentStatusState::Working);
-        }
-        let paint = host.port.paint(&self.terminal).await;
-        // One miss changes nothing yet: what was seen last belongs together, and `look_again` brings the next look.
-        let missed = std::mem::replace(&mut self.missed, paint.is_none());
-        if paint.is_none() && !missed && self.seen.is_some() {
-            return;
-        }
-        self.facts = facts;
-        self.screen = Arc::new(Screen::parse(paint.as_deref().unwrap_or_default()));
-        if self.facts.remote_machine {
-            return self.show_nothing(
-                ChatUnavailableReason::NotReadable,
-                "Chat is not available for terminals on a remote machine yet",
-            );
-        }
-        let Some(app) = self.facts.app.as_deref() else {
-            return self.show_nothing(
-                ChatUnavailableReason::NoAgent,
-                "Regular terminals have no chat history",
-            );
-        };
-        let Some(adapter) = adapter(app) else {
-            return self.show_nothing(
-                ChatUnavailableReason::NoAgent,
-                "Chat is not available for this agent yet",
-            );
-        };
-        if self.missed {
-            return self.show_nothing(
-                ChatUnavailableReason::NotReadable,
-                "Sigo cannot read this terminal's whole screen. Open the terminal instead.",
-            );
-        }
-        self.adapter = Some(adapter);
-        let files = self.files.take();
-        let (facts, screen) = (self.facts.clone(), Arc::clone(&self.screen));
-        let done_with = self.done_with.as_ref().map(|(id, _)| id.clone());
-        let read = self.host.readers.read(move |stops| {
-            let mut files = match files {
-                Some(files) if std::ptr::eq(files.adapter, adapter) && files.pid == facts.pid => {
-                    files
-                }
-                _ => Files::new(adapter, &host.paths, &facts),
+    pub(crate) fn refresh(&mut self) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            let host = Arc::clone(&self.host);
+            let Some(mut facts) = host
+                .port
+                .facts(&self.terminal)
+                .await
+                .filter(|facts| facts.live)
+            else {
+                return self
+                    .show_nothing(ChatUnavailableReason::NoTerminal, "This terminal has ended");
             };
-            let seen = files.look(
-                &facts,
-                &screen,
-                done_with.as_ref().map(ChatRequestId::as_str),
-                stops,
-            );
-            (files, seen)
-        });
-        // It fails only while the Host daemon stops.
-        let Some((files, seen)) = read.await else {
-            return;
-        };
-        self.files = Some(files);
-        self.nothing = None;
-        self.take_in(adapter, seen);
+            // Until the agent reports that it went on, it does what the answer let it do.
+            if facts.blocked()
+                && self
+                    .done_with
+                    .as_ref()
+                    .is_some_and(|(_, since)| *since == facts.state_ms)
+            {
+                facts.state = Some(AgentStatusState::Working);
+            }
+            let paint = host.port.paint(&self.terminal).await;
+            // One miss changes nothing yet: what was seen last belongs together, and `look_again` brings the next look.
+            let missed = std::mem::replace(&mut self.missed, paint.is_none());
+            if paint.is_none() && !missed && self.seen.is_some() {
+                return;
+            }
+            self.facts = facts;
+            self.screen = Arc::new(Screen::parse(paint.as_deref().unwrap_or_default()));
+            if self.facts.remote_machine {
+                return self.show_nothing(
+                    ChatUnavailableReason::NotReadable,
+                    "Chat is not available for terminals on a remote machine yet",
+                );
+            }
+            let Some(app) = self.facts.app.as_deref() else {
+                return self.show_nothing(
+                    ChatUnavailableReason::NoAgent,
+                    "Regular terminals have no chat history",
+                );
+            };
+            let Some(adapter) = adapter(app) else {
+                return self.show_nothing(
+                    ChatUnavailableReason::NoAgent,
+                    "Chat is not available for this agent yet",
+                );
+            };
+            if self.missed {
+                return self.show_nothing(
+                    ChatUnavailableReason::NotReadable,
+                    "Sigo cannot read this terminal's whole screen. Open the terminal instead.",
+                );
+            }
+            self.adapter = Some(adapter);
+            let files = self.files.take();
+            let (facts, screen) = (self.facts.clone(), Arc::clone(&self.screen));
+            let done_with = self.done_with.as_ref().map(|(id, _)| id.clone());
+            let read = self.host.readers.read(move |stops| {
+                let mut files = match files {
+                    Some(files)
+                        if std::ptr::eq(files.adapter, adapter) && files.pid == facts.pid =>
+                    {
+                        files
+                    }
+                    _ => Files::new(adapter, &host.paths, &facts),
+                };
+                let seen = files.look(
+                    &facts,
+                    &screen,
+                    done_with.as_ref().map(ChatRequestId::as_str),
+                    stops,
+                );
+                (files, seen)
+            });
+            // It fails only while the Host daemon stops.
+            let Some((files, seen)) = read.await else {
+                return;
+            };
+            self.files = Some(files);
+            self.nothing = None;
+            self.take_in(adapter, seen);
+        })
     }
 
     fn show_nothing(&mut self, reason: ChatUnavailableReason, text: &'static str) {

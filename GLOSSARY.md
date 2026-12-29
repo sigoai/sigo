@@ -284,10 +284,6 @@ _Avoid_: Usage, quota, rate limit, credits, AI usage
 The cross-computer list of agents grouped in priority order: `Pinned`, `Needs you` (including `Error`), `Done`, `Working`, `Idle`, and `Snoozed` (collapsed by default at the end of `Inbox`). Agents with panes appear as top-level rows with sub-agents nested beneath their parent; ordinary terminals live in `Spaces`. Tasks from every Workspace I belong to also appear as rows, placed per person and labeled with their Workspace key: a review request naming me, a delegation request for my Bot, or a failed attempt on my Task goes to `Needs you`, my active Tasks to `Working`, and my newly accepted Tasks to `Done` ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: Pending items (as the name of the Inbox view or notification channel)
 
-**Home**:
-The first tab of the phone and tablet app: what waits for me, the longest wait as a card that is answered there. The desktop app has no Home: its sidebar lists what needs me under `Agents` ([Design Decision 0177](./docs/design/decisions/0177-the-phone-follows-the-same-line.md), [Design Decision 0179](./docs/design/decisions/0179-tabs-on-top-places-and-agents.md)).
-_Avoid_: Dashboard, Start page, Bot home (that is the panel of one Bot)
-
 **Done**:
 An agent that finished its current turn and has not yet been viewed by the user. Viewing that turn on any client moves the agent to `Idle`.
 _Avoid_: Completed
@@ -620,15 +616,15 @@ _Avoid_: Dependency, reference, outdated (as a state of an Explainer)
 ### Bots
 
 **Bot**:
-A persistent digital teammate owned by one account, with a name, avatar, soul (`SOUL.md`), and bot memory (`MEMORY.md`), running on one of its owner's environments (local or cloud), added to a Workspace when a Task there is first assigned to it. It supervises the work on the Tasks assigned to it: it dispatches them to agents, answers for its owner, checks results, and asks for decisions on the Task. With its owner it has a **Main conversation** for what spans Tasks, a **Task conversation** on each Task assigned to it, and any **Side conversations** the owner starts. Sigo makes a person's first Bot on a computer the first time one is needed ([Design Decision 0049](./docs/design/decisions/0049-bot-model.md); [ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md) and [ADR-0118](./docs/adr/0118-a-bot-from-the-first-use-and-trust-in-steps.md), not implemented yet).
+A persistent digital teammate owned by one account, with a name, avatar, soul (`SOUL.md`), and bot memory (`MEMORY.md`), running on one of its owner's environments (local or cloud), added to a Workspace when a Task there is first assigned to it. It supervises the work on the Tasks assigned to it: it dispatches them to agents, answers for its owner, checks results, and asks for decisions on the Task. With its owner it has a **Main conversation** and a **Routine conversation** for each started hit. **Task conversations** and **Side conversations** are proposed. Sigo makes a person's first Bot on a computer the first time one is needed ([Design Decision 0049](./docs/design/decisions/0049-bot-model.md); [ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md) and [ADR-0118](./docs/adr/0118-a-bot-from-the-first-use-and-trust-in-steps.md), not implemented yet).
 _Avoid_: Local bot, cloud bot (as distinct bot types), robot, owner bot
 
 **Bot conversation**:
-A conversation between a bot and its owner. A Bot has one **Main conversation**, a **Routine conversation** for each started hit, a **Task conversation** for each Task assigned to it, and any number of **Side conversations**. Each keeps its own context and runs its own turns, and none waits for another. A Bot conversation need not belong to a Task, but work always does: in every one of them the Bot causes work only by creating, changing or assigning a Task. Other people talk to the bot in **Outside conversations** ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), Task conversations are still proposed).
+A conversation between a bot and its owner. A Bot has one **Main conversation** and a **Routine conversation** for each **Routine hit** that starts. The proposed **Task conversation** belongs to one assigned Task. The proposed **Side conversations** let the owner start a separate conversation for each topic. Each keeps its own context and runs its own turns, and none waits for another. A Bot conversation need not belong to a Task, but work always does: in every one of them the Bot causes work only by creating, changing or assigning a Task. Other people talk to the bot in **Outside conversations** ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), Side and Task conversations are still proposed).
 _Avoid_: Thread (comments and chat apps have threads), bot session, chat room, home conversation (**Bot home** is the panel beside it)
 
 **Main conversation**:
-The **Bot conversation** that exists with the Bot and never ends, for what spans Tasks and for what has no other place: taking in work, plans, reports, settings cards, and the owner's direct chat in a **Chat app**. The Bot page opens on it, so the owner never has to choose where to speak. What the owner says here about a Task is written to the Task ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet).
+The **Bot conversation** that exists with the Bot and never ends, for what spans Tasks and for what has no other place: taking in work, plans, reports, settings cards, and the owner's direct chat in a **Chat app**. The Bot page opens on it, so the owner never has to choose where to speak. Writing what the owner says here about a Task back to that Task is proposed ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet).
 _Avoid_: Home conversation, default thread, general chat
 
 **Side conversation**:
@@ -652,7 +648,7 @@ One wake-to-idle reasoning cycle in which a bot processes a user message, trigge
 _Avoid_: Run, Attempt (an agent's go at a Task), fiber, thread run
 
 **Task turn**:
-A **Bot turn** in a **Task conversation**, started by an event of the Task's **Attempt** or by a comment or a message of the Bot's owner. It reads that conversation and the Task as it is now, never another conversation or another Task, and leaves what it decided on the Task with a reason. Tasks do not wait for each other's turns ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet: today such a turn runs inside the one Bot conversation).
+A **Bot turn** in a **Task conversation**, started by an event of the Task's **Attempt** or by a comment or a message of the Bot's owner. It reads that conversation and the Task as it is now, never another conversation or another Task, and leaves what it decided on the Task with a reason. Tasks do not wait for each other's turns ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet: today such a turn runs in the Main conversation).
 _Avoid_: Task thread (the thread is the Task page), sub-session, wake (as the name of the turn)
 
 **Live reply**:
@@ -668,7 +664,7 @@ Facts, preferences, and project conventions maintained per bot in `MEMORY.md`, s
 _Avoid_: Owner profile, shared profile
 
 **Bot model**:
-The model a Bot thinks with, chosen per Bot: a coding plan, or a model from a model provider connected on the Bot's environment. A new Bot starts with the best ready coding plan on its environment. Every Routine uses its Bot model ([ADR-0057](./docs/adr/0057-bots-answer-only-with-a-real-model.md), [ADR-0070](./docs/adr/0070-model-providers-and-verified-api-keys.md)).
+The model a Bot thinks with, chosen per Bot: a coding plan, or a model from a model provider connected on the Bot's environment. A new Bot starts with the best ready coding plan on its environment. A **Routine turn** uses it too ([ADR-0057](./docs/adr/0057-bots-answer-only-with-a-real-model.md), [ADR-0070](./docs/adr/0070-model-providers-and-verified-api-keys.md), [ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md)).
 _Avoid_: Brain slot (in UI)
 
 **Model provider**:
@@ -708,7 +704,7 @@ A person ending the loan of a **Lent terminal**. The Task is assigned to the per
 _Avoid_: Revoke, reclaim, detach
 
 **Decision card**:
-A structured prompt on the Task it is about, or in the **Bot conversation** it came from when it is about no Task (also surfaced in `Agents` on the desktop and on `Home` on the phone; [ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet: today every card is in the bot conversation), requiring an explicit human decision of one of three kinds: `Question`, `Guardrail`, or `Review` (a **Review request**). Each names exactly one person who may answer it, and a Bot never answers a `Guardrail` or a `Review`. A failure that needs a person is a `Question` that states what failed and offers the next steps; it is shown in the error style and is not a fourth kind ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). Answering on any trusted device settles the card everywhere; invalidated premises mark it `Expired`.
+A structured prompt on the Task it is about, or in the **Bot conversation** it came from when it is about no Task (also surfaced in `Agents` on the desktop and under `Bots` on the phone; [ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet: today every card is in the bot conversation), requiring an explicit human decision of one of three kinds: `Question`, `Guardrail`, or `Review` (a **Review request**). Each names exactly one person who may answer it, and a Bot never answers a `Guardrail` or a `Review`. A failure that needs a person is a `Question` that states what failed and offers the next steps; it is shown in the error style and is not a fourth kind ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). Answering on any trusted device settles the card everywhere; invalidated premises mark it `Expired`.
 _Avoid_: Approval, proposal, Error card (as a kind), request card (reserved for terminal `Request`)
 
 **Settings card**:
@@ -743,18 +739,24 @@ The compact index of enabled skill names and descriptions included in a bot's pr
 _Avoid_: Skill list
 
 **Routine**:
-A standing job owned by a bot pairing one trigger with natural-language instructions for the bot to evaluate and act on when the trigger fires. User-facing settings group these under **`Triggers and automations`** ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md)).
-_Avoid_: Cron job, strategy, background script
-
-**Routine hit**:
-One occurrence of a Routine, due to a Trigger or `Start now`. A hit keeps its original due time and the outcome of its first turn.
-
-**Routine conversation**:
-A private Bot conversation for one Routine hit. Its first turn is the **Routine turn**. The Bot reads the owner's instructions and Sigo's trigger details. The final reply becomes the report ([ADR-0122](./docs/adr/0122-routine-conversations.md)).
+A standing instruction of a Bot's owner, paired with one **Trigger**: at each **Routine hit** the Bot reads it in a new **Routine conversation** and reports there. A Routine starts no agent by itself; work it leads to is a Task. User-facing settings group these under **`Triggers and automations`** ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md); [ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md)).
+_Avoid_: Cron job, strategy, background script, scheduled task
 
 **Trigger**:
 The event source that wakes a routine: a `Schedule`, a deterministic `Condition` (evaluated without calling a model and armed with hysteresis), or an inbound `Webhook`.
 _Avoid_: Watcher, listener
+
+**Routine hit**:
+One firing of a Routine's **Trigger** or one request to `Start now`, counted once however often it is delivered. A hit keeps its original due time. It can be waiting or working and ends in exactly one way: it reported, had nothing to report, failed, or was superseded by a newer hit ([ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md)).
+_Avoid_: Run, execution, job, tick, fire (as a noun)
+
+**Routine conversation**:
+The **Bot conversation** that one **Routine hit** starts, with a clean context and seen by the Bot's owner only, who can answer in it. What the Bot may do there follows the Trigger: a `Webhook` call is always untrusted, and one without a signature check can only propose a Task ([ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md)).
+_Avoid_: Run log, run session, automation thread
+
+**Routine turn**:
+The **Bot turn** that a **Routine hit** starts, the first of its **Routine conversation**. It reads the owner's instructions and Sigo's trigger details. Its last reply is what the hit reported ([ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md)).
+_Avoid_: Run, wake (as the name of the turn), background run
 
 **Connector**:
 The definition of an external service type integrated with bots (such as GitHub, Linear, Sentry, or an owner-added remote MCP server), declaring its authentication flow, tool manifest, and each tool's effect class (`read`, `secret read`, `own write`, or `external send`).

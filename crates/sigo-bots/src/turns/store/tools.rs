@@ -6,6 +6,7 @@ use super::{
     query_tool_call, recompute_needs_you_count_tx, short_hex_12, truncate_preview,
 };
 use rusqlite::params;
+use sigo_types::BoxFuture;
 use sigo_types::id::{BotId, DecisionCardId, ToolCallId, TurnId};
 
 impl TurnStore {
@@ -316,39 +317,41 @@ impl TurnStore {
         self.sqlite.write_async(append).await
     }
 
-    pub async fn open_decision_card(
-        &self,
-        bot_id: &BotId,
-        kind: &str,
-        intent_hash: &str,
-        payload: &Value,
+    pub fn open_decision_card<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+        kind: &'a str,
+        intent_hash: &'a str,
+        payload: &'a Value,
         expires_at: Option<i64>,
         now_ms: i64,
-    ) -> Result<Option<OpenDecisionCardOutcome>, StoreError> {
-        let bot_id = bot_id.to_owned();
-        let kind = kind.to_owned();
-        let intent_hash = intent_hash.to_owned();
-        let payload = payload.clone();
-        self.sqlite
-            .write_async(move |conn| {
-                let tx = conn.unchecked_transaction()?;
-                if query_bot_by_id(&tx, &bot_id)?.is_none() {
-                    return Ok(None);
-                }
-                let opened = super::open_card_tx(
-                    &tx,
-                    &bot_id,
-                    &crate::store::main_conversation(&tx, &bot_id)?,
-                    &kind,
-                    &intent_hash,
-                    &payload,
-                    expires_at,
-                    now_ms,
-                )?;
-                tx.commit()?;
-                Ok(Some(opened))
-            })
-            .await
+    ) -> BoxFuture<'a, Result<Option<OpenDecisionCardOutcome>, StoreError>> {
+        Box::pin(async move {
+            let bot_id = bot_id.to_owned();
+            let kind = kind.to_owned();
+            let intent_hash = intent_hash.to_owned();
+            let payload = payload.clone();
+            self.sqlite
+                .write_async(move |conn| {
+                    let tx = conn.unchecked_transaction()?;
+                    if query_bot_by_id(&tx, &bot_id)?.is_none() {
+                        return Ok(None);
+                    }
+                    let opened = super::open_card_tx(
+                        &tx,
+                        &bot_id,
+                        &crate::store::main_conversation(&tx, &bot_id)?,
+                        &kind,
+                        &intent_hash,
+                        &payload,
+                        expires_at,
+                        now_ms,
+                    )?;
+                    tx.commit()?;
+                    Ok(Some(opened))
+                })
+                .await
+        })
     }
 
     /// Settles a pending card whose answer can no longer apply, keeping the reason for the user.

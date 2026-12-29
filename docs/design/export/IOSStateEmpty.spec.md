@@ -3,7 +3,7 @@
 # State · Welcome and sign-in (IOSStateEmpty)
 
 - Source: [IOSStateEmpty.dc.html](../IOSStateEmpty.dc.html)
-- Source hash: `sha256:af43b8b31c721a80`
+- Source hash: `sha256:0b37c416c5f7a1ae`
 - Page title: iOS · Welcome
 - Group: iOS states
 - Preview size: 390 × 844

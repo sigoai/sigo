@@ -3,6 +3,7 @@
 //! Every crate in the workspace reads and writes `environment.sqlite` exclusively through
 //! [`EnvironmentStore`] and its [`ENVIRONMENT_SCHEMA_PLAN`].
 
+use sigo_types::BoxFuture;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -401,10 +402,10 @@ impl EnvironmentStore {
     }
 
     /// Reads the persisted `environment.id` without creating any files.
-    pub async fn read_environment_id(
+    pub fn read_environment_id(
         &self,
-    ) -> Result<Option<EnvironmentId>, EnvironmentStoreError> {
-        self.read(Self::environment_id).await
+    ) -> BoxFuture<'_, Result<Option<EnvironmentId>, EnvironmentStoreError>> {
+        Box::pin(async move { self.read(Self::environment_id).await })
     }
 
     fn environment_id(conn: &Connection) -> Result<Option<EnvironmentId>, EnvironmentStoreError> {
@@ -426,31 +427,33 @@ impl EnvironmentStore {
     ///
     /// Adopts a valid UUID from `<state_dir>/local-environment-id` when present so an unlinked
     /// Local workbench Environment ID stays stable across account linking.
-    pub async fn load_or_create_environment_id(
+    pub fn load_or_create_environment_id(
         &self,
-    ) -> Result<EnvironmentId, EnvironmentStoreError> {
-        if let Some(existing) = self.read_environment_id().await? {
-            return Ok(existing);
-        }
+    ) -> BoxFuture<'_, Result<EnvironmentId, EnvironmentStoreError>> {
+        Box::pin(async move {
+            if let Some(existing) = self.read_environment_id().await? {
+                return Ok(existing);
+            }
 
-        let seed = self
-            .read_local_environment_id_file()
+            let seed = self
+                .read_local_environment_id_file()
+                .await
+                .unwrap_or_else(new_environment_id);
+
+            self.write(move |conn| {
+                conn.execute(
+                    "INSERT OR IGNORE INTO environment (singleton, id) VALUES (1, ?1)",
+                    params![seed.as_str()],
+                )?;
+                conn.query_row(
+                    "SELECT id FROM environment WHERE singleton = 1",
+                    [],
+                    |row| sigo_store::row_id(row, 0),
+                )
+                .map_err(EnvironmentStoreError::from)
+            })
             .await
-            .unwrap_or_else(new_environment_id);
-
-        self.write(move |conn| {
-            conn.execute(
-                "INSERT OR IGNORE INTO environment (singleton, id) VALUES (1, ?1)",
-                params![seed.as_str()],
-            )?;
-            conn.query_row(
-                "SELECT id FROM environment WHERE singleton = 1",
-                [],
-                |row| sigo_store::row_id(row, 0),
-            )
-            .map_err(EnvironmentStoreError::from)
         })
-        .await
     }
 
     async fn read_local_environment_id_file(&self) -> Option<EnvironmentId> {
@@ -495,29 +498,31 @@ impl EnvironmentStore {
     }
 
     /// Reads `relay_identity` without creating any files.
-    pub async fn read_relay_identity(
+    pub fn read_relay_identity(
         &self,
-    ) -> Result<Option<StoredRelayIdentity>, EnvironmentStoreError> {
-        self.read(|conn| {
-            if !table_exists(conn, "relay_identity") {
-                return Ok(None);
-            }
-            match conn.query_row(
-                "SELECT secret, public FROM relay_identity WHERE singleton = 1",
-                [],
-                |row| {
-                    Ok(StoredRelayIdentity {
-                        secret: SecretBytes::new(row.get(0)?),
-                        public: row.get(1)?,
-                    })
-                },
-            ) {
-                Ok(row) => Ok(Some(row)),
-                Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-                Err(err) => Err(EnvironmentStoreError::from(err)),
-            }
+    ) -> BoxFuture<'_, Result<Option<StoredRelayIdentity>, EnvironmentStoreError>> {
+        Box::pin(async move {
+            self.read(|conn| {
+                if !table_exists(conn, "relay_identity") {
+                    return Ok(None);
+                }
+                match conn.query_row(
+                    "SELECT secret, public FROM relay_identity WHERE singleton = 1",
+                    [],
+                    |row| {
+                        Ok(StoredRelayIdentity {
+                            secret: SecretBytes::new(row.get(0)?),
+                            public: row.get(1)?,
+                        })
+                    },
+                ) {
+                    Ok(row) => Ok(Some(row)),
+                    Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+                    Err(err) => Err(EnvironmentStoreError::from(err)),
+                }
+            })
+            .await
         })
-        .await
     }
 
     /// Reads the validated Environment P-256 identity public key (87-char base64url) without
@@ -565,23 +570,24 @@ impl EnvironmentStore {
     }
 
     /// Loads or creates the persistent ECDSA P-256 `relay_identity` keypair.
-    pub async fn load_or_create_relay_identity(
+    pub fn load_or_create_relay_identity(
         &self,
-    ) -> Result<EnvironmentSigner, EnvironmentStoreError> {
-        self.write(move |conn| {
-            let existing = conn
-                .query_row(
-                    "SELECT secret FROM relay_identity WHERE singleton = 1",
-                    [],
-                    |row| row.get(0).map(SecretBytes::new),
-                )
-                .ok();
-            if let Some(secret) = existing {
-                return Ok(EnvironmentSigner::from_pkcs8(secret.expose_secret())?);
-            }
+    ) -> BoxFuture<'_, Result<EnvironmentSigner, EnvironmentStoreError>> {
+        Box::pin(async move {
+            self.write(move |conn| {
+                let existing = conn
+                    .query_row(
+                        "SELECT secret FROM relay_identity WHERE singleton = 1",
+                        [],
+                        |row| row.get(0).map(SecretBytes::new),
+                    )
+                    .ok();
+                if let Some(secret) = existing {
+                    return Ok(EnvironmentSigner::from_pkcs8(secret.expose_secret())?);
+                }
 
-            let generated = EnvironmentSigner::generate()?;
-            conn.execute(
+                let generated = EnvironmentSigner::generate()?;
+                conn.execute(
             "INSERT OR IGNORE INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
             params![
                 generated.pkcs8_der().expose_secret(),
@@ -589,16 +595,17 @@ impl EnvironmentStore {
             ],
         )?;
 
-            let stored_secret = conn.query_row(
-                "SELECT secret FROM relay_identity WHERE singleton = 1",
-                [],
-                |row| row.get(0).map(SecretBytes::new),
-            )?;
-            Ok(EnvironmentSigner::from_pkcs8(
-                stored_secret.expose_secret(),
-            )?)
+                let stored_secret = conn.query_row(
+                    "SELECT secret FROM relay_identity WHERE singleton = 1",
+                    [],
+                    |row| row.get(0).map(SecretBytes::new),
+                )?;
+                Ok(EnvironmentSigner::from_pkcs8(
+                    stored_secret.expose_secret(),
+                )?)
+            })
+            .await
         })
-        .await
     }
 
     /// Persists an explicit `relay_identity` keypair.
@@ -631,39 +638,40 @@ impl EnvironmentStore {
 
     /// Loads (and rotates if missing or expiring within 24 hours) the `[current, previous]`
     /// static channel keys from `environment.sqlite`.
-    pub async fn load_or_rotate_channel_keys(
-        &self,
-        environment_id: &EnvironmentId,
-        identity: &EnvironmentSigner,
-    ) -> Result<StoredChannelKeyPair, EnvironmentStoreError> {
-        let environment_id = environment_id.to_owned();
-        let identity = EnvironmentSigner::from_pkcs8(identity.pkcs8_der().expose_secret())?;
-        self.write(move |conn| {
-            let now = SystemClock.now().0;
-            let pin = identity.public_key_b64u();
-            let rotate_at = now + CHANNEL_KEY_ROTATE_BEFORE_MS;
+    pub fn load_or_rotate_channel_keys<'a>(
+        &'a self,
+        environment_id: &'a EnvironmentId,
+        identity: &'a EnvironmentSigner,
+    ) -> BoxFuture<'a, Result<StoredChannelKeyPair, EnvironmentStoreError>> {
+        Box::pin(async move {
+            let environment_id = environment_id.to_owned();
+            let identity = EnvironmentSigner::from_pkcs8(identity.pkcs8_der().expose_secret())?;
+            self.write(move |conn| {
+                let now = SystemClock.now().0;
+                let pin = identity.public_key_b64u();
+                let rotate_at = now + CHANNEL_KEY_ROTATE_BEFORE_MS;
 
-            let _ = conn.execute(
-                "DELETE FROM relay_channel_keys WHERE not_after <= ?1",
-                params![now],
-            );
+                let _ = conn.execute(
+                    "DELETE FROM relay_channel_keys WHERE not_after <= ?1",
+                    params![now],
+                );
 
-            let existing = read_top_two_channel_keys(conn, pin, now)?;
-            let newest_not_after = existing.first().map_or(0, |row| row.0);
-            let newest_valid = existing
-                .first()
-                .is_some_and(|row| serde_json::from_str::<ChannelKeyCertificate>(&row.2).is_ok());
+                let existing = read_top_two_channel_keys(conn, pin, now)?;
+                let newest_not_after = existing.first().map_or(0, |row| row.0);
+                let newest_valid = existing.first().is_some_and(|row| {
+                    serde_json::from_str::<ChannelKeyCertificate>(&row.2).is_ok()
+                });
 
-            if newest_not_after <= rotate_at || !newest_valid {
-                let channel_key = EnvironmentSigner::generate()?;
-                let cert = ChannelKeyCertificate::sign(
-                    &identity,
-                    &environment_id,
-                    channel_key.public_key_b64u(),
-                    now + CHANNEL_KEY_CERTIFICATE_LIFETIME_MS,
-                )?;
-                let cert_json = serde_json::to_string(&cert)?;
-                conn.execute(
+                if newest_not_after <= rotate_at || !newest_valid {
+                    let channel_key = EnvironmentSigner::generate()?;
+                    let cert = ChannelKeyCertificate::sign(
+                        &identity,
+                        &environment_id,
+                        channel_key.public_key_b64u(),
+                        now + CHANNEL_KEY_CERTIFICATE_LIFETIME_MS,
+                    )?;
+                    let cert_json = serde_json::to_string(&cert)?;
+                    conn.execute(
                     "INSERT INTO relay_channel_keys (identity_pin, not_after, secret, certificate)
                  SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (
                      SELECT 1 FROM relay_channel_keys WHERE identity_pin = ?1 AND not_after > ?5
@@ -676,29 +684,30 @@ impl EnvironmentStore {
                         rotate_at
                     ],
                 )?;
-            }
+                }
 
-            let rows = read_top_two_channel_keys(conn, pin, now)?;
-            let mut iter = rows.into_iter();
-            let first = iter
-                .next()
-                .ok_or(EnvironmentStoreError::MissingChannelKey)?;
-            let current = StoredChannelKey {
-                not_after: first.0,
-                secret: first.1,
-                certificate: serde_json::from_str(&first.2)?,
-            };
-            let previous = iter.next().and_then(|row| {
-                let certificate = serde_json::from_str(&row.2).ok()?;
-                Some(StoredChannelKey {
-                    not_after: row.0,
-                    secret: row.1,
-                    certificate,
-                })
-            });
-            Ok(StoredChannelKeyPair { current, previous })
+                let rows = read_top_two_channel_keys(conn, pin, now)?;
+                let mut iter = rows.into_iter();
+                let first = iter
+                    .next()
+                    .ok_or(EnvironmentStoreError::MissingChannelKey)?;
+                let current = StoredChannelKey {
+                    not_after: first.0,
+                    secret: first.1,
+                    certificate: serde_json::from_str(&first.2)?,
+                };
+                let previous = iter.next().and_then(|row| {
+                    let certificate = serde_json::from_str(&row.2).ok()?;
+                    Some(StoredChannelKey {
+                        not_after: row.0,
+                        secret: row.1,
+                        certificate,
+                    })
+                });
+                Ok(StoredChannelKeyPair { current, previous })
+            })
+            .await
         })
-        .await
     }
 
     /// Reads the `account_link` row without creating any files.
@@ -776,47 +785,51 @@ impl EnvironmentStore {
     }
 
     /// Persists an explicit `account_link` row with caller-chosen timestamps.
-    pub async fn save_account_link_at(
-        &self,
-        service: &str,
-        account_id: &AccountId,
+    pub fn save_account_link_at<'a>(
+        &'a self,
+        service: &'a str,
+        account_id: &'a AccountId,
         linked_at: i64,
         unlinked_at: Option<i64>,
-        account_name: Option<&str>,
-    ) -> Result<(), EnvironmentStoreError> {
-        let service = service.to_owned();
-        let account_id = account_id.to_owned();
-        let account_name = account_name.map(str::to_owned);
-        self.write(move |conn| {
-            let trimmed_name = account_name
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty());
-            conn.execute(
-                "INSERT OR REPLACE INTO account_link
+        account_name: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), EnvironmentStoreError>> {
+        Box::pin(async move {
+            let service = service.to_owned();
+            let account_id = account_id.to_owned();
+            let account_name = account_name.map(str::to_owned);
+            self.write(move |conn| {
+                let trimmed_name = account_name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                conn.execute(
+                    "INSERT OR REPLACE INTO account_link
              (singleton, service, account_id, linked_at, unlinked_at, account_name)
              VALUES (1, ?1, ?2, ?3, ?4, ?5)",
-                params![
-                    service,
-                    account_id.as_str(),
-                    linked_at,
-                    unlinked_at,
-                    trimmed_name
-                ],
-            )?;
-            Ok(())
+                    params![
+                        service,
+                        account_id.as_str(),
+                        linked_at,
+                        unlinked_at,
+                        trimmed_name
+                    ],
+                )?;
+                Ok(())
+            })
+            .await
         })
-        .await
     }
 
     /// The name that every client shows for this Computer: the one that the Service lists it under
     /// in the linked Account, else the default name.
-    pub async fn computer_name(&self) -> String {
-        self.read_listed_name()
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or_else(|| default_environment_name(&self.state_dir))
+    pub fn computer_name(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move {
+            self.read_listed_name()
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| default_environment_name(&self.state_dir))
+        })
     }
 
     async fn read_listed_name(&self) -> Result<Option<String>, EnvironmentStoreError> {
@@ -858,19 +871,20 @@ impl EnvironmentStore {
 
     /// Marks the active `account_link` row as ended using CAS semantics on
     /// `(service, account_id, linked_at)`. Returns `true` if a row was updated.
-    pub async fn mark_account_link_ended_cas(
-        &self,
-        service: &str,
-        account_id: &AccountId,
+    pub fn mark_account_link_ended_cas<'a>(
+        &'a self,
+        service: &'a str,
+        account_id: &'a AccountId,
         linked_at: i64,
         ended: EndedLink,
-    ) -> Result<bool, EnvironmentStoreError> {
-        if !tokio::fs::try_exists(self.db_path()).await.unwrap_or(false) {
-            return Ok(false);
-        }
-        let service = service.to_owned();
-        let account_id = account_id.to_owned();
-        self.write(move |conn| {
+    ) -> BoxFuture<'a, Result<bool, EnvironmentStoreError>> {
+        Box::pin(async move {
+            if !tokio::fs::try_exists(self.db_path()).await.unwrap_or(false) {
+                return Ok(false);
+            }
+            let service = service.to_owned();
+            let account_id = account_id.to_owned();
+            self.write(move |conn| {
         let updated = conn.execute(
             "UPDATE account_link SET unlinked_at = ?1, superseded = ?5
              WHERE singleton = 1 AND service = ?2 AND account_id = ?3 AND linked_at = ?4 AND unlinked_at IS NULL",
@@ -884,14 +898,15 @@ impl EnvironmentStore {
         )?;
         Ok(updated > 0)
     }).await
+        })
     }
 
     /// Reads a combined read-only snapshot of `environment`, `account_link`, and `relay_identity`
     /// without creating or mutating any database files.
-    pub async fn read_link_snapshot(
+    pub fn read_link_snapshot(
         &self,
-    ) -> Result<Option<EnvironmentLinkSnapshot>, EnvironmentStoreError> {
-        self.read(Self::link_snapshot).await
+    ) -> BoxFuture<'_, Result<Option<EnvironmentLinkSnapshot>, EnvironmentStoreError>> {
+        Box::pin(async move { self.read(Self::link_snapshot).await })
     }
 
     fn link_snapshot(
@@ -940,10 +955,10 @@ impl EnvironmentStore {
 
     /// Reads active linked environment credentials (`environment_id`, parsed `ServiceOrigin`, and
     /// `EnvironmentSigner`) in query-only mode without creating files.
-    pub async fn read_linked_signer(
+    pub fn read_linked_signer(
         &self,
-    ) -> Result<Option<LinkedEnvironmentSigner>, EnvironmentStoreError> {
-        Ok(Self::linked_signer(self.read_link_snapshot().await?))
+    ) -> BoxFuture<'_, Result<Option<LinkedEnvironmentSigner>, EnvironmentStoreError>> {
+        Box::pin(async move { Ok(Self::linked_signer(self.read_link_snapshot().await?)) })
     }
 
     fn linked_signer(snapshot: Option<EnvironmentLinkSnapshot>) -> Option<LinkedEnvironmentSigner> {

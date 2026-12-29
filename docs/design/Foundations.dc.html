@@ -127,7 +127,7 @@ body{margin:0}
         <div style="overflow: hidden; border-radius: 26px; background: var(--surface-card)">
           <sc-for list="{{phoneRows}}" as="r" hint-placeholder-count="3"><div style="display: flex; align-items: center; gap: 14px; padding: 0 16px"><dc-import name="MarkIcon" theme="{{theme}}" platform="ios" who="{{r.who}}" size="24" hint-size="24px,24px"></dc-import><span style="{{r.body}}"><span style="display: flex; align-items: center; gap: 8px"><span style="{{r.name}}">{{r.text}}</span><sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 8px; height: 8px; border-radius: 999px; background: var(--status-attention)"></span></sc-if><sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 9.14px; height: 16px"><dc-import name="StateMark" theme="{{theme}}" platform="ios" size="16" state="working" hint-size="9px,16px"></dc-import></span></sc-if><sc-if value="{{r.time}}" hint-placeholder-val="{{ false }}"><time style="font-size: 13px; color: var(--fg-muted)">{{r.time}}</time></sc-if></span><span style="font-size: 15px; line-height: 20px; color: var(--fg-muted)">{{r.line}}</span></span></div></sc-for>
         </div>
-        <div style="margin: 0 -21px -20px"><dc-import name="PhoneTabs" theme="{{theme}}" platform="ios" tab="home" badge="3" hint-size="100%,170px"></dc-import></div>
+        <div style="margin: 0 -21px -20px"><dc-import name="PhoneTabs" theme="{{theme}}" platform="ios" tab="terminals" terminals="2" bots="1" hint-size="100%,104px"></dc-import></div>
       </div>
     </div>
   </section>

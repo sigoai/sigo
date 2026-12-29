@@ -3,7 +3,7 @@
 # Component · RequestCard request card (RequestCard)
 
 - Source: [RequestCard.dc.html](../RequestCard.dc.html)
-- Source hash: `sha256:36e7dcd1e1ab770f`
+- Source hash: `sha256:3888c71f38c03f5b`
 - Page title: Component · Request card
 - Group: Shared components
 - Preview size: 560 × 360
@@ -23,6 +23,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `question` | data | — | — |
 | `options` | data | — | — |
 | `textScale` | data | — | — |
+| `keys` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -33,7 +34,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desk, requestMode=options, settled=true | desktop | partial | 0 |
 | platform=desk, requestMode=approval / approval-expired / approval-unavailable, settled=false | desktop | partial | 1 |
 | platform=desk, requestMode=approval, settled=true | desktop | partial | 1 |
-| platform=ios, requestMode=options, settled=false | ios | implemented | 0 |
+| platform=ios, requestMode=options, settled=false | ios | partial | 0 |
 | platform=ios, settled=true, requestMode=options | ios | partial | 0 |
 | platform=ios, requestMode=approval / approval-expired / approval-unavailable, settled=false | ios | partial | 1 |
 | platform=ios, requestMode=approval, settled=true | ios | partial | 1 |
@@ -137,7 +138,7 @@ Does not reference shared components.
 
 ## Token
 
-`--danger`, `--elevation-composer`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--line-hair`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-card`, `--surface-float`
+`--danger`, `--elevation-composer`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-key`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-card`, `--surface-float`
 
 ## Structure
 
@@ -175,7 +176,6 @@ Only semantic elements, control flow (if / each) and component references are ke
     - div role=“group” aria-label=“Options”
       - each `{{rows}}` as `o`
         - button role=“{{optionRole}}” aria-label=“{{o.label}}” aria-checked=“{{o.checked}}” type=“button”
-          - if `{{o.line}}`
           - if `{{numbered}}` “{{o.key}}”
           - if `{{picksMany}}`
             - if `{{o.on}}`

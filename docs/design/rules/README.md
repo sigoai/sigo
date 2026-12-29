@@ -7,7 +7,7 @@ A rules page says what holds **now** for one topic, on one page. A [decision](..
 | [Answering and approving](./answering.md)   | Answers to agents, Bots and people                                                                           |
 | [Main window](./main-window.md)             | The frame of every Desktop and Web page: sidebar, cards, title rows, notices, menus, empty and loading pages |
 | [Dialogs, forms and settings](./dialogs.md) | Everything that asks for something in a window over the page, and both settings windows                      |
-| [Phone and tablet](./phone.md)              | iOS, iPadOS and Android: places, Home, cards, rows, buttons, sheets                                          |
+| [Phone and tablet](./phone.md)              | iOS, iPadOS and Android: places, the list of agents, rows, cards, buttons, sheets, notifications             |
 | [Words and marks](./words-and-marks.md)     | Copy, numbers, times and state marks on every platform                                                       |
 | [Text sizes](./text.md)                     | The size of text in the Web app and on the Desktop and Web boards, by role                                   |
 | [Sample data](./sample-data.md)             | The people, computers, questions and numbers all boards share                                                |

@@ -3,6 +3,7 @@
 
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, ETAG, IF_MATCH};
 use serde::{Deserialize, Serialize};
+use sigo_types::BoxFuture;
 use sigo_types::id::{AccountId, EnvironmentId};
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
@@ -201,92 +202,99 @@ pub(crate) fn parse_etag(etag: &str) -> Option<String> {
 
 impl ServiceClient {
     /// Lists the Account's linked Environments (`GET /v1/account/environments`).
-    pub async fn list_environments(&self, bearer: &str) -> ServiceResult<AccountEnvironments> {
-        let url = self.endpoint(ACCOUNT_ENVIRONMENTS_PATH)?;
-        let response = self.http().get(url).bearer_auth(bearer).send().await?;
-        let status = response.status();
-        if status.as_u16() == 401 {
-            return Err(ServiceError::Unauthorized);
-        }
-        if status.as_u16() == 429 {
-            return Err(ServiceError::RateLimited);
-        }
-        if !status.is_success() {
-            return Err(ServiceError::Status {
-                status: status.as_u16(),
-                code: None,
-                message: None,
-            });
-        }
-        response
-            .json::<AccountEnvironments>()
-            .await
-            .map_err(ServiceError::invalid_http_response)
+    pub fn list_environments<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, ServiceResult<AccountEnvironments>> {
+        Box::pin(async move {
+            let url = self.endpoint(ACCOUNT_ENVIRONMENTS_PATH)?;
+            let response = self.http().get(url).bearer_auth(bearer).send().await?;
+            let status = response.status();
+            if status.as_u16() == 401 {
+                return Err(ServiceError::Unauthorized);
+            }
+            if status.as_u16() == 429 {
+                return Err(ServiceError::RateLimited);
+            }
+            if !status.is_success() {
+                return Err(ServiceError::Status {
+                    status: status.as_u16(),
+                    code: None,
+                    message: None,
+                });
+            }
+            response
+                .json::<AccountEnvironments>()
+                .await
+                .map_err(ServiceError::invalid_http_response)
+        })
     }
 
     /// Links an Environment to the signed-in Account (`POST /v1/account/environments`).
-    pub async fn link_environment(
-        &self,
-        bearer: &str,
-        request: &EnvironmentLinkRequest,
-    ) -> ServiceResult<EnvironmentLinkOutcome> {
-        let url = self.endpoint(ACCOUNT_ENVIRONMENTS_PATH)?;
-        let response = self
-            .http()
-            .post(url)
-            .bearer_auth(bearer)
-            .json(request)
-            .send()
-            .await?;
-        let status = response.status().as_u16();
-        if status == 401 {
-            return Err(ServiceError::Unauthorized);
-        }
-        if status == 429 {
-            return Err(ServiceError::RateLimited);
-        }
-        if (200..300).contains(&status) {
-            let body: EnvironmentLinkedBody = response
-                .json()
-                .await
-                .map_err(ServiceError::invalid_http_response)?;
-            return Ok(EnvironmentLinkOutcome::Linked {
-                environment_id: body.environment_id,
-            });
-        }
-        let err_body = response.json::<EnvironmentLinkErrorBody>().await.ok();
-        if let Some(body) = err_body {
-            if body.error == "computer_active"
-                && let Some(computer) = body.computer
-            {
-                return Ok(EnvironmentLinkOutcome::ComputerActive { computer });
+    pub fn link_environment<'a>(
+        &'a self,
+        bearer: &'a str,
+        request: &'a EnvironmentLinkRequest,
+    ) -> BoxFuture<'a, ServiceResult<EnvironmentLinkOutcome>> {
+        Box::pin(async move {
+            let url = self.endpoint(ACCOUNT_ENVIRONMENTS_PATH)?;
+            let response = self
+                .http()
+                .post(url)
+                .bearer_auth(bearer)
+                .json(request)
+                .send()
+                .await?;
+            let status = response.status().as_u16();
+            if status == 401 {
+                return Err(ServiceError::Unauthorized);
             }
-            match body.error.as_str() {
-                "quota_reached" => {
-                    return Ok(EnvironmentLinkOutcome::QuotaReached {
-                        quota: body.quota.unwrap_or(0),
-                    });
+            if status == 429 {
+                return Err(ServiceError::RateLimited);
+            }
+            if (200..300).contains(&status) {
+                let body: EnvironmentLinkedBody = response
+                    .json()
+                    .await
+                    .map_err(ServiceError::invalid_http_response)?;
+                return Ok(EnvironmentLinkOutcome::Linked {
+                    environment_id: body.environment_id,
+                });
+            }
+            let err_body = response.json::<EnvironmentLinkErrorBody>().await.ok();
+            if let Some(body) = err_body {
+                if body.error == "computer_active"
+                    && let Some(computer) = body.computer
+                {
+                    return Ok(EnvironmentLinkOutcome::ComputerActive { computer });
                 }
-                "environment_taken" => {
-                    return Ok(EnvironmentLinkOutcome::EnvironmentTaken {
-                        reason: body.reason,
-                    });
-                }
-                "unlink_pending" => return Ok(EnvironmentLinkOutcome::UnlinkPending),
-                "link_pending" => return Ok(EnvironmentLinkOutcome::LinkPending),
-                other => {
-                    return Err(ServiceError::Status {
-                        status,
-                        code: Some(other.to_owned()),
-                        message: None,
-                    });
+                match body.error.as_str() {
+                    "quota_reached" => {
+                        return Ok(EnvironmentLinkOutcome::QuotaReached {
+                            quota: body.quota.unwrap_or(0),
+                        });
+                    }
+                    "environment_taken" => {
+                        return Ok(EnvironmentLinkOutcome::EnvironmentTaken {
+                            reason: body.reason,
+                        });
+                    }
+                    "unlink_pending" => return Ok(EnvironmentLinkOutcome::UnlinkPending),
+                    "link_pending" => return Ok(EnvironmentLinkOutcome::LinkPending),
+                    other => {
+                        return Err(ServiceError::Status {
+                            status,
+                            code: Some(other.to_owned()),
+                            message: None,
+                        });
+                    }
                 }
             }
-        }
-        Err(ServiceError::Status {
-            status,
-            code: None,
-            message: None,
+            Err(ServiceError::Status {
+                status,
+                code: None,
+                message: None,
+            })
         })
     }
 
@@ -389,66 +397,70 @@ impl ServiceClient {
     }
 
     /// Publishes a rotated channel key certificate (`PUT /v1/account/environments/:id/channel-key`).
-    pub async fn rotate_channel_key(
-        &self,
-        environment_id: &EnvironmentId,
-        certificate: &ChannelKeyCertificate,
-    ) -> ServiceResult<()> {
-        let url = self.endpoint(&format!(
-            "{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}/channel-key"
-        ))?;
-        let response = self.http().put(url).json(certificate).send().await?;
-        match response.status().as_u16() {
-            204 => Ok(()),
-            404 => Err(ServiceError::NotFound),
-            429 => Err(ServiceError::RateLimited),
-            status => {
-                let code = response
-                    .json::<EnvironmentLinkErrorBody>()
-                    .await
-                    .ok()
-                    .map(|b| b.error);
-                Err(ServiceError::Status {
-                    status,
-                    code,
-                    message: None,
-                })
+    pub fn rotate_channel_key<'a>(
+        &'a self,
+        environment_id: &'a EnvironmentId,
+        certificate: &'a ChannelKeyCertificate,
+    ) -> BoxFuture<'a, ServiceResult<()>> {
+        Box::pin(async move {
+            let url = self.endpoint(&format!(
+                "{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}/channel-key"
+            ))?;
+            let response = self.http().put(url).json(certificate).send().await?;
+            match response.status().as_u16() {
+                204 => Ok(()),
+                404 => Err(ServiceError::NotFound),
+                429 => Err(ServiceError::RateLimited),
+                status => {
+                    let code = response
+                        .json::<EnvironmentLinkErrorBody>()
+                        .await
+                        .ok()
+                        .map(|b| b.error);
+                    Err(ServiceError::Status {
+                        status,
+                        code,
+                        message: None,
+                    })
+                }
             }
-        }
+        })
     }
 
     /// Records the origin of a linked Environment (`PUT /v1/account/environments/:id/origin`),
     /// signed with its identity key: a daemon holds no Account credential.
-    pub async fn report_environment_origin(
-        &self,
-        signer: &EnvironmentSigner,
-        environment_id: &EnvironmentId,
-        account_id: &AccountId,
-        origin: &ReportedEnvironmentOrigin,
-    ) -> ServiceResult<()> {
-        let body = serde_json::to_vec(&EnvironmentOriginReport { account_id, origin })
-            .map_err(ServiceError::InvalidJson)?;
-        let path = format!("{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}/origin");
-        let response = self
-            .signed_environment_request(signer, reqwest::Method::PUT, &path, body)
-            .await?;
-        match response.status().as_u16() {
-            204 => Ok(()),
-            404 => Err(ServiceError::NotFound),
-            429 => Err(ServiceError::RateLimited),
-            status => {
-                let code = response
-                    .json::<EnvironmentLinkErrorBody>()
-                    .await
-                    .ok()
-                    .map(|b| b.error);
-                Err(ServiceError::Status {
-                    status,
-                    code,
-                    message: None,
-                })
+    pub fn report_environment_origin<'a>(
+        &'a self,
+        signer: &'a EnvironmentSigner,
+        environment_id: &'a EnvironmentId,
+        account_id: &'a AccountId,
+        origin: &'a ReportedEnvironmentOrigin,
+    ) -> BoxFuture<'a, ServiceResult<()>> {
+        Box::pin(async move {
+            let body = serde_json::to_vec(&EnvironmentOriginReport { account_id, origin })
+                .map_err(ServiceError::InvalidJson)?;
+            let path = format!("{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}/origin");
+            let response = self
+                .signed_environment_request(signer, reqwest::Method::PUT, &path, body)
+                .await?;
+            match response.status().as_u16() {
+                204 => Ok(()),
+                404 => Err(ServiceError::NotFound),
+                429 => Err(ServiceError::RateLimited),
+                status => {
+                    let code = response
+                        .json::<EnvironmentLinkErrorBody>()
+                        .await
+                        .ok()
+                        .map(|b| b.error);
+                    Err(ServiceError::Status {
+                        status,
+                        code,
+                        message: None,
+                    })
+                }
             }
-        }
+        })
     }
 
     /// Reads the name that every client shows for a linked Environment
@@ -480,87 +492,91 @@ impl ServiceClient {
     }
 
     /// Checks whether an Environment is still linked to an Account (`POST /v1/environment-link`).
-    pub async fn environment_link_status(
-        &self,
-        request: &EnvironmentLinkStatusRequest,
-    ) -> ServiceResult<EnvironmentLinkStatus> {
-        let url = self.endpoint(ENVIRONMENT_LINK_STATUS_PATH)?;
-        let response = self.http().post(url).json(request).send().await?;
-        let status = response.status().as_u16();
-        if status == 429 {
-            return Err(ServiceError::RateLimited);
-        }
-        if !(200..300).contains(&status) {
-            return Err(ServiceError::Status {
-                status,
-                code: None,
-                message: None,
-            });
-        }
-        let generation = response
-            .headers()
-            .get(ETAG)
-            .and_then(|v| v.to_str().ok())
-            .and_then(parse_etag);
-        let body: EnvironmentLinkStatusBody = response
-            .json()
-            .await
-            .map_err(ServiceError::invalid_http_response)?;
-        Ok(EnvironmentLinkStatus {
-            linked: body.linked,
-            active: body.active,
-            key_matches: body.key_matches,
-            generation,
-            superseded: body.superseded,
+    pub fn environment_link_status<'a>(
+        &'a self,
+        request: &'a EnvironmentLinkStatusRequest,
+    ) -> BoxFuture<'a, ServiceResult<EnvironmentLinkStatus>> {
+        Box::pin(async move {
+            let url = self.endpoint(ENVIRONMENT_LINK_STATUS_PATH)?;
+            let response = self.http().post(url).json(request).send().await?;
+            let status = response.status().as_u16();
+            if status == 429 {
+                return Err(ServiceError::RateLimited);
+            }
+            if !(200..300).contains(&status) {
+                return Err(ServiceError::Status {
+                    status,
+                    code: None,
+                    message: None,
+                });
+            }
+            let generation = response
+                .headers()
+                .get(ETAG)
+                .and_then(|v| v.to_str().ok())
+                .and_then(parse_etag);
+            let body: EnvironmentLinkStatusBody = response
+                .json()
+                .await
+                .map_err(ServiceError::invalid_http_response)?;
+            Ok(EnvironmentLinkStatus {
+                linked: body.linked,
+                active: body.active,
+                key_matches: body.key_matches,
+                generation,
+                superseded: body.superseded,
+            })
         })
     }
 
     /// Requests a 60s BootstrapGrant JWT (`POST /v1/account/environments/:id/grant`).
-    pub async fn request_bootstrap_grant(
-        &self,
-        bearer: &str,
-        environment_id: &EnvironmentId,
-        device_key: &DeviceKeyJwk,
-    ) -> ServiceResult<SecretString> {
-        let url = self.endpoint(&format!(
-            "{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}/grant"
-        ))?;
-        let response = self
-            .http()
-            .post(url)
-            .bearer_auth(bearer)
-            .json(&BootstrapGrantRequest { key: device_key })
-            .send()
-            .await?;
-        match response.status().as_u16() {
-            200 => {
-                let body: BootstrapGrantResponse = response
-                    .json()
-                    .await
-                    .map_err(ServiceError::invalid_http_response)?;
-                if !(1..=4096).contains(&body.grant.expose_secret().len()) {
-                    return Err(ServiceError::InvalidResponse(
-                        "invalid bootstrap grant length".to_owned(),
-                    ));
+    pub fn request_bootstrap_grant<'a>(
+        &'a self,
+        bearer: &'a str,
+        environment_id: &'a EnvironmentId,
+        device_key: &'a DeviceKeyJwk,
+    ) -> BoxFuture<'a, ServiceResult<SecretString>> {
+        Box::pin(async move {
+            let url = self.endpoint(&format!(
+                "{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}/grant"
+            ))?;
+            let response = self
+                .http()
+                .post(url)
+                .bearer_auth(bearer)
+                .json(&BootstrapGrantRequest { key: device_key })
+                .send()
+                .await?;
+            match response.status().as_u16() {
+                200 => {
+                    let body: BootstrapGrantResponse = response
+                        .json()
+                        .await
+                        .map_err(ServiceError::invalid_http_response)?;
+                    if !(1..=4096).contains(&body.grant.expose_secret().len()) {
+                        return Err(ServiceError::InvalidResponse(
+                            "invalid bootstrap grant length".to_owned(),
+                        ));
+                    }
+                    Ok(body.grant)
                 }
-                Ok(body.grant)
+                401 => Err(ServiceError::Unauthorized),
+                404 => Err(ServiceError::NotFound),
+                429 => Err(ServiceError::RateLimited),
+                status => {
+                    let code = response
+                        .json::<EnvironmentLinkErrorBody>()
+                        .await
+                        .ok()
+                        .map(|b| b.error);
+                    Err(ServiceError::Status {
+                        status,
+                        code,
+                        message: None,
+                    })
+                }
             }
-            401 => Err(ServiceError::Unauthorized),
-            404 => Err(ServiceError::NotFound),
-            429 => Err(ServiceError::RateLimited),
-            status => {
-                let code = response
-                    .json::<EnvironmentLinkErrorBody>()
-                    .await
-                    .ok()
-                    .map(|b| b.error);
-                Err(ServiceError::Status {
-                    status,
-                    code,
-                    message: None,
-                })
-            }
-        }
+        })
     }
 
     /// Sends an HTTP request authenticated with `Authorization: Sigo-Environment <ms>.<sig>`.

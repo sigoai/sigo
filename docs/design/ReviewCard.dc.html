@@ -197,7 +197,7 @@ class Component extends DCLogic {
       quietText,
       mark: phone ? 26 : 22, cross: surface,
       root: 'box-sizing: border-box; width: 100%; max-width: ' + (phone ? 390 : 680) + 'px; font-family: ' + font + '; ' + z.mid + ' color: ' + (gray ? 'var(--fg-muted)' : 'var(--fg)') + '; -webkit-font-smoothing: antialiased; '
-        + (settled ? '' : 'display: flex; flex-direction: column; padding: ' + (phone ? '16px 18px 18px' : '18px 22px 16px') + '; border-radius: ' + (ios ? '26px' : phone ? '24px' : 'var(--radius-panel)') + '; background: ' + surface + ';'
+        + (settled ? '' : 'display: flex; flex-direction: column; padding: ' + (phone ? '16px 18px 18px' : '18px 22px 16px') + '; border-radius: ' + (ios ? '26px' : phone ? '24px' : 'var(--radius-panel)') + '; background: ' + surface + ';' + (phone ? ' box-shadow: 0 0 0 .5px var(--line-glass), var(--elevation-overlay);' : '')
           + (phone ? '' : ' box-shadow: ' + (place === 'needsYou' ? 'var(--elevation-overlay), 0 0 0 .5px var(--line)' : focused ? 'var(--elevation-composer-focus)' : 'var(--elevation-composer)') + ';')),
       line: 'width: 100%; box-sizing: border-box; min-height: ' + (ios ? 44 : phone ? 48 : 32) + 'px; display: flex; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: ' + quietText + '; font: inherit; text-align: left;',
       lineBody: 'flex: 1; min-width: 0; display: flex; align-items: baseline; ' + (phone ? 'flex-wrap: wrap; gap: 0 8px; padding: 6px 0;' : 'gap: 8px;'),

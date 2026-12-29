@@ -9,6 +9,8 @@ date: 2026-12-11
 
 > Partly superseded by [0126](./0126-mobile-native-pinned-navigation-bars.md) (2026-12-11): the hidden-header clause in §2 gives way to pinned native navigation bars; the rest of this decision stands.
 
+> Amended by [0235](./0235-wide-screens-put-the-list-beside-what-is-open.md) (2026-12-29): two columns from 740pt, the phone's list at the left, and the iPad starts with the first agent that needs you.
+
 > 2026-12-11: replaces the legacy "Home overlays Terminal" phone shell (`Back to terminal` header bar and persisted `sigo.last-terminal-link` cold-start restore) with a standard native Root Tabs -> Push detail stack, clean cold starts, and per-terminal in-memory drafts (`SIGO-612`).
 
 ## Background

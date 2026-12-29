@@ -7,6 +7,8 @@ date: 2026-12-11
 
 # 0126 Mobile native pinned navigation bars
 
+> Amended by [0234](./0234-the-phone-starts-with-terminals.md) (2026-12-29): no large titles on the phone, and the bar of a chat or a terminal says who and where at the left.
+
 > 2026-12-11: replaces the hidden-header clause of [0118](./0118-mobile-root-tabs-push-navigation-stack.md) §2 (`headerConfig={{ hidden: true }}` with Sigo's own headers inside the screen) with system navigation bars that stay pinned while content scrolls (`SIGO-657`).
 
 > Partly superseded by [0139](./0139-ios-view-switch-in-more-menu.md) (2026-12-15): the Terminal bar has no view menu or panes action; both moved to `More`.
