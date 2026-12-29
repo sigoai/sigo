@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:86ce84e007c1c590`
+- Source hash: `sha256:dd30f43328f1847f`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,8 +17,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | first / guardrail / longText / outsideText / review / reviewNote / reviewOffline / superseded / leftover / waits / question / agentAsks / agentGuardrail / agentTerminal / failure / reconnect / connect / turnOn / working / tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / mention / modelError / interrupted / paused / offline / outOfTime / noModel / notInstalled / signIn / limitReached / keyRejected / loading / loadingLong / notLoaded / updateNeeded / deleted / viaTelegram / proposal | "guardrail" |
-| `panel` | enum | closed / tasks / task / settings / connectors / outside / oneOutside / oneOutsideWorking / oneOutsideEnded | "closed" |
+| `state` | enum | first / guardrail / longText / outsideText / review / reviewNote / reviewOffline / superseded / leftover / waits / question / agentAsks / agentGuardrail / agentTerminal / failure / reconnect / connect / turnOn / working / tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / mention / modelError / interrupted / paused / offline / outOfTime / noModel / notInstalled / signIn / limitReached / keyRejected / loading / loadingLong / notLoaded / updateNeeded / deleted / viaTelegram / proposal | "guardrail" |
+| `panel` | enum | closed / tasks / task / settings / connectors / outside / oneOutside / oneOutsideWorking / oneOutsideEnded / routine | "closed" |
 | `width` | enum | wide / narrow | "wide" |
 | `home` | data | — | — |
 | `fresh` | enum | none / confirm / starting / answering / deciding / offline / outdated / unconfirmed / done | "none" |
@@ -67,11 +67,15 @@ Manifest records (`docs/design/manifest.json`):
 | platform=web, panel=closed, state=longText / outsideText / reviewNote / agentAsks / agentGuardrail / agentTerminal / paused, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=connectors, state=guardrail, width=wide, fresh=none | web | partial | 0 |
 | platform=desktop, panel=closed, state=first, width=wide, fresh=none | desktop | partial | 0 |
-| platform=desktop, panel=closed, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / mention, width=wide, fresh=none | desktop | not-started | 0 |
+| platform=desktop, panel=closed, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / mention, width=wide, fresh=none | desktop | not-started | 0 |
 | platform=desktop, panel=task, state=botAnswered, width=wide, fresh=none | desktop | partial | 1 |
 | platform=web, panel=closed, state=first / working, width=wide, fresh=none | web | partial | 0 |
-| platform=web, panel=closed, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / mention, width=wide, fresh=none | web | not-started | 0 |
+| platform=web, panel=closed, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / mention, width=wide, fresh=none | web | not-started | 0 |
 | platform=web, panel=task, state=botAnswered, width=wide, fresh=none | web | partial | 1 |
+| platform=desktop, panel=routine, state=routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed, width=wide, fresh=none | desktop | not-started | 0 |
+| platform=desktop, panel=routine, state=routineOpen, width=narrow, fresh=none | desktop | not-started | 0 |
+| platform=web, panel=routine, state=routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed, width=wide, fresh=none | web | not-started | 0 |
+| platform=web, panel=routine, state=routineOpen, width=narrow, fresh=none | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export/DeskBotChat/`, 2×, not committed):
 
@@ -293,6 +297,16 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=desktop, state=fromBot, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-fromBot__panel-closed__width-wide__fresh-none.light.png` |
 | platform=desktop, state=routine, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-routine__panel-closed__width-wide__fresh-none.dark.png` |
 | platform=desktop, state=routine, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-routine__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=routineOpen, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-routineOpen__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=routineOpen, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-routineOpen__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=routineWorking, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-routineWorking__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=routineWorking, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-routineWorking__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=routineReplied, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-routineReplied__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=routineReplied, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-routineReplied__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=routineAsks, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-routineAsks__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=routineAsks, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-routineAsks__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=routineFailed, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-routineFailed__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=routineFailed, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-routineFailed__panel-closed__width-wide__fresh-none.light.png` |
 | platform=desktop, state=mention, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-mention__panel-closed__width-wide__fresh-none.dark.png` |
 | platform=desktop, state=mention, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-mention__panel-closed__width-wide__fresh-none.light.png` |
 | platform=desktop, state=botAnswered, panel=task, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-botAnswered__panel-task__width-wide__fresh-none.dark.png` |
@@ -315,10 +329,48 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=web, state=fromBot, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-fromBot__panel-closed__width-wide__fresh-none.light.png` |
 | platform=web, state=routine, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-routine__panel-closed__width-wide__fresh-none.dark.png` |
 | platform=web, state=routine, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-routine__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=routineOpen, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-routineOpen__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=routineOpen, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-routineOpen__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=routineWorking, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-routineWorking__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=routineWorking, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-routineWorking__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=routineReplied, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-routineReplied__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=routineReplied, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-routineReplied__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=routineAsks, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-routineAsks__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=routineAsks, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-routineAsks__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=routineFailed, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-routineFailed__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=routineFailed, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-routineFailed__panel-closed__width-wide__fresh-none.light.png` |
 | platform=web, state=mention, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-mention__panel-closed__width-wide__fresh-none.dark.png` |
 | platform=web, state=mention, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-mention__panel-closed__width-wide__fresh-none.light.png` |
 | platform=web, state=botAnswered, panel=task, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-botAnswered__panel-task__width-wide__fresh-none.dark.png` |
 | platform=web, state=botAnswered, panel=task, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-botAnswered__panel-task__width-wide__fresh-none.light.png` |
+| platform=desktop, state=routine, panel=routine, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-routine__panel-routine__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=routine, panel=routine, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-routine__panel-routine__width-wide__fresh-none.light.png` |
+| platform=desktop, state=routineOpen, panel=routine, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-routineOpen__panel-routine__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=routineOpen, panel=routine, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-routineOpen__panel-routine__width-wide__fresh-none.light.png` |
+| platform=desktop, state=routineWorking, panel=routine, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-routineWorking__panel-routine__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=routineWorking, panel=routine, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-routineWorking__panel-routine__width-wide__fresh-none.light.png` |
+| platform=desktop, state=routineReplied, panel=routine, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-routineReplied__panel-routine__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=routineReplied, panel=routine, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-routineReplied__panel-routine__width-wide__fresh-none.light.png` |
+| platform=desktop, state=routineAsks, panel=routine, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-routineAsks__panel-routine__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=routineAsks, panel=routine, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-routineAsks__panel-routine__width-wide__fresh-none.light.png` |
+| platform=desktop, state=routineFailed, panel=routine, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-routineFailed__panel-routine__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=routineFailed, panel=routine, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-routineFailed__panel-routine__width-wide__fresh-none.light.png` |
+| platform=desktop, state=routineOpen, panel=routine, width=narrow, fresh=none | dark | `DeskBotChat/platform-desktop__state-routineOpen__panel-routine__width-narrow__fresh-none.dark.png` |
+| platform=desktop, state=routineOpen, panel=routine, width=narrow, fresh=none | light | `DeskBotChat/platform-desktop__state-routineOpen__panel-routine__width-narrow__fresh-none.light.png` |
+| platform=web, state=routine, panel=routine, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-routine__panel-routine__width-wide__fresh-none.dark.png` |
+| platform=web, state=routine, panel=routine, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-routine__panel-routine__width-wide__fresh-none.light.png` |
+| platform=web, state=routineOpen, panel=routine, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-routineOpen__panel-routine__width-wide__fresh-none.dark.png` |
+| platform=web, state=routineOpen, panel=routine, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-routineOpen__panel-routine__width-wide__fresh-none.light.png` |
+| platform=web, state=routineWorking, panel=routine, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-routineWorking__panel-routine__width-wide__fresh-none.dark.png` |
+| platform=web, state=routineWorking, panel=routine, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-routineWorking__panel-routine__width-wide__fresh-none.light.png` |
+| platform=web, state=routineReplied, panel=routine, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-routineReplied__panel-routine__width-wide__fresh-none.dark.png` |
+| platform=web, state=routineReplied, panel=routine, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-routineReplied__panel-routine__width-wide__fresh-none.light.png` |
+| platform=web, state=routineAsks, panel=routine, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-routineAsks__panel-routine__width-wide__fresh-none.dark.png` |
+| platform=web, state=routineAsks, panel=routine, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-routineAsks__panel-routine__width-wide__fresh-none.light.png` |
+| platform=web, state=routineFailed, panel=routine, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-routineFailed__panel-routine__width-wide__fresh-none.dark.png` |
+| platform=web, state=routineFailed, panel=routine, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-routineFailed__panel-routine__width-wide__fresh-none.light.png` |
+| platform=web, state=routineOpen, panel=routine, width=narrow, fresh=none | dark | `DeskBotChat/platform-web__state-routineOpen__panel-routine__width-narrow__fresh-none.dark.png` |
+| platform=web, state=routineOpen, panel=routine, width=narrow, fresh=none | light | `DeskBotChat/platform-web__state-routineOpen__panel-routine__width-narrow__fresh-none.light.png` |
 
 ## Shared components
 
@@ -335,6 +387,7 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 - **BotDecisionCard** (bare={{ true }}, theme={{theme}}, platform=desk, kind={{card.kind}}, cause={{card.cause}}, state={{card.state}}, focused={{card.focused}})
 - **ChatComposer** (theme={{theme}}, bare={{ true }}, part=field, who={{bot.name}}, state={{field.state}}, text={{field.text}}, placeholder={{field.placeholder}}, off={{field.off}})
 - **DeskBotMaterials** (theme={{theme}}, view={{home}}, bare={{ true }})
+- **DeskBotRoutine** (theme={{theme}}, view={{routine.view}}, open={{routine.open}}, bare={{ true }})
 
 ## Token
 
@@ -345,11 +398,14 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- main aria-label=“{{bot.name}}”
+- main aria-label=“{{heading}}”
   - header
+    - if `{{back}}`
+      - button aria-label=“{{back}}” type=“button”
+        - svg
     - component **MarkIcon**
-    - h1 “{{bot.name}}”
-    - “{{bot.place}}”
+    - h1 “{{heading}}”
+    - “{{place}}”
     - each `{{pages}}` as `g`
       - button aria-pressed=“{{g.on}}” type=“button” “{{g.name}}”
   - if `{{talk}}`
@@ -371,6 +427,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - each `{{talk.more}}` as `m`
       - if `{{m.block}}`
         - component **BotBlocks**
+      - if `{{m.mine}}` “{{m.mine}}”
       - if `{{m.p}}`
         - p “{{m.p}}”
     - each `{{talk.after}}` as `v`
@@ -420,7 +477,10 @@ Only semantic elements, control flow (if / each) and component references are ke
     - component **ChatComposer**
 - if `{{veil}}`
 - if `{{home}}`
-  - component **DeskBotMaterials**
+  - if `{{materials}}`
+    - component **DeskBotMaterials**
+  - if `{{routine}}`
+    - component **DeskBotRoutine**
 - if `{{ask}}`
   - section role=“alertdialog” aria-label=“{{ask.title}}” aria-modal=“true”
     - h2 “{{ask.title}}”
@@ -460,6 +520,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “It works again. Safari held the click back. The button reacts to the press itself now, and to the keyboard.”
 - “On it. I’ll tell you when there is something to decide.”
 - “It works in Safari 17 now. Before I show it to you, PR acceptance tries it in Safari 16 too.”
+- “One new error since yesterday: the page fails when a cart has no address. It is small, so it is being fixed.”
 - “Show the total on the button too.”
 - “Done. PR acceptance tried it with VoiceOver this time.”
 - “Update Vite to 7.2, please.”
@@ -479,14 +540,22 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “My part of it is fixed. Sentry on-call watches the errors, so I asked it too.”
 - “No. The pay window opens twice when you press fast. Safari 17 is fine.”
 - “Iris has the recording and goes on with it.”
-- “One new error since yesterday: the page fails when a cart has no address. It is small, so it is being fixed.”
+- “Today, 8:31”
+- “I am looking at what is new since 9:00.”
+- “Reading Sentry”
+- “Who ran into it?”
+- “Two customers. Both paid with a gift card only, and then no address is asked for. The fix covers that too.”
+- “I am looking at what is new since yesterday.”
 - “via Telegram”
 - “I started an agent on it in its own Worktree. I will write to you there and here when it is done.”
 - “Write the release notes for 0.2.0 from what was merged.”
-- “Today, 8:31”
 - “Watch checkout errors and fix what you can.”
 - “I look every hour. Error 8F21 is new since this morning, and I am tracing it.”
 - “It happens when a coupon is removed twice. I am writing a test for that first.”
+- “The sign-in to Sentry has expired”
+- “Iris could not finish this. Sign in again, then start it once more.”
+- “Start now”
+- “Reconnect”
 - “Iris is paused”
 - “Nothing is lost. It goes on as soon as you resume it.”
 - “Resume”
@@ -523,9 +592,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mac mini”
 - “Add an index to the orders table”
 - “Fix Safari pay click”
+- “Save a line in MEMORY.md?”
 - “Fix only Safari, or both?”
 - “Make the payout export faster”
 - “Update Vite to 7.2”
+- “Check Sentry for new errors”
+- “Back to the conversation with”
 - “Changes to Fix Safari pay click”
 - “Show the total on the button too, so VoiceOver reads it.”
 - “Look at the coupon tests too”
@@ -533,6 +605,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Or say what to do instead”
 - “Or answer in your own words”
 - “Or say what to try next”
+- “Reply to Iris about this”
 - “Tasks”
 - “Settings”
 - “Start fresh in this conversation?”

@@ -21,9 +21,14 @@ body{margin:0}
 <!-- What stands in the text of a Bot's conversation and in no other chat (decision 0225): the Tasks it gave out, what another Bot was asked and said, and what began a turn that nobody typed. Whoever works for the owner is one row, always built the same: a mark, a name, one plain sentence about now, and the sign the sidebar uses. No number, no time, no revision: those are on the page of the Task. Never a bubble: a bubble is what the owner wrote -->
 <div data-block="{{block}}" class="{{themeClass}}" style="{{s.root}}">
 
-  <!-- What began this turn, on the line of the time. A press opens it: the Routine, or the Bot that asked -->
+  <!-- A Routine in the Main conversation (decision 0233): only the line of the time, with its name and how its report begins. A press opens its own conversation, where the whole report is and a reply can be written. What had nothing to report leaves no line -->
+  <sc-if value="{{lines}}" hint-placeholder-val="{{ false }}">
+    <sc-for list="{{lines}}" as="l" hint-placeholder-count="1"><button type="button" class="bb-quiet" aria-label="{{l.label}}" style="{{s.reported}}"><span style="{{s.reportedHead}}"><time style="flex: none">{{l.when}}</time><span style="{{s.reportedName}}">{{l.name}}</span></span><span style="{{s.report}}">{{l.report}}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.reportedOpens}}"><path d="m9 6 6 6-6 6"></path></svg></button></sc-for>
+  </sc-if>
+
+  <!-- What began this turn, on the line of the time. A press opens it: the page of the Routine, or the Bot that asked. A Routine conversation begins with it, and says what started it this time -->
   <sc-if value="{{began}}" hint-placeholder-val="{{ false }}">
-    <div style="{{s.began}}"><time>{{began.when}}</time><sc-if value="{{began.by}}" hint-placeholder-val="{{ true }}"><button type="button" class="bb-quiet" style="{{s.beganBy}}">{{began.by}}</button></sc-if></div>
+    <div style="{{s.began}}"><time>{{began.when}}</time><sc-if value="{{began.by}}" hint-placeholder-val="{{ true }}"><button type="button" class="bb-quiet" style="{{s.beganBy}}">{{began.by}}</button></sc-if><sc-if value="{{began.how}}" hint-placeholder-val="{{ false }}"><span style="{{s.beganHow}}">{{began.how}}</span></sc-if></div>
   </sc-if>
 
   <!-- One card for all that was given out in this turn. It stays where the work was given out, and its rows change in place: the same row is there when the work starts, when it needs the owner and when it is done. A press opens the Task beside the conversation, or the other Bot -->
@@ -53,7 +58,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"block":{"editor":"enum","options":["tasks","tasksMixed","task","taskWaits","taskAgain","taskFromRoutine","tasksStuck","botAsked","botAnswered","botOffline","fromBot","fromRoutine"],"default":"tasksMixed"},"bare":{"editor":null},"$preview":{"width":680,"height":240}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"block":{"editor":"enum","options":["tasks","tasksMixed","task","taskWaits","taskAgain","taskFromRoutine","tasksStuck","botAsked","botAnswered","botOffline","fromBot","fromRoutine","fromRoutines","startedSchedule","startedLate","startedCondition","startedWebhook","startedUnsigned","startedByYou"],"default":"tasksMixed"},"bare":{"editor":null},"$preview":{"width":680,"height":240}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desk', phone = platform !== 'desk', ios = platform === 'ios';
@@ -61,7 +66,8 @@ class Component extends DCLogic {
     const bare = this.props.bare === true || this.props.bare === 'true';
     // tasks: two agents just started. tasksMixed: the same card later, one needs an answer, one works, one starts after it. task: one Task. taskWaits: its agent asks something. taskAgain: the Bot sent it back to the agent after another Bot had found something. taskFromRoutine: found by a Routine. tasksStuck: agents that stand still; the ones only the person can move come first.
     // botAsked: this Bot asked another one, which is at it. botAnswered: its answer. botOffline: its computer cannot be reached, and the owner may go on without it.
-    // fromBot: in the conversation of the Bot that was asked. fromRoutine: a Routine began the turn
+    // fromBot: in the conversation of the Bot that was asked. fromRoutine: in the Main conversation, a Routine reported something. fromRoutines: two of them, one after the other.
+    // started*: the top of a Routine conversation: which Routine, when, and what started it. startedLate: the computer was off at the time it was due. startedUnsigned: a webhook without a signature. startedByYou: Start now
     const block = this.props.block ?? 'tasksMixed';
     // sign: needs, working, or nothing. The words never repeat it as a label, they say what is going on
     const row = (who, name, line, o = {}) => ({ who, next: !who, name, line, quiet: String(!!o.quiet), sign: o.sign ?? '', button: o.button ?? '', says: o.says ?? '', film: !!o.film });
@@ -79,20 +85,27 @@ class Component extends DCLogic {
       botOffline: [row('sentry', 'Sentry on-call', 'Mac mini is offline', { quiet: true, button: 'Go on without it' })],
       fromBot: [row('iris', 'Iris', 'Asks for help with Fix Safari pay click', { says: 'Does the pay button work in Safari 16 too?' })]
     };
-    const list = lists[block] ?? null;
+    const list = lists[block] ?? null, sentry = 'Check Sentry for new errors', payouts = 'Look into failed payouts';
+    const reported = { when: 'Today, 9:00', name: sentry, report: 'One new error since yesterday: the page fails when a cart has no address.' };
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : phone ? 'Roboto, system-ui, sans-serif' : 'var(--font-sans)';
     const text = ios ? 'font-size: 17px; line-height: 22px;' : phone ? 'font-size: 16px; line-height: 22px;' : 'font-size: 15px; line-height: 22px;', small = phone ? 'font-size: 15px; line-height: 20px;' : 'font-size: 13px; line-height: 18px;';
     const quiet = 'margin: 0; border: 0; background: transparent; font: inherit; text-align: left;', one = 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
     const mark = phone ? 26 : 22, gap = phone ? 14 : 12, side = phone ? 16 : 14;
     return {
       theme, platform, block, themeClass: (phone ? (ios ? 'si-' : 'sa-') : 'sd-') + (theme === 'light' ? 'light' : 'dark'),
-      began: { fromRoutine: { when: 'Today, 9:00', by: 'Check Sentry for new errors' }, fromBot: { when: 'Today, 9:12', by: '' } }[block] ?? null,
+      began: { fromBot: { when: 'Today, 9:12', by: '', how: '' }, startedSchedule: { when: 'Today, 9:00', by: sentry, how: 'Weekdays at 9:00' }, startedLate: { when: 'Today, 9:38', by: sentry, how: 'Was due at 9:00' }, startedCondition: { when: 'Today, 8:47', by: 'Tell me when CI fails', how: 'CI failed in acme-app' }, startedWebhook: { when: 'Today, 8:52', by: payouts, how: 'Called by another service' }, startedUnsigned: { when: 'Today, 8:52', by: payouts, how: 'Called without a signature' }, startedByYou: { when: 'Today, 9:39', by: sentry, how: 'Started by you' } }[block] ?? null,
+      lines: { fromRoutine: [reported], fromRoutines: [{ when: 'Today, 8:52', name: payouts, report: 'The payout to Nordwind failed because its bank account is closed. No fix is needed.' }, reported] }[block]?.map((l) => ({ ...l, label: l.when + ', ' + l.name + ': ' + l.report })) ?? null,
       label: block.startsWith('task') ? 'Tasks' : list ? list[0].name : '', markSize: mark, signSize: phone ? 18 : 14,
       rows: list && list.map((r, i) => ({ ...r, label: r.name + '. ' + r.line, box: i ? 'box-shadow: 0 -.5px 0 var(--line-hair);' : '', lineStyle: small + ' ' + one + ' color: ' + (r.sign === 'needs' ? 'var(--fg)' : 'var(--fg-muted)') + ';' })),
       s: {
         root: 'box-sizing: border-box; width: 100%; display: flex; flex-direction: column; gap: 16px; color: var(--fg); font-family: ' + font + '; ' + text + ' -webkit-font-smoothing: antialiased;' + (bare ? '' : ' min-height: 100vh; padding: 20px; background: ' + (phone ? 'var(--surface-grouped)' : 'var(--surface-pane)') + ';'),
-        began: 'display: flex; align-items: center; justify-content: center; gap: 2px; ' + (phone ? 'font-size: 13px; line-height: 18px;' : 'font-size: 12px; line-height: 16px;') + ' color: ' + (phone ? 'var(--fg-muted)' : 'var(--fg-subtle)') + ';',
+        began: 'display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: ' + (phone ? '10px 2px' : '2px') + '; ' + (phone ? 'font-size: 13px; line-height: 18px;' : 'font-size: 12px; line-height: 16px;') + ' color: ' + (phone ? 'var(--fg-muted)' : 'var(--fg-subtle)') + ';',
         beganBy: quiet + ' min-height: ' + (phone ? 44 : 24) + 'px; margin: ' + (phone ? '-13px' : '-4px') + ' 0; padding: 0 6px; border-radius: var(--radius-row); font-weight: 500; color: var(--fg-muted);',
+        beganHow: phone ? 'flex: 1 0 100%; margin-top: -8px; text-align: center;' : '',
+        // On the desk it is one line. The phone has no room for that: the report stands under the name
+        reported: quiet + ' max-width: 100%; align-self: center; box-sizing: border-box; color: ' + (phone ? 'var(--fg-muted)' : 'var(--fg-subtle)') + '; border-radius: var(--radius-row); ' + (phone ? 'position: relative; width: 100%; min-height: 56px; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 6px 26px 6px 4px; font-size: 13px; line-height: 18px;' : 'min-height: 28px; margin: -4px 0; display: flex; align-items: center; gap: 8px; padding: 0 8px; font-size: 12px; line-height: 16px;'),
+        reportedHead: 'flex: none; max-width: 100%; display: flex; gap: 8px;', reportedName: one + ' font-weight: 500; color: var(--fg-muted);',
+        report: one + ' min-width: 0; ' + (phone ? 'max-width: 100%; font-size: 15px; line-height: 20px; color: var(--fg);' : 'color: var(--fg-muted);'), reportedOpens: 'flex: none;' + (phone ? ' position: absolute; right: 6px; top: 50%; margin-top: -6px;' : ''),
         // An object to open, so it has a surface of its own, but it does not ask: no shadow like the card at the bottom
         card: 'overflow: hidden; border-radius: ' + (ios ? '26px' : phone ? '24px' : 'var(--radius-panel)') + '; background: ' + (phone ? 'var(--surface-card)' : 'var(--surface-pane)') + ';' + (phone ? '' : ' box-shadow: inset 0 0 0 .5px var(--line);'),
         row: quiet + ' width: 100%; min-height: ' + (phone ? 66 : 58) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: ' + gap + 'px; padding: 8px ' + (side + 2) + 'px 8px ' + side + 'px; color: var(--fg);',

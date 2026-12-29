@@ -25,11 +25,13 @@ body{margin:0}
   <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: {{s.left}}; background: var(--surface-ground)"></div>
 
   <!-- A Bot's conversation: one card with its title row (rules M1, M2). It looks like the chat with any agent (board ChatThread): text on the page, and one card at the bottom that holds what the Bot asks, or what keeps it from working, and the message field. Only a result is a card in the text, because it is something to look at (decision 0225) -->
-  <main aria-label="{{bot.name}}" style="{{s.main}}">
+  <main aria-label="{{heading}}" style="{{s.main}}">
     <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 9px; padding: 0 8px 0 {{s.lead}}">
+      <!-- A Routine conversation stands in the place of the Main conversation (decision 0233): the arrow leads back, and the title says which Routine it is -->
+      <sc-if value="{{back}}" hint-placeholder-val="{{ false }}"><button type="button" class="dbc-quiet" aria-label="{{back}}" style="{{s.back}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button></sc-if>
       <dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{bot.who}}" size="18" quiet="{{bot.quiet}}" hint-size="18px,18px"></dc-import>
-      <h1 style="margin: 0; font-size: 13px; line-height: 20px; font-weight: 600">{{bot.name}}</h1>
-      <span style="color: var(--fg-subtle)">{{bot.place}}</span>
+      <h1 style="margin: 0; font-size: 13px; line-height: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{heading}}</h1>
+      <span style="flex: none; color: var(--fg-subtle)">{{place}}</span>
       <span style="flex: 1"></span>
       <!-- What is beside the conversation has its two names here, so nobody has to know what an icon opens. A second press closes it -->
       <sc-for list="{{pages}}" as="g" hint-placeholder-count="2"><button type="button" class="dbc-quiet" aria-pressed="{{g.on}}" style="{{g.style}}">{{g.name}}</button></sc-for>
@@ -38,7 +40,7 @@ body{margin:0}
     <sc-if value="{{talk}}" hint-placeholder-val="{{ true }}">
     <div style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column-reverse">
       <div style="{{s.stream}}">
-        <!-- A turn begins with the words of the owner, or with a Routine or another Bot: then there is no bubble (BotBlocks) -->
+        <!-- A turn begins with the words of the owner, or with another Bot: then there is no bubble. A Routine conversation begins with what started it (BotBlocks) -->
         <sc-if value="{{talk.begins}}" hint-placeholder-val="{{ false }}"><dc-import name="BotBlocks" theme="{{theme}}" platform="desk" bare="{{ true }}" block="{{talk.begins}}" hint-size="100%,24px"></dc-import></sc-if>
         <sc-if value="{{talk.ask}}" hint-placeholder-val="{{ true }}"><time style="align-self: center; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{talk.when}}</time><div style="{{s.mine}}">{{talk.ask}}</div></sc-if>
         <p style="{{s.p}}">{{talk.first}}</p>
@@ -53,7 +55,7 @@ body{margin:0}
         <sc-if value="{{talk.via}}" hint-placeholder-val="{{ false }}"><p style="{{s.via}}">{{talk.via}}</p></sc-if>
         <sc-if value="{{talk.then}}" hint-placeholder-val="{{ true }}"><p style="{{s.p}}">{{talk.then}}</p></sc-if>
         <!-- The Tasks it gave out and what another Bot said, each where it happened (BotBlocks) -->
-        <sc-for list="{{talk.more}}" as="m" hint-placeholder-count="1"><sc-if value="{{m.block}}" hint-placeholder-val="{{ true }}"><dc-import name="BotBlocks" theme="{{theme}}" platform="desk" bare="{{ true }}" block="{{m.block}}" hint-size="100%,44px"></dc-import></sc-if><sc-if value="{{m.p}}" hint-placeholder-val="{{ false }}"><p style="{{s.p}}">{{m.p}}</p></sc-if></sc-for>
+        <sc-for list="{{talk.more}}" as="m" hint-placeholder-count="1"><sc-if value="{{m.block}}" hint-placeholder-val="{{ true }}"><dc-import name="BotBlocks" theme="{{theme}}" platform="desk" bare="{{ true }}" block="{{m.block}}" hint-size="100%,44px"></dc-import></sc-if><sc-if value="{{m.mine}}" hint-placeholder-val="{{ false }}"><div style="{{s.mine}}">{{m.mine}}</div></sc-if><sc-if value="{{m.p}}" hint-placeholder-val="{{ false }}"><p style="{{s.p}}">{{m.p}}</p></sc-if></sc-for>
         <sc-for list="{{talk.after}}" as="v" hint-placeholder-count="1"><dc-import name="ReviewCard" theme="{{theme}}" platform="desk" state="{{v.state}}" checks="{{v.checks}}" focused="{{v.focused}}" pictures="{{v.pictures}}" hint-size="100%,420px"></dc-import></sc-for>
         <sc-if value="{{talk.now}}" hint-placeholder-val="{{ false }}">
           <div role="status" style="display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; color: var(--fg-muted)"><span style="background: linear-gradient(100deg, var(--fg-subtle) 18%, var(--fg) 46%, var(--fg-subtle) 74%); -webkit-background-clip: text; background-clip: text; color: transparent;">{{talk.now}}</span><span style="color: var(--fg-subtle)">2m</span></div>
@@ -119,7 +121,8 @@ body{margin:0}
   <sc-if value="{{veil}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="position: absolute; top: 52px; right: 8px; bottom: 8px; left: 8px; border-radius: var(--radius-card); background: color-mix(in oklab, transparent, var(--surface-pane) 62%)"></div></sc-if>
   <sc-if value="{{home}}" hint-placeholder-val="{{ false }}">
     <div style="{{s.home}}">
-      <dc-import name="DeskBotMaterials" theme="{{theme}}" view="{{home}}" bare="{{ true }}" hint-size="332px,884px"></dc-import>
+      <sc-if value="{{materials}}" hint-placeholder-val="{{ true }}"><dc-import name="DeskBotMaterials" theme="{{theme}}" view="{{home}}" bare="{{ true }}" hint-size="332px,884px"></dc-import></sc-if>
+      <sc-if value="{{routine}}" hint-placeholder-val="{{ false }}"><dc-import name="DeskBotRoutine" theme="{{theme}}" view="{{routine.view}}" open="{{routine.open}}" bare="{{ true }}" hint-size="332px,884px"></dc-import></sc-if>
     </div>
   </sc-if>
   </div>
@@ -136,7 +139,7 @@ body{margin:0}
   <sc-if value="{{said}}" hint-placeholder-val="{{ false }}"><div role="status" style="{{s.said}}">{{said}}</div></sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["first","guardrail","longText","outsideText","review","reviewNote","reviewOffline","superseded","leftover","waits","question","agentAsks","agentGuardrail","agentTerminal","failure","reconnect","connect","turnOn","working","tasksMixed","tasksAway","botAsked","botAnswered","botOffline","fromBot","routine","mention","modelError","interrupted","paused","offline","outOfTime","noModel","notInstalled","signIn","limitReached","keyRejected","loading","loadingLong","notLoaded","updateNeeded","deleted","viaTelegram","proposal"],"default":"guardrail"},"panel":{"editor":"enum","options":["closed","tasks","task","settings","connectors","outside","oneOutside","oneOutsideWorking","oneOutsideEnded"],"default":"closed"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"home":{"editor":null},"fresh":{"editor":"enum","options":["none","confirm","starting","answering","deciding","offline","outdated","unconfirmed","done"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["first","guardrail","longText","outsideText","review","reviewNote","reviewOffline","superseded","leftover","waits","question","agentAsks","agentGuardrail","agentTerminal","failure","reconnect","connect","turnOn","working","tasksMixed","tasksAway","botAsked","botAnswered","botOffline","fromBot","routine","routineOpen","routineWorking","routineReplied","routineAsks","routineFailed","mention","modelError","interrupted","paused","offline","outOfTime","noModel","notInstalled","signIn","limitReached","keyRejected","loading","loadingLong","notLoaded","updateNeeded","deleted","viaTelegram","proposal"],"default":"guardrail"},"panel":{"editor":"enum","options":["closed","tasks","task","settings","connectors","outside","oneOutside","oneOutsideWorking","oneOutsideEnded","routine"],"default":"closed"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"home":{"editor":null},"fresh":{"editor":"enum","options":["none","confirm","starting","answering","deciding","offline","outdated","unconfirmed","done"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -149,13 +152,16 @@ class Component extends DCLogic {
     // narrow: a 720px window (rule M15). The sidebar is folded, its button and the window controls stand in the title row, and nothing stands beside the page;
     // Bot home lies over it, below the title row, so its button still closes it. A card behind it keeps its buttons but not the keys (rule A7)
     const width = this.props.width ?? 'wide', narrow = width === 'narrow', behind = narrow && open;
-    // working, tasksMixed: the Tasks it gave out, just started and later. tasksAway: the same after more was said, with their card out of sight. botAsked, botAnswered, botOffline: it asked another Bot. fromBot: the same seen from the Bot that was asked. routine: a Routine began the turn. mention: @ in the message field
+    // working, tasksMixed: the Tasks it gave out, just started and later. tasksAway: the same after more was said, with their card out of sight. botAsked, botAnswered, botOffline: it asked another Bot. fromBot: the same seen from the Bot that was asked. mention: @ in the message field
+    // routine: the Main conversation with the lines of two Routines. routineOpen: the conversation behind one of them, with its report. routineWorking: Iris is still at it. routineReplied: the owner wrote under the report. routineAsks: Iris needs a decision there. routineFailed: it could not be finished
+    // panel routine: the page of the Routine (DeskBotRoutine) beside either conversation
     // viaTelegram: the last message was written in the direct chat of Telegram, the first one in Sigo. proposal: someone asked for work in an Outside conversation.
     // outside, oneOutside*: Bot home shows the Outside conversations or one of them; the conversation beside it goes on by itself
     const outside = panel === 'outside' || panel.startsWith('oneOutside');
     const offline = state === 'offline', spent = state === 'outOfTime', paused = state === 'paused';
     // A service is signed in to on an ordinary computer, so where one is asked for or listed Iris works on MacBook Pro
-    const local = panel === 'settings' || panel === 'connectors' || ['reconnect', 'connect', 'turnOn', 'signIn'].includes(state);
+    const ofRoutine = state.startsWith('routine') && state !== 'routine';
+    const local = panel === 'settings' || panel === 'connectors' || panel === 'routine' || state.startsWith('routine') || ['reconnect', 'connect', 'turnOn', 'signIn'].includes(state);
     const bot = offline && outside ? { name: 'Iris', who: 'iris', place: 'Cloud computer · offline', quiet: 'true' } : offline ? { name: 'Sentry on-call', who: 'sentry', place: 'Mac mini · offline', quiet: 'true' } : state === 'fromBot' ? { name: 'PR acceptance', who: 'acceptance', place: 'MacBook Pro', quiet: 'false' } : { name: 'Iris', who: 'iris', place: (local ? 'MacBook Pro' : 'Cloud computer') + (paused ? ' · paused' : ''), quiet: String(spent || paused) };
 
     const pay = { when: 'Today, 8:58', ask: 'People can’t pay in Safari. Can you look?', first: 'I found it. Safari holds the click back until the payment window is ready.', settled: true, then: '', again: '', card: null, now: '', reviews: [], after: [], more: [], begins: '' };
@@ -165,6 +171,7 @@ class Component extends DCLogic {
     const orders = { again: 'The orders page takes a second to open. Can you find out why?', then: 'It reads the whole orders table every time. An index fixes that: on staging it went from 1.2 s to 90 ms.' };
     const works = 'It works again. Safari held the click back. The button reacts to the press itself now, and to the keyboard.';
     const started = 'On it. I’ll tell you when there is something to decide.', shown = { ...pay, settled: false, then: 'It works in Safari 17 now. Before I show it to you, PR acceptance tries it in Safari 16 too.' };
+    const report = { ...pay, ask: '', begins: 'startedSchedule', settled: false, first: 'One new error since yesterday: the page fails when a cart has no address. It is small, so it is being fixed.', more: [{ block: 'taskFromRoutine' }] };
     const talks = {
       guardrail: { ...pay, ...orders, card: card('guardrail', true) },
       longText: { ...pay, ...orders, card: { ...card('guardrail', true), state: 'longText' } },
@@ -192,7 +199,12 @@ class Component extends DCLogic {
       botAnswered: { ...shown, more: [{ block: 'botAnswered' }, { p: 'I’ll show it to you when both versions work.' }, { block: 'taskAgain' }] },
       botOffline: { ...pay, again: 'Is error 8F21 gone for good?', then: 'My part of it is fixed. Sentry on-call watches the errors, so I asked it too.', more: [{ block: 'botOffline' }] },
       fromBot: { ...pay, ask: '', begins: 'fromBot', settled: false, first: 'No. The pay window opens twice when you press fast. Safari 17 is fine.', then: 'Iris has the recording and goes on with it.' },
-      routine: { ...pay, ask: '', begins: 'fromRoutine', settled: false, first: 'One new error since yesterday: the page fails when a cart has no address. It is small, so it is being fixed.', more: [{ block: 'taskFromRoutine' }] },
+      routine: { ...pay, when: 'Today, 8:31', more: [{ block: 'fromRoutines' }] },
+      routineOpen: report,
+      routineWorking: { ...pay, ask: '', begins: 'startedByYou', settled: false, first: 'I am looking at what is new since 9:00.', now: 'Reading Sentry' },
+      routineReplied: { ...report, more: [...report.more, { mine: 'Who ran into it?' }, { p: 'Two customers. Both paid with a gift card only, and then no address is asked for. The fix covers that too.' }] },
+      routineAsks: { ...report, card: { ...card('guardrail', true), state: 'outsideText' } },
+      routineFailed: { ...pay, ask: '', begins: 'startedSchedule', settled: false, first: 'I am looking at what is new since yesterday.' },
       mention: { ...pay },
       paused: { ...pay, again: 'Now make the checkout page open faster.', then: started },
       viaTelegram: { ...pay, again: 'Now make the checkout page open faster.', via: 'via Telegram', then: 'I started an agent on it in its own Worktree. I will write to you there and here when it is done.' },
@@ -204,6 +216,7 @@ class Component extends DCLogic {
     const crew = state === 'tasksAway' ? { marks: ['claude', 'codex'], text: '2 agents working' } : null;
     const capsule = (filled) => 'height: 32px; flex: none; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: ' + (filled ? 'var(--fill-primary); color: var(--fg-on-primary)' : 'var(--fill-regular); color: var(--fg)') + '; font: inherit; line-height: 18px; font-weight: 500; white-space: nowrap;';
     const blocks = {
+      routineFailed: ['The sign-in to Sentry has expired', 'Iris could not finish this. Sign in again, then start it once more.', 'Start now', 'Reconnect'],
       paused: ['Iris is paused', 'Nothing is lost. It goes on as soon as you resume it.', 'Resume'],
       offline: ['Mac mini is offline', 'Sentry on-call goes on by itself when it is back.', 'Move to the cloud…'],
       outOfTime: ['Today’s Cloud computer time is used up', 'Iris goes on tomorrow at 8:00, or right now on this Mac.', 'Move to this Mac', 'See plans'],
@@ -236,16 +249,20 @@ class Component extends DCLogic {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
       shellBots: spent ? 'quotaExhausted' : 'populated', offlineMachine: offline && !outside ? 'Mac mini' : undefined,
       // Iris waits for an answer in most states; while it works, its red dot is gone
-      inbox: ['first', 'working', 'tasksAway', 'fromBot', 'botAsked', 'botAnswered', 'botOffline', 'routine', 'mention', 'paused', 'leftover', 'viaTelegram'].includes(state) || offline && outside ? { answered: ['Add an index to the orders table'] } : ['review', 'reviewNote', 'reviewOffline', 'superseded', 'agentAsks', 'agentTerminal', 'tasksMixed', 'waits'].includes(state) ? { asks: ['Fix Safari pay click', '18m'] } : state === 'question' ? { asks: ['Fix only Safari, or both?', '3m'] } : state === 'proposal' ? { asks: ['Make the payout export faster', '2m'] } : state === 'failure' ? { asks: ['Update Vite to 7.2', '6m'] } : null,
+      inbox: ['first', 'working', 'tasksAway', 'fromBot', 'botAsked', 'botAnswered', 'botOffline', 'routine', 'routineOpen', 'routineWorking', 'routineReplied', 'routineFailed', 'mention', 'paused', 'leftover', 'viaTelegram'].includes(state) || offline && outside ? { answered: ['Add an index to the orders table'] } : ['review', 'reviewNote', 'reviewOffline', 'superseded', 'agentAsks', 'agentTerminal', 'tasksMixed', 'waits'].includes(state) ? { asks: ['Fix Safari pay click', '18m'] } : state === 'routineAsks' ? { asks: ['Save a line in MEMORY.md?', '41m'] } : state === 'question' ? { asks: ['Fix only Safari, or both?', '3m'] } : state === 'proposal' ? { asks: ['Make the payout export faster', '2m'] } : state === 'failure' ? { asks: ['Update Vite to 7.2', '6m'] } : null,
+      heading: ofRoutine ? 'Check Sentry for new errors' : bot.name, place: ofRoutine ? bot.name + ' on ' + bot.place : bot.place, back: ofRoutine ? 'Back to the conversation with ' + bot.name : '',
       bot, talk, first, card: asked, crew, line: !!(asked || crew || model || blocks), about: state === 'reviewNote' ? 'Changes to Fix Safari pay click' : '', loading, dock: !page,
       page: page ? { title: page[0], body: page[1], button: page[2] } : null,
-      model, block: blocks ? { title: blocks[0], body: blocks[1], buttons: blocks.slice(2).map((text, i) => ({ text, style: capsule(!i && !offline) })) } : null,
+      model, block: blocks ? { title: blocks[0], body: blocks[1], buttons: blocks.slice(2).map((text, i) => ({ text, style: capsule(state === 'routineFailed' ? !!i : !i && !offline) })) } : null,
       // What was written stays in the field while sending would fail
       field: { state: state === 'mention' ? 'mentionBot' : stuck || state === 'reviewNote' ? 'typing' : 'idle', text: state === 'reviewNote' ? 'Show the total on the button too, so VoiceOver reads it.' : stuck ? (offline && !outside ? 'Look at the coupon tests too' : 'Add the index in the evening, not now') : '', off: String(stuck),
         // Written on a question it is the answer; on a guardrail it declines and says what to do instead; on a failure it is what the agent tries next
-        placeholder: { guardrail: 'Or say what to do instead', longText: 'Or say what to do instead', outsideText: 'Or say what to do instead', agentAsks: 'Or say what to do instead', agentGuardrail: 'Or say what to do instead', tasksMixed: 'Or say what to do instead', question: 'Or answer in your own words', failure: 'Or say what to try next' }[asked ? state : ''] },
+        placeholder: { guardrail: 'Or say what to do instead', longText: 'Or say what to do instead', outsideText: 'Or say what to do instead', routineAsks: 'Or say what to do instead', agentAsks: 'Or say what to do instead', agentGuardrail: 'Or say what to do instead', tasksMixed: 'Or say what to do instead', question: 'Or answer in your own words', failure: 'Or say what to try next' }[asked ? state : ''] ?? (ofRoutine ? 'Reply to Iris about this' : undefined) },
       // home: a board around this one names the exact page of Bot home
       home: !open || page ? '' : this.props.home ? this.props.home : offline && outside ? (panel === 'outside' ? 'outsideOffline' : 'oneOutsideOffline') : panel === 'settings' && state === 'keyRejected' ? 'settingsFix' : panel,
+      materials: panel !== 'routine',
+      // The line that is open stands on top of its page, and is marked there
+      routine: panel === 'routine' ? { view: { routineWorking: 'working', routineAsks: 'needsYou', routineFailed: 'failed' }[state] ?? 'reports', open: String(ofRoutine) } : null,
       pages: ['Tasks', 'Settings'].map((name) => { const on = open && (name === 'Tasks') === panel.startsWith('task'); return { name, on: String(on), style: 'height: 28px; flex: none; padding: 0 10px; border: 0; border-radius: var(--radius-row); background: ' + (on ? 'var(--fill-selected); color: var(--fg)' : 'transparent; color: var(--fg-muted)') + '; font: inherit; font-weight: 500;' }; }),
       ask: asks ? { title: outside ? 'Start fresh in this conversation?' : 'Start fresh with Iris?', body: outside ? 'Iris forgets for good what was said here, but you still see the messages, and nothing changes in the chat app.' : 'Iris forgets this conversation for good, but you still see the messages, and its SOUL.md, MEMORY.md, skills and tasks stay as they are.', notice, noticeStyle: 'margin: 14px 0 0; color: ' + (wrong ? 'var(--danger)' : 'var(--fg)') + '; text-wrap: pretty;', action: fresh === 'starting' ? 'Starting…' : wrong ? 'Try again' : 'Start fresh', off: waits || fresh === 'starting', button: capsule(!waits) + (waits ? ' color: var(--fg-disabled);' : '') } : null,
       said: fresh === 'done' ? 'Iris starts fresh with your next message.' : '',
@@ -262,6 +279,7 @@ class Component extends DCLogic {
         stream: 'width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 20px 20px 24px; display: flex; flex-direction: column; gap: 16px; font-size: 15px; line-height: 24px;',
         card: (state === 'mention' ? 'position: relative; ' : 'overflow: hidden; ') + 'border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-composer' + (asked && !behind || blocks || model || state === 'reviewNote' ? '-focus' : '') + ');',
         work: 'min-height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 2px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-muted); font: inherit; text-align: left;',
+        back: 'width: 28px; height: 28px; flex: none; display: grid; place-items: center; margin: 0 -5px 0 -6px; padding: 0; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-muted);',
         cross: 'width: 24px; height: 24px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted);',
         mine: 'align-self: flex-end; max-width: 78%; box-sizing: border-box; padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular); overflow-wrap: anywhere;',
         via: 'align-self: flex-end; margin: -10px 16px 0 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle);',

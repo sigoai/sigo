@@ -4,7 +4,7 @@ board: BotBlocks
 
 # BotBlocks
 
-What stands in the text of a Bot's conversation and in no other chat: the Tasks it gave out, what another Bot was asked and said, and what began a turn that nobody typed. Everything else is [ChatBlocks](./ChatBlocks.spec.md). Board [BotBlocks](../../design/BotBlocks.dc.html), [decision 0225](../../design/decisions/0225-a-calm-bot-chat-and-two-pages.md).
+What stands in the text of a Bot's conversation and in no other chat: the Tasks it gave out, what another Bot was asked and said, and what began a turn that nobody typed. Everything else is [ChatBlocks](./ChatBlocks.spec.md). Board [BotBlocks](../../design/BotBlocks.dc.html), [decision 0225](../../design/decisions/0225-a-calm-bot-chat-and-two-pages.md); for Routines, [decision 0233](../../design/decisions/0233-a-routine-has-a-page-and-each-time-a-conversation.md).
 
 In code only the Tasks exist: `LocalTaskRows` in `apps/web/src/ui/bot-blocks.tsx` and `apps/mobile/src/ui/patterns/local-task-rows/LocalTaskRows.tsx`, with the views of `localTaskHome` in `@sigo/bots/contract`. The blocks of another Bot and of a Routine have nothing behind them yet.
 
@@ -15,7 +15,8 @@ In code only the Tasks exist: `LocalTaskRows` in `apps/web/src/ui/bot-blocks.tsx
 - A Task that nobody has yet has an empty ring in the place of the mark.
 - More than five Tasks end with `Show all 8`.
 - Another Bot has the same row; under it, in line with the name, its own words, and at the right its recording (148 x 88; on the phone below the words, as wide as they are).
-- What began a turn: the time and the name of the Routine, on one line in the middle.
+- What a Routine reported, in the Main conversation: the time, the name of the Routine and how its report begins, on one line in the middle (two on the phone). The whole line opens its conversation.
+- What began a Routine conversation: the time, the name of the Routine, which opens its page, and what started it.
 
 ## Variants
 
@@ -24,7 +25,7 @@ In code only the Tasks exist: `LocalTaskRows` in `apps/web/src/ui/bot-blocks.tsx
 ## States
 
 - `platform`: desk / ios / android
-- `block`: tasks / tasksMixed / task / taskWaits / taskAgain / taskFromRoutine / tasksStuck / botAsked / botAnswered / botOffline / fromBot / fromRoutine
+- `block`: tasks / tasksMixed / task / taskWaits / taskAgain / taskFromRoutine / tasksStuck / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou
 
 A row that needs the owner has the red dot, and its sentence is in `fg`. The words are the same everywhere: `Needs your answer`, `Claude Code is …`, `Starts next`, or why it stands still.
 

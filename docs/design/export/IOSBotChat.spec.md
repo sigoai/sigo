@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:0048db47609b5b14`
+- Source hash: `sha256:55e1c2c59300bdd9`
 - Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | guardrail / longText / outsideText / notSent / question / agentAsks / agentGuardrail / agentTerminal / review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / waits / failure / answered / answeredElsewhere / working / tasksMixed / tasksAway / typing / mention / botAsked / botAnswered / botOffline / fromBot / routine / modelError / interrupted / paused / asleep / outOfTime / noModel / signIn / limitReached / keyRejected / first / loading / loadingSlow / connecting / offline / failed / update / gone / tasks / tasksEmpty / taskDetails / task / settings / settingsFix / asks / knowledge / limits / rules / model / modelProblem / fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed / freshDone / reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect / viaTelegram / proposal / outside / outsideEmpty / outsideOffline | "guardrail" |
+| `state` | enum | guardrail / longText / outsideText / notSent / question / agentAsks / agentGuardrail / agentTerminal / review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / waits / failure / answered / answeredElsewhere / working / tasksMixed / tasksAway / typing / mention / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / modelError / interrupted / paused / asleep / outOfTime / noModel / signIn / limitReached / keyRejected / first / loading / loadingSlow / connecting / offline / failed / update / gone / tasks / tasksEmpty / taskDetails / task / settings / settingsFix / asks / knowledge / limits / rules / routines / routinesTrouble / routinesEmpty / model / modelProblem / fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed / freshDone / reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect / viaTelegram / proposal / outside / outsideEmpty / outsideOffline | "guardrail" |
 | `bot` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -44,12 +44,14 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, state=viaTelegram | ios | partial | 0 |
 | platform=android, state=proposal / outside / outsideEmpty / outsideOffline | android | partial | 0 |
 | platform=android, state=viaTelegram | android | partial | 0 |
-| platform=ios, state=longText / outsideText / agentAsks / agentGuardrail / agentTerminal / paused / asleep / outOfTime / tasksEmpty / settings / settingsFix / knowledge / limits / rules | ios | partial | 0 |
-| platform=android, state=longText / outsideText / agentAsks / agentGuardrail / agentTerminal / paused / asleep / outOfTime / tasksEmpty / settings / settingsFix / knowledge / limits / rules | android | partial | 0 |
+| platform=ios, state=longText / outsideText / agentAsks / agentGuardrail / agentTerminal / paused / asleep / outOfTime / tasksEmpty / settings / settingsFix / knowledge / limits / rules | ios | partial | 1 |
+| platform=android, state=longText / outsideText / agentAsks / agentGuardrail / agentTerminal / paused / asleep / outOfTime / tasksEmpty / settings / settingsFix / knowledge / limits / rules | android | partial | 1 |
 | platform=ios, state=task | ios | partial | 0 |
-| platform=ios, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / mention | ios | not-started | 0 |
+| platform=ios, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / mention | ios | not-started | 0 |
 | platform=android, state=task | android | partial | 0 |
-| platform=android, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / mention | android | not-started | 0 |
+| platform=android, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / mention | android | not-started | 0 |
+| platform=ios, state=routines / routinesTrouble / routinesEmpty | ios | not-started | 0 |
+| platform=android, state=routines / routinesTrouble / routinesEmpty | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/IOSBotChat/`, 2×, not committed):
 
@@ -273,6 +275,16 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=fromBot | light | `IOSBotChat/platform-ios__state-fromBot.light.png` |
 | platform=ios, state=routine | dark | `IOSBotChat/platform-ios__state-routine.dark.png` |
 | platform=ios, state=routine | light | `IOSBotChat/platform-ios__state-routine.light.png` |
+| platform=ios, state=routineOpen | dark | `IOSBotChat/platform-ios__state-routineOpen.dark.png` |
+| platform=ios, state=routineOpen | light | `IOSBotChat/platform-ios__state-routineOpen.light.png` |
+| platform=ios, state=routineWorking | dark | `IOSBotChat/platform-ios__state-routineWorking.dark.png` |
+| platform=ios, state=routineWorking | light | `IOSBotChat/platform-ios__state-routineWorking.light.png` |
+| platform=ios, state=routineReplied | dark | `IOSBotChat/platform-ios__state-routineReplied.dark.png` |
+| platform=ios, state=routineReplied | light | `IOSBotChat/platform-ios__state-routineReplied.light.png` |
+| platform=ios, state=routineAsks | dark | `IOSBotChat/platform-ios__state-routineAsks.dark.png` |
+| platform=ios, state=routineAsks | light | `IOSBotChat/platform-ios__state-routineAsks.light.png` |
+| platform=ios, state=routineFailed | dark | `IOSBotChat/platform-ios__state-routineFailed.dark.png` |
+| platform=ios, state=routineFailed | light | `IOSBotChat/platform-ios__state-routineFailed.light.png` |
 | platform=ios, state=mention | dark | `IOSBotChat/platform-ios__state-mention.dark.png` |
 | platform=ios, state=mention | light | `IOSBotChat/platform-ios__state-mention.light.png` |
 | platform=android, state=task | dark | `IOSBotChat/platform-android__state-task.dark.png` |
@@ -291,8 +303,30 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=android, state=fromBot | light | `IOSBotChat/platform-android__state-fromBot.light.png` |
 | platform=android, state=routine | dark | `IOSBotChat/platform-android__state-routine.dark.png` |
 | platform=android, state=routine | light | `IOSBotChat/platform-android__state-routine.light.png` |
+| platform=android, state=routineOpen | dark | `IOSBotChat/platform-android__state-routineOpen.dark.png` |
+| platform=android, state=routineOpen | light | `IOSBotChat/platform-android__state-routineOpen.light.png` |
+| platform=android, state=routineWorking | dark | `IOSBotChat/platform-android__state-routineWorking.dark.png` |
+| platform=android, state=routineWorking | light | `IOSBotChat/platform-android__state-routineWorking.light.png` |
+| platform=android, state=routineReplied | dark | `IOSBotChat/platform-android__state-routineReplied.dark.png` |
+| platform=android, state=routineReplied | light | `IOSBotChat/platform-android__state-routineReplied.light.png` |
+| platform=android, state=routineAsks | dark | `IOSBotChat/platform-android__state-routineAsks.dark.png` |
+| platform=android, state=routineAsks | light | `IOSBotChat/platform-android__state-routineAsks.light.png` |
+| platform=android, state=routineFailed | dark | `IOSBotChat/platform-android__state-routineFailed.dark.png` |
+| platform=android, state=routineFailed | light | `IOSBotChat/platform-android__state-routineFailed.light.png` |
 | platform=android, state=mention | dark | `IOSBotChat/platform-android__state-mention.dark.png` |
 | platform=android, state=mention | light | `IOSBotChat/platform-android__state-mention.light.png` |
+| platform=ios, state=routines | dark | `IOSBotChat/platform-ios__state-routines.dark.png` |
+| platform=ios, state=routines | light | `IOSBotChat/platform-ios__state-routines.light.png` |
+| platform=ios, state=routinesTrouble | dark | `IOSBotChat/platform-ios__state-routinesTrouble.dark.png` |
+| platform=ios, state=routinesTrouble | light | `IOSBotChat/platform-ios__state-routinesTrouble.light.png` |
+| platform=ios, state=routinesEmpty | dark | `IOSBotChat/platform-ios__state-routinesEmpty.dark.png` |
+| platform=ios, state=routinesEmpty | light | `IOSBotChat/platform-ios__state-routinesEmpty.light.png` |
+| platform=android, state=routines | dark | `IOSBotChat/platform-android__state-routines.dark.png` |
+| platform=android, state=routines | light | `IOSBotChat/platform-android__state-routines.light.png` |
+| platform=android, state=routinesTrouble | dark | `IOSBotChat/platform-android__state-routinesTrouble.dark.png` |
+| platform=android, state=routinesTrouble | light | `IOSBotChat/platform-android__state-routinesTrouble.light.png` |
+| platform=android, state=routinesEmpty | dark | `IOSBotChat/platform-android__state-routinesEmpty.dark.png` |
+| platform=android, state=routinesEmpty | light | `IOSBotChat/platform-android__state-routinesEmpty.light.png` |
 
 ## Shared components
 
@@ -317,7 +351,7 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- main aria-label=“Chat with {{who.name}}”
+- main aria-label=“{{chat}}”
   - if `{{thread}}`
     - each `{{thread}}` as `m`
       - if `{{m.mine}}`
@@ -384,7 +418,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{android}}`
         - svg
     - component **MarkIcon**
-    - h1 “{{who.name}}”
+    - h1 “{{heading}}”
     - span role=“status” “{{place}}”
     - button aria-label=“Tasks and Settings” type=“button”
       - if `{{ios}}`
@@ -476,7 +510,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “Chat with {{who.name}}”
 - “Loading”
 - “Bots and Tasks”
 - “Do not request changes”
@@ -515,6 +548,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “It works in Safari 17 now. Before I show it to you, PR acceptance tries it in Safari 16 too.”
 - “I’ll show it to you when both versions work.”
 - “It works again. Safari held the click back. The button reacts to the press itself now, and to the keyboard.”
+- “One new error since yesterday: the page fails when a cart has no address. It is small, so it is being fixed.”
 - “Now make the checkout page open faster.”
 - “On it. I’ll write to you there and here when it is done.”
 - “via Telegram”
@@ -533,7 +567,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “My part of it is fixed. Sentry on-call watches the errors, so I asked it too.”
 - “No. The pay window opens twice when you press fast. Safari 17 is fine.”
 - “Iris has the recording and goes on with it.”
-- “One new error since yesterday: the page fails when a cart has no address. It is small, so it is being fixed.”
+- “Who ran into it?”
+- “Two customers. Both paid with a gift card only, and then no address is asked for. The fix covers that too.”
+- “I am looking at what is new since 9:00.”
+- “Reading Sentry”
+- “I am looking at what is new since yesterday.”
 - “Checkout totals round wrong for JPY. Take a look.”
 - “Close the Linear issues that shipped in 0.2.0.”
 - “Seven issues shipped. I could not close them: Linear signed me out.”
@@ -546,6 +584,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Iris goes on as soon as it has a new one.”
 - “Replace key”
 - “Use another model”
+- “The sign-in to Sentry has expired”
+- “Iris could not finish this. Sign in again, then start it once more.”
+- “Reconnect”
+- “Start now”
 - “Iris is paused”
 - “Nothing is lost. It goes on as soon as you resume it.”
 - “Resume”
@@ -574,13 +616,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Ended · Checkout beta (Telegram)”
 - “Dec 9”
 - “Settings”
-- “Computer, routines and skills are set on your computer.”
+- “Computer and skills are set on your computer.”
 - “Asks you”
 - “When unsure”
 - “Connectors”
 - “GitHub, Linear, Sentry”
 - “Chat apps”
 - “Telegram”
+- “Routines”
+- “Weekdays at 9:00”
 - “Knowledge”
 - “Pause”
 - “Start fresh…”
@@ -623,6 +667,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Outside conversations”
 - “Computer offline. These are the conversations this phone has.”
 - “What people ask Iris in a chat app shows up here.”
+- “When another service calls it”
+- “When CI fails in acme-app”
+- “Waits for a model”
+- “Failed today, 8:52”
+- “Turned off, nothing to watch”
+- “What Iris does at a set time, or when something happens.”
+- “To add or change one, tell Iris.”
+- “To add one, tell Iris what to do and when.”
+- “Check Sentry for new errors”
+- “Look into failed payouts”
+- “Tell me when CI fails”
+- “Failed”
 - “Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.”
 - “Iris answers what it can judge and brings you the rest.”
 - “Every time”
@@ -677,6 +733,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “That happened on another of your devices.”
 - “See your Bots”
 - “Iris starts fresh with your next message.”
+- “Check Sentry for new errors, with”
+- “Chat with”
+- “Iris on MacBook Pro”
 - “Mac mini · offline”
 - “Paused”
 - “Cloud computer · offline”
@@ -692,4 +751,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Or say what to do instead”
 - “Or answer in your own words”
 - “Or say what to try next”
+- “Reply to Iris about this”
 - “Message”

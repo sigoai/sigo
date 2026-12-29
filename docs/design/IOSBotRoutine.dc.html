@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iOS · Bot Routine</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- One Routine of a Bot on the phone (decision 0233): a page of its own that opens from Routines in the sheet of IOSBotChat, and from the top of a Routine conversation. The words are those of the desk (DeskBotRoutine). It can be read, turned on and off and started here; there is no form, so one line says who changes it.
+     A press on a line opens its conversation (IOSBotChat), where a reply can be written. Start now is at the bottom, in reach of the thumb -->
+<main class="{{themeClass}}" aria-label="{{name}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: {{font}}; font-size: {{body}}px; line-height: 22px; -webkit-font-smoothing: antialiased">
+  <div style="position: absolute; inset: {{top}}px 0 0; display: flex; flex-direction: column">
+  <div style="flex: 1; min-height: 0; overflow: hidden; box-sizing: border-box; padding: 4px 16px 0; display: flex; flex-direction: column; gap: 20px">
+    <div style="flex: none">
+      <!-- A name that the bar cuts off stands here in full -->
+      <sc-if value="{{whole}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 0 18px 14px; font-weight: 600; text-wrap: pretty">{{whole}}</p></sc-if>
+      <div style="{{s.group}}"><div style="{{s.line}}"><span style="flex: 1; min-width: 0; text-wrap: pretty">{{trigger}}</span><button type="button" role="switch" aria-checked="{{toggle.on}}" aria-label="{{name}}" style="{{toggle.track}}"><span style="{{toggle.thumb}}"></span></button></div></div>
+      <!-- Sigo turned it off: why, and what to do -->
+      <sc-if value="{{off}}" hint-placeholder-val="{{ false }}"><div role="status" style="padding: 10px 18px 0"><p style="margin: 0; text-wrap: pretty">{{off.text}}</p><sc-if value="{{off.button}}" hint-placeholder-val="{{ true }}"><button type="button" style="{{s.button}} margin-top: 10px">{{off.button}}</button></sc-if></div></sc-if>
+    </div>
+    <section aria-label="Instructions" style="flex: none"><h2 style="{{s.heading}}">Instructions</h2><p style="{{instructionsStyle}}">{{instructions}}</p><p style="{{s.note}}">To change it, tell Iris.</p></section>
+    <section aria-label="What happened" aria-busy="{{busy}}" style="flex: none">
+      <h2 style="{{s.heading}}">What happened</h2>
+      <sc-if value="{{empty}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 0 18px; color: var(--fg-muted); text-wrap: pretty">{{empty}}</p></sc-if>
+      <sc-if value="{{bars}}" hint-placeholder-val="{{ false }}"><div style="{{s.group}}"><sc-for list="{{bars}}" as="b" hint-placeholder-count="3"><div aria-hidden="true" style="height: 66px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 0 18px"><span style="{{b.a}}"></span><span style="{{b.b}}"></span></div></sc-for></div></sc-if>
+      <sc-if value="{{times}}" hint-placeholder-val="{{ true }}"><div style="{{s.group}}"><sc-for list="{{times}}" as="t" hint-placeholder-count="4">
+        <div style="{{t.box}}">
+          <button type="button" aria-label="{{t.label}}" disabled="{{t.shut}}" style="{{s.row}}">
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="{{t.textStyle}}">{{t.text}}</span><span style="font-size: 15px; line-height: 20px; color: var(--fg-muted)"><sc-if value="{{t.word}}" hint-placeholder-val="{{ false }}"><span style="{{t.wordStyle}}">{{t.word}}</span> · </sc-if>{{t.when}}</span></span>
+            <sc-if value="{{t.sign}}" hint-placeholder-val="{{ false }}"><span style="flex: none; display: grid; place-items: center"><dc-import name="StateMark" theme="{{theme}}" platform="{{platform}}" state="{{t.sign}}" size="18" hint-size="10px,18px"></dc-import></span></sc-if>
+          </button>
+          <sc-if value="{{t.why}}" hint-placeholder-val="{{ false }}"><div style="padding: 0 18px 16px"><p style="margin: 0; font-size: 15px; line-height: 20px; color: var(--fg-muted); text-wrap: pretty">{{t.why}}</p><sc-if value="{{t.button}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.button}} margin-top: 10px">{{t.button}}</button></sc-if></div></sc-if>
+        </div>
+      </sc-for></div></sc-if>
+    </section>
+  </div>
+  <div style="position: relative; flex: none; margin-top: -14px; padding: 24px 16px {{foot}}px; background: linear-gradient(transparent, var(--surface-grouped) 14px)">
+    <!-- Why it cannot be pressed stands above it, never behind a press -->
+    <sc-if value="{{start.note}}" hint-placeholder-val="{{ false }}"><p style="margin: 0 0 10px; padding: 0 4px; font-size: 15px; line-height: 20px; color: var(--fg-muted); text-align: center; text-wrap: pretty">{{start.note}}</p></sc-if>
+    <button type="button" disabled="{{start.off}}" style="{{start.style}}">Start now</button>
+  </div>
+  </div>
+
+  <div aria-hidden="true" style="{{s.edge}}"></div>
+  <header aria-label="Navigation bar" style="{{s.bar}}">
+    <a href="IOSBotChat.dc.html" aria-label="Back" style="{{s.round}}"><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2"><path d="M10 3L5 8l5 5"></path></svg></sc-if><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11.500 5.500 5 12l6.500 6.500"></path></svg></sc-if></a>
+    <div style="{{s.who}}"><h1 style="{{s.name}}">{{name}}</h1><span style="{{s.place}}">{{place}}</span></div>
+    <span aria-hidden="true" style="{{s.balance}}"></span>
+  </header>
+</main>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"view":{"editor":"enum","options":["reports","working","needsYou","failed","failedRestart","waitsModel","waitsComputer","waitsTurn","late","superseded","empty","condition","webhook","webhookUnsigned","webhookNew","off","offInterval","offFailures","offCondition","long","loading","loadingLong"],"default":"reports"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'ios', ios = platform === 'ios';
+    const strong = ios ? 600 : 500, tap = ios ? 50 : 48;
+    // The same views and words as on the desk (DeskBotRoutine), without the form and what leads to it
+    const view = this.props.view ?? 'reports';
+    const webhook = view.startsWith('webhook'), watches = view === 'condition' || view === 'offCondition', long = view === 'long', isOff = view.startsWith('off');
+    const name = long ? 'Compare the new errors in Sentry with the open Tasks of Payments and say what is missing' : webhook ? 'Look into failed payouts' : watches ? 'Tell me when CI fails' : 'Check Sentry for new errors';
+    const instructions = long ? 'Look at what is new in Sentry since the last time, for acme-app only. Leave out errors that come from old browsers. If one is small and clear, start a Task for it and give it to an agent. If it is large, tell me what you would do first and wait. Group what belongs together, and say how many customers it hit. If it has to do with payments, tell me before anything else.'
+      : webhook ? 'Find out why the payout failed. If it is our fault, start a Task for the fix.' : watches ? 'Read the log and tell me which change broke it.' : 'Look at what is new in Sentry since the last time. If an error is small and clear, start a Task for it.';
+    const time = (text, when, o = {}) => ({ text, when, word: o.word ?? '', bad: !!o.bad, soft: !!o.soft, wraps: !!o.wraps, sign: o.sign ?? '', why: o.why ?? '', button: o.button ?? '', shut: !!o.shut, fresh: !!o.fresh });
+    const nothing = (when) => time('Nothing to report', when, { soft: true });
+    const failed = (text, when, o = {}) => time(text, when, { word: 'Failed', bad: true, wraps: true, ...o });
+    const signIn = 'The sign-in to Sentry has expired';
+    const today = time('One new error since yesterday: the page fails when a cart has no address.', 'Today, 9:00', { fresh: true });
+    const older = [nothing('Yesterday, 9:00'), time('Two new errors, both from the coupon field.', 'Dec 21, 9:00'), nothing('Dec 18, 9:00'), time('One new error: the receipt page is empty in German.', 'Dec 17, 9:00')];
+    const calls = [time('The payout to Nordwind failed because its bank account is closed. No fix is needed.', 'Today, 8:52'), time('Two payouts failed at the same second. I started a Task for it.', 'Dec 21, 16:20')];
+    const lists = {
+      // After 10 seconds, and when it could not be read (rule M10)
+      loadingLong: [time('Still waiting for MacBook Pro', 'What happened is kept there', { shut: true, why: 'Check that it is awake and online.', button: 'Try again' })],
+      reports: [today, ...older],
+      working: [time('Iris is working on it', 'Today, 9:39', { sign: 'working' }), { ...today, fresh: false }, ...older],
+      needsYou: [time('Save a line in MEMORY.md?', 'Today, 9:00', { word: 'Needs you', sign: 'needs' }), ...older],
+      failed: [failed(signIn, 'Today, 9:00', { why: 'Sign in again, then press Start now or wait for tomorrow.', button: 'Reconnect' }), ...older],
+      failedRestart: [failed('MacBook Pro restarted three times while Iris worked on it', 'Today, 9:00', { why: 'Nothing was reported. What Iris had already done stays.', button: 'Try again' }), ...older],
+      waitsModel: [time('Waits for a model', 'Since today, 9:00', { shut: true, why: 'DeepSeek rejected the key. This starts by itself as soon as the model works.', button: 'Open Models' }), ...older],
+      waitsComputer: [time('Waits for MacBook Pro', 'Since today, 9:00', { shut: true, why: 'The computer is offline. Wake it or turn it on, and this starts by itself, once.' }), ...older],
+      waitsTurn: [time('Waits for its turn', 'Since today, 9:00', { shut: true, why: 'Iris is busy in three other conversations. This starts by itself when one of them is done.' }), ...older],
+      late: [time('One new error since yesterday: the page fails when a cart has no address.', 'Today, 9:38 instead of 9:00', { fresh: true }), ...older],
+      superseded: [today, time('A newer one took its place', 'Yesterday, 9:00', { soft: true, why: 'Its question no longer needs your answer.' }), time('A newer one took its place', 'Dec 21, 9:00', { soft: true, shut: true, why: 'It was still waiting to start.' }), ...older.slice(2)],
+      condition: [time('The test for the coupon field broke it, in the change that Mei merged at 8:30.', 'Today, 8:47'), nothing('Dec 18, 15:12')],
+      webhook: calls,
+      webhookUnsigned: [time('Start a Task for the two payouts that failed?', 'Today, 9:12', { word: 'Needs you', sign: 'needs' }), calls[0]],
+      off: [{ ...today, fresh: false }, ...older],
+      offFailures: ['Today, 9:00', 'Yesterday, 9:00', 'Dec 21, 9:00', 'Dec 18, 9:00', 'Dec 17, 9:00'].map((when) => failed(signIn, when)),
+      offCondition: [time('The test for the coupon field broke it, in the change that Mei merged at 8:30.', 'Dec 21, 8:47')],
+      long: [time('Three new errors, all about payments: the page fails when a cart has no address, and twice when a coupon is removed.', 'Today, 9:00', { fresh: true }), ...older]
+    };
+    const blocked = { working: 'Iris is on it now.', waitsModel: 'Iris needs a model first.', loadingLong: 'MacBook Pro does not answer yet.', waitsComputer: 'MacBook Pro is offline.', waitsTurn: 'It starts by itself in a moment.', webhookNew: 'It uses the last call, and there has not been one yet. Send one from the other service first.', offCondition: 'It needs something to watch first.' }[view];
+    const radius = ios ? 26 : 24, on = !isOff, one = 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
+    const bar = (w, h) => 'width: ' + w + '%; height: ' + h + 'px; border-radius: 999px; background: var(--fill-regular);';
+    const card = 'overflow: hidden; border-radius: ' + radius + 'px; background: var(--surface-card);';
+    const times = (lists[view] ?? []).map((t, i) => ({ ...t, label: [t.word, t.text, t.when].filter(Boolean).join('. '), box: i ? 'box-shadow: inset 0 .5px 0 var(--line-hair);' : '',
+      textStyle: (t.wraps ? 'text-wrap: pretty;' : one) + (t.fresh ? ' font-weight: 600;' : '') + (t.soft ? ' color: var(--fg-muted);' : ''), wordStyle: 'color: ' + (t.bad ? 'var(--danger)' : 'var(--fg)') + ';' }));
+    return {
+      theme, platform, ios, android: !ios, name, whole: long ? name : '', instructions, body: ios ? 17 : 16, top: ios ? 118 : 104, foot: ios ? 34 : 28, place: 'Iris on MacBook Pro' + (view === 'waitsComputer' ? ' · offline' : ''),
+      font: ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif', themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'),
+      trigger: { condition: 'When CI fails in acme-app', offCondition: 'When CI fails', webhook: 'When another service calls it, with a signature', webhookUnsigned: 'When another service calls it, without a signature. Iris only proposes a Task then, and you start it.', webhookNew: 'When another service calls it, with a signature', offInterval: 'Every minute', off: 'Weekdays at 9:00', offFailures: 'Weekdays at 9:00' }[view] ?? 'Weekdays at 9:00. Next: tomorrow',
+      // There is no form here, so what only a form can change is asked of Iris
+      off: { offInterval: { text: 'Turned off because it was set to every minute. Five minutes is the shortest.', button: 'Write to Iris' }, offFailures: { text: 'Turned off because it failed five times in a row. Sign in to Sentry again, then turn it on.', button: 'Reconnect' }, offCondition: { text: 'Turned off because there is nothing to watch: acme-app is no longer on MacBook Pro.', button: 'Write to Iris' } }[view] ?? null,
+      toggle: { on: String(on), track: 'position: relative; flex: none; width: 52px; height: 32px; padding: 0; border: 0; border-radius: 999px; background: var(--fill-switch-' + (on ? 'on' : 'off') + ');', thumb: 'position: absolute; top: 3px; left: ' + (on ? 23 : 3) + 'px; width: 26px; height: 26px; border-radius: 999px; background: var(--fill-switch-thumb);' },
+      instructionsStyle: 'margin: 0; padding: 14px 18px; text-wrap: pretty; overflow-wrap: anywhere; ' + card,
+      empty: { offInterval: 'Nothing yet.', empty: 'Nothing yet. It starts tomorrow at 9:00, or now if you press Start now.', webhookNew: 'Nothing yet. It starts with the first call.' }[view] ?? '',
+      busy: String(view === 'loading'), bars: view === 'loading' ? [[82, 40], [44, 30], [70, 36]].map(([a, b]) => ({ a: bar(a, 12), b: bar(b, 10) })) : null, times: times.length ? times : null,
+      start: { off: !!blocked, note: blocked ?? (webhook ? 'Uses the last call, from today, ' + (view === 'webhookUnsigned' ? '9:12' : '8:52') + '.' : ''), style: 'width: 100%; min-height: ' + tap + 'px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(' + (blocked ? '--fg-disabled' : '--fg') + '); font: inherit; font-weight: ' + strong + ';' },
+      s: {
+        group: card, line: 'min-height: 56px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 11px 18px;',
+        heading: 'margin: 0; padding: 0 18px 8px; font-size: 15px; line-height: 20px; font-weight: ' + strong + '; color: var(--fg-muted);',
+        note: 'margin: 8px 0 0; padding: 0 18px; font-size: 15px; line-height: 20px; color: var(--fg-muted);',
+        row: 'width: 100%; min-height: 66px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 11px 18px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;',
+        button: 'min-height: 44px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg); font: inherit; font-size: 16px; font-weight: ' + strong + ';',
+        edge: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; pointer-events: none; ' + (ios ? 'height: 124px; background: linear-gradient(var(--surface-grouped) 80%, transparent);' : 'height: 100px; background: var(--surface-grouped);'),
+        bar: 'position: absolute; left: 0; right: 0; z-index: 3; box-sizing: border-box; display: flex; align-items: center; gap: 8px; ' + (ios ? 'top: 54px; height: 52px; padding: 0 16px;' : 'top: 36px; height: 64px; padding: 0 16px 0 4px;'),
+        round: ios ? 'width: 44px; height: 44px; flex: none; box-sizing: border-box; display: grid; place-items: center; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg);' : 'width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 999px; color: var(--fg);',
+        who: 'flex: 1; min-width: 0; display: flex; flex-direction: column;' + (ios ? ' text-align: center;' : ''),
+        name: 'margin: 0; ' + one + ' font-size: ' + (ios ? 17 : 18) + 'px; line-height: ' + (ios ? 22 : 24) + 'px; font-weight: ' + strong + ';',
+        place: one + ' font-size: 13px; line-height: 17px; color: var(--fg-muted);',
+        balance: ios ? 'width: 44px; flex: none;' : 'display: none;'
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

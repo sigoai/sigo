@@ -72,6 +72,21 @@ The row in Settings says `Telegram`, `Lark`, `Telegram, Lark` or `None`. The wor
 
 An allowed group has **Answer only** or **Can read**. If the model cannot answer there, that group has **Change model**.
 
+## Routines
+
+A **Routine** has a page with what happened each time it started ([0233](../decisions/0233-a-routine-has-a-page-and-each-time-a-conversation.md)). The button is `Start now`. Never `run`, `job` or `execution`; `hit` is a word of the code. The same words on every platform:
+
+| What became of it     | Look                                   | Words                                                              | Next step                                                                         |
+| --------------------- | -------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| It reported something | `fg`, 600 until it is opened           | How the report begins                                              | Open it and reply                                                                 |
+| Nothing to say        | `fg-muted`                             | `Nothing to report`                                                | None                                                                              |
+| Iris is on it         | Amber dots                             | `Iris is working on it`                                            | None                                                                              |
+| It asks something     | Red dot                                | The question, `Needs you`                                          | Open it and answer                                                                |
+| It failed             | `Failed` in `danger`                   | What was in the way                                                | The button that fixes it, or `Try again`                                          |
+| It could not start    | `fg`                                   | `Waits for a model`, `Waits for MacBook Pro`, `Waits for its turn` | `Open Models`; wake the computer; none. It says that it starts by itself          |
+| A newer one came      | `fg-muted`                             | `A newer one took its place`                                       | None                                                                              |
+| Sigo turned it off    | The switch is off, the reason under it | `Turned off because …`                                             | `Change the time…`, `Reconnect`, `Choose repository…`, `Write to Iris` on a phone |
+
 ## Rules
 
 | #   | Rule                                                                                                                                                                                                                                                | Check         |

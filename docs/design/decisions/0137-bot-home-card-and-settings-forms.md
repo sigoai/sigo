@@ -9,6 +9,8 @@ date: 2026-12-14
 
 > Amended by [0225](./0225-a-calm-bot-chat-and-two-pages.md) (2026-12-28): the settings of a Bot are one short list of rows without section headings.
 
+> Amended by [0233](./0233-a-routine-has-a-page-and-each-time-a-conversation.md) (2026-12-29): the row of a Routine opens its page, not its editor, and the signature fields of a webhook are always in sight.
+
 > 2026-12-14. Revises [Decision 0133](./0133-unified-flat-right-rail-and-bot-home.md) (the 44px Bot home header with its "Home" title), [Decision 0134](./0134-light-palette-grouped-surfaces-and-airy-chat.md) (restores Bot home's own region, which the unified right rail had dropped) and [Decision 0135](./0135-bot-settings-one-section-pattern.md) (the identity row in Settings, "Bot model is one list", and "Runtime environment").
 
 ## Background

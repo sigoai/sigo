@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:7af526fa0ab61861`
+- Source hash: `sha256:ae1ebc91b053b1bc`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | tasks / tasksDetails / tasksEmpty / task / settings / settingsNew / settingsFix / settingsOn / settingsWith / asks / knowledge / model / limits / routines / routinesEmpty / skills / connectors / connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded / rules / memory / skill / skillOfficial / skillUntrusted / import / importError / outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline | "tasks" |
+| `view` | enum | tasks / tasksDetails / tasksEmpty / task / settings / settingsNew / settingsFix / settingsOn / settingsWith / asks / knowledge / model / limits / routines / routinesTrouble / routinesEmpty / skills / connectors / connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded / rules / memory / skill / skillOfficial / skillUntrusted / import / importError / outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline | "tasks" |
 | `bare` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -39,6 +39,7 @@ Manifest records (`docs/design/manifest.json`):
 | view=routines / routinesEmpty | web | partial | 0 |
 | view=skills | web | partial | 0 |
 | view=connectors | web | partial | 0 |
+| view=routinesTrouble | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/export/DeskBotMaterials/`, 2×, not committed):
 
@@ -124,6 +125,8 @@ State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/e
 | view=skills | light | `DeskBotMaterials/view-skills.light.png` |
 | view=connectors | dark | `DeskBotMaterials/view-connectors.dark.png` |
 | view=connectors | light | `DeskBotMaterials/view-connectors.light.png` |
+| view=routinesTrouble | dark | `DeskBotMaterials/view-routinesTrouble.dark.png` |
+| view=routinesTrouble | light | `DeskBotMaterials/view-routinesTrouble.light.png` |
 
 ## Shared components
 
@@ -470,6 +473,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Thinking”
 - “Default”
 - “Check Sentry for new errors”
+- “Waits for a model”
+- “Look into failed payouts”
+- “Failed today, 8:52”
+- “Tell me when CI fails”
+- “Turned off, nothing to watch”
+- “When another service calls it”
+- “When CI fails in acme-app”
 - “What Iris does at a set time, or when something happens.”
 - “Notices”
 - “Notify me about these”

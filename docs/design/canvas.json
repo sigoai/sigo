@@ -1238,6 +1238,20 @@
       "w": 680,
       "h": 760,
       "title": "Desktop · What a Bot sends in Lark"
+    },
+    "DeskBotRoutine.dc.html": {
+      "x": 20160,
+      "y": 1000,
+      "w": 348,
+      "h": 900,
+      "title": "Desktop · Bot Routine"
+    },
+    "IOSBotRoutine.dc.html": {
+      "x": 7520,
+      "y": 2464,
+      "w": 390,
+      "h": 844,
+      "title": "iOS · Bot Routine"
     }
   },
   "createdOnFiles": {
@@ -1394,6 +1408,7 @@
     "BotDecisionCard.dc.html",
     "DeskBotChat.dc.html",
     "DeskBotMaterials.dc.html",
+    "DeskBotRoutine.dc.html",
     "DeskBotNew.dc.html",
     "DeskPlanUsage.dc.html",
     "IOSBotsList.dc.html",
@@ -1470,6 +1485,7 @@
     "DeskBotChatApps.dc.html",
     "WebBotChatApps.dc.html",
     "IOSBotChatApps.dc.html",
+    "IOSBotRoutine.dc.html",
     "BotLarkCards.dc.html"
   ],
   "pages": [],

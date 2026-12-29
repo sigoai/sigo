@@ -17,7 +17,7 @@ body{margin:0}
 </style>
 </helmet>
 <!-- Chat with a Bot: it looks and answers like the chat with an agent (board IOSChat, decision 0225). What the Bot asks, or what stops it, stands in the one card at the bottom with the message field (boards BotDecisionCard, BotLendCard); only a result is a card in the text (board ReviewCard). Home and a notification show the same words, so there is no second full-screen card (decision 0208). Dictation is the keyboard's own: it writes into the box, where it is read before it is sent -->
-<main class="{{themeClass}}" aria-label="Chat with {{who.name}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: {{font}}; font-size: {{body}}px; line-height: 22px; -webkit-font-smoothing: antialiased">
+<main class="{{themeClass}}" aria-label="{{chat}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: {{font}}; font-size: {{body}}px; line-height: 22px; -webkit-font-smoothing: antialiased">
   <div style="position: absolute; inset: {{top}}px 0 0; display: flex; flex-direction: column">
   <div style="{{stream}}">
   <sc-if value="{{thread}}" hint-placeholder-val="{{ true }}">
@@ -75,7 +75,7 @@ body{margin:0}
     <a href="IOSInbox.dc.html" aria-label="Back" style="{{s.round}}"><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2"><path d="M10 3L5 8l5 5"></path></svg></sc-if><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11.500 5.500 5 12l6.500 6.500"></path></svg></sc-if></a>
     <div style="{{s.who}}">
       <dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{who.mark}}" size="24" hint-size="24px,24px"></dc-import>
-      <span style="min-width: 0; display: flex; flex-direction: column"><h1 style="{{s.name}}">{{who.name}}</h1><span role="status" style="font-size: 13px; line-height: 17px; color: var(--fg-muted)">{{place}}</span></span>
+      <span style="min-width: 0; display: flex; flex-direction: column"><h1 style="{{s.name}}">{{heading}}</h1><span role="status" style="font-size: 13px; line-height: 17px; color: var(--fg-muted)">{{place}}</span></span>
     </div>
     <button type="button" aria-label="Tasks and Settings" aria-haspopup="dialog" style="{{s.round}} visibility: {{more}}"><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.4"></circle><circle cx="8" cy="8" r="1.4"></circle><circle cx="13" cy="8" r="1.4"></circle></svg></sc-if><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5.500" r="1.7"></circle><circle cx="12" cy="12" r="1.7"></circle><circle cx="12" cy="18.500" r="1.7"></circle></svg></sc-if></button>
   </header>
@@ -128,7 +128,7 @@ body{margin:0}
   </sc-if>
 </main>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["guardrail","longText","outsideText","notSent","question","agentAsks","agentGuardrail","agentTerminal","review","reviewEnd","reviewNote","reviewOffline","superseded","leftover","waits","failure","answered","answeredElsewhere","working","tasksMixed","tasksAway","typing","mention","botAsked","botAnswered","botOffline","fromBot","routine","modelError","interrupted","paused","asleep","outOfTime","noModel","signIn","limitReached","keyRejected","first","loading","loadingSlow","connecting","offline","failed","update","gone","tasks","tasksEmpty","taskDetails","task","settings","settingsFix","asks","knowledge","limits","rules","model","modelProblem","fresh","freshStarting","freshAnswering","freshDeciding","freshOffline","freshOutdated","freshUnconfirmed","freshDone","reconnect","reconnectWaiting","reconnectNotSignedIn","reconnected","turnOn","turnedOn","connect","viaTelegram","proposal","outside","outsideEmpty","outsideOffline"],"default":"guardrail"},"bot":{"editor":null},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["guardrail","longText","outsideText","notSent","question","agentAsks","agentGuardrail","agentTerminal","review","reviewEnd","reviewNote","reviewOffline","superseded","leftover","waits","failure","answered","answeredElsewhere","working","tasksMixed","tasksAway","typing","mention","botAsked","botAnswered","botOffline","fromBot","routine","routineOpen","routineWorking","routineReplied","routineAsks","routineFailed","modelError","interrupted","paused","asleep","outOfTime","noModel","signIn","limitReached","keyRejected","first","loading","loadingSlow","connecting","offline","failed","update","gone","tasks","tasksEmpty","taskDetails","task","settings","settingsFix","asks","knowledge","limits","rules","routines","routinesTrouble","routinesEmpty","model","modelProblem","fresh","freshStarting","freshAnswering","freshDeciding","freshOffline","freshOutdated","freshUnconfirmed","freshDone","reconnect","reconnectWaiting","reconnectNotSignedIn","reconnected","turnOn","turnedOn","connect","viaTelegram","proposal","outside","outsideEmpty","outsideOffline"],"default":"guardrail"},"bot":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -139,13 +139,15 @@ class Component extends DCLogic {
     const radius = ios ? 26 : 24, strong = ios ? 600 : 500, heavy = ios ? 700 : 400, body = ios ? 17 : 16, tap = ios ? 50 : 48;
     // review: its card is longer than the screen and opens at its top, reviewEnd is the same card scrolled to its buttons. reviewNote: Request changes was pressed, and the field at the bottom takes the words. superseded: the result before is a line and the new one is the card. leftover: the result is accepted, and there are changes that are not in it. agent*: an agent that works for Iris asks, and the card names its Task. paused: the person paused the Bot. asleep: the Bot's computer is offline. outOfTime: the Cloud computer is used up for today. tasks, settings: the two halves of the one sheet. asks, knowledge and model open from Settings, limits from asks, rules from knowledge. update: Iris runs on a newer Sigo than this phone. offline: the phone has no connection.
     // loading: the bar and the message box are there at once, the bones only after 300 ms. loadingSlow: after 8 s. connecting: the saved chat, until the computer answers; a draft can be written, not sent
-    // working, tasksMixed: the Tasks it gave out, just started and later. tasksAway: their card is out of sight. waits: agents that stand still; their rows say why. botAsked, botAnswered, botOffline: it asked another Bot. fromBot: the same seen from the Bot that was asked. routine: a Routine began the turn. mention: @ in the message field. task: one Task, opened from its line
+    // working, tasksMixed: the Tasks it gave out, just started and later. tasksAway: their card is out of sight. waits: agents that stand still; their rows say why. botAsked, botAnswered, botOffline: it asked another Bot. fromBot: the same seen from the Bot that was asked. mention: @ in the message field. task: one Task, opened from its line
+    // routine: the Main conversation with the lines of two Routines. routineOpen to routineFailed: a Routine conversation (decision 0233), the same as on the desk; the back button leads where it was opened from. routines*: the list in Settings; a row opens IOSBotRoutine
     // viaTelegram: the last message was written in the direct chat of Telegram. proposal: someone asked for work in an Outside conversation. outside: every Outside conversation, from Settings; a row opens IOSOutsideConversation. outsideOffline: the Bot's computer cannot be reached
     const state = this.props.state ?? 'guardrail';
     // bot: whose chat it is when another board shows this one behind a sheet; the chat itself is Iris's
     // A service is signed in to on an ordinary computer, so where one is asked for or listed Iris works on MacBook Pro
-    const local = this.props.bot === 'iris' || ['signIn', 'reconnect', 'reconnectWaiting', 'reconnectNotSignedIn', 'reconnected', 'turnOn', 'turnedOn', 'connect'].includes(this.props.state);
+    const local = this.props.bot === 'iris' || (this.props.state ?? '').startsWith('routine') || ['signIn', 'reconnect', 'reconnectWaiting', 'reconnectNotSignedIn', 'reconnected', 'turnOn', 'turnedOn', 'connect'].includes(this.props.state);
     const who = { sentry: { mark: 'sentry', name: 'Sentry on-call', place: 'Mac mini' }, nova: { mark: 'acceptance', name: 'Nova', place: 'MacBook Pro' } }[this.props.bot] ?? (state === 'fromBot' ? { mark: 'acceptance', name: 'PR acceptance', place: 'MacBook Pro' } : null) ?? { mark: 'iris', name: 'Iris', place: local ? 'MacBook Pro' : 'Cloud computer' };
+    const ofRoutine = state.startsWith('routine') && !['routine', 'routines', 'routinesTrouble', 'routinesEmpty'].includes(state);
     // Rule T8: 50pt capsules; one is filled, the second is fill-strong, the rest is plain text
     const big = 'width: 100%; min-height: ' + tap + 'px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-weight: ' + strong + ';';
     const filled = big + ' background: var(--fill-primary); color: var(--fg-on-primary);';
@@ -170,11 +172,12 @@ class Component extends DCLogic {
     const shown = [...safari, iris('It works in Safari 17 now. Before I show it to you, PR acceptance tries it in Safari 16 too.')], answered = [...shown, block('botAnswered'), iris('I’ll show it to you when both versions work.'), block('taskAgain')];
     const outsideRow = (name, line, time, works) => ({ name, line, time: works && state !== 'outsideOffline' ? '' : time, works: !!works && state !== 'outsideOffline', quiet: state === 'outsideOffline' });
     const works = iris('It works again. Safari held the click back. The button reacts to the press itself now, and to the keyboard.');
+    const report = [block('startedSchedule'), iris('One new error since yesterday: the page fails when a cart has no address. It is small, so it is being fixed.'), block('taskFromRoutine')];
     const threads = {
       outside: guard, outsideEmpty: guard, outsideOffline: [...slow, card('guardrail', 'resolved')],
       viaTelegram: [mine('People can’t pay in Safari. Can you look?'), iris('I found it. Safari holds the click back until the payment window is ready.'), mine('Now make the checkout page open faster.'), iris('On it. I’ll write to you there and here when it is done.')].map((m, i) => (i === 2 ? { ...m, via: 'via Telegram' } : m)),
       proposal: [card('proposal')],
-      ...Object.fromEntries(['guardrail', 'tasks', 'tasksEmpty', 'taskDetails', 'settings', 'asks', 'knowledge', 'limits', 'rules', 'model'].map((name) => [name, guard])), modelProblem: notes, settingsFix: notes, paused: done, asleep: done, outOfTime: done,
+      ...Object.fromEntries(['guardrail', 'tasks', 'tasksEmpty', 'taskDetails', 'settings', 'asks', 'knowledge', 'limits', 'rules', 'routines', 'routinesTrouble', 'routinesEmpty', 'model'].map((name) => [name, guard])), modelProblem: notes, settingsFix: notes, paused: done, asleep: done, outOfTime: done,
       longText: [...slow, card('guardrail', 'longText')], outsideText: [...slow, card('guardrail', 'outsideText')], notSent: [...slow, card('guardrail', 'notSent')],
       question: [...safari, card('question')], agentAsks: [...safari, block('taskWaits'), card('agentPermission')], agentGuardrail: [...safari, card('agentGuardrail')], agentTerminal: [...safari, card('agentTerminal')],
       review: [works, review('open')], reviewEnd: [review('open')], reviewNote: [review('open')], reviewOffline: [review('offline')],
@@ -189,7 +192,8 @@ class Component extends DCLogic {
       mention: safari, botAsked: [...shown, block('botAsked')], botAnswered: answered, task: answered,
       botOffline: [mine('Is error 8F21 gone for good?'), iris('My part of it is fixed. Sentry on-call watches the errors, so I asked it too.'), block('botOffline')],
       fromBot: [block('fromBot'), iris('No. The pay window opens twice when you press fast. Safari 17 is fine.'), iris('Iris has the recording and goes on with it.')],
-      routine: [block('fromRoutine'), iris('One new error since yesterday: the page fails when a cart has no address. It is small, so it is being fixed.'), block('taskFromRoutine')],
+      routine: [...safari, block('fromRoutines')], routineOpen: report, routineReplied: [...report, mine('Who ran into it?'), iris('Two customers. Both paid with a gift card only, and then no address is asked for. The fix covers that too.')],
+      routineWorking: [block('startedByYou'), iris('I am looking at what is new since 9:00.'), working('Reading Sentry')], routineAsks: [...report, card('guardrail', 'outsideText')], routineFailed: [block('startedSchedule'), iris('I am looking at what is new since yesterday.')],
       modelError: [...notes, card('question', 'open', 'model')], interrupted: [mine('Checkout totals round wrong for JPY. Take a look.'), card('question', 'open', 'interrupted')],
       noModel: notes, signIn: notes, limitReached: notes, keyRejected: notes, connecting: slow, offline: [...slow, card('guardrail', 'resolved')],
       ...Object.fromEntries(['fresh', 'freshStarting', 'freshOffline', 'freshOutdated', 'freshUnconfirmed', 'freshDone'].map((name) => [name, [...slow, card('guardrail', 'resolved')]])),
@@ -208,6 +212,7 @@ class Component extends DCLogic {
     const crew = state === 'tasksAway' ? { marks: ['claude', 'codex'], text: '2 agents working' } : null;
     const key = ['DeepSeek rejected the key', 'Iris goes on as soon as it has a new one.', ['Replace key', 'Use another model']];
     const fixes = {
+      routineFailed: ['The sign-in to Sentry has expired', 'Iris could not finish this. Sign in again, then start it once more.', ['Reconnect', 'Start now']],
       paused: ['Iris is paused', 'Nothing is lost. It goes on as soon as you resume it.', ['Resume']],
       asleep: ['Mac mini is offline', 'Iris goes on by itself when it is back.', []],
       outOfTime: ['Today’s Cloud computer time is used up', 'Iris goes on tomorrow at 8:00 by itself.', ['See plans']],
@@ -222,8 +227,8 @@ class Component extends DCLogic {
     // The same rows as in Bot home on the desk (DeskBotMaterials)
     const talkRows = [outsideRow('The payout export times out', '#eng (Telegram)', '13m', true), outsideRow('Which test covers the Safari button?', 'Payments (Telegram)', '26m'), outsideRow('Who looks at the checkout changes this week?', '#eng (Telegram)', '2h'), outsideRow('Why did some receipts arrive twice after the webhook retry on Friday?', 'Payments (Telegram)', '1d'), outsideRow('Release notes for 0.2.0', '#eng (Telegram)', 'Dec 18'), outsideRow('Can we still support Safari 15?', 'Ended · Checkout beta (Telegram)', 'Dec 9')];
     // Settings holds what the phone can change, in the order of the desk. The computer stands under the name in the bar
-    const settings = (first) => ({ title: 'Settings', tab: true, text: '', action: '', foot: 'Computer, routines and skills are set on your computer.', groups: [
-      { label: '', rows: [first, { name: 'Asks you', value: 'When unsure', opens: true }, { name: 'Connectors', marks: ['github', 'linear', 'sentry'], marksLabel: 'GitHub, Linear, Sentry', opens: true }, { name: 'Chat apps', value: 'Telegram', opens: true }, { name: 'Knowledge', value: '8 rules', opens: true }] },
+    const settings = (first) => ({ title: 'Settings', tab: true, text: '', action: '', foot: 'Computer and skills are set on your computer.', groups: [
+      { label: '', rows: [first, { name: 'Asks you', value: 'When unsure', opens: true }, { name: 'Connectors', marks: ['github', 'linear', 'sentry'], marksLabel: 'GitHub, Linear, Sentry', opens: true }, { name: 'Chat apps', value: 'Telegram', opens: true }, { name: 'Routines', value: 'Weekdays at 9:00', opens: true }, { name: 'Knowledge', value: '8 rules', opens: true }] },
       { label: '', rows: [{ name: 'Pause' }, { name: 'Start fresh…' }, { name: 'Delete…', danger: true }] }] });
     const plans = (deep) => ({ title: 'Model', back: true, text: '', action: 'Add provider…', groups: [{ label: '', rows: [{ ...deepseek, name: 'DeepSeek Chat', line: 'API key', on: true, ...deep }, { who: 'codex', name: 'Codex', line: 'Your plan' }, { who: 'claude', name: 'Claude Code', line: 'Sign in required' }] }] });
     const sheet = {
@@ -244,6 +249,8 @@ class Component extends DCLogic {
       outside: { title: 'Outside conversations', back: true, text: '', action: '', groups: [{ label: '', rows: talkRows }] },
       outsideOffline: { title: 'Outside conversations', back: true, text: 'Computer offline. These are the conversations this phone has.', action: '', groups: [{ label: '', rows: talkRows }] },
       outsideEmpty: { title: 'Outside conversations', back: true, text: 'What people ask Iris in a chat app shows up here.', action: '', groups: [] },
+      // The rows of the desk (DeskBotMaterials). The switch is on the page of each; here a row that is off says so
+      ...Object.fromEntries([['routines', ['Weekdays at 9:00', 'When another service calls it', 'When CI fails in acme-app']], ['routinesTrouble', ['Waits for a model', 'Failed today, 8:52', 'Turned off, nothing to watch']], ['routinesEmpty', null]].map(([view, lines]) => [view, { title: 'Routines', back: true, text: lines ? '' : 'What Iris does at a set time, or when something happens.', action: lines ? '' : 'Write to Iris', foot: lines ? 'To add or change one, tell Iris.' : 'To add one, tell Iris what to do and when.', groups: lines ? [{ label: '', rows: ['Check Sentry for new errors', 'Look into failed payouts', 'Tell me when CI fails'].map((name, i) => ({ name, line: lines[i], bad: lines[i].startsWith('Failed'), opens: true })) }] : [] }])),
       model: plans({}), modelProblem: plans({ line: 'Key rejected', bad: true }),
       // The same words as on the desk (DeskBotMaterials). The sentence of ADR-0104 stands above the choice
       asks: { title: 'Asks you', back: true, text: 'Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.', action: '', groups: [
@@ -268,14 +275,15 @@ class Component extends DCLogic {
     }[state] ?? null;
     // Text runs under the bar only when a long card is scrolled to its end
     const under = ['reviewEnd', 'reviewNote', 'reviewOffline'].includes(state);
-    const noting = state === 'reviewNote', stops = state === 'working';
+    const noting = state === 'reviewNote', stops = state === 'working' || state === 'routineWorking';
     const typing = state === 'typing', composer = !message || state === 'first' || state === 'loadingSlow';
     const end = state !== 'review' && state !== 'superseded';
     const bar = (w, h, own) => 'display: block; width: ' + w + '%; height: ' + h + 'px; border-radius: ' + (own ? 22 : 999) + 'px; background: var(--fill-regular);' + (own ? ' align-self: flex-end;' : '');
     return {
       theme, platform, ios, android: !ios, font, radius, strong, heavy, body, who, top: ios ? 118 : under ? 100 : 108, foot: ios ? 30 : 28, sheetTop: ios ? '34px 34px 0 0' : '28px 28px 0 0', ask: ios ? '20px; line-height: 26px' : '22px; line-height: 28px', themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), filled, second, message, composer, messageBottom: state === 'first' || state === 'loadingSlow' ? '120px' : '34px',
       said: state === 'freshDone' ? 'Iris starts fresh with your next message.' : '',
-      place: state === 'asleep' ? 'Mac mini · offline' : state === 'paused' ? 'Paused' : state === 'outsideOffline' ? 'Cloud computer · offline' : state === 'offline' || state === 'freshOffline' ? 'No connection' : who.place, more: ['gone', 'update', 'failed'].includes(state) ? 'hidden' : 'visible',
+      heading: ofRoutine ? 'Check Sentry for new errors' : who.name, chat: ofRoutine ? 'Check Sentry for new errors, with ' + who.name : 'Chat with ' + who.name,
+      place: ofRoutine ? 'Iris on MacBook Pro' : state === 'asleep' ? 'Mac mini · offline' : state === 'paused' ? 'Paused' : state === 'outsideOffline' ? 'Cloud computer · offline' : state === 'offline' || state === 'freshOffline' ? 'No connection' : who.place, more: ['gone', 'update', 'failed'].includes(state) ? 'hidden' : 'visible',
       thread: thread.length ? thread.filter((m) => m !== asked).map((m) => ({ mine: '', via: '', iris: '', card: '', block: '', state: '', cause: '', review: '', checks: '', pictures: String(m.review === 'open'), working: '', ...m })) : null,
       stream: 'flex: 1; min-height: 0; overflow: hidden; box-sizing: border-box; padding: 0 16px 16px; display: flex; flex-direction: column; gap: 14px; justify-content: ' + (end ? 'flex-end' : 'flex-start') + ';',
       connecting: state === 'connecting' ? 'Connecting to Cloud computer…' : '',
@@ -283,7 +291,7 @@ class Component extends DCLogic {
       fix: fixes ? { title: fixes[0], text: fixes[1], buttons: fixes[2].map((text, i) => ({ text, style: i ? second : filled })) } : null,
       crew, mention: state !== 'mention' ? null : [['acceptance', 'PR acceptance', 'Tries pull requests before you see them'], ['sentry', 'Sentry on-call', 'Mac mini is offline'], ['claude', 'Make the checkout page open faster', 'Claude Code is finding what is slow'], ['codex', 'Let two coupons work together', 'Codex is writing the tests']].map(([mark, name, line], i, all) => ({ who: mark, name, line, quiet: String(mark === 'sentry'), style: 'min-height: 58px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 8px 18px;' + (i < all.length - 1 ? ' box-shadow: inset 0 -.5px 0 var(--line-hair);' : '') })),
       asked, about: noting ? 'Changes to Fix Safari pay click' : '', line: !!(crew || fixes || asked || noting), stops, sends: !stops,
-      draft: state === 'mention' ? 'Try it in Safari 16 too, @' : typing ? 'Keep the old page for tests' : state === 'offline' ? 'Kept until you are back' : noting ? 'What should be different?' : (asked && { guardrail: 'Or say what to do instead', agentPermission: 'Or say what to do instead', agentGuardrail: 'Or say what to do instead', question: { none: 'Or answer in your own words', gaveUp: 'Or say what to try next' }[asked.cause] }[asked.card]) || 'Message ' + who.name, draftStyle: 'padding: 0 4px; color: var(' + (typing || state === 'mention' ? '--fg' : '--fg-muted') + ');', cannotSend: String(!typing),
+      draft: state === 'mention' ? 'Try it in Safari 16 too, @' : typing ? 'Keep the old page for tests' : state === 'offline' ? 'Kept until you are back' : noting ? 'What should be different?' : (asked && { guardrail: 'Or say what to do instead', agentPermission: 'Or say what to do instead', agentGuardrail: 'Or say what to do instead', question: { none: 'Or answer in your own words', gaveUp: 'Or say what to try next' }[asked.cause] }[asked.card]) || (ofRoutine ? 'Reply to Iris about this' : 'Message ' + who.name), draftStyle: 'padding: 0 4px; color: var(' + (typing || state === 'mention' ? '--fg' : '--fg-muted') + ');', cannotSend: String(!typing),
       send: 'width: ' + (ios ? 36 : 40) + 'px; height: ' + (ios ? 36 : 40) + 'px; display: grid; place-items: center; border-radius: 999px; ' + (typing ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'background: var(--fill-strong); color: var(' + (stops ? '--fg' : '--fg-disabled') + ');'),
       s: {
         // The bottom card of IOSChat
@@ -295,7 +303,7 @@ class Component extends DCLogic {
         bar: 'position: absolute; left: 0; right: 0; z-index: 3; box-sizing: border-box; display: flex; align-items: center; gap: 4px; ' + (ios ? 'top: 54px; height: 52px; padding: 0 16px;' : 'top: 36px; height: 64px; padding: 0 4px;'),
         who: 'flex: 1; min-width: 0; display: flex; align-items: center; ' + (ios ? 'justify-content: center; gap: 8px;' : 'gap: 12px;'),
         round: ios ? 'width: 44px; height: 44px; flex: none; box-sizing: border-box; display: grid; place-items: center; padding: 0; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg);' : 'width: 48px; height: 48px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fg);',
-        name: 'margin: 0; font-size: ' + (ios ? 17 : 18) + 'px; line-height: ' + (ios ? 22 : 24) + 'px; font-weight: ' + strong + ';',
+        name: 'margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: ' + (ios ? 17 : 18) + 'px; line-height: ' + (ios ? 22 : 24) + 'px; font-weight: ' + strong + ';',
         field: 'position: relative; box-sizing: border-box; display: flex; align-items: center; ' + (ios ? 'min-height: 50px;' : 'min-height: 56px; padding: 0 4px;'),
         target: 'width: 50px; height: 50px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-muted);',
       },

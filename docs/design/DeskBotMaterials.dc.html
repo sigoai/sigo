@@ -185,13 +185,14 @@ body{margin:0}
 </aside>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["tasks","tasksDetails","tasksEmpty","task","settings","settingsNew","settingsFix","settingsOn","settingsWith","asks","knowledge","model","limits","routines","routinesEmpty","skills","connectors","connectorsEmpty","connectorsMenu","connectorsOff","connectorsBroken","connectorsOffline","connectorsLoading","connectorsSlow","connectorsTurnedOff","connectorsReplaced","connectorsAdded","rules","memory","skill","skillOfficial","skillUntrusted","import","importError","outside","outsideOffline","oneOutside","oneOutsideWorking","oneOutsideEnded","oneOutsideOffline"],"default":"tasks"},"bare":{"editor":null},"$preview":{"width":348,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["tasks","tasksDetails","tasksEmpty","task","settings","settingsNew","settingsFix","settingsOn","settingsWith","asks","knowledge","model","limits","routines","routinesTrouble","routinesEmpty","skills","connectors","connectorsEmpty","connectorsMenu","connectorsOff","connectorsBroken","connectorsOffline","connectorsLoading","connectorsSlow","connectorsTurnedOff","connectorsReplaced","connectorsAdded","rules","memory","skill","skillOfficial","skillUntrusted","import","importError","outside","outsideOffline","oneOutside","oneOutsideWorking","oneOutsideEnded","oneOutsideOffline"],"default":"tasks"},"bare":{"editor":null},"$preview":{"width":348,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     // tasks and settings are the two pages; tasksDetails: the pointer is on a Task that needs you; tasksEmpty and settingsNew are a Bot that has just been made; settingsFix: its model cannot answer. settingsOn, settingsWith: a menu is open
     // asks: when it asks its owner; limits opens from there. knowledge: rules, memory, skills and what was said in chat apps, each in one line; each opens from there
     // model, routines and connectors* open from Settings; model holds every plan, key and model, behind `Another model…`. skill (your own), skillOfficial (from Sigo), skillUntrusted (added from a file, not used yet), import and importError open from Skills
+    // routines: a row opens the page of the Routine (DeskBotRoutine, decision 0233), where Edit… is. routinesTrouble: the second line says what is in the way; the page has what fixes it
     // connectorsEmpty to connectorsAdded: the page of Connectors in another state. The last three are the moment after a change: turned off, another account took the place of one, just connected
     // task: one Task, opened from its line in the conversation or in Tasks (decision 0225)
     // A press on any Task opens its page; from there the way leads to what it asks, to its terminal and to its changes
@@ -245,6 +246,7 @@ class Component extends DCLogic {
     const unreached = view === 'outsideOffline';
     const talks = [['The payout export times out', '#eng (Telegram)', '13m', true], ['Which test covers the Safari button?', 'Payments (Telegram)', '26m'], ['Who looks at the checkout changes this week?', '#eng (Telegram)', '2h'], ['Why did some receipts arrive twice after the webhook retry on Friday?', 'Payments (Telegram)', '1d'], ['Release notes for 0.2.0', '#eng (Telegram)', 'Dec 18'], ['Can we still support Safari 15?', 'Ended · Checkout beta (Telegram)', 'Dec 9']]
       .map(([name, sub, value, runs]) => row(name, { sub, value: runs && !unreached ? '' : value, runs: runs && !unreached, quiet: unreached }));
+    const trouble = view === 'routinesTrouble';
     const pages = {
       outside: [section('', talks, { about: unreached ? 'Computer offline. These are the conversations this device has.' : '' })],
       // The same rows as on the Task card in the conversation (BotBlocks): a mark, a name, one sentence about now, the sign
@@ -267,7 +269,7 @@ class Component extends DCLogic {
         section('Model', [row('Provider', { sub: 'API key ••••4f2a · Ready', value: 'DeepSeek', menu: true }), row('Model', { value: 'DeepSeek Chat', menu: true, tall: true, lined: true }), row('Thinking', { value: 'Default', menu: true, tall: true, lined: true })], { unnamed: true })
       ],
       routines: [
-        section('Routines', view === 'routinesEmpty' ? [] : [row('Check Sentry for new errors', { sub: 'Weekdays at 9:00', toggle: true })], { unnamed: true, empty: view === 'routinesEmpty' ? 'What Iris does at a set time, or when something happens.' : '' }),
+        section('Routines', view === 'routinesEmpty' ? [] : trouble ? [row('Check Sentry for new errors', { sub: 'Waits for a model', toggle: true }), row('Look into failed payouts', { sub: 'Failed today, 8:52', bad: true, toggle: true, lined: true }), row('Tell me when CI fails', { sub: 'Turned off, nothing to watch', toggle: false, lined: true })] : [row('Check Sentry for new errors', { sub: 'Weekdays at 9:00', toggle: true }), row('Look into failed payouts', { sub: 'When another service calls it', toggle: true, lined: true }), row('Tell me when CI fails', { sub: 'When CI fails in acme-app', toggle: true, lined: true })], { unnamed: true, empty: view === 'routinesEmpty' ? 'What Iris does at a set time, or when something happens.' : '' }),
         ...(view === 'routinesEmpty' ? [] : [section('Notices', [row('Notify me about these', { toggle: true })], { unnamed: true })])
       ],
       connectors: [connectors],
@@ -315,7 +317,7 @@ class Component extends DCLogic {
     const level = (name, text, on) => ({ name, text, tick: on, on: String(on), style: 'width: 100%; display: flex; align-items: flex-start; gap: 8px; padding: 8px; border: 0; border-radius: var(--radius-row); background: transparent; color: inherit; font: inherit; text-align: left;' });
     // The sentence of ADR-0104 stands on the page where the choice is made
     const asks = view !== 'asks' ? null : { levels: [level('When unsure', who + ' answers what it can judge and brings you the rest.', true), level('Every time', 'Every question of an agent comes to you.', false)], always: ['Merging into main', 'Signing in, or a code for it', 'Changing your live database'], access: who + ' answers your agents for you. The agent keeps your access; Sigo does not sandbox it.' };
-    const titles = { task: 'Tasks', asks: 'Asks you', knowledge: 'Knowledge', model: 'Model', limits: 'What Sigo makes sure of', routines: 'Routines', routinesEmpty: 'Routines', skills: 'Skills', rules: 'Rules', memory: 'Memory', skill: 'Release notes', skillOfficial: 'Issue to pull request', skillUntrusted: 'Team lint', import: 'Add a skill', importError: 'Add a skill', outside: 'Outside conversations', outsideOffline: 'Outside conversations' };
+    const titles = { task: 'Tasks', asks: 'Asks you', knowledge: 'Knowledge', model: 'Model', limits: 'What Sigo makes sure of', routines: 'Routines', routinesTrouble: 'Routines', routinesEmpty: 'Routines', skills: 'Skills', rules: 'Rules', memory: 'Memory', skill: 'Release notes', skillOfficial: 'Issue to pull request', skillUntrusted: 'Team lint', import: 'Add a skill', importError: 'Add a skill', outside: 'Outside conversations', outsideOffline: 'Outside conversations' };
     const talk = { oneOutside: 'idle', oneOutsideWorking: 'working', oneOutsideEnded: 'ended', oneOutsideOffline: 'offline' }[view] ?? '';
     const outside = view.startsWith('outside');
     if (wired) titles[view] = 'Connectors';
@@ -324,7 +326,7 @@ class Component extends DCLogic {
       who, theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', label: who + ': ' + (tab || titles[view]),
       tab, asks,
       page: tab ? null : { title: titles[view], back: task ? 'Back to Tasks' : talk ? 'Back to Outside conversations' : view.startsWith('import') || view.startsWith('skill') && view !== 'skills' ? 'Back to Skills' : view === 'limits' ? 'Back to Asks you' : ['rules', 'memory', 'skills'].includes(view) || outside ? 'Back to Knowledge' : 'Back to Settings' },
-      add: ['routines', 'routinesEmpty', 'skills'].includes(view) || wired && !away && !wait, task, more: ['task', 'rules', 'memory', 'skill', 'skillOfficial', 'skillUntrusted'].includes(view) ? 'More for ' + (task ? task.name : titles[view]) : '',
+      add: ['routines', 'routinesTrouble', 'routinesEmpty', 'skills'].includes(view) || wired && !away && !wait, task, more: ['task', 'rules', 'memory', 'skill', 'skillOfficial', 'skillUntrusted'].includes(view) ? 'More for ' + (task ? task.name : titles[view]) : '',
       empty: view === 'tasksEmpty', talk, sections: outside ? pages.outside : view === 'tasksEmpty' ? null : pages[tab ? tab.toLowerCase() : wired ? 'connectors' : view.startsWith('routines') ? 'routines' : view] ?? null,
       menu: menu ? { label: menu[0], items: menu[2], style: 'top: ' + menu[1] + 'px; width: 300px;' } : null,
       doc: docs[view] ?? null, skill: skills[view] ? { warning: false, buttons: null, ...skills[view] } : null,

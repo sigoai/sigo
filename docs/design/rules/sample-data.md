@@ -21,7 +21,7 @@ All boards show **one** person's day, so two boards can be put side by side and 
 - Bots: `Iris` (Cloud computer, needs you, 9m), `Sentry on-call` (Mac mini, working), `PR acceptance` (MacBook Pro, idle). Besides `PAY-41`, Iris works on Tasks of `Side project`: `SIDE-12 Add an index to the orders table`, `SIDE-13 Make the checkout page open faster`, `SIDE-11 Let two coupons work together`, `SIDE-14 Remove the old payment code`. Iris uses DeepSeek, Sentry on-call OpenRouter, PR acceptance Anthropic.
 - On the cards of a Bot, its Tasks are Local Tasks and have no key: `Fix Safari pay click`, never `PAY-41`.
 - The terminal of SIGO-13 wrap-up lists `SIGO-19 mobile forms`, `SIGO-20 mobile overlays`, `SIGO-21 mobile display` and `SIGO-22 completeness`, and `pnpm check` with `412 passed`.
-- Connectors, by computer. They are kept on an ordinary computer, never on a Cloud computer, so where a board shows them Iris works on MacBook Pro. MacBook Pro: GitHub `zio-314` (Iris and PR acceptance, Read and write), GitHub `zio-314, only acme-app` (Nova, Read only), Linear `Payments` (Iris, Read and write; Nova, Read only), Sentry `acme-app` (Iris, Read only), Notion `Payments wiki` (Nova, Read and write), `Acme wiki` at `wiki.acme.example`, added by URL (Iris, Read and write), Vercel `zio-314` (no Bot). Mac mini: Sentry `acme-app` (Sentry on-call, Read and write), Linear `Payments` (Sentry on-call, Read only). Nova is named only here. The sign-in that expires is Linear's, the server that changes is Acme wiki, and the offline computer is Mac mini. GitHub's code is `WDJB-MJHT`.
+- Connectors, by computer. They are kept on an ordinary computer, never on a Cloud computer, so where a board shows them Iris works on MacBook Pro. MacBook Pro: GitHub `zio-314` (Iris and PR acceptance, Read and write), GitHub `zio-314, only acme-app` (Nova, Read only), Linear `Payments` (Iris, Read and write; Nova, Read only), Sentry `acme-app` (Iris, Read only), Notion `Payments wiki` (Nova, Read and write), `Acme wiki` at `wiki.acme.example`, added by URL (Iris, Read and write), Vercel `zio-314` (no Bot). Mac mini: Sentry `acme-app` (Sentry on-call, Read and write), Linear `Payments` (Sentry on-call, Read only). Nova is named only here. The sign-in that expires is Linear's, and Sentry's where a Routine fails, the server that changes is Acme wiki, and the offline computer is Mac mini. GitHub's code is `WDJB-MJHT`.
 - The official site (`WebHome`) shows the same day.
 - **Three things need you**: SIGO-13 wrap-up, Iris, Computer slowdown check, in this order. One result to look at: Audit terminal shortcuts.
 
@@ -49,6 +49,16 @@ All boards show **one** person's day, so two boards can be put side by side and 
 - Lark: the app `Iris for Payments`, version `1.0.0`, in the groups `Payments team` (Answer only) and `Release 0.2` (Can read). `Design Crit` is a group that is not allowed. The pairing code is `482 719`; the App ID `cli_sample` and the masked App Secret are no credentials.
 - In Lark, zio-314 asks `Why did some receipts arrive twice on Friday?` in the direct chat: 37 of 1,204 on Friday, December 18. Mei asks `Which test covers the Safari button?` in `Payments team`. Priya writes to Iris and is told `This Bot is private.`
 - Iris asks in Lark: `How far back should I look for double receipts?` with `Only Friday` and `The last 30 days`.
+
+## Routines of Iris
+
+They need connectors, so where a board shows them Iris works on MacBook Pro.
+
+| Name                          | Starts                                     | What it reported                                                                                      |
+| ----------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `Check Sentry for new errors` | `Weekdays at 9:00`                         | Today, 9:00: `One new error since yesterday: the page fails when a cart has no address.` Error `7C04` |
+| `Look into failed payouts`    | `When another service calls it`, a webhook | Today, 8:52: `The payout to Nordwind failed because its bank account is closed. No fix is needed.`    |
+| `Tell me when CI fails`       | `When CI fails in acme-app`, a condition   | Today, 8:47: `The test for the coupon field broke it, in the change that Mei merged at 8:30.`         |
 
 ## Outside conversations of Iris
 
