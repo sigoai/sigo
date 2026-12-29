@@ -8,9 +8,13 @@ export const BOT_ROUTE = "/computers/$environmentId/bots/$botId" as const;
 export const botParamsSchema = z.object({
   botId: botIdSchema,
 });
-/** `?connectors=` opens the settings of the Bot there; the page takes it out of the address. */
+/**
+ * `?connectors=` opens the settings of the Bot there; the page takes it out of the address. `?conversation=` names the
+ * Side conversation that stands in the place of the Main conversation, or `new` for one that is not begun.
+ */
 export const botSearchSchema = z.object({
   decision: decisionIdSchema.optional().catch(undefined),
+  conversation: conversationIdSchema.optional().catch(undefined),
   outside: conversationIdSchema.optional().catch(undefined),
   connectors: z.enum(BOT_CONNECTORS_REQUESTS).optional().catch(undefined),
 });

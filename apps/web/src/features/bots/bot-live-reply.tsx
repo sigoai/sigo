@@ -116,14 +116,18 @@ export function BotLiveReply({ conversation, turnId }: LiveReplyProps) {
 /** Says each reply of the Main conversation once it is whole. */
 export function BotReplyAnnouncement({
   conversation,
+  conversationId,
   botName,
 }: {
   readonly conversation: BotConversationStore;
+  /** The conversation that is on the page; none is the Main conversation. */
+  readonly conversationId?: string | undefined;
   readonly botName: string;
 }) {
-  const completed = useStore(conversation.store, ({ live, completedReplies }) =>
-    live.bot ? completedReplies[live.bot.ownerConversationId] : undefined,
-  );
+  const completed = useStore(conversation.store, ({ live, completedReplies }) => {
+    const shown = conversationId ?? live.bot?.ownerConversationId;
+    return shown === undefined ? undefined : completedReplies[shown];
+  });
   return (
     <div role="status" aria-atomic="true" className="sr-only">
       {completed && <span key={completed.id}>{botName} replied.</span>}

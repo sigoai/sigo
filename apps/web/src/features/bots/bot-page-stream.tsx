@@ -1,0 +1,111 @@
+import type { BotConversationStore } from "@sigo/bots/client";
+import type {
+  ActiveBotTurn,
+  BotConversationItem,
+  BotDecisionCardView,
+  BotSummary,
+} from "@sigo/bots/contract";
+import type { ComponentProps, RefObject } from "react";
+
+import type { RoutineReports } from "../routines/routine-reports.tsx";
+import { BotChatTimeline } from "./bot-chat-timeline.tsx";
+import { BotFirstPage, BotNewConversationPage } from "./bot-first-message.tsx";
+import type { BotTimelineHandle } from "./bot-timeline.tsx";
+import { BotWorkCards } from "./bot-work-cards.tsx";
+
+type WorkCards = ComponentProps<typeof BotWorkCards>;
+
+const NO_EARLIER = { has: false, loading: false, load: async () => undefined };
+
+/**
+ * What stands above the message field of a Bot's page: the Main conversation with the reports of its Routines and the
+ * work of its Local Tasks, a Side conversation, or the page of a conversation that nobody wrote in yet.
+ */
+export function BotPageStream({
+  notice,
+  shows,
+  timelineRef,
+  linked,
+  items,
+  activeTurn,
+  conversation,
+  bot,
+  cardsById,
+  environmentId,
+  earlier,
+  routines,
+  work,
+  onOpenTask,
+  onRequestChanges,
+  onOpenPreview,
+  onOpenOutside,
+  onPick,
+}: {
+  /** One sentence above the conversation, such as why a link led here. */
+  readonly notice: string | undefined;
+  /** `first` and `new`: nobody wrote yet, to the Bot or in this conversation. */
+  readonly shows: "main" | "first" | "side" | "new";
+  readonly timelineRef: RefObject<BotTimelineHandle | null>;
+  readonly linked: string | undefined;
+  readonly items: readonly BotConversationItem[];
+  readonly activeTurn: ActiveBotTurn | null;
+  readonly conversation: BotConversationStore;
+  readonly bot: BotSummary;
+  readonly cardsById: ReadonlyMap<string, BotDecisionCardView>;
+  readonly environmentId: string;
+  /** The messages of the Main conversation that this device has not loaded yet. */
+  readonly earlier: {
+    readonly has: boolean;
+    readonly loading: boolean;
+    readonly load: () => Promise<void>;
+  };
+  readonly routines: RoutineReports;
+  readonly work: Pick<WorkCards, "lend" | "rows" | "tasks">;
+  readonly onPick: (idea: string) => void;
+} & Pick<WorkCards, "onOpenTask" | "onRequestChanges" | "onOpenPreview" | "onOpenOutside">) {
+  if (shows === "new") return <BotNewConversationPage bot={bot} />;
+  const main = shows !== "side";
+  const { has, loading, load } = main ? earlier : NO_EARLIER;
+  return (
+    <>
+      {notice && (
+        <p role="status" className="m-0 px-5 py-2 text-body text-fg-muted">
+          {notice}
+        </p>
+      )}
+      {shows === "first" ? (
+        <BotFirstPage bot={bot} onPick={onPick} />
+      ) : (
+        <BotChatTimeline
+          timelineRef={timelineRef}
+          linked={linked}
+          items={items}
+          {...(main && { routines })}
+          // Local Tasks belong to the Bot, and their work is told in its Main conversation.
+          taskCards={
+            main && (
+              <BotWorkCards
+                botName={bot.name}
+                {...work}
+                linked={linked}
+                onOpenTask={onOpenTask}
+                onRequestChanges={onRequestChanges}
+                onOpenPreview={onOpenPreview}
+                onOpenOutside={onOpenOutside}
+              />
+            )
+          }
+          activeTurn={activeTurn}
+          conversation={conversation}
+          bot={bot}
+          cardsById={cardsById}
+          environmentId={environmentId}
+          hasEarlierMessages={has}
+          loadingEarlier={loading}
+          onLoadEarlier={load}
+          onOpenOutside={onOpenOutside}
+        />
+      )}
+    </>
+  );
+}

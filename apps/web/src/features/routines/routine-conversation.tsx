@@ -4,7 +4,7 @@ import {
   type BotDecisionAnswer,
   type BotDecisionCardView,
 } from "@sigo/bots/contract";
-import { useRoutineConversation } from "@sigo/bots/headless";
+import { useOwnerConversation } from "@sigo/bots/headless";
 import { clockTime, dayLabel } from "@sigo/routines/headless";
 import type { SkillSummary } from "@sigo/skills/contract";
 import { useState } from "react";
@@ -51,13 +51,12 @@ export function RoutineConversation({
   const { hit, name } = selection;
   const { conversationId } = hit;
   const [draft, setDraft] = useState("");
-  const { transcript, content, send, stop } = useRoutineConversation(
+  const { content, loading, failed, retry, send, stop } = useOwnerConversation(
     target,
     bot.id,
     conversation,
-    conversationId,
-    online,
-    () => "web_" + crypto.randomUUID(),
+    { id: conversationId, source: "own" },
+    { online, newOperationId: () => "web_" + crypto.randomUUID() },
   );
   const blocked =
     block === "quota"
@@ -74,12 +73,12 @@ export function RoutineConversation({
     : hit.createdAt - hit.scheduledFor >= 60000
       ? "Was due at " + clockTime(hit.scheduledFor)
       : hit.triggerSummary;
-  if (online && transcript.isPending) return <BotChatLoading />;
-  if (online && transcript.isError)
+  if (loading) return <BotChatLoading />;
+  if (failed)
     return (
       <BotChatFailed
         failure={{ title: "Could not read this conversation", retryable: true }}
-        onRetry={() => void transcript.refetch()}
+        onRetry={retry}
       />
     );
   const items = content?.items ?? [];

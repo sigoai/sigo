@@ -1,22 +1,53 @@
-import { useEffect, useRef, useState } from "react";
+import type { BotConversationContent } from "@sigo/bots/client";
+import {
+  NEW_BOT_CONVERSATION,
+  botConversationListView,
+  mainConversationSummary,
+  openBotConversation,
+} from "@sigo/bots/contract";
+import {
+  useBotConversationActivity,
+  useOwnerConversation,
+  waitingAsks,
+  type LocalTaskCard,
+  type OwnerConversationPlace,
+} from "@sigo/bots/headless";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import type { OpenRoutine } from "../routines/routine-detail.tsx";
 import { useBotRoutines, useRoutineConversations } from "../routines/routines-api.ts";
-import type { useBotConversation } from "./bots-api.ts";
+import { newOperationId, type useBotConversation } from "./bots-api.ts";
 
-/** Resolve a push from the Bot's own history before showing or marking either transcript. */
+/** The conversation that the address of the page names, and the way to another one. */
+export interface BotConversationAddress {
+  /** None is the Main conversation; `new` is one that nothing was sent in yet. */
+  readonly id: string | undefined;
+  /** `replace` leaves no step for Back, for an address that names nothing to go back to. */
+  readonly go: (id: string | undefined, how?: "push" | "replace") => void;
+}
+
+const newConversationId = () => `side_${crypto.randomUUID()}`;
+
+/**
+ * Which conversation stands on the Bot's page: its Main conversation, a Side conversation, a new one, or the
+ * conversation of a Routine. A push is resolved from the Bot's own history before either transcript is shown or marked.
+ */
 export function useBotPageConversation(
   environmentId: string,
   botId: string,
   decision: string | undefined,
   controller: ReturnType<typeof useBotConversation>,
+  address: BotConversationAddress,
+  /** What the Local Tasks of the Bot ask. They ask in its Main conversation. */
+  taskCards: readonly LocalTaskCard[],
 ) {
   const online = controller.readOnlySource === "live";
   const {
-    view: { bot, decisionCards, outsideConversations },
-    markRead: { mutate: mark },
+    view: { bot, decisionCards, outsideConversations, conversationList },
     failure,
+    read,
   } = controller;
+  const mainId = bot?.ownerConversationId;
   const routines = useBotRoutines(environmentId, botId, online);
   const { conversations, pending, retry } = useRoutineConversations(
     environmentId,
@@ -27,10 +58,15 @@ export function useBotPageConversation(
   const [routine, setRoutine] = useState<OpenRoutine>();
   const [taken, setTaken] = useState<string>();
   const card = decisionCards.find((entry) => entry.id === decision);
+  // A card of a Side conversation is shown there, and the address says so.
+  const cardSide = conversationList.find(
+    ({ id, scope }) => scope === "side" && id === card?.conversationId,
+  )?.id;
   const push =
     decision?.startsWith("routine:") ||
     (card &&
-      card.conversationId !== bot?.ownerConversationId &&
+      card.conversationId !== mainId &&
+      !cardSide &&
       !outsideConversations.some((outside) => outside.id === card.conversationId))
       ? decision
       : undefined;
@@ -42,7 +78,9 @@ export function useBotPageConversation(
         : push === `routine:${hit.routineId}:${hit.turnId}`,
     );
   const unresolved = Boolean(push && !linked && taken !== push);
-  const resolving = unresolved && online && (routines.isLoading || pending);
+  // Until the list of conversations is here, nothing says that the card is not in one of them.
+  const resolving =
+    unresolved && online && (routines.isLoading || pending || !conversationList.length);
   const linkFailure =
     unresolved && !resolving
       ? {
@@ -58,22 +96,64 @@ export function useBotPageConversation(
     if (linked) setRoutine(linked);
   }
 
-  // Bot unread aggregates Main and Routine messages. Main advances only its own sequence.
-  const latest =
-    online && !failure && !routine && !unresolved && bot && bot.lastMessageSeq > bot.readSeq
-      ? bot.lastMessageSeq
-      : undefined;
-  const marked = useRef(0);
+  const { working, held } = useBotConversationActivity(controller.conversation, address.id);
+  const list = conversationList.length || !bot ? conversationList : [mainConversationSummary(bot)];
+  const open = mainId
+    ? openBotConversation(address.id, { mainId, list: conversationList, held })
+    : undefined;
+  const [newId, setNewId] = useState(newConversationId);
+  /** The conversation that the address named and the Bot does not have. */
+  const [gone, setGone] = useState<string>();
+  const missing = open?.kind === "gone" ? open.id : undefined;
+  if (missing !== undefined && missing !== gone) setGone(missing);
+  const go = useEffectEvent(address.go);
   useEffect(() => {
-    if (latest && latest > marked.current) {
-      marked.current = latest;
-      mark(latest, {
-        onError: () => {
-          if (marked.current === latest) marked.current = 0;
-        },
-      });
-    }
-  }, [latest, mark]);
+    if (missing !== undefined) go(undefined, "replace");
+  }, [missing]);
+  useEffect(() => {
+    if (cardSide && decision) go(cardSide, "replace");
+  }, [cardSide, decision]);
+
+  let place: OwnerConversationPlace = { id: mainId, source: "bot" };
+  if (open?.kind === "side") place = { id: open.id, source: "own" };
+  else if (open?.kind === "new") place = { id: newId, source: "new" };
+  const side = open?.kind === "side" ? open : undefined;
+  // What this device keeps of the conversation, for when the computer is away.
+  const kept =
+    side && read?.source === "snapshot"
+      ? read.snapshot.sideConversations.find(({ id }) => id === side.id)
+      : undefined;
+  const saved: BotConversationContent | undefined = kept && { items: kept.items, activeTurn: null };
+  const owner = useOwnerConversation(controller.target, botId, controller.conversation, place, {
+    online,
+    newOperationId,
+    // The Routine conversation marks itself. Main and a Side conversation advance only their own sequence.
+    reading: !failure && !routine && !unresolved && (open?.kind === "main" || side !== undefined),
+    saved,
+    onOpened(id) {
+      setNewId(newConversationId());
+      address.go(id, "replace");
+    },
+  });
+
+  const cardsOf = (conversationId: string) =>
+    decisionCards.filter(
+      (entry) =>
+        entry.conversationId === conversationId ||
+        (conversationId === mainId &&
+          outsideConversations.some((outside) => outside.id === entry.conversationId)),
+    );
+  const waiting = new Set(
+    list
+      .filter(
+        ({ id }) =>
+          waitingAsks(cardsOf(id), id === mainId ? taskCards : [], {
+            answering: working.includes(id),
+          }).length > 0,
+      )
+      .map(({ id }) => id),
+  );
+  const shown = routine ? undefined : (side?.id ?? (open?.kind === "main" ? mainId : undefined));
 
   return {
     routine,
@@ -86,12 +166,31 @@ export function useBotPageConversation(
       retry();
     },
     decision: linked ? undefined : decision,
-    mainCards: decisionCards.filter(
-      (card) =>
-        card.conversationId === bot?.ownerConversationId ||
-        outsideConversations.some((outside) => outside.id === card.conversationId),
-    ),
+    mainCards: mainId ? cardsOf(mainId) : [],
     claimProposalUrl: routines.claimProposalUrl,
     invalidate: routines.invalidate,
+    /** What stands in the place of the conversation when no Routine conversation does. */
+    open,
+    owner,
+    /** The cards of the Side conversation that is open. */
+    sideCards: side ? cardsOf(side.id) : [],
+    /** Which draft the message field holds: none names the one of the Main conversation. */
+    draftOf: side?.id ?? (open?.kind === "new" ? NEW_BOT_CONVERSATION : undefined),
+    list: botConversationListView(list, {
+      openId: shown,
+      waiting,
+      working: new Set(working),
+    }),
+    /** Why the page shows the Main conversation and not the one that its address named. */
+    goneNotice:
+      gone !== undefined
+        ? "The conversation in this link no longer exists. This is the Main conversation."
+        : undefined,
+    /** Goes to a conversation of the list; none is the Main conversation. */
+    show(id: string | undefined) {
+      setGone(undefined);
+      setRoutine(undefined);
+      address.go(id === mainId ? undefined : id);
+    },
   };
 }

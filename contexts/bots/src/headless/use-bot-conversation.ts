@@ -185,6 +185,10 @@ export function useBotConversationSubscription(
           if (running) {
             void reading.then(() => queryClient.refetchQueries(detail, { cancelRefetch: false }));
           }
+          // A Side or a Routine conversation that is open is read again for the same reason.
+          void queryClient.invalidateQueries({
+            queryKey: botQueryKeys.conversation(client.environmentKey, botId),
+          });
           syncBotSnapshotKey(client);
         }
         if (event.kind === "snapshot" || event.kind === "bots_updated") {
