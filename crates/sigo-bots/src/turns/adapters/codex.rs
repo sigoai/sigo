@@ -97,8 +97,7 @@ fn named_skills_off(prompt: &str) -> Option<String> {
 /// Codex puts its pictures before the text and tells the model this name. The id in it is the one
 /// that the text gives after the message of the picture.
 fn picture_name(picture: &ModelPicture) -> String {
-    let extension = picture.media_type.trim_start_matches("image/");
-    format!("{}.{extension}", picture.id)
+    format!("{}.{}", picture.id, picture.format.extension())
 }
 
 /// Puts the pictures where the arguments name them, in the directory that Codex starts in.

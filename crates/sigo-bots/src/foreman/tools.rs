@@ -580,7 +580,7 @@ pub(crate) fn name_attachments_in(
     ids: &[AttachmentId],
 ) -> Result<(), AttemptsError> {
     let conversation = conversation_of_turn(tx, turn)?.ok_or(AttemptsError::NotFound)?;
-    name_for_task_tx(tx, task, &conversation, ids).map_err(not_named)
+    name_for_task_tx(tx, task, &conversation, ids).map_err(|error| not_named(&error))
 }
 
 /// The same for ones that come after those that the Task names already.
@@ -594,12 +594,12 @@ fn also_name_attachments_in(
         return Ok(());
     }
     let conversation = conversation_of_turn(tx, turn)?.ok_or(AttemptsError::NotFound)?;
-    also_name_for_task_tx(tx, task, &conversation, ids).map_err(not_named)
+    also_name_for_task_tx(tx, task, &conversation, ids).map_err(|error| not_named(&error))
 }
 
 /// The text goes to the model.
-fn not_named(error: NotNamed) -> AttemptsError {
-    let (kind, code) = match &error {
+fn not_named(error: &NotNamed) -> AttemptsError {
+    let (kind, code) = match error {
         NotNamed::Unknown(_) => (ErrorKind::NotFound, codes::ATTACHMENT_NOT_FOUND),
         NotNamed::TooMany | NotNamed::Full(_) => {
             (ErrorKind::InvalidArgument, codes::TOO_MANY_ATTACHMENTS)

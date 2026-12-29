@@ -1,7 +1,6 @@
 mod parked;
 mod summary;
 use crate::attachments::PicturesSeen;
-use crate::cli_sessions::SessionsOfTurn;
 use sigo_types::sync::MutexExt;
 
 use super::http_tools::{name_calls, reason_not_to_run};
@@ -362,7 +361,7 @@ impl TurnEngine {
                 }
             };
 
-            let session = |id| finished_session(&target, id, epoch, pictures.clone());
+            let session = |id| finished_session(&target, id, epoch, &pictures);
             let run_parked = Arc::new(AsyncMutex::new(false));
             let mcp_executor: Option<Arc<dyn McpToolExecutor>> =
                 if matches!(target, ResolvedBrainTarget::SubscriptionCli { .. }) {
@@ -389,11 +388,7 @@ impl TurnEngine {
                         mcp_executor,
                         attachments: Arc::clone(&self.core.attachments),
                         state_dir: self.core.state_dir.clone(),
-                        sessions: Some(SessionsOfTurn {
-                            sessions: Arc::clone(&self.core.cli_sessions),
-                            conversation: conversation.clone(),
-                            pictures: pictures.clone(),
-                        }),
+                        sessions: Some(self.core.sessions_of_turn(conversation, &pictures)),
                     },
                     epoch,
                     (&initial_turn, kind),
@@ -924,12 +919,12 @@ impl TurnEngine {
 }
 
 /// The Coding plan session that the last step leaves behind.
-fn finished_session(
-    target: &ResolvedBrainTarget,
+fn finished_session<'a>(
+    target: &'a ResolvedBrainTarget,
     session: Option<CliSessionId>,
     compaction_epoch: u32,
-    pictures: PicturesSeen,
-) -> Option<FinishedCliSession<'_>> {
+    pictures: &PicturesSeen,
+) -> Option<FinishedCliSession<'a>> {
     let ResolvedBrainTarget::SubscriptionCli {
         adapter, model_id, ..
     } = target
@@ -943,7 +938,7 @@ fn finished_session(
         model_id,
         cli_session_id,
         compaction_epoch,
-        pictures,
+        pictures: pictures.clone(),
     })
 }
 

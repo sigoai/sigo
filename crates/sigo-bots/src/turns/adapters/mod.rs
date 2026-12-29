@@ -593,6 +593,19 @@ fn denied_message(denied: &[String]) -> String {
     )
 }
 
+fn keep_no_session(adapter: &str, args: &mut Vec<String>) -> std::io::Result<()> {
+    match adapter {
+        "codex-app-server" => args.insert(1, "--ephemeral".to_owned()),
+        "claude-agent-sdk" => args.push("--no-session-persistence".to_owned()),
+        _ => {
+            return Err(std::io::Error::other(
+                "This CLI cannot disable session persistence.",
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Runs one supervised Coding plan CLI turn (`claude`, `codex`, `agy`), exposing declared tools
 /// through `CliMcpBridge`, enforcing first-event/idle deadlines, and streaming incremental events.
 pub(crate) async fn invoke_coding_plan_cli(
@@ -669,16 +682,10 @@ pub(crate) async fn invoke_coding_plan_cli(
         return start_failed(err);
     }
 
-    if req.sessions.is_none() {
-        match adapter {
-            "codex-app-server" => args.insert(1, "--ephemeral".to_owned()),
-            "claude-agent-sdk" => args.push("--no-session-persistence".to_owned()),
-            _ => {
-                return start_failed(std::io::Error::other(
-                    "This CLI cannot disable session persistence.",
-                ));
-            }
-        }
+    if req.sessions.is_none()
+        && let Err(err) = keep_no_session(adapter, &mut args)
+    {
+        return start_failed(err);
     }
     let mut cmd = provider_command(executable_path, &args, mcp_bridge.as_ref());
     if adapter == "claude-agent-sdk" {
@@ -691,9 +698,7 @@ pub(crate) async fn invoke_coding_plan_cli(
 
     let child_pid = child.id();
     let mut sessions = UsedSessions::new(req.sessions.as_ref(), adapter);
-    if let Some(resumed) = &req.cli_session_id {
-        sessions.note(resumed).await;
-    }
+    sessions.note(req.cli_session_id.as_ref()).await;
 
     let input = match adapter {
         "claude-agent-sdk" => claude::user_message(&prompt),
@@ -804,9 +809,7 @@ pub(crate) async fn invoke_coding_plan_cli(
                 && !sid.is_empty()
             {
                 output.captured_session_id = sid.parse().ok();
-                if let Some(session) = &output.captured_session_id {
-                    sessions.note(session).await;
-                }
+                sessions.note(output.captured_session_id.as_ref()).await;
             }
             if unexpected_tool(adapter, &obj, &allowed_tool_names) {
                 output.terminal_error = Some((

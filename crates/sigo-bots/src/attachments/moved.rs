@@ -3,13 +3,13 @@
 
 use std::collections::HashMap;
 
-use rusqlite::{Connection, params};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use sigo_store::{StoreError, row_id};
 use sigo_types::id::{AttachmentId, BotId, ConversationId, ConversationItemId};
 
-use super::storage::{RECORD, read_records};
-use super::{Attachment, AttachmentBytes, AttachmentKind, RemovedReason};
+use super::storage::{NewRecord, RECORD, insert_record_tx, read_records};
+use super::{Attachment, AttachmentBytes, RemovedReason};
 
 /// An Attachment of a message, with all that a computer needs to take its bytes later. `record` says
 /// where they are for the computer that wrote the bundle.
@@ -87,34 +87,22 @@ impl MovedAttachment {
                 None => (Some(not_moved), 0),
             },
         };
-        let (width, height) = match self.record.kind {
-            AttachmentKind::Image { width, height } => (Some(width), Some(height)),
-            AttachmentKind::File => (None, None),
+        let mut attachment = self.record.clone();
+        attachment.bytes = match removed {
+            Some(reason) => AttachmentBytes::Removed { reason },
+            None => AttachmentBytes::Kept,
         };
-        conn.execute(
-            "INSERT INTO bot_attachments (id, bot_id, conversation_id, item_id, position, name,
-                 media_type, size, sha256, width, height, quoted, bytes, removed_reason,
-                 stored_size, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
-            params![
-                self.record.id.as_str(),
-                bot.as_str(),
-                self.conversation_id.as_str(),
-                self.item_id.as_str(),
-                self.position,
-                self.record.name,
-                self.record.media_type,
-                i64::try_from(self.record.size).map_err(std::io::Error::other)?,
-                self.sha256,
-                width,
-                height,
-                self.record.quoted,
-                if removed.is_some() { "removed" } else { "kept" },
-                removed.map(RemovedReason::as_str),
+        insert_record_tx(
+            conn,
+            bot,
+            &NewRecord {
+                conversation: &self.conversation_id,
+                message: Some((&self.item_id, self.position)),
+                attachment: &attachment,
+                sha256: &self.sha256,
                 stored_size,
-                self.created_at,
-            ],
-        )?;
-        Ok(())
+                created_at: self.created_at,
+            },
+        )
     }
 }

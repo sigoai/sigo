@@ -13,9 +13,10 @@ use sigo_types::time::Clock;
 use tokio::sync::broadcast;
 
 use crate::attachments::{
-    Attachment, AttachmentBytes, AttachmentError, Attachments, PicturePort, StageAttachment,
+    Attachment, AttachmentBytes, AttachmentError, Attachments, PicturePort, PicturesSeen,
+    StageAttachment,
 };
-use crate::cli_sessions::{CliSessionFolders, CliSessions, Left};
+use crate::cli_sessions::{CliSessionFolders, CliSessions, Left, SessionsOfTurn};
 use crate::config::ActivityPort;
 use crate::files::BotFileStore;
 use crate::store::{BotStore, BotsStore};
@@ -152,6 +153,15 @@ impl BotCore {
             self.emit_changed_items(&changed).await;
         }
         Ok(attachment)
+    }
+
+    /// `pictures` from before the messages of the turn were read.
+    pub(crate) fn sessions_of_turn(
+        &self,
+        conversation: &ConversationId,
+        pictures: &PicturesSeen,
+    ) -> SessionsOfTurn {
+        SessionsOfTurn::new(&self.cli_sessions, conversation, pictures)
     }
 
     /// The owner removes an Attachment, see [`Attachments::remove`]. Also returns the CLIs that may

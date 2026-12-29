@@ -37,6 +37,7 @@ test("the pictures and the files of a message keep their order, and only an imag
   expect(attachmentParts(undefined)).toEqual({ pictures: [], files: [] });
 });
 
+// The Bot is told the same: `readable_size` in crates/sigo-bots has the same numbers in its test.
 test("a size is short, and a picture says its own", () => {
   expect(
     [0, 999, 1024, 86_016, 1_048_570, 1_258_291, 20 * 1024 * 1024].map(attachmentSize),
@@ -111,7 +112,6 @@ test("each skipped attachment says why, and those over the limit are counted onc
       { name: "", reason: "not_downloaded" },
       { name: "b.png", reason: "too_many" },
       { name: "c.png", reason: "not_permitted" },
-      { name: "d.png", reason: "not_readable" },
       { name: "e.png", reason: "not_saved" },
     ],
     { botName: "Iris", computerName: "Mac mini", chatApp: "Lark" },
@@ -123,7 +123,6 @@ test("each skipped attachment says why, and those over the limit are counted onc
     { name: "safari-trace.zip", text: "was not added. It is over 20 MB." },
     { name: "One attachment", text: "was not added. Lark did not send it." },
     { name: "c.png", text: "was not added. Lark does not let Iris read it." },
-    { name: "d.png", text: "was not added. It could not be opened. Send it again." },
     { name: "e.png", text: "was not added. Mac mini is out of space." },
     { name: "2 more", text: "were not added. A message takes up to 10 attachments." },
   ]);

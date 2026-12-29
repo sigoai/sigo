@@ -181,7 +181,6 @@ impl From<SkippedAttachment> for wire::SkippedBotAttachment {
             SkippedReason::TooMany => Reason::TooMany,
             SkippedReason::NotDownloaded => Reason::NotDownloaded,
             SkippedReason::NotPermitted => Reason::NotPermitted,
-            SkippedReason::NotReadable => Reason::NotReadable,
             SkippedReason::NotSaved => Reason::NotSaved,
         };
         Self {

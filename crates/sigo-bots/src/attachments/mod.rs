@@ -122,7 +122,6 @@ pub enum SkippedReason {
     TooMany,
     NotDownloaded,
     NotPermitted,
-    NotReadable,
     NotSaved,
 }
 
@@ -219,7 +218,6 @@ impl SkippedAttachment {
             SkippedReason::TooMany => "the message had too many",
             SkippedReason::NotDownloaded => "it could not be downloaded",
             SkippedReason::NotPermitted => "the chat app does not let you read it",
-            SkippedReason::NotReadable => "the picture could not be opened",
             SkippedReason::NotSaved => "it could not be saved",
         };
         let name = spoken(&self.name);
@@ -290,11 +288,22 @@ fn kept_name(given: &str, unnamed: String) -> String {
     }
 }
 
+/// The same number that the clients show, so that the Bot and its owner talk of one size. See
+/// `attachmentSize` in `contexts/bots`.
 fn readable_size(bytes: u64) -> String {
-    match bytes {
-        0..1_000 => format!("{bytes} bytes"),
-        1_000..1_000_000 => format!("{} KB", bytes / 1_000),
-        _ => format!("{}.{} MB", bytes / 1_000_000, bytes % 1_000_000 / 100_000),
+    const KB: u64 = 1024;
+    const MB: u64 = 1024 * KB;
+    let kilobytes = (bytes + KB / 2) / KB;
+    if bytes < KB {
+        format!("{bytes} B")
+    } else if kilobytes < KB {
+        format!("{kilobytes} KB")
+    } else {
+        let tenths = (bytes * 10 + MB / 2) / MB;
+        match (tenths / 10, tenths % 10) {
+            (whole, 0) => format!("{whole} MB"),
+            (whole, tenth) => format!("{whole}.{tenth} MB"),
+        }
     }
 }
 
@@ -409,6 +418,16 @@ mod tests {
         assert_eq!(
             announce("", &[], &[skipped], &Sight::Blind, false),
             "[Sigo: an attachment \"talk.ogg\" of this message did not arrive: you do not take this type.]"
+        );
+    }
+
+    /// The numbers of `attachment-view.test.ts`.
+    #[test]
+    fn a_size_is_the_one_that_the_owner_sees() {
+        let sizes = [0, 999, 1024, 86_016, 1_048_570, 1_258_291, 20 * 1024 * 1024];
+        assert_eq!(
+            sizes.map(readable_size),
+            ["0 B", "999 B", "1 KB", "84 KB", "1 MB", "1.2 MB", "20 MB"]
         );
     }
 

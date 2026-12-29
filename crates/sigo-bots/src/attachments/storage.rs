@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use sigo_store::{SqliteStore, StoreError, row_id};
 use sigo_types::id::{AttachmentId, BotId, ConversationId, ConversationItemId, OperationId};
-use sigo_types::image::ImageHeader;
+use sigo_types::image::{ImageFormat, ImageHeader};
 use tokio::sync::Mutex;
 
 use super::{
@@ -260,6 +260,59 @@ fn make_room_tx(
     Ok(made)
 }
 
+pub(super) struct NewRecord<'a> {
+    pub conversation: &'a ConversationId,
+    /// The message and the place in it. `None` while it is staged.
+    pub message: Option<(&'a ConversationItemId, u32)>,
+    /// Its bytes are here or removed: those on another computer are not recorded yet (SIGO-1512).
+    pub attachment: &'a Attachment,
+    pub sha256: &'a str,
+    pub stored_size: i64,
+    pub created_at: i64,
+}
+
+pub(super) fn insert_record_tx(
+    conn: &Connection,
+    bot: &BotId,
+    new: &NewRecord<'_>,
+) -> Result<(), StoreError> {
+    let NewRecord { attachment, .. } = new;
+    let (width, height) = match attachment.kind {
+        AttachmentKind::Image { width, height } => (Some(width), Some(height)),
+        AttachmentKind::File => (None, None),
+    };
+    let removed = match &attachment.bytes {
+        AttachmentBytes::Kept => None,
+        AttachmentBytes::Removed { reason } => Some(reason.as_str()),
+        AttachmentBytes::Awaited { .. } => return Err(rusqlite::Error::InvalidQuery.into()),
+    };
+    conn.execute(
+        "INSERT INTO bot_attachments (id, bot_id, conversation_id, item_id, position, name,
+             media_type, size, sha256, width, height, quoted, bytes, removed_reason, stored_size,
+             created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+        params![
+            attachment.id.as_str(),
+            bot.as_str(),
+            new.conversation.as_str(),
+            new.message.map(|(item, _)| item.as_str()),
+            new.message.map(|(_, position)| position),
+            attachment.name,
+            attachment.media_type,
+            i64::try_from(attachment.size).map_err(std::io::Error::other)?,
+            new.sha256,
+            width,
+            height,
+            attachment.quoted,
+            if removed.is_some() { "removed" } else { "kept" },
+            removed,
+            new.stored_size,
+            new.created_at,
+        ],
+    )?;
+    Ok(())
+}
+
 /// Bytes that arrived for a message that is not there yet.
 pub struct StageAttachment<'a> {
     /// The operation and the position make the id, so a repeat finds what it stored.
@@ -275,7 +328,7 @@ pub struct StageAttachment<'a> {
 /// An image as a model gets it.
 pub(crate) struct ModelPicture {
     pub id: AttachmentId,
-    pub media_type: &'static str,
+    pub format: ImageFormat,
     pub bytes: Vec<u8>,
 }
 
@@ -409,7 +462,9 @@ impl Attachments {
             bytes: AttachmentBytes::Kept,
             quoted: new.quoted,
         };
-        let stored_size = forms.iter().map(|(_, bytes)| bytes.len() as u64).sum();
+        let stored_size: usize = forms.iter().map(|(_, bytes)| bytes.len()).sum();
+        let stored_size = i64::try_from(stored_size)
+            .map_err(|error| StoreError::Io(std::io::Error::other(error)))?;
         let made = self
             .insert_staged(bot, conversation, &attachment, sha256, stored_size, now_ms)
             .await?;
@@ -500,39 +555,26 @@ impl Attachments {
         conversation: &ConversationId,
         attachment: &Attachment,
         sha256: String,
-        stored_size: u64,
+        stored_size: i64,
         now_ms: i64,
     ) -> Result<MadeRoom, StoreError> {
         let (bot, conversation) = (bot.clone(), conversation.clone());
         let attachment = attachment.clone();
         let removals = Arc::clone(&self.removals);
-        let (width, height) = match attachment.kind {
-            AttachmentKind::Image { width, height } => (Some(width), Some(height)),
-            AttachmentKind::File => (None, None),
-        };
-        let size = i64::try_from(attachment.size).map_err(std::io::Error::other)?;
-        let stored_size = i64::try_from(stored_size).map_err(std::io::Error::other)?;
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                tx.execute(
-                    "INSERT INTO bot_attachments (id, bot_id, conversation_id, name, media_type, size,
-                         sha256, width, height, quoted, bytes, stored_size, created_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'kept', ?11, ?12)",
-                    params![
-                        attachment.id.as_str(),
-                        bot.as_str(),
-                        conversation.as_str(),
-                        attachment.name,
-                        attachment.media_type,
-                        size,
-                        sha256,
-                        width,
-                        height,
-                        attachment.quoted,
+                insert_record_tx(
+                    &tx,
+                    &bot,
+                    &NewRecord {
+                        conversation: &conversation,
+                        message: None,
+                        attachment: &attachment,
+                        sha256: &sha256,
                         stored_size,
-                        now_ms,
-                    ],
+                        created_at: now_ms,
+                    },
                 )?;
                 let made = make_room_tx(&tx, &bot, &conversation)?;
                 tx.commit()?;
@@ -667,7 +709,7 @@ impl Attachments {
             .format;
         Ok(Some(ModelPicture {
             id: id.clone(),
-            media_type: format.media_type(),
+            format,
             bytes,
         }))
     }

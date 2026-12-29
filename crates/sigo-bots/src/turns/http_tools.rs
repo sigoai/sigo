@@ -34,7 +34,7 @@ impl HttpApi {
 
     /// One picture as a part of `content`. Claude Code takes the form of the Anthropic API.
     pub(crate) fn picture(self, picture: &ModelPicture) -> Value {
-        let (media_type, data) = (picture.media_type, STANDARD.encode(&picture.bytes));
+        let (media_type, data) = (picture.format.media_type(), STANDARD.encode(&picture.bytes));
         match self {
             Self::AnthropicMessages => json!({
                 "type": "image",

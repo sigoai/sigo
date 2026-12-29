@@ -241,10 +241,24 @@ impl Sweeper<'_> {
 /// Where a turn notes the sessions it uses.
 #[derive(Clone)]
 pub(crate) struct SessionsOfTurn {
-    pub sessions: Arc<CliSessions>,
-    pub conversation: ConversationId,
+    sessions: Arc<CliSessions>,
+    conversation: ConversationId,
     /// Taken before the messages of the turn were read.
-    pub pictures: PicturesSeen,
+    pictures: PicturesSeen,
+}
+
+impl SessionsOfTurn {
+    pub(crate) fn new(
+        sessions: &Arc<CliSessions>,
+        conversation: &ConversationId,
+        pictures: &PicturesSeen,
+    ) -> Self {
+        Self {
+            sessions: Arc::clone(sessions),
+            conversation: conversation.clone(),
+            pictures: pictures.clone(),
+        }
+    }
 }
 
 /// The sessions that one run of a CLI writes to.
@@ -264,8 +278,8 @@ impl<'a> UsedSessions<'a> {
         }
     }
 
-    pub(crate) async fn note(&mut self, session: &CliSessionId) {
-        let Some(turn) = self.turn else {
+    pub(crate) async fn note(&mut self, session: Option<&CliSessionId>) {
+        let (Some(turn), Some(session)) = (self.turn, session) else {
             return;
         };
         if self.used.contains(session) {
@@ -436,13 +450,10 @@ mod tests {
         ));
         let file = home.write(&format!("projects/-tmp-one/{MINE}.jsonl"));
         // Its conversation is gone already, as when the Bot is deleted during a turn.
-        let turn = SessionsOfTurn {
-            sessions: Arc::clone(&sessions),
-            conversation: ConversationId::from_static("gone"),
-            pictures: PicturesSeen::default(),
-        };
+        let gone = ConversationId::from_static("gone");
+        let turn = SessionsOfTurn::new(&sessions, &gone, &PicturesSeen::default());
         let mut used = UsedSessions::new(Some(&turn), CLAUDE_CODE);
-        used.note(&MINE.parse().unwrap()).await;
+        used.note(Some(&MINE.parse().unwrap())).await;
         assert!(sessions.sweeper().await.sweep().await.unwrap().is_empty());
         assert!(file.exists());
         used.end().await;

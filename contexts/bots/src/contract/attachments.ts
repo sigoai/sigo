@@ -66,7 +66,6 @@ export const SKIPPED_ATTACHMENT_REASONS = [
   "too_many",
   "not_downloaded",
   "not_permitted",
-  "not_readable",
   "not_saved",
 ] as const;
 

@@ -230,10 +230,8 @@ enum SkippedBotAttachmentReason {
   SKIPPED_BOT_ATTACHMENT_REASON_NOT_DOWNLOADED = 4;
   // The chat app does not let the Bot read files.
   SKIPPED_BOT_ATTACHMENT_REASON_NOT_PERMITTED = 5;
-  // Sigo could not open the picture.
-  SKIPPED_BOT_ATTACHMENT_REASON_NOT_READABLE = 6;
   // The computer could not save it.
-  SKIPPED_BOT_ATTACHMENT_REASON_NOT_SAVED = 7;
+  SKIPPED_BOT_ATTACHMENT_REASON_NOT_SAVED = 6;
 }
 
 // Attachments are seen in their own conversation only.

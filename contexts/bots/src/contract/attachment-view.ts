@@ -199,8 +199,6 @@ function skippedReason(
       return `${chatApp} did not send it.`;
     case "not_permitted":
       return `${chatApp} does not let ${botName} read it.`;
-    case "not_readable":
-      return "It could not be opened. Send it again.";
     case "not_saved":
       return outOfSpace(computerName);
   }
