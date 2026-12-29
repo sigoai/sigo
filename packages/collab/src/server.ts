@@ -311,6 +311,8 @@ export class CollabRoomStorage {
         }
       }
       writeMeta(tx, "snapshot_dirty", "1");
+      if (!readMeta(tx, "revision_started_at"))
+        writeMeta(tx, "revision_started_at", String(input.now));
       writeMeta(tx, "revision_dirty", "1");
       writeMeta(tx, "compaction_dirty", "1");
       writeMeta(tx, "revision_last_edit_at", String(input.now));
@@ -401,6 +403,7 @@ export class CollabRoomStorage {
   readPendingState(): CollabRevisionPendingState {
     this.ensureMigrated();
     return this.store.transaction((tx) => ({
+      startedAt: parseOptionalInt(readMeta(tx, "revision_started_at")),
       dirty: readMeta(tx, "revision_dirty") === "1",
       snapshotDirty: readMeta(tx, "snapshot_dirty") === "1",
       compactionDirty: readMeta(tx, "compaction_dirty") === "1",
@@ -435,6 +438,7 @@ export class CollabRoomStorage {
       writeMeta(tx, "revision_dirty", "0");
       writeMeta(tx, "revision_editors_json", "[]");
       writeMeta(tx, "revision_editor_names_json", "{}");
+      tx.run("DELETE FROM collab_meta WHERE key='revision_started_at'");
       writeMeta(tx, "last_revision_closed_at", String(now));
       return { editors, editorNames };
     });

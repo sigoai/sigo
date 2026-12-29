@@ -225,9 +225,22 @@ function createCollabTestTaskModule(): WorkspaceContentModule {
 
 export class WorkspaceStore extends BaseServerWorkspaceStore {
   private clockOffsetMs = 0;
+  private fixedTime?: number;
+
+  async tick(now: number): Promise<void> {
+    this.fixedTime = now;
+    await this.alarm();
+  }
+
+  nextSweep(): number | null {
+    const row = this.store.get(
+      "SELECT scheduled_at FROM ws_alarms WHERE owner='collab:revision-sweep'",
+    );
+    return row ? z.number().parse(row.scheduled_at) : null;
+  }
 
   protected override now(): number {
-    return super.now() + this.clockOffsetMs;
+    return this.fixedTime ?? super.now() + this.clockOffsetMs;
   }
 
   async advanceAlarm(ms: number): Promise<void> {
@@ -255,6 +268,17 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
 }
 
 export class CollabRoom extends BaseServerCollabRoom {
+  private fixedTime?: number;
+
+  protected override now(): number {
+    return this.fixedTime ?? super.now();
+  }
+
+  async tick(now: number): Promise<void> {
+    this.fixedTime = now;
+    await this.onAlarm();
+  }
+
   private lifecycleRpcCount = 0;
   private pendingPurgeFailure = false;
   private snapshotPause: Promise<void> | undefined;
@@ -298,7 +322,7 @@ export class CollabRoom extends BaseServerCollabRoom {
   }
 
   protected override revisionIdleMs(): number {
-    return 800;
+    return this.fixedTime === undefined ? 800 : super.revisionIdleMs();
   }
 
   protected override compactionIdleMs(): number {
@@ -375,6 +399,21 @@ interface Env extends ApiEnv {
 export default {
   async fetch(request, env, context) {
     const url = new URL(request.url);
+    if (url.pathname === "/__test/tick" && request.method === "POST") {
+      const workspaceId = z.string().parse(url.searchParams.get("workspaceId"));
+      const roomId = z.string().parse(url.searchParams.get("roomId"));
+      const now = z.coerce.number().int().positive().parse(url.searchParams.get("now"));
+      const room = env.COLLAB_ROOM.getByName(
+        formatCollabRoomObjectName(workspaceId, roomId),
+      ) as unknown as { tick(now: number): Promise<void> };
+      const workspace = env.WORKSPACE_STORE.getByName(workspaceId) as unknown as {
+        tick(now: number): Promise<void>;
+        nextSweep(): Promise<number | null>;
+      };
+      await workspace.tick(now);
+      await room.tick(now);
+      return Response.json({ nextSweep: await workspace.nextSweep() });
+    }
     if (url.pathname === "/__test/advance-alarm" && request.method === "POST") {
       const workspaceId = url.searchParams.get("workspaceId");
       const ms = Number(url.searchParams.get("ms"));

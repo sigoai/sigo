@@ -39,6 +39,7 @@ import {
   evaluateCollabAdmission,
   executeCollabTaskMutation,
   recordCollabRevisionWithMemberNames,
+  ensureRevisionSweep,
   registerCollabAttachmentUpload,
   reserveCollabTaskDescriptionWrite,
   undoCollabDescriptionConversion,
@@ -119,6 +120,8 @@ export class WorkspaceStore extends WorkspaceStoreWithExplainers {
     await this.ctx.blockConcurrencyWhile(async () => {
       if (this.migratedInInstance) return;
       this.kernel.ensureMigrated();
+      // Migration can leave R2 cleanup work even when no new edit ever arrives.
+      if (this.env.COLLAB_ROOM) await ensureRevisionSweep(this.kernel, this.revisions, this.now());
       this.migratedInInstance = true;
     });
   }

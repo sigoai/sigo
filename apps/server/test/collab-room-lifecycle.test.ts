@@ -155,6 +155,118 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
     }
   });
 
+  it("closes continuous edits and sweeps old R2 versions without changing live content or recent restores", async () => {
+    const service = await startService({ collabHost: true });
+    activeService = service;
+    const d1 = await service.d1();
+
+    const alice = await createTestAccount(d1, { name: "Alice", email: "alice@example.com" });
+    const workspace = await createWorkspaceViaApi(service, alice.sessionToken, {
+      name: "Revisions",
+      key: "REV",
+    });
+
+    const syncSession = openWorkspaceSyncSession({
+      workspaceId: workspace.id,
+      serviceOrigin: service.origin.origin,
+      getToken: () => alice.sessionToken,
+      collections: [testTasksCollection],
+      connectWebSocket: createMiniflareSyncConnector(service),
+      fetch: createMiniflareFetch(service),
+    });
+    await syncSession.ready;
+
+    const taskId = "task-rev-1";
+    const roomId = formatTaskDescriptionRoomId(taskId);
+    await syncSession.mutate({
+      mutationId: "create-rev-task",
+      type: "collab_test.create",
+      payload: { id: taskId, title: "Revision test task" },
+    });
+
+    const apiFetch = createMiniflareFetch(service);
+    const revApiOpts = {
+      serviceOrigin: service.origin.origin,
+      workspaceId: workspace.id,
+      roomId,
+      getToken: () => alice.sessionToken,
+      fetch: apiFetch,
+    };
+
+    const minute = 60_000;
+    const day = 1440 * minute;
+    const start = Math.ceil(Date.now() / day) * day;
+    const tick = async (elapsed: number) => {
+      const response = await service.fetch(
+        `/__test/tick?workspaceId=${workspace.id}&roomId=${encodeURIComponent(roomId)}&now=${start + elapsed}`,
+        { method: "POST" },
+      );
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const open = () =>
+      openCollabDocument({
+        ...revApiOpts,
+        persistence: false,
+        connectWebSocket: createMiniflareCollabConnector(service),
+      });
+    const writer = open();
+    const reader = open();
+    const history = async () => (await listCollabRevisions(revApiOpts)).revisions;
+    const edit = async (text: string) => {
+      writer.setMarkdown(text);
+      await expect.poll(() => reader.getMarkdown(), { interval: 10 }).toBe(text);
+    };
+    try {
+      await Promise.all([writer.synced, reader.synced]);
+      expect(await tick(0)).toEqual({ nextSweep: null });
+      for (let i = 0; i < 30; i += 4) {
+        await tick(i * minute);
+        await edit("Draft " + i);
+      }
+      await edit("x".repeat(34_000));
+      await tick(30 * minute - 1);
+      expect(await history()).toHaveLength(0);
+      const due = day + 30 * minute;
+      expect(await tick(30 * minute)).toEqual({ nextSweep: start + due });
+      const [first] = await history();
+      if (!first) throw new Error("Missing continuous edit revision.");
+      const key = `workspaces/${workspace.id}/revisions/${first.id}.json`;
+      const bucket = await service.r2();
+      expect(await bucket.head(key)).not.toBeNull();
+      for (let i = 1; i <= 33; i++) {
+        await edit("Checkpoint " + i);
+        await tick((30 + 5 * i) * minute);
+      }
+      await tick(30 * day + 30 * minute);
+      expect(await history()).toHaveLength(34);
+      await edit("Recent");
+      await tick(30 * day + 35 * minute);
+      const [recent] = await history();
+      if (!recent) throw new Error("Missing recent version.");
+      await edit("Current");
+      await tick(30 * day + 40 * minute);
+      const cleanup = 31 * day + 30 * minute;
+      expect(await tick(cleanup)).toEqual({ nextSweep: start + cleanup + 1000 });
+      expect((await history()).map((r) => r.revisionNumber)).toEqual([36, 35, 34, 33]);
+      await syncSession.mutate({
+        mutationId: "between-batches",
+        type: "collab_test.create",
+        payload: { id: "another-task", title: "Created between batches" },
+      });
+      expect(await tick(cleanup + 1000)).toEqual({ nextSweep: start + cleanup + 1000 + day });
+      expect((await history()).map((r) => r.revisionNumber)).toEqual([36, 35, 34]);
+      expect(await bucket.head(key)).toBeNull();
+      expect(reader.getMarkdown()).toBe("Current");
+      await restoreCollabRevision({ ...revApiOpts, revisionId: recent.id });
+      await expect.poll(() => reader.getMarkdown()).toBe("Recent");
+    } finally {
+      await writer.destroy();
+      await reader.destroy();
+      syncSession.close();
+    }
+  });
+
   it("writes back markdown snapshots, closes Description revisions on room empty and idle alarm, restores history as a new revision, and enforces 512 KB cap", async () => {
     const service = await startService({ collabHost: true });
     activeService = service;

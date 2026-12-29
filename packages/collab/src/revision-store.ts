@@ -45,6 +45,9 @@ const contentRow = z.object({
   r2_key: z.string().nullable(),
   title: z.string().nullable(),
 });
+const dayMs = 86_400_000;
+const batchSize = 32;
+const revisionId = z.object({ id: z.string() });
 const keyRow = z.object({ r2_key: z.string() });
 
 function summary(raw: unknown): CollabRevisionSummary {
@@ -138,6 +141,12 @@ export class CollabRevisionStore {
         if (this.latest(input.roomId)?.id !== last?.id)
           throw new Error("Revision changed during write.");
         tx.run(
+          `UPDATE collab_revisions SET superseded=1
+           WHERE room_id=? AND created_at/86400000=? AND superseded=0`,
+          input.roomId,
+          Math.floor(input.now / dayMs),
+        );
+        tx.run(
           `INSERT INTO collab_revisions(id,room_id,entity_type,entity_id,revision_number,schema_version,
        body_json,r2_key,title,byte_length,editors_json,cause,restored_from_id,restored_from_created_at,changes_json,created_at)
        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -205,6 +214,63 @@ export class CollabRevisionStore {
     });
   }
 
+  hasRevisionWork(): boolean {
+    this.ensureMigrated();
+    return Boolean(
+      this.store.get("SELECT 1 FROM collab_revisions LIMIT 1") ||
+      this.store.get("SELECT 1 FROM collab_revision_deletions LIMIT 1"),
+    );
+  }
+
+  /** Drop one bounded batch. A true result requests another alarm soon. */
+  async sweepRevisions(now: number): Promise<boolean> {
+    this.ensureMigrated();
+    const more = this.store.transaction((tx) => {
+      const rows = tx.all(
+        `SELECT id FROM collab_revisions
+         WHERE superseded=1 AND name IS NULL AND cause!='restore' AND created_at<?
+         ORDER BY created_at LIMIT ?`,
+        now - 30 * dayMs,
+        batchSize + 1,
+      );
+      for (const raw of rows.slice(0, batchSize)) {
+        // Read fresh attribution so a chain of removals carries all editors forward.
+        const id = revisionId.parse(raw).id;
+        const removed = summary(tx.get(`SELECT ${columns} FROM collab_revisions WHERE id=?`, id));
+        const next = summary(
+          tx.get(
+            `SELECT ${columns} FROM collab_revisions WHERE room_id=? AND revision_number>?
+           ORDER BY revision_number LIMIT 1`,
+            removed.roomId,
+            removed.revisionNumber,
+          ),
+        );
+        const editors = new Map(next.editors.map((editor) => [editor.accountId, editor]));
+        for (const editor of removed.editors) {
+          if (!editors.has(editor.accountId)) editors.set(editor.accountId, editor);
+        }
+        tx.run(
+          "UPDATE collab_revisions SET editors_json=?,changes_json=NULL WHERE id=?",
+          JSON.stringify([...editors.values()]),
+          next.id,
+        );
+        tx.run(
+          `INSERT OR IGNORE INTO collab_revision_deletions
+                SELECT r2_key,entity_type,entity_id FROM collab_revisions WHERE id=? AND r2_key IS NOT NULL`,
+          id,
+        );
+        tx.run("DELETE FROM collab_revisions WHERE id=?", id);
+      }
+      return rows.length > batchSize;
+    });
+    const keys = this.store.all(
+      "SELECT r2_key FROM collab_revision_deletions LIMIT ?",
+      batchSize + 1,
+    );
+    await this.deleteBodies(keys.slice(0, batchSize));
+    return more || keys.length > batchSize;
+  }
+
   async purgeEntityRevisions(entityType: string, entityId: string): Promise<void> {
     await this.purge(entityType, entityId);
   }
@@ -228,6 +294,10 @@ export class CollabRevisionStore {
       `SELECT r2_key FROM collab_revision_deletions WHERE ${condition}`,
       ...params,
     );
+    await this.deleteBodies(rows);
+  }
+
+  private async deleteBodies(rows: readonly unknown[]): Promise<void> {
     for (const raw of rows) {
       if (!this.blobStorage) throw new Error("Revision cleanup requires blob storage.");
       const key = keyRow.parse(raw).r2_key;

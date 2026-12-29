@@ -17,7 +17,7 @@ const identity: CollabRoomIdentity = {
   entityId: "article",
 };
 
-function fixture() {
+function fixture(now = () => 10, idleMs = 100) {
   const room = openNodeSqliteStore(":memory:");
   const workspace = openNodeSqliteStore(":memory:");
   const storage = new CollabRoomStorage(room);
@@ -47,7 +47,7 @@ function fixture() {
     readRevision: (owner, id) => revisions.getRevision(id, owner.roomId),
     maxStateBytes: () => COLLAB_MAX_STATE_BYTES,
     isPurged: () => false,
-    now: () => 10,
+    now,
     flushMarkdownSnapshotIfDirty: async () => {},
     recordRevision: (owner, input) => revisions.recordRevision({ ...owner, ...input, now: 10 }),
   };
@@ -57,7 +57,7 @@ function fixture() {
       getDocument: () => document,
       currentGeneration: () => 1,
       snapshotDebounceMs: () => 10,
-      revisionIdleMs: () => 100,
+      revisionIdleMs: () => idleMs,
       compactionIdleMs: () => 100,
       compactionThresholdBytes: () => COLLAB_MAX_STATE_BYTES,
       writeMarkdownSnapshot: async () => {},
@@ -69,7 +69,7 @@ function fixture() {
       getConnections: () => [],
       setRoomOpenState: async () => {},
     });
-  function edit() {
+  function edit(at = 4) {
     const before = Y.encodeStateVector(document);
     const paragraph = document.getXmlFragment(COLLAB_XML_FRAGMENT_NAME).get(0);
     if (!(paragraph instanceof Y.XmlElement)) throw new Error("Expected paragraph.");
@@ -81,7 +81,7 @@ function fixture() {
       update: Y.encodeStateAsUpdate(document, before),
       actorAccountId: "bob",
       actorName: "Bob",
-      now: 4,
+      now: at,
     });
   }
   return {
@@ -173,6 +173,34 @@ it("rejects unavailable or oversized restores without losing edits and restores 
     expect(yDocToMarkdown(host.document)).toBe("Be!ta");
     expect(yDocReadTitle(host.document)).toBe("New title");
     expect(room.list()).toHaveLength(5);
+  } finally {
+    room.close();
+  }
+});
+
+it("closes continuous edits at 30 minutes across wakes and resets the five-minute idle clock", async () => {
+  const minute = 60_000;
+  let now = 0;
+  const room = fixture(() => now, 5 * minute);
+  try {
+    for (let i = 0; i < 30; i += 4) {
+      now = i * minute;
+      room.edit(now);
+      await room.snapshots().alarm();
+    }
+    now = 30 * minute - 1;
+    await room.snapshots().alarm();
+    expect(room.list()).toHaveLength(0);
+    now++;
+    await room.snapshots().alarm();
+    expect(room.list()).toHaveLength(1);
+    room.edit(now);
+    now += 5 * minute - 1;
+    await room.snapshots().alarm();
+    expect(room.list()).toHaveLength(1);
+    now++;
+    await room.snapshots().alarm();
+    expect(room.list()).toHaveLength(2);
   } finally {
     room.close();
   }

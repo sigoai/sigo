@@ -44,6 +44,15 @@ export const COLLAB_ROOM_DO_MIGRATIONS: NamespaceMigrationSet = {
           ON collab_description_conversions (phase) WHERE phase = 'prepared';
       `,
     },
+    {
+      version: 3,
+      name: "initialize_open_revision_clock",
+      sql: `
+        INSERT INTO collab_meta(key,value)
+        SELECT 'revision_started_at',value FROM collab_meta WHERE key='revision_last_edit_at'
+          AND EXISTS(SELECT 1 FROM collab_meta WHERE key='revision_dirty' AND value='1');
+      `,
+    },
   ],
 };
 
@@ -137,6 +146,20 @@ export const COLLAB_REVISIONS_MIGRATIONS: NamespaceMigrationSet = {
         UPDATE collab_revisions AS r SET restored_from_created_at = (
           SELECT created_at FROM collab_revisions WHERE id = r.restored_from_id AND room_id = r.room_id
         ) WHERE r.cause = 'restore';
+      `,
+    },
+    {
+      version: 6,
+      name: "index_daily_revision_retention",
+      sql: `
+        ALTER TABLE collab_revisions ADD COLUMN superseded INTEGER NOT NULL DEFAULT 0;
+        UPDATE collab_revisions SET superseded=1 WHERE (room_id,revision_number) NOT IN (
+          SELECT room_id,MAX(revision_number) FROM collab_revisions GROUP BY room_id,created_at/86400000
+        );
+        CREATE UNIQUE INDEX collab_revision_day_end ON collab_revisions(room_id,created_at/86400000)
+          WHERE superseded=0;
+        CREATE INDEX collab_revision_expiry ON collab_revisions(created_at)
+          WHERE superseded=1 AND name IS NULL AND cause!='restore';
       `,
     },
   ],
@@ -253,6 +276,7 @@ export interface CollabSchemaMigrationResult {
 }
 
 export interface CollabRevisionPendingState {
+  readonly startedAt: number | null;
   readonly dirty: boolean;
   readonly snapshotDirty: boolean;
   readonly compactionDirty: boolean;

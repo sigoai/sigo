@@ -26,7 +26,11 @@ import {
 } from "@sigo/workspaces/server";
 
 import type { CollabRoom } from "./collab-room.ts";
-import { COLLAB_ATTACHMENT_SWEEP_ALARM_OWNER } from "./collab-rooms-module.ts";
+import {
+  COLLAB_ATTACHMENT_SWEEP_ALARM_OWNER,
+  REVISION_SWEEP,
+  REVISION_SWEEP_INTERVAL_MS,
+} from "./collab-rooms-module.ts";
 
 // Collab admission, body-settled snapshot + attachment sync, attachment upload registration,
 // and revision recording helpers for `WorkspaceStore` (ADR-0060, ADR-0069).
@@ -90,7 +94,16 @@ export interface RecordCollabRevisionInput extends CollabRevisionInput {
   readonly entityId: string;
 }
 
-export function recordCollabRevisionWithMemberNames(
+export async function ensureRevisionSweep(
+  kernel: WorkspaceStoreKernel,
+  revisions: CollabRevisionStore,
+  now: number,
+): Promise<void> {
+  if (revisions.hasRevisionWork())
+    await kernel.ensureAlarmScheduled(REVISION_SWEEP, now + REVISION_SWEEP_INTERVAL_MS);
+}
+
+export async function recordCollabRevisionWithMemberNames(
   kernel: WorkspaceStoreKernel,
   revisions: CollabRevisionStore,
   workspaceId: string,
@@ -105,12 +118,16 @@ export function recordCollabRevisionWithMemberNames(
       editorNames[accountId] = memberName;
     }
   }
-  return revisions.recordRevision({
-    ...input,
-    workspaceId,
-    editorNames,
-    now,
-  });
+  try {
+    return await revisions.recordRevision({
+      ...input,
+      workspaceId,
+      editorNames,
+      now,
+    });
+  } finally {
+    await ensureRevisionSweep(kernel, revisions, now);
+  }
 }
 
 export interface TaskDescriptionWrite {

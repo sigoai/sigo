@@ -38,6 +38,9 @@ export function createR2CollabBlobStorage(bucket: R2Bucket): CollabBlobStoragePo
   };
 }
 
+export const REVISION_SWEEP = "collab:revision-sweep";
+export const REVISION_SWEEP_INTERVAL_MS = 86_400_000;
+
 export const COLLAB_ATTACHMENT_SWEEP_ALARM_OWNER = "collab:attachment-sweep";
 
 export function createCollabRevisionStore(
@@ -155,6 +158,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
           throw new AggregateError(failures, "Could not purge entity rooms.");
         const revisions = createCollabRevisionStore(ctx.store, cloudStorage);
         await revisions.purgeEntityRevisions(event.entityType, event.entityId);
+        if (!revisions.hasRevisionWork()) await ctx.cancelAlarm(REVISION_SWEEP);
         const attachmentRefs = createCollabAttachmentRefStore(ctx.store, cloudStorage);
         attachmentRefs.clearEntityAttachmentRefs(event.entityType, event.entityId);
       },
@@ -210,6 +214,18 @@ export function createCollabRoomsWorkspaceModule(deps: {
     },
 
     async onAlarm(ctx) {
+      if (!ctx.store.get("SELECT 1 FROM ws_alarms WHERE owner=?", REVISION_SWEEP)) {
+        const revisions = createCollabRevisionStore(ctx.store, cloudStorage);
+        if (revisions.hasRevisionWork()) {
+          let delay = 60_000;
+          try {
+            delay = (await revisions.sweepRevisions(ctx.now)) ? 1_000 : REVISION_SWEEP_INTERVAL_MS;
+          } finally {
+            if (revisions.hasRevisionWork())
+              await ctx.scheduleAlarm(REVISION_SWEEP, ctx.now + delay);
+          }
+        }
+      }
       const pendingSweep = ctx.store.get(
         "SELECT 1 FROM ws_alarms WHERE owner = ?",
         COLLAB_ATTACHMENT_SWEEP_ALARM_OWNER,

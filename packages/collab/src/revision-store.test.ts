@@ -140,8 +140,97 @@ it("drops markdown history at migration and keeps old R2 objects reachable for c
     expect(await store.getRevision("one")).toBeNull();
     await store.purgeEntityRevisions("task", "one");
     expect([...blobs.map.keys()]).toEqual(["workspaces/ws-1/revisions/two.md"]);
-    await store.purgeAllRevisions();
+    expect(store.hasRevisionWork()).toBe(true);
+    const unavailable = new CollabRevisionStore(sqlite);
+    await expect(unavailable.sweepRevisions(2)).rejects.toThrow("requires blob storage");
+    expect(store.hasRevisionWork()).toBe(true);
+    await store.sweepRevisions(60_002);
+    expect(store.hasRevisionWork()).toBe(false);
     expect(blobs.map.size).toBe(0);
+  } finally {
+    sqlite.close();
+  }
+});
+
+const day = 86_400_000;
+
+it("retains UTC day ends per room, names and restores, folding attribution into the next version", async () => {
+  const sqlite = openNodeSqliteStore(":memory:");
+  const blobs = makeMemoryBlobs();
+  try {
+    const store = new CollabRevisionStore(sqlite, { blobStorage: blobs.port, r2ThresholdBytes: 1 });
+    await store.recordRevision({ ...edit("one", 1), id: "one", editorAccountIds: ["alice"] });
+    await store.recordRevision({ ...edit("two", 2), id: "two", editorAccountIds: ["bob"] });
+    await store.recordRevision({ ...edit("three", 3), id: "three", editorAccountIds: ["bob"] });
+    sqlite.run("UPDATE collab_revisions SET name='Milestone' WHERE id='three'");
+    await store.recordRevision({
+      ...edit("one", 4),
+      id: "four",
+      cause: "restore",
+      restoredFromId: "one",
+      restoredFromCreatedAt: 1,
+    });
+    await store.recordRevision({ ...edit("five", day - 1), id: "five" });
+    await store.recordRevision({ ...edit("six", day), id: "six" });
+    await store.recordRevision({
+      ...edit("other", day),
+      id: "other",
+      roomId: formatTaskDescriptionRoomId("other"),
+      entityId: "other",
+    });
+    await store.recordRevision({ ...edit("seven", day), id: "seven" });
+    await store.recordRevision({ ...edit("eight", day), id: "eight" });
+    await store.sweepRevisions(30 * day + 1);
+    expect(store.listRevisions(roomId).revisions).toHaveLength(8);
+    await store.sweepRevisions(31 * day);
+    expect(store.listRevisions(roomId).revisions.map((r) => r.id)).toEqual([
+      "eight",
+      "seven",
+      "six",
+      "five",
+      "four",
+      "three",
+    ]);
+    expect(await store.getRevision("three")).toMatchObject({
+      changes: null,
+      name: "Milestone",
+      editors: [
+        { accountId: "bob", name: "Bob" },
+        { accountId: "alice", name: "Alice" },
+      ],
+    });
+    expect(await store.getRevision("four")).toMatchObject({
+      restoredFromCreatedAt: 1,
+      changes: { modified: 1 },
+    });
+    expect(await store.getRevision("other")).toMatchObject({ id: "other" });
+    await store.sweepRevisions(31 * day + 1);
+    expect(store.listRevisions(roomId).revisions.map((r) => r.id)).toEqual([
+      "eight",
+      "five",
+      "four",
+      "three",
+    ]);
+    expect(blobs.map.size).toBe(5);
+  } finally {
+    sqlite.close();
+  }
+});
+
+it("continues a bounded sweep after a restart and accepts new writes between batches", async () => {
+  const sqlite = openNodeSqliteStore(":memory:");
+  const blobs = makeMemoryBlobs();
+  try {
+    const options = { blobStorage: blobs.port, r2ThresholdBytes: 1 };
+    const store = new CollabRevisionStore(sqlite, options);
+    for (let i = 1; i <= 35; i++) await store.recordRevision(edit(String(i), i));
+    expect(await store.sweepRevisions(31 * day)).toBe(true);
+    expect(blobs.map.size).toBe(3);
+    await store.recordRevision(edit("New", 31 * day));
+    const resumed = new CollabRevisionStore(sqlite, options);
+    expect(await resumed.sweepRevisions(31 * day + 1000)).toBe(false);
+    expect(blobs.map.size).toBe(2);
+    expect(resumed.listRevisions(roomId).revisions.map((r) => r.revisionNumber)).toEqual([36, 35]);
   } finally {
     sqlite.close();
   }

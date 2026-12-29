@@ -11,7 +11,7 @@ import {
   extractWorkspaceAttachmentIds,
   type CollabRoomMetricEvent,
 } from "./schema.ts";
-import type { CollabRoomStorage } from "./server.ts";
+import type { CollabRevisionPendingState, CollabRoomStorage } from "./server.ts";
 import { yDocToMarkdown } from "./server.ts";
 import { deriveCollabBodyStats, yDocReadTitle } from "./title-fragment.ts";
 
@@ -60,6 +60,14 @@ export class RoomSnapshots {
     await this.scheduleAlarmForPendingWork(now);
   }
 
+  #revisionDeadline(pending: CollabRevisionPendingState): number | null {
+    if (!pending.dirty || pending.lastEditAt === null) return null;
+    return Math.min(
+      pending.lastEditAt + this.#host.revisionIdleMs(),
+      (pending.startedAt ?? pending.lastEditAt) + 30 * 60_000,
+    );
+  }
+
   async alarm(): Promise<void> {
     const now = this.#host.now();
     const pending = this.#host.collabStorage.readPendingState();
@@ -68,12 +76,8 @@ export class RoomSnapshots {
       this.#emitStateMetric(stateBytes);
       await this.flushIfDirty(now);
     }
-    const refreshed = this.#host.collabStorage.readPendingState();
-    if (refreshed.dirty && refreshed.lastEditAt !== null) {
-      if (now >= refreshed.lastEditAt + this.#host.revisionIdleMs()) {
-        await this.closePendingRevision(now);
-      }
-    }
+    const deadline = this.#revisionDeadline(this.#host.collabStorage.readPendingState());
+    if (deadline !== null && now >= deadline) await this.closePendingRevision(now);
     const afterRevision = this.#host.collabStorage.readPendingState();
     if (afterRevision.compactionDirty) {
       const stateBytes = Y.encodeStateAsUpdate(this.#host.getDocument()).byteLength;
@@ -102,9 +106,8 @@ export class RoomSnapshots {
     if (pending.snapshotDirty) {
       consider(now + this.#host.snapshotDebounceMs());
     }
-    if (pending.dirty && pending.lastEditAt !== null) {
-      consider(pending.lastEditAt + this.#host.revisionIdleMs());
-    }
+    const deadline = this.#revisionDeadline(pending);
+    if (deadline !== null) consider(deadline);
     if (pending.compactionDirty && pending.lastActivityAt !== null) {
       const stateBytes = Y.encodeStateAsUpdate(this.#host.getDocument()).byteLength;
       if (stateBytes > this.#host.compactionThresholdBytes()) {
