@@ -141,9 +141,7 @@ test("Document history, live restore and Undo", async ({ browser }) => {
     const peer = await openAuthedPage(member.sessionToken, baseUrl.href);
     await expect(body(peer)).toContainText("Release notes");
     const heading = body(page).getByRole("heading", { name: "Before you ship" });
-    const handle = page.locator('[data-slot="document-block-handle"][data-block-index="0"]');
-    await heading.hover();
-    const blockId = await handle.getAttribute("data-block-id");
+    const blockId = await heading.getAttribute("data-blockid");
     if (!blockId) throw new Error("Heading needs a stable anchor.");
     await title(page).click();
     await page.keyboard.press("End");
@@ -160,6 +158,7 @@ test("Document history, live restore and Undo", async ({ browser }) => {
     await selectFirst(page);
     const preview = page.getByRole("document", { name: "Version preview" });
     await expect(preview).toHaveAttribute("contenteditable", "false");
+    await expect(preview.getByRole("heading", { level: 1 })).toHaveText("Checkout runbook");
     await expect(preview).toContainText("Checks pass on staging.");
     await expect(preview).not.toContainText("Revised.");
     await captureDocumentDesign(page, "history");
@@ -183,8 +182,7 @@ test("Document history, live restore and Undo", async ({ browser }) => {
     } finally {
       release.resolve();
     }
-    await heading.hover();
-    await expect(handle).toHaveAttribute("data-block-id", blockId);
+    await expect(heading).toHaveAttribute("data-blockid", blockId);
     await expect(body(page)).toContainText("Release notes retained");
     await expect(title(page)).toHaveText("Checkout runbook");
     await expect(page.getByRole("treeitem", { name: /Checkout runbook/ }).last()).toHaveAttribute(
@@ -202,6 +200,20 @@ test("Document history, live restore and Undo", async ({ browser }) => {
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect(title(peer)).toContainText("draft");
     await expect(body(peer)).toContainText("Revised.");
+    await openVersions(peer);
+    const latest = versions(page).getByRole("listitem").nth(1);
+    await latest.hover();
+    await latest.getByRole("button", { name: "Name this version" }).click();
+    const nameField = versions(page).getByRole("textbox", { name: "Name of this version" });
+    await nameField.fill("Release candidate");
+    await nameField.press("Enter");
+    await expect(versions(peer)).toContainText("Release candidate");
+    await versions(peer)
+      .getByRole("button", { name: /^Release candidate/ })
+      .click();
+    const peerPreview = peer.getByRole("document", { name: "Version preview" });
+    await expect(peerPreview.locator("h1 ins")).toContainText("draft");
+    await expect(peerPreview.locator("p ins").filter({ hasText: "Revised" })).toBeVisible();
     const reader = await openAuthedPage(guest.sessionToken, baseUrl.href);
     await reader.route("**/revisions", (route) => route.abort(), { times: 1 });
     await openVersions(reader);
