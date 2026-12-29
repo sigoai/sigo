@@ -672,10 +672,8 @@ pub(crate) async fn invoke_coding_plan_cli(
         }
     }
     let mut cmd = provider_command(executable_path, &args, mcp_bridge.as_ref());
-    if adapter == "claude-agent-sdk"
-        && let Some(dir) = claude::chosen_config_dir()
-    {
-        cmd.env("CLAUDE_CONFIG_DIR", dir);
+    if adapter == "claude-agent-sdk" {
+        claude::set_environment(&mut cmd);
     }
     let mut child = match cmd.current_dir(&directory.0).spawn() {
         Ok(c) => c,

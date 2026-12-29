@@ -238,8 +238,9 @@ async fn poll_bot(
 }
 
 /// Shell for a fake `claude`: prints the text of the one user message on stdin, and fails on any
-/// other input.
-const READ_CLAUDE_PROMPT: &str = r#"python3 -c 'import json, sys
+/// other input. Without the switch, Claude Code would send each file that the prompt names with `@path`.
+const READ_CLAUDE_PROMPT: &str = r#"python3 -c 'import json, os, sys
+assert os.environ["CLAUDE_CODE_DISABLE_ATTACHMENTS"] == "1"
 [block] = json.load(sys.stdin)["message"]["content"]
 sys.stdout.write(block["text"])'"#;
 

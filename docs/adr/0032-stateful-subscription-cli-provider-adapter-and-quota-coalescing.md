@@ -30,6 +30,17 @@ Sigo writes the prompt of a turn as one text, on a fresh session and on a resume
 
 The input form changes no isolation flag.
 
+No text of a prompt makes a CLI read a file (SIGO-1513). The prompt holds the words of other people: group messages, quotes, forwarded messages and tool results. Claude Code replaces `@path` in it with that file or a listing of that folder, although no tool is listed. Sigo sets the documented variable `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` over whatever the owner's shell sets, so the model reads the same characters and no file. The text is not rewritten, so `@name` and mail addresses stay as they are. The variable also turns off reminders that Claude Code adds by itself, such as the instructions of MCP servers; Sigo's bridge has none. The cursor hash was changed once more, because an older session can still hold such a file.
+
+Each CLI was asked with the arguments of Sigo, a disposable home and a local fake model API on 2026-12-30. The prompt named an absolute path, a quoted one, a relative one, one in `~`, a folder and a range of lines, in a fresh session and in a resumed one:
+
+| CLI                 | A file or folder named with `@` in the request                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code 2.1.358 | Sent without the variable, never with it. Tool results of the bridge are not expanded in either case                                              |
+| Claude Code 2.1.0   | The same for an absolute path in a fresh session. 2.0.14 and 1.0.88 do not start with the arguments of Sigo                                       |
+| Codex 0.180.0       | Never sent. But `$name` of a skill in the owner's skill folder puts the `SKILL.md` of that skill into the request, and no switch for it was found |
+| Antigravity 1.6.5   | Never sent. Its own file tools stay listed, as the table below says                                                                               |
+
 The adapter declares its minimum verified version through `sigo_bots::minimum_isolated_cli_version`. A version requires a signed-in test with the real CLI, owner customization fixtures and Sigo's bridge, including a fresh turn and a resume. The following probes used a disposable home with an instruction file, settings, a plugin entry, a hook, an MCP server and an out-of-directory file. The test home had no active subscription login.
 
 | CLI tried           | Launch restrictions and observed result                                                                                                                                                                                                             | Isolation | Minimum verified version |

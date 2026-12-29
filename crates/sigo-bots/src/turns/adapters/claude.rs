@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
+use tokio::process::Command;
 
 use super::mcp_bridge::MCP_SERVER_NAME;
 use super::{DISABLED_NATIVE_TOOLS, is_default_model_placeholder};
@@ -93,9 +94,19 @@ pub(super) fn user_message(prompt: &str) -> String {
     format!("{message}\n")
 }
 
+/// The environment of a turn, over what the owner's login shell sets.
+pub(super) fn set_environment(command: &mut Command) {
+    // Claude Code replaces `@path` in a prompt with that file, also without any tool. A prompt holds
+    // the words of other people, so they could read files of this computer.
+    command.env("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1");
+    if let Some(dir) = chosen_config_dir() {
+        command.env("CLAUDE_CONFIG_DIR", dir);
+    }
+}
+
 /// The folder that the owner chose with `CLAUDE_CONFIG_DIR`. Claude Code keeps another sign-in for
 /// each value, also for the default folder, so the CLI gets the variable only when the owner set it.
-pub(super) fn chosen_config_dir() -> Option<PathBuf> {
+fn chosen_config_dir() -> Option<PathBuf> {
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
@@ -426,6 +437,16 @@ mod tests {
             );
             assert_eq!(args[..3], ["--print", "--input-format", "stream-json"]);
         }
+    }
+
+    #[test]
+    fn a_path_in_the_prompt_is_never_read() {
+        let mut command = Command::new("claude");
+        command.env("CLAUDE_CODE_DISABLE_ATTACHMENTS", "0");
+        set_environment(&mut command);
+        let set: HashMap<_, _> = command.as_std().get_envs().collect();
+        let value = set[std::ffi::OsStr::new("CLAUDE_CODE_DISABLE_ATTACHMENTS")];
+        assert_eq!(value, Some("1".as_ref()));
     }
 
     #[test]
