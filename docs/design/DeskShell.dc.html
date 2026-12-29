@@ -660,7 +660,7 @@ class Component extends DCLogic {
     if (botAdd) bots.unshift({ name: botAdd[2], bot: [botAdd[0], botAdd[1]] });
     const quietBots = new Set(bots.filter((b) => b.off || b.paused).map((b) => b.name));
 
-    // Agents: Pinned, then by state (agentSort need) or by Space. The four states are always there in one order, so nothing appears and disappears; an empty one says 0 and has nothing to fold. Every group has the same head, lighter than the name of the section, and only the rows say the state with a mark (decision 0195). Idle starts folded. Agents on a reminder have a group while there are any. Idle agents that no tab shows, and those done for more than a day, are the last group, folded and not in the total (decision 0184). Plain terminals are not agents: they are panes and tabs
+    // Agents: Pinned, then by state (agentSort need) or by Space. The states have one order. Done shows only while an agent is in it; the others stay, and an empty one says 0 and has nothing to fold (decision 0231). Every group has the same head, lighter than the name of the section, and only the rows say the state with a mark (decision 0195). Idle starts folded, and only a person folds or opens a group. Agents on a reminder have a group while there are any. Idle agents that no tab shows, and those done for more than a day, are the last group, folded and not in the total (decision 0184). Plain terminals are not agents: they are panes and tabs
     const agentRow = ([name, o]) => {
       const kids = (helpers[name] ?? []).filter(() => current === name || helpers[name].some(([h]) => h === current));
       const bot = botDefs.find(([b]) => b === o.at);
@@ -676,13 +676,13 @@ class Component extends DCLogic {
     const loose = listed.filter(([name]) => !pins.has(name));
     const stateOf = ([name, o]) => snoozed.has(name) ? 'Snoozed' : { needs: 'Needs you', done: 'Done', work: 'Working' }[o.kind] ?? 'Idle';
     const places = [...computers.flatMap(([, , spaces]) => spaces), ...bots.map((b) => b.name)];
-    const agentGroups = (agentSort === 'space' ? places.map((at) => [at, loose.filter(([, o]) => o.at === at)]) : ['Needs you', 'Working', 'Done', 'Snoozed', 'Idle'].map((state) => [state, loose.filter((t) => stateOf(t) === state)]));
-    const always = ['Needs you', 'Working', 'Done', 'Idle'];
+    const agentGroups = (agentSort === 'space' ? places.map((at) => [at, loose.filter(([, o]) => o.at === at)]) : ['Needs you', 'Done', 'Working', 'Snoozed', 'Idle'].map((state) => [state, loose.filter((t) => stateOf(t) === state)]));
+    const always = ['Needs you', 'Working', 'Idle'];
     const list = 'flex: none; display: flex; flex-direction: column; gap: 1px; margin-top: 12px;';
     const head = 'flex: none; display: flex; align-items: center; padding: 0 4px 0 9px; font-size: 12px; line-height: 16px; height: ';
     const group = (title, rows, o) => ({ title, rows, says: '', problem: '', problemAction: '', problemNote: '', hasHead: true, folds: false, shut: false, count: '', label: '', total: '', note: '', tail: '', none: false, labelStyle: '', foldIcon: icons.chevronDown, expanded: 'true', addLabel: '', addHref: '#', addIcon: icons.plus, addPopup: null, filter: '', filterDot: '', headStyle: head + '26px; font-weight: 600; color: var(--fg-muted);', style: list, ...o });
     const stateGroup = ([label, members], i) => {
-      const shut = label === 'Idle' || label === 'Without a tab' ? !unfolded.has(label) && !members.some(([name]) => name === current) : folded.has(label);
+      const shut = label === 'Idle' || label === 'Without a tab' ? !unfolded.has(label) : folded.has(label);
       const none = !members.length;
       return group('', shut ? [] : members.flatMap(agentRow), { folds: !none, none, label, count: String(members.length), shut, expanded: String(!shut), foldIcon: shut ? icons.chevron : icons.chevronDown, ...(shut ? tail(members.filter(([name]) => !snoozed.has(name))) : {}),
         labelStyle: 'font-weight: 400; color: var(--fg-subtle);', headStyle: head.replace('0 4px 0 9px', '0 10px 0 9px') + '26px;', style: list.replace('12px', i ? '4px' : '0') });
