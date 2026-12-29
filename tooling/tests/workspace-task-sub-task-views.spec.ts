@@ -173,7 +173,7 @@ async function verifyTaskViews(browser: Browser, platform: ProjectPlatform) {
     const inProgress = board.getByRole("region", { name: "In progress" });
     await expect(board.getByRole("heading")).toHaveText([
       "Backlog0",
-      "Planned1",
+      "Todo1",
       "In progress4",
       "In review1",
       "Changes requested0",

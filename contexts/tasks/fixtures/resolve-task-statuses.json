@@ -18,8 +18,8 @@
     },
     {
       "id": "status_planned",
-      "name": "Planned",
-      "nameKey": "planned",
+      "name": "Todo",
+      "nameKey": "todo",
       "description": "",
       "color": "label-gray",
       "category": "unstarted",
@@ -82,8 +82,8 @@
     },
     {
       "id": "status_accepted",
-      "name": "Accepted",
-      "nameKey": "accepted",
+      "name": "Done",
+      "nameKey": "done",
       "description": "",
       "color": "label-green",
       "category": "completed",

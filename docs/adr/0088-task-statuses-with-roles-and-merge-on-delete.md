@@ -6,6 +6,8 @@ status: accepted
 
 Date: 2026-12-18. Decided by the agent on delegation from the owner under the brief "best user experience, no legacy constraints, large changes are fine, follow best practice". Builds on [ADR-0059](./0059-local-first-workspace-sync.md) and follows the shape of [ADR-0076](./0076-task-labels.md). Revises [Design Decision 0071](../design/decisions/0071-workspace-statuses-linear-categories.md); interaction rules are in [Design Decision 0154](../design/decisions/0154-workspace-statuses.md).
 
+Amended 2026-12-29 by the owner: the default statuses `Planned` and `Accepted` are named `Todo` and `Done`. Their stored ids (`status_planned`, `status_accepted`) and the `accepted` role do not change, because an id is never shown and every stored Task refers to it.
+
 Decision 0071 fixed five status categories and let Owners add statuses inside them, but locked six statuses (`In progress`, `In review`, `Changes requested`, `Accepted`, `Canceled`, `Duplicate`) so delegation and review always had a target. That kept a solo Workspace stuck with `Changes requested` before review even existed, tied glyph colors to those six, and made deleting a status a dialog that rewrites every Task in it. Labels have since shown a model that works offline and undoes exactly; statuses now use it.
 
 ## Decision

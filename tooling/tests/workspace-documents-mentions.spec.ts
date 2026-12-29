@@ -292,7 +292,7 @@ test("Documents mention picker, live mention chips, deleted states, Backlinks, a
     for (const page of [leenPage, meiPage]) {
       const taskChip = page.locator('[data-slot="collab-mention-chip"][data-mention-kind="task"]');
       await expect(taskChip).toContainText("PAY-1 Safari pay button v2");
-      await expect(taskChip).toContainText("Accepted");
+      await expect(taskChip).toContainText("Done");
     }
 
     // 5. Click navigation on Member, Task, Project, and Document chips.

@@ -9,6 +9,8 @@ date: 2026-12-06
 
 > **Revised 2026-12-18 by [0154](./0154-workspace-statuses.md) and [ADR-0088](../../adr/0088-task-statuses-with-roles-and-merge-on-delete.md)**: anchored statuses become roles, Members edit, colors are per status, and deleting merges one status into another with `Undo`.
 
+> **Revised 2026-12-29, asked for by the owner**: the default statuses `Planned` and `Accepted` are named `Todo` and `Done`, the names people know from Linear. See [0154](./0154-workspace-statuses.md).
+
 > 2026-12-06, decided by the owner: Workspace Tasks align with Linear issues. Statuses borrow Linear's model: fixed categories, per-team statuses inside them.
 
 ## Background

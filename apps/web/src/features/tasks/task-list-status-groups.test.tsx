@@ -42,10 +42,10 @@ describe("TaskListView status groups", () => {
       tasks: [
         makeTask({ id: "progress", title: "Progress task", statusId: "status_in_progress" }),
         makeTask({ id: "next", title: "Next task", statusId: "status_next_up" }),
-        makeTask({ id: "planned", title: "Planned task", statusId: "status_planned" }),
+        makeTask({ id: "planned", title: "Todo task", statusId: "status_planned" }),
         makeTask({ id: "staging", title: "Staging task", statusId: "status_staging" }),
         makeTask({ id: "backlog", title: "Backlog task", statusId: "status_backlog" }),
-        makeTask({ id: "accepted", title: "Accepted task", statusId: "status_accepted" }),
+        makeTask({ id: "accepted", title: "Done task", statusId: "status_accepted" }),
         makeTask({ id: "shipped", title: "Shipped task", statusId: "status_shipped" }),
         makeTask({ id: "rejected", title: "Rejected task", statusId: "status_rejected" }),
       ],
@@ -66,7 +66,7 @@ describe("TaskListView status groups", () => {
       "Staging1",
       "In progress1",
       "Next up1",
-      "Planned1",
+      "Todo1",
       "Backlog1",
     ]);
 
@@ -84,7 +84,7 @@ describe("TaskListView status groups", () => {
     expect(shipped).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("Shipped task")).toBeVisible();
     expect(screen.queryByText("Rejected task")).toBeNull();
-    expect(screen.getByRole("button", { name: /Accepted\s*1/ })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: /Done\s*1/ })).toHaveAttribute(
       "aria-expanded",
       "false",
     );
@@ -170,8 +170,8 @@ describe("TaskListView status groups", () => {
     const { session } = await createSeededSession({
       statuses: PAYMENTS_STATUSES,
       tasks: [
-        makeTask({ id: "planned", title: "Planned card", statusId: "status_planned" }),
-        makeTask({ id: "accepted", title: "Accepted card", statusId: "status_accepted" }),
+        makeTask({ id: "planned", title: "Todo card", statusId: "status_planned" }),
+        makeTask({ id: "accepted", title: "Done card", statusId: "status_accepted" }),
       ],
     });
     sessions.push(session);
@@ -183,7 +183,7 @@ describe("TaskListView status groups", () => {
     const headings = within(board).getAllByRole("heading");
     expect(headings.map((heading) => heading.textContent)).toEqual([
       "Backlog0",
-      "Planned1",
+      "Todo1",
       "Next up0",
       "In progress0",
       "In review0",
@@ -192,46 +192,46 @@ describe("TaskListView status groups", () => {
     ]);
     const stagingColumn = within(board).getByRole("region", { name: "Staging" });
     expect(stagingColumn).toHaveClass("w-80");
-    const plannedColumn = within(board).getByRole("region", { name: "Planned" });
+    const plannedColumn = within(board).getByRole("region", { name: "Todo" });
     const card = within(plannedColumn).getByRole("article");
-    await user.click(within(card).getByRole("button", { name: "Status: Planned" }));
+    await user.click(within(card).getByRole("button", { name: "Status: Todo" }));
     await user.click(screen.getByRole("option", { name: /^Staging$/ }));
     expect(session.getCollection(tasksCollectionDescriptor).get("planned")?.statusId).toBe(
       "status_staging",
     );
-    expect(within(stagingColumn).getByText("Planned card")).toBeVisible();
+    expect(within(stagingColumn).getByText("Todo card")).toBeVisible();
     expect(screen.getByRole("status")).toHaveTextContent("PAY-1 moved to Staging");
     await user.click(screen.getByRole("button", { name: /^Undo/ }));
     expect(session.getCollection(tasksCollectionDescriptor).get("planned")?.statusId).toBe(
       "status_planned",
     );
-    expect(within(plannedColumn).getByText("Planned card")).toBeVisible();
+    expect(within(plannedColumn).getByText("Todo card")).toBeVisible();
 
     // Narrow closed columns stay pinned at the right edge when their count changes.
     const closedColumns = within(board).getByRole("group", { name: "Closed columns" });
     const acceptedButton = within(closedColumns).getByRole("button", {
-      name: /Accepted\s*1\s*Task/,
+      name: /Done\s*1\s*Task/,
     });
     expect(acceptedButton).toHaveAttribute("aria-expanded", "false");
-    await user.click(within(plannedColumn).getByRole("button", { name: "Status: Planned" }));
-    await user.click(screen.getByRole("option", { name: /^Accepted$/ }));
+    await user.click(within(plannedColumn).getByRole("button", { name: "Status: Todo" }));
+    await user.click(screen.getByRole("option", { name: /^Done$/ }));
     expect(session.getCollection(tasksCollectionDescriptor).get("planned")?.statusId).toBe(
       "status_accepted",
     );
     const acceptedButtonWithCard = within(closedColumns).getByRole("button", {
-      name: /Accepted\s*2\s*Tasks/,
+      name: /Done\s*2\s*Tasks/,
     });
     expect(acceptedButtonWithCard).toBeVisible();
     await user.click(acceptedButtonWithCard);
-    const acceptedColumn = within(board).getByRole("region", { name: "Accepted" });
+    const acceptedColumn = within(board).getByRole("region", { name: "Done" });
     expect(acceptedColumn).toHaveClass("w-80");
-    expect(within(acceptedColumn).getByText("Accepted card")).toBeVisible();
-    expect(within(acceptedColumn).getByText("Planned card")).toBeVisible();
+    expect(within(acceptedColumn).getByText("Done card")).toBeVisible();
+    expect(within(acceptedColumn).getByText("Todo card")).toBeVisible();
     const scroller = board.querySelector('[data-slot="task-kanban-scroll"]');
     if (!(scroller instanceof HTMLElement)) throw new Error("Expected Kanban scroller");
     expect(scroller.contains(acceptedColumn)).toBe(false);
-    expect(within(scroller).queryByRole("region", { name: "Accepted" })).toBeNull();
-    expect(within(closedColumns).getByRole("region", { name: "Accepted" })).toBe(acceptedColumn);
+    expect(within(scroller).queryByRole("region", { name: "Done" })).toBeNull();
+    expect(within(closedColumns).getByRole("region", { name: "Done" })).toBe(acceptedColumn);
   });
 
   it("keeps an expanded closed Kanban column pinned at the right edge outside the scroller", async () => {
@@ -239,7 +239,7 @@ describe("TaskListView status groups", () => {
       statuses: PAYMENTS_STATUSES,
       tasks: [
         makeTask({ id: "backlog-card", title: "Backlog card", statusId: "status_backlog" }),
-        makeTask({ id: "accepted-card", title: "Accepted card", statusId: "status_accepted" }),
+        makeTask({ id: "accepted-card", title: "Done card", statusId: "status_accepted" }),
       ],
     });
     sessions.push(session);
@@ -250,28 +250,28 @@ describe("TaskListView status groups", () => {
     const board = screen.getByRole("region", { name: "Task Kanban" });
     const closedColumns = within(board).getByRole("group", { name: "Closed columns" });
     await user.click(
-      within(closedColumns).getByRole("button", { name: /Accepted\s*1\s*Task, show column/ }),
+      within(closedColumns).getByRole("button", { name: /Done\s*1\s*Task, show column/ }),
     );
-    const acceptedColumn = within(closedColumns).getByRole("region", { name: "Accepted" });
+    const acceptedColumn = within(closedColumns).getByRole("region", { name: "Done" });
     expect(acceptedColumn).toBeVisible();
     const scroller = board.querySelector('[data-slot="task-kanban-scroll"]');
     if (!(scroller instanceof HTMLElement)) throw new Error("Expected Kanban scroller");
-    expect(within(scroller).queryByRole("region", { name: "Accepted" })).toBeNull();
+    expect(within(scroller).queryByRole("region", { name: "Done" })).toBeNull();
 
     const backlogColumn = within(board).getByRole("region", { name: "Backlog" });
     await user.click(within(backlogColumn).getByRole("button", { name: "Status: Backlog" }));
-    await user.click(screen.getByRole("option", { name: /^Accepted$/ }));
+    await user.click(screen.getByRole("option", { name: /^Done$/ }));
     expect(session.getCollection(tasksCollectionDescriptor).get("backlog-card")?.statusId).toBe(
       "status_accepted",
     );
     expect(within(acceptedColumn).getByText("Backlog card")).toBeVisible();
 
     await user.click(
-      within(acceptedColumn).getByRole("button", { name: /Accepted\s*2\s*Tasks, hide column/ }),
+      within(acceptedColumn).getByRole("button", { name: /Done\s*2\s*Tasks, hide column/ }),
     );
-    expect(within(board).queryByRole("region", { name: "Accepted" })).toBeNull();
+    expect(within(board).queryByRole("region", { name: "Done" })).toBeNull();
     expect(
-      within(closedColumns).getByRole("button", { name: /Accepted\s*2\s*Tasks, show column/ }),
+      within(closedColumns).getByRole("button", { name: /Done\s*2\s*Tasks, show column/ }),
     ).toBeVisible();
   });
 });

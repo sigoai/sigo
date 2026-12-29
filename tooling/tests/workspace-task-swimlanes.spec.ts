@@ -51,12 +51,12 @@ async function verifySwimlanes(browser: Browser, platform: ProjectPlatform) {
     const undo = () =>
       page.locator('[data-slot="task-toast"]').getByRole("button", { name: /^Undo/ }).click();
     const high = cell("High").getByRole("heading").getByRole("button");
-    await expect(card("High, Planned")).toBeVisible();
+    await expect(card("High, Todo")).toBeVisible();
     await high.click();
     await expect(high).toHaveAttribute("aria-expanded", "false");
-    await expect(cell("High, Planned")).toHaveCount(0);
+    await expect(cell("High, Todo")).toHaveCount(0);
     await high.click();
-    await expect(card("High, Planned")).toBeVisible();
+    await expect(card("High, Todo")).toBeVisible();
 
     const headers = board.locator('[data-slot="swimlane-column-headers"]');
     const scroller = board.locator('[data-slot="task-kanban-scroll"]');
@@ -70,18 +70,18 @@ async function verifySwimlanes(browser: Browser, platform: ProjectPlatform) {
       element.scrollTop = 0;
     });
 
-    const collapsed = board.getByRole("button", { name: "Urgent, Accepted, show column" });
-    await dragTaskPointer(page, card("High, Planned"), collapsed);
-    await expect(collapsed).toHaveAccessibleDescription(/Status.*Accepted.*Priority.*Urgent/);
-    await expect(page.getByRole("status").filter({ hasText: "Status → Accepted" })).toContainText(
+    const collapsed = board.getByRole("button", { name: "Urgent, Done, show column" });
+    await dragTaskPointer(page, card("High, Todo"), collapsed);
+    await expect(collapsed).toHaveAccessibleDescription(/Status.*Done.*Priority.*Urgent/);
+    await expect(page.getByRole("status").filter({ hasText: "Status → Done" })).toContainText(
       "Priority → Urgent",
     );
     await page.mouse.up();
     await expect(collapsed).toContainText("1");
     await undo();
-    await expect(card("High, Planned")).toBeVisible();
+    await expect(card("High, Todo")).toBeVisible();
 
-    await dragTaskPointer(page, card("High, Planned"), cell("Urgent, In progress"));
+    await dragTaskPointer(page, card("High, Todo"), cell("Urgent, In progress"));
     await expect(
       cell("Urgent, In progress").getByText("Status → In progress", { exact: true }),
     ).toBeVisible();
@@ -98,26 +98,26 @@ async function verifySwimlanes(browser: Browser, platform: ProjectPlatform) {
     });
     await page.mouse.up();
     await expect(card("Urgent, In progress")).toBeVisible();
-    await expect(card("High, Planned")).toHaveCount(0);
+    await expect(card("High, Todo")).toHaveCount(0);
     await undo();
-    await expect(card("High, Planned")).toBeVisible();
+    await expect(card("High, Todo")).toBeVisible();
     await expect(card("Urgent, In progress")).toHaveCount(0);
 
-    await card("High, Planned").focus();
+    await card("High, Todo").focus();
     await page.keyboard.press("Space");
     await page.keyboard.press("ArrowUp");
     await expect(
-      cell("Urgent, Planned").getByText("Priority → Urgent", { exact: true }),
+      cell("Urgent, Todo").getByText("Priority → Urgent", { exact: true }),
     ).toBeVisible();
     await page.keyboard.press("Enter");
-    await expect(card("Urgent, Planned")).toBeFocused();
+    await expect(card("Urgent, Todo")).toBeFocused();
     await undo();
-    await expect(card("High, Planned")).toBeVisible();
+    await expect(card("High, Todo")).toBeVisible();
 
     await display.click();
     await page.getByRole("menuitem", { name: /^Swimlanes/ }).hover();
     await laneMenu.getByRole("menuitemradio", { name: "None", exact: true }).click();
-    await expect(board.getByRole("region", { name: "Planned", exact: true })).toContainText(title);
+    await expect(board.getByRole("region", { name: "Todo", exact: true })).toContainText(title);
     await expect(headers).toHaveCount(0);
   } finally {
     await fixture.dispose();

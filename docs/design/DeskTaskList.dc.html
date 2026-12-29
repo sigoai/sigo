@@ -365,9 +365,9 @@ class Component extends DCLogic {
       const a = 2 * Math.PI * frac, x = (8 + r * Math.sin(a)).toFixed(2), y = (8 - r * Math.cos(a)).toFixed(2);
       return 'M8 8L8 ' + (8 - r) + 'A' + r + ' ' + r + ' 0 ' + (frac > 0.5 ? 1 : 0) + ' 1 ' + x + ' ' + y + 'Z';
     };
-    const STATUSES = [['backlog', 'Backlog', 'backlog', 'label-gray'], ['planned', 'Planned', 'unstarted', 'label-gray'], ['next', 'Next up', 'unstarted', 'label-teal'],
+    const STATUSES = [['backlog', 'Backlog', 'backlog', 'label-gray'], ['planned', 'Todo', 'unstarted', 'label-gray'], ['next', 'Next up', 'unstarted', 'label-teal'],
       ['progress', 'In progress', 'started', 'label-yellow'], ['review', 'In review', 'started', 'label-blue'], ['changes', 'Changes requested', 'started', 'label-red'], ['staging', 'Staging', 'started', 'label-violet'],
-      ['accepted', 'Accepted', 'completed', 'label-green'], ['canceled', 'Canceled', 'canceled', 'label-gray'], ['duplicate', 'Duplicate', 'canceled', 'label-gray']];
+      ['accepted', 'Done', 'completed', 'label-green'], ['canceled', 'Canceled', 'canceled', 'label-gray'], ['duplicate', 'Duplicate', 'canceled', 'label-gray']];
     const STARTED = STATUSES.filter((s) => s[2] === 'started').map((s) => s[0]);
     const S = Object.fromEntries(STATUSES.map(([key, name, cat, tone]) => { const color = 'var(--' + tone + ')', over = cat === 'completed' || cat === 'canceled';
       return [key, { name, cat, ring: 'stroke: ' + color + ';', dash: cat === 'backlog' ? '1.6 1.7' : 'none', fill: 'fill: ' + color + ';',
@@ -408,7 +408,7 @@ class Component extends DCLogic {
         work: o.work ? { text: 'Claude Code on ' + o.work[0] + ', ' + o.work[1], title: 'Claude Code on ' + o.work[0] + ', started ' + o.work[2] } : null, ranked: p.key !== 'none', names, ...showLabels(small && !isBoard ? [] : names, isBoard ? 3 : narrow ? (o.work ? 0 : 1) : 2), moreOpen, picker, people, active, selected,
         key: 'PAY-' + (o.pending ? '…' : n), keyLabel: o.pending ? 'Gets its number when you are online' : 'PAY-' + n, keyStyle: 'width: 48px; flex: none; font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums;', cardKeyStyle: 'flex: none; font-size: 12px; line-height: 16px; color: var(--fg-subtle); font-variant-numeric: tabular-nums;',
         parent: o.parent ?? 0, parentTitle: o.parent ? PARENTS[o.parent] : '', project: o.project ?? '', blocked: o.blocked && !inDue ? 'Waits for ' + o.blocked : '', subs, due, late,
-        tip: state === 'progress-tip' && n === 40 ? [['accepted', 'Accepted', 2], ['review', 'In review', 1], ['next', 'Next up', 1]].map(([k, name, count]) => ({ s: S[k], name, count })) : null,
+        tip: state === 'progress-tip' && n === 40 ? [['accepted', 'Done', 2], ['review', 'In review', 1], ['next', 'Next up', 1]].map(([k, name, count]) => ({ s: S[k], name, count })) : null,
         weight: [41, 46, 39, 38].includes(n) ? '600' : '400', news: '', hasFacts: !!(names.length || due || subs || o.blocked || o.work), stack: '', menu: null, gap: '', level: '1', toggle: '', expanded: 'false',
         moreStyle: 'height: 20px; padding: 0 4px; margin: 0 -4px; border: 0; border-radius: var(--radius-inner); background: ' + (moreOpen ? 'var(--fill-regular)' : 'transparent') + '; color: inherit; font: inherit;',
         dueStyle: (small && o.work && !due ? 'display: none; ' : '') + 'width: 100px; flex: none; white-space: nowrap; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; color: ' + (late ? 'var(--fg); font-weight: 500;' : 'var(--fg-muted);'), dueCard: late ? 'color: var(--fg); font-weight: 500;' : '',
@@ -442,7 +442,7 @@ class Component extends DCLogic {
       tasks.push(task(60, 'progress', PARENTS[60], 'Leen', { prio: 'high', parent: 39 }), task(56, 'progress', 'Show how much is left to refund', 'Mei', { prio: 'medium', parent: 60 }), task(61, 'planned', 'Keep the old invoice numbers when a PDF is made again', 'You', { prio: 'medium', parent: 43 }));
       if (state === 'parent-deleted') tasks = tasks.filter((t) => ![40, 41, 45].includes(t.n));
     }
-    // 16 finished Tasks behind one line: 12 Accepted, 3 Canceled, 1 Duplicate
+    // 16 finished Tasks behind one line: 12 Done, 3 Canceled, 1 Duplicate
     const closed = [
       task(37, 'accepted', 'Checkout button redesign', 'You', { prio: 'high', project: 'Payments v2', labels: ['Improvement', 'Accessibility', 'Checkout', 'Copy', 'Triage'] }),
       task(34, 'accepted', 'Check the pay window with pop-ups blocked', 'Mei', { prio: 'high', parent: 40, project: 'Payments v2', labels: ['Bug', 'Checkout', 'Triage'] }),
@@ -490,7 +490,7 @@ class Component extends DCLogic {
     const groups = raw.filter((g) => g.rows.length).map((g) => { const n = g.rows.filter((r) => r.selected).length, all = n === g.rows.length;
       return { dot: '', s: null, icon: '', note: '', count: g.rows.length, ...g, checked: n && !all ? 'mixed' : String(all), check: bulk ? checkBox(n > 0).replace('top: 9px', 'top: 8px') : '', checkIcon: all ? 'M3.5 8.5 6.5 11.5 12.5 4.5' : 'M4 8h8', style: 'margin-top: 10px; border-radius: var(--radius-card);' }; });
     if (state === 'list-drag') {
-      const row = tasks.find((t) => t.n === 44), planned = groups.find((g) => g.name === 'Planned'), next = groups.find((g) => g.name === 'Next up');
+      const row = tasks.find((t) => t.n === 44), planned = groups.find((g) => g.name === 'Todo'), next = groups.find((g) => g.name === 'Next up');
       planned.rows = planned.rows.map((r) => r.n === 44 ? { ...r, rowStyle: r.rowStyle + ' opacity: .3;' } : r);
       next.rows = [next.rows[0], { ...row, gap: 'height: 34px; box-sizing: border-box; border: 1.5px dashed var(--line-control); border-radius: var(--radius-row);', rowStyle: row.rowStyle.replace('position: relative;', 'position: absolute; z-index: 5; top: 8px; left: 12px; right: -12px;').replace('transparent', 'var(--surface-float)') + ' box-shadow: var(--elevation-lift); cursor: grabbing;' }, next.rows[1]];
       next.style += ' background: var(--fill-selected);'; next.note = 'Moves to Next up';
@@ -565,7 +565,7 @@ class Component extends DCLogic {
     const room = small ? 3 : narrow || state === 'view-more' ? 5 : VIEWS.length, head = VIEWS.slice(0, room), shownViews = head.includes(openView) ? head : [...head.slice(0, -1), openView], hiddenViews = VIEWS.filter((name) => !shownViews.includes(name));
     const changed = state === 'view-changed' || (filters.length > 0 && BUILT_IN.includes(openView));
 
-    const NOTICES = { 'undo-toast': ['PAY-38 moved to Accepted'], 'keyboard-moved': ['PAY-41 moved to In progress'], 'view-gone': ['That View is not available', 'It was deleted, or only its creator can see it.', true], 'parent-deleted': ['PAY-40 and 5 sub-tasks deleted'],
+    const NOTICES = { 'undo-toast': ['PAY-38 moved to Done'], 'keyboard-moved': ['PAY-41 moved to In progress'], 'view-gone': ['That View is not available', 'It was deleted, or only its creator can see it.', true], 'parent-deleted': ['PAY-40 and 5 sub-tasks deleted'],
       'label-not-added': ['Triage was not added to PAY-41', 'Mei deleted that label. Your other changes were saved.', true], 'labels-undo-refused': ['Not undone', 'Mei changed the labels of PAY-41 after you did.', true] };
     const toastStyle = (bottom, detail) => 'position: absolute; z-index: 8; bottom: ' + bottom + 'px; left: 0; right: 0; width: fit-content; margin: 0 auto; max-width: calc(100% - 32px); box-sizing: border-box; display: flex; align-items: center; gap: 4px; min-height: 36px; ' + (detail ? 'padding: 8px 8px 8px 16px; border-radius: var(--radius-panel);' : 'padding: 4px 4px 4px 16px; border-radius: var(--radius-capsule);') + ' background: var(--surface-popover); box-shadow: var(--elevation-composer-focus); color: var(--fg-on-popover);';
     const button = (name, filled) => ({ name, style: 'height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-weight: 500; ' + (filled ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'background: var(--fill-regular); color: var(--fg);') });

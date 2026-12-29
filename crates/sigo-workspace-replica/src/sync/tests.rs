@@ -54,7 +54,7 @@ fn valid_row(collection: &str) -> Value {
             "createdAt": 1, "updatedAt": 1
         }),
         "task_statuses" => json!({
-            "id": "status_planned", "name": "Planned", "nameKey": "planned", "description": "",
+            "id": "status_planned", "name": "Todo", "nameKey": "todo", "description": "",
             "color": "label-gray", "category": "unstarted", "position": 0, "roles": [],
             "mergedIntoId": null, "deletedAt": null
         }),

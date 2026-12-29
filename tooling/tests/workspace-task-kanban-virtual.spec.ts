@@ -54,9 +54,9 @@ for (const lane of LANES) {
           .click();
         const board = page.getByRole("region", { name: "Task Kanban" });
         const inProgress = board.getByRole("region", { name: "In progress", exact: true });
-        const planned = board.getByRole("region", { name: "Planned", exact: true });
+        const planned = board.getByRole("region", { name: "Todo", exact: true });
         await expect(inProgress.getByRole("heading")).toHaveText("In progress100");
-        await expect(planned.getByRole("heading")).toHaveText("Planned200");
+        await expect(planned.getByRole("heading")).toHaveText("Todo200");
         const cards = inProgress.locator(cardSelector);
         await expect(cards.first()).toBeVisible();
         expect(await cards.count()).toBeLessThan(30);
@@ -165,7 +165,7 @@ for (const lane of LANES) {
         });
         await expect(planned.locator(gapSelector)).toBeVisible();
         await page.mouse.up();
-        await expect(planned.getByRole("heading")).toHaveText("Planned201");
+        await expect(planned.getByRole("heading")).toHaveText("Todo201");
         await expect(inProgress.getByRole("heading")).toHaveText("In progress99");
         await expect(planned.locator(cardSelector).first()).toHaveAttribute(
           "data-task-id",

@@ -34,7 +34,7 @@ function status(
 
 const STATUSES = [
   status("backlog", "Backlog", "Worth doing some day. Nobody has planned it yet.", "backlog", 0),
-  status("planned", "Planned", "Agreed to do, but not picked for this week.", "unstarted", 0),
+  status("planned", "Todo", "Agreed to do, but not picked for this week.", "unstarted", 0),
   status(
     "next",
     "Next up",
@@ -68,7 +68,7 @@ const STATUSES = [
     3,
     "label-violet",
   ),
-  status("accepted", "Accepted", "The work is done and accepted.", "completed", 0, "label-green"),
+  status("accepted", "Done", "The work is done and accepted.", "completed", 0, "label-green"),
 ] as const;
 
 afterEach(cleanup);
@@ -129,7 +129,7 @@ describe("StatusPicker", () => {
     expect(screen.getByRole("option", { name: "Staging" })).toHaveAttribute("data-active", "true");
 
     fireEvent.keyDown(input, { key: "ArrowDown" });
-    expect(screen.getByRole("option", { name: "Accepted" })).toHaveAttribute("data-active", "true");
+    expect(screen.getByRole("option", { name: "Done" })).toHaveAttribute("data-active", "true");
     fireEvent.keyDown(input, { key: "ArrowUp" });
     expect(screen.getByRole("option", { name: "Staging" })).toHaveAttribute("data-active", "true");
 
@@ -225,7 +225,7 @@ describe("StatusPicker", () => {
     );
     const roleDialog = screen.getByRole("dialog", { name: "New Tasks start in" });
     expect(within(roleDialog).getByRole("option", { name: "Backlog" })).toBeVisible();
-    expect(within(roleDialog).getByRole("option", { name: "Planned, current" })).toBeVisible();
+    expect(within(roleDialog).getByRole("option", { name: "Todo, current" })).toBeVisible();
     expect(within(roleDialog).getByRole("option", { name: "Next up" })).toBeVisible();
     expect(within(roleDialog).queryByRole("option", { name: "In progress" })).toBeNull();
     expect(
@@ -291,11 +291,11 @@ describe("StatusPicker", () => {
     expect(
       statusPickerCopy({
         mode: "delete",
-        source: { id: "planned", name: "Planned", taskCount: 1 },
+        source: { id: "planned", name: "Todo", taskCount: 1 },
         sourceTaskCount: 1,
         activeStatus: STATUSES[0],
         outcome: undefined,
       }).outcomeText,
-    ).toBe("1 Task in Planned will show Backlog. ");
+    ).toBe("1 Task in Todo will show Backlog. ");
   });
 });

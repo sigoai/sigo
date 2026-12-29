@@ -43,7 +43,7 @@ const BACKLOG = status(
 );
 const PLANNED = status(
   "status_planned",
-  "Planned",
+  "Todo",
   "Agreed to do, but not picked for this week.",
   "label-gray",
   "unstarted",
@@ -95,7 +95,7 @@ const STAGING = status(
 );
 const ACCEPTED = status(
   "status_accepted",
-  "Accepted",
+  "Done",
   "The work is done and accepted, by review or by hand.",
   "label-green",
   "completed",

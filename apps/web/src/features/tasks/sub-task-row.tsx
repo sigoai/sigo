@@ -70,7 +70,7 @@ export function SubTaskRow({
   )?.name;
   const identifier = task.identifier ?? "New";
   const taskRef = task.identifier ?? task.title;
-  const statusLabel = status?.name ?? "Planned";
+  const statusLabel = status?.name ?? "Todo";
   const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
   const assigneeLabel = name ?? "Unassigned";
   const Chevron = expanded ? ChevronDown : ChevronRight;

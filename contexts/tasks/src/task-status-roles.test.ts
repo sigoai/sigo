@@ -207,7 +207,7 @@ it("undoes a role move, restores both status rows, and keeps status field Undo i
     await f.create("next_up", "Next up", "unstarted");
     const updateAck = await f.mutate("taskStatuses.update", {
       id: "status_planned",
-      name: "Planned later",
+      name: "Todo later",
     });
     const moveAck = await f.mutate(MOVE_TASK_STATUS_ROLE_MUTATION, {
       role: "new_task",
@@ -245,7 +245,7 @@ it("undoes a role move, restores both status rows, and keeps status field Undo i
     );
     expect(restoredField.statuses[0]).toMatchObject({
       id: "status_planned",
-      name: "Planned",
+      name: "Todo",
       roles: ["new_task"],
     });
 
@@ -316,7 +316,7 @@ it("refuses role Undo after another mover with their name, and when the previous
       f.mutate(UNDO_TASK_STATUS_ROLE_MOVE_MUTATION, { operationId: movedToNext.mutationId }),
     ).rejects.toMatchObject({
       code: "CONFLICT",
-      message: "The status Planned for New Tasks was deleted. Nothing changed.",
+      message: "The status Todo for New Tasks was deleted. Nothing changed.",
     });
     expect(f.rolesByStatus(await f.live())).toMatchObject({ next_up: ["new_task"] });
   } finally {

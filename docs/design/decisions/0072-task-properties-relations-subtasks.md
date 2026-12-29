@@ -46,7 +46,7 @@ The Task detail ([0066](./0066-task-detail.md)) had status, owner, Bot, executio
 - Under the title: "Sub-task of PAY-40 Safari checkout fixes" with the parent's progress.
 - Between the description and Activity: a `Sub-tasks` section with `done/total` progress and `+`. Rows show status glyph, number, title, priority, and the Assignee. Progress counts Completed sub-tasks; Canceled ones leave the total.
 - **No status roll-up**: the parent's status never changes because of its sub-tasks. When every sub-task is Completed, the progress reads "All sub-tasks accepted", a system line is added, and the person behind the parent's Assignee gets the parent in `Inbox` > `Needs you` until they accept, reopen, or open it.
-- **Bots may split work**: a Bot that has a Task may create sub-tasks on the same Workspace. They start in `Planned`, keep the parent's priority, and are assigned to the same Bot. The timeline records "Ada created 3 sub-tasks".
+- **Bots may split work**: a Bot that has a Task may create sub-tasks on the same Workspace. They start in `Todo`, keep the parent's priority, and are assigned to the same Bot. The timeline records "Ada created 3 sub-tasks".
 - List rows of a sub-task carry the parent number as a muted prefix (`PAY-40 ›`). `Show sub-tasks` in display options can hide them ([0073](./0073-task-list-and-board-views.md)).
 
 ### Activity and comments

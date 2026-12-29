@@ -1077,8 +1077,8 @@ mod tests {
             .iter_mut()
             .find(|status| status.id.as_str() == "status_accepted")
             .expect("accepted status");
-        accepted.name = "Done".to_owned();
-        accepted.name_key = "done".to_owned();
+        accepted.name = "Shipped".to_owned();
+        accepted.name_key = "shipped".to_owned();
         accepted.description = "Work is finished".to_owned();
         accepted.position = 1;
         let mut closed = accepted.clone();
@@ -1093,7 +1093,7 @@ mod tests {
 
         let target = completed_status(&statuses).expect("accepted role target");
         assert_eq!(target.id.as_str(), "status_accepted");
-        assert_eq!(target.name, "Done");
+        assert_eq!(target.name, "Shipped");
         assert_eq!(target.roles, vec![TaskStatusRole::Accepted]);
     }
 

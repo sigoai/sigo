@@ -67,7 +67,7 @@ async function verifyMultiDrag(
     }
     const board = page.getByRole("region", { name: "Task Kanban" });
     const you = board.getByRole("region", {
-      name: grouping === "Assignee" ? "You" : "Planned",
+      name: grouping === "Assignee" ? "You" : "Todo",
       exact: true,
     });
     const unassigned = board.getByRole("region", {
