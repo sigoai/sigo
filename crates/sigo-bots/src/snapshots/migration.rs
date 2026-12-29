@@ -354,7 +354,7 @@ pub(super) async fn build_migration_bundle(
             let grants = sigo_connectors::ConnectorsServiceState::export_bot_grants(conn, &bid)?;
             let context = ContextMigrationData::read(
                 conn,
-                &ConversationId::owner(&bid),
+                &crate::store::main_conversation(conn, &bid)?,
                 context_tainted_conn(conn, &bid)?,
             )?;
             let outside = OutsideMigrationData::read_all(conn, &bid)?;
@@ -559,16 +559,18 @@ fn validate_conversations(core: &BotCoreMigrationData, bot: &BotId) -> Result<()
     let Some(outside) = &core.outside_conversations else {
         return Err(MigrationError::BundleMismatch);
     };
-    let owner = ConversationId::owner(bot);
+    let owner: ConversationId = core
+        .bot
+        .get("ownerConversationId")
+        .and_then(Value::as_str)
+        .and_then(|id| id.parse().ok())
+        .ok_or(MigrationError::BundleMismatch)?;
     let mut ids = std::collections::HashSet::from([owner.clone()]);
     let belongs = |item: &Value, id: &ConversationId| {
         item["botId"].as_str() == Some(bot.as_str())
             && item["conversationId"].as_str() == Some(id.as_str())
     };
-    if core.bot.get("ownerConversationId").and_then(Value::as_str) != Some(owner.as_str())
-        || core.context.is_none()
-        || core.items.iter().any(|item| !belongs(item, &owner))
-    {
+    if core.context.is_none() || core.items.iter().any(|item| !belongs(item, &owner)) {
         return Err(MigrationError::BundleMismatch);
     }
     for conversation in outside {
@@ -662,6 +664,15 @@ pub(super) async fn import_bot_migration(
         return Err(MigrationError::BundleMismatch);
     }
 
+    // A bundle written before scopes only had Main and Outside conversations.
+    if bundle
+        .core
+        .bot
+        .get("ownerConversationScope")
+        .is_some_and(|scope| scope != "main")
+    {
+        return Err(MigrationError::BundleMismatch);
+    }
     if bundle.version >= 6 {
         validate_conversations(&bundle.core, &bot_id)?;
     }

@@ -149,7 +149,7 @@ impl TurnEngine {
             Ok(work) => work.clone(),
             Err(drift) => return failed(drift.message.clone()),
         };
-        if tool_name == "bot_read_tasks" && kind != ConversationKind::Owner {
+        if tool_name == "bot_read_tasks" && kind != ConversationKind::MAIN {
             return match foreman::read_outside_tasks(&work, bot, args).await {
                 Ok(text) => finished(text, false, None, true),
                 Err(refused) => failed(refused.to_string()),
@@ -451,7 +451,7 @@ impl TurnEngine {
         if self.ports.connectors.is_some() {
             specs.extend(connector_tool_specs());
         }
-        if kind != ConversationKind::Owner {
+        if kind != ConversationKind::MAIN {
             specs.retain(|spec| {
                 matches!(
                     spec.name.as_str(),
@@ -482,7 +482,7 @@ impl TurnEngine {
             .read_document(bot_id, "soul")
             .await?
             .unwrap_or_default();
-        let memory = if kind == ConversationKind::Owner {
+        let memory = if kind == ConversationKind::MAIN {
             self.core
                 .files
                 .read_document(bot_id, "memory")
@@ -520,7 +520,7 @@ impl TurnEngine {
                 "<skill_catalog>\n{skill_catalog}\n</skill_catalog>"
             ));
         }
-        if kind == ConversationKind::Owner
+        if kind == ConversationKind::MAIN
             && let Some(connectors) = &self.ports.connectors
         {
             sys_sections.push(format!(

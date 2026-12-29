@@ -19,7 +19,7 @@ This document is the normative state-transition specification for the Rust Bot c
 
 All tables live in the `bots` migration namespace inside `<state_dir>/bots.sqlite`.
 
-Migration 18 scopes durable state to one conversation ([ADR-0105](./adr/0105-outside-conversations.md)). Each Bot has an owner conversation with the same stable ID as the Bot. Migration 19 adds the Outside title, source label, activity time and ended flag. Only the owner conversation accepts messages over RPC. The pair (`bot_id`, `conversation_id`) references `bot_conversations(bot_id, id)` with cascading deletion. Decision cards use `scope_id` for the Bot ID. The owner conversation supplies the preview and read position, and its cards can hold up Task work.
+Migration 18 scopes durable state to one conversation ([ADR-0105](./adr/0105-outside-conversations.md)). Each Bot has exactly one Main owner conversation. Migration 19 adds the Outside title, source label, activity time and ended flag. Migration 32 assigns scope `main` to existing owner conversations and leaves Outside scope null. Admission and recovery read kind and scope. Only Main accepts messages over RPC. One slot is reserved for Main, and all other conversations share the remaining three in arrival order. The pair (`bot_id`, `conversation_id`) references `bot_conversations(bot_id, id)` with cascading deletion. Decision cards use `scope_id` for the Bot ID. The owner conversation supplies the preview and read position, and its cards can hold up Task work.
 
 ### 2.1 `bot_turns`
 

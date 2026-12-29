@@ -140,6 +140,8 @@ enum TurnCommandError {
     BotNotFound,
     #[error("Invalid AnswerDecisionCardRequest.")]
     InvalidAnswer,
+    #[error("Expected the owner's conversation for this Bot.")]
+    WrongConversation,
     #[error(
         "Choose an API model for this Bot. The current model is not verified for Outside conversations."
     )]
@@ -177,7 +179,9 @@ impl IntoDomainError for TurnCommandError {
         let (kind, code) = match self {
             Self::BotNotFound => (ErrorKind::NotFound, codes::BOT_NOT_FOUND),
             Self::ModelNotIsolated => (ErrorKind::FailedPrecondition, codes::MODEL_NOT_READY),
-            Self::InvalidAnswer => (ErrorKind::InvalidArgument, codes::INVALID_REQUEST),
+            Self::InvalidAnswer | Self::WrongConversation => {
+                (ErrorKind::InvalidArgument, codes::INVALID_REQUEST)
+            }
             Self::DecisionNotFound => (ErrorKind::NotFound, codes::DECISION_NOT_FOUND),
             Self::BotPaused(_) => (ErrorKind::FailedPrecondition, codes::BOT_PAUSED),
             Self::TurnActive(_) => (ErrorKind::FailedPrecondition, codes::BOT_TURN_ACTIVE),
@@ -419,7 +423,8 @@ pub(crate) fn bot_summary_to_json(bot: &BotSummary) -> Value {
     serde_json::json!({
         "id": bot.id,
         "environmentId": bot.environment_id,
-        "ownerConversationId": sigo_types::id::ConversationId::owner(&bot.id),
+        "ownerConversationId": bot.owner_conversation_id,
+        "ownerConversationScope": crate::OwnerScope::Main,
         "name": bot.name,
         "preset": bot.preset,
         "avatar": {

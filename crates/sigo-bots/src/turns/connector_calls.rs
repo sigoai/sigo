@@ -127,7 +127,7 @@ impl TurnEngine {
                 tool: call.name.clone(),
                 reason,
             })?;
-        if state.conversation_kind != crate::ConversationKind::Owner {
+        if state.conversation_kind != crate::ConversationKind::MAIN {
             let reply = self
                 .turn_progress(turn_id)
                 .await
@@ -249,7 +249,7 @@ impl TurnEngine {
         };
         let found = connectors
             .search_tools(ToolSearch {
-                conversation: if kind == crate::ConversationKind::Owner {
+                conversation: if kind == crate::ConversationKind::MAIN {
                     ConversationKind::Owner
                 } else {
                     ConversationKind::OutsideRead
@@ -499,7 +499,7 @@ impl TurnEngine {
         let kind = match store.get_turn(turn_id).await {
             Ok(Some(turn)) if &turn.bot_id == bot_id => {
                 match store.conversation_kind(&turn.conversation_id).await {
-                    Ok(Some(crate::ConversationKind::Owner)) => ConversationKind::Owner,
+                    Ok(Some(crate::ConversationKind::MAIN)) => ConversationKind::Owner,
                     Ok(Some(crate::ConversationKind::Outside(crate::OutsideAccess::Read))) => {
                         ConversationKind::OutsideRead
                     }

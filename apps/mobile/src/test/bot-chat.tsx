@@ -132,6 +132,7 @@ export function sampleBot(overrides: Partial<BotSummary> = {}): BotSummary {
   return {
     id: "iris",
     ownerConversationId: "iris",
+    ownerConversationScope: "main" as const,
     environmentId: "env-mac",
     name: "Iris",
     preset: "issue-to-pr",

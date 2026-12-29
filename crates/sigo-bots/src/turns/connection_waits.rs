@@ -330,7 +330,10 @@ impl TurnEngine {
         conversation: &sigo_types::id::ConversationId,
     ) {
         self.start_waiting(bot).await;
-        if *conversation == sigo_types::id::ConversationId::owner(bot) {
+        if matches!(
+            self.core.turn_store.conversation_kind(conversation).await,
+            Ok(Some(crate::ConversationKind::MAIN))
+        ) {
             self.go_on_later(bot).await;
         }
     }

@@ -6,7 +6,7 @@ use super::{
     query_tool_call, recompute_needs_you_count_tx, short_hex_12, truncate_preview,
 };
 use rusqlite::params;
-use sigo_types::id::{BotId, ConversationId, DecisionCardId, ToolCallId, TurnId};
+use sigo_types::id::{BotId, DecisionCardId, ToolCallId, TurnId};
 
 impl TurnStore {
     pub async fn get_tool_call(
@@ -18,7 +18,11 @@ impl TurnStore {
         let call_id = call_id.to_owned();
         self.sqlite
             .read_async(move |conn| {
-                query_tool_call(conn, &ConversationId::owner(&bot_id), &call_id)
+                query_tool_call(
+                    conn,
+                    &crate::store::main_conversation(conn, &bot_id)?,
+                    &call_id,
+                )
             })
             .await
     }
@@ -183,7 +187,7 @@ impl TurnStore {
                 let (created_card, card) = create_or_dedupe_card_tx(
                     &tx,
                     &input.bot_id,
-                    &ConversationId::owner(&input.bot_id),
+                    &crate::store::main_conversation(&tx, &input.bot_id)?,
                     "guardrail",
                     &input.intent_hash,
                     &payload,
@@ -196,7 +200,7 @@ impl TurnStore {
                     bot_id, conversation_id, pi_tool_call_id, turn_id, tool_name, effect_class,
                     args_json, args_hash, status, result_json, task_id, signal_key, card_id,
                     tainted_at_call, updated_at
-                 ) VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, 'parked', NULL, NULL, ?8, ?9, ?10, ?11)
+                 ) VALUES (?1, (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND scope = 'main'), ?2, ?3, ?4, ?5, ?6, ?7, 'parked', NULL, NULL, ?8, ?9, ?10, ?11)
                  ON CONFLICT (conversation_id, pi_tool_call_id) DO UPDATE SET
                     status = 'parked',
                     signal_key = excluded.signal_key,
@@ -223,7 +227,7 @@ impl TurnStore {
                      parked_card_id = ?1,
                      parked_call_id = ?2,
                      updated_at = ?3
-                 WHERE id = ?4 AND conversation_id = bot_id",
+                 WHERE id = ?4 AND conversation_id IN (SELECT id FROM bot_conversations WHERE scope = 'main')",
                     params![
                         card.id.as_str(),
                         input.call_id.as_str(),
@@ -331,7 +335,7 @@ impl TurnStore {
                 let opened = super::open_card_tx(
                     &tx,
                     &bot_id,
-                    &ConversationId::owner(&bot_id),
+                    &crate::store::main_conversation(&tx, &bot_id)?,
                     &kind,
                     &intent_hash,
                     &payload,
@@ -366,7 +370,7 @@ impl TurnStore {
                      stale_reason = ?1,
                      updated_at = ?2,
                      settled_at = ?2
-                 WHERE id = ?3 AND conversation_id = ?4 AND status = 'pending' AND version = ?5",
+                 WHERE id = ?3 AND conversation_id = (SELECT id FROM bot_conversations WHERE bot_id = ?4 AND scope = 'main') AND status = 'pending' AND version = ?5",
                     params![
                         stale_reason,
                         now_ms,

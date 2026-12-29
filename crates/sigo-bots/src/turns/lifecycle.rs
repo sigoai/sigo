@@ -139,7 +139,7 @@ impl TurnEngine {
                 .turn_store
                 .mark_bot_read(
                     bot_id,
-                    &ConversationId::owner(bot_id),
+                    &bot.owner_conversation_id,
                     bot.last_message_seq,
                     now_ms,
                 )
@@ -248,8 +248,12 @@ impl TurnEngine {
     }
 
     pub fn active_turn_json(&self, bot_id: &BotId) -> String {
-        self.supervisor
-            .active_turn_json(bot_id, &ConversationId::owner(bot_id))
+        let value = self.active_turn_value(bot_id);
+        if value.is_null() {
+            String::new()
+        } else {
+            value.to_string()
+        }
     }
 
     pub(crate) fn active_conversation_json(
@@ -434,7 +438,7 @@ impl TurnEngine {
         kind: crate::ConversationKind,
     ) -> Result<ResolvedBrainTarget, BrainTargetError> {
         let target = self.resolve_brain_target(bot).await?;
-        if kind != crate::ConversationKind::Owner && !target.isolated_for_outside() {
+        if kind != crate::ConversationKind::MAIN && !target.isolated_for_outside() {
             return Err(super::OutsideError::ModelNotIsolated.into());
         }
         Ok(target)

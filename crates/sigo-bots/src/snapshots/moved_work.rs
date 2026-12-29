@@ -172,7 +172,7 @@ pub(super) fn write_moved_rows(
             {
                 let valid: bool = conn.query_row(
                     "SELECT EXISTS (SELECT 1 FROM bot_decision_cards WHERE id = ?1 AND scope_id = ?2
-                       AND conversation_id != scope_id AND kind = 'question' AND status = 'answered'
+                       AND conversation_id IN (SELECT id FROM bot_conversations WHERE kind = 'outside') AND kind = 'question' AND status = 'answered'
                        AND json_extract(answer_json, '$.optionKey') = 'start'
                        AND json_extract(answer_json, '$.source.kind') = 'trusted_device'
                        AND json_extract(payload_json, '$.proposal') IS NOT NULL)",
@@ -195,7 +195,7 @@ pub(super) fn write_moved_rows(
             if table == "bot_proposal_lines" {
                 let valid: bool = conn.query_row(
                     "SELECT EXISTS (SELECT 1 FROM bot_decision_cards WHERE id = ?1 AND scope_id = ?2
-                       AND conversation_id != scope_id AND json_extract(payload_json, '$.proposal') IS NOT NULL)",
+                       AND conversation_id IN (SELECT id FROM bot_conversations WHERE kind = 'outside') AND json_extract(payload_json, '$.proposal') IS NOT NULL)",
                     [row.get("card_id").and_then(Value::as_str).unwrap_or_default(), bot_id.as_str()], |r|r.get(0)
                 )?;
                 if !valid {

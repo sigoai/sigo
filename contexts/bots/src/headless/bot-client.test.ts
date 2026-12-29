@@ -91,6 +91,7 @@ const snapshot: BotReadSnapshotPlaintext = {
   bot: {
     id: botId,
     ownerConversationId: botId,
+    ownerConversationScope: "main" as const,
     environmentId,
     name: "Manager",
     preset: "blank",
@@ -168,6 +169,16 @@ test("classifies an old response before parsing legacy reply fields", async () =
   target.unary.mockRejectedValueOnce(new Error("Network disconnected"));
   await expect(queryClient.fetchQuery(options)).resolves.toMatchObject({ source: "snapshot" });
   expect(readConversation).toHaveBeenCalledOnce();
+});
+
+test("reads a pre-scope snapshot as Main and rejects unknown owner scopes", () => {
+  const legacy = { ...snapshot.bot, ownerConversationScope: undefined };
+  expect(parseBotReadSnapshot({ ...snapshot, bot: legacy }).bot.ownerConversationScope).toBe(
+    "main",
+  );
+  expect(() =>
+    parseBotReadSnapshot({ ...snapshot, bot: { ...legacy, ownerConversationScope: "unknown" } }),
+  ).toThrow(BotConversationError);
 });
 
 test("keeps an Outside snapshot independent of the owner window", async () => {

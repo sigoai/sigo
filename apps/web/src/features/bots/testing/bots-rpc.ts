@@ -14,6 +14,7 @@ const CREATED_AT = 1_734_200_000_000;
 const bot = (id: string, name: string, environmentId = "env-local") => ({
   id,
   ownerConversationId: id,
+  ownerConversationScope: "main" as const,
   environmentId,
   name,
   preset: "blank",

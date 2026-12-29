@@ -304,8 +304,22 @@ pub struct TurnMessageState {
 /// Trust belongs to a conversation. Only Outside conversations have an access level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ConversationKind {
-    Owner,
+    Owner(OwnerScope),
     Outside(OutsideAccess),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OwnerScope {
+    Main,
+}
+
+impl ConversationKind {
+    pub const MAIN: Self = Self::Owner(OwnerScope::Main);
+
+    pub fn is_outside(self) -> bool {
+        matches!(self, Self::Outside(_))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

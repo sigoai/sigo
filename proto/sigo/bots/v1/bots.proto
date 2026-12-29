@@ -110,6 +110,7 @@ message BotSummary {
   string autonomy_level = 26;
   repeated BotGuardrailRule guardrails = 27;
   string owner_conversation_id = 28;
+  optional string owner_conversation_scope = 29;
 }
 
 message BotDocument {

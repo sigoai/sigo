@@ -66,7 +66,7 @@ export function applyBotConversationEvent(
   if (
     "conversationId" in event &&
     event.kind !== "decision_card_updated" &&
-    event.conversationId !== (state.bot?.ownerConversationId ?? botId)
+    event.conversationId !== state.bot?.ownerConversationId
   )
     return state;
   switch (event.kind) {

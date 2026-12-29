@@ -6,7 +6,7 @@ use super::{
     query_turn_by_id, recompute_needs_you_count_tx, truncate_preview, validate_card_answer,
 };
 use rusqlite::{Connection, params};
-use sigo_types::id::{BotId, ConversationId, DecisionCardId, TurnId};
+use sigo_types::id::{BotId, DecisionCardId, TurnId};
 
 /// The owner's words when `answer` settles a question the Bot itself asked about a Local Task.
 fn answer_for_bot<'a>(card: &super::DecisionCardView, answer: &'a Value) -> Option<&'a str> {
@@ -69,7 +69,7 @@ fn others_wait_for_card(
             SELECT 1 FROM bot_turns
             WHERE conversation_id = ?1 AND id != ?2 AND status = 'parked_decision' AND parked_card_id = ?3
          )",
-        params![ConversationId::owner(bot_id).as_str(), turn_id.as_str(), card_id.as_str()],
+        params![crate::store::main_conversation(conn, bot_id)?.as_str(), turn_id.as_str(), card_id.as_str()],
         |row| row.get(0),
     )?)
 }
@@ -204,7 +204,7 @@ impl TurnStore {
                 let resume_parked = settled.kind == "guardrail" && tx.query_row(
                     "SELECT EXISTS (SELECT 1 FROM bot_turns
                      WHERE conversation_id = ?1 AND status = 'parked_decision' AND parked_card_id = ?2)",
-                    params![ConversationId::owner(&bot_id).as_str(), card_id.as_str()],
+                    params![crate::store::main_conversation(&tx, &bot_id)?.as_str(), card_id.as_str()],
                     |row| row.get::<_, bool>(0),
                 )?;
 
@@ -264,7 +264,8 @@ impl TurnStore {
                     None,
                     false,
                 )?;
-                let act_conversation = act_item.conversation_id.clone();
+                let main = super::machine::kind_for(&tx, &bot_id, &act_item.conversation_id)?
+                    == crate::ConversationKind::MAIN;
                 appended.push(act_item);
 
                 if !reply_text.is_empty() {
@@ -297,12 +298,12 @@ impl TurnStore {
                 )?;
 
                 // Expire stale pending turn Error cards from earlier turns.
-                let expired_cards = if act_conversation == ConversationId::owner(&bot_id) {
+                let expired_cards = if main {
                     expire_stale_turn_error_cards_tx(&tx, &bot_id, &turn_id, finished_at)?
                 } else {
                     Vec::new()
                 };
-                if act_conversation == ConversationId::owner(&bot_id) {
+                if main {
                     recompute_needs_you_count_tx(&tx, &bot_id, finished_at)?;
                 }
                 let bot = query_bot_by_id(&tx, &bot_id)?
@@ -382,7 +383,8 @@ impl TurnStore {
                     None,
                     false,
                 )?;
-                let act_conversation = act_item.conversation_id.clone();
+                let main = super::machine::kind_for(&tx, &bot_id, &act_item.conversation_id)?
+                    == crate::ConversationKind::MAIN;
                 appended.push(act_item);
 
                 if !partial_text.is_empty() {
@@ -430,7 +432,7 @@ impl TurnStore {
                  WHERE id = ?2",
                     params![finished_at, turn_id.as_str()],
                 )?;
-                if act_conversation == ConversationId::owner(&bot_id) {
+                if main {
                     recompute_needs_you_count_tx(&tx, &bot_id, finished_at)?;
                 }
                 let bot = query_bot_by_id(&tx, &bot_id)?
@@ -480,7 +482,8 @@ impl TurnStore {
                     None,
                     false,
                 )?;
-                let act_conversation = act_item.conversation_id.clone();
+                let main = super::machine::kind_for(&tx, &bot_id, &act_item.conversation_id)?
+                    == crate::ConversationKind::MAIN;
                 appended.push(act_item);
 
                 tx.execute(
@@ -492,9 +495,7 @@ impl TurnStore {
                 )?;
 
                 let mut opened_card = None;
-                if act_conversation == ConversationId::owner(&bot_id)
-                    && let Some(payload) = error_card_payload
-                {
+                if main && let Some(payload) = error_card_payload {
                     let intent_hash = compute_intent_hash(&serde_json::json!({
                         "kind": "error",
                         "intentKey": format!("turn_failed:{turn_id}"),
@@ -502,7 +503,7 @@ impl TurnStore {
                     let (created, card) = create_or_dedupe_card_tx(
                         &tx,
                         &bot_id,
-                        &ConversationId::owner(&bot_id),
+                        &crate::store::main_conversation(&tx, &bot_id)?,
                         "error",
                         &intent_hash,
                         &payload,
@@ -529,7 +530,7 @@ impl TurnStore {
                     opened_card = Some(card);
                 }
 
-                if act_conversation == ConversationId::owner(&bot_id) {
+                if main {
                     recompute_needs_you_count_tx(&tx, &bot_id, finished_at)?;
                 }
                 let bot = query_bot_by_id(&tx, &bot_id)?

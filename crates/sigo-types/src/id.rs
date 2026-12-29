@@ -347,7 +347,7 @@ define_ids! {
 }
 
 impl ConversationId {
-    /// The owner conversation has the Bot's stable identity, also after a move.
+    /// Initial Main ID for a newly created Bot. Resolve stored conversations by scope.
     pub fn owner(bot: &BotId) -> Self {
         Self(Arc::clone(&bot.0))
     }
