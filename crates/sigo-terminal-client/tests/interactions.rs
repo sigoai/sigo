@@ -268,7 +268,7 @@ async fn scrollback_search_selection_links_kitty_accessibility_and_redraw_work_e
             .expect("file row"),
     )
     .unwrap();
-    let file_link = pane.hover_at(2, file_row).expect("file link");
+    let file_link = pane.hover_at(2, file_row.into()).expect("file link");
     assert_eq!(
         file_link.target,
         LinkTarget::FilePath {
@@ -278,7 +278,7 @@ async fn scrollback_search_selection_links_kitty_accessibility_and_redraw_work_e
             column: None,
         }
     );
-    let osc8_link = pane.link_at(16, file_row).expect("osc8 link");
+    let osc8_link = pane.link_at(16, file_row.into()).expect("osc8 link");
     assert_eq!(
         osc8_link.target,
         LinkTarget::ExternalUrl(String::from("https://sigo.ai/docs"))
@@ -293,19 +293,19 @@ async fn scrollback_search_selection_links_kitty_accessibility_and_redraw_work_e
     )
     .unwrap();
     // A click selects nothing, so there is nothing to draw or to copy.
-    pane.begin_selection(0, cjk_row, SelectionMode::Char);
+    pane.begin_selection(0, cjk_row.into(), SelectionMode::Char);
     assert!(!pane.has_selection());
     assert!(!pane.finish_selection());
     assert_eq!(pane.selected_text(), None);
     // A drag selects, and the next click ends that selection.
-    pane.begin_selection(0, cjk_row, SelectionMode::Char);
-    pane.update_selection(3, cjk_row);
+    pane.begin_selection(0, cjk_row.into(), SelectionMode::Char);
+    pane.update_selection(3, cjk_row.into());
     assert!(pane.finish_selection());
     assert_eq!(pane.selected_text().as_deref(), Some("中文"));
-    pane.begin_selection(6, cjk_row, SelectionMode::Char);
+    pane.begin_selection(6, cjk_row.into(), SelectionMode::Char);
     assert!(!pane.finish_selection());
     assert!(!pane.has_selection());
-    pane.begin_selection(0, cjk_row, SelectionMode::Word);
+    pane.begin_selection(0, cjk_row.into(), SelectionMode::Word);
     assert_eq!(pane.selected_text().as_deref(), Some("中文世界"));
     let ax = pane.accessibility_snapshot().unwrap();
     assert_eq!(ax.selected_text, "中文世界");
@@ -569,6 +569,49 @@ async fn an_image_waits_for_control_and_is_refused_without_it() {
         .unwrap();
     assert_eq!(refused.await.unwrap().unwrap(), PasteResult::Rejected);
     session.shutdown().await;
+}
+
+/// A drag along the text the user sees selects that text while the view rests between two rows.
+#[tokio::test]
+async fn a_drag_selects_the_drawn_row_during_sub_row_scrolling() {
+    let (_session, pane, down_tx, _up_rx, _dec) = setup_controlled_pane(60, 5).await;
+    let mut lines = Vec::new();
+    for i in 0..15 {
+        lines.extend_from_slice(format!("hist-{i:02}\r\n").as_bytes());
+    }
+    feed_and_wait(&down_tx, &pane, &lines).await;
+
+    // 2.75 rows up: the 16 pt rows are drawn 12 pt lower, below the last 12 pt of the row above.
+    let _ = pane.handle_wheel(&trackpad(WheelPhase::Changed, 44.0), POINTER);
+    let snap = pane.apply_pending_scroll();
+    assert_eq!((snap.rows_from_bottom, snap.sub_row), (2, 0.75));
+    let top = pane.grid_text().unwrap().lines;
+    assert_eq!(top[..2], ["hist-09", "hist-10"]);
+
+    let drag = |y: f32| {
+        let from = pane.grid_point(1.0, y, POINTER.cell);
+        let to = pane.grid_point(6.5 * 8.0, y, POINTER.cell);
+        pane.begin_selection(from.col, from.row, SelectionMode::Char);
+        pane.update_selection(to.col, to.row);
+        assert!(pane.finish_selection());
+        pane.selected_text().unwrap()
+    };
+    // The visible part of the row above, then the first and last points of two whole rows.
+    for (y, text) in [
+        (0.0, "hist-08"),
+        (11.5, "hist-08"),
+        (12.5, "hist-09"),
+        (27.5, "hist-09"),
+        (28.5, "hist-10"),
+        (43.5, "hist-10"),
+    ] {
+        assert_eq!(drag(y), text, "y = {y}");
+    }
+
+    // At the live bottom nothing is shifted.
+    let _ = pane.scroll_to_bottom();
+    assert_eq!(drag(0.5), "hist-11");
+    assert_eq!(drag(16.5), "hist-12");
 }
 
 const POINTER: WheelPointer = WheelPointer {
