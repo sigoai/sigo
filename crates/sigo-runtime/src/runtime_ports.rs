@@ -84,6 +84,14 @@ impl ModelAccessAdapter {
 }
 
 impl ModelAccessPort for ModelAccessAdapter {
+    fn proposal_model_ready(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        requested: &str,
+    ) -> Result<bool, StoreError> {
+        self.state.proposal_model_ready(tx, requested)
+    }
+
     fn assign_proposal_model(
         &self,
         tx: &rusqlite::Transaction<'_>,
@@ -154,6 +162,23 @@ impl SkillsAdapter {
 }
 
 impl SkillsPort for SkillsAdapter {
+    fn proposal_skill(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        slug: &str,
+    ) -> Result<Option<sigo_skills::ProposalSkill>, StoreError> {
+        self.state.proposal_skill(tx, slug)
+    }
+
+    fn bind_proposal_skills_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot_id: &BotId,
+        skills: &[sigo_skills::ProposalSkill],
+    ) -> Result<Vec<String>, StoreError> {
+        self.state.bind_proposal_skills_tx(tx, bot_id, skills)
+    }
+
     fn bind_preset_official_skill_tx(
         &self,
         tx: &rusqlite::Transaction<'_>,

@@ -15,13 +15,15 @@ pub(super) const PROPOSE_BOT: &str = "bot_propose_bot";
 pub(super) fn tool() -> BrainToolSpec {
     BrainToolSpec {
         name: PROPOSE_BOT.to_owned(),
-        description: "Propose one new Bot on this computer. Ask only for missing information costly to guess, one question at a time, at most three. If clear, propose directly. Give the whole job, including all necessary context, and a one-sentence summary. The Bot starts when the owner messages it. Only the owner can create it in Sigo. If they request changes, propose again. Do not make a second confirmation.".to_owned(),
+        description: "Propose one new Bot on this computer. Ask only for missing information costly to guess, one question at a time, at most three. If clear, propose directly. Give the whole job, including all necessary context, and a one-sentence summary. The Bot starts when the owner messages it. Include only existing Skills needed for the job, by slug. Set modelId only if the owner named a coding plan. Only the owner can create it in Sigo. If they request changes, propose again. Do not make a second confirmation.".to_owned(),
         parameters: json!({
             "type":"object","additionalProperties":false,
             "properties":{
                 "name":{"type":"string","minLength":1,"maxLength":80},
                 "summary":{"type":"string","minLength":1,"maxLength":400},
-                "responsibility":{"type":"string","minLength":1,"maxLength":2000}
+                "responsibility":{"type":"string","minLength":1,"maxLength":2000},
+                "skills":{"type":"array","items":{"type":"string","minLength":1,"maxLength":64},"uniqueItems":true},
+                "modelId":{"type":"string","enum":["claude-code","codex","antigravity"]}
             },
             "required":["name","summary","responsibility"]
         }),
@@ -34,6 +36,10 @@ struct Draft {
     name: String,
     summary: String,
     responsibility: String,
+    #[serde(default)]
+    skills: Vec<String>,
+    #[serde(rename = "modelId")]
+    model_id: Option<String>,
 }
 
 impl Draft {
@@ -45,7 +51,12 @@ impl Draft {
                 && text.encode_utf16().count() <= max
                 && !sigo_types::reveal::has_hidden_characters(text)
         };
-        if !valid(&mut draft.name, 80)
+        let mut seen = std::collections::HashSet::new();
+        if draft
+            .skills
+            .iter()
+            .any(|slug| !seen.insert(slug) || slug.is_empty() || slug.len() > 64)
+            || !valid(&mut draft.name, 80)
             || !valid(&mut draft.summary, 400)
             || !valid(&mut draft.responsibility, 2000)
             || draft.name.contains(['\n', '\r'])
@@ -68,7 +79,7 @@ struct Proposal {
     responsibility: String,
     start: Start,
     uses: Vec<Grant>,
-    skills: Vec<Skill>,
+    skills: Vec<sigo_skills::ProposalSkill>,
     model_id: Option<String>,
     computer: String,
     outside_text: bool,
@@ -107,13 +118,6 @@ struct Grant {
 enum Level {
     Read,
     Write,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Skill {
-    id: String,
-    name: String,
 }
 
 #[derive(Serialize)]
@@ -186,7 +190,7 @@ impl TurnEngine {
         }
         let Some(draft) = Draft::parse(args) else {
             return result(
-                "Give only a name of up to 80 characters, a one-sentence summary of up to 400, and the whole job of up to 2000.",
+                "Give a name of up to 80 characters, a one-sentence summary of up to 400, and the whole job of up to 2000. Use distinct existing Skill slugs and a ready coding plan if specified.",
                 true,
             );
         };
@@ -194,7 +198,7 @@ impl TurnEngine {
             return result("Sigo could not prepare this proposal. Try again.", true);
         };
         let seed = uuid::Uuid::new_v4().as_fields().0;
-        let proposal = Proposal {
+        let mut proposal = Proposal {
             title: format!("Create {}?", draft.name),
             bot_id,
             name: draft.name,
@@ -207,7 +211,7 @@ impl TurnEngine {
             start: Start::OnMessage,
             uses: Vec::new(),
             skills: Vec::new(),
-            model_id: None,
+            model_id: draft.model_id,
             computer: self
                 .core
                 .environment_name
@@ -218,7 +222,9 @@ impl TurnEngine {
         };
         let now = self.core.now_ms();
         let owner = bot.clone();
-        let payload = crate::turn_machine::card_payload_for_turn(json!(proposal), turn);
+        let turn = turn.clone();
+        let skills = self.ports.skills.clone();
+        let models = self.ports.model_access.clone();
         let opened = self
             .core
             .turn_store
@@ -227,8 +233,28 @@ impl TurnEngine {
                 let tx = conn.transaction()?;
                 let main = crate::store::main_conversation(&tx, &owner)?;
                 if name_taken(&tx, &proposal.name, None)? {
-                    return Ok(None);
+                    return Ok(Err("That Bot name is taken. Choose another name and propose again.".to_owned()));
                 }
+                if let Some(id) = proposal.model_id.as_deref() {
+                    let ready = match models {
+                        Some(port) => port.proposal_model_ready(&tx, id)?,
+                        None => false,
+                    };
+                    if !ready {
+                        return Ok(Err("That model is not ready on this computer. Ask the owner to choose another model.".to_owned()));
+                    }
+                }
+                for slug in draft.skills {
+                    let skill = match &skills {
+                        Some(port) => port.proposal_skill(&tx, &slug)?,
+                        None => None,
+                    };
+                    let Some(skill) = skill else {
+                        return Ok(Err(format!("Skill {slug} is unavailable. Choose an existing Skill and propose again.")));
+                    };
+                    proposal.skills.push(skill);
+                }
+                let payload = crate::turn_machine::card_payload_for_turn(json!(proposal), &turn);
                 let previous = store::query_cards_by_conversation(&tx, &main)?
                     .into_iter()
                     .find(|card| card.kind == "new_bot" && card.status == "pending");
@@ -253,11 +279,11 @@ impl TurnEngine {
                     None
                 };
                 tx.commit()?;
-                Ok(Some((opened, replaced)))
+                Ok(Ok((opened, replaced)))
             })
             .await;
         match opened {
-            Ok(Some((opened, replaced))) => {
+            Ok(Ok((opened, replaced))) => {
                 if let Some(old) = replaced {
                     self.emit_card_updated(&old, &opened.bot);
                 }
@@ -268,10 +294,7 @@ impl TurnEngine {
                     false,
                 )
             }
-            Ok(None) => result(
-                "That Bot name is taken. Choose another name and propose again.",
-                true,
-            ),
+            Ok(Err(reason)) => result(&reason, true),
             Err(_) => result("Sigo could not open the proposal. Try again.", true),
         }
     }
@@ -306,10 +329,7 @@ impl TurnEngine {
         let Ok(proposal) = Proposal::deserialize(&card.payload) else {
             return Ok(reject("invalid_answer", "Ask the Bot to propose again."));
         };
-        if !matches!(proposal.start, Start::OnMessage)
-            || !proposal.uses.is_empty()
-            || !proposal.skills.is_empty()
-        {
+        if !matches!(proposal.start, Start::OnMessage) || !proposal.uses.is_empty() {
             return Ok(reject(
                 "invalid_answer",
                 "Ask the Bot to propose a Bot that starts when you message it.",
@@ -336,9 +356,10 @@ impl TurnEngine {
                 {
                     return Ok(reject("invalid_answer", "Show the full text to create it."));
                 }
-                if model_id.as_ref().is_some_and(|id| {
-                    !matches!(id.as_str(), "claude-code" | "codex" | "antigravity")
-                }) {
+                if model_id
+                    .as_ref()
+                    .is_some_and(|id| sigo_model_access::coding_plan_name(id).is_none())
+                {
                     return Ok(reject("invalid_answer", "Choose a model on this computer."));
                 }
                 let requested = model_id.or(proposal.model_id);
@@ -354,6 +375,10 @@ impl TurnEngine {
                 };
                 let opening = format!("{}\n\nI start when you message me.", proposal.summary);
                 let model_access = self.ports.model_access.clone();
+                if let Some(port) = &model_access {
+                    port.refresh_host_runtimes(false).await;
+                }
+                let skills = self.ports.skills.clone();
                 let new_bot = bot.clone();
                 let name = draft.name.clone();
                 self.core.create_bot(bot, draft, opening, move |tx| {
@@ -364,14 +389,29 @@ impl TurnEngine {
                         Some(port) => port.assign_proposal_model(tx, &new_bot, requested.as_deref(), now)?,
                         None => None,
                     };
+                    let mut notices = Vec::new();
                     if selected.is_none() {
-                        let text = "I need a model. Choose one in Bot settings.";
+                        let text = match requested.as_deref().and_then(sigo_model_access::coding_plan_name) {
+                            Some(name) => format!("{name} is no longer ready. Choose a model in Bot settings."),
+                            None => "I need a model. Choose one in Bot settings.".to_owned(),
+                        };
+                        notices.push(text);
+                    }
+                    let missing = match skills {
+                        Some(port) => port.bind_proposal_skills_tx(tx, &new_bot, &proposal.skills)?,
+                        None => proposal.skills.into_iter().map(|skill| skill.name).collect(),
+                    };
+                    for name in missing {
+                        notices.push(format!("The Skill {name} is no longer available. Add it in Bot settings."));
+                    }
+                    if !notices.is_empty() {
+                        let text = notices.join("\n\n");
                         let message = json!({
                             "kind":"assistant_message","turnId":format!("turn_{}",store::short_hex_12()),
                             "parts":[{"id":"reply","kind":"text","text":text}]
                         });
                         store::append_conversation_item_tx(
-                            tx, &new_bot, "assistant_message", None, &message, now, Some(text), true,
+                            tx, &new_bot, "assistant_message", None, &message, now, Some(&text), true,
                         )?;
                     }
                     let result = Settled::Created {

@@ -1,5 +1,4 @@
 import { newBotLine, type NewBotCard, type NewBotDecisionAnswer } from "@sigo/bots/contract";
-import { autoPickedCodingPlan } from "@sigo/model-access/contract";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 
@@ -60,20 +59,16 @@ function OpenProposal({
   onAnswer,
 }: Props) {
   const { computerName } = useComputerFacts(environmentId);
-  const { data, isError } = useModelAccessOverview(environmentId, undefined, !offline);
+  const { data, isError, isPending } = useModelAccessOverview(environmentId, undefined, !offline);
   useDiscoveryRefreshOnMount(environmentId);
-  const plans = data?.codingPlans ?? [];
-  const selected = card.payload.modelId
-    ? plans.find(
-        (plan) => plan.codingPlan === card.payload.modelId && plan.readiness.state === "ready",
-      )
-    : autoPickedCodingPlan(plans);
   return (
     <BotProposalCard
       proposal={card.payload}
       botName={botName}
       computer={computerName === "this computer" ? card.payload.computer : computerName}
-      model={selected ? { id: selected.codingPlan, name: selected.displayName } : null}
+      key={card.id}
+      plans={data?.codingPlans ?? []}
+      checking={!offline && (isPending || (isError && !data))}
       pending={pending}
       offline={offline}
       problem={

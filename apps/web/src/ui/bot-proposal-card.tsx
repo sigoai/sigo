@@ -5,6 +5,12 @@ import {
   type NewBotDecisionAnswer,
   type NewBotDecisionPayload,
 } from "@sigo/bots/contract";
+import {
+  CODING_PLAN_SETUP,
+  autoPickedCodingPlan,
+  type CodingPlanReadiness,
+} from "@sigo/model-access/contract";
+import { ChevronsUpDown } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { AgentMark } from "./agent-mark.tsx";
@@ -20,12 +26,20 @@ import {
   CardTitle,
   DecisionCardSurface,
 } from "./decision-card-parts.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "./dropdown-menu.tsx";
 
 export interface BotProposalCardProps {
   readonly proposal: NewBotDecisionPayload;
   readonly botName: string;
   readonly computer: string;
-  readonly model: { readonly id: string; readonly name: string } | null;
+  readonly plans: readonly CodingPlanReadiness[];
+  readonly checking?: boolean;
   readonly pending: boolean;
   readonly offline: boolean;
   readonly problem?: string | undefined;
@@ -46,7 +60,8 @@ export function BotProposalCard({
   proposal,
   botName,
   computer,
-  model,
+  plans,
+  checking = false,
   pending,
   offline,
   problem,
@@ -57,14 +72,25 @@ export function BotProposalCard({
     proposal;
   const review = reviewFields([{ label: "Its job", value: responsibility }], expanded);
   const job = review.fields[0];
+  const [choice, setChoice] = useState<string>();
+  const ready = plans.filter((plan) => plan.readiness.state === "ready");
+  const wanted = choice ?? proposal.modelId;
+  const selected = wanted
+    ? ready.find((plan) => plan.codingPlan === wanted)
+    : autoPickedCodingPlan(ready);
+  const modelId = wanted ?? selected?.codingPlan;
+  const unavailable =
+    Object.entries(CODING_PLAN_SETUP).find(([id]) => id === wanted)?.[1].displayName ?? wanted;
+  const modelName =
+    selected?.displayName ?? (unavailable ? `${unavailable} unavailable` : "None is ready");
   const off = offline || pending;
-  const canCreate = !off && review.state === "ready";
+  const canCreate = !off && !checking && review.state === "ready";
   function create() {
     if (canCreate)
       onAnswer({
         decision: "create",
         ...(expanded && { fullTextOpened: true }),
-        ...(model && { modelId: model.id }),
+        ...(modelId && { modelId }),
       });
   }
   return (
@@ -113,14 +139,37 @@ export function BotProposalCard({
           <Row label="Skills">{skills.map((skill) => skill.name).join(", ")}</Row>
         )}
         <Row label="Model">
-          {model ? (
-            <>
-              <AgentMark agent={model.id} aria-hidden="true" />
-              {model.name}
-            </>
+          {checking ? (
+            <span>Checking models…</span>
+          ) : ready.length > 0 ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={`Model: ${modelName}`}
+                  disabled={off}
+                  className="-mx-2 flex min-h-7 items-center gap-2 rounded-row border-0 bg-transparent px-2 text-body text-fg hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus disabled:text-fg-disabled data-[state=open]:bg-fill-regular"
+                >
+                  <AgentMark agent={modelId ?? ""} aria-hidden="true" />
+                  {modelName}
+                  <ChevronsUpDown aria-hidden="true" className="size-3" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="min-w-65">
+                <DropdownMenuRadioGroup value={modelId ?? ""} onValueChange={setChoice}>
+                  {ready.map((plan) => (
+                    <DropdownMenuRadioItem key={plan.codingPlan} value={plan.codingPlan}>
+                      <AgentMark agent={plan.codingPlan} aria-hidden="true" />
+                      {plan.displayName}
+                      <span className="ml-auto text-fg-muted">Your plan</span>
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
           ) : (
             <span>
-              None is ready <span className="text-fg-muted">{name} starts when it has one</span>
+              {modelName} <span className="text-fg-muted">{name} starts when it has one</span>
             </span>
           )}
         </Row>

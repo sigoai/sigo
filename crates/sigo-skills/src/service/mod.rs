@@ -28,6 +28,14 @@ use crate::official::{
 };
 use crate::store::{BotSkillBindingRow, CommitSkillVersionInput, SkillStore, StoredSkillRow};
 
+/// A Skill identified on the proposal by its stable ID and displayed name.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProposalSkill {
+    pub id: SkillId,
+    pub name: String,
+}
+
 /// Turn-scoped taint lineage remembered when an untrusted skill is read or slash-invoked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnTaintLineage {
@@ -170,6 +178,58 @@ impl SkillsServiceState {
             crate::store::set_bot_binding_conn(tx, bot_id, def.id, true, self.now_ms())?;
         }
         Ok(())
+    }
+
+    /// Resolve names from the current computer, retaining stable identities for approval.
+    pub fn proposal_skill(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        slug: &str,
+    ) -> Result<Option<ProposalSkill>, sigo_store::StoreError> {
+        if let Some(skill) = get_official_skill(slug) {
+            return Ok(Some(ProposalSkill {
+                id: SkillId::from_static(skill.id),
+                name: skill.name.to_owned(),
+            }));
+        }
+        Ok(crate::store::get_skill_by_slug_conn(tx, slug)?
+            .filter(|row| row.enabled && row.active_version_id.is_some())
+            .map(|row| ProposalSkill {
+                id: row.id,
+                name: row.name,
+            }))
+    }
+
+    /// Bind only approved Skills, returning the names that disappeared since approval.
+    pub fn bind_proposal_skills_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot_id: &BotId,
+        skills: &[ProposalSkill],
+    ) -> Result<Vec<String>, sigo_store::StoreError> {
+        let now = self.now_ms();
+        crate::store::set_bot_binding_conn(
+            tx,
+            bot_id,
+            projection::STORED_SKILLS_DEFAULT,
+            false,
+            now,
+        )?;
+        let mut missing = Vec::new();
+        for skill in skills {
+            let reference = if let Some(official) = find_official_skill(skill.id.as_str()) {
+                official.id.to_owned()
+            } else if crate::store::get_skill_by_id_conn(tx, &skill.id)?.is_some_and(|row| {
+                row.enabled && row.active_version_id.is_some() && row.name == skill.name
+            }) {
+                format!("skill:{}", skill.id)
+            } else {
+                missing.push(skill.name.clone());
+                continue;
+            };
+            crate::store::set_bot_binding_conn(tx, bot_id, &reference, true, now)?;
+        }
+        Ok(missing)
     }
 
     /// Removes Bot-scoped bindings and turn taint lineage when a Bot is deleted.

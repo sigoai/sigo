@@ -55,6 +55,14 @@ impl SavedCoreSelectionPort for NoSavedCore {
 
 /// Narrow port for Model Access readiness, target resolution, and quota reporting.
 pub trait ModelAccessPort: Send + Sync + 'static {
+    fn proposal_model_ready(
+        &self,
+        _tx: &rusqlite::Transaction<'_>,
+        _requested: &str,
+    ) -> Result<bool, StoreError> {
+        Ok(false)
+    }
+
     /// Assign the chosen ready plan within the caller's Bot creation transaction.
     fn assign_proposal_model(
         &self,
@@ -88,6 +96,19 @@ pub trait ModelAccessPort: Send + Sync + 'static {
 
 /// Narrow port for Skill bindings, message preprocessing, and skill tool execution.
 pub trait SkillsPort: Send + Sync + 'static {
+    fn proposal_skill(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        slug: &str,
+    ) -> Result<Option<sigo_skills::ProposalSkill>, StoreError>;
+
+    fn bind_proposal_skills_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot_id: &BotId,
+        skills: &[sigo_skills::ProposalSkill],
+    ) -> Result<Vec<String>, StoreError>;
+
     fn bind_preset_official_skill_tx(
         &self,
         tx: &rusqlite::Transaction<'_>,

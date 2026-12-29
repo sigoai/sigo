@@ -1,5 +1,6 @@
 import { newBotCard } from "@sigo/bots/testing";
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 
 import { BotProposalCard } from "./bot-proposal-card.tsx";
@@ -8,7 +9,23 @@ const props = {
   proposal: { ...newBotCard.payload, outsideText: true },
   computer: "MacBook Pro",
   botName: "Iris",
-  model: { name: "Codex", id: "codex" },
+  plans: [
+    {
+      codingPlan: "claude-code",
+      displayName: "Claude Code",
+      readiness: { state: "ready", fix: null, checkedAt: 1 },
+    },
+    {
+      codingPlan: "codex",
+      displayName: "Codex",
+      readiness: { state: "ready", fix: null, checkedAt: 1 },
+    },
+    {
+      codingPlan: "antigravity",
+      displayName: "Antigravity",
+      readiness: { state: "not_found", fix: null, checkedAt: 1 },
+    },
+  ] as const,
   offline: false,
   pending: false,
 };
@@ -22,7 +39,7 @@ test("an owner can see every proposed grant, the start and the whole job", () =>
     "GitHub",
     "Read only",
     "PR acceptance",
-    "Codex",
+    "Claude Code",
     "MacBook Pro",
     "Its job",
     "Iris had read text from outside Sigo",
@@ -43,4 +60,30 @@ test("offline and in-flight proposals cannot be answered", () => {
   expect(screen.getByRole("button", { name: /Creating/ })).toHaveProperty("disabled", true);
   fireEvent.keyDown(card, { key: "Enter", metaKey: true });
   expect(onAnswer).not.toHaveBeenCalled();
+});
+
+test("the keyboard can override a named plan and a disappearing choice never switches plans", async () => {
+  const user = userEvent.setup();
+  const onAnswer = vi.fn();
+  const proposal = { ...props.proposal, modelId: "codex" };
+  const { rerender } = render(
+    <BotProposalCard {...props} proposal={proposal} onAnswer={onAnswer} />,
+  );
+  const model = screen.getByRole("button", { name: "Model: Codex" });
+  model.focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getAllByRole("menuitemradio")).toHaveLength(2);
+  await user.keyboard("{Home}{Enter}");
+  expect(screen.getByRole("button", { name: "Model: Claude Code" })).toBe(model);
+  rerender(
+    <BotProposalCard
+      {...props}
+      plans={props.plans.slice(1)}
+      proposal={proposal}
+      onAnswer={onAnswer}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Model: Claude Code unavailable" })).toBe(model);
+  await user.click(screen.getByRole("button", { name: /^Create/ }));
+  expect(onAnswer).toHaveBeenCalledWith({ decision: "create", modelId: "claude-code" });
 });

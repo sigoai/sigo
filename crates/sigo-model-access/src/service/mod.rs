@@ -150,6 +150,15 @@ impl ModelAccessServiceState {
         )
     }
 
+    /// Check a named plan without assigning it before the owner approves.
+    pub fn proposal_model_ready(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        requested: &str,
+    ) -> Result<bool, sigo_store::StoreError> {
+        Ok(ready_proposal_model(tx, Some(requested))?.is_some())
+    }
+
     /// Pick only the requested plan, or the first ready one when there was no choice.
     pub fn assign_proposal_model(
         &self,
@@ -158,12 +167,7 @@ impl ModelAccessServiceState {
         requested: Option<&str>,
         now_ms: i64,
     ) -> Result<Option<String>, sigo_store::StoreError> {
-        let discovery = ModelAccessStore::cli_detections(tx)?;
-        let quotas = ModelAccessStore::quota_windows(tx)?;
-        let plans = coding_plan_readiness(&discovery, &[], &quotas);
-        let Some(plan) = plans.into_iter().find(|plan| {
-            plan.readiness.state == "ready" && requested.is_none_or(|id| id == plan.coding_plan)
-        }) else {
+        let Some(plan) = ready_proposal_model(tx, requested)? else {
             return Ok(None);
         };
         let brain = StoredSlotTarget {
@@ -457,3 +461,16 @@ mod overview;
 mod rpc;
 
 pub use rpc::ModelAccessRpc;
+
+fn ready_proposal_model(
+    tx: &rusqlite::Transaction<'_>,
+    requested: Option<&str>,
+) -> Result<Option<super::readiness::CodingPlanReadiness>, sigo_store::StoreError> {
+    let discovery = ModelAccessStore::cli_detections(tx)?;
+    let quotas = ModelAccessStore::quota_windows(tx)?;
+    Ok(coding_plan_readiness(&discovery, &[], &quotas)
+        .into_iter()
+        .find(|plan| {
+            plan.readiness.state == "ready" && requested.is_none_or(|id| id == plan.coding_plan)
+        }))
+}
