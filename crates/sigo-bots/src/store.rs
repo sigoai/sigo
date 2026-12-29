@@ -355,14 +355,26 @@ impl BotStore {
         &self,
         input: InsertBotRecord,
     ) -> Result<(BotSummary, Vec<BotConversationItem>), StoreError> {
-        self.sqlite.write_async(move |conn| {
-            let tx = conn.transaction()?;
-            let guardrails = create_default_bot_guardrails();
-            let guardrails_json = serde_json::to_string(&guardrails)
-                .map_err(|err| StoreError::Io(std::io::Error::other(err)))?;
+        self.sqlite
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                let created = Self::insert_bot_with_opening_tx(&tx, input)?;
+                tx.commit()?;
+                Ok(created)
+            })
+            .await
+    }
 
-            tx.execute(
-                "INSERT INTO bot_bots (
+    pub(crate) fn insert_bot_with_opening_tx(
+        tx: &rusqlite::Transaction<'_>,
+        input: InsertBotRecord,
+    ) -> Result<(BotSummary, Vec<BotConversationItem>), StoreError> {
+        let guardrails = create_default_bot_guardrails();
+        let guardrails_json = serde_json::to_string(&guardrails)
+            .map_err(|err| StoreError::Io(std::io::Error::other(err)))?;
+
+        tx.execute(
+            "INSERT INTO bot_bots (
                     id, environment_id, name, preset, avatar_seed, avatar_tone,
                     responsibility, runtime, agent_driver, status,
                     created_at, updated_at, last_activity_at, needs_you_count, in_progress_count,
@@ -377,58 +389,58 @@ impl BotStore {
                     ?10, 'user', ?11,
                     ?12, ?13
                 )",
-                params![
-                    input.id.as_str(),
-                    input.environment_id.as_str(),
-                    input.name,
-                    input.preset,
-                    input.avatar_seed,
-                    input.avatar_tone,
-                    input.responsibility,
-                    input.runtime,
-                    input.agent_driver,
-                    input.now_ms,
-                    input.memory_note_count,
-                    DEFAULT_AUTONOMY_LEVEL,
-                    guardrails_json,
-                ],
-            )?;
+            params![
+                input.id.as_str(),
+                input.environment_id.as_str(),
+                input.name,
+                input.preset,
+                input.avatar_seed,
+                input.avatar_tone,
+                input.responsibility,
+                input.runtime,
+                input.agent_driver,
+                input.now_ms,
+                input.memory_note_count,
+                DEFAULT_AUTONOMY_LEVEL,
+                guardrails_json,
+            ],
+        )?;
 
-            tx.execute(
-                "UPDATE bot_conversations SET last_message_preview = ?1, last_message_seq = 2,
+        tx.execute(
+            "UPDATE bot_conversations SET last_message_preview = ?1, last_message_seq = 2,
                     read_seq = 2 WHERE id = ?2",
-                params![input.opening_preview, input.id.as_str()],
-            )?;
+            params![input.opening_preview, input.id.as_str()],
+        )?;
 
-            let notice_payload = serde_json::to_string(&StoredItemPayload {
-                kind: "system_notice".to_owned(),
-                turn_id: None,
-                code: Some("created".to_owned()),
-                text: Some(input.created_notice_text),
-                parts: Vec::new(),
-            })
-            .map_err(|err| StoreError::Io(std::io::Error::other(err)))?;
+        let notice_payload = serde_json::to_string(&StoredItemPayload {
+            kind: "system_notice".to_owned(),
+            turn_id: None,
+            code: Some("created".to_owned()),
+            text: Some(input.created_notice_text),
+            parts: Vec::new(),
+        })
+        .map_err(|err| StoreError::Io(std::io::Error::other(err)))?;
 
-            tx.execute(
+        tx.execute(
                 "INSERT INTO bot_conversation_items (bot_id, conversation_id, seq, id, kind, turn_id, payload_json, created_at)
                  VALUES (?1, ?1, 1, ?2, 'system_notice', NULL, ?3, ?4)",
                 params![input.id.as_str(), input.notice_item_id.as_str(), notice_payload, input.now_ms],
             )?;
 
-            let greeting_payload = serde_json::to_string(&StoredItemPayload {
-                kind: "assistant_message".to_owned(),
-                turn_id: Some(input.opening_turn_id.clone()),
-                code: None,
-                text: None,
-                parts: vec![BotReplyPart {
-                    id: ReplyPartId::from_static("reply"),
-                    kind: "text".to_owned(),
-                    text: input.opening_text,
-                }],
-            })
-            .map_err(|err| StoreError::Io(std::io::Error::other(err)))?;
+        let greeting_payload = serde_json::to_string(&StoredItemPayload {
+            kind: "assistant_message".to_owned(),
+            turn_id: Some(input.opening_turn_id.clone()),
+            code: None,
+            text: None,
+            parts: vec![BotReplyPart {
+                id: ReplyPartId::from_static("reply"),
+                kind: "text".to_owned(),
+                text: input.opening_text,
+            }],
+        })
+        .map_err(|err| StoreError::Io(std::io::Error::other(err)))?;
 
-            tx.execute(
+        tx.execute(
                 "INSERT INTO bot_conversation_items (bot_id, conversation_id, seq, id, kind, turn_id, payload_json, created_at)
                  VALUES (?1, ?1, 2, ?2, 'assistant_message', ?3, ?4, ?5)",
                 params![
@@ -440,13 +452,11 @@ impl BotStore {
                 ],
             )?;
 
-            let bot = query_bot_by_id(&tx, &input.id)?.ok_or_else(|| {
-                StoreError::Io(std::io::Error::other("Inserted bot could not be reloaded"))
-            })?;
-            let items = query_items_by_conversation(&tx, &bot.owner_conversation_id)?;
-            tx.commit()?;
-            Ok((bot, items))
-        }).await
+        let bot = query_bot_by_id(tx, &input.id)?.ok_or_else(|| {
+            StoreError::Io(std::io::Error::other("Inserted bot could not be reloaded"))
+        })?;
+        let items = query_items_by_conversation(tx, &bot.owner_conversation_id)?;
+        Ok((bot, items))
     }
 
     pub async fn set_status(
