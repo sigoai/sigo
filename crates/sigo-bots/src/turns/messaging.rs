@@ -6,6 +6,13 @@ use super::{
     scrub_webhook_tokens, short_hex_12, truncate_preview, wrap_untrusted_content,
 };
 
+pub(super) enum MessageTarget<'a> {
+    Owner(&'a str),
+    Routine(&'a sigo_routines::RoutineTurn),
+    Direct { quote: Option<&'a str> },
+    Outside(&'a ConversationId, &'a OutsideMessage<'a>),
+}
+
 pub(super) struct SentMessage {
     pub bot: BotSummary,
     pub turn_id: TurnId,
@@ -21,20 +28,60 @@ pub(super) enum StopOutcome {
 }
 
 impl TurnEngine {
+    pub async fn start_routine_turn(
+        &self,
+        turn: sigo_routines::RoutineTurn,
+    ) -> Result<(), sigo_types::error::DomainError> {
+        use sigo_types::error::IntoDomainError;
+        super::wait_at_barrier("routine_before_admission").await;
+        self.submit_message(
+            turn.bot_id.clone(),
+            turn.operation_id.clone(),
+            &turn.instructions,
+            super::MessageSource::TrustedDevice,
+            MessageTarget::Routine(&turn),
+        )
+        .await
+        .map(|_| ())
+        .map_err(IntoDomainError::into_domain_error)
+    }
+
     pub(super) async fn submit_message(
         &self,
         bot_id: BotId,
         op_id: OperationId,
         text: &str,
         source: super::MessageSource,
-        quote: Option<&str>,
-        outside: Option<(&ConversationId, &OutsideMessage<'_>)>,
+        target: MessageTarget<'_>,
     ) -> Result<SentMessage, TurnCommandError> {
         let Some(bot) = self.core.bot_store.get_bot(&bot_id).await? else {
             return Err(TurnCommandError::BotNotFound);
         };
-        let conversation =
-            outside.map_or_else(|| ConversationId::owner(&bot_id), |(id, _)| id.clone());
+        let mut routine = None;
+        let (conversation, quote, outside) = match target {
+            MessageTarget::Routine(turn) => {
+                routine = Some(turn);
+                (turn.conversation_id.clone(), None, None)
+            }
+            MessageTarget::Owner(id) if id != bot.owner_conversation_id.as_str() => {
+                let id = id
+                    .parse()
+                    .map_err(|_| TurnCommandError::WrongConversation)?;
+                if !self
+                    .core
+                    .turn_store
+                    .conversation_kind(&bot_id, &id)
+                    .await?
+                    .is_some_and(crate::ConversationKind::is_routine)
+                {
+                    return Err(TurnCommandError::WrongConversation);
+                }
+                (id, None, None)
+            }
+            MessageTarget::Owner(_) => (bot.owner_conversation_id.clone(), None, None),
+            MessageTarget::Direct { quote } => (bot.owner_conversation_id.clone(), quote, None),
+            MessageTarget::Outside(id, message) => (id.clone(), None, Some(message)),
+        };
         // Idempotent replay before model-readiness check.
         if let Some(outcome) = self
             .core
@@ -65,10 +112,14 @@ impl TurnEngine {
             return Err(TurnCommandError::ModelNotIsolated);
         }
         let now_ms = self.core.now_ms();
-        let turn_id: TurnId = format!("turn_{}", short_hex_12()).parse()?;
+        let turn_id: TurnId = if let Some(turn) = routine {
+            turn.turn_id.clone()
+        } else {
+            format!("turn_{}", short_hex_12()).parse()?
+        };
         let (raw_prompt_text, tainted, taint_source) =
             if let super::MessageSource::Untrusted { label } = &source {
-                let content = outside.map(|(_, said)| format!("{}: {text}", said.speaker));
+                let content = outside.map(|said| format!("{}: {text}", said.speaker));
                 let wrapped =
                     wrap_untrusted_content(content.as_deref().unwrap_or(text), Some(label));
                 (wrapped.wrapped, true, Some(wrapped.source))
@@ -107,8 +158,25 @@ impl TurnEngine {
 
         let turn_store = &self.core.turn_store;
         let input = InsertUserTurnInput {
+            routine_context: routine.map(|turn| {
+                let mut text = scrub_webhook_tokens(&turn.context).0;
+                if let Some(call) = &turn.webhook {
+                    text.push('\n');
+                    text.push_str(
+                        &wrap_untrusted_content(
+                            &scrub_webhook_tokens(&call.payload).0,
+                            Some("webhook"),
+                        )
+                        .wrapped,
+                    );
+                }
+                super::store::RoutineContext {
+                    text,
+                    webhook_verified: turn.webhook.as_ref().map(|call| call.verified),
+                }
+            }),
             conversation_id: conversation,
-            speaker: outside.map(|(_, said)| said.speaker.to_owned()),
+            speaker: outside.map(|said| said.speaker.to_owned()),
             bot_id: bot_id.clone(),
             turn_id,
             operation_id: op_id,
@@ -120,7 +188,7 @@ impl TurnEngine {
             taint_source,
             reply_to_card_id: None,
             reply_to_title: None,
-            reply: TurnReply::after_message(outside.is_none_or(|(_, said)| said.mentioned)),
+            reply: TurnReply::after_message(outside.is_none_or(|said| said.mentioned)),
             now_ms,
         };
         let _admission = self.admission(&input.conversation_id).lock_owned().await;
@@ -138,7 +206,7 @@ impl TurnEngine {
             });
         }
 
-        if let Some((_, said)) = outside {
+        if let Some(said) = outside {
             self.overheard.add(&outcome.turn.id, said.overheard);
         }
         if let Some(marker) = &outcome.reset {

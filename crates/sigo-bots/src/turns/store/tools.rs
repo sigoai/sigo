@@ -7,7 +7,7 @@ use super::{
 };
 use rusqlite::params;
 use sigo_types::BoxFuture;
-use sigo_types::id::{BotId, ConversationId, DecisionCardId, ToolCallId, TurnId};
+use sigo_types::id::{BotId, DecisionCardId, ToolCallId, TurnId};
 
 impl TurnStore {
     pub async fn get_tool_call(
@@ -19,7 +19,11 @@ impl TurnStore {
         let call_id = call_id.to_owned();
         self.sqlite
             .read_async(move |conn| {
-                query_tool_call(conn, &ConversationId::owner(&bot_id), &call_id)
+                query_tool_call(
+                    conn,
+                    &crate::store::main_conversation(conn, &bot_id)?,
+                    &call_id,
+                )
             })
             .await
     }
@@ -179,12 +183,13 @@ impl TurnStore {
                 if query_bot_by_id(&tx, &input.bot_id)?.is_none() {
                     return Ok(None);
                 }
+                let conversation = super::turn_conversation(&tx, &input.bot_id, &input.turn_id)?;
                 let payload =
                     crate::turn_machine::card_payload_for_turn(input.card_payload, &input.turn_id);
                 let (created_card, card) = create_or_dedupe_card_tx(
                     &tx,
                     &input.bot_id,
-                    &ConversationId::owner(&input.bot_id),
+                    &conversation,
                     "guardrail",
                     &input.intent_hash,
                     &payload,
@@ -197,7 +202,7 @@ impl TurnStore {
                     bot_id, conversation_id, pi_tool_call_id, turn_id, tool_name, effect_class,
                     args_json, args_hash, status, result_json, task_id, signal_key, card_id,
                     tainted_at_call, updated_at
-                 ) VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, 'parked', NULL, NULL, ?8, ?9, ?10, ?11)
+                 ) VALUES (?1, ?12, ?2, ?3, ?4, ?5, ?6, ?7, 'parked', NULL, NULL, ?8, ?9, ?10, ?11)
                  ON CONFLICT (conversation_id, pi_tool_call_id) DO UPDATE SET
                     status = 'parked',
                     signal_key = excluded.signal_key,
@@ -215,6 +220,7 @@ impl TurnStore {
                         card.id.as_str(),
                         i32::from(input.tainted_at_call),
                         input.now_ms,
+                        conversation.as_str(),
                     ],
                 )?;
 
@@ -224,12 +230,13 @@ impl TurnStore {
                      parked_card_id = ?1,
                      parked_call_id = ?2,
                      updated_at = ?3
-                 WHERE id = ?4 AND conversation_id = bot_id",
+                 WHERE id = ?4 AND conversation_id = ?5",
                     params![
                         card.id.as_str(),
                         input.call_id.as_str(),
                         input.now_ms,
-                        input.turn_id.as_str()
+                        input.turn_id.as_str(),
+                        conversation.as_str()
                     ],
                 )?;
 
@@ -333,7 +340,7 @@ impl TurnStore {
                     let opened = super::open_card_tx(
                         &tx,
                         &bot_id,
-                        &ConversationId::owner(&bot_id),
+                        &crate::store::main_conversation(&tx, &bot_id)?,
                         &kind,
                         &intent_hash,
                         &payload,
@@ -369,7 +376,7 @@ impl TurnStore {
                      stale_reason = ?1,
                      updated_at = ?2,
                      settled_at = ?2
-                 WHERE id = ?3 AND conversation_id = ?4 AND status = 'pending' AND version = ?5",
+                 WHERE id = ?3 AND conversation_id = (SELECT id FROM bot_conversations WHERE bot_id = ?4 AND scope = 'main') AND status = 'pending' AND version = ?5",
                     params![
                         stale_reason,
                         now_ms,
@@ -398,15 +405,7 @@ impl TurnStore {
     ) -> Result<Vec<DecisionCardView>, StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite
-            .read_async(move |conn| {
-                let mut stmt = conn.prepare(
-                    "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
-                        answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
-                     FROM bot_decision_cards WHERE scope_id = ?1 ORDER BY created_at, id",
-                )?;
-                let rows = stmt.query_map([bot_id.as_str()], map_card_row)?;
-                Ok(rows.collect::<rusqlite::Result<_>>()?)
-            })
+            .read_async(move |conn| super::query_bot_cards(conn, &bot_id))
             .await
     }
 

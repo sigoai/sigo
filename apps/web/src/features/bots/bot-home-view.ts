@@ -19,7 +19,7 @@ export type BotHomeView =
   | { readonly page: "limits" }
   | { readonly page: "connectors"; readonly request?: BotConnectorsRequest }
   | { readonly page: "chatApps" }
-  | { readonly page: "routines" }
+  | { readonly page: "routines"; readonly routineId?: string }
   | { readonly page: "knowledge" }
   | { readonly page: "rules" }
   | { readonly page: "memory" }

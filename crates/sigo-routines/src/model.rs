@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sigo_types::id::{
-    BotId, EnvironmentId, RoutineId, RoutineOutputId, TurnId, WebhookDeliveryId, WebhookRouteId,
+    BotId, EnvironmentId, RoutineHitId, RoutineId, TurnId, WebhookDeliveryId, WebhookRouteId,
 };
 
 use crate::RoutineError;
@@ -15,7 +15,6 @@ pub struct RoutineSummary {
     pub name: String,
     pub instructions: String,
     pub trigger: RoutineTrigger,
-    pub model_slot: String,
     pub enabled: bool,
     pub cooldown_ms: i64,
     pub last_notified_at: Option<i64>,
@@ -177,18 +176,45 @@ pub struct ConditionStateSnapshot {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct RoutineOutputRecord {
-    pub id: RoutineOutputId,
+pub struct RoutineHit {
+    pub id: RoutineHitId,
     pub routine_id: RoutineId,
     pub bot_id: BotId,
-    pub turn_id: Option<TurnId>,
+    pub turn_id: TurnId,
     pub trigger_kind: String,
     pub trigger_summary: String,
-    pub output_text: String,
-    pub model_slot: String,
+    pub conversation_id: sigo_types::id::ConversationId,
+    pub scheduled_for: i64,
+    pub manual: bool,
+    pub finished_at: Option<i64>,
+    pub state: HitState,
     pub tainted: bool,
     pub push_suppressed_reason: Option<String>,
     pub created_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RecentReport {
+    pub name: String,
+    pub finished_at: i64,
+    pub text: String,
+    pub tainted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum HitState {
+    Working,
+    WaitingForModel,
+    WaitingForCapacity,
+    WaitingForDecision,
+    Superseded,
+    NothingToReport,
+    /// First-line preview for hit lists and notifications. Bots owns the full reply.
+    Reported(String),
+    Failed {
+        reason: String,
+        next_step: String,
+    },
 }
 
 pub(crate) struct CreateRoutine {
@@ -196,7 +222,6 @@ pub(crate) struct CreateRoutine {
     pub name: String,
     pub instructions: String,
     pub trigger: RoutineTriggerInput,
-    pub model_slot: String,
     pub enabled: bool,
     pub cooldown_ms: i64,
 }
@@ -207,7 +232,6 @@ pub(crate) struct UpdateRoutine {
     pub name: Option<String>,
     pub instructions: Option<String>,
     pub trigger: Option<RoutineTriggerInput>,
-    pub model_slot: Option<String>,
     pub enabled: Option<bool>,
     pub cooldown_ms: Option<i64>,
     pub rotate_webhook_token: bool,
@@ -225,12 +249,14 @@ pub(crate) struct RoutineList {
 }
 
 pub(crate) struct RoutineDetail {
+    pub replayable_webhook_at: Option<i64>,
     pub routine: RoutineSummary,
-    pub outputs: Vec<RoutineOutputRecord>,
+    pub hits: Vec<RoutineHit>,
 }
 
 pub(crate) enum RunResult {
-    Executed(RoutineOutputRecord),
+    Executed(Box<RoutineHit>),
+    NoWebhookCall,
     Paused,
     Duplicate,
 }

@@ -5,7 +5,9 @@ mod health;
 mod paths;
 mod supervisor;
 
-pub use attempt_recovery::{has_unfinished_attempts, set_unfinished_attempts};
+pub use attempt_recovery::{
+    has_unfinished_attempts, routine_recovery_needed, set_routine_recovery, set_unfinished_attempts,
+};
 pub use core_discovery::{local_core_directories, scan_local_core_sockets};
 pub use health::{
     DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, DaemonExitClass, RuntimeVersion,

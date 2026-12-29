@@ -422,23 +422,11 @@ describe("ModelsScreen (IOSModels, SIGO-809)", () => {
               modelId: "gpt-5-codex",
               cliKind: "codex",
             },
-            routineCheap: {
-              mode: "subscription_cli",
-              provider: "codex-app-server",
-              modelId: "gpt-5-codex",
-              cliKind: "codex",
-            },
             updatedAt: 1000,
           },
           {
             botId: "bot_iris",
             brain: {
-              mode: "byok_api",
-              provider: "anthropic",
-              modelId: "claude-sonnet-4-6",
-              credentialId: "cred_anth",
-            },
-            routineCheap: {
               mode: "byok_api",
               provider: "anthropic",
               modelId: "claude-sonnet-4-6",
@@ -454,23 +442,11 @@ describe("ModelsScreen (IOSModels, SIGO-809)", () => {
               modelId: "claude-sonnet-4-6",
               credentialId: "cred_anth",
             },
-            routineCheap: {
-              mode: "byok_api",
-              provider: "anthropic",
-              modelId: "claude-sonnet-4-6",
-              credentialId: "cred_anth",
-            },
             updatedAt: 1000,
           },
           {
             botId: "bot_nova",
             brain: {
-              mode: "byok_api",
-              provider: "openrouter",
-              modelId: "anthropic/claude-sonnet-4-6",
-              credentialId: "cred_or",
-            },
-            routineCheap: {
               mode: "byok_api",
               provider: "openrouter",
               modelId: "anthropic/claude-sonnet-4-6",
@@ -491,12 +467,6 @@ describe("ModelsScreen (IOSModels, SIGO-809)", () => {
           {
             botId: "bot_scout",
             brain: {
-              mode: "byok_api",
-              provider: "deepseek",
-              modelId: "deepseek-chat",
-              credentialId: "cred_ds",
-            },
-            routineCheap: {
               mode: "byok_api",
               provider: "deepseek",
               modelId: "deepseek-chat",
@@ -603,12 +573,6 @@ describe("ModelsScreen (IOSModels, SIGO-809)", () => {
           {
             botId: "bot_iris",
             brain: {
-              mode: "byok_api",
-              provider: "anthropic",
-              modelId: "claude-sonnet-4-6",
-              credentialId: "cred_anth",
-            },
-            routineCheap: {
               mode: "byok_api",
               provider: "anthropic",
               modelId: "claude-sonnet-4-6",

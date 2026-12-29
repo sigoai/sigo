@@ -17,6 +17,14 @@ pub(in crate::turns) fn new_turn_id() -> Result<TurnId, StoreError> {
     Ok(id.map_err(std::io::Error::other)?)
 }
 
+pub(in crate::turns) enum FailureNotice {
+    Card(Option<Value>),
+    Routine {
+        reason: String,
+        next_step: &'static str,
+    },
+}
+
 /// Durable row in `bot_turns`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnRecord {
@@ -144,6 +152,17 @@ pub struct DecisionOrigin {
     pub source_label: String,
 }
 
+impl DecisionOrigin {
+    pub(crate) fn unsigned_webhook(conversation_id: sigo_types::id::ConversationId) -> Self {
+        Self {
+            conversation_id,
+            speaker: "another service".to_owned(),
+            title: "Routine".to_owned(),
+            source_label: "a Routine without a signature".to_owned(),
+        }
+    }
+}
+
 /// Durable row in `bot_decision_cards` serialized directly to the contract `BotDecisionCardView`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -260,6 +279,7 @@ pub enum CliCursorResolution {
 /// Outcome of inserting a user turn with `operation_id` idempotency.
 #[derive(Debug, Clone)]
 pub enum UserTurnAdmission {
+    AtCapacity,
     Accepted(Box<InsertUserTurnOutcome>),
     Paused(String),
     Unavailable,
@@ -275,9 +295,16 @@ pub struct InsertUserTurnOutcome {
     pub steered: bool,
 }
 
+#[derive(Debug, Clone)]
+pub struct RoutineContext {
+    pub text: String,
+    pub webhook_verified: Option<bool>,
+}
+
 /// Parameters for creating a user turn and appending its `user_message` atomically.
 #[derive(Debug, Clone)]
 pub struct InsertUserTurnInput {
+    pub routine_context: Option<RoutineContext>,
     pub conversation_id: sigo_types::id::ConversationId,
     pub speaker: Option<String>,
     pub bot_id: BotId,

@@ -111,8 +111,9 @@ where
         let id = routine_id(&request.routine_id).map_err(trailer)?;
         let detail = self.state.get_routine(&id).await.map_err(trailer)?;
         Ok(GetRoutineResponse {
+            replayable_webhook_at: detail.replayable_webhook_at,
             routine: Some(detail.routine.into()),
-            outputs: detail.outputs.into_iter().map(Into::into).collect(),
+            hits: detail.hits.into_iter().map(Into::into).collect(),
         })
     }
 

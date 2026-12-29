@@ -19,14 +19,13 @@ import {
   useVoiceDictation,
   type VoiceDictationBackend,
 } from "../dictation/voice-dictation.ts";
-import { usePageHeader } from "../page-header/page-header-slot.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { useBotDraft } from "../terminal-drafts.ts";
 import type { FlashListRef } from "../ui/infra/flash-list/FlashList.ts";
 import { BotChatComposer } from "./bot-chat-composer.tsx";
 import { BotChatFailure, BotChatLoading } from "./bot-chat-loading.tsx";
 import { BotChatTimeline, botTimelineItems, type BotTimelineItem } from "./bot-chat-timeline.tsx";
-import { BotChatTitle, botPlace } from "./bot-chat-title.tsx";
+import { useBotChatHeader } from "./bot-chat-title.tsx";
 import type { BotBlock } from "./bot-chat-top.tsx";
 import { BotFirstPage } from "./bot-first-page.tsx";
 import { BotHome } from "./bot-home.tsx";
@@ -34,6 +33,7 @@ import { BotLendCards, useBotLend } from "./bot-lend-cards.tsx";
 import { BotLocalTaskCards, type LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
 import { useCodingPlanSignIn } from "./bot-model-section.tsx";
 import { BotOutsidePage } from "./bot-outside-conversation.tsx";
+import { useBotRoutinePages, type RoutineView } from "./bot-routine-page.tsx";
 import { useConnectorCards } from "./connectors/use-connector-cards.tsx";
 import { LivePreviewModal } from "./live-preview-sheet.tsx";
 import { LocalTaskChangesPage } from "./local-task-card.tsx";
@@ -108,9 +108,11 @@ export function BotChatScreen({
   const { scrolled, scrollProps } = usePageScrolled();
 
   const target = { service, environmentId, botId };
+  const [view, setView] = useState<RoutineView>({});
   const conv = useBotConversation({
     ...target,
     active,
+    readingMain: !view.page && (!decision?.startsWith("routine:") || view.taken === decision),
     avoidWake: !online || quotaExhaustedProp,
     environmentName,
     now,
@@ -165,32 +167,28 @@ export function BotChatScreen({
     onOpenTerminal,
   );
 
-  // Pinned native bar (decision 0126): the narrow stack or the iPad detail column shows a standard bar from the first
-  // frame; this page adds who the Bot is, where it works, and the way to its Tasks and Settings.
-  const { barInset } = usePageHeader({
-    ...(name !== undefined && { title: name }),
-    ...(listed && {
-      titleView: (
-        <BotChatTitle
-          bot={listed}
-          place={botPlace({ bot: listed, environmentName, quotaExhausted, online })}
-        />
-      ),
-    }),
-    ...(bot && {
-      right: [
-        {
-          kind: "button",
-          icon: "ellipsis-horizontal",
-          accessibilityLabel: "Tasks and Settings",
-          testID: "bot-chat-more",
-          onPress: () => (home.columnOpen ? home.close() : home.open({ page: "tasks" })),
-        },
-      ],
-    }),
+  const { barInset } = useBotChatHeader(
+    name,
+    listed,
+    { environmentName, quotaExhausted, online },
+    bot ? home : undefined,
     scrolled,
+  );
+  const routines = useBotRoutinePages({
+    view,
+    setView,
+    conv,
+    botId,
+    decision,
+    home,
+    live,
+    environmentName,
+    now,
+    block,
+    write,
+    answerCard,
+    problem,
   });
-
   if (conv.failure) return <BotChatFailure failure={conv.failure} onRetry={conv.retry} />;
 
   const cardsById = new Map(decisionCards.map((card) => [card.id, card]));
@@ -201,6 +199,7 @@ export function BotChatScreen({
     offline: block === "offline" ? environmentName : undefined,
   });
   const nobodyWroteYet =
+    !routines.hasReports &&
     !localTasks.failed &&
     !localTasks.tasks?.length &&
     isBotFirstMessageState({
@@ -210,7 +209,7 @@ export function BotChatScreen({
     });
   // What is kept from last time cannot say yet whether the decision still waits.
   const linked = decisionTarget(
-    conv.readOnlySource === "snapshot" && online ? undefined : decision,
+    routines.linked || (conv.readOnlySource === "snapshot" && online) ? undefined : decision,
     cardsById,
     localTasks,
     !online,
@@ -250,7 +249,8 @@ export function BotChatScreen({
           <BotChatTimeline
             scroll={{ list, timeline, scrollProps }}
             conversation={conv}
-            items={botTimelineItems(state.items, cardsById, activeTurn?.turnId)}
+            items={botTimelineItems(state.items, cardsById, activeTurn?.turnId, routines.reports)}
+            onOpenRoutine={routines.openReport}
             cardsById={cardsById}
             now={now}
             active={active}
@@ -349,6 +349,7 @@ export function BotChatScreen({
           now={now}
           documents={state.documents}
           outsideConversations={state.outsideConversations}
+          onOpenRoutine={routines.openDetail}
           outsideTarget={conv.outsideTarget}
           onOpenOutside={(id) => home.leave(() => setOutsideId(id))}
           onTryAgain={conv.retry}
@@ -404,6 +405,7 @@ export function BotChatScreen({
           onBack={() => setOutsideId(undefined)}
         />
       )}
+      {routines.page}
       {changes && (
         <LocalTaskChangesPage
           target={localTasks.target}

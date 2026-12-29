@@ -129,17 +129,18 @@ impl TurnEngine {
                     tool: call.name.clone(),
                     reason,
                 })?;
-            if state.conversation_kind != crate::ConversationKind::Owner {
-                let reply = self
-                    .turn_progress(turn_id)
-                    .await
-                    .map_err(|reason| ToolRunError::NotRun {
-                        tool: call.name.clone(),
-                        reason: reason.into(),
-                    })?
-                    .reply;
+            if state.conversation_kind != crate::ConversationKind::MAIN {
+                let turn =
+                    self.turn_progress(turn_id)
+                        .await
+                        .map_err(|reason| ToolRunError::NotRun {
+                            tool: call.name.clone(),
+                            reason: reason.into(),
+                        })?;
+                let reply = turn.reply;
                 let refusal = super::reply::reason_to_wait(reply, &call.name).or_else(|| {
-                    let offered = self.turn_tools(state.conversation_kind, reply);
+                    let offered =
+                        self.turn_tools(state.conversation_kind, reply, turn.kind == "routine");
                     (!offered.iter().any(|spec| spec.name == call.name))
                         .then_some("This tool is unavailable in this conversation.")
                 });
@@ -252,10 +253,10 @@ impl TurnEngine {
         };
         let found = connectors
             .search_tools(ToolSearch {
-                conversation: if kind == crate::ConversationKind::Owner {
-                    ConversationKind::Owner
-                } else {
+                conversation: if kind.read_or_propose() {
                     ConversationKind::OutsideRead
+                } else {
+                    ConversationKind::Owner
                 },
                 bot_id: bot_id.clone(),
                 query: text("query").unwrap_or_default().to_owned(),
@@ -501,11 +502,18 @@ impl TurnEngine {
         let store = &self.core.turn_store;
         let kind = match store.get_turn(turn_id).await {
             Ok(Some(turn)) if &turn.bot_id == bot_id => {
-                match store.conversation_kind(&turn.conversation_id).await {
-                    Ok(Some(crate::ConversationKind::Owner)) => ConversationKind::Owner,
-                    Ok(Some(crate::ConversationKind::Outside(crate::OutsideAccess::Read))) => {
-                        ConversationKind::OutsideRead
-                    }
+                match store
+                    .conversation_kind(&turn.bot_id, &turn.conversation_id)
+                    .await
+                {
+                    Ok(Some(
+                        crate::ConversationKind::Owner(_)
+                        | crate::ConversationKind::Webhook { verified: true },
+                    )) => ConversationKind::Owner,
+                    Ok(Some(
+                        crate::ConversationKind::Outside(crate::OutsideAccess::Read)
+                        | crate::ConversationKind::Webhook { verified: false },
+                    )) => ConversationKind::OutsideRead,
                     _ => return finished("No connection access.".to_owned(), true, false),
                 }
             }

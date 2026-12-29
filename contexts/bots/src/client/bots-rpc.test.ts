@@ -41,6 +41,7 @@ function makeProtoSummary(id = "bot_123456abcdef", name = "Nova", status = "acti
   return {
     id,
     ownerConversationId: id,
+    ownerConversationScope: "main" as const,
     environmentId: "env-local",
     name,
     preset: "blank",

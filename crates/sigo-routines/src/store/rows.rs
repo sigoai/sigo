@@ -1,7 +1,7 @@
 use super::{
-    ConditionStateSnapshot, Connection, InboundDeliveryRecord, OptionalExtension,
-    RoutineOutputRecord, RoutineSummary, RoutineTrigger, RoutineVault, Row, StoreError,
-    UpsertWebhookEndpoint, WebhookEndpointRecord, create_uninitialized_condition_state, params,
+    ConditionStateSnapshot, Connection, InboundDeliveryRecord, OptionalExtension, RoutineHit,
+    RoutineSummary, RoutineTrigger, RoutineVault, Row, StoreError, UpsertWebhookEndpoint,
+    WebhookEndpointRecord, create_uninitialized_condition_state, params,
 };
 use crate::ConditionSource;
 use sigo_types::id::{BotId, EnvironmentId, RoutineId, WebhookRouteId};
@@ -81,7 +81,7 @@ pub(super) fn query_routine_by_id(
     let mut routine = conn
         .query_row(
             "SELECT id, environment_id, bot_id, name, instructions, trigger_kind,
-                    trigger_json, model_slot, enabled, cooldown_ms, last_notified_at,
+                    trigger_json, enabled, cooldown_ms, last_notified_at,
                     last_fired_at, next_run_at, version, created_at, updated_at, disabled_reason
              FROM routine_routines
              WHERE id = ?1",
@@ -205,7 +205,7 @@ pub(super) fn query_webhook_endpoint(
 pub(super) fn map_routine_row(row: &Row<'_>) -> rusqlite::Result<RoutineSummary> {
     let trigger_json: String = row.get(6)?;
     let trigger = decode_trigger_json(&trigger_json)?;
-    let enabled: i32 = row.get(8)?;
+    let enabled: i32 = row.get(7)?;
     Ok(RoutineSummary {
         id: sigo_store::row_id(row, 0)?,
         environment_id: sigo_store::row_id(row, 1)?,
@@ -213,17 +213,16 @@ pub(super) fn map_routine_row(row: &Row<'_>) -> rusqlite::Result<RoutineSummary>
         name: row.get(3)?,
         instructions: row.get(4)?,
         trigger,
-        model_slot: row.get(7)?,
         enabled: enabled == 1,
-        cooldown_ms: row.get(9)?,
-        last_notified_at: row.get(10)?,
-        last_fired_at: row.get(11)?,
-        next_run_at: row.get(12)?,
-        version: row.get(13)?,
+        cooldown_ms: row.get(8)?,
+        last_notified_at: row.get(9)?,
+        last_fired_at: row.get(10)?,
+        next_run_at: row.get(11)?,
+        version: row.get(12)?,
         condition_state: None,
-        created_at: row.get(14)?,
-        updated_at: row.get(15)?,
-        disabled_reason: row.get(16)?,
+        created_at: row.get(13)?,
+        updated_at: row.get(14)?,
+        disabled_reason: row.get(15)?,
     })
 }
 
@@ -248,22 +247,38 @@ pub(super) fn map_delivery_row(row: &Row<'_>) -> rusqlite::Result<InboundDeliver
         received_at: row.get(2)?,
         coalesced_count: row.get(3)?,
         payload_summary: row.get(4)?,
+        webhook_verified: row.get(5)?,
     })
 }
 
-pub(super) fn map_output_row(row: &Row<'_>) -> rusqlite::Result<RoutineOutputRecord> {
-    let tainted: i32 = row.get(8)?;
-    Ok(RoutineOutputRecord {
+pub(super) fn map_hit_row(row: &Row<'_>) -> rusqlite::Result<RoutineHit> {
+    let tainted: i32 = row.get(7)?;
+    Ok(RoutineHit {
         id: sigo_store::row_id(row, 0)?,
         routine_id: sigo_store::row_id(row, 1)?,
         bot_id: sigo_store::row_id(row, 2)?,
-        turn_id: sigo_store::row_optional_id(row, 3)?,
+        turn_id: sigo_store::row_id(row, 3)?,
         trigger_kind: row.get(4)?,
         trigger_summary: row.get(5)?,
-        output_text: row.get(6)?,
-        model_slot: row.get(7)?,
+        state: match row.get::<_, String>(13)?.as_str() {
+            "quiet" => crate::model::HitState::NothingToReport,
+            "reported" => crate::model::HitState::Reported(row.get(6)?),
+            "failed" => crate::model::HitState::Failed {
+                reason: row.get(15)?,
+                next_step: row.get(16)?,
+            },
+            "working" => crate::model::HitState::Working,
+            "capacity" => crate::model::HitState::WaitingForCapacity,
+            "superseded" => crate::model::HitState::Superseded,
+            "waiting" => crate::model::HitState::WaitingForModel,
+            _ => return Err(rusqlite::Error::InvalidQuery),
+        },
+        conversation_id: sigo_store::row_id(row, 10)?,
+        scheduled_for: row.get(11)?,
+        manual: row.get(12)?,
+        finished_at: row.get(14)?,
         tainted: tainted == 1,
-        push_suppressed_reason: row.get(9)?,
-        created_at: row.get(10)?,
+        push_suppressed_reason: row.get(8)?,
+        created_at: row.get(9)?,
     })
 }

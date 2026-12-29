@@ -96,6 +96,36 @@ impl BotsServiceState {
         })
     }
 
+    pub async fn get_routine_conversation(
+        &self,
+        request: &sigo_protocol::bots::v1::GetRoutineConversationRequest,
+    ) -> Result<sigo_protocol::bots::v1::GetRoutineConversationResponse, Trailer> {
+        let bot_id = parse_bot_id(&request.bot_id, "Invalid botId.")?;
+        let conversation_id = request.conversation_id.parse().map_err(|source| {
+            trailer(BotError::InvalidId {
+                message: "Invalid conversationId.",
+                source,
+            })
+        })?;
+        let (items, compacted_through_seq) = self
+            .core
+            .bot_store
+            .transcript(Some(crate::OwnerScope::Routine), &bot_id, &conversation_id)
+            .await
+            .map_err(BotError::from)
+            .map_err(trailer)?
+            .ok_or_else(|| {
+                super::invalid_request("Routine conversation not found for this Bot.")
+            })?;
+        Ok(sigo_protocol::bots::v1::GetRoutineConversationResponse {
+            items: items.into_iter().map(Into::into).collect(),
+            compacted_through_seq,
+            active_turn_json: self
+                .turns
+                .active_conversation_json(&bot_id, &conversation_id),
+        })
+    }
+
     pub async fn get_outside_conversation(
         &self,
         request: &GetOutsideConversationRequest,
@@ -120,7 +150,7 @@ impl BotsServiceState {
         let (items, compacted_through_seq) = self
             .core
             .bot_store
-            .outside_items(&bot_id, &conversation_id)
+            .transcript(None, &bot_id, &conversation_id)
             .await
             .map_err(BotError::from)
             .map_err(trailer)?

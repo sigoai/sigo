@@ -108,20 +108,27 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
         }
         // Outside turns can only read or propose. Replay the same turn with its committed
         // results and proposals intact. An in-flight call remains uncertain across the restart.
-        let outside = state.conversation_id != sigo_types::id::ConversationId::owner(&state.bot_id);
+        let outside = state.conversation_kind.is_outside();
         let retry = !outside && state.can_retry_model(&turn_id);
-        let status = if outside || retry {
+        let routine = turn.origin.kind == "routine";
+        let status = if routine && turn.progress.routine_interruptions >= 2 {
+            TurnStatus::Failed
+        } else if outside || retry || routine {
             TurnStatus::Queued
         } else {
             TurnStatus::Interrupted
         };
         let mut interrupted = turn.progress.advance(status, now_ms);
+        if routine {
+            interrupted.routine_interruptions += 1;
+        }
         if retry {
             interrupted.model_retry = Some(false);
         }
 
         // The Request goes to the owner, and the wake-up gets another turn.
         if outside
+            || routine
             || retry
             || turn.origin.kind == JUDGE_TURN_KIND
             || runs_again(&turn.origin.operation_id)

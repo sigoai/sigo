@@ -16497,8 +16497,21 @@
         "view": "reports|working|needsYou|failed|failedRestart|waitsModel|waitsComputer|waitsTurn|late|superseded|empty|condition|webhook|webhookUnsigned|webhookNew|off|offInterval|offFailures|offCondition|long|loading|loadingLong"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/routines/routine-detail.tsx#RoutineDetail"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "view": "failed|offFailures"
+          },
+          "what": "The computer supplies the reason and next step. A failed attempt offers Try again when available.",
+          "reason": "The failure does not identify a connector to reconnect.",
+          "ticket": "SIGO-1467"
+        }
+      ]
     },
     {
       "board": "DeskBotRoutine",
@@ -16517,8 +16530,21 @@
         "view": "reports|working|needsYou|failed|failedRestart|waitsModel|waitsComputer|waitsTurn|late|superseded|empty|condition|webhook|webhookUnsigned|webhookNew|off|offInterval|offFailures|offCondition|long|loading|loadingLong"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/routines/routine-detail.tsx#RoutineDetail"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-web",
+      "exceptions": [
+        {
+          "state": {
+            "view": "failed|offFailures"
+          },
+          "what": "The computer supplies the reason and next step. A failed attempt offers Try again when available.",
+          "reason": "The failure does not identify a connector to reconnect.",
+          "ticket": "SIGO-1467"
+        }
+      ]
     },
     {
       "board": "DeskBotRoutine",
@@ -16555,17 +16581,7 @@
         "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
       },
       "status": "partial",
-      "fixture": "manual:verify-mobile",
-      "exceptions": [
-        {
-          "state": {
-            "state": "settings|settingsFix"
-          },
-          "what": "Settings has no row Routines, and the line under it says that they are set on the computer",
-          "reason": "The phone cannot read or start a Routine yet",
-          "ticket": "SIGO-1469"
-        }
-      ]
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",
@@ -16578,17 +16594,7 @@
         "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
       },
       "status": "partial",
-      "fixture": "manual:verify-mobile",
-      "exceptions": [
-        {
-          "state": {
-            "state": "settings|settingsFix"
-          },
-          "what": "Settings has no row Routines, and the line under it says that they are set on the computer",
-          "reason": "The phone cannot read or start a Routine yet",
-          "ticket": "SIGO-1469"
-        }
-      ]
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "BotDecisionCard",
@@ -16971,7 +16977,8 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskBotChat",
@@ -16986,7 +16993,8 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskBotChat",
@@ -17001,7 +17009,8 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-web"
     },
     {
       "board": "DeskBotChat",
@@ -17016,7 +17025,8 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-web"
     },
     {
       "board": "ChatComposer",
@@ -17076,11 +17086,24 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "tasksMixed|tasksAway|botAsked|botAnswered|botOffline|fromBot|routine|routineOpen|routineWorking|routineReplied|routineAsks|routineFailed|mention"
+        "state": "tasksMixed|tasksAway|botAsked|botAnswered|botOffline|fromBot|mention"
       },
       "platform": "ios",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "routine|routineOpen|routineWorking|routineReplied|routineAsks|routineFailed"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "BotBlocks",
@@ -17131,11 +17154,24 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "android",
-        "state": "tasksMixed|tasksAway|botAsked|botAnswered|botOffline|fromBot|routine|routineOpen|routineWorking|routineReplied|routineAsks|routineFailed|mention"
+        "state": "tasksMixed|tasksAway|botAsked|botAnswered|botOffline|fromBot|mention"
       },
       "platform": "android",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "routine|routineOpen|routineWorking|routineReplied|routineAsks|routineFailed"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",
@@ -17144,8 +17180,11 @@
         "state": "routines|routinesTrouble|routinesEmpty"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-routine-list.tsx#BotRoutineList"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",
@@ -17154,8 +17193,11 @@
         "state": "routines|routinesTrouble|routinesEmpty"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-routine-list.tsx#BotRoutineList"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",
@@ -17224,8 +17266,11 @@
         "view": "reports|working|needsYou|failed|failedRestart|waitsModel|waitsComputer|waitsTurn|late|superseded|empty|condition|webhook|webhookUnsigned|webhookNew|off|offInterval|offFailures|offCondition|long|loading|loadingLong"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-routine-detail.tsx#BotRoutineDetail"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotRoutine",
@@ -17234,8 +17279,11 @@
         "view": "reports|working|needsYou|failed|failedRestart|waitsModel|waitsComputer|waitsTurn|late|superseded|empty|condition|webhook|webhookUnsigned|webhookNew|off|offInterval|offFailures|offCondition|long|loading|loadingLong"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-routine-detail.tsx#BotRoutineDetail"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "AssigneePicker",

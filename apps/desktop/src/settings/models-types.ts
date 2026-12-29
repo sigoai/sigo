@@ -45,7 +45,6 @@ export interface ModelSlotTargetData {
 export interface ModelSlotConfigData {
   readonly botId: string;
   readonly brain: ModelSlotTargetData | null;
-  readonly routineCheap: ModelSlotTargetData | null;
   readonly updatedAt: number;
 }
 
@@ -301,7 +300,6 @@ export function modelOverview(overview: ModelAccessOverviewVm): ModelAccessOverv
     botModels: overview.botModels.map((config) => ({
       ...config,
       brain: slotTarget(config.brain),
-      routineCheap: slotTarget(config.routineCheap),
     })),
     quotaWindows: overview.quotaWindows.map((window) => ({
       ...window,

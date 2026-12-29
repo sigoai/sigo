@@ -88,7 +88,6 @@ impl From<SlotConfig> for wire::ModelSlotConfig {
         Self {
             bot_id: value.bot_id.into_inner(),
             brain: value.brain.map(Into::into),
-            routine_cheap: value.routine_cheap.map(Into::into),
             updated_at: value.updated_at,
         }
     }
