@@ -1,12 +1,17 @@
-import { openNodeSqliteStore } from "@sigo/sqlite-store";
+import { openNodeSqliteStore, runNamespaceMigrations } from "@sigo/sqlite-store";
 import { expect, it } from "vitest";
 import * as Y from "yjs";
 
 import { restoreCollabRevision, type RevisionRestoreHost } from "./room-revisions.ts";
 import { RoomSnapshots } from "./room-snapshots.ts";
 import type { CollabRoomIdentity } from "./room-support.ts";
-import { COLLAB_MAX_STATE_BYTES, COLLAB_XML_FRAGMENT_NAME } from "./schema.ts";
-import { CollabRevisionStore, CollabRoomStorage, yDocToMarkdown } from "./server.ts";
+import { parseCollabRoomId, COLLAB_MAX_STATE_BYTES, COLLAB_XML_FRAGMENT_NAME } from "./schema.ts";
+import {
+  COLLAB_REVISIONS_MIGRATIONS,
+  CollabRevisionStore,
+  CollabRoomStorage,
+  yDocToMarkdown,
+} from "./server.ts";
 import { yDocReadTitle, yDocSetTitle } from "./title-fragment.ts";
 
 const identity: CollabRoomIdentity = {
@@ -17,7 +22,7 @@ const identity: CollabRoomIdentity = {
   entityId: "article",
 };
 
-function fixture(now = () => 10, idleMs = 100) {
+function fixture(now = () => 10, idleMs = 100, owner: CollabRoomIdentity = identity) {
   const room = openNodeSqliteStore(":memory:");
   const workspace = openNodeSqliteStore(":memory:");
   const storage = new CollabRoomStorage(room);
@@ -39,11 +44,16 @@ function fixture(now = () => 10, idleMs = 100) {
     },
   });
   const document = new Y.Doc();
-  storage.seedOnce(document, { markdown: "Beta", title: "Article" }, 1, null);
+  storage.seedOnce(
+    document,
+    { markdown: "Beta", ...(owner.entityType === "document" && { title: "Article" }) },
+    1,
+    null,
+  );
   const host: RevisionRestoreHost = {
     document,
     collabStorage: storage,
-    resolveIdentity: () => identity,
+    resolveIdentity: () => owner,
     readRevision: (owner, id) => revisions.getRevision(id, owner.roomId),
     maxStateBytes: () => COLLAB_MAX_STATE_BYTES,
     isPurged: () => false,
@@ -85,10 +95,13 @@ function fixture(now = () => 10, idleMs = 100) {
     });
   }
   return {
+    workspace,
+    blobs,
+    revisions,
     host,
     snapshots,
     edit,
-    list: () => revisions.listRevisions(identity.roomId).revisions,
+    list: () => revisions.listRevisions(owner.roomId).revisions,
     setOffline: (value: boolean) => {
       offline = value;
     },
@@ -205,3 +218,53 @@ it("closes continuous edits at 30 minutes across wakes and resets the five-minut
     room.close();
   }
 });
+
+it.each(["task-description", "project-brief", "document-body"])(
+  "upgrades %s without changing live content or retaining markdown history",
+  async (prefix) => {
+    const roomId = prefix + ":" + crypto.randomUUID();
+    const parsed = parseCollabRoomId(roomId);
+    if (!parsed) throw new Error("Expected a valid room.");
+    const owner = { workspaceId: "workspace", roomId, ...parsed };
+    const room = fixture(undefined, undefined, owner);
+    try {
+      const { workspace, blobs, revisions, host } = room;
+      const oldKey = "workspaces/workspace/revisions/old.md";
+      runNamespaceMigrations(
+        workspace,
+        [
+          {
+            ...COLLAB_REVISIONS_MIGRATIONS,
+            migrations: COLLAB_REVISIONS_MIGRATIONS.migrations.slice(0, 3),
+          },
+        ],
+        { now: () => 1 },
+      );
+      blobs.set(oldKey, "Obsolete");
+      workspace.run(
+        "INSERT INTO collab_revisions (id,room_id,entity_type,entity_id,revision_number,r2_key,byte_length,editor_account_ids_json,created_at) VALUES ('old',?,?,?,1,?,8,'[]',1)",
+        roomId,
+        owner.entityType,
+        owner.entityId,
+        oldKey,
+      );
+      const live = Y.encodeStateAsUpdate(host.document);
+      await room.snapshots().recordStart();
+      await room.snapshots().recordStart();
+      await revisions.sweepRevisions(60_002);
+      expect(blobs.has(oldKey)).toBe(false);
+      expect(await revisions.getRevision("old")).toBeNull();
+      const history = room.list();
+      expect(history).toMatchObject([{ cause: "start", revisionNumber: 1 }]);
+      const [start] = history;
+      if (!start) throw new Error("Missing starting revision.");
+      expect(await revisions.getRevision(start.id)).toMatchObject({
+        title: owner.entityType === "document" ? "Article" : null,
+        body: { content: [{ type: "paragraph", content: [{ text: "Beta" }] }] },
+      });
+      expect(Y.encodeStateAsUpdate(host.document)).toEqual(live);
+    } finally {
+      room.close();
+    }
+  },
+);
