@@ -224,8 +224,7 @@ test("marks made in one browser show in another, and a row opens its terminal", 
   const first = await openBrowser(browser);
   const second = await openBrowser(browser);
   const menu = async (page: Page, agent: string, item: string) => {
-    await row(page, agent).hover();
-    await page.getByRole("button", { name: `More actions for ${agent}` }).click();
+    await row(page, agent).click({ button: "right" });
     await page.getByRole("menuitem", { name: item }).click();
   };
   await menu(first, "beta", "Pin");
@@ -244,7 +243,6 @@ test("marks made in one browser show in another, and a row opens its terminal", 
   await menu(first, "gamma", "Remind in 1 hour");
   await expect(group(second, "Snoozed")).toBeVisible();
   await expect(group(second, "Needs you").getByRole("link")).toHaveCount(0);
-  await group(second, "Snoozed").getByRole("button").first().click();
   await menu(second, "gamma", "Cancel reminder");
   await expect(group(first, "Needs you")).toContainText("gamma");
 

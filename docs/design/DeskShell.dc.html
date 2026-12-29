@@ -135,7 +135,7 @@ body{margin:0}
                 <!-- A Lent terminal stays here as the agent it is, with the face of the Bot that looks after it (decision 0209) -->
                 <sc-if value="{{r.lent}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{r.lentLabel}}" title="{{r.lentLabel}}" style="flex: none; width: 14px; height: 14px"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{r.lent}}" size="14" hint-size="14px,14px"></dc-import></span></sc-if>
                 <sc-if value="{{r.hover}}" hint-placeholder-val="{{ false }}"><span class="tree-hover" style="flex: none; font-size: 12px; color: var(--fg-subtle)">{{r.hover}}</span></sc-if>
-                <sc-if value="{{r.extra}}" hint-placeholder-val="{{ false }}"><span class="tree-rest" style="flex: none; max-width: {{r.extraMax}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; {{r.extraStyle}}">{{r.extra}}</span></sc-if>
+                <sc-if value="{{r.extra}}" hint-placeholder-val="{{ false }}"><span class="{{r.extraClass}}" style="flex: none; max-width: {{r.extraMax}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; {{r.extraStyle}}">{{r.extra}}</span></sc-if>
                 <sc-if value="{{r.tail}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{r.tailLabel}}" style="flex: none; {{r.tailColor}}"><svg width="27" height="14" viewBox="0 0 27 14" fill="currentColor" aria-hidden="true" style="display: block"><path d="{{r.tail}}"></path></svg></span></sc-if>
                 <sc-if value="{{r.chevron}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-left: 20px"><path d="{{r.chevronIcon}}"></path></svg></sc-if>
                 <!-- What the agent does, the same four states as in herdr-app: a red dot, a green dot, a ring, and moving dots while it works. A Space that hides one that needs you has the red dot too (rule M4) -->
@@ -352,7 +352,6 @@ class Component extends DCLogic {
     // off = Workspaces turned off in Labs; solo = only the Personal Workspace; shared = there are shared Workspaces
     const workspacesMode = this.props.workspaces ?? 'solo';
     const icons = {
-      trash: 'M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2',
       retry: 'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5',
       search: 'm21 21-4.3-4.3M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0', layers: 'm12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5',
       page: 'M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 9h6M9 13h6',
@@ -530,10 +529,10 @@ class Component extends DCLogic {
         nameStyle: 'flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + tone + ';' + (o.computer ? ' font-size: 11px;' : ''),
         rowStyle: 'position: relative; min-height: ' + (o.computer ? 26 : o.under ? 44 : level > 1 ? 28 : 30) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: ' + (level > 1 ? 8 : 9) + 'px; padding: 0 10px 0 ' + inset[level] + 'px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg);' + (keys === 'sidebar' && name === 'Computer slowdown check' ? ' box-shadow: inset 0 0 0 2px var(--line-focus);' : ''),
         wrapStyle: 'position: relative; flex: none;' + (o.last ? ' margin-bottom: 4px;' : ''),
-        lent: inbox.lent?.[name] ?? '', lentLabel: inbox.lent?.[name] ? 'Lent to ' + (inbox.lentTo ?? 'PR acceptance') : '', extra: o.extra ?? '', extraMax: o.extraMax ?? '84px', chevron: !!o.computer && !o.off && !o.bare, chevronIcon: o.shut ? icons.chevron : icons.chevronDown, hover: o.hover ?? '', unread: !!o.unread,
+        lent: inbox.lent?.[name] ?? '', lentLabel: inbox.lent?.[name] ? 'Lent to ' + (inbox.lentTo ?? 'PR acceptance') : '', extra: o.extra ?? '', extraMax: o.extraMax ?? '84px', extraClass: o.state ? '' : 'tree-rest', chevron: !!o.computer && !o.off && !o.bare, chevronIcon: o.shut ? icons.chevron : icons.chevronDown, hover: o.hover ?? '', unread: !!o.unread,
         state: o.waiting ? 'needs' : o.state ? { needs: 'needs', work: 'working', done: 'done', idle: 'idle' }[kind] ?? '' : '', isSnoozed: kind === 'snoozed',
         hasMenu: inbox.menu === name, menuAt: o.menuUp ? 'bottom: 26px' : 'top: 26px',
-        retry: o.retry ?? '', hasAdd: !!o.add && !o.off, addLabel: o.add ?? '', addClass: o.computer ? 'tree-add tree-add-on' : 'tree-add', addRight: o.computer && !o.bare ? '24px' : '4px', addIcon: o.agent && !o.computer ? icons.trash : icons.plus, addPopup: null, addExpanded: null, addClick: null
+        retry: o.retry ?? '', hasAdd: !!o.add && !o.off, addLabel: o.add ?? '', addClass: o.computer ? 'tree-add tree-add-on' : 'tree-add', addRight: o.computer && !o.bare ? '24px' : '4px', addIcon: icons.plus, addPopup: null, addExpanded: null, addClick: null
       };
     };
 
@@ -660,12 +659,12 @@ class Component extends DCLogic {
     if (botAdd) bots.unshift({ name: botAdd[2], bot: [botAdd[0], botAdd[1]] });
     const quietBots = new Set(bots.filter((b) => b.off || b.paused).map((b) => b.name));
 
-    // Agents: Pinned, then by state (agentSort need) or by Space. The four states are always there in one order, so nothing appears and disappears; an empty one says 0 and has nothing to fold. Every group has the same head, lighter than the name of the section, and only the rows say the state with a mark (decision 0195). Idle starts folded. Agents on a reminder have a group while there are any. Idle agents that no tab shows, and those done for more than a day, are the last group, folded and not in the total (decision 0184). Plain terminals are not agents: they are panes and tabs
+    // Agents: Pinned, then by state (agentSort need) or by Space. The states have one order. Done shows only while an agent is in it; the others stay, and an empty one says 0 and has nothing to fold (decision 0231). Every group has the same head, lighter than the name of the section, and only the rows say the state with a mark (decision 0195). Idle starts folded, and only a person folds or opens a group. Agents on a reminder have a group while there are any. Idle agents that no tab shows, and those done for more than a day, are the last group, folded and not in the total (decision 0184). Plain terminals are not agents: they are panes and tabs
     const agentRow = ([name, o]) => {
       const kids = (helpers[name] ?? []).filter(() => current === name || helpers[name].some(([h]) => h === current));
       const bot = botDefs.find(([b]) => b === o.at);
       const { icon, extra, ...rest } = o;
-      return [row(name, { ...rest, ...(icon ? { icon } : {}), ...(bot ? { bot: [bot[1], bot[2]] } : {}), state: true, quiet: o.kind === 'idle', menuUp: o.kind !== 'needs', under: agentSort === 'space' && !pins.has(name) ? '' : o.at, extra: o.time ?? '', ...(bot ? {} : { add: 'Delete' }), tip: name }),
+      return [row(name, { ...rest, ...(icon ? { icon } : {}), ...(bot ? { bot: [bot[1], bot[2]] } : {}), state: true, quiet: o.kind === 'idle', menuUp: o.kind !== 'needs', under: agentSort === 'space' && !pins.has(name) ? '' : o.at, extra: o.time ?? '', tip: name }),
         ...kids.map(([h, kind]) => row(h, { kind, state: true, agent: 'codex', level: 3 }))];
     };
     const agentSort = this.props.agentSort ?? 'need';
@@ -676,13 +675,13 @@ class Component extends DCLogic {
     const loose = listed.filter(([name]) => !pins.has(name));
     const stateOf = ([name, o]) => snoozed.has(name) ? 'Snoozed' : { needs: 'Needs you', done: 'Done', work: 'Working' }[o.kind] ?? 'Idle';
     const places = [...computers.flatMap(([, , spaces]) => spaces), ...bots.map((b) => b.name)];
-    const agentGroups = (agentSort === 'space' ? places.map((at) => [at, loose.filter(([, o]) => o.at === at)]) : ['Needs you', 'Working', 'Done', 'Snoozed', 'Idle'].map((state) => [state, loose.filter((t) => stateOf(t) === state)]));
-    const always = ['Needs you', 'Working', 'Done', 'Idle'];
+    const agentGroups = (agentSort === 'space' ? places.map((at) => [at, loose.filter(([, o]) => o.at === at)]) : ['Needs you', 'Done', 'Working', 'Snoozed', 'Idle'].map((state) => [state, loose.filter((t) => stateOf(t) === state)]));
+    const always = ['Needs you', 'Working', 'Idle'];
     const list = 'flex: none; display: flex; flex-direction: column; gap: 1px; margin-top: 12px;';
     const head = 'flex: none; display: flex; align-items: center; padding: 0 4px 0 9px; font-size: 12px; line-height: 16px; height: ';
     const group = (title, rows, o) => ({ title, rows, says: '', problem: '', problemAction: '', problemNote: '', hasHead: true, folds: false, shut: false, count: '', label: '', total: '', note: '', tail: '', none: false, labelStyle: '', foldIcon: icons.chevronDown, expanded: 'true', addLabel: '', addHref: '#', addIcon: icons.plus, addPopup: null, filter: '', filterDot: '', headStyle: head + '26px; font-weight: 600; color: var(--fg-muted);', style: list, ...o });
     const stateGroup = ([label, members], i) => {
-      const shut = label === 'Idle' || label === 'Without a tab' ? !unfolded.has(label) && !members.some(([name]) => name === current) : folded.has(label);
+      const shut = label === 'Idle' || label === 'Without a tab' ? !unfolded.has(label) : folded.has(label);
       const none = !members.length;
       return group('', shut ? [] : members.flatMap(agentRow), { folds: !none, none, label, count: String(members.length), shut, expanded: String(!shut), foldIcon: shut ? icons.chevron : icons.chevronDown, ...(shut ? tail(members.filter(([name]) => !snoozed.has(name))) : {}),
         labelStyle: 'font-weight: 400; color: var(--fg-subtle);', headStyle: head.replace('0 4px 0 9px', '0 10px 0 9px') + '26px;', style: list.replace('12px', i ? '4px' : '0') });

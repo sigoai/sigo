@@ -10,6 +10,7 @@ const openSidebar = async () => {
   return app;
 };
 const agent = (terminalId: string) => `id:sidebar-row-agent:terminal:local:core:${terminalId}`;
+const METRICS = "id:sidebar-row-agent:terminal:tokyo:core:metrics";
 const SPACE = "id:sidebar-row-space:local:core-fixture:space-1";
 const bar = "id:sidebar-selection";
 const cancel = async (app: App) => {
@@ -22,13 +23,19 @@ const clickWith = async (app: App, key: string, target: string) => {
   await app.keyboard.up(key);
 };
 
-test("sidebar selection: the time of an agent gives way to Delete under the pointer", async () => {
+test("sidebar selection: an agent keeps its time under the pointer and is deleted from its menu", async () => {
   const app = await openSidebar();
-  const trash = "id:sidebar-delete-agent:terminal:local:core:review";
+  const time = "id:sidebar-extra-agent:terminal:local:core:review";
+  await app.waitFor(time);
+  await app.hover(SPACE);
+  await app.waitFor("id:sidebar-add-space:local:core-fixture:space-1");
   await app.hover(agent("review"));
-  await app.waitFor(trash);
-  expect(app.shows("id:sidebar-extra-agent:terminal:local:core:review")).toBe(false);
-  await app.press(trash);
+  // The pointer has moved on once the `+` of the Space is gone.
+  await app.waitUntil(() => !app.shows("id:sidebar-add-space:local:core-fixture:space-1"));
+  expect(app.shows(time)).toBe(true);
+  expect(app.shows("label:Delete Review MR 769")).toBe(false);
+  await app.rightClick(agent("review"));
+  await app.chooseMenuItem("Delete…");
   await app.waitFor("Delete Review MR 769?");
   const lost = "It is still working. What it shows is lost, and the files it changed stay.";
   expect(app.shows(lost)).toBe(true);
@@ -39,7 +46,7 @@ test("sidebar selection: several agents are deleted after one question", async (
   const app = await openSidebar();
   await app.press(agent("t1"));
   await app.waitFor("label:Last action: openTarget local:core:t1");
-  await clickWith(app, "shift", agent("audit"));
+  await clickWith(app, "shift", METRICS);
   await app.waitFor("5 selected");
   expect(app.shows("label:Last action: openTarget local:core:t1")).toBe(true);
   // The Space in front still says where you are.
@@ -47,7 +54,7 @@ test("sidebar selection: several agents are deleted after one question", async (
   await clickWith(app, "cmd", agent("slow"));
   await app.waitFor("4 selected");
   expect(app.accessibility(agent("slow"))?.selected).toBe(false);
-  await clickWith(app, "cmd", "id:sidebar-row-agent:terminal:tokyo:core:metrics");
+  await clickWith(app, "cmd", METRICS);
   await app.waitFor("3 selected");
 
   await app.rightClick(agent("review"));

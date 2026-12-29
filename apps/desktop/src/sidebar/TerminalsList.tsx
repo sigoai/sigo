@@ -136,7 +136,7 @@ export function TerminalsList(props: TerminalsListProps) {
   const selection = createAgentSelection(
     () =>
       groups()
-        .filter((group) => isGroupOpen(group, folds(), front.agent()))
+        .filter((group) => isGroupOpen(group, folds()))
         .flatMap((group) => groupRows(group, front.agent())),
     front.has,
   );
@@ -249,7 +249,6 @@ export function TerminalsList(props: TerminalsListProps) {
           onOpen={open}
           onFold={foldRow}
           onAdd={menus.add}
-          onDelete={(one) => menus.remove([one])}
           onRetry={({ target }) => {
             if (target.kind === "computer") retryUnreachable(target.computer);
           }}

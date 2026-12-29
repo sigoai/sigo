@@ -88,8 +88,8 @@ test("agents of every connected computer share the groups, pinned ones first", (
   expect(view.groups.map(({ group }) => group)).toEqual([
     "pinned",
     "attention",
-    "active",
     "done",
+    "active",
     "snoozed",
     "idle",
   ]);

@@ -159,7 +159,7 @@ function groups(
   const agents = collectAgents({ computers: spaces.computers, inbox });
   // As the list draws them.
   return buildAgentGroups(agents, { sort: "need", nowMs: 0, ...options }).map((group) => {
-    const open = isGroupOpen(group, folds, front.agent);
+    const open = isGroupOpen(group, folds);
     return Object.assign({}, group, {
       open,
       tail: open ? null : group.tail,
@@ -498,8 +498,8 @@ test("sidebar agents: every agent once, by what needs you, without plain termina
   expect(listed.map((group) => [group.label, group.count, group.rows.map(says)])).toEqual([
     ["Pinned", 1, ["sigo · t6 (working)"]],
     ["Needs you", 1, ["sigo · t3 (needs)"]],
-    ["Working", 1, ["sigo · t1 (working)"]],
     ["Done", 1, ["web · t5 (done)"]],
+    ["Working", 1, ["sigo · t1 (working)"]],
     ["Snoozed", 1, ["web · t4 (snoozed)"]],
     ["Idle", 1, []],
   ]);
@@ -512,7 +512,7 @@ test("sidebar agents: every agent once, by what needs you, without plain termina
   ]);
 });
 
-test("sidebar agents: a folded group has the tail, and Idle opens for the agent in front", () => {
+test("sidebar agents: a folded group has the tail, and only a person opens Idle", () => {
   const spaces = makeSpaces({ "space-1": ["t1", "t2", "t3", "t4"].map((id) => terminal(id)) });
   const inbox = inboxOf([
     entry("t1", "Needs you"),
@@ -528,12 +528,14 @@ test("sidebar agents: a folded group has the tail, and Idle opens for the agent 
   const idle = (over: Partial<GroupsOptions>) =>
     groups(spaces, inbox, over).find((one) => one.state === "idle");
   expect(idle({})?.open).toBe(false);
-  expect(idle({ front: at("t4") })?.rows.map((row) => row.name)).toEqual(["t4"]);
-  const shut = { unfolded: new Set<string>(), folded: new Set(["group:idle"]) };
-  expect(idle({ front: at("t4"), folds: shut })?.open).toBe(false);
+  expect(idle({ front: at("t4") })?.open).toBe(false);
+  const opened = { unfolded: new Set(["group:idle"]), folded: new Set<string>() };
+  for (const front of [NOWHERE, at("t2"), at("t4")]) {
+    expect(idle({ front, folds: opened })?.rows.map((row) => row.name)).toEqual(["t4"]);
+  }
 });
 
-test("sidebar agents: the four states stay while nobody is in them, but not without any agent", () => {
+test("sidebar agents: all states but Done stay while nobody is in them, but not without any agent", () => {
   const spaces = makeSpaces({ "space-1": [terminal("t1")] });
   const inbox = inboxOf([entry("t1", "In progress")]);
   const counts = (list: ReturnType<typeof groups>) =>
@@ -541,7 +543,6 @@ test("sidebar agents: the four states stay while nobody is in them, but not with
   expect(counts(groups(spaces, inbox))).toEqual([
     ["Needs you", 0, null],
     ["Working", 1, null],
-    ["Done", 0, null],
     ["Idle", 0, null],
   ]);
   expect(counts(groups(spaces, inbox, { sort: "space" }))).toEqual([["sigo", 1, null]]);
@@ -564,16 +565,15 @@ test("sidebar agents: what a closed tab left over is the last group, folded and 
   expect(listed().map((group) => [group.label, group.count])).toEqual([
     ["Pinned", 1],
     ["Needs you", 1],
-    ["Working", 0],
     ["Done", 1],
+    ["Working", 0],
     ["Idle", 1],
     ["Without a tab", 2],
   ]);
   expect(listed().at(-1)?.key).toBe(WITHOUT_TAB_GROUP);
   expect(listed().at(-1)?.open).toBe(false);
   expect(listed({ sort: "space" }).at(-1)?.key).toBe(WITHOUT_TAB_GROUP);
-  // The one in front is never out of sight.
-  expect(listed({ front: at("idle") }).at(-1)?.open).toBe(true);
+  expect(listed({ front: at("idle") }).at(-1)?.open).toBe(false);
 });
 
 test("sidebar agents: one is left over only where the tabs are listed", () => {
@@ -641,7 +641,6 @@ test("sidebar agents: what cannot be reached is idle, and what a Bot works on is
   expect(groups(spaces, inbox).map((group) => [group.label, group.count, group.tail])).toEqual([
     ["Needs you", 0, null],
     ["Working", 0, null],
-    ["Done", 0, null],
     ["Idle", 1, null],
   ]);
 });

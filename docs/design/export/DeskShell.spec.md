@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:90af94706a34db5b`
+- Source hash: `sha256:6b2d3fd1d93eaa75`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -498,7 +498,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Open Settings”
 - “Run sigo doctor on MacBook Pro to fix it.”
 - “Your terminals are not affected.”
-- “M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2”
 - “M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5”
 - “m21 21-4.3-4.3M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0”
 - “m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5”
@@ -626,7 +625,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “this computer”
 - “Try”
 - “New in”
-- “Delete”
 - “SIGO-19 mobile forms”
 - “SIGO-20 mobile overlays”
 - “SIGO-21 mobile display”

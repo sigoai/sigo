@@ -46,7 +46,7 @@ function AgentGroup(
   },
 ) {
   const group = props.group;
-  const open = computed(() => isGroupOpen(group(), props.folds(), props.front()));
+  const open = computed(() => isGroupOpen(group(), props.folds()));
   return (
     <View
       testID={`sidebar-${group().key}`}

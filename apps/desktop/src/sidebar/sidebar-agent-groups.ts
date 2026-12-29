@@ -46,28 +46,26 @@ export const WITHOUT_TAB_GROUP = "group:without-tab";
 
 const DAY_MS = 86_400_000;
 
-/** All but Snoozed stay while nobody is in them, so nothing jumps (decision 0195). */
+/** What waits for a person comes first (decision 0231). */
 const STATE_GROUPS: readonly (readonly [SidebarRowState, string])[] = [
   ["needs", AGENT_STATE_WORDS.needs],
-  ["working", AGENT_STATE_WORDS.working],
   ["done", AGENT_STATE_WORDS.done],
+  ["working", AGENT_STATE_WORDS.working],
   ["snoozed", "Snoozed"],
   ["idle", AGENT_STATE_WORDS.idle],
 ];
+
+/** These stay while nobody is in them, so the list does not jump. */
+const LASTING_GROUPS: ReadonlySet<string> = new Set(["group:needs", "group:working", "group:idle"]);
 
 /** `front` is the row key of the agent in front, or empty. */
 function familyInFront({ row, helpers }: SidebarAgentFamily, front: string): boolean {
   return front !== "" && [row, ...helpers].some(({ key }) => key === front);
 }
 
-/** Idle waits folded unless the agent in front is in it. What a person did wins. */
-export function isGroupOpen(
-  { key, state, families }: SidebarAgentGroup,
-  folds: SidebarFolds,
-  front: string,
-): boolean {
-  const byItself = state !== "idle" || families.some((family) => familyInFront(family, front));
-  return isOpen(folds, key, byItself);
+/** Idle starts folded. Only a person changes that, never what is in front (decision 0231). */
+export function isGroupOpen({ key, state }: SidebarAgentGroup, folds: SidebarFolds): boolean {
+  return isOpen(folds, key, state !== "idle");
 }
 
 /** The rows of an open group. */
@@ -136,8 +134,7 @@ export function buildAgentGroups(
     members: readonly SidebarAgent[],
     state: SidebarRowState | null = null,
   ): readonly SidebarAgentGroup[] => {
-    const stays = key === `group:${state}` && state !== "snoozed";
-    if (members.length === 0 && !stays) return [];
+    if (members.length === 0 && !LASTING_GROUPS.has(key)) return [];
     const withPlace =
       options.sort === "need" || key === "group:pinned" || key === WITHOUT_TAB_GROUP;
     return [

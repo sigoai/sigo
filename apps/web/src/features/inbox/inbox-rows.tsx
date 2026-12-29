@@ -28,8 +28,9 @@ import { entryFolder, type AccountInboxView, type InboxListGroup } from "./inbox
 // Space under it, 26px rows for helpers. A row opens its terminal, where the agent is answered.
 
 const META = "text-label text-fg-subtle";
+/** The time and the state stay under the pointer (decision 0230). They give way to the button for the keyboard. */
 const HIDDEN_BY_MENU =
-  "transition-opacity group-focus-within:opacity-0 group-hover:opacity-0 group-has-[[data-state=open]]:opacity-0";
+  "group-has-[button:focus-visible]:opacity-0 group-has-[button[data-state=open]]:opacity-0";
 
 export function rowKey({ environmentId, coreId, terminalId }: TerminalReference) {
   return `${environmentId}:${coreId}:${terminalId}`;
@@ -184,7 +185,7 @@ function EntryRow({
           <span className={cn("flex-none", META, HIDDEN_BY_MENU)}>{elapsed(entry.since, now)}</span>
           <StatusDot status={entry.group} pingKey={key} spin className={HIDDEN_BY_MENU} />
         </Link>
-        <div className="pointer-events-none absolute right-1 group-focus-within:pointer-events-auto group-hover:pointer-events-auto">
+        <div className="pointer-events-none absolute right-1">
           <EntryMenuButton entry={entry} onMark={onMark} />
         </div>
       </div>

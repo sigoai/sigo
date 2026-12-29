@@ -51,8 +51,7 @@ function ApprovalRow({
 }
 
 /** Groups that are there while they are empty too, so nothing moves when the first agent comes. */
-const ALWAYS: ReadonlySet<InboxListGroup> = new Set(["attention", "active", "done", "idle"]);
-const FOLDED_AT_FIRST: ReadonlySet<InboxListGroup> = new Set(["idle", "snoozed"]);
+const ALWAYS: ReadonlySet<InboxListGroup> = new Set(["attention", "active", "idle"]);
 
 /**
  * Who works in the terminals of every computer that trusts this browser, by state. What a Bot works on is with the
@@ -105,8 +104,8 @@ export function Agents({
           const requests = group === "attention" ? approvals : [];
           const count = rows.length + requests.length;
           if (count === 0 && (nobody || !ALWAYS.has(group))) return null;
-          const inFront = rows.some(({ entry }) => rowKey(entry.reference) === currentKey);
-          const open = folds.get(group) ?? (inFront || !FOLDED_AT_FIRST.has(group));
+          // Only a person changes how a group is folded, never what is in front (decision 0231).
+          const open = folds.get(group) ?? group !== "idle";
           return (
             <InboxGroup
               key={group}
