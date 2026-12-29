@@ -652,6 +652,8 @@ async fn cursor_invalidates_on_model_switch_soul_edit_compaction_and_session_err
         r#"#!/bin/sh
 if [ "$1" = "--version" ]; then echo "claude 1.2.3"; exit 0; fi
 if [ "$1" = "auth" ]; then exit 0; fi
+# The model writes no recap, so the checkpoint falls back to the deterministic one.
+case "$*" in *--no-session-persistence*) exit 1 ;; esac
 trace_dir="{trace}"
 n_file="$trace_dir/inv.count"
 n=$(cat "$n_file" 2>/dev/null || echo 0)
@@ -666,7 +668,9 @@ if printf '%s' "$*" | grep -q -- '--resume sess_4'; then
   exit 1
 fi
 
-echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
+long=""
+if [ "$n" = 3 ]; then long=$(printf '%065000d' 0); fi
+echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'"}}'
 "#,
         trace = trace_dir.display()
     );
@@ -754,7 +758,8 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
     assert!(log2.contains("--model claude-opus-4-5"));
     assert!(log2.contains("<system>"));
 
-    // 2. Edit SOUL.md -> MUST invalidate sess_2 and re-seed with new soul!
+    // 2. Edit SOUL.md -> MUST invalidate sess_2 and re-seed with new soul! The reply fills the
+    //    16,000 tokens that a compaction keeps, so the turns before it can be compacted.
     let _: SaveBotDocumentResponse = client
         .rpc()
         .unary(
