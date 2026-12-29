@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:6c2b107c1d137422`
+- Source hash: `sha256:f62abc4f24c2f3ce`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -465,7 +465,7 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 
 ## Shared components
 
-- **DeskShell** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, bots=populated, workspaces={{shellWorkspaces}}, workspaces-active=true, workspace-open={{barWorkspace}})
+- **DeskShell** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true)
 - **DeskWorkspaceBar** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, tab=tasks, menu={{barMenu}}, workspace={{barWorkspace}}, primary={{barPrimary}}, offline={{barOffline}}, sync={{barSync}}, guest={{guest}})
 - **StatusPicker** (theme={{theme}}, state=filter, placed=true)
 - **AssigneePicker** (theme={{theme}}, state=filter, placed=true)

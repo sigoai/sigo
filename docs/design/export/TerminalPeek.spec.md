@@ -3,7 +3,7 @@
 # Desktop · Workbench · Terminal peek (TerminalPeek)
 
 - Source: [TerminalPeek.dc.html](../TerminalPeek.dc.html)
-- Source hash: `sha256:943413c303c7f340`
+- Source hash: `sha256:3623565bf8fd5f04`
 - Page title: Desktop · Terminal preview
 - Group: Desktop / Web
 - Preview size: 1440 × 900

@@ -20,7 +20,7 @@ body{margin:0}
   <!-- One Task: what has to be done, what came of it, and one next step. width=narrow draws a window of 1100px, small one of 720px, on the same canvas -->
   <div style="{{windowStyle}}">
   <div style="{{shellWrap}}">
-    <dc-import name="DeskShell" width="{{shellWidth}}" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="shared" workspaces-active="true" workspace-page="tasks" inbox="{{inbox}}" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskShell" width="{{shellWidth}}" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="shared" workspaces-active="true" inbox="{{inbox}}" hint-size="100%,900px"></dc-import>
   </div>
   <!-- The ground over the shell's panes, so they do not show around the Workspace card -->
   <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: {{ground}}; background: var(--surface-ground)"></div>
@@ -331,7 +331,7 @@ class Component extends DCLogic {
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
       windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (narrow || small ? 'width: ' + (small ? 720 : 1100) + 'px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
-      shellWidth: small ? 'narrow' : 'wide', ground: small ? '72px' : '304px', left: small ? '72px' : '304px', shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (small ? '' : ' isolation: isolate;'), headPad: small ? '54px' : '10px',
+      shellWidth: small ? 'narrow' : 'wide', ground: small ? '0' : '264px', left: small ? '8px' : '264px', shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (small ? '' : ' isolation: isolate;'), headPad: small ? (this.props.platform === 'web' ? '46px' : '118px') : '10px',
       // The sidebar agrees with the page: Iris has a red dot only while it asks or its result waits for you
       // While Iris works it has the gray mark and is not counted
       inbox: ['running', 'changes'].includes(phase) ? { running: ['Iris'] } : { answered: WORK || LOOSE || PARENT && !allDone || ['question', 'reviewer'].includes(phase) && state !== 'answered' || !hasPage ? [] : ['Add an index to the orders table'] },

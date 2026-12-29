@@ -17,8 +17,8 @@ body{margin:0}
 .xs{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font:13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
 .xs button{margin:0;border:0;font:inherit}
 .xs-shell{position:absolute;inset:0;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);isolation:isolate}
-.xs-ground{position:absolute;inset:0 0 0 304px;background:var(--surface-ground)}
-.xs-card{position:absolute;z-index:2;inset:8px 8px 8px 304px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:0 0 0 .5px var(--line)}
+.xs-ground{position:absolute;inset:0 0 0 264px;background:var(--surface-ground)}
+.xs-card{position:absolute;z-index:2;inset:8px 8px 8px 264px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:0 0 0 .5px var(--line)}
 .xs-bar{height:44px;flex:none;box-sizing:border-box;display:flex;align-items:center;gap:4px;padding:0 10px}
 .xs-bar h1{margin:0 6px 0 4px;font-size:14px;line-height:20px;font-weight:600;white-space:nowrap}
 .xs-place{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--fg-subtle)}
@@ -65,7 +65,7 @@ body{margin:0}
 .xs-toast button.x{width:28px;justify-content:center;padding:0;color:var(--fg-muted)}
 .xs-toast kbd{font:inherit;font-size:11px;font-weight:400;color:var(--fg-subtle)}
 /* An agent asks or has something to show: a card at the bottom of its own pane, one look for every such card (rule M7) */
-.xs-ask{position:absolute;z-index:6;left:316px;bottom:20px;width:625px;box-sizing:border-box;display:flex;gap:18px;padding:18px 18px 16px 20px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-composer)}
+.xs-ask{position:absolute;z-index:6;left:276px;bottom:20px;width:653px;box-sizing:border-box;display:flex;gap:18px;padding:18px 18px 16px 20px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-composer)}
 .xs-ask h2{margin:0;font-size:16px;line-height:24px;font-weight:600}
 .xs-ask p{margin:3px 0 0;color:var(--fg-muted)}
 .xs-ask .xs-thumb{width:152px;height:96px}
@@ -76,9 +76,9 @@ body{margin:0}
 /* A 720px window (rule M15): the sidebar is folded, and its button and the window controls stand before the title */
 .xs.narrow{width:720px;box-shadow:var(--elevation-modal),0 0 0 .5px var(--line-hair)}
 .narrow .xs-shell{isolation:auto}
-.narrow .xs-ground{left:72px}
-.narrow .er{left:72px}
-.narrow .xs-bar{padding-left:48px}
+.narrow .xs-ground{left:0}
+.narrow .er{left:8px}
+.narrow .xs-bar{padding-left:112px}
 .er-page{position:relative;flex:1;min-height:0;overflow:hidden;background:var(--surface-pane)}
 .er-find{top:46px;right:12px;height:44px;display:flex;align-items:center;gap:4px;padding:0 8px 0 14px}
 .er-new{left:50%;bottom:14px}
@@ -99,7 +99,7 @@ body{margin:0}
 </helmet>
 <div class="{{themeClass}}" style="height: 900px; background: var(--surface-ground)">
 <div class="{{windowClass}}">
-  <div class="{{shellClass}}"><dc-import name="DeskShell" width="{{width}}" theme="{{theme}}" focus="{{focus}}" current="{{current}}" inbox="{{inbox}}" offline-machine="{{away}}" explainer-entry="{{entry}}" workspaces="shared" workspaces-active="{{fromWorkspace}}" workspace-page="explainers" panes="{{panes}}" grid="{{grid}}" hint-size="100%,900px"></dc-import></div>
+  <div class="{{shellClass}}"><dc-import name="DeskShell" width="{{width}}" theme="{{theme}}" focus="{{focus}}" current="{{current}}" inbox="{{inbox}}" offline-machine="{{away}}" explainer-entry="{{entry}}" workspaces="shared" workspaces-active="{{fromWorkspace}}" panes="{{panes}}" grid="{{grid}}" hint-size="100%,900px"></dc-import></div>
   <sc-if value="{{standalone}}" hint-placeholder-val="{{ true }}"><div class="xs-ground" aria-hidden="true"></div></sc-if>
 
   <sc-if value="{{readyCard}}" hint-placeholder-val="{{ false }}"><!-- It never takes the focus, and leaves when the terminal is used again -->

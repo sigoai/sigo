@@ -19,7 +19,7 @@ body{margin:0}
   <dc-import name="DeskShell" theme="{{theme}}" bots="{{bots}}" inbox="{{inbox}}" panes="{{panes}}" work-empty="{{workEmpty}}" work-notice="{{notice}}" hint-size="100%,900px"></dc-import>
   <sc-if value="{{loading}}" hint-placeholder-val="{{ true }}">
     <!-- The page's own shape (rule M10): a title row and lines of text, in the split that was open last -->
-    <div aria-hidden="true" style="position: absolute; z-index: 1; top: 8px; right: 8px; bottom: 8px; left: 304px; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px; background: var(--surface-ground)">
+    <div aria-hidden="true" style="position: absolute; z-index: 1; top: 8px; right: 8px; bottom: 8px; left: 264px; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px; background: var(--surface-ground)">
       <sc-for list="{{bones}}" as="b" hint-placeholder-count="2">
         <div style="{{b.style}}"><sc-for list="{{b.bars}}" as="w" hint-placeholder-count="5"><span style="{{w}}"></span></sc-for></div>
       </sc-for>

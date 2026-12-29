@@ -69,10 +69,6 @@ _Avoid_: Local web, Companion page, localhost page
 The workbench in a browser, opened after signing in to an account. It reaches every computer through the relay, including the one the browser runs on, so it is never a **Local workbench**. It is not a **Web surface**, and the Desktop app never hosts it ([ADR-0098](./docs/adr/0098-web-workbench-through-the-relay.md)).
 _Avoid_: Browser workbench, Web terminal, Web client
 
-**Place**:
-One of the three parts of the workbench: Bots, Terminals, or Workspaces. Each has its own list and opens where it was left. The word is for documents and code and never appears in product copy ([Design Decision 0227](./docs/design/decisions/0227-a-navigation-with-three-places.md)).
-_Avoid_: Section, tab, destination; place for a Space or a computer
-
 **Web surface**:
 One Web page (a Workspace, Task, Document, Bot, or Explainer) hosted inside the Desktop app beside the workbench, sharing the Desktop app's account session and theme. Desktop Settings are fully native and never use a Web surface ([ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)).
 _Avoid_: Workspaces webview, embedded web, web tab
@@ -289,7 +285,7 @@ The cross-computer list of agents grouped in priority order: `Pinned`, `Needs yo
 _Avoid_: Pending items (as the name of the Inbox view or notification channel)
 
 **Home**:
-The first tab of the phone and tablet app: what waits for me, the longest wait as a card that is answered there. The workbench has no Home: it opens on **Bots**, and each **Place** has the number of what needs me there ([Design Decision 0177](./docs/design/decisions/0177-the-phone-follows-the-same-line.md), [Design Decision 0227](./docs/design/decisions/0227-a-navigation-with-three-places.md)).
+The first tab of the phone and tablet app: what waits for me, the longest wait as a card that is answered there. The desktop app has no Home: its sidebar lists what needs me under `Agents` ([Design Decision 0177](./docs/design/decisions/0177-the-phone-follows-the-same-line.md), [Design Decision 0179](./docs/design/decisions/0179-tabs-on-top-places-and-agents.md)).
 _Avoid_: Dashboard, Start page, Bot home (that is the panel of one Bot)
 
 **Done**:
@@ -628,7 +624,7 @@ _Avoid_: Dependency, reference, outdated (as a state of an Explainer)
 ### Bots
 
 **Bot**:
-A persistent digital teammate of one person, who needs no account for it, with a name, avatar, soul (`SOUL.md`), and bot memory (`MEMORY.md`), running on one of its owner's environments (local or cloud), added to a Workspace when a Task there is first assigned to it. It supervises the work on the Tasks assigned to it: it dispatches them to agents, answers for its owner, checks results, and asks for decisions on the Task. With its owner it has a **Main conversation** for what spans Tasks, a **Task conversation** on each Task assigned to it, and any **Side conversations** the owner starts. Sigo makes a person's first Bot on a computer the first time one is needed ([Design Decision 0049](./docs/design/decisions/0049-bot-model.md); [ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md) and [ADR-0118](./docs/adr/0118-a-bot-from-the-first-use-and-trust-in-steps.md), not implemented yet).
+A persistent digital teammate owned by one account, with a name, avatar, soul (`SOUL.md`), and bot memory (`MEMORY.md`), running on one of its owner's environments (local or cloud), added to a Workspace when a Task there is first assigned to it. It supervises the work on the Tasks assigned to it: it dispatches them to agents, answers for its owner, checks results, and asks for decisions on the Task. With its owner it has a **Main conversation** for what spans Tasks, a **Task conversation** on each Task assigned to it, and any **Side conversations** the owner starts. Sigo makes a person's first Bot on a computer the first time one is needed ([Design Decision 0049](./docs/design/decisions/0049-bot-model.md); [ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md) and [ADR-0118](./docs/adr/0118-a-bot-from-the-first-use-and-trust-in-steps.md), not implemented yet).
 _Avoid_: Local bot, cloud bot (as distinct bot types), robot, owner bot
 
 **Bot conversation**:

@@ -26,9 +26,9 @@ body{margin:0}
 </helmet>
 <!-- A link into a Workspace the person is not in, or no longer in. Before they are let in, the page names neither the Workspace nor the thing, so a link that got out gives nothing away (decision 0105) -->
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font: 13px/20px var(--font-sans); -webkit-font-smoothing: antialiased">
-  <div style="position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); isolation: isolate"><dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" workspaces="shared" workspaces-active="true" workspace-open="none" hint-size="100%,900px"></dc-import></div>
-  <div aria-hidden="true" style="position: absolute; inset: 0 0 0 304px; background: var(--surface-ground)"></div>
-  <main class="na-main" style="left: 304px" aria-label="{{place}}">
+  <div style="position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); isolation: isolate"><dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" workspaces="shared" workspaces-active="true" hint-size="100%,900px"></dc-import></div>
+  <div aria-hidden="true" style="position: absolute; inset: 0 0 0 264px; background: var(--surface-ground)"></div>
+  <main class="na-main" aria-label="{{place}}">
     <header class="na-top"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5"></path></svg>{{place}}</header>
     <section class="na" aria-labelledby="na-title">
       <h1 id="na-title">{{title}}</h1>

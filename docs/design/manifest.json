@@ -121,6 +121,12 @@
           "state": {},
           "what": "The menus open one at a time as native macOS menus. A computer has no Rename.",
           "reason": "Desktop menus are native macOS menus, so they float over terminals and Web content without moving them (decision 0156). A computer takes its name from the system, and Sigo has no call that changes it."
+        },
+        {
+          "state": {},
+          "what": "The menu of the Bots label has New Bot, and Show hidden Bots while a Bot is hidden.",
+          "reason": "The board draws New Bot and Hide from sidebar. Hide from sidebar acts on one Bot, so it is on the row of each Bot, and the label is the only place left to bring Bots back once all of them are hidden.",
+          "ticket": "SIGO-1212"
         }
       ]
     },
@@ -751,56 +757,6 @@
       },
       "fixture": "gallery:chat-composer-commands",
       "status": "partial"
-    },
-    {
-      "board": "DeskNavigation",
-      "state": {
-        "place": "bots|terminals|workspaces",
-        "state": "normal|narrow|empty|signedOut"
-      },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "DeskNavigation",
-      "state": {
-        "place": "terminals",
-        "state": "folded|tooltip|narrowList"
-      },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "DeskNavigation",
-      "state": {
-        "place": "bots|terminals|workspaces",
-        "state": "normal|narrow|empty|signedOut"
-      },
-      "platform": "web",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "DeskNavigation",
-      "state": {
-        "place": "terminals",
-        "state": "folded|tooltip|narrowList"
-      },
-      "platform": "web",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "DeskNavigation",
-      "state": {
-        "place": "bots",
-        "state": "noComputer"
-      },
-      "platform": "web",
-      "target": {},
-      "status": "not-started"
     },
     {
       "board": "DeskShell",
@@ -14453,7 +14409,7 @@
     {
       "board": "DeskExplainerList",
       "state": {
-        "view": "mine|older|card-menu|after-delete|recently-deleted|search|empty|workspace"
+        "view": "mine|older|card-menu|after-delete|recently-deleted|shared|search|empty|workspace"
       },
       "platform": "desktop",
       "target": {
@@ -14472,7 +14428,7 @@
         },
         {
           "state": {
-            "view": "mine|older|card-menu"
+            "view": "mine|older|card-menu|shared"
           },
           "what": "Repository metadata and recovery thumbnails",
           "reason": "Publication supplies no repository metadata. Deleted entries use title placeholders because preview access resumes on recovery.",
@@ -14499,7 +14455,7 @@
     {
       "board": "DeskExplainerList",
       "state": {
-        "view": "mine|older|card-menu|after-delete|recently-deleted|search|empty|workspace"
+        "view": "mine|older|card-menu|after-delete|recently-deleted|shared|search|empty|workspace"
       },
       "platform": "web",
       "target": {
@@ -14518,7 +14474,7 @@
         },
         {
           "state": {
-            "view": "mine|older|card-menu"
+            "view": "mine|older|card-menu|shared"
           },
           "what": "Repository metadata and recovery thumbnails",
           "reason": "Publication supplies no repository metadata. Deleted entries use title placeholders because preview access resumes on recovery.",

@@ -7,8 +7,6 @@ date: 2026-12-26
 
 # 0212 The sidebar and Search start with one computer, and a Remote machine folds
 
-> Amended by [0227](./0227-a-navigation-with-three-places.md) (2026-12-28): the filter is in Terminals and no longer narrows Bots.
-
 > 2026-12-26, decided by a maintainer in an interview. Boards: [DeskShell](../DeskShell.dc.html) (`computers`, `machines`), [DeskSidebarMenus](../DeskSidebarMenus.dc.html) and [DeskPalette](../DeskPalette.dc.html) (`range`, `only-elsewhere`).
 
 ## Background

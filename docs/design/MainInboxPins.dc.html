@@ -29,7 +29,7 @@ class Component extends DCLogic {
     // closed: what is folded shows what is inside. This computer: two agents need you and one works; Working: two work; vps-tokyo: one works
     const inbox = {
       pinned: { pins: ['SIGO-13 wrap-up', 'Review MR 769'] },
-      rowMenu: { menu: 'Review MR 769', menuOn: 'pin' },
+      rowMenu: { menu: 'Metrics API', menuOn: 'pin', unfolded: ['vps-tokyo', 'service-api'] },
       reminder: { snoozed: ['Computer slowdown check'] },
       closed: { folded: ['MacBook Pro', 'Working'] }
     }[this.props.state ?? 'pinned'];

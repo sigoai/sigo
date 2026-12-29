@@ -28,7 +28,7 @@ body{margin:0}
 
   <!-- The conversation of the Bot, drawn as on DeskBotChat -->
   <sc-if value="{{talk}}" hint-placeholder-val="{{ false }}">
-    <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 304px; background: var(--surface-ground)"></div>
+    <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
     <main aria-label="PR acceptance" style="{{s.main}}">
       <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 9px; padding: 0 14px">
         <dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="acceptance" size="18" hint-size="18px,18px"></dc-import>
@@ -87,7 +87,7 @@ class Component extends DCLogic {
       s: {
         card: 'overflow: hidden; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-composer' + (is('candidates') ? '-focus' : '') + ');',
         shell: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); isolation: isolate;' + (state in { confirm: 1, neverAsks: 1, cannot: 1 } && platform === 'desktop' ? ' filter: blur(8px);' : ''),
-        main: 'position: absolute; top: 8px; right: 8px; bottom: 8px; left: ' + 304 + 'px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);',
+        main: 'position: absolute; top: 8px; right: 8px; bottom: 8px; left: 264px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);',
         stream: 'width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 20px 20px 24px; display: flex; flex-direction: column; gap: 16px; font-size: 15px; line-height: 24px;',
         mine: 'align-self: flex-end; max-width: 78%; box-sizing: border-box; padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular); overflow-wrap: anywhere;'
       }

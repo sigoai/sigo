@@ -7,8 +7,6 @@ date: 2026-12-15
 
 # 0146 Explainers: announce them in the terminal corner, ask beside what you select, and keep them in the sidebar
 
-> Amended by [0227](./0227-a-navigation-with-three-places.md) (2026-12-28): the list of the sidebar is `My Explainers`, under Workspaces, and has no `Shared with me`.
-
 > 2026-12-15, decided by the agent on delegation from the owner. Revised 2026-12-16 after a full review of the boards requested by the owner: the Peek no longer opens on its own, a new version no longer replaces the page being read, and the two share panels became one. Builds on [ADR-0075](../../adr/0075-explainers.md). Revises [0069](./0069-workspaces-entry-in-sidebar-footer.md), [0076](./0076-workspace-top-bar-tasks-documents-designs.md), and [0123](./0123-projects.md), and extends the Peek of [0081](./0081-files-rail-peek-and-file-pane.md).
 
 ## Background
