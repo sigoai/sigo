@@ -309,7 +309,6 @@ export function DeskSidebar(props: DeskSidebarProps) {
           onOpen={open}
           onFold={foldRow}
           onAdd={menus.add}
-          onDelete={(one) => menus.remove([one])}
           onRetry={({ target }) => {
             if (target.kind === "computer") retryUnreachable(target.computer);
           }}
