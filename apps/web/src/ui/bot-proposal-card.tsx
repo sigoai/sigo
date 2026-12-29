@@ -82,13 +82,13 @@ export function BotProposalCard({
         }
       }}
     >
-      <header className="flex items-center gap-3">
+      <div className="flex items-center gap-3">
         <BotAvatar {...avatar} className="size-9 flex-none" />
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <CardTitle>{title}</CardTitle>
           <p className="m-0 text-pretty wrap-anywhere text-fg-muted">{summary}</p>
         </div>
-      </header>
+      </div>
       <dl className="m-0 mt-3">
         <Row label="Starts">{newBotStartLabel(start)}</Row>
         {uses.map(({ connectorId, service, account, level, signIn }, index) => (
