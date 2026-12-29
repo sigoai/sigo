@@ -13,7 +13,7 @@ use nsh_platform_macos::objc2_app_kit::{
 use nsh_platform_macos::objc2_foundation::{NSNotification, NSNotificationCenter};
 use tokio::sync::watch;
 
-use crate::command_hold::CommandHold;
+use sigo_command_client::CommandHold;
 
 thread_local! {
     /// The monitor lives as long as the app.

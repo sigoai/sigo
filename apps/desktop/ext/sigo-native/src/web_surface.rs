@@ -308,24 +308,12 @@ impl WebSurfaceController {
 
         // A page makes, renames and leaves Workspaces. The list is read again where it can differ.
         let projection = self.projection.clone();
-        let mut surface = self.subscribe();
+        let workspaces = self
+            .surface
+            .follow_workspaces(move || projection.workspaces_changed());
         let shutdown_workspaces = runtime.shutdown_token();
         runtime.spawn_tracked(async move {
-            let shown = |snapshot: &Snapshot| {
-                sigo_web_surface_client::workspace_of_route(&snapshot.active_route)
-            };
-            let mut last = shown(&surface.borrow_and_update());
-            loop {
-                tokio::select! {
-                    () = shutdown_workspaces.cancelled() => break,
-                    changed = surface.changed() => if changed.is_err() { break },
-                }
-                let next = shown(&surface.borrow_and_update());
-                if next != last {
-                    projection.workspaces_changed();
-                    last = next;
-                }
-            }
+            shutdown_workspaces.run_until_cancelled(workspaces).await;
         });
 
         runtime.spawn_tracked(self.updater.clone().forget_unsynced_of_others(
@@ -893,35 +881,12 @@ pub(crate) fn open_outside(
     url: &str,
 ) -> Result<(), ShellError> {
     store.dispatch(intent)?;
-    if !cfg!(feature = "automation") || std::env::var_os("SIGO_AUTOMATION_SOCKET").is_none() {
-        open_in_os_browser(url);
+    let automated =
+        cfg!(feature = "automation") && std::env::var_os("SIGO_AUTOMATION_SOCKET").is_some();
+    if !automated && let Err(error) = crate::account::open_in_os_browser(url) {
+        tracing::warn!(%error, "failed to open a link of a page in the system browser");
     }
     Ok(())
-}
-
-fn open_in_os_browser(url: &str) {
-    #[cfg(target_os = "macos")]
-    let mut cmd = {
-        let mut c = std::process::Command::new("open");
-        c.arg(url);
-        c
-    };
-    #[cfg(target_os = "linux")]
-    let mut cmd = {
-        let mut c = std::process::Command::new("xdg-open");
-        c.arg(url);
-        c
-    };
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        let _ = url;
-        return;
-    }
-    let _ = cmd
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
 }
 
 #[cfg(test)]

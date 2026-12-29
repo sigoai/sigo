@@ -11,13 +11,14 @@ use sigo_types::id::{BotAskId, BotId, DeviceId, EnvironmentId};
 
 use super::bots::shows_bots;
 use super::{ComputerRecord, ProjectionState, WorkbenchProjection, ensure_computer_record};
+use crate::computers::{ComputerError, ComputersManager};
 use crate::features::Feature;
 use crate::inbox::shown_agent_state;
 use crate::slices::TerminalTarget;
 use crate::waiting::{
     AnsweredDevice, AnsweringComputer, AskingTask, BotAsk, DEVICE_REQUEST_LIFETIME_MS,
-    DeviceAnswer, DeviceRequest, InFront, WaitingCursor, WaitingSlice, WaitingSubject,
-    WaitingThing, next_waiting,
+    DeviceAnswer, DeviceDecision, DeviceRequest, InFront, WaitingCursor, WaitingSlice,
+    WaitingSubject, WaitingThing, next_waiting,
 };
 
 /// What one Bot asks and works on, read from its Computer. The Bots stream only says that it does.
@@ -326,8 +327,32 @@ impl WorkbenchProjection {
         });
     }
 
+    /// Answers a new device on the Computer that it wants to open, whose Host decides whether this
+    /// one may. Once that Computer has the answer, the device waits no longer.
+    pub async fn decide_device_request(
+        &self,
+        computers: &ComputersManager,
+        environment_id: &EnvironmentId,
+        device_id: &DeviceId,
+        decision: DeviceDecision,
+    ) -> Result<bool, ComputerError> {
+        let done = match decision {
+            DeviceDecision::Approve {
+                code,
+                expires_at_ms,
+            } => {
+                computers
+                    .approve_device(environment_id, device_id, Some(&code), Some(expires_at_ms))
+                    .await?
+            }
+            DeviceDecision::Deny => computers.deny_device(environment_id, device_id).await?,
+        };
+        self.forget_device_request(environment_id, device_id);
+        Ok(done)
+    }
+
     /// Takes a new device out that was just let in or refused, before its Computer is asked again.
-    pub fn forget_device_request(&self, environment_id: &EnvironmentId, device_id: &DeviceId) {
+    fn forget_device_request(&self, environment_id: &EnvironmentId, device_id: &DeviceId) {
         self.change_record(environment_id, |record| {
             let before = record.device_requests.len();
             record

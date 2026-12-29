@@ -8,7 +8,7 @@ use tokio::sync::watch;
 /// Publishes 0 while Command is not held alone, and otherwise a number that changes with every
 /// key pressed during the hold, so the view can wait for a pause.
 #[derive(Clone, Debug)]
-pub(crate) struct CommandHold(Arc<Inner>);
+pub struct CommandHold(Arc<Inner>);
 
 #[derive(Debug)]
 struct Inner {
@@ -17,20 +17,23 @@ struct Inner {
     count: AtomicU32,
 }
 
-impl CommandHold {
-    pub(crate) fn new() -> Self {
+impl Default for CommandHold {
+    fn default() -> Self {
         Self(Arc::new(Inner {
             hold: watch::Sender::new(0),
             count: AtomicU32::new(0),
         }))
     }
+}
 
-    pub(crate) fn subscribe(&self) -> watch::Receiver<u32> {
+impl CommandHold {
+    #[must_use]
+    pub fn subscribe(&self) -> watch::Receiver<u32> {
         self.0.hold.subscribe()
     }
 
     /// Ends the hold when the window goes behind: the release of the key goes to another one.
-    pub(crate) async fn end_behind(self, mut in_front: watch::Receiver<bool>) {
+    pub async fn end_behind(self, mut in_front: watch::Receiver<bool>) {
         while in_front.changed().await.is_ok() {
             if !*in_front.borrow_and_update() {
                 self.set_held(false);
@@ -39,7 +42,7 @@ impl CommandHold {
     }
 
     /// The modifier keys changed.
-    pub(crate) fn set_held(&self, held: bool) {
+    pub fn set_held(&self, held: bool) {
         if !held {
             self.0
                 .hold
@@ -50,7 +53,7 @@ impl CommandHold {
     }
 
     /// A key went down.
-    pub(crate) fn key_pressed(&self) {
+    pub fn key_pressed(&self) {
         if *self.0.hold.borrow() != 0 {
             self.publish_next();
         }
@@ -68,7 +71,7 @@ mod tests {
 
     #[test]
     fn a_hold_changes_with_every_key_and_ends_with_the_release() {
-        let hold = CommandHold::new();
+        let hold = CommandHold::default();
         let seen = hold.subscribe();
         hold.key_pressed();
         assert_eq!(*seen.borrow(), 0);

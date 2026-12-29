@@ -5,6 +5,7 @@ pub(crate) mod snapshot;
 use crate::binding_id::JsId;
 use crate::owner_devices::OwnerDeviceAction;
 use crate::{OwnerDevices, ShellError, owner_devices};
+use sigo_shell_client::DeviceDecision;
 use sigo_types::id::{DeviceId, EnvironmentId};
 
 /// Devices that can access this computer, exposed to native Settings.
@@ -85,23 +86,11 @@ impl SigoDevices {
         code: String,
         expires_at_ms: i64,
     ) -> Result<bool, ShellError> {
-        run(|active| async move {
-            let approved = active
-                .computers
-                .approve_device(
-                    environment_id.as_ref(),
-                    device_id.as_ref(),
-                    Some(&code),
-                    Some(expires_at_ms),
-                )
-                .await?;
-            active
-                .projection
-                .workbench()
-                .forget_device_request(environment_id.as_ref(), device_id.as_ref());
-            Ok(approved)
-        })
-        .await?
+        let decision = DeviceDecision::Approve {
+            code,
+            expires_at_ms,
+        };
+        decide_on(environment_id, device_id, decision).await
     }
 
     /// Denies a pending request on another computer and blocks the device there.
@@ -109,18 +98,7 @@ impl SigoDevices {
         environment_id: JsId<EnvironmentId>,
         device_id: JsId<DeviceId>,
     ) -> Result<bool, ShellError> {
-        run(|active| async move {
-            let denied = active
-                .computers
-                .deny_device(environment_id.as_ref(), device_id.as_ref())
-                .await?;
-            active
-                .projection
-                .workbench()
-                .forget_device_request(environment_id.as_ref(), device_id.as_ref());
-            Ok(denied)
-        })
-        .await?
+        decide_on(environment_id, device_id, DeviceDecision::Deny).await
     }
 
     /// Sets whether a new device waits for approval.
@@ -131,4 +109,20 @@ impl SigoDevices {
 
 async fn decide_device(action: OwnerDeviceAction) -> Result<bool, ShellError> {
     run(|active| async move { owner_devices::apply(&active.computers, &active.account, action).await }).await?
+}
+
+async fn decide_on(
+    environment_id: JsId<EnvironmentId>,
+    device_id: JsId<DeviceId>,
+    decision: DeviceDecision,
+) -> Result<bool, ShellError> {
+    run(|active| async move {
+        let computers = &active.computers.client;
+        let waiting = active.projection.workbench();
+        let (computer, device) = (environment_id.as_ref(), device_id.as_ref());
+        Ok(waiting
+            .decide_device_request(computers, computer, device, decision)
+            .await?)
+    })
+    .await?
 }

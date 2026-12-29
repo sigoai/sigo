@@ -45,6 +45,15 @@ pub struct DeviceRequest {
     pub expires_at_ms: i64,
 }
 
+/// What the owner answers a new device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeviceDecision {
+    /// Lets in the request that showed this code and this end, and no later one.
+    Approve { code: String, expires_at_ms: i64 },
+    /// Refuses it and blocks the device.
+    Deny,
+}
+
 /// What a Computer said about new devices.
 #[derive(Debug, Clone, Default)]
 pub struct DeviceAnswer {

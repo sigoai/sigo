@@ -16,7 +16,7 @@ pub use bridge::{BridgeError, BridgePort, BridgeRouter, Incoming, Preview};
 pub use carrier::{CarrierBridge, CarrierBridgeSnapshot, CarrierPort, ResolveError};
 pub use host::{SLOW_AFTER, WebHost, WebHostEffect, WebHostEvent, WebHostFailure, WebHostPhase};
 pub use page_zoom::{PageZoom, PageZoomLevel};
-pub use place_pages::{PlacePages, workspace_of_route};
+pub use place_pages::PlacePages;
 pub use routes::{normalize_web_route, settings_section_for_route};
 pub use snapshot::{Presentation, Snapshot, Tab};
 pub use state::{Command, MAX_WEB_TABS};

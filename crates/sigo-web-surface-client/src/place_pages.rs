@@ -75,8 +75,7 @@ fn place_of(route: &str) -> Option<Place> {
 
 /// The Workspace that a route shows, and whether its settings are open. The page changes the list of
 /// Workspaces only where one of the two changes.
-#[must_use]
-pub fn workspace_of_route(route: &str) -> Option<(String, bool)> {
+pub(crate) fn workspace_of_route(route: &str) -> Option<(String, bool)> {
     let workspace = query_of_route(route, "workspaces")?;
     Some((
         workspace,

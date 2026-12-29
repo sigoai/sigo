@@ -1,10 +1,17 @@
 use super::*;
+use crate::{
+    ComputerMetadataInput, DeviceAnswer, DeviceDecision, DeviceRequest, WorkbenchProjection,
+};
 use sigo_environment_client::{ChannelError, EnvironmentClient, RelayAccountPort, WindowDemand};
 use sigo_environment_client::{
     ComputerOrigin, EnvironmentConnectionSnapshot, RemoteAccess, VersionMismatchInfo,
 };
 use sigo_service_client::{ReportedEnvironmentOrigin, ServiceOrigin};
-use sigo_types::{BoxFuture, id::AccountId, secret::SecretString};
+use sigo_types::{
+    BoxFuture,
+    id::{AccountId, DeviceId},
+    secret::SecretString,
+};
 use tokio::sync::watch;
 
 fn entry(id: &str, origin: ComputerOrigin, access: RemoteAccess) -> ComputerSessionEntry {
@@ -197,23 +204,28 @@ impl RelayAccountPort for NoKeys {
     fn delete_secret(&self, _: &str) {}
 }
 
+fn signed_in_as_zoe(shutdown: &CancellationToken) -> (Arc<Port>, ComputersManager) {
+    let port = Arc::new(Port {
+        account: watch::channel(Some("zoe")).0,
+        window: WindowDemand::new(false),
+        environment: watch::channel(None).0,
+        superseded: watch::channel(false).0,
+    });
+    let manager = ComputersManager::new(
+        tokio::runtime::Handle::current(),
+        shutdown,
+        Arc::<Port>::clone(&port),
+        Arc::new(DesktopRelay::new(Arc::new(NoKeys), "Mac".into())),
+        false,
+    );
+    (port, manager)
+}
+
 #[tokio::test]
 async fn the_computers_of_an_account_go_with_it_also_without_a_signed_out_step() {
     for steps in [&[None, Some("max")][..], &[Some("max")]] {
-        let port = Arc::new(Port {
-            account: watch::channel(Some("zoe")).0,
-            window: WindowDemand::new(false),
-            environment: watch::channel(None).0,
-            superseded: watch::channel(false).0,
-        });
         let shutdown = CancellationToken::new();
-        let manager = ComputersManager::new(
-            tokio::runtime::Handle::current(),
-            &shutdown,
-            Arc::<Port>::clone(&port),
-            Arc::new(DesktopRelay::new(Arc::new(NoKeys), "Mac".into())),
-            false,
-        );
+        let (port, manager) = signed_in_as_zoe(&shutdown);
         {
             let mut state = manager.state();
             state.listing = ComputerListing::Listed;
@@ -245,4 +257,42 @@ async fn the_computers_of_an_account_go_with_it_also_without_a_signed_out_step()
         assert_eq!(left.computers[0].environment_id.as_str(), "mac");
         shutdown.cancel();
     }
+}
+
+#[tokio::test]
+async fn a_new_device_waits_on_when_the_answer_did_not_reach_its_computer() {
+    let shutdown = CancellationToken::new();
+    let (_port, manager) = signed_in_as_zoe(&shutdown);
+    let projection = WorkbenchProjection::new();
+    let vps: EnvironmentId = "vps".parse().unwrap();
+    projection.upsert_computer(ComputerMetadataInput {
+        online: true,
+        ..ComputerMetadataInput::new(vps.clone())
+    });
+    let device_id: DeviceId = "a".repeat(64).parse().unwrap();
+    projection.set_device_requests(
+        &vps,
+        DeviceAnswer {
+            requests: vec![DeviceRequest {
+                device_id: device_id.clone(),
+                name: "Phone".into(),
+                kind: String::new(),
+                code: "2222-2222".into(),
+                expires_at_ms: i64::MAX,
+            }],
+            ..DeviceAnswer::default()
+        },
+    );
+    assert_eq!(projection.waiting().counts.terminals, 1);
+    // The directory has no such Computer, so nobody can tell it.
+    let approve = DeviceDecision::Approve {
+        code: "2222-2222".into(),
+        expires_at_ms: i64::MAX,
+    };
+    for decision in [approve, DeviceDecision::Deny] {
+        let answer = projection.decide_device_request(&manager, &vps, &device_id, decision);
+        assert!(answer.await.is_err());
+        assert_eq!(projection.waiting().counts.terminals, 1);
+    }
+    shutdown.cancel();
 }
