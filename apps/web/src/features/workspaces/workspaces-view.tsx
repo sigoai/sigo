@@ -269,6 +269,7 @@ function SignedInWorkspacesView({
             workspaceName={activeWorkspace.name}
             page={page}
             pages={workspacePages(explainers.enabled)}
+            titled={resource?.kind === "project" || resource?.kind === "task"}
             onOpenPage={(next) => {
               setNewProjectWorkspace(null);
               void navigate(workspaceTabLink(activeWorkspace.id, next));

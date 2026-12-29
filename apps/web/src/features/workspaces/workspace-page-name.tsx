@@ -28,14 +28,18 @@ export function WorkspacePageName({
   workspaceName,
   page,
   pages,
+  titled = false,
   onOpenPage,
 }: {
   readonly workspaceName: string;
   readonly page: WorkspacePage;
   readonly pages: readonly WorkspacePage[];
+  /** Something of the page is open, and its own name is the heading. */
+  readonly titled?: boolean | undefined;
   readonly onOpenPage: (page: WorkspacePage) => void;
 }) {
   const folded = useListFolded();
+  const Name = titled ? "span" : "h1";
   return (
     <>
       <span aria-hidden="true" className="mr-0.5 -ml-1 text-body-lg text-fg-subtle">
@@ -71,7 +75,7 @@ export function WorkspacePageName({
           </DropdownMenuContent>
         </DropdownMenu>
       ) : (
-        <h1 className="m-0 flex-none text-body-lg font-semibold text-fg">{page}</h1>
+        <Name className="m-0 flex-none text-body-lg font-semibold text-fg">{page}</Name>
       )}
     </>
   );

@@ -28,6 +28,20 @@ test("only names the page while the list beside it is open", () => {
   expect(menuButton()).toBeNull();
 });
 
+test("leaves the heading to what is open", () => {
+  render(
+    <WorkspacePageName
+      workspaceName="Payments"
+      page="Projects"
+      pages={workspacePages(true)}
+      titled
+      onOpenPage={() => undefined}
+    />,
+  );
+  expect(screen.getByText("Projects")).toBeVisible();
+  expect(screen.queryByRole("heading")).toBeNull();
+});
+
 test("opens every page from its name while the list is folded", async () => {
   const onOpenPage = vi.fn<(page: WorkspacePage) => void>();
   render(<ListFoldedContext value>{pageName(onOpenPage)}</ListFoldedContext>);
