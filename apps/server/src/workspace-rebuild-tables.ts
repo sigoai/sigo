@@ -2,31 +2,35 @@ import { z } from "zod";
 
 import type { WorkspaceFile } from "./workspace-files.ts";
 import type { WorkspaceGrants } from "./workspace-grants.ts";
+import type { pinRoom, pinStore } from "./workspace-store-capture.ts";
 
 type Capture = NonNullable<Awaited<ReturnType<WorkspaceGrants["capture"]>>>;
 export type RebuildPoint = Pick<
   Capture,
-  | "format"
-  | "workspaceId"
-  | "recoveryGeneration"
-  | "pointId"
-  | "tables"
-  | "rooms"
-  | "taskNumberLimit"
-> & { environment: string; digest: string; files: WorkspaceFile[] };
+  "format" | "workspaceId" | "recoveryGeneration" | "pointId" | "taskNumberLimit"
+> & {
+  environment: string;
+  digest: string;
+  files: WorkspaceFile[];
+  tables: ReturnType<typeof pinStore>["tables"];
+  rooms: (RebuildRoom | { state: "uninitialized"; roomId: string })[];
+};
 export type ReadPage = (
   name: string,
   offset: number,
   roomId?: string,
 ) => Promise<Record<string, SqlStorageValue>[]>;
-export type RebuildRoom = Exclude<Capture["rooms"][number], { state: "uninitialized" }>;
+export type RebuildRoom = NonNullable<ReturnType<typeof pinRoom>> & {
+  roomId: string;
+  state: "closed" | "open";
+};
 const identifier = z.string().regex(/^[a-z][a-z0-9_]*$/);
 
 // Only use tables and columns from the candidate's own forward migrations. Never
 // execute SQL or import FTS internals, connection state or keys from a point.
 export async function importTables(
   storage: DurableObjectStorage,
-  tables: Capture["tables"],
+  tables: RebuildPoint["tables"],
   read: ReadPage,
   roomId?: string,
 ) {
