@@ -79,7 +79,7 @@ const WORKSPACE_CONSUMERS = [
   /^apps\/self-host\/src\/index\.ts$/,
   /^apps\/web\/src\/routes\/(?:_shell\.index|join\.\$token|_shell\.computers\.(?:index|\$environmentId))\.tsx$/,
   /^apps\/web\/src\/features\/computers\/(?:computers-home|computer-surface|my-computers-page)\.tsx$/,
-  /^apps\/web\/src\/features\/shell\/(?:browser-command-palette\.tsx|web-shell\.tsx|use-next-waiting\.ts|location-schemas\.ts|palette-(?:groups|links)\.ts|navigation\/(?:page-in-front|(?:use-)?place-pages)\.ts|sidebar\/(?:shell-lists|workspaces-list)\.tsx)$/,
+  /^apps\/web\/src\/features\/shell\/(?:browser-command-palette\.tsx|web-shell\.tsx|use-(?:next-waiting|shell-places)\.ts|location-schemas\.ts|palette-(?:groups|links)\.ts|navigation\/(?:page-in-front|(?:use-)?place-pages)\.ts|sidebar\/(?:shell-lists|workspaces-list)\.tsx)$/,
   /^apps\/web\/src\/features\/shell\/(?:last|restore)-location\.ts$/,
   /^apps\/web\/src\/features\/inbox\/waiting\.ts$/,
   /^apps\/web\/src\/features\/desktop-host\/desktop-(?:web-tab-pool(?:-state)?|host(?:-bridge-sync)?|palette-search|signed-out-page)\.tsx?$/,
