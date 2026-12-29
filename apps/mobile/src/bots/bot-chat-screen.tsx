@@ -65,6 +65,7 @@ export interface BotChatScreenProps {
   readonly tablet?: boolean | undefined;
   readonly now: number;
   readonly onOpenTerminal: (reference: TerminalReference, title?: string) => void;
+  readonly onOpenBot?: ((id: string) => void) | undefined;
   readonly onDeleted?: (() => void) | undefined;
   readonly onViewPlans?: (() => void) | undefined;
   readonly onMoveBackToLocal?: (() => void) | undefined;
@@ -88,6 +89,7 @@ export function BotChatScreen({
   tablet = false,
   now,
   onOpenTerminal,
+  onOpenBot,
   onDeleted,
   onViewPlans,
   onMoveBackToLocal,
@@ -252,6 +254,7 @@ export function BotChatScreen({
             conversation={conv}
             items={botTimelineItems(state.items, cardsById, activeTurn?.turnId, routines.reports)}
             onOpenRoutine={routines.openReport}
+            onOpenBot={onOpenBot}
             cardsById={cardsById}
             now={now}
             active={active}
@@ -290,6 +293,7 @@ export function BotChatScreen({
           top={
             bot && {
               bot,
+              target: conv.outsideTarget,
               proposal: lend.proposal,
               askProblem: problemOfAsk ? problem.text : undefined,
               busy: conv.answeringCardId !== null,

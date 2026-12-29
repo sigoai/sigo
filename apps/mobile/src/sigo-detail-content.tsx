@@ -42,6 +42,7 @@ export interface DetailContentProps {
       place?: TerminalPlace,
     ) => void;
   };
+  readonly onOpenBot: (id: string, environmentId: string) => void;
   readonly onOpenBotTerminal: (reference: TerminalReference, title?: string) => void;
   readonly onOpenSpaceTerminal: (
     reference: TerminalReference,
@@ -117,6 +118,7 @@ export function DetailContent(props: DetailContentProps) {
         tablet={split}
         now={now}
         onOpenTerminal={(reference, title) => onOpenBotTerminal(reference, title)}
+        onOpenBot={(id) => props.onOpenBot(id, entry.ref.environmentId)}
         onDeleted={onPopDetail}
       />
     );

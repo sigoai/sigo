@@ -17711,8 +17711,27 @@
         "state": "open|onMessage|now|full|signIn|longText|outsideText|models|noModel|creating|failed|offline|created|createdElsewhere|needsSignIn|declined|replaced"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-proposal-card.tsx#BotProposalCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotProposalCard",
+      "exceptions": [
+        {
+          "state": {
+            "state": "models"
+          },
+          "what": "The trigger opens a system menu on iOS and a choice sheet on Android. The Gallery shows the trigger before it is pressed.",
+          "reason": "Native menus use the platform picker for accessibility and selection."
+        },
+        {
+          "state": {
+            "state": "created"
+          },
+          "what": "The result repeats the proposed start, Weekdays at 9:00.",
+          "reason": "The shared conversation result uses the schedule agreed to on the card."
+        }
+      ]
     },
     {
       "board": "BotProposalCard",
@@ -17722,8 +17741,27 @@
         "state": "open|onMessage|now|full|signIn|longText|outsideText|models|noModel|creating|failed|offline|created|createdElsewhere|needsSignIn|declined|replaced"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-proposal-card.tsx#BotProposalCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotProposalCard",
+      "exceptions": [
+        {
+          "state": {
+            "state": "models"
+          },
+          "what": "The trigger opens a system menu on iOS and a choice sheet on Android. The Gallery shows the trigger before it is pressed.",
+          "reason": "Native menus use the platform picker for accessibility and selection."
+        },
+        {
+          "state": {
+            "state": "created"
+          },
+          "what": "The result repeats the proposed start, Weekdays at 9:00.",
+          "reason": "The shared conversation result uses the schedule agreed to on the card."
+        }
+      ]
     },
     {
       "board": "DeskBotChat",
@@ -17758,8 +17796,11 @@
         "state": "newBot|newBotMade|newBotOpened"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",
@@ -17768,8 +17809,11 @@
         "state": "newBot|newBotMade|newBotOpened"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "BotProposalCard",
@@ -17801,8 +17845,20 @@
         "state": "open|longText|models|failed"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-proposal-card.tsx#BotProposalCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotProposalCard",
+      "exceptions": [
+        {
+          "state": {
+            "state": "models"
+          },
+          "what": "The trigger opens a system menu on iOS and a choice sheet on Android. The Gallery shows the trigger before it is pressed.",
+          "reason": "Native menus use the platform picker for accessibility and selection."
+        }
+      ]
     },
     {
       "board": "BotProposalCard",
@@ -17812,8 +17868,20 @@
         "state": "open|longText|models|failed"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-proposal-card.tsx#BotProposalCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotProposalCard",
+      "exceptions": [
+        {
+          "state": {
+            "state": "models"
+          },
+          "what": "The trigger opens a system menu on iOS and a choice sheet on Android. The Gallery shows the trigger before it is pressed.",
+          "reason": "Native menus use the platform picker for accessibility and selection."
+        }
+      ]
     }
   ]
 }

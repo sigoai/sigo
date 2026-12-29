@@ -6,6 +6,7 @@ import {
   dismissMobileDetail,
   hasMobileDetail,
   initialMobileNavigation,
+  openBotFromBot,
   openBotFromHome,
   openBotFromPush,
   openSpaceFromHome,
@@ -32,6 +33,17 @@ function makeLink(environmentId: string, address: string) {
 }
 
 describe("mobile-navigation", () => {
+  it("returns to the proposing Bot after opening the new Bot and its terminal", () => {
+    const iris = openBotFromHome(initialMobileNavigation(undefined), {
+      ref: { environmentId: "env-1", botId: "iris" },
+    });
+    const nova = openBotFromBot(iris, { ref: { environmentId: "env-1", botId: "nova" } });
+    expect(topMobileDetail(nova)).toMatchObject({ kind: "bot", ref: { botId: "nova" } });
+    const terminal = openTerminalFromBot(nova, { link: makeLink("env-1", "t1") });
+    expect(popMobileNavigation(terminal)).toEqual(nova);
+    expect(popMobileNavigation(nova)).toEqual(iris);
+  });
+
   it("pushes Changes above the same terminal and restores it on Back", () => {
     const link = makeLink("env-1", "t1");
     const terminal = initialMobileNavigation({ kind: "terminal", link });
