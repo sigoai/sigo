@@ -1,13 +1,8 @@
-import {
-  MARK_UPDATES_READ_MUTATION,
-  POST_COMMENT_MUTATION,
-  postCommentResultSchema,
-} from "@sigo/comments/contract";
+import { MARK_UPDATES_READ_MUTATION } from "@sigo/comments/contract";
+import { useStore } from "@sigo/state/react";
 import { GET_TASK_CONTEXT_QUERY, taskContextSchema } from "@sigo/tasks/task-context";
-import { createWorkspaceHttpClient, SyncUpgradeRequiredError } from "@sigo/workspaces/client";
-import { WORKSPACE_SYNC_CONTRACT_VERSION } from "@sigo/workspaces/contract";
-import { workspacesQueryKeys } from "@sigo/workspaces/headless";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { workspaceErrorCode, workspacesQueryKeys } from "@sigo/workspaces/headless";
+import { useQuery, useQueryClient, onlineManager } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { addNotificationReceivedListener } from "expo-notifications";
 import { useEffect, useRef, useState } from "react";
@@ -21,56 +16,66 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { readBearer } from "../account/account-client.ts";
 import type { PushInbox } from "../app-signals.ts";
 import { decodePush } from "../push-notifications.ts";
-import { Button, Input } from "../ui/index.ts";
+import { Button, useCopy } from "../ui/index.ts";
 import { TaskOpenError } from "./task-open-error.tsx";
+import { needsUpdate, workspaceClient, type TaskOutbox } from "./task-outbox.ts";
+import { Reply } from "./task-reply.tsx";
+import { readTask, restore, saveTask } from "./task-storage.ts";
 import { mobileWorkspacesApi } from "./workspaces-api.ts";
 
 type Target = NonNullable<PushInbox["task"]>;
-type Client = ReturnType<typeof createWorkspaceHttpClient>;
 
 function visibleText(markdown: string) {
   return markdown.replace(/\[([^\]\n]+)\]\(sigo:\/\/[^)]+\)/g, "$1");
 }
 
-function workspaceClient(service: URL, workspaceId: string) {
-  return createWorkspaceHttpClient({
-    serviceOrigin: service.origin,
-    workspaceId,
-    getToken: async () => {
-      const token = await readBearer(service);
-      if (!token) throw new Error("Sign in to open this Task.");
-      return token;
-    },
-  });
-}
-
-function needsUpdate(error: unknown) {
-  return (
-    error instanceof SyncUpgradeRequiredError &&
-    (error.requiredVersion === null || error.requiredVersion > WORKSPACE_SYNC_CONTRACT_VERSION)
-  );
-}
-
-function useTask(service: URL, target: Target, active: boolean, visible: ReadonlySet<string>) {
+function useTask(
+  service: URL,
+  target: Target,
+  active: boolean,
+  visible: ReadonlySet<string>,
+  outbox: TaskOutbox,
+) {
   const cache = useQueryClient();
   const [refused, setRefused] = useState(false);
   const { workspaceId, taskId } = target;
-  const client = workspaceClient(service, workspaceId);
+  const { scope, entries } = useStore(outbox.store, (value) => value);
+  const drafts = [...entries.values()].filter(
+    ({ thread }) => thread.taskId === taskId && thread.workspaceId === workspaceId,
+  );
+  const paused = drafts.some(({ reply }) => reply.pending?.paused);
+  const saved = useQuery({
+    queryKey: ["task-snapshot", scope?.session, service.origin, workspaceId, taskId],
+    enabled: !!scope,
+    networkMode: "always",
+    gcTime: 0,
+    retry: false,
+    queryFn: async () => (scope && (await readTask(scope, target))) ?? null,
+  });
   const query = useQuery({
-    queryKey: ["task-detail", service.origin, workspaceId, taskId, target.commentId],
-    enabled: active && !refused,
+    queryKey: [
+      "task-detail",
+      service.origin,
+      workspaceId,
+      taskId,
+      target.commentId,
+      scope?.session,
+    ],
+    enabled: active && !!scope && !refused && !paused,
     gcTime: 0,
     retry: false,
     refetchInterval: ({ state }) => (needsUpdate(state.error) ? false : 15_000),
     queryFn: async () => {
-      const { result } = await client.query({
+      const { result } = await workspaceClient(service, workspaceId, scope?.session ?? "").query({
         type: GET_TASK_CONTEXT_QUERY,
         payload: { taskId },
       });
-      return taskContextSchema.nullable().parse(result);
+      const context = taskContextSchema.nullable().parse(result);
+      if (scope && outbox.store.getState().scope === scope)
+        void saveTask(scope, target, context).catch(() => undefined);
+      return context;
     },
   });
   const members = useQuery({
@@ -79,7 +84,20 @@ function useTask(service: URL, target: Target, active: boolean, visible: Readonl
     enabled: active,
     retry: false,
   });
-  const updateRequired = refused || needsUpdate(query.error);
+  const updateRequired = paused || refused || needsUpdate(query.error);
+  useEffect(() => {
+    if (updateRequired) outbox.pause(workspaceId);
+  }, [updateRequired, workspaceId, outbox]);
+  const removed =
+    workspaceErrorCode(query.error) === "NOT_FOUND" ||
+    workspaceErrorCode(query.error) === "FORBIDDEN";
+  const offline = !onlineManager.isOnline() || (query.isError && !removed && !updateRequired);
+  useEffect(() => {
+    if (removed && scope) void saveTask(scope, target, null).catch(() => undefined);
+  }, [removed, scope, target]);
+  const context = removed ? null : query.data === undefined ? saved.data?.context : query.data;
+  const stale = offline && !!context;
+  const savedAt = query.data ? query.dataUpdatedAt : saved.data?.saved;
   const { refetch } = query;
   useEffect(() => {
     if (!active || updateRequired) return;
@@ -102,13 +120,14 @@ function useTask(service: URL, target: Target, active: boolean, visible: Readonl
       sub.remove();
     };
   }, [active, service, workspaceId, taskId, refetch, updateRequired]);
-  const unread = query.isFetchedAfterMount ? query.data?.unread : undefined;
+  const unread =
+    query.isFetchedAfterMount && !offline && query.isSuccess ? query.data?.unread : undefined;
   const unseen = unread?.comments.findIndex(({ id }) => !visible.has(id));
   const through =
     unseen === undefined || unseen === -1 ? unread?.through : unread?.comments[unseen - 1]?.through;
   useEffect(() => {
-    if (!active || updateRequired || !through || !visible.size) return;
-    const http = workspaceClient(service, workspaceId);
+    if (!scope || !active || updateRequired || !through || !visible.size) return;
+    const http = workspaceClient(service, workspaceId, scope.session);
     void http
       .mutate({
         type: MARK_UPDATES_READ_MUTATION,
@@ -119,145 +138,18 @@ function useTask(service: URL, target: Target, active: boolean, visible: Readonl
       .catch((error: unknown) => {
         if (needsUpdate(error)) setRefused(true);
       });
-  }, [active, through, taskId, workspaceId, service, cache, visible.size, updateRequired]);
+  }, [active, through, taskId, workspaceId, service, cache, visible.size, updateRequired, scope]);
   return {
     query,
-    client,
+    context,
+    offline,
+    stale,
+    savedAt,
+    removed,
+    drafts,
     members: members.data ?? [],
     updateRequired,
-    onRefused: () => setRefused(true),
   };
-}
-
-function Reply({
-  client,
-  threadId,
-  members,
-  refresh,
-  updateRequired,
-  onRefused,
-}: {
-  client: Client;
-  threadId: string;
-  members: ReturnType<typeof useTask>["members"];
-  refresh: () => void;
-  updateRequired: boolean;
-  onRefused: () => void;
-}) {
-  const [draft, setDraft] = useState("");
-  const [mentions, setMentions] = useState<{ start: number; label: string; accountId: string }[]>(
-    [],
-  );
-  function changeDraft(next: string) {
-    let start = 0;
-    while (start < draft.length && draft[start] === next[start]) start++;
-    let end = draft.length;
-    while (end > start && draft[end - 1] === next[end + next.length - draft.length - 1]) end--;
-    setMentions(
-      mentions.flatMap((mention) => {
-        if (mention.start + mention.label.length <= start) return [mention];
-        if (mention.start < end) return [];
-        return [{ ...mention, start: mention.start + next.length - draft.length }];
-      }),
-    );
-    setDraft(next);
-  }
-  const send = useMutation({
-    retry: false,
-    networkMode: "always",
-    mutationFn: async (reply: { id: string; mutationId: string; body: string; draft: string }) => {
-      const { result } = await client.mutate({
-        type: POST_COMMENT_MUTATION,
-        mutationId: reply.mutationId,
-        payload: { id: reply.id, threadId, body: reply.body },
-      });
-      return postCommentResultSchema.parse(result);
-    },
-    onError: (error) => {
-      if (needsUpdate(error)) onRefused();
-    },
-    onSuccess: () => {
-      setDraft("");
-      setMentions([]);
-      refresh();
-    },
-  });
-  const term = /(?:^|\s)@([^\s@]*)$/.exec(draft)?.[1];
-  const options =
-    term === undefined
-      ? []
-      : members.filter(({ name }) => name.toLowerCase().startsWith(term.toLowerCase())).slice(0, 5);
-  function reply() {
-    if (updateRequired || !draft.trim() || send.isPending) return;
-    if (send.isError && send.variables.draft === draft) {
-      send.mutate(send.variables);
-      return;
-    }
-    let body = draft;
-    for (const { accountId, label, start } of mentions.toReversed()) {
-      const escaped = label.replace(/[\]\\[]/g, "\\$&");
-      body =
-        body.slice(0, start) +
-        "[" +
-        escaped +
-        "](sigo://member/" +
-        encodeURIComponent(accountId) +
-        ")" +
-        body.slice(start + label.length);
-    }
-    send.mutate({ id: randomUUID(), mutationId: randomUUID(), body, draft });
-  }
-  return (
-    <View className="gap-2 border-t border-line px-4 py-3">
-      {!updateRequired &&
-        options.map((member) => (
-          <Button
-            key={member.accountId}
-            variant="secondary"
-            onPress={() => {
-              const start = draft.lastIndexOf("@");
-              const label = "@" + member.name;
-              setDraft(draft.slice(0, start) + label + " ");
-              setMentions([...mentions, { start, label, accountId: member.accountId }]);
-            }}
-          >
-            {member.name}
-            {members.some(
-              ({ accountId, name }) => accountId !== member.accountId && name === member.name,
-            )
-              ? " · " + (member.email ?? member.accountId)
-              : ""}
-          </Button>
-        ))}
-      <View className="flex-row items-end gap-3">
-        <Input
-          testID="reply-input"
-          accessibilityLabel="Leave a reply"
-          placeholder="Leave a reply..."
-          className="max-h-32 min-h-11 flex-1 rounded-full bg-fill-strong px-4 text-body text-fg"
-          multiline
-          submitBehavior="newline"
-          editable={!send.isPending && !updateRequired}
-          value={send.isPending ? "" : draft}
-          onChangeText={changeDraft}
-        />
-        <Button
-          testID="reply-send"
-          variant="secondary"
-          disabled={updateRequired || !draft.trim() || send.isPending}
-          onPress={reply}
-        >
-          Reply
-        </Button>
-      </View>
-      {send.isError && !updateRequired && (
-        <Text accessibilityRole="alert" className="text-callout text-fg-muted">
-          Could not send. Check your connection and try again.
-        </Text>
-      )}
-      {send.isPending && <Text className="text-body text-fg">{draft} Sending</Text>}
-    </View>
-  );
 }
 
 export function TaskDetail({
@@ -265,19 +157,17 @@ export function TaskDetail({
   target,
   active,
   onClose,
+  outbox,
 }: {
   service: URL;
   target: Target;
   active: boolean;
   onClose: () => void;
+  outbox: TaskOutbox;
 }) {
   const [visible, setVisible] = useState<ReadonlySet<string>>(() => new Set());
-  const { query, client, members, updateRequired, onRefused } = useTask(
-    service,
-    target,
-    active,
-    visible,
-  );
+  const { query, context, offline, stale, savedAt, removed, drafts, members, updateRequired } =
+    useTask(service, target, active, visible, outbox);
   const positions = useRef(new Map<string, { y: number; height: number }>());
   const viewport = useRef({ y: 0, height: 0 });
   function updateVisible() {
@@ -293,11 +183,22 @@ export function TaskDetail({
   const insets = useSafeAreaInsets();
   const scroll = useRef<ScrollViewInstance>(null);
   const positioned = useRef(false);
-  const context = query.data;
   const task = context?.task;
   const thread = context?.commentThreads.find(({ comments }) =>
     comments.some(({ id }) => id === target.commentId),
   );
+  const deleted =
+    !!context &&
+    !stale &&
+    (!thread ||
+      thread.comments.some(({ id, deletedAt }) => id === target.commentId && deletedAt !== null));
+  const unavailable = removed || context === null || deleted || !thread;
+  const copy = useCopy();
+  const unsent = drafts
+    .filter(({ thread: item }) => !deleted || !thread || item.threadId === thread.id)
+    .map(({ reply }) => restore(reply, "").draft.text)
+    .filter(Boolean)
+    .join("\n\n");
   const owner = task?.assignee;
   const assignee =
     owner?.kind === "member"
@@ -311,7 +212,7 @@ export function TaskDetail({
         style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}
       >
         <View className="flex-row items-center gap-3 px-4 py-2">
-          <Button variant="secondary" onPress={onClose}>
+          <Button testID="close-task" variant="secondary" onPress={onClose}>
             Close
           </Button>
           <Text className="text-body font-semibold text-fg">
@@ -333,6 +234,11 @@ export function TaskDetail({
             updateVisible();
           }}
         >
+          {stale && savedAt && (
+            <Text className="text-callout text-fg-muted">
+              Offline · Last read {new Date(savedAt).toLocaleString()}
+            </Text>
+          )}
           {task && (
             <View className="gap-3 py-2">
               <Text accessibilityRole="header" className="text-headline font-bold text-fg">
@@ -381,19 +287,42 @@ export function TaskDetail({
               );
             }),
           )}
-          {query.isPending && <Text className="mt-4 text-body text-fg-muted">Loading Task...</Text>}
-          {(updateRequired || query.isError || context === null) && (
+          {query.isPending && !offline && !context && (
+            <Text className="mt-4 text-body text-fg-muted">Loading Task...</Text>
+          )}
+          {(updateRequired || (offline && !context && !removed)) && (
             <TaskOpenError updateRequired={updateRequired} retry={() => void query.refetch()} />
           )}
+          {(removed || context === null || deleted) && !updateRequired && (
+            <Text accessibilityRole="alert" className="text-body text-fg">
+              {removed
+                ? "You are no longer a member of this Workspace."
+                : deleted
+                  ? "This comment was deleted."
+                  : "This Task was deleted."}
+            </Text>
+          )}
+          {unavailable && !!unsent && (
+            <View className="gap-3 py-4">
+              <Text selectable className="text-body text-fg">
+                {unsent}
+              </Text>
+              <Button testID="copy-reply" variant="secondary" onPress={() => copy.copy(unsent)}>
+                {copy.isCopied(unsent)
+                  ? "Copied"
+                  : copy.error === unsent
+                    ? "Could not copy"
+                    : "Copy text"}
+              </Button>
+            </View>
+          )}
         </ScrollView>
-        {thread && (
+        {thread && !unavailable && (
           <Reply
-            client={client}
-            threadId={thread.id}
+            outbox={outbox}
+            thread={{ workspaceId: target.workspaceId, taskId: target.taskId, threadId: thread.id }}
             members={members}
             updateRequired={updateRequired}
-            onRefused={onRefused}
-            refresh={() => void query.refetch()}
           />
         )}
       </KeyboardAvoidingView>

@@ -1,14 +1,47 @@
+import { createHash } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+
 import { pushContentSchema, pushAlertText } from "@sigo/notifications/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
+import { setStringAsync } from "expo-clipboard";
 import { act, createElement, type Ref } from "react";
 import { Linking } from "react-native";
 import { createRoot } from "test-renderer";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
+import { eraseMobileOfflineSnapshots } from "../storage/offline-snapshot-db.ts";
 import { useTaskPush } from "./mobile-push.ts";
-import { TaskDetail } from "./task-detail.tsx";
+import { TaskSession } from "./task-session.tsx";
 
+const database = new DatabaseSync(":memory:");
+beforeEach(() => {
+  if (database.prepare("SELECT 1 FROM sqlite_master WHERE name = 'task_reply'").get())
+    database.exec("DELETE FROM task_reply; DELETE FROM task_snapshot;");
+});
+vi.mock("expo-secure-store", () => ({
+  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 4,
+  getItemAsync: async (key: string) => localStorage.getItem(key),
+  setItemAsync: async (key: string, value: string) => localStorage.setItem(key, value),
+}));
+vi.mock("expo-crypto", () => ({
+  randomUUID: () => crypto.randomUUID(),
+  getRandomBytesAsync: async () => new Uint8Array(32),
+}));
+vi.mock("expo-sqlite", () => ({
+  openDatabaseAsync: async () => ({
+    getFirstAsync: async (sql: string, ...args: string[]) =>
+      sql.startsWith("PRAGMA") ? { cipher_version: "test" } : database.prepare(sql).get(...args),
+    execAsync: async (sql: string) => database.exec(sql),
+    getAllAsync: async (sql: string, ...args: string[]) => database.prepare(sql).all(...args),
+    runAsync: async (sql: string, ...args: (string | number | string[])[]) =>
+      database.prepare(sql).run(...args.flat()),
+  }),
+}));
+vi.mock("../security/access-scopes.ts", () => ({
+  bearerReceipt: (value: string) => createHash("sha256").update(value).digest("hex"),
+  mobileAccess: { isClosed: () => false, listen: () => () => undefined },
+}));
 vi.mock("../environment/relay.ts", () => ({ prewarmMobileNotification: vi.fn() }));
 vi.mock("../push-notifications.ts", () => ({ decodePush: vi.fn() }));
 vi.mock("expo-notifications", () => ({
@@ -35,11 +68,15 @@ vi.mock("react-native", async () => {
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 20, left: 0 }),
 }));
-vi.mock("../ui/index.ts", () => ({
+vi.mock("../ui/index.ts", async () => ({
+  useCopy: (await import("../ui/infra/use-copy/useCopy.ts")).useCopy,
   Input: (props: object) => createElement("Input", props),
   Button: (props: object) => createElement("Button", props),
 }));
-vi.mock("../account/account-client.ts", () => ({ readBearer: () => Promise.resolve("bearer") }));
+vi.mock("../account/account-client.ts", () => ({
+  readBearer: () => Promise.resolve("bearer"),
+  readStoredBearer: () => "bearer",
+}));
 vi.mock("./workspaces-api.ts", () => ({
   mobileWorkspacesApi: () => ({
     client: {
@@ -53,6 +90,18 @@ vi.mock("./workspaces-api.ts", () => ({
     },
   }),
 }));
+
+function Page({ commentId = target.commentId }: { commentId?: string }) {
+  const service = new URL(target.service);
+  return (
+    <TaskSession
+      service={service}
+      target={{ ...target, commentId }}
+      active
+      onClose={() => undefined}
+    />
+  );
+}
 
 const subject = { kind: "task", id: "task" };
 const target = {
@@ -163,12 +212,7 @@ it("opens at the mention, reads only the shown boundary and retries the same rep
     await act(async () =>
       root.render(
         <QueryClientProvider client={client}>
-          <TaskDetail
-            service={new URL(target.service)}
-            target={target}
-            active
-            onClose={() => undefined}
-          />
+          <Page />
         </QueryClientProvider>,
       ),
     );
@@ -206,9 +250,11 @@ it("opens at the mention, reads only the shown boundary and retries the same rep
     );
     act(() => byId("reply-input")?.props.onChangeText("可以"));
     await act(async () => byId("reply-send")?.props.onPress());
-    await vi.waitFor(() => expect(text()).toContain("Could not send"));
-    expect(byId("reply-input")?.props.value).toBe("可以");
-    await act(async () => byId("reply-send")?.props.onPress());
+    await vi.waitFor(() => expect(text()).toContain("Sends when you are online"));
+    await act(async () => {
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+    });
     await vi.waitFor(() => expect(calls).toHaveLength(3));
     expect(calls[1]).toMatchObject({
       type: "comments.post",
@@ -244,14 +290,14 @@ it("opens the full text of a future notification reason even when the Task requi
     task: { ...target, ...content.workspace, title: content.title, message: content.message ?? "" },
   };
   function Notification() {
-    const task = useTaskPush();
+    const task = useTaskPush(service, true);
     return (
       <>
         {createElement("Button", {
           testID: "tap",
           onPress: () => task.open(push, service, () => false),
         })}
-        {task.page(true)}
+        {task.page()}
       </>
     );
   }
@@ -286,5 +332,242 @@ it("opens the full text of a future notification reason even when the Task requi
     act(() => root.unmount());
     vi.unstubAllGlobals();
     client.clear();
+  }
+});
+
+it("restores an offline Task with its time, and queues a reply without marking it read", async () => {
+  const calls: unknown[] = [];
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (request.url.endsWith("/query")) return Response.json({ json: { result } });
+    calls.push(await request.json());
+    return Response.json({ json: { seq: 9, result: null } });
+  });
+  const service = new URL(target.service);
+  const root = createRoot();
+  const client = createTestQueryClient();
+  const byId = (id: string) => root.container.queryAll((node) => node.props.testID === id)[0];
+  const text = () =>
+    root.container
+      .queryAll((node) => node.type === "Text")
+      .flatMap((node) => node.children)
+      .join(" ");
+  function OfflinePage() {
+    const tasks = useTaskPush(service, true);
+    return (
+      <>
+        {createElement("Button", {
+          testID: "tap",
+          onPress: () => tasks.open({ service, task: target }, service, () => false),
+        })}
+        {tasks.page()}
+      </>
+    );
+  }
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <OfflinePage />
+        </QueryClientProvider>,
+      ),
+    );
+    await act(async () => byId("tap")?.props.onPress());
+    await vi.waitFor(() => expect(byId("reply-input")?.props.editable).toBe(true));
+    await act(async () => byId("close-task")?.props.onPress());
+    onlineManager.setOnline(false);
+    await act(async () => byId("tap")?.props.onPress());
+    await vi.waitFor(() => expect(text()).toContain("Last read"));
+    expect(text()).toContain("Pay suppliers");
+    act(() => {
+      byId("task-scroll")?.props.onLayout({ nativeEvent: { layout: { height: 200 } } });
+      byId("mentioned-comment")?.props.onLayout({ nativeEvent: { layout: { y: 50, height: 50 } } });
+      byId("reply-input")?.props.onChangeText("可以");
+    });
+    await act(async () => byId("reply-send")?.props.onPress());
+    await vi.waitFor(() => expect(text()).toContain("Sends when you are online"));
+    expect(calls).toEqual([]);
+  } finally {
+    act(() => root.unmount());
+    onlineManager.setOnline(true);
+    vi.unstubAllGlobals();
+    client.clear();
+  }
+});
+
+function taskPage(commentId = target.commentId) {
+  const root = createRoot();
+  const client = createTestQueryClient();
+  const byId = (id: string) => root.container.queryAll((node) => node.props.testID === id)[0];
+  const text = () =>
+    root.container
+      .queryAll((node) => node.type === "Text")
+      .flatMap((node) => node.children)
+      .join(" ");
+  return {
+    byId,
+    text,
+    async open() {
+      await act(async () =>
+        root.render(
+          <QueryClientProvider client={client}>
+            <Page commentId={commentId} />
+          </QueryClientProvider>,
+        ),
+      );
+    },
+    close() {
+      act(() => root.unmount());
+      client.clear();
+    },
+    async send(value: string) {
+      await vi.waitFor(() => expect(byId("reply-input")?.props.editable).toBe(true));
+      act(() => byId("reply-input")?.props.onChangeText(value));
+      await act(async () => byId("reply-send")?.props.onPress());
+    },
+  };
+}
+
+function refusal(code: string, status: number, message: string) {
+  return Response.json({ json: { defined: true, code, status, message } }, { status });
+}
+
+it("resends the same comment and mutation after restart and accepts an expired receipt conflict", async () => {
+  const sent: unknown[] = [];
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (request.url.endsWith("/query")) return Response.json({ json: { result } });
+    sent.push(await request.json());
+    if (sent.length === 1) return new Promise<Response>(() => undefined);
+    return refusal("CONFLICT", 409, "Comment already exists.");
+  });
+  const first = taskPage();
+  const restarted = taskPage();
+  try {
+    await first.open();
+    await first.send("One reply");
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    first.close();
+    await restarted.open();
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toEqual(sent[0]);
+    await vi.waitFor(() => expect(restarted.text()).not.toContain("One reply"));
+    expect(restarted.byId("reply-input")?.props.value).toBe("");
+  } finally {
+    restarted.close();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("puts a refused reply before later typing and keeps it on reopening the thread", async () => {
+  let answer: (value: Response) => void = () => undefined;
+  const post = new Promise<Response>((resolve) => {
+    answer = resolve;
+  });
+  vi.stubGlobal("fetch", async (request: Request) =>
+    request.url.endsWith("/query") ? Response.json({ json: { result } }) : post,
+  );
+  const page = taskPage();
+  const reopened = taskPage();
+  try {
+    await page.open();
+    await page.send("First");
+    act(() => page.byId("reply-input")?.props.onChangeText("Second"));
+    await act(async () => answer(refusal("INVALID_MUTATION", 400, "This reply is too long.")));
+    await vi.waitFor(() => expect(page.text()).toContain("This reply is too long."));
+    expect(page.byId("reply-input")?.props.value).toBe("First\nSecond");
+    page.close();
+    await reopened.open();
+    await vi.waitFor(() => expect(reopened.byId("reply-input")?.props.editable).toBe(true));
+    expect(reopened.byId("reply-input")?.props.value).toBe("First\nSecond");
+  } finally {
+    reopened.close();
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each([
+  [
+    "This comment was deleted.",
+    Response.json({ json: { result: { ...result, commentThreads: [] } } }),
+  ],
+  ["This Task was deleted.", Response.json({ json: { result: null } })],
+  [
+    "You are no longer a member of this Workspace.",
+    refusal("NOT_FOUND", 404, "Workspace not found."),
+  ],
+])("offers the unsent text for copying when the page says %s", async (notice, response) => {
+  let fresh = true;
+  vi.stubGlobal("fetch", async () => (fresh ? Response.json({ json: { result } }) : response));
+  const page = taskPage();
+  const reopened = taskPage();
+  try {
+    await page.open();
+    await vi.waitFor(() => expect(page.byId("reply-input")?.props.editable).toBe(true));
+    act(() => page.byId("reply-input")?.props.onChangeText("Please keep this"));
+    page.close();
+    fresh = false;
+    await reopened.open();
+    await vi.waitFor(() => expect(reopened.text()).toContain(notice));
+    await act(async () => reopened.byId("copy-reply")?.props.onPress());
+    expect(setStringAsync).toHaveBeenCalledWith("Please keep this");
+  } finally {
+    reopened.close();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("clears drafts and offline reads on Service sign-out", async () => {
+  vi.stubGlobal("fetch", async () => Response.json({ json: { result } }));
+  const before = taskPage();
+  const after = taskPage();
+  try {
+    await before.open();
+    await vi.waitFor(() => expect(before.byId("reply-input")?.props.editable).toBe(true));
+    act(() => before.byId("reply-input")?.props.onChangeText("Private"));
+    before.close();
+    await eraseMobileOfflineSnapshots({ origin: target.service });
+    onlineManager.setOnline(false);
+    await after.open();
+    await vi.waitFor(() => expect(after.text()).toContain("Check your connection"));
+    expect(after.text()).toContain(target.message);
+    expect(after.text()).not.toContain("Pay suppliers");
+    expect(after.text()).not.toContain("Private");
+  } finally {
+    after.close();
+    onlineManager.setOnline(true);
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps separate drafts for two threads of the same Task", async () => {
+  const second = structuredClone(result.commentThreads[0]!);
+  second.id = "other";
+  for (const comment of second.comments) {
+    comment.id += "-other";
+    comment.threadId = second.id;
+  }
+  const context = { ...result, commentThreads: [...result.commentThreads, second] };
+  vi.stubGlobal("fetch", async () => Response.json({ json: { result: context } }));
+  try {
+    for (const [id, value] of [
+      ["mention", "First"],
+      ["mention-other", "Second"],
+    ] as const) {
+      const page = taskPage(id);
+      await page.open();
+      await vi.waitFor(() => expect(page.byId("reply-input")?.props.editable).toBe(true));
+      act(() => page.byId("reply-input")?.props.onChangeText(value));
+      page.close();
+    }
+    for (const [id, value] of [
+      ["mention", "First"],
+      ["mention-other", "Second"],
+    ] as const) {
+      const page = taskPage(id);
+      await page.open();
+      await vi.waitFor(() => expect(page.byId("reply-input")?.props.value).toBe(value));
+      page.close();
+    }
+  } finally {
+    vi.unstubAllGlobals();
   }
 });

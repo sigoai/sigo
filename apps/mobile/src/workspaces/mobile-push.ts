@@ -62,27 +62,28 @@ export function openMobilePush(
   );
 }
 
-const TaskDetail = lazy(async () => ({
-  default: (await import("./task-detail.tsx")).TaskDetail,
+const TaskSession = lazy(async () => ({
+  default: (await import("./task-session.tsx")).TaskSession,
 }));
 
-export function useTaskPush() {
+export function useTaskPush(service: URL | undefined, active: boolean, signedIn?: boolean) {
   const [target, setTarget] = useState<PushInbox["task"]>();
   function open(push: PushInbox, service: URL | undefined, choose: (service: URL) => boolean) {
     if (!push.task) return false;
     if (service?.origin === push.service.origin || choose(push.service)) setTarget(push.task);
     return true;
   }
-  function page(active: boolean) {
-    if (!target) return null;
+  function page() {
+    if (!service) return null;
     return createElement(
       Suspense,
       { fallback: null },
-      createElement(TaskDetail, {
-        key: JSON.stringify([target.service, target.workspaceId, target.taskId, target.commentId]),
-        service: new URL(target.service),
-        target,
+      createElement(TaskSession, {
+        key: service.origin,
+        service,
+        target: target?.service === service.origin ? target : undefined,
         active,
+        signedIn,
         onClose: () => setTarget(undefined),
       }),
     );

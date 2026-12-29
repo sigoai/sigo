@@ -85,9 +85,9 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     readonly viewer?: MobileJoinViewerSummary;
     readonly signOut: () => Promise<void>;
   }>();
-  const task = useTaskPush();
   const push = usePushResponses(foreground.active, openPush);
   const { service, choose } = useServiceChoice();
+  const task = useTaskPush(service, foreground.active, signedIn);
   const join = useWorkspaceJoin(destination, { service, choose });
   const [paired, setPaired] = useState<{ computer: OpenedComputer; nonce: number }>();
   const pairing = usePhonePairing(
@@ -365,7 +365,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
           : undefined
       }
     >
-      {task.page(foreground.active)}
+      {task.page()}
       <LendingHost
         service={signedIn ? service : undefined}
         places={{
