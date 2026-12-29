@@ -30,6 +30,7 @@ import {
 import { documentShortIdFromId } from "../document-ids.ts";
 import { SEARCH_DOCUMENTS_QUERY } from "../document-search.ts";
 import { DOCUMENTS_SYNC_CONTRACT } from "../document-sync-contract.ts";
+import { readDocumentCommentAnchors } from "./document-comments.ts";
 import { handleSearchDocumentsQuery, upsertDocumentSearchIndex } from "./document-search-index.ts";
 import {
   handleListDocumentBacklinksQuery,
@@ -250,6 +251,7 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
         now: txCtx.now,
       });
     },
+    readDeferredSnapshot: (tx) => [readDocumentCommentAnchors(tx)],
     readSnapshot: (tx) => [
       {
         collection: DOCUMENTS_COLLECTION,

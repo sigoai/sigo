@@ -23,7 +23,7 @@ import { handlePostComment, readCommentThreads, readComments } from "./server/co
 import { handleSetCommentThreadResolution } from "./server/comment-thread-resolution.ts";
 import type { CommentSubjects, CommentContext } from "./server/subject.ts";
 export { recordCommentMentions } from "./server/comment-mentions.ts";
-export type { CommentSubjects } from "./server/subject.ts";
+export type { CommentSubjects, DocumentComments } from "./server/subject.ts";
 export { purgeDiscussion, readDiscussion } from "./server/comment-store.ts";
 export { forgetDeletedComments } from "./server/comment-changes.ts";
 export { COMMENT_MIGRATIONS } from "./server/migrations.ts";

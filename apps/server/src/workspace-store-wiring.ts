@@ -1,5 +1,5 @@
 import { encodeHibernationRPCEvent } from "@orpc/server/hibernation";
-import { createWorkspaceDocumentsModule } from "@sigo/documents/server";
+import { documentComments, createWorkspaceDocumentsModule } from "@sigo/documents/server";
 import { findEnvironmentLinkState } from "@sigo/relay/server";
 import type { SqliteStore } from "@sigo/sqlite-store";
 import { createTasksWorkspaceModule } from "@sigo/tasks/server";
@@ -87,6 +87,7 @@ export function defaultWorkspaceContentModules(
 ): readonly WorkspaceContentModule[] {
   return [
     createTasksWorkspaceModule({
+      documentComments,
       publishMentions: (workspaceId, summaries) =>
         writeMentionSummaries(openDatabase(env.DB), workspaceId, summaries),
       resolveEnvironment: async (id) => {

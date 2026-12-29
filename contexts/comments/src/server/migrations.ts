@@ -17,7 +17,7 @@ export const COMMENT_MIGRATIONS: NamespaceMigrationSet = {
         return `
       CREATE TABLE comment_threads (
         id TEXT PRIMARY KEY,
-        subject_kind TEXT NOT NULL CHECK (subject_kind IN ('task')),
+        subject_kind TEXT NOT NULL CHECK (subject_kind IN ('task','document')),
         subject_id TEXT NOT NULL,
         resolved_by TEXT, resolved_by_name TEXT, resolved_at INTEGER, conclusion_id TEXT,
         CHECK ((resolved_at IS NULL) = (resolved_by IS NULL)),

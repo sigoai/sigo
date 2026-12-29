@@ -1,6 +1,6 @@
 import type { WorkspaceDocumentListItem } from "@sigo/documents/contract";
 import type { WorkspaceMember } from "@sigo/workspaces/contract";
-import { Check, ChevronRight, Copy } from "lucide-react";
+import { MessageSquare, Check, ChevronRight, Copy } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type CSSProperties } from "react";
 
 import {
@@ -29,6 +29,7 @@ export interface DocumentEditorHeaderProps {
   readonly getMarkdown?: (() => string) | undefined;
   readonly onOpenVersions?: (() => void) | undefined;
   readonly showVersionsButton?: boolean;
+  readonly comments?: { count: number; open: boolean; toggle: () => void } | undefined;
   readonly clipboard?: { readonly writeText: (text: string) => Promise<void> } | undefined;
 }
 
@@ -51,6 +52,7 @@ export function DocumentEditorHeader({
   clipboard,
   onOpenVersions,
   showVersionsButton,
+  comments,
 }: DocumentEditorHeaderProps) {
   const [about, setAbout] = useState(false);
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
@@ -221,6 +223,18 @@ export function DocumentEditorHeader({
         </Popover>
       )}
 
+      {comments && (
+        <button
+          type="button"
+          className={cn(quiet, comments.open && "bg-fill-regular text-fg")}
+          aria-label={comments.count ? `Comments, ${comments.count} open` : "Comments"}
+          aria-pressed={comments.open}
+          onClick={comments.toggle}
+        >
+          <MessageSquare aria-hidden className="size-3.5" />
+          {comments.count || null}
+        </button>
+      )}
       {getMarkdown && (
         <button
           type="button"

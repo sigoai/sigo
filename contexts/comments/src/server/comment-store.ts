@@ -123,7 +123,11 @@ export function readDiscussion(tx: SqliteExecutor, subject: CommentSubject): Com
 
 export function handlePostComment(ctx: CommentContext, rawPayload: unknown): PostCommentResult {
   const parsed = postCommentInputSchema.safeParse(rawPayload);
-  if (!parsed.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid comment.");
+  if (!parsed.success)
+    throw new WorkspaceStoreError(
+      "INVALID_MUTATION",
+      "Provide a body and a valid anchor only when starting a Document thread.",
+    );
   const input = parsed.data;
   const starts = "subject" in input;
   const thread: CommentThread = starts
@@ -142,7 +146,12 @@ export function handlePostComment(ctx: CommentContext, rawPayload: unknown): Pos
       thread.subject.kind,
       thread.subject.id,
     );
-    ctx.subjects.started(ctx, thread.subject, thread.id);
+    ctx.subjects.started(
+      ctx,
+      thread.subject,
+      thread.id,
+      "anchor" in input ? input.anchor : undefined,
+    );
     emitThread(ctx, thread);
   } else {
     const wasGone = !hasLiveComment(ctx.tx, thread.id);

@@ -1,3 +1,4 @@
+import { documentCommentAnchorSchema } from "@sigo/comments/contract";
 import { createPersistedStore, type PersistedStore, type SyncKeyValueStorage } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import { uuidv7 } from "@sigo/workspaces/contract";
@@ -61,7 +62,21 @@ const sendingSchema = z.object({
 /** A text that has left its field and is not known to be in the outbox yet. */
 export type SendingTaskComment = Readonly<z.infer<typeof sendingSchema>>;
 
+const documentDraftSchema = z.object({
+  id: z.string().min(1),
+  anchor: documentCommentAnchorSchema,
+  text: z.string(),
+  threadId: z.string().optional(),
+  problem: z.string().optional(),
+});
+export type DocumentDraft = z.infer<typeof documentDraftSchema>;
+const documentCommentsSchema = z.object({
+  open: z.boolean().optional(),
+  drafts: z.array(documentDraftSchema),
+});
+export type LocalDocumentComments = z.infer<typeof documentCommentsSchema>;
 const storedSchema = z.object({
+  documents: z.record(z.string(), documentCommentsSchema).optional(),
   drafts: z.record(z.string(), draftSchema),
   sending: z.array(sendingSchema),
 });
@@ -140,6 +155,26 @@ function persistedDrafts(scope: TaskCommentDraftScope): {
   return { name, store };
 }
 
+/** Starts remain local until the first comment has been queued. */
+export function documentCommentDrafts(scope: TaskCommentDraftScope, documentId: string) {
+  const { store } = persistedDrafts(scope);
+  const empty: LocalDocumentComments = { drafts: [] };
+  return {
+    getState: () => store.getState().documents?.[documentId] ?? empty,
+    getInitialState: () => store.getInitialState().documents?.[documentId] ?? empty,
+    subscribe: (listener: () => void) => store.subscribe(listener),
+    update(change: (current: LocalDocumentComments) => LocalDocumentComments) {
+      store.update((before) => ({
+        ...before,
+        documents: {
+          ...before.documents,
+          [documentId]: change(before.documents?.[documentId] ?? empty),
+        },
+      }));
+    },
+  };
+}
+
 /** Whether the device itself has the text, and not only this page. */
 function isStored(name: string, target: TaskCommentDraftTarget, mutationId: string): boolean {
   try {
@@ -199,7 +234,9 @@ export function taskCommentDrafts(scope: TaskCommentDraftScope): TaskCommentDraf
   const uploads = uploadsOf.get(name) ?? createCommentUploads();
   uploadsOf.set(name, uploads);
   function keep(next: StoredTaskComments): void {
-    if (Object.keys(next.drafts).length > 0 || next.sending.length > 0) store.setState(next);
+    const documents = store.getState().documents;
+    if (documents || Object.keys(next.drafts).length > 0 || next.sending.length > 0)
+      store.setState({ ...next, ...(documents && { documents }) });
     else store.clear();
   }
   function discard(target: string): void {

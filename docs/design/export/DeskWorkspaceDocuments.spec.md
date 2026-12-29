@@ -39,12 +39,14 @@ Manifest records (`docs/design/manifest.json`):
 | state=backlinks, platform=desktop | desktop | partial | 1 |
 | state=backlinks, platform=web | web | partial | 1 |
 | state=suggestion, platform=desktop | desktop | not-started | 0 |
-| state=comments / comments-selected / comments-menu / comments-select / comments-new / comments-offline / comments-resolved / comments-end / comments-guest / comments-empty / tree-unread, platform=desktop, width=wide | desktop | not-started | 0 |
+| state=comments / comments-select / comments-new, platform=desktop, width=wide | desktop | partial | 1 |
+| state=comments-selected / comments-menu / comments-offline / comments-resolved / comments-end / comments-guest / comments-empty / tree-unread, platform=desktop, width=wide | desktop | not-started | 0 |
 | state=comments / comments-selected / comments-new, platform=desktop, width=narrow | desktop | not-started | 0 |
 | state=history, platform=desktop | desktop | implemented | 1 |
 | state=info, platform=desktop | desktop | partial | 1 |
 | state=suggestion, platform=web | web | not-started | 0 |
-| state=comments / comments-selected / comments-menu / comments-select / comments-new / comments-offline / comments-resolved / comments-end / comments-guest / comments-empty / tree-unread, platform=web, width=wide | web | not-started | 0 |
+| state=comments / comments-select / comments-new, platform=web, width=wide | web | partial | 1 |
+| state=comments-selected / comments-menu / comments-offline / comments-resolved / comments-end / comments-guest / comments-empty / tree-unread, platform=web, width=wide | web | not-started | 0 |
 | state=comments / comments-selected / comments-new, platform=web, width=narrow | web | not-started | 0 |
 | state=history, platform=web | web | implemented | 1 |
 | state=info, platform=web | web | partial | 1 |
@@ -104,14 +106,14 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 | platform=desktop, state=suggestion | light | `DeskWorkspaceDocuments/platform-desktop__state-suggestion.light.png` |
 | platform=desktop, state=comments, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments__width-wide.dark.png` |
 | platform=desktop, state=comments, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments__width-wide.light.png` |
-| platform=desktop, state=comments-selected, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-selected__width-wide.dark.png` |
-| platform=desktop, state=comments-selected, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-selected__width-wide.light.png` |
-| platform=desktop, state=comments-menu, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-menu__width-wide.dark.png` |
-| platform=desktop, state=comments-menu, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-menu__width-wide.light.png` |
 | platform=desktop, state=comments-select, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-select__width-wide.dark.png` |
 | platform=desktop, state=comments-select, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-select__width-wide.light.png` |
 | platform=desktop, state=comments-new, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-new__width-wide.dark.png` |
 | platform=desktop, state=comments-new, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-new__width-wide.light.png` |
+| platform=desktop, state=comments-selected, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-selected__width-wide.dark.png` |
+| platform=desktop, state=comments-selected, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-selected__width-wide.light.png` |
+| platform=desktop, state=comments-menu, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-menu__width-wide.dark.png` |
+| platform=desktop, state=comments-menu, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-menu__width-wide.light.png` |
 | platform=desktop, state=comments-offline, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-offline__width-wide.dark.png` |
 | platform=desktop, state=comments-offline, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-offline__width-wide.light.png` |
 | platform=desktop, state=comments-resolved, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-resolved__width-wide.dark.png` |
@@ -138,14 +140,14 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 | platform=web, state=suggestion | light | `DeskWorkspaceDocuments/platform-web__state-suggestion.light.png` |
 | platform=web, state=comments, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments__width-wide.dark.png` |
 | platform=web, state=comments, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments__width-wide.light.png` |
-| platform=web, state=comments-selected, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-selected__width-wide.dark.png` |
-| platform=web, state=comments-selected, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-selected__width-wide.light.png` |
-| platform=web, state=comments-menu, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-menu__width-wide.dark.png` |
-| platform=web, state=comments-menu, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-menu__width-wide.light.png` |
 | platform=web, state=comments-select, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-select__width-wide.dark.png` |
 | platform=web, state=comments-select, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-select__width-wide.light.png` |
 | platform=web, state=comments-new, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-new__width-wide.dark.png` |
 | platform=web, state=comments-new, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-new__width-wide.light.png` |
+| platform=web, state=comments-selected, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-selected__width-wide.dark.png` |
+| platform=web, state=comments-selected, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-selected__width-wide.light.png` |
+| platform=web, state=comments-menu, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-menu__width-wide.dark.png` |
+| platform=web, state=comments-menu, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-menu__width-wide.light.png` |
 | platform=web, state=comments-offline, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-offline__width-wide.dark.png` |
 | platform=web, state=comments-offline, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-offline__width-wide.light.png` |
 | platform=web, state=comments-resolved, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-resolved__width-wide.dark.png` |

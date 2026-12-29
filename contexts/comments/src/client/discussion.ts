@@ -1,7 +1,11 @@
 import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
 
 import type { CommentReaction } from "../contract/comment-reactions.ts";
-import { groupCommentThreads, type CommentThreadView } from "../contract/comments.ts";
+import {
+  groupCommentThreads,
+  type CommentSubject,
+  type CommentThreadView,
+} from "../contract/comments.ts";
 import {
   commentReactionsCollectionDescriptor,
   commentThreadsCollectionDescriptor,
@@ -53,7 +57,11 @@ function sameThread(a: DiscussionThread, b: DiscussionThread): boolean {
  * Joins the comments of one subject into its threads. What did not change keeps its identity, so a page
  * draws only what is new.
  */
-export function createDiscussion(session: WorkspaceSyncSession, subjectId: string): Discussion {
+export function createDiscussion(
+  session: WorkspaceSyncSession,
+  subjectId: string,
+  kind: CommentSubject["kind"] = "task",
+): Discussion {
   const partition = session.getPartition(subjectId);
   const threads = partition.getCollection(commentThreadsCollectionDescriptor);
   const comments = partition.getCollection(commentsCollectionDescriptor);
@@ -69,7 +77,10 @@ export function createDiscussion(session: WorkspaceSyncSession, subjectId: strin
       if (list) list.push(reaction);
       else byComment.set(reaction.commentId, [reaction]);
     }
-    const next = groupCommentThreads(threads.list(), comments.list()).map((view) => {
+    const next = groupCommentThreads(
+      threads.list().filter((thread) => thread.subject.kind === kind),
+      comments.list(),
+    ).map((view) => {
       const thread: DiscussionThread = {
         id: view.id,
         subject: view.subject,

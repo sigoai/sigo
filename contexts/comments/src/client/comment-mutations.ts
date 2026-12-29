@@ -1,8 +1,9 @@
 import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
 import { uuidv7 } from "@sigo/workspaces/contract";
 
-import type { CommentSubject } from "../contract/comments.ts";
+import type { DocumentCommentAnchor, CommentSubject } from "../contract/comments.ts";
 import {
+  DOCUMENT_COMMENT_ANCHORS_COLLECTION,
   POST_COMMENT_MUTATION,
   COMMENTS_COLLECTION,
   COMMENT_THREADS_COLLECTION,
@@ -13,10 +14,19 @@ import {
 } from "../contract/comments.ts";
 import { createDiscussion } from "./discussion.ts";
 
-export interface PostCommentOptimisticallyInput {
-  readonly subject: CommentSubject;
-  /** Replies to this thread. Without it the comment starts one. */
-  readonly threadId?: string | undefined;
+export type PostCommentOptimisticallyInput = (
+  | {
+      subject: Extract<CommentSubject, { kind: "task" }>;
+      threadId?: string | undefined;
+      anchor?: never;
+    }
+  | {
+      subject: Extract<CommentSubject, { kind: "document" }>;
+      threadId?: undefined;
+      anchor: DocumentCommentAnchor;
+    }
+  | { subject: CommentSubject; threadId: string; anchor?: never }
+) & {
   /** Markdown, trimmed and within `MAX_COMMENT_LENGTH`. */
   readonly body: string;
   readonly authorId: string;
@@ -27,7 +37,7 @@ export interface PostCommentOptimisticallyInput {
   /** Another start of the app may have queued it already. */
   readonly resume?: boolean | undefined;
   readonly onQueued?: (() => void) | undefined;
-}
+};
 
 /** Shows a comment at once and sends it when the Service can be reached. */
 export function postCommentOptimistically(
@@ -40,7 +50,7 @@ export function postCommentOptimistically(
   const threadId = input.threadId ?? id;
   // The last word stands last, also when the clock of this device runs behind the Service's. A comment
   // of a subject that is not open waits for the Service to know its place.
-  const latest = createDiscussion(session, subject.id)
+  const latest = createDiscussion(session, subject.id, subject.kind)
     .getState()
     .threads.filter((thread) => input.threadId === undefined || thread.id === threadId)
     .flatMap(({ comments }) => comments.map(({ createdAt }) => createdAt + 1));
@@ -58,7 +68,11 @@ export function postCommentOptimistically(
   };
   const thread: CommentThread = { id, subject, resolution: null };
   const payload: PostCommentInput =
-    input.threadId === undefined ? { id, subject, body } : { id, threadId, body };
+    input.threadId !== undefined
+      ? { id, threadId, body }
+      : input.anchor
+        ? { id, subject: input.subject, body, anchor: input.anchor }
+        : { id, subject: input.subject, body };
 
   const confirmed = session
     .mutate({
@@ -68,6 +82,15 @@ export function postCommentOptimistically(
       type: POST_COMMENT_MUTATION,
       payload,
       optimistic: [
+        ...(input.anchor
+          ? [
+              {
+                collection: DOCUMENT_COMMENT_ANCHORS_COLLECTION,
+                op: "upsert" as const,
+                item: { id, documentId: subject.id, anchor: input.anchor },
+              },
+            ]
+          : []),
         ...(input.threadId === undefined
           ? [{ collection: COMMENT_THREADS_COLLECTION, op: "upsert" as const, item: thread }]
           : [

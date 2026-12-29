@@ -4,8 +4,14 @@ const taskIdSchema = z.string().min(1).max(64);
 const accountIdSchema = z.string().min(1).max(128);
 const taskSubject: z.ZodObject<{ kind: z.ZodLiteral<"task">; id: z.ZodString }, z.core.$strict> =
   z.strictObject({ kind: z.literal("task"), id: taskIdSchema });
-export const commentSubjectSchema: z.ZodDiscriminatedUnion<[typeof taskSubject], "kind"> =
-  z.discriminatedUnion("kind", [taskSubject]);
+const documentSubject: z.ZodObject<
+  { kind: z.ZodLiteral<"document">; id: z.ZodString },
+  z.core.$strict
+> = z.strictObject({ kind: z.literal("document"), id: taskIdSchema });
+export const commentSubjectSchema: z.ZodDiscriminatedUnion<
+  [typeof taskSubject, typeof documentSubject],
+  "kind"
+> = z.discriminatedUnion("kind", [taskSubject, documentSubject]);
 export type CommentSubject = z.infer<typeof commentSubjectSchema>;
 
 // Comments (ADR-0122). A thread belongs to a subject and holds its resolution; a comment belongs to
@@ -26,14 +32,59 @@ export const commentIdSchema: z.ZodString = taskIdSchema;
 export const commentBodySchema: z.ZodString = z.string().trim().min(1).max(MAX_COMMENT_LENGTH);
 
 const startThreadInputSchema: z.ZodObject<
-  { id: z.ZodString; subject: typeof commentSubjectSchema; body: z.ZodString },
+  { id: z.ZodString; subject: typeof taskSubject; body: z.ZodString },
   z.core.$strict
 > = z.strictObject({
   id: commentIdSchema,
-  subject: commentSubjectSchema,
+  subject: taskSubject,
   body: commentBodySchema,
 });
 
+const relativePosition = z.base64().min(4).max(512);
+export const DOCUMENT_COMMENT_ANCHORS_COLLECTION = "document_comment_anchors";
+export const documentCommentAnchorSchema: z.ZodObject<
+  {
+    start: z.ZodBase64;
+    end: z.ZodBase64;
+    generation: z.ZodNumber;
+    blockId: z.ZodString;
+    quote: z.ZodString;
+    state: z.ZodEnum<{ anchored: "anchored"; text_removed: "text_removed"; detached: "detached" }>;
+  },
+  z.core.$strict
+> = z.strictObject({
+  start: relativePosition,
+  end: relativePosition,
+  generation: z.number().int().positive(),
+  blockId: z.string().trim().min(1).max(256),
+  quote: z.string().max(500),
+  state: z.enum(["anchored", "text_removed", "detached"]),
+});
+export type DocumentCommentAnchor = z.infer<typeof documentCommentAnchorSchema>;
+export const documentCommentAnchorRowSchema: z.ZodObject<{
+  id: z.ZodString;
+  documentId: z.ZodString;
+  anchor: typeof documentCommentAnchorSchema;
+}> = z.object({
+  id: commentIdSchema,
+  documentId: taskIdSchema,
+  anchor: documentCommentAnchorSchema,
+});
+export type DocumentCommentAnchorRow = z.infer<typeof documentCommentAnchorRowSchema>;
+const documentStartSchema: z.ZodObject<
+  {
+    id: z.ZodString;
+    subject: typeof documentSubject;
+    body: z.ZodString;
+    anchor: typeof documentCommentAnchorSchema;
+  },
+  z.core.$strict
+> = z.strictObject({
+  id: commentIdSchema,
+  subject: documentSubject,
+  body: commentBodySchema,
+  anchor: documentCommentAnchorSchema,
+});
 const replyInputSchema: z.ZodObject<
   { id: z.ZodString; threadId: z.ZodString; body: z.ZodString },
   z.core.$strict
@@ -43,10 +94,10 @@ const replyInputSchema: z.ZodObject<
   body: commentBodySchema,
 });
 
-/** Starts a thread on a Task, or replies to a thread. `id` is the new comment. */
+/** Starts a thread on a Task or Document, or replies to a thread. `id` is the new comment. */
 export const postCommentInputSchema: z.ZodUnion<
-  readonly [typeof startThreadInputSchema, typeof replyInputSchema]
-> = z.union([startThreadInputSchema, replyInputSchema]);
+  readonly [typeof startThreadInputSchema, typeof documentStartSchema, typeof replyInputSchema]
+> = z.union([startThreadInputSchema, documentStartSchema, replyInputSchema]);
 export type PostCommentInput = z.infer<typeof postCommentInputSchema>;
 
 const commentThreadResolutionSchema: z.ZodObject<{

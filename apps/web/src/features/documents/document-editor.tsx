@@ -370,6 +370,13 @@ export function DocumentEditor({
   return (
     <DocumentVersions
       key={scopeKey}
+      commentScope={{
+        workspaceId,
+        serviceOrigin,
+        accountId: currentUser.accountId ?? "",
+        name: currentUser.name,
+        sync: syncSession,
+      }}
       roomId={roomId}
       session={active?.session ?? null}
       deleted={isDeleted}

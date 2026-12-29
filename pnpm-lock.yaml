@@ -1118,6 +1118,9 @@ importers:
       '@sigo/commands':
         specifier: workspace:*
         version: link:../../packages/commands
+      '@sigo/comments':
+        specifier: workspace:*
+        version: link:../comments
       '@sigo/sqlite-store':
         specifier: workspace:*
         version: link:../../packages/sqlite-store

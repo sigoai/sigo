@@ -75,7 +75,7 @@ import {
   UPDATE_TASK_VIEW_MUTATION,
 } from "../contract/task-views.ts";
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
-import { TASK_COMMENT_MUTATIONS, readTaskCommentCollections } from "./task-comment-module.ts";
+import { commentMutationsForSubjects, readTaskCommentCollections } from "./task-comment-module.ts";
 import { handleEditTaskLabelGroups } from "./task-label-group-store.ts";
 import {
   handleArchiveTaskLabel,
@@ -198,9 +198,11 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): U
 
 /** Registers the full Tasks content module with `WorkspaceStoreKernel`. */
 export function createTasksWorkspaceModule({
+  documentComments,
   resolveEnvironment,
   publishMentions = () => Promise.resolve(),
 }: {
+  readonly documentComments?: import("@sigo/comments/server").DocumentComments;
   readonly resolveEnvironment?: ResolveEnvironment;
   /** Copies who waits for whom to where the account Inbox reads it. */
   readonly publishMentions?: PublishMentionSummaries | undefined;
@@ -247,7 +249,7 @@ export function createTasksWorkspaceModule({
         [MOVE_TASK_BOARD_MUTATION]: handleTaskBoardMove,
         [DELETE_TASK_MUTATION]: handleDeleteTask,
         [RESTORE_TASK_MUTATION]: handleRestoreTask,
-        ...TASK_COMMENT_MUTATIONS,
+        ...commentMutationsForSubjects(documentComments),
         [CREATE_TASK_VIEW_MUTATION]: handleCreateTaskView,
         [UPDATE_TASK_VIEW_MUTATION]: handleUpdateTaskView,
         [DELETE_TASK_VIEW_MUTATION]: handleDeleteTaskView,
