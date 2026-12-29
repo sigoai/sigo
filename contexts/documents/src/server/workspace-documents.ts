@@ -31,7 +31,7 @@ import {
 import { documentShortIdFromId } from "../document-ids.ts";
 import { SEARCH_DOCUMENTS_QUERY } from "../document-search.ts";
 import { DOCUMENTS_SYNC_CONTRACT } from "../document-sync-contract.ts";
-import { readDocumentCommentAnchors } from "./document-comments.ts";
+import { hasDiscussions, readDocumentCommentAnchors } from "./document-comments.ts";
 import { handleSearchDocumentsQuery, upsertDocumentSearchIndex } from "./document-search-index.ts";
 import {
   handleListDocumentBacklinksQuery,
@@ -76,11 +76,6 @@ function readDocumentWithContent(tx: SqliteExecutor, id: string): WorkspaceDocum
     id,
   );
   return raw ? workspaceDocumentSchema.parse(raw) : null;
-}
-
-// Documents also run independently of the discussion module.
-function hasDiscussions(tx: SqliteExecutor): boolean {
-  return !!tx.get("SELECT 1 FROM sqlite_master WHERE name='comment_followers'");
 }
 
 function assertActiveProject(tx: SqliteExecutor, projectId: string): void {

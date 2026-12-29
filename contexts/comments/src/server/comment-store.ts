@@ -19,6 +19,7 @@ import {
   type CommentThread,
   type CommentThreadView,
 } from "../contract/comments.ts";
+import { COMMENT_UPDATES_COLLECTION } from "../contract/updates.ts";
 import { recordCommentMentions } from "./comment-mentions.ts";
 import { emitPurgedReactions } from "./comment-reactions.ts";
 import { followSubject, purgeSubjectNews } from "./followers.ts";
@@ -270,6 +271,30 @@ export function requireThread(tx: SqliteExecutor, id: string): CommentThread {
   return storedThreadSchema.parse(raw);
 }
 
+/** A recorded result with the comment as it is after its deletion, wherever it stands in it. */
+function withoutText(result: unknown, id: string, deletedAt: number): unknown {
+  if (Array.isArray(result)) return result.map((item) => withoutText(item, id, deletedAt));
+  if (typeof result !== "object" || result === null) return result;
+  const copy = Object.fromEntries(
+    Object.entries(result).map(([key, value]) => [key, withoutText(value, id, deletedAt)]),
+  );
+  return copy["id"] === id && typeof copy["body"] === "string"
+    ? { ...copy, body: null, deletedAt }
+    : copy;
+}
+
+export function redactCommentHistory(
+  ctx: Pick<WorkspaceMutationContext, "redactEntityHistory" | "now">,
+  id: string,
+): void {
+  ctx.redactEntityHistory({
+    collection: COMMENTS_COLLECTION,
+    entityId: id,
+    redactResult: (result) => withoutText(result, id, ctx.now),
+    quotedIn: COMMENT_UPDATES_COLLECTION,
+  });
+}
+
 /** Tells every replica to drop the discussion of a subject that is about to be purged. */
 export function purgeDiscussion(ctx: WorkspaceSystemTxContext, subject: CommentSubject): void {
   purgeSubjectNews(ctx, subject);
@@ -278,7 +303,10 @@ export function purgeDiscussion(ctx: WorkspaceSystemTxContext, subject: CommentS
   const drop = (collection: string, rows: readonly Record<string, unknown>[]) => {
     for (const row of rows) {
       const { id } = idSchema.parse(row);
-      if (collection === COMMENTS_COLLECTION) syncCommentReferences(ctx, id, null);
+      if (collection === COMMENTS_COLLECTION) {
+        redactCommentHistory(ctx, id);
+        syncCommentReferences(ctx, id, null);
+      }
       ctx.emitChange({ collection, op: "delete", entityId: id, payload: null });
     }
   };

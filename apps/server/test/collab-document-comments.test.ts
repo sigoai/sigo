@@ -12,9 +12,13 @@ import {
   formatDocumentBodyRoomId,
 } from "@sigo/collab/schema";
 import { DOCUMENT_SYNC_COLLECTIONS, documentAnchorsDescriptor } from "@sigo/documents/client";
-import { CREATE_DOCUMENT_MUTATION, createDocumentId } from "@sigo/documents/contract";
+import {
+  CREATE_DOCUMENT_MUTATION,
+  createDocumentId,
+  DOCUMENT_RESTORE_WINDOW_MS,
+} from "@sigo/documents/contract";
 import { TASK_SYNC_COLLECTIONS } from "@sigo/tasks/client";
-import { openWorkspaceSyncSession } from "@sigo/workspaces/client";
+import { createWorkspaceHttpClient, openWorkspaceSyncSession } from "@sigo/workspaces/client";
 import { expect, it, onTestFinished } from "vitest";
 
 import { createTestAccount } from "./accounts.ts";
@@ -25,6 +29,7 @@ import {
   createWorkspaceViaApi,
 } from "./collab-room-helpers.ts";
 import { startService } from "./service.ts";
+import { joinMemberViaInviteLink } from "./workspace-tasks-helpers.ts";
 
 async function openDocument() {
   const service = await startService({
@@ -85,6 +90,7 @@ async function openDocument() {
   const store = stores.get(stores.idFromName(workspace.id)) as unknown as {
     failNextAnchorWrite(): Promise<void>;
     anchorWrites(): Promise<number>;
+    advanceAlarm(ms: number): Promise<void>;
   };
   const rooms = await service.miniflare.getDurableObjectNamespace("COLLAB_ROOM", "sigo-server");
   const room = rooms.get(
@@ -112,6 +118,9 @@ async function openDocument() {
   if (!("toDelta" in text)) throw new Error("Missing paragraph text");
   return {
     api: { ...options, roomId: client.roomId, fetch: createMiniflareFetch(service) },
+    service,
+    options,
+    owner,
     id,
     current,
     client,
@@ -402,4 +411,113 @@ it("retains untouched anchors and exchanges detached blocks on restore and Undo"
   await expect.poll(earlier.read).toMatchObject({ state: "detached", quote: "Other" });
   await expect.poll(() => client.getMarkdown()).toContain("Later words");
   checkUntouched();
+});
+
+async function openDiscussion() {
+  const doc = await openDocument();
+  const { service, options, owner, threadId } = doc;
+  const d1 = await service.d1();
+  const member = await createTestAccount(d1, { name: "Mei", email: "mei-discussion@example.com" });
+  const join = () =>
+    joinMemberViaInviteLink(service, owner.sessionToken, member.sessionToken, options.workspaceId);
+  await join();
+  const api = (token: string) =>
+    createWorkspaceHttpClient({
+      ...options,
+      getToken: () => token,
+      fetch: createMiniflareFetch(service),
+    });
+  const reader = api(member.sessionToken);
+  const author = api(owner.sessionToken);
+  const replyId = crypto.randomUUID();
+  await reader.mutate({
+    mutationId: crypto.randomUUID(),
+    type: "comments.post",
+    payload: { id: replyId, threadId, body: "A private correction" },
+  });
+  await reader.mutate({
+    mutationId: crypto.randomUUID(),
+    type: "comments.setReaction",
+    payload: { commentId: threadId, emoji: "👍", reacted: true },
+  });
+  const mention = {
+    mutationId: crypto.randomUUID(),
+    type: "comments.post",
+    payload: {
+      id: crypto.randomUUID(),
+      threadId,
+      body: `[@Mei](sigo://member/${member.accountId}) check spelling`,
+    },
+  };
+  await author.mutate(mention);
+  const snapshot = async () => {
+    const result = await reader.pull({ sinceSeq: 0 });
+    if (result.mode !== "snapshot") throw new Error("Expected snapshot");
+    return (collection: string) =>
+      result.collections.find((row) => row.collection === collection)?.items;
+  };
+  const summary = async () =>
+    d1
+      .prepare("SELECT mention FROM workspace_mention_summaries WHERE account_id = ?")
+      .bind(member.accountId)
+      .first<string>("mention");
+  await expect.poll(summary).toContain(doc.id);
+  return { ...doc, member, join, reader, author, snapshot, summary, mention };
+}
+
+it("restores the same discussion and waiting mention, then purges live and late replicas", async () => {
+  const { id, client, current, anchor, author, reader, store, snapshot, summary, mention } =
+    await openDiscussion();
+  const lifecycle = (type: string) =>
+    author.mutate({ mutationId: crypto.randomUUID(), type, payload: { id } });
+  const before = await snapshot();
+  expect(before("comment_updates")).toHaveLength(1);
+  expect(before("comment_reactions")).toHaveLength(1);
+  await lifecycle("documents.delete");
+  await expect.poll(() => client.getReadOnlyReason()).toBe("deleted");
+  await expect.poll(summary).toBeNull();
+  expect((await snapshot())("comment_updates")).toEqual([]);
+  await lifecycle("documents.restore");
+  await expect.poll(summary).toContain(id);
+  expect(current()).toEqual(anchor);
+  const after = await snapshot();
+  const collections = [
+    "comments",
+    "comment_threads",
+    "document_comment_anchors",
+    "comment_reactions",
+    "comment_followers",
+    "comment_updates",
+  ];
+  for (const collection of collections) expect(after(collection)).toEqual(before(collection));
+  const { seq } = await lifecycle("documents.delete");
+  await store.advanceAlarm(DOCUMENT_RESTORE_WINDOW_MS);
+  await expect.poll(current).toBeUndefined();
+  await expect.poll(() => client.getStatus()).toBe("revoked");
+  await expect.poll(summary).toBeNull();
+  const late = await snapshot();
+  for (const collection of collections) expect(late(collection)).toEqual([]);
+  const catchup = await reader.pull({ sinceSeq: seq });
+  expect(JSON.stringify(catchup)).not.toMatch(/private correction|check spelling|Spelling\?/);
+  await expect(author.mutate(mention)).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+it("removes personal updates and follows on departure and keeps the name on the reply", async () => {
+  const { service, options, member, snapshot, join } = await openDiscussion();
+  const before = await snapshot();
+  expect(before("comment_followers")).toHaveLength(2);
+  expect(before("comment_updates")).toHaveLength(1);
+  const leave = await service.fetch(`/v1/workspaces/${options.workspaceId}/leave`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${member.sessionToken}`, "Content-Type": "application/json" },
+    body: "{}",
+  });
+  expect(leave.status).toBe(200);
+  await join();
+  const after = await snapshot();
+  expect(after("comment_followers")).toHaveLength(1);
+  expect(after("comment_updates")).toEqual([]);
+  expect(after("comments")).toContainEqual(
+    expect.objectContaining({ authorName: "Mei", body: "A private correction" }),
+  );
 });

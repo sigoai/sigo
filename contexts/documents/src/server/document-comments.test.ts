@@ -41,7 +41,9 @@ it("opens an anchored thread for a Guest and refuses invalid starts and replies 
       state: "anchored",
     };
     const post = { id: "a", subject, body: "Hello?", anchor };
-    await send("documents.create", { id: documentId, title: "Notes" });
+    const parentId = createDocumentId();
+    await send("documents.create", { id: parentId, title: "Parent" });
+    await send("documents.create", { id: documentId, title: "Notes", parentId });
     await send("comments.post", post, "bob");
     await send("comments.post", { id: "b", threadId: "a", body: "Hi" });
     const snapshot = await kernel.pull({ accountId: "ada", sinceSeq: 0 });
@@ -71,10 +73,29 @@ it("opens an anchored thread for a Guest and refuses invalid starts and replies 
         subject: { ...subject, id: createDocumentId(Date.now()) },
       }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
-    await send("documents.delete", { id: documentId });
-    await expect(
-      send("comments.post", { id: "c", threadId: "a", body: "Late" }),
-    ).rejects.toMatchObject({ code: "CONFLICT" });
+    const updates = async () => {
+      const result = await kernel.pull({ accountId: "bob", sinceSeq: 0 });
+      if (result.mode !== "snapshot") throw new Error("Expected a snapshot.");
+      return result.collections.find((c) => c.collection === "comment_updates")?.items;
+    };
+    const unread = await updates();
+    expect(unread).toHaveLength(1);
+    await send("documents.delete", { id: parentId });
+    expect(await updates()).toEqual([]);
+    for (const [type, payload] of [
+      ["comments.post", { ...post, id: "c" }],
+      ["comments.post", { id: "c", threadId: "a", body: "Late" }],
+      ["comments.setReaction", { commentId: "a", emoji: "👍", reacted: true }],
+      ["comments.setThreadResolution", { threadId: "a", resolution: { conclusionId: null } }],
+    ] as const) {
+      await expect(send(type, payload)).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: expect.stringContaining("Document was deleted"),
+        data: { reason: "document_deleted", documentId },
+      });
+    }
+    await send("documents.restore", { id: parentId });
+    expect(await updates()).toEqual(unread);
   } finally {
     store.close();
   }

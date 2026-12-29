@@ -20,6 +20,15 @@ export const SET_DOCUMENT_PROJECT_MUTATION = "documents.set_project" as const;
 export const DELETE_DOCUMENT_MUTATION = "documents.delete" as const;
 export const RESTORE_DOCUMENT_MUTATION = "documents.restore" as const;
 
+export const deletedDocumentConflictDataSchema: z.ZodObject<{
+  reason: z.ZodLiteral<"document_deleted">;
+  documentId: typeof documentIdSchema;
+}> = z.object({
+  reason: z.literal("document_deleted"),
+  documentId: documentIdSchema,
+});
+export type DeletedDocumentConflictData = z.infer<typeof deletedDocumentConflictDataSchema>;
+
 export const LIST_DOCUMENTS_QUERY = "documents.list" as const;
 export const GET_DOCUMENT_QUERY = "documents.get" as const;
 export const LIST_TRASH_DOCUMENTS_QUERY = "documents.list_trash" as const;

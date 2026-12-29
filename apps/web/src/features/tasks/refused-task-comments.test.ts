@@ -128,3 +128,23 @@ it("leaves a text in the outbox when nobody can say which Task it belongs to", a
   expect(texts()).toEqual({});
   expect([...kept.keys()]).toEqual(["m-1"]);
 });
+
+it("returns an offline reply to the deleted Document even before its thread loads", async () => {
+  const kept = keptIn(
+    refusal(
+      "late",
+      { id: "reply", threadId: "missing", body: "Offline note" },
+      {
+        code: "CONFLICT",
+        data: { reason: "document_deleted", documentId: "0194731b-23b1-747d-b017-daf1bd95a653" },
+      },
+    ),
+  );
+  await giveBackRefusedComments(await openTab(kept), drafts);
+  expect(drafts.getState()["thread:missing"]).toMatchObject({
+    taskId: "0194731b-23b1-747d-b017-daf1bd95a653",
+    text: "Offline note",
+    returned: { problem: expect.stringContaining("Document was deleted") },
+  });
+  expect(kept.size).toBe(0);
+});

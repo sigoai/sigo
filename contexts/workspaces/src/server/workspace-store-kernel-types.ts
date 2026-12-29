@@ -156,6 +156,7 @@ export interface WorkspaceSystemTxContext {
   clearProjectReferences(projectId: string): void;
   /** Records what a text refers to, such as uploads, in the owning modules inside this transaction. */
   syncTextReferences(text: WorkspaceReferencingText): void;
+  redactEntityHistory(redaction: SyncEntityRedaction): void;
   /** Replaces retained mutation acknowledgements for a purged logical operation. */
   redactMutationResult(
     mutationType: string,
