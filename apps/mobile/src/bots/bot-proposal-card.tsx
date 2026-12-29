@@ -92,12 +92,12 @@ export function BotProposalCard({
       </View>
       <View className="mt-3.5">
         <Row first label="Starts" value={newBotStartLabel(start, formatRoutineTrigger)} />
-        {uses.map(({ connectorId, service, account, level, signIn }) => {
+        {uses.map(({ connectorId, connectionId, service, account, level, signIn }) => {
           const permission = level === "read" ? "Read only" : "Read and write";
           const identity = account ? service + " " + account : service;
           const access = permission + (signIn ? " \u00b7 Sign in after creating" : "");
           return (
-            <Row key={connectorId} label="Uses" value={identity + " " + access}>
+            <Row key={connectionId ?? connectorId} label="Uses" value={identity + " " + access}>
               <ConnectorMark mark={connectorId} size={18} />
               <Text className="min-w-0 flex-1 text-body text-fg">
                 {identity} <Text className="text-fg-muted">{access}</Text>

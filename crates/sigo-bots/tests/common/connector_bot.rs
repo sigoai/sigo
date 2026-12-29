@@ -96,6 +96,28 @@ impl FakeConnectors {
 }
 
 impl ConnectorsPort for FakeConnectors {
+    fn describe_proposal_connections(&self) -> BoxFuture<'_, Result<String, ConnectorsError>> {
+        Box::pin(async { Ok(String::new()) })
+    }
+    fn resolve_proposal_grants<'a>(
+        &'a self,
+        _requests: &'a [sigo_connectors::ProposalRequest],
+    ) -> BoxFuture<'a, Result<Vec<sigo_connectors::ProposalGrant>, ConnectorsError>> {
+        Box::pin(async {
+            Err(ConnectorsError::InvalidRequest(
+                "No signed-in services.".to_owned(),
+            ))
+        })
+    }
+    fn grant_proposal_tx(
+        &self,
+        _tx: &rusqlite::Transaction<'_>,
+        _bot: &BotId,
+        _grant: &sigo_connectors::ProposalGrant,
+        _now_ms: i64,
+    ) -> Result<bool, sigo_store::StoreError> {
+        Ok(false)
+    }
     fn describe_connections<'a>(
         &'a self,
         _bot_id: &'a BotId,

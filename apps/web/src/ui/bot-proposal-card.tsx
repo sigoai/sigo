@@ -92,8 +92,8 @@ export function BotProposalCard({
       </div>
       <dl className="m-0 mt-3">
         <Row label="Starts">{newBotStartLabel(start, formatRoutineTrigger)}</Row>
-        {uses.map(({ connectorId, service, account, level, signIn }, index) => (
-          <Row key={connectorId} label={index === 0 ? "Uses" : ""}>
+        {uses.map(({ connectorId, connectionId, service, account, level, signIn }, index) => (
+          <Row key={connectionId ?? connectorId} label={index === 0 ? "Uses" : ""}>
             <ConnectorMark mark={connectorId} />
             <span>
               {service}

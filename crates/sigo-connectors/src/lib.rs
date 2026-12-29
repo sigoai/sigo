@@ -38,7 +38,8 @@ pub use policy::ConversationKind;
 pub use service::{
     AccessStanding, AccessStep, ConnectorApproval, ConnectorChangeHook, ConnectorFailureKind,
     ConnectorToolFailure, ConnectorToolInput, ConnectorToolResult, ConnectorsRpc,
-    ConnectorsServiceState, MissingAccess, ToolSearch, WantedAccess,
+    ConnectorsServiceState, MissingAccess, ProposalGrant, ProposalRequest, ToolSearch,
+    WantedAccess,
 };
 
 /// Copy-rehearsed schema migration plan for the `connectors` namespace inside `bots.sqlite`.
