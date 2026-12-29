@@ -5,7 +5,7 @@ import {
 } from "@sigo/comments/contract";
 import type { DocumentComments } from "@sigo/comments/server";
 import type { SqliteExecutor } from "@sigo/sqlite-store";
-import { WorkspaceStoreError } from "@sigo/workspaces/server";
+import { WorkspaceStoreError, type WorkspaceSystemTxContext } from "@sigo/workspaces/server";
 
 import { readDocumentMeta } from "./workspace-document-rows.ts";
 
@@ -33,7 +33,10 @@ export const documentComments: DocumentComments = {
   },
 };
 
-export function readDocumentCommentAnchors(tx: SqliteExecutor): {
+export function readDocumentCommentAnchors(
+  tx: SqliteExecutor,
+  documentId?: string,
+): {
   collection: string;
   items: DocumentCommentAnchorRow[];
 } {
@@ -41,7 +44,9 @@ export function readDocumentCommentAnchors(tx: SqliteExecutor): {
     collection: DOCUMENT_COMMENT_ANCHORS_COLLECTION,
     items: tx
       .all(
-        "SELECT id,document_id AS documentId,anchor_json FROM document_comment_anchors ORDER BY document_id",
+        "SELECT id,document_id AS documentId,anchor_json FROM document_comment_anchors " +
+          (documentId !== undefined ? "WHERE document_id=?" : "ORDER BY document_id"),
+        ...(documentId !== undefined ? [documentId] : []),
       )
       .map((row) =>
         documentCommentAnchorRowSchema.parse({
@@ -50,4 +55,35 @@ export function readDocumentCommentAnchors(tx: SqliteExecutor): {
         }),
       ),
   };
+}
+
+export interface DocumentAnchorChange {
+  id: string;
+  before: DocumentCommentAnchorRow["anchor"];
+  anchor: DocumentCommentAnchorRow["anchor"];
+}
+
+/** A late settle must never recreate a purged row or replace a newer generation. */
+export function updateDocumentCommentAnchors(
+  ctx: WorkspaceSystemTxContext,
+  documentId: string,
+  changes: readonly DocumentAnchorChange[],
+): void {
+  for (const { id, before, anchor } of changes) {
+    const payload = documentCommentAnchorRowSchema.parse({ id, documentId, anchor });
+    const result = ctx.tx.run(
+      "UPDATE document_comment_anchors SET anchor_json=? WHERE id=? AND document_id=? AND anchor_json=?",
+      JSON.stringify(payload.anchor),
+      id,
+      documentId,
+      JSON.stringify(before),
+    );
+    if (result.changes)
+      ctx.emitChange({
+        collection: DOCUMENT_COMMENT_ANCHORS_COLLECTION,
+        entityId: id,
+        op: "upsert",
+        payload,
+      });
+  }
 }

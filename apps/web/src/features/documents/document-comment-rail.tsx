@@ -67,8 +67,14 @@ function DocumentThread({
       )}
     >
       {range && range.state !== "anchored" && (
-        <div className="mb-2 text-label text-fg-muted">
-          These words are gone: {card.anchor.quote}
+        <div className="mb-2 text-label wrap-anywhere text-fg-subtle">
+          {card.anchor.quote ? (
+            <>
+              These words are gone: <s>{card.anchor.quote}</s>
+            </>
+          ) : (
+            "This part is gone."
+          )}
         </div>
       )}
       {thread?.resolution && (
@@ -150,7 +156,12 @@ export function DocumentCommentRail({ comments, editor, ranges }: RailProps) {
           return { card, id, top: Math.max(36, at), height: card.offsetHeight + 8 };
         })
         .sort((a, b) => a.top - b.top);
-      const active = entries.findIndex((entry) => entry.id === selected);
+      // Equal end positions retain the discussion's creation order. Selecting a detached
+      // card must not pull earlier detached cards back into the body.
+      const active =
+        selected && ranges.get(selected)?.state !== "detached"
+          ? entries.findIndex((entry) => entry.id === selected)
+          : -1;
       // Fit earlier cards above the selected words, then push neighbors down only as far as needed.
       for (let i = active - 1; i >= 0; i--) {
         const entry = entries[i]!;

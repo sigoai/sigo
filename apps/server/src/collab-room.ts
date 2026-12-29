@@ -7,6 +7,9 @@ import {
 } from "@sigo/collab/room";
 import {
   COLLAB_ROOM_PROTOCOL,
+  COLLAB_XML_FRAGMENT_NAME,
+  type DocumentCommentPosition,
+  createDocumentCommentResolver,
   collabRevisionDetailSchema,
   type CollabRevisionDetail,
   type CollabRevisionInput,
@@ -192,34 +195,106 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     );
   }
 
+  private stopTrackingBlocks: (() => void) | undefined;
+  private readonly livePositions = new Map<string, DocumentCommentPosition>();
+
+  protected override resetRoomSeed(): void {
+    this.stopTrackingBlocks?.();
+    this.stopTrackingBlocks = undefined;
+    this.livePositions.clear();
+    super.resetRoomSeed();
+  }
+
+  // Undo and moves insert new Yjs items. Capture the exact quote while it is still
+  // present, before the next keystroke can change it. Only settle contacts the store.
+  private trackInsertedBlocks(generation: number): void {
+    const fragment = this.document.getXmlFragment(COLLAB_XML_FRAGMENT_NAME);
+    const inserted: Parameters<typeof fragment.observeDeep>[0] = (events) => {
+      try {
+        // Ignore character edits. Only insertions into XML containers can add blocks.
+        if (
+          !events.some(
+            (event) => event.target instanceof fragment.constructor && event.changes.added.size > 0,
+          )
+        )
+          return;
+        const binding = createDocumentCommentResolver(this.document, generation);
+        for (const [id, position] of this.livePositions) {
+          const range = binding.resolve(position);
+          if (range.state !== "anchored") continue;
+          const restored = binding.capture(range.from, range.to);
+          if (restored) this.livePositions.set(id, restored);
+        }
+      } catch {
+        // A projection must not interrupt body updates. Recompute on settle.
+      }
+    };
+    fragment.observeDeep(inserted);
+    this.stopTrackingBlocks = () => fragment.unobserveDeep(inserted);
+  }
+
   protected override async writeMarkdownSnapshot(
     identity: CollabRoomIdentity,
     markdown: string,
     settled?: CollabBodySettledPayload,
   ): Promise<void> {
-    await this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).applyBodyMarkdownSnapshot(
-      identity.workspaceId,
-      {
-        entityType: identity.entityType,
-        entityId: identity.entityId,
-        bodyKind: identity.bodyKind,
-        markdown,
-        ...(settled?.title !== undefined && { title: settled.title }),
-        ...(settled?.plainText !== undefined && { plainText: settled.plainText }),
-        ...(settled?.blockCount !== undefined && { blockCount: settled.blockCount }),
-        ...(settled?.wordCount !== undefined && { wordCount: settled.wordCount }),
-        ...(settled?.lastEditedBy !== undefined && { lastEditedBy: settled.lastEditedBy }),
-        ...(settled?.lastEditedAt !== undefined && { lastEditedAt: settled.lastEditedAt }),
-        ...(settled?.attachmentIds !== undefined && { attachmentIds: [...settled.attachmentIds] }),
-        ...(settled?.mentions !== undefined && {
-          mentions: settled.mentions.map((mention) => ({
-            targetKind: mention.targetKind,
-            targetId: mention.targetId,
-            excerpt: mention.excerpt,
-          })),
-        }),
-      },
-    );
+    const store = this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId);
+    const { anchors } = await store.applyBodyMarkdownSnapshot(identity.workspaceId, {
+      entityType: identity.entityType,
+      entityId: identity.entityId,
+      bodyKind: identity.bodyKind,
+      markdown,
+      ...(settled?.title !== undefined && { title: settled.title }),
+      ...(settled?.plainText !== undefined && { plainText: settled.plainText }),
+      ...(settled?.blockCount !== undefined && { blockCount: settled.blockCount }),
+      ...(settled?.wordCount !== undefined && { wordCount: settled.wordCount }),
+      ...(settled?.lastEditedBy !== undefined && { lastEditedBy: settled.lastEditedBy }),
+      ...(settled?.lastEditedAt !== undefined && { lastEditedAt: settled.lastEditedAt }),
+      ...(settled?.attachmentIds !== undefined && { attachmentIds: [...settled.attachmentIds] }),
+      ...(settled?.mentions !== undefined && {
+        mentions: settled.mentions.map((mention) => ({
+          targetKind: mention.targetKind,
+          targetId: mention.targetId,
+          excerpt: mention.excerpt,
+        })),
+      }),
+    });
+    this.stopTrackingBlocks?.();
+    this.stopTrackingBlocks = undefined;
+    if (!anchors.length || this.purged) {
+      this.livePositions.clear();
+      return;
+    }
+    try {
+      const generation = this.collabStorage.getGeneration();
+      const binding = createDocumentCommentResolver(this.document, generation);
+      this.trackInsertedBlocks(generation);
+      const changes = anchors.flatMap(({ id, anchor: before }) => {
+        const tracked = this.livePositions.get(id);
+        const range = binding.resolve(tracked?.generation === generation ? tracked : before);
+        const anchor =
+          range.state === "anchored"
+            ? binding.capture(range.from, range.to)
+            : { ...before, state: range.state };
+        this.livePositions.set(id, anchor ?? before);
+        if (
+          !anchor ||
+          (before.start === anchor.start &&
+            before.end === anchor.end &&
+            before.blockId === anchor.blockId &&
+            before.generation === anchor.generation &&
+            before.state === anchor.state &&
+            before.quote === anchor.quote)
+        )
+          return [];
+        return [{ id, before, anchor }];
+      });
+      if (changes.length)
+        await store.writeDocumentCommentAnchors(identity.workspaceId, identity.entityId, changes);
+    } catch {
+      // Readers resolve the last stored positions locally. Retry on the next body settle.
+      console.warn("Document comment positions will refresh on the next settle.", identity.roomId);
+    }
   }
 
   protected override async recordRevision(

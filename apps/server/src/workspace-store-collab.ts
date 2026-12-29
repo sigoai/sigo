@@ -1,4 +1,4 @@
-import type { CollabAdmissionResult } from "@sigo/collab/room";
+import type { CollabAdmissionResult, CollabRoomIdentity } from "@sigo/collab/room";
 import {
   COLLAB_ATTACHMENT_SWEEP_INTERVAL_MS,
   extractWorkspaceAttachmentIds,
@@ -10,6 +10,11 @@ import {
   type DescriptionConversionWriteAdmission,
 } from "@sigo/collab/schema";
 import type { CollabAttachmentRefStore, CollabRevisionStore } from "@sigo/collab/server";
+import {
+  readDocumentCommentAnchors,
+  updateDocumentCommentAnchors,
+  type DocumentAnchorChange,
+} from "@sigo/documents/server";
 import type { SqliteStore } from "@sigo/sqlite-store";
 import {
   CREATE_MANY_TASKS_MUTATION,
@@ -31,49 +36,82 @@ import {
   REVISION_SWEEP,
   REVISION_SWEEP_INTERVAL_MS,
 } from "./collab-rooms-module.ts";
+import { WorkspaceStoreWithExplainers } from "./workspace-store-explainers.ts";
 
 // Collab admission, body-settled snapshot + attachment sync, attachment upload registration,
 // and revision recording helpers for `WorkspaceStore` (ADR-0060, ADR-0069).
 
-export function evaluateCollabAdmission(
-  kernel: WorkspaceStoreKernel,
-  accountId: string,
-  entityType: string,
-  entityId: string,
-  bodyKind: string,
-): CollabAdmissionResult {
-  const member = kernel.getMemberInfo(accountId);
-  if (!member) return { allowed: false, reason: "not_member" };
-  const bodyState = kernel.getEntityBodyState(entityType, entityId, bodyKind);
-  if (!bodyState.exists || bodyState.deleted) {
-    return { allowed: false, reason: bodyState.deleted ? "entity_deleted" : "entity_not_found" };
-  }
-  return {
-    allowed: true,
-    role: member.role,
-    displayName: member.name,
-    seedMarkdown: bodyState.seedMarkdown,
-    ...(bodyState.seedTitle !== undefined && { seedTitle: bodyState.seedTitle }),
-  };
-}
+export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplainers {
+  protected abstract readonly attachmentRefs: CollabAttachmentRefStore;
+  protected abstract now(): number;
 
-export async function applyCollabBodySnapshot(
-  kernel: WorkspaceStoreKernel,
-  attachmentRefs: CollabAttachmentRefStore,
-  workspaceId: string,
-  input: WorkspaceEntityBodySnapshotInput & { readonly entityType: string },
-  now: number,
-): Promise<boolean> {
-  const applied = await kernel.applyEntityBodySnapshot(input);
-  const attachmentIds =
-    input.attachmentIds ?? extractWorkspaceAttachmentIds(input.markdown, workspaceId);
-  attachmentRefs.syncEntityAttachmentRefs({
-    entityType: input.entityType,
-    entityId: input.entityId,
-    attachmentIds,
-    now,
-  });
-  return applied;
+  /** Evaluates member role and entity body state for `CollabRoom` self-admission (ADR-0060). */
+  async getCollabAdmission(
+    workspaceId: string,
+    accountId: string,
+    entityType: string,
+    entityId: string,
+    bodyKind: string,
+  ): Promise<CollabAdmissionResult> {
+    await this.ensureReady(workspaceId);
+    const member = this.kernel.getMemberInfo(accountId);
+    if (!member) return { allowed: false, reason: "not_member" };
+    const bodyState = this.kernel.getEntityBodyState(entityType, entityId, bodyKind);
+    if (!bodyState.exists || bodyState.deleted) {
+      return { allowed: false, reason: bodyState.deleted ? "entity_deleted" : "entity_not_found" };
+    }
+    return {
+      allowed: true,
+      role: member.role,
+      displayName: member.name,
+      seedMarkdown: bodyState.seedMarkdown,
+      ...(bodyState.seedTitle !== undefined && { seedTitle: bodyState.seedTitle }),
+    };
+  }
+
+  /** Reads the optional seed for a cold CollabRoom wake. */
+  async getCollabSeed(identity: CollabRoomIdentity) {
+    await this.ensureReady(identity.workspaceId);
+    const state = this.kernel.getEntityBodyState(
+      identity.entityType,
+      identity.entityId,
+      identity.bodyKind,
+    );
+    return state.exists && !state.deleted ? state : null;
+  }
+
+  /** Writes a derived markdown snapshot from `CollabRoom` back to the owning content module and broadcasts it. */
+  async applyBodyMarkdownSnapshot(
+    workspaceId: string,
+    input: WorkspaceEntityBodySnapshotInput & { readonly entityType: string },
+  ) {
+    await this.ensureReady(workspaceId);
+    const applied = await this.kernel.applyEntityBodySnapshot(input);
+    const attachmentIds =
+      input.attachmentIds ?? extractWorkspaceAttachmentIds(input.markdown, workspaceId);
+    this.attachmentRefs.syncEntityAttachmentRefs({
+      entityType: input.entityType,
+      entityId: input.entityId,
+      attachmentIds,
+      now: this.now(),
+    });
+    const anchors =
+      applied && input.entityType === "document"
+        ? readDocumentCommentAnchors(this.store, input.entityId).items
+        : [];
+    return { applied, anchors };
+  }
+
+  async writeDocumentCommentAnchors(
+    workspaceId: string,
+    documentId: string,
+    changes: DocumentAnchorChange[],
+  ): Promise<void> {
+    await this.ensureReady(workspaceId);
+    await this.kernel.writeSystemContent((ctx) =>
+      updateDocumentCommentAnchors(ctx, documentId, changes),
+    );
+  }
 }
 
 export async function registerCollabAttachmentUpload(
