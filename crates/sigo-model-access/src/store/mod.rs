@@ -97,11 +97,18 @@ CREATE TABLE IF NOT EXISTS model_host_runtimes (
 );
 ";
 
-const MODEL_ACCESS_MIGRATIONS: &[Migration] = &[Migration {
-    version: 8,
-    name: "ensure_model_access_v8_tables",
-    sql: MIG_V8_SQL,
-}];
+const MODEL_ACCESS_MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 8,
+        name: "ensure_model_access_v8_tables",
+        sql: MIG_V8_SQL,
+    },
+    Migration {
+        version: 9,
+        name: "remove_routine_model_override",
+        sql: "ALTER TABLE model_bot_models DROP COLUMN routine_cheap_json;",
+    },
+];
 
 /// Copy-rehearsed schema migration plan for the `model-access` namespace inside `bots.sqlite`.
 pub(crate) const MODEL_ACCESS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
@@ -142,7 +149,6 @@ pub(crate) struct StoredCredential {
 pub(crate) struct SlotConfig {
     pub bot_id: BotId,
     pub brain: Option<StoredSlotTarget>,
-    pub routine_cheap: Option<StoredSlotTarget>,
     pub updated_at: i64,
 }
 #[derive(Debug, Clone)]
@@ -458,12 +464,7 @@ impl ModelAccessStore {
                 let mut affected = Vec::new();
                 for row in raw_models {
                     let uses_brain = row.brain.credential_id.as_ref() == Some(&credential_id);
-                    let uses_routine = row
-                        .routine_override
-                        .as_ref()
-                        .and_then(|r| r.credential_id.as_ref())
-                        == Some(&credential_id);
-                    if uses_brain || uses_routine {
+                    if uses_brain {
                         affected.push(row);
                     }
                 }
@@ -476,33 +477,14 @@ impl ModelAccessStore {
 
                 let mut updated_bot_ids = Vec::new();
                 if let Some(ref rep) = replacement {
-                    let rep_stored = rep;
+                    let brain_json = serde_json::to_string(rep)
+                        .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
                     for item in affected {
-                        let next_brain =
-                            if item.brain.credential_id.as_ref() == Some(&credential_id) {
-                                rep_stored.clone()
-                            } else {
-                                item.brain
-                            };
-                        let next_routine = item.routine_override.map(|r| {
-                            if r.credential_id.as_ref() == Some(&credential_id) {
-                                rep_stored.clone()
-                            } else {
-                                r
-                            }
-                        });
-                        let brain_json = serde_json::to_string(&next_brain)
-                            .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-                        let routine_json = next_routine
-                            .as_ref()
-                            .map(serde_json::to_string)
-                            .transpose()
-                            .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
                         tx.execute(
                             "UPDATE model_bot_models
-                         SET brain_json = ?1, routine_cheap_json = ?2, updated_at = ?3
-                         WHERE bot_id = ?4",
-                            params![brain_json, routine_json, now_ms, item.bot_id.as_str()],
+                         SET brain_json = ?1, updated_at = ?2
+                         WHERE bot_id = ?3",
+                            params![brain_json, now_ms, item.bot_id.as_str()],
                         )?;
                         updated_bot_ids.push(item.bot_id);
                     }
@@ -529,33 +511,6 @@ impl ModelAccessStore {
             .await?)
     }
 
-    pub(crate) async fn get_routine_model_override(
-        &self,
-        bot_id: &BotId,
-    ) -> Result<Option<StoredSlotTarget>, ModelStoreError> {
-        let bot_id = bot_id.to_owned();
-        Ok(self
-            .sqlite
-            .read_async(move |conn| {
-                let row: Option<Option<String>> = conn
-                    .query_row(
-                        "SELECT routine_cheap_json FROM model_bot_models WHERE bot_id = ?1",
-                        params![bot_id.as_str()],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
-                match row.flatten() {
-                    Some(raw) => {
-                        let parsed: StoredSlotTarget = serde_json::from_str(&raw)
-                            .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-                        Ok(Some(parsed))
-                    }
-                    None => Ok(None),
-                }
-            })
-            .await?)
-    }
-
     pub(crate) async fn list_bot_models(&self) -> Result<Vec<SlotConfig>, ModelStoreError> {
         Ok(self
             .sqlite
@@ -570,28 +525,22 @@ impl ModelAccessStore {
         &self,
         bot_id: &BotId,
         brain: &StoredSlotTarget,
-        routine_cheap: Option<&StoredSlotTarget>,
         now_ms: i64,
     ) -> Result<SlotConfig, ModelStoreError> {
         let bot_id = bot_id.to_owned();
         let brain_json =
             serde_json::to_string(brain).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-        let routine_json = routine_cheap
-            .map(serde_json::to_string)
-            .transpose()
-            .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
         Ok(self
             .sqlite
             .write_async(move |conn| {
                 conn.execute(
-                "INSERT INTO model_bot_models (bot_id, brain_json, routine_cheap_json, updated_at)
-                 VALUES (?1, ?2, ?3, ?4)
+                    "INSERT INTO model_bot_models (bot_id, brain_json, updated_at)
+                 VALUES (?1, ?2, ?3)
                  ON CONFLICT(bot_id) DO UPDATE SET
                    brain_json = excluded.brain_json,
-                   routine_cheap_json = excluded.routine_cheap_json,
                    updated_at = excluded.updated_at",
-                params![bot_id.as_str(), brain_json, routine_json, now_ms],
-            )?;
+                    params![bot_id.as_str(), brain_json, now_ms],
+                )?;
                 query_bot_model_by_id(conn, &bot_id)?
                     .ok_or_else(|| StoreError::Io(std::io::Error::other("bot model reload failed")))
             })
@@ -664,13 +613,12 @@ impl ModelAccessStore {
 struct RawBotModelRow {
     bot_id: BotId,
     brain: StoredSlotTarget,
-    routine_override: Option<StoredSlotTarget>,
     updated_at: i64,
 }
 
 fn query_raw_bot_models(conn: &Connection) -> Result<Vec<RawBotModelRow>, StoreError> {
     let mut stmt = conn.prepare(
-        "SELECT bot_id, brain_json, routine_cheap_json, updated_at
+        "SELECT bot_id, brain_json, updated_at
          FROM model_bot_models
          ORDER BY bot_id ASC",
     )?;
@@ -678,23 +626,17 @@ fn query_raw_bot_models(conn: &Connection) -> Result<Vec<RawBotModelRow>, StoreE
         Ok((
             row_id::<BotId>(r, 0)?,
             r.get::<_, String>(1)?,
-            r.get::<_, Option<String>>(2)?,
-            r.get::<_, i64>(3)?,
+            r.get::<_, i64>(2)?,
         ))
     })?;
     let mut out = Vec::new();
     for row in rows {
-        let (bot_id, brain_json, routine_json, updated_at) = row?;
+        let (bot_id, brain_json, updated_at) = row?;
         let brain: StoredSlotTarget = serde_json::from_str(&brain_json)
-            .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-        let routine_override = routine_json
-            .map(|raw| serde_json::from_str::<StoredSlotTarget>(&raw))
-            .transpose()
             .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
         out.push(RawBotModelRow {
             bot_id,
             brain,
-            routine_override,
             updated_at,
         });
     }
@@ -703,11 +645,9 @@ fn query_raw_bot_models(conn: &Connection) -> Result<Vec<RawBotModelRow>, StoreE
 
 fn raw_to_slot_config(raw: RawBotModelRow) -> SlotConfig {
     let brain = raw.brain;
-    let routine_cheap = raw.routine_override.unwrap_or_else(|| brain.clone());
     SlotConfig {
         bot_id: raw.bot_id,
         brain: Some(brain),
-        routine_cheap: Some(routine_cheap),
         updated_at: raw.updated_at,
     }
 }
@@ -716,27 +656,22 @@ fn query_bot_model_by_id(
     conn: &Connection,
     bot_id: &BotId,
 ) -> Result<Option<SlotConfig>, StoreError> {
-    let row: Option<(BotId, String, Option<String>, i64)> = conn
+    let row: Option<(BotId, String, i64)> = conn
         .query_row(
-            "SELECT bot_id, brain_json, routine_cheap_json, updated_at
+            "SELECT bot_id, brain_json, updated_at
              FROM model_bot_models WHERE bot_id = ?1",
             params![bot_id.as_str()],
-            |r| Ok((row_id(r, 0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| Ok((row_id(r, 0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
-    let Some((bot_id, brain_json, routine_json, updated_at)) = row else {
+    let Some((bot_id, brain_json, updated_at)) = row else {
         return Ok(None);
     };
     let brain: StoredSlotTarget =
         serde_json::from_str(&brain_json).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-    let routine_override = routine_json
-        .map(|raw| serde_json::from_str::<StoredSlotTarget>(&raw))
-        .transpose()
-        .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
     Ok(Some(raw_to_slot_config(RawBotModelRow {
         bot_id,
         brain,
-        routine_override,
         updated_at,
     })))
 }
@@ -847,7 +782,7 @@ mod tests {
             effort: Some("xhigh".to_owned()),
         };
         let saved = store
-            .upsert_bot_model(&"bot_1".parse().unwrap(), &brain, None, 1_000)
+            .upsert_bot_model(&"bot_1".parse().unwrap(), &brain, 1_000)
             .await
             .unwrap();
         assert_eq!(

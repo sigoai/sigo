@@ -282,7 +282,6 @@ pub(crate) async fn use_codex_brain(client: &CliDaemonClient, bot_id: &str) {
                     cli_kind: "codex".to_owned(),
                     effort: String::new(),
                 }),
-                routine_cheap: None,
             },
             RpcCallOptions::default(),
         )

@@ -75,7 +75,6 @@ impl RoutinesPort for SignedWebhookRoutine {
                     has_hmac_secret: true,
                     relay_registered: true,
                 }),
-                model_slot: "routineCheap".to_owned(),
                 enabled: true,
                 cooldown_ms: 0,
                 last_notified_at: None,

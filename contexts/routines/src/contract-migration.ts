@@ -3,11 +3,9 @@ import { z } from "zod";
 import {
   botIdPattern,
   routineIdPattern,
-  routineModelSlotSchema,
   routineTriggerSchema,
   sha256HexPattern,
   uuidPattern,
-  type RoutineModelSlot,
   type RoutineTrigger,
   type RoutineTriggerInput,
 } from "./contract-triggers.ts";
@@ -34,7 +32,6 @@ export interface RoutineMigrationEntry {
   readonly name: string;
   readonly instructions: string;
   readonly trigger: RoutineTrigger;
-  readonly modelSlot: RoutineModelSlot;
   readonly enabled: boolean;
   readonly cooldownMs: number;
   readonly webhookRoute?: WebhookRouteMigrationRecord | undefined;
@@ -44,7 +41,6 @@ export const routineMigrationEntrySchema: z.ZodType<RoutineMigrationEntry> = z.o
   name: z.string().trim().min(1).max(120),
   instructions: z.string().trim().min(1).max(4000),
   trigger: routineTriggerSchema,
-  modelSlot: routineModelSlotSchema,
   enabled: z.boolean(),
   cooldownMs: z.number().int().nonnegative(),
   webhookRoute: webhookRouteMigrationRecordSchema.optional(),

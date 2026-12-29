@@ -117,12 +117,22 @@ impl TestStore {
         })
         .to_string();
         let conn = self.conn();
+        let old_schema = conn
+            .prepare("SELECT model_slot FROM routine_routines LIMIT 0")
+            .is_ok();
+        let (column, value) = if old_schema {
+            ("model_slot,", "'brain',")
+        } else {
+            ("", "")
+        };
         conn.execute(
-            "INSERT INTO routine_routines (
+            &format!(
+                "INSERT INTO routine_routines (
                 id, environment_id, bot_id, name, instructions, trigger_kind, trigger_json,
-                model_slot, enabled, cooldown_ms, next_run_at, version, created_at, updated_at
+                {column} enabled, cooldown_ms, next_run_at, version, created_at, updated_at
              ) VALUES (?1, 'env', 'bot_test1', ?1, 'Look.', 'condition', ?2,
-                'brain', 1, 0, 1, 4, 1, 1)",
+                {value} 1, 0, 1, 4, 1, 1)"
+            ),
             params![id, trigger],
         )
         .unwrap();
@@ -489,4 +499,79 @@ async fn a_moved_bot_brings_a_condition_on_a_service_turned_off() {
     let repository = get(&client, "rtn_repo1").await;
     assert!(repository.enabled);
     assert!(!repository.has_disabled_reason);
+}
+
+#[tokio::test]
+async fn upgraded_schedules_stay_off_until_the_owner_fixes_the_trigger() {
+    let store = TestStore::before_the_removal();
+    for (id, trigger) in [
+        (
+            "rtn_interval",
+            json!({"scheduleKind":"interval","intervalMs":299999}),
+        ),
+        (
+            "rtn_cron",
+            json!({"scheduleKind":"cron","cron":"1,58 * * * *"}),
+        ),
+        (
+            "rtn_valid",
+            json!({"scheduleKind":"interval","intervalMs":300000}),
+        ),
+    ] {
+        store.conn().execute(
+            "INSERT INTO routine_routines (
+                id, environment_id, bot_id, name, instructions, trigger_kind, trigger_json,
+                model_slot, enabled, cooldown_ms, next_run_at, version, created_at, updated_at
+             ) VALUES (?1, 'env', 'bot_test1', ?1, 'Look.', 'schedule', json_set(?2, '$.kind', 'schedule'),
+                'brain', 1, 0, 1, 4, 1, 1)",
+            params![id, trigger.to_string()],
+        ).unwrap();
+    }
+    drop(store.open().await);
+    let state = store.open().await;
+    let client = rpc_client(&state);
+    assert!(get(&client, "rtn_valid").await.enabled);
+    for id in ["rtn_interval", "rtn_cron"] {
+        let old = get(&client, id).await;
+        assert!(!old.enabled && !old.has_next_run_at);
+        assert_eq!(old.version, 5);
+        assert!(old.disabled_reason.contains("five minutes"));
+        let toggle = ToggleRoutineRequest {
+            routine_id: id.to_owned(),
+            enabled: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            refusal(
+                client
+                    .toggle_routine(&toggle, RpcCallOptions::default())
+                    .await
+            )
+            .0,
+            codes::INVALID_SCHEDULE
+        );
+        let fixed = client
+            .update_routine(
+                &UpdateRoutineRequest {
+                    routine_id: id.to_owned(),
+                    trigger: Some(hourly()),
+                    ..Default::default()
+                },
+                RpcCallOptions::default(),
+            )
+            .await
+            .unwrap()
+            .routine
+            .unwrap();
+        assert!(!fixed.has_disabled_reason && !fixed.enabled);
+        assert!(
+            client
+                .toggle_routine(&toggle, RpcCallOptions::default())
+                .await
+                .unwrap()
+                .routine
+                .unwrap()
+                .has_next_run_at
+        );
+    }
 }

@@ -87,7 +87,7 @@ describe("Works with, as one value and at most one problem", () => {
     plan = codex("ready"),
     credential = key(),
   ) => ({
-    botModel: brain && { botId: "bot_1", brain, routineCheap: brain, updatedAt: 1 },
+    botModel: brain && { botId: "bot_1", brain, updatedAt: 1 },
     botModels: [],
     codingPlans: [plan],
     credentials: [credential],

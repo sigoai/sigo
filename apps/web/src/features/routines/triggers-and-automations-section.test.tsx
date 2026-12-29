@@ -33,7 +33,6 @@ const morningTriage: RoutineSummary = {
   name: "Morning triage",
   instructions: "Summarize open issues.",
   trigger: { kind: "schedule", scheduleKind: "cron", cron: "0 9 * * 1-5", timezone: "UTC" },
-  modelSlot: "brain",
   enabled: true,
   cooldownMs: 0,
   lastNotifiedAt: null,
@@ -147,7 +146,7 @@ describe("Routines of a Bot", () => {
     expect(remove).not.toHaveBeenCalled();
   });
 
-  test("saving an edited routine keeps its model slot and its UTC schedule", async () => {
+  test("saving an edited routine keeps its UTC schedule", async () => {
     const user = userEvent.setup();
     routines = [morningTriage];
     renderSection();
@@ -158,9 +157,31 @@ describe("Routines of a Bot", () => {
     expect(update.mock.calls[0]?.[0]).toMatchObject({
       routineId: "routine_1",
       expectedVersion: 3,
-      modelSlot: "brain",
       trigger: { kind: "schedule", scheduleKind: "cron", cron: "0 9 * * 1-5", timezone: "UTC" },
     });
+  });
+
+  test("a short interval stays editable with a correction under the field", async () => {
+    const user = userEvent.setup();
+    routines = [
+      {
+        ...morningTriage,
+        enabled: false,
+        disabledReason: "Edit the schedule.",
+        trigger: { kind: "schedule", scheduleKind: "interval", intervalMs: 60_000 },
+      },
+    ];
+    renderSection();
+    expect(screen.getByText("Edit the schedule.")).toBeVisible();
+    expect(screen.getByRole("switch", { name: "Toggle Morning triage" })).toBeDisabled();
+    await user.click(screen.getByText("Morning triage"));
+    expect(screen.getByText("Five minutes is the shortest. Write 5 or more.")).toBeVisible();
+    const save = screen.getByRole("button", { name: "Save changes" });
+    await user.click(save);
+    expect(update).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Minutes"), { target: { value: "5" } });
+    await user.click(save);
+    expect(update.mock.calls[0]?.[0]).toMatchObject({ trigger: { intervalMs: 300_000 } });
   });
 
   test("a condition watches a repository and offers no other source", async () => {

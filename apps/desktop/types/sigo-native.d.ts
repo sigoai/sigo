@@ -1558,7 +1558,6 @@ export interface ModelReadinessVm {
 export interface ModelSlotConfigVm {
   botId: string;
   brain?: ModelSlotTargetVm | null;
-  routineCheap?: ModelSlotTargetVm | null;
   updatedAt: number;
 }
 
@@ -3271,7 +3270,7 @@ export interface SigoModelsModule {
   /** Reads the CLI agents installed on the selected Computer. */
   detectCliAgents(computer: string): Promise<DetectCliAgentsVm>;
   /** Updates the model targets used by a Bot. */
-  updateSlots(computer: string, botId: string, brain?: ModelSlotTargetVm | null, routineCheap?: ModelSlotTargetVm | null): Promise<UpdateModelSlotsVm>;
+  updateSlots(computer: string, botId: string, brain?: ModelSlotTargetVm | null): Promise<UpdateModelSlotsVm>;
   /** Connects a provider credential and returns its public metadata. */
   connectCredential(computer: string, provider: string, apiKey: string, modelId: string, botId: string): Promise<ConnectModelCredentialVm>;
   /** Connects a custom endpoint and returns its public metadata. */

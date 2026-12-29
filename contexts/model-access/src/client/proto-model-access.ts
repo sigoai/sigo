@@ -280,7 +280,6 @@ export async function updateModelSlots(
     {
       botId: request.botId,
       ...(request.brain && { brain: encodeProtoSlotTarget(request.brain) }),
-      ...(request.routineCheap && { routineCheap: encodeProtoSlotTarget(request.routineCheap) }),
     },
     signal,
   );

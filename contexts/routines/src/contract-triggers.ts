@@ -9,17 +9,15 @@ export const WEBHOOK_DELIVERY_MAX_AGE_MS: number = 5 * 60 * 1000;
 /** Default polling interval for deterministic Condition checks (60 seconds). */
 export const DEFAULT_CONDITION_POLL_INTERVAL_MS = 60_000;
 
-/** Minimum polling/schedule interval accepted at API boundaries (1 second). */
+/** Minimum Condition polling interval and lower bound for reading stored schedules (1 second). */
 export const MIN_ROUTINE_INTERVAL_MS = 1_000;
+export const MIN_SCHEDULE_MINUTES = 5;
 
 /** Maximum outputs retained per Routine for `RoutineView` narrow context (last 3 used in prompt). */
 export const ROUTINE_VIEW_OUTPUT_LIMIT = 3;
 
 export const ROUTINE_TRIGGER_KINDS = ["schedule", "condition", "webhook"] as const;
 export type RoutineTriggerKind = (typeof ROUTINE_TRIGGER_KINDS)[number];
-
-export const ROUTINE_MODEL_SLOTS = ["routineCheap", "brain"] as const;
-export type RoutineModelSlot = (typeof ROUTINE_MODEL_SLOTS)[number];
 
 export const CONDITION_OPERATORS = ["gt", "gte", "lt", "lte", "increased", "changed"] as const;
 export type ConditionOperator = (typeof CONDITION_OPERATORS)[number];
@@ -46,7 +44,6 @@ export const sha256HexPattern: RegExp = /^[0-9a-f]{64}$/;
 
 export const routineTriggerKindSchema: z.ZodType<RoutineTriggerKind> =
   z.enum(ROUTINE_TRIGGER_KINDS);
-export const routineModelSlotSchema: z.ZodType<RoutineModelSlot> = z.enum(ROUTINE_MODEL_SLOTS);
 export const conditionOperatorSchema: z.ZodType<ConditionOperator> = z.enum(CONDITION_OPERATORS);
 export const conditionStateKindSchema: z.ZodType<ConditionStateKind> = z.enum(CONDITION_STATES);
 export const repositoryConditionMetricSchema: z.ZodType<RepositoryConditionMetric> = z.enum(
@@ -184,7 +181,12 @@ export const routineTriggerSchema: z.ZodType<RoutineTrigger> = z.union([
 
 export type RoutineTriggerInput = ScheduleTrigger | ConditionTrigger | WebhookTriggerInput;
 export const routineTriggerInputSchema: z.ZodType<RoutineTriggerInput> = z.union([
-  scheduleTriggerSchema,
+  scheduleTriggerSchema.refine(
+    (trigger) =>
+      trigger.scheduleKind !== "interval" ||
+      (trigger.intervalMs ?? 0) >= MIN_SCHEDULE_MINUTES * 60_000,
+    { path: ["intervalMs"], message: "Five minutes is the shortest. Write 5 or more." },
+  ),
   conditionTriggerSchema,
   webhookTriggerInputSchema,
 ]);

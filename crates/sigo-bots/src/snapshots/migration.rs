@@ -402,7 +402,6 @@ pub(super) async fn build_migration_bundle(
                 name: rtn.name,
                 instructions: rtn.instructions,
                 trigger: rtn.trigger.migration_json(),
-                model_slot: rtn.model_slot,
                 enabled: rtn.enabled,
                 cooldown_ms: rtn.cooldown_ms,
                 webhook_route,

@@ -117,7 +117,6 @@ impl RoutinesServiceState {
             trigger_kind: trigger_kind.to_owned(),
             trigger_summary,
             output_text,
-            model_slot: routine.model_slot.clone(),
             tainted,
             push_suppressed_reason,
             created_at: now_ms,

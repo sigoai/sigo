@@ -82,6 +82,10 @@ impl RoutinesServiceState {
     pub async fn open(config: Config) -> Result<Self, RoutinesOpenError> {
         let vault = RoutineVault::load_or_create(&config.state_dir)?;
         let store = RoutineStore::open(config.sqlite.clone(), vault);
+        store
+            .migrate_schedules()
+            .await
+            .map_err(RoutinesOpenError::Store)?;
         let relay = RelayWebhookHttpClient::new(config.relay);
         let state = Self {
             environment_id: config.environment_id,
@@ -274,14 +278,6 @@ impl RoutinesServiceState {
                 "Routine instructions must be 1..=4000 characters.",
             ));
         }
-        let model_slot = if req.model_slot.is_empty() {
-            "routineCheap"
-        } else {
-            req.model_slot.as_str()
-        };
-        if !matches!(model_slot, "routineCheap" | "brain") {
-            return Err(invalid_request("Invalid modelSlot."));
-        }
         let enabled = req.enabled;
         let cooldown_ms = req.cooldown_ms;
         if !(0..=MAX_ROUTINE_COOLDOWN_MS).contains(&cooldown_ms) {
@@ -304,7 +300,6 @@ impl RoutinesServiceState {
             name: name.to_owned(),
             instructions: instructions.to_owned(),
             trigger: resolved_trigger,
-            model_slot: model_slot.to_owned(),
             enabled,
             cooldown_ms,
             next_run_at,
@@ -361,13 +356,6 @@ impl RoutinesServiceState {
         } else {
             None
         };
-        let model_slot = req.model_slot;
-        if model_slot
-            .as_deref()
-            .is_some_and(|slot| !matches!(slot, "routineCheap" | "brain"))
-        {
-            return Err(invalid_request("Invalid modelSlot."));
-        }
         let cooldown_ms = req.cooldown_ms;
         if cooldown_ms.is_some_and(|ms| !(0..=MAX_ROUTINE_COOLDOWN_MS).contains(&ms)) {
             return Err(invalid_request("Invalid cooldownMs."));
@@ -417,7 +405,6 @@ impl RoutinesServiceState {
             name,
             instructions,
             trigger: next_trigger,
-            model_slot,
             enabled,
             cooldown_ms,
             next_run_at,
@@ -464,7 +451,6 @@ impl RoutinesServiceState {
                 name: None,
                 instructions: None,
                 trigger: None,
-                model_slot: None,
                 enabled: Some(enabled),
                 cooldown_ms: None,
                 next_run_at: Patch::Set(next_run_at),
@@ -610,6 +596,9 @@ fn validate_and_normalize_condition(
 
 /// A condition without a source stays off until it gets another trigger.
 fn ensure_can_run(trigger: &RoutineTrigger, enabled: bool) -> Result<(), RoutineError> {
+    if enabled && let RoutineTrigger::Schedule(schedule) = trigger {
+        validate_schedule_trigger(schedule)?;
+    }
     if enabled && trigger.lacks_source() {
         return Err(invalid_request(CONDITION_SOURCE_REMOVED_REASON));
     }

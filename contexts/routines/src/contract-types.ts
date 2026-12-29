@@ -5,11 +5,9 @@ import {
   botIdPattern,
   conditionStateKindSchema,
   routineIdPattern,
-  routineModelSlotSchema,
   routineTriggerKindSchema,
   routineTriggerSchema,
   type ConditionStateKind,
-  type RoutineModelSlot,
   type RoutineProposalAction,
   type RoutineTrigger,
   type RoutineTriggerKind,
@@ -50,7 +48,6 @@ export interface RoutineSummary {
   readonly instructions: string;
   /** `null` when the condition has nothing left to watch. The Routine is off until it gets a trigger. */
   readonly trigger: RoutineTrigger | null;
-  readonly modelSlot: RoutineModelSlot;
   readonly enabled: boolean;
   readonly cooldownMs: number;
   readonly lastNotifiedAt: number | null;
@@ -71,7 +68,6 @@ export const routineSummarySchema: z.ZodType<RoutineSummary> = z.object({
   name: z.string().trim().min(1).max(120),
   instructions: z.string().trim().min(1).max(4000),
   trigger: routineTriggerSchema.nullable(),
-  modelSlot: routineModelSlotSchema,
   enabled: z.boolean(),
   cooldownMs: z
     .number()
@@ -96,7 +92,6 @@ export interface RoutineOutputRecord {
   readonly triggerKind: RoutineTriggerKind;
   readonly triggerSummary: string;
   readonly outputText: string;
-  readonly modelSlot: RoutineModelSlot;
   readonly tainted: boolean;
   readonly pushSuppressedReason: "cooldown" | "bot_muted" | "paused" | null;
   readonly createdAt: number;
@@ -110,7 +105,6 @@ export const routineOutputRecordSchema: z.ZodType<RoutineOutputRecord> = z.objec
   triggerKind: routineTriggerKindSchema,
   triggerSummary: z.string().max(1000),
   outputText: z.string().max(16_000),
-  modelSlot: routineModelSlotSchema,
   tainted: z.boolean(),
   pushSuppressedReason: z.enum(["cooldown", "bot_muted", "paused"]).nullable(),
   createdAt: z.number().int(),
@@ -127,7 +121,6 @@ export interface AutomationSettingDetails {
   readonly triggerKind: RoutineTriggerKind;
   readonly triggerSummary: string;
   readonly instructions: string;
-  readonly modelSlot: RoutineModelSlot;
   readonly cooldownMs: number;
   readonly enabled?: boolean | undefined;
 }
@@ -141,7 +134,6 @@ export const automationSettingDetailsSchema: z.ZodType<AutomationSettingDetails>
   triggerKind: routineTriggerKindSchema,
   triggerSummary: z.string().min(1).max(400),
   instructions: z.string().min(1).max(4000),
-  modelSlot: routineModelSlotSchema,
   cooldownMs: z.number().int().nonnegative(),
   enabled: z.boolean().optional(),
 });
