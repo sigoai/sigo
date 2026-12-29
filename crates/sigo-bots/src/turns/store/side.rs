@@ -57,25 +57,23 @@ pub(super) fn open_tx(
             |row| row.get::<_, bool>(0),
         )
         .optional()?;
-    match taken {
-        Some(side_of_this_bot) => Ok(side_of_this_bot.then(|| named.clone())),
-        None => {
-            tx.execute(
-                "INSERT INTO bot_conversations
-                    (id, bot_id, kind, scope, title, title_source, opened_by_operation, last_activity_at)
-                 VALUES (?1, ?2, 'owner', 'side', ?3, ?4, ?5, ?6)",
-                params![
-                    named.as_str(),
-                    bot.as_str(),
-                    first_words(message),
-                    TitleSource::FirstWords.as_str(),
-                    operation.as_str(),
-                    now
-                ],
-            )?;
-            Ok(Some(named.clone()))
-        }
+    if let Some(side_of_this_bot) = taken {
+        return Ok(side_of_this_bot.then(|| named.clone()));
     }
+    tx.execute(
+        "INSERT INTO bot_conversations
+            (id, bot_id, kind, scope, title, title_source, opened_by_operation, last_activity_at)
+         VALUES (?1, ?2, 'owner', 'side', ?3, ?4, ?5, ?6)",
+        params![
+            named.as_str(),
+            bot.as_str(),
+            first_words(message),
+            TitleSource::FirstWords.as_str(),
+            operation.as_str(),
+            now
+        ],
+    )?;
+    Ok(Some(named.clone()))
 }
 
 const SUMMARY_COLUMNS: &str = "id, scope, title, title_source, last_message_preview, \

@@ -91,13 +91,13 @@ impl BotFileStore {
         } else {
             format!("- {trimmed}")
         };
-        let lock = self
-            .memory_appends
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .entry(bot_id.clone())
-            .or_default()
-            .clone();
+        let lock = Arc::clone(
+            self.memory_appends
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .entry(bot_id.clone())
+                .or_default(),
+        );
         let _appending = lock.lock().await;
         let existing = self
             .read_document(bot_id, "memory")
