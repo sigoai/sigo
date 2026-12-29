@@ -1,12 +1,8 @@
-import {
-  MAX_ATTACHMENT_BYTES,
-  MAX_MESSAGE_ATTACHMENTS,
-  attachmentSize,
-  cannotSeeImages,
-} from "@sigo/bots/contract";
+import { MAX_ATTACHMENT_BYTES, MAX_MESSAGE_ATTACHMENTS, attachmentSize } from "@sigo/bots/contract";
 import { X } from "lucide-react";
 import { useState, type DragEvent, type ReactNode } from "react";
 
+import { CannotSeeImages } from "./cannot-see-images.tsx";
 import { FileImage } from "./chat-composer-images.tsx";
 import { cn } from "./lib/utils.ts";
 import type { ComposerImage } from "./use-composer-images.ts";
@@ -79,10 +75,7 @@ export function BotAttachmentTray({
           role="status"
           className="m-0 flex items-center gap-2 px-0.5 pt-2 text-label text-fg-muted"
         >
-          <span>{cannotSeeImages(blind.botName)}</span>
-          <button type="button" onClick={blind.onChangeModel} className={SMALL_BUTTON}>
-            Change model
-          </button>
+          <CannotSeeImages {...blind} />
         </p>
       )}
     </div>

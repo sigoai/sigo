@@ -4,6 +4,7 @@ import {
   attachmentParts,
   attachmentSize,
   cutAttachmentName,
+  lastPictureMessage,
   outsideMessages,
   pictureFact,
   pictureSize,
@@ -13,6 +14,7 @@ import {
   removePictureQuestion,
   skippedAttachmentLines,
   type BotAttachment,
+  type BotConversationItem,
 } from "../contract.ts";
 
 const picture = {
@@ -167,4 +169,29 @@ test("a message of an Outside conversation hands on what came with it", () => {
   );
   expect(asked).toMatchObject({ text: "", attachments: [picture], skippedAttachments: skipped });
   expect(answered).toMatchObject({ attachments: [], skippedAttachments: [] });
+});
+
+test("the last message of the owner that still has a picture says what the model cannot do", () => {
+  const common = { botId: "bot_1", conversationId: "conv_1", turnId: "turn_1", createdAt: 5 };
+  const said = (id: string, attachments: readonly BotAttachment[]): BotConversationItem => ({
+    ...common,
+    kind: "user_message",
+    id,
+    seq: 1,
+    text: "Look",
+    source: { kind: "trusted_device" },
+    attachments,
+  });
+  const removed: BotAttachment = { ...picture, bytes: { state: "removed", reason: "by_owner" } };
+  const answered: BotConversationItem = {
+    ...common,
+    kind: "assistant_message",
+    id: "answer",
+    seq: 2,
+    parts: [],
+    attachments: [picture],
+  };
+  const items = [said("a", [picture]), said("b", [file, picture]), said("c", [removed, file])];
+  expect(lastPictureMessage([...items, answered, said("d", [])])).toBe("b");
+  expect(lastPictureMessage([said("c", [removed]), answered])).toBeUndefined();
 });

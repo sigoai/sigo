@@ -16,6 +16,7 @@ use sigo_types::time::UnixMs;
 use uuid::Uuid;
 
 mod quota;
+mod sight;
 pub(crate) use quota::{CoalescedQuotaEvent, QuotaWindowState};
 
 use super::catalog::{brain_adapter_for_cli_kind, extract_key_last4};
@@ -107,6 +108,17 @@ const MODEL_ACCESS_MIGRATIONS: &[Migration] = &[
         version: 9,
         name: "remove_routine_model_override",
         sql: "ALTER TABLE model_bot_models DROP COLUMN routine_cheap_json;",
+    },
+    Migration {
+        version: 10,
+        name: "keep_what_custom_models_see",
+        sql: "CREATE TABLE model_custom_sight (
+    credential_id TEXT NOT NULL REFERENCES model_credentials(id) ON DELETE CASCADE,
+    model_id TEXT NOT NULL,
+    sees_images INTEGER NOT NULL CHECK (sees_images IN (0, 1)),
+    checked_at INTEGER NOT NULL,
+    PRIMARY KEY (credential_id, model_id)
+);",
     },
 ];
 

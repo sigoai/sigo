@@ -353,6 +353,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
                     loadingEarlier={loadingEarlier}
                     onLoadEarlier={loadEarlierMessages}
                     onOpenOutside={openOutside}
+                    onChangeModel={() => home.show({ page: "model" })}
                   />
                 )}
 

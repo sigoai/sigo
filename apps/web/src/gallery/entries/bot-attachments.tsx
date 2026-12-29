@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 
 import { MessageAttachments } from "../../features/bots/bot-message-attachments.tsx";
 import { BotUserMessage } from "../../features/bots/bot-user-message.tsx";
+import { CannotSeeLine } from "../../features/bots/message-sight.tsx";
 import {
   FileRow,
   MessagePictures,
@@ -38,13 +39,14 @@ function Ground({ children }: { readonly children: ReactNode }) {
 }
 
 function Sample({ message }: { readonly message: (typeof SAMPLE_MESSAGES)[number] }) {
-  const { state, title, via, away, ...said } = message;
+  const { state, title, via, away, cannotSee, ...said } = message;
   return (
     <GalleryState title={title} code={`state=${state}`}>
       <Ground>
         <BotUserMessage
           botName="Iris"
           reach={{ ...GALLERY_REACH, online: !away }}
+          sight={cannotSee && <CannotSeeLine botName="Iris" onChangeModel={noop} />}
           item={{
             ...GALLERY_MESSAGE,
             ...said,

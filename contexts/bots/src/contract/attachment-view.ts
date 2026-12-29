@@ -5,6 +5,7 @@ import {
   type BotAttachmentKind,
   type SkippedAttachment,
 } from "./attachments.ts";
+import type { BotConversationItem } from "./conversation-schemas.ts";
 
 // What a message says about what came with it, in the same words on every device (design decision 0237).
 
@@ -83,6 +84,18 @@ export const TOO_MANY_ATTACHMENTS: string = `A message takes up to ${String(MAX_
 /** Under a message with images, and above the message field before they are sent. */
 export function cannotSeeImages(botName: string): string {
   return `${botName}\u2019s model cannot see images.`;
+}
+
+/**
+ * The message that says `cannotSeeImages`: the last one of the owner that still has a picture. It is about the model
+ * that the Bot has now, so one line is enough, and it goes when the model changes.
+ */
+export function lastPictureMessage(items: readonly BotConversationItem[]): string | undefined {
+  return items.findLast(
+    (item) =>
+      item.kind === "user_message" &&
+      attachmentParts(item.attachments).pictures.some(({ bytes }) => bytes.state !== "removed"),
+  )?.id;
 }
 
 const VIDEO = /\.(?:3gp|avi|m4v|mkv|mov|mp4|mpe?g|webm|wmv)$/i;

@@ -1,6 +1,7 @@
 import {
   botReplyText,
   formatBotRelativeTime,
+  lastPictureMessage,
   type BotDecisionCardView,
   type BotDecisionAnswer,
 } from "@sigo/bots/contract";
@@ -19,6 +20,7 @@ import { BotMarkdown } from "../ui/patterns/chat-thread/ChatMarkdown.tsx";
 import {
   BotAttachments,
   BotAttachmentsProvider,
+  BotMessageSight,
   BotSkippedAttachments,
 } from "./bot-attachments.tsx";
 import { BotOwnerMessage } from "./bot-chat-timeline.tsx";
@@ -44,7 +46,9 @@ export function BotRoutineConversation({
   answering,
   blocked,
   problem,
+  onChangeModel,
 }: RoutineSelection & {
+  readonly onChangeModel: () => void;
   readonly target: BotActionTarget;
   readonly bot: { name: string; id: string };
   readonly computer: string;
@@ -68,6 +72,7 @@ export function BotRoutineConversation({
   const [draft, setDraft] = useState("");
   const active = transcript.data?.activeTurn;
   const items = transcript.data?.items ?? [];
+  const withPicture = lastPictureMessage(items);
   const thread = cards.filter(
     (card) => card.botId === bot.id && card.conversationId === conversationId,
   );
@@ -130,7 +135,16 @@ export function BotRoutineConversation({
           {items.map((item) => {
             if (item.kind === "user_message")
               return item.turnId === hit.turnId && !item.steered && !item.replyToCardId ? null : (
-                <BotOwnerMessage key={item.id} item={item} botName={bot.name} />
+                <BotOwnerMessage
+                  key={item.id}
+                  item={item}
+                  botName={bot.name}
+                  sight={
+                    item.id === withPicture && (
+                      <BotMessageSight botId={bot.id} onChangeModel={onChangeModel} />
+                    )
+                  }
+                />
               );
             if (item.kind === "assistant_message")
               return (

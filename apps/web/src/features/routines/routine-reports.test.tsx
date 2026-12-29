@@ -58,6 +58,7 @@ test("Main links just the report first line in time order, skipping quiet hits",
       loadingEarlier={false}
       onLoadEarlier={vi.fn()}
       onOpenOutside={vi.fn()}
+      onChangeModel={vi.fn()}
     />,
   );
   const row = screen.getByRole("button", { name: /Digest.*Two changes/ });

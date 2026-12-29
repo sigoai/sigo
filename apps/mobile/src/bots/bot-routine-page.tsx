@@ -102,6 +102,7 @@ function BotRoutinePage({
             answering={answering}
             onAnswer={onAnswer}
             problem={problem}
+            onChangeModel={onModel}
             onShow={() =>
               show({
                 kind: "detail",

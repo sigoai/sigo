@@ -1,5 +1,6 @@
 import { skippedAttachmentLines, type BotConversationItem } from "@sigo/bots/contract";
 import { Reply } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { SkippedAttachmentNotes } from "../../ui/index.ts";
 import { MessageAttachments, type AttachmentReach } from "./bot-message-attachments.tsx";
@@ -9,10 +10,13 @@ export function BotUserMessage({
   item,
   botName,
   reach,
+  sight,
 }: {
   readonly item: Extract<BotConversationItem, { readonly kind: "user_message" }>;
   readonly botName: string;
   readonly reach: AttachmentReach;
+  /** That the model cannot see its images, below everything else. */
+  readonly sight?: ReactNode;
 }) {
   const via = item.source.kind === "chat_account" ? item.source.label : undefined;
   return (
@@ -53,6 +57,7 @@ export function BotUserMessage({
         })}
         side="end"
       />
+      {sight}
     </div>
   );
 }

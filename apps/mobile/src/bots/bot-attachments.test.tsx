@@ -16,7 +16,7 @@ import { noLocalTasks } from "../test/no-local-tasks.ts";
 import type { ConfirmDestructiveRequest } from "../ui/infra/confirm-destructive/useConfirmDestructive.ts";
 import { fileName } from "./attachment-files.ts";
 import { BotAttachmentsProvider } from "./bot-attachments.tsx";
-import { BotOwnerMessage } from "./bot-chat-timeline.tsx";
+import { BotChatTimeline, BotOwnerMessage } from "./bot-chat-timeline.tsx";
 
 vi.mock("react-native", async () => ({
   ...(await import("../test/bot-chat.tsx")).reactNativeMock(),
@@ -324,4 +324,59 @@ test("the name of a file from outside stays one name in its own directory", () =
   const long = fileName(`${"\u{1f600}".repeat(200)}.csv`);
   expect(new TextEncoder().encode(long).length).toBeLessThan(255);
   expect(long.endsWith(".csv")).toBe(true);
+});
+
+test("a model that cannot see is said once, under the last picture, until the Bot gets another model", async () => {
+  let botSeesImages = false;
+  const target: BotActionTarget = {
+    ...noLocalTasks().target,
+    rpc: createFakeRpcClient(({ method }) =>
+      method === "GetOverview" ? { botSeesImages } : { data: BYTES, mediaType: "image/png" },
+    ),
+  };
+  const said = (id: string, attachments: readonly BotAttachment[]): BotConversationItem => ({
+    id,
+    kind: "user_message",
+    botId: "iris",
+    conversationId: "iris",
+    turnId: id,
+    seq: 1,
+    createdAt: 1,
+    text: id,
+    source: { kind: "trusted_device" },
+    attachments,
+  });
+  const items = [said("First", [picture("a")]), said("Second", [picture("b")]), said("Third", [])];
+  const onChangeModel = vi.fn();
+  const queries = createTestQueryClient();
+  const root = render(
+    <QueryClientProvider client={queries}>
+      <BotChatTimeline
+        scroll={{ list: { current: null }, timeline: {}, scrollProps: {} } as never}
+        // What the timeline reads of a conversation.
+        conversation={{ target, state: { bot: { id: "iris", name: "Iris" }, items } } as never}
+        computerName="Mac mini"
+        items={items}
+        cardsById={new Map()}
+        now={1}
+        active={false}
+        taskCards={null}
+        onProblem={vi.fn()}
+        onOpenRoutine={vi.fn()}
+        onOpenOutside={vi.fn()}
+        onChangeModel={onChangeModel}
+      />
+    </QueryClientProvider>,
+  );
+  await settle();
+  const lines = () => all(root, "Text").map(textOf);
+  const line = "Iris\u2019s model cannot see images.";
+  expect(lines()).toEqual(["First", "Second", line, "Change model", "Third"]);
+  await press(root, "Change model");
+  expect(onChangeModel).toHaveBeenCalledOnce();
+
+  botSeesImages = true;
+  await act(() => queries.invalidateQueries());
+  await settle();
+  expect(lines()).toEqual(["First", "Second", "Third"]);
 });

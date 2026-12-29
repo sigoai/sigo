@@ -42,37 +42,16 @@ const attachment = (id: string) => ({
   },
 });
 
-const overview = ({ provider, modelId }: { provider: string; modelId: string }) => ({
-  environmentId: iris.environmentId,
-  credentials: [
-    {
-      id: "cred_1",
-      environmentId: iris.environmentId,
-      provider,
-      mode: "byok_api",
-      keyLast4: "4f2a",
-      status: "ok",
-      createdAt: 1,
-      updatedAt: 1,
-    },
-  ],
-  botModel: {
-    botId: iris.id,
-    brain: { mode: "byok_api", provider, modelId, credentialId: "cred_1" },
-    updatedAt: 1,
-  },
-});
-
 /** The computer of Iris: `put` answers each upload by the name of its file, and it says which ones it was told to remove. */
 function show({
   put = (name) => attachment(name.replace(".png", "")),
   say = () => "sent",
-  model = { provider: "anthropic", modelId: "claude-sonnet-4-6" },
+  seesImages = true,
   asks = [],
 }: {
   put?: (name: string, operationId: string) => unknown;
   say?: (message: BotMessageInput) => MessageOutcome;
-  model?: { provider: string; modelId: string };
+  seesImages?: boolean;
   asks?: readonly BotAsk[];
 } = {}) {
   const removed: string[] = [];
@@ -93,7 +72,7 @@ function show({
       removed.push(target.value.attachmentId);
       return { attachments: [] };
     }
-    if (method === "GetOverview") return overview(model);
+    if (method === "GetOverview") return { botSeesImages: seesImages };
     return new Promise(() => undefined);
   });
   const queries = createTestQueryClient();
@@ -252,9 +231,7 @@ test("a drop anywhere on the conversation adds pictures, and another file says t
 });
 
 test("a model that cannot see is said before the picture is sent", async () => {
-  const { onOpenModelSettings } = show({
-    model: { provider: "deepseek", modelId: "deepseek-chat" },
-  });
+  const { onOpenModelSettings } = show({ seesImages: false });
   expect(screen.queryByText(/cannot see images/)).toBeNull();
   paste(png("pay.png"));
   expect(await screen.findByText("Iris\u2019s model cannot see images.")).toBeVisible();

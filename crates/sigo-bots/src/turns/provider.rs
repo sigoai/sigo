@@ -16,7 +16,7 @@ use tokio::sync::{mpsc, watch};
 use crate::attachments::{Attachment, Attachments, ModelPicture, Sight, SkippedAttachment};
 
 use super::adapters::mcp_bridge::McpToolExecutor;
-use super::adapters::{invoke_coding_plan_cli, is_quota_text, minimum_seeing_cli_version};
+use super::adapters::{invoke_coding_plan_cli, is_quota_text};
 use super::http_tools::{HttpApi, StreamedCalls, message_text};
 
 /// Normalized transcript message passed to a model provider.
@@ -166,9 +166,9 @@ pub enum ResolvedBrainTarget {
         adapter: String,
         cli_kind: String,
         executable_path: String,
-        cli_version: Option<[u32; 3]>,
         model_id: ModelId,
         effort: Option<String>,
+        sees_images: bool,
     },
     HttpApi {
         credential_id: CredentialId,
@@ -182,17 +182,12 @@ pub enum ResolvedBrainTarget {
 }
 
 impl ResolvedBrainTarget {
-    /// The one place that says whether the model of a Bot sees images (ADR-0124).
-    pub(crate) fn sees_images(&self) -> bool {
+    /// As `sigo-model-access` answered it for this turn (ADR-0124).
+    pub(crate) const fn sees_images(&self) -> bool {
         match self {
-            Self::HttpApi { sees_images, .. } => *sees_images,
-            Self::SubscriptionCli {
-                adapter,
-                cli_version,
-                ..
-            } => cli_version
-                .zip(minimum_seeing_cli_version(adapter))
-                .is_some_and(|(installed, minimum)| installed >= minimum),
+            Self::HttpApi { sees_images, .. } | Self::SubscriptionCli { sees_images, .. } => {
+                *sees_images
+            }
         }
     }
 
@@ -673,7 +668,7 @@ fn text_delta(api: HttpApi, event: &Value) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::turns::adapters::cli_sees_images;
 
     #[test]
     fn a_coding_plan_sees_images_from_the_version_that_was_probed() {
@@ -687,15 +682,11 @@ mod tests {
             ("codex-app-server", None, false),
             ("antigravity-acp", Some([1, 6, 5]), false),
         ] {
-            let target = ResolvedBrainTarget::SubscriptionCli {
-                adapter: adapter.to_owned(),
-                cli_kind: String::new(),
-                executable_path: String::new(),
-                cli_version,
-                model_id: ModelId::from_static("default"),
-                effort: None,
-            };
-            assert_eq!(target.sees_images(), sees, "{adapter} {cli_version:?}");
+            assert_eq!(
+                cli_sees_images(adapter, cli_version),
+                sees,
+                "{adapter} {cli_version:?}"
+            );
         }
     }
 }

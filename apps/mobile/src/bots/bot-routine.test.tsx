@@ -157,6 +157,7 @@ it("reads and replies in the original hit without sending a draft after reconnec
         cards={[]}
         online={online}
         onShow={vi.fn()}
+        onChangeModel={vi.fn()}
         onAnswer={vi.fn()}
         answering={false}
         name="Morning digest"

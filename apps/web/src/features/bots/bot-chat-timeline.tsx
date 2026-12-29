@@ -1,6 +1,7 @@
 import type { BotConversationStore } from "@sigo/bots/client";
 import {
   botReplyText,
+  lastPictureMessage,
   type ActiveBotTurn,
   type BotActivityEntry,
   type BotConversationItem,
@@ -18,6 +19,7 @@ import type { AttachmentReach } from "./bot-message-attachments.tsx";
 import { BotReplyBody } from "./bot-reply-body.tsx";
 import { BotTimeline, type BotTimelineHandle } from "./bot-timeline.tsx";
 import { BotUserMessage } from "./bot-user-message.tsx";
+import { MessageSight } from "./message-sight.tsx";
 
 interface BotChatTimelineProps {
   /** The result that a link led to. */
@@ -37,6 +39,7 @@ interface BotChatTimelineProps {
   readonly loadingEarlier: boolean;
   readonly onLoadEarlier: () => Promise<void>;
   readonly onOpenOutside: (id: string) => void;
+  readonly onChangeModel: () => void;
 }
 
 const TOLD: ReadonlySet<BotActivityEntry["kind"]> = new Set([
@@ -66,7 +69,9 @@ export function BotChatTimeline({
   loadingEarlier,
   onLoadEarlier,
   onOpenOutside,
+  onChangeModel,
 }: BotChatTimelineProps) {
+  const withPicture = lastPictureMessage(items);
   const timeline = [
     ...items,
     ...(routines?.conversations ?? []).flatMap((selection) =>
@@ -156,7 +161,19 @@ export function BotChatTimeline({
           );
         }
         if (item.kind === "user_message") {
-          return <BotUserMessage key={item.id} item={item} botName={bot.name} reach={reach} />;
+          return (
+            <BotUserMessage
+              key={item.id}
+              item={item}
+              botName={bot.name}
+              reach={reach}
+              sight={
+                item.id === withPicture && (
+                  <MessageSight reach={reach} bot={bot} onChangeModel={onChangeModel} />
+                )
+              }
+            />
+          );
         }
         if (item.kind === "activity_summary") {
           // What it read or ran is not told; what it changed or answered for its owner is (decision 0225).

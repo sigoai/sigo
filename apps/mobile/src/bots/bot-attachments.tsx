@@ -3,6 +3,7 @@
 import {
   attachmentParts,
   attachmentSize,
+  cannotSeeImages,
   cutAttachmentName,
   missingBytesReason,
   missingPictureReason,
@@ -19,6 +20,7 @@ import {
   type AttachmentPlace,
   type BotActionTarget,
 } from "@sigo/bots/headless";
+import { useBotSeesImages } from "@sigo/model-access/headless";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Image, Pressable, Text, View } from "react-native";
@@ -295,6 +297,41 @@ function FileRow({
         )
       )}
     </Pressable>
+  );
+}
+
+/** Under the message that `lastPictureMessage` names, while the model of the Bot cannot see images. */
+export function BotMessageSight({
+  botId,
+  onChangeModel,
+}: {
+  readonly botId: string;
+  readonly onChangeModel: () => void;
+}) {
+  const { target, live, botName } = useReach();
+  const sees = useBotSeesImages(target.environmentKey, target.rpc, botId, live);
+  return sees === false ? <BotCannotSee botName={botName} onChangeModel={onChangeModel} /> : null;
+}
+
+/** Helper text with the way out. */
+export function BotCannotSee({
+  botName,
+  onChangeModel,
+}: {
+  readonly botName: string;
+  readonly onChangeModel: () => void;
+}) {
+  return (
+    <View className="ml-4 mr-0.5 flex-row items-center justify-end gap-0.5">
+      <Text className="shrink text-label text-fg-muted">{cannotSeeImages(botName)}</Text>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onChangeModel}
+        className="-my-1.5 min-h-[44px] justify-center px-3 active:opacity-70"
+      >
+        <Text className="text-body font-medium text-fg">Change model</Text>
+      </Pressable>
+    </View>
   );
 }
 

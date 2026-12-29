@@ -252,6 +252,7 @@ export function BotChatScreen({
             computerName={environmentName}
             items={botTimelineItems(state.items, cardsById, activeTurn?.turnId, routines.reports)}
             onOpenRoutine={routines.openReport}
+            onChangeModel={() => home.open({ page: "model" })}
             cardsById={cardsById}
             now={now}
             active={active}
