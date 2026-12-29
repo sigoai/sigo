@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { BotSummary } from "./bot-summary-schemas.ts";
 import { conversationIdSchema } from "./core-schemas.ts";
 
 /** Where the title of a Side conversation came from. Only `first_words` gives way to a name by the Bot. */
@@ -87,4 +88,23 @@ export function upsertBotConversation(
   changed: BotConversationSummary,
 ): readonly BotConversationSummary[] {
   return sortBotConversations([...conversations.filter(({ id }) => id !== changed.id), changed]);
+}
+
+/**
+ * Main as a list shows it, from what the Bot says of its own Main conversation. The Bot counts
+ * its last message and what was read of it in Main only; its `unread` covers every conversation.
+ */
+export function mainConversationSummary(bot: BotSummary): BotConversationSummary {
+  return {
+    id: bot.ownerConversationId,
+    scope: "main",
+    title: "",
+    titleSource: null,
+    lastMessagePreview: bot.lastMessagePreview,
+    lastMessageSeq: bot.lastMessageSeq,
+    readSeq: bot.readSeq,
+    unread: bot.lastMessageSeq > bot.readSeq,
+    lastActivityAt: bot.lastActivityAt,
+    archivedAt: null,
+  };
 }

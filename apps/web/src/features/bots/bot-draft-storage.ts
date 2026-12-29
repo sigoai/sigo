@@ -80,16 +80,6 @@ export function useBotDraft(
   ];
 }
 
-/** Forgets the draft of a conversation that is no longer there. */
-export function forgetBotConversationDraft(
-  account: PaletteAccount,
-  environmentId: string,
-  botId: string,
-  conversation: string,
-): void {
-  writeDraft(draftStore(account, environmentId, botId, conversation), "");
-}
-
 export type BotDraftScope =
   | { readonly kind: "service"; readonly origin: string }
   | { readonly kind: "environment"; readonly origin: string; readonly environmentId: string };

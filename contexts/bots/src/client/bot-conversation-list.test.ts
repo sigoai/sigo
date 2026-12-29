@@ -7,11 +7,14 @@ import {
   createBotConversationStore,
   listBotConversations,
   sendBotMessage,
+  type BotConversationRead,
 } from "../client.ts";
 import {
+  BOT_CONVERSATION_PROTOCOL_VERSION,
   botConversationSummarySchema,
   botStreamEventSchema,
   type BotConversationSummary,
+  type BotReadSnapshotPlaintext,
   type BotSummary,
 } from "../contract.ts";
 
@@ -224,4 +227,67 @@ test("the stream keeps the list of conversations in order as each of them change
     conversation: summary("side_z", 99),
   });
   expect(list()).toEqual([mainId, "side_c", "side_b", "side_a"]);
+});
+
+test("a Bot read from the snapshot it saved lists Main and its Side conversations", () => {
+  const side = summary("side_saved", 7, { unread: false, readSeq: 4 });
+  const saved = { ...bot, lastMessagePreview: "Hello", lastMessageSeq: 5, readSeq: 4 };
+  const snapshot: BotReadSnapshotPlaintext = {
+    version: BOT_CONVERSATION_PROTOCOL_VERSION,
+    environmentId: "env",
+    environmentName: "Workshop",
+    updatedAt: 9,
+    bot: saved,
+    items: [],
+    archivePages: [],
+    documents: [],
+    decisionCards: [],
+    routineConversations: [],
+    outsideConversations: [],
+    sideConversations: [{ ...side, scope: "side", items: [], compactedThroughSeq: 0 }],
+  };
+  const read: BotConversationRead = {
+    source: "snapshot",
+    conversation: snapshot,
+    main: { items: [], activeTurn: null },
+    snapshot,
+    presence: null,
+  };
+  const conversation = createBotConversationStore(botId, () => read);
+  expect(conversation.getState().view.conversationList).toEqual([
+    {
+      ...mainSummary,
+      lastMessagePreview: "Hello",
+      lastMessageSeq: 5,
+      readSeq: 4,
+      unread: true,
+      lastActivityAt: saved.lastActivityAt,
+    },
+    side,
+  ]);
+});
+
+test("the list that the stream brought stays while the computer is away", () => {
+  const read: BotConversationRead = {
+    source: "live",
+    conversation: { bot, outsideConversations: [], documents: [], decisionCards: [] },
+    main: { items: [], activeTurn: null },
+  };
+  const conversation = createBotConversationStore(botId, () => read);
+  conversation.apply({
+    kind: "snapshot",
+    revision: 1,
+    environmentId: "env",
+    bots: [bot],
+    conversation: {
+      ...read.conversation,
+      activeTurns: [],
+      conversations: [mainSummary, summary("side_b", 7)],
+    },
+  });
+  conversation.disconnect();
+  expect(conversation.getState().view.conversationList.map(({ id }) => id)).toEqual([
+    mainId,
+    "side_b",
+  ]);
 });
