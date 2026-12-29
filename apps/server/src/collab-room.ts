@@ -9,6 +9,7 @@ import {
   COLLAB_ROOM_PROTOCOL,
   COLLAB_XML_FRAGMENT_NAME,
   type DocumentCommentPosition,
+  type ResolvedDocumentComment,
   createDocumentCommentResolver,
   collabRevisionDetailSchema,
   type CollabRevisionDetail,
@@ -233,12 +234,31 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     this.stopTrackingBlocks = () => fragment.unobserveDeep(inserted);
   }
 
+  protected override async loadCommentPositions(identity: CollabRoomIdentity) {
+    const store = this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId);
+    const anchors = await store.getDocumentCommentAnchors(identity.workspaceId, identity.entityId);
+    if (!anchors.length) return null;
+    const ranges = new Map<string, ResolvedDocumentComment>();
+    return {
+      capture: () => {
+        const generation = this.collabStorage.getGeneration();
+        const binding = createDocumentCommentResolver(this.document, generation);
+        for (const { id, anchor } of anchors) {
+          const tracked = this.livePositions.get(id);
+          ranges.set(id, binding.resolve(tracked?.generation === generation ? tracked : anchor));
+        }
+      },
+      rebind: () => this.refreshCommentPositions(identity, anchors, ranges),
+    };
+  }
+
   protected override async writeMarkdownSnapshot(
     identity: CollabRoomIdentity,
     markdown: string,
     settled?: CollabBodySettledPayload,
   ): Promise<void> {
     const store = this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId);
+    const doc = this.document;
     const { anchors } = await store.applyBodyMarkdownSnapshot(identity.workspaceId, {
       entityType: identity.entityType,
       entityId: identity.entityId,
@@ -259,6 +279,14 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
         })),
       }),
     });
+    if (doc === this.document) await this.refreshCommentPositions(identity, anchors);
+  }
+
+  private async refreshCommentPositions(
+    identity: CollabRoomIdentity,
+    anchors: readonly { id: string; anchor: DocumentCommentPosition }[],
+    ranges?: ReadonlyMap<string, ResolvedDocumentComment>,
+  ) {
     this.stopTrackingBlocks?.();
     this.stopTrackingBlocks = undefined;
     if (!anchors.length || this.purged) {
@@ -271,7 +299,8 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
       this.trackInsertedBlocks(generation);
       const changes = anchors.flatMap(({ id, anchor: before }) => {
         const tracked = this.livePositions.get(id);
-        const range = binding.resolve(tracked?.generation === generation ? tracked : before);
+        const range =
+          ranges?.get(id) ?? binding.resolve(tracked?.generation === generation ? tracked : before);
         const anchor =
           range.state === "anchored"
             ? binding.capture(range.from, range.to)
@@ -290,7 +319,9 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
         return [{ id, before, anchor }];
       });
       if (changes.length)
-        await store.writeDocumentCommentAnchors(identity.workspaceId, identity.entityId, changes);
+        await this.roomEnv.WORKSPACE_STORE.getByName(
+          identity.workspaceId,
+        ).writeDocumentCommentAnchors(identity.workspaceId, identity.entityId, changes);
     } catch {
       // Readers resolve the last stored positions locally. Retry on the next body settle.
       console.warn("Document comment positions will refresh on the next settle.", identity.roomId);

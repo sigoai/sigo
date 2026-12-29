@@ -84,7 +84,7 @@ async function openDocument() {
   const rooms = await service.miniflare.getDurableObjectNamespace("COLLAB_ROOM", "sigo-server");
   const room = rooms.get(
     rooms.idFromName(formatCollabRoomObjectName(workspace.id, client.roomId)),
-  ) as unknown as { settles(): Promise<number> };
+  ) as unknown as { settles(): Promise<number>; forceCompaction(): Promise<boolean> };
   await expect.poll(() => room.settles()).toBeGreaterThan(0);
   expect(await store.anchorWrites()).toBe(0);
   const anchor = createDocumentCommentResolver(client.document, client.getGeneration()!).capture(
@@ -105,7 +105,20 @@ async function openDocument() {
   if (!("get" in first)) throw new Error("Missing paragraph");
   const text = first.get(0);
   if (!("toDelta" in text)) throw new Error("Missing paragraph text");
-  return { current, client, text, connect, fragment, anchor, sync, threadId, room, store, rows };
+  return {
+    id,
+    current,
+    client,
+    text,
+    connect,
+    fragment,
+    anchor,
+    sync,
+    threadId,
+    room,
+    store,
+    rows,
+  };
 }
 
 it("settles the corrected quote for a reader opening the Document later", async () => {
@@ -194,4 +207,140 @@ it("re-encodes a moved block while resolved and reattaches after deleting words 
     .poll(current, { timeout: 5000 })
     .toMatchObject({ state: "anchored", quote: "coots" });
   expect(locate()).toEqual({ state: "anchored", from: 19, to: 24 });
+});
+
+it("rebinds exact ranges in a new generation even for repeated and truncated quotes", async () => {
+  const { id, sync, client, room, rows, connect } = await openDocument();
+  const settled = await room.settles();
+  client.setMarkdown(
+    [
+      "one\n\ntwo",
+      "- first\n  - nested",
+      "| A | B |\n|---|---|\n| left | right |",
+      "again again",
+      "long" + "x".repeat(510) + "tail",
+      "你好 世界",
+      "---",
+      "![caption](https://example.com/test.png)",
+    ].join("\n\n"),
+  );
+  await expect.poll(() => room.settles()).toBeGreaterThan(settled);
+  const binding = createDocumentCommentResolver(client.document, 1);
+  const ranges: { from: number; to: number }[] = [];
+  for (const [start, end] of [
+    ["one", "two"],
+    ["nested", "nested"],
+    ["left", "right"],
+    ["again", "again"],
+    ["long", "tail"],
+    ["你好", "世界"],
+  ] as const) {
+    let from = -1,
+      to = -1;
+    binding.doc.descendants((node, pos) => {
+      if (node.text?.includes(start)) from = pos + node.text.lastIndexOf(start);
+      if (node.text?.includes(end)) to = pos + node.text.lastIndexOf(end) + end.length;
+    });
+    expect(from).toBeGreaterThan(0);
+    expect(to).toBeGreaterThan(from);
+    ranges.push({ from, to });
+  }
+  binding.doc.forEach((node, from) => {
+    if (node.isLeaf) ranges.push({ from, to: from + node.nodeSize });
+  });
+  expect(ranges).toHaveLength(8);
+  const threads = [];
+  for (const { from, to } of ranges) {
+    const anchor = binding.capture(from, to)!;
+    const threadId = crypto.randomUUID();
+    await sync.mutate({
+      mutationId: crypto.randomUUID(),
+      type: "comments.post",
+      payload: { id: threadId, subject: { kind: "document", id }, body: "Check", anchor },
+    });
+    await expect.poll(() => rows.get(threadId)?.anchor).toEqual(anchor);
+    threads.push({ threadId, anchor, from, to });
+  }
+  expect(await room.forceCompaction()).toBe(true);
+  const reader = await connect();
+  expect(reader.getGeneration()).toBe(2);
+  const after = createDocumentCommentResolver(reader.document, 2);
+  for (const { threadId, anchor, from, to } of threads) {
+    const current = () => rows.get(threadId)?.anchor;
+    await expect
+      .poll(current, { timeout: 5000 })
+      .toMatchObject({ generation: 2, state: "anchored", quote: anchor.quote });
+    expect(after.resolve(current()!)).toEqual({ state: "anchored", from, to });
+  }
+});
+
+it("publishes the new generation when writeback fails and repairs positions on settle", async () => {
+  const { room, store, anchor, current, connect } = await openDocument();
+  await store.failNextAnchorWrite();
+  expect(await room.forceCompaction()).toBe(true);
+  expect(await store.anchorWrites()).toBe(1);
+  expect(current()).toEqual(anchor);
+  const reader = await connect();
+  expect(reader.getGeneration()).toBe(2);
+  const binding = createDocumentCommentResolver(reader.document, 2);
+  expect(binding.resolve(current()!)).toEqual({ state: "anchored", from: 6, to: 10 });
+  reader.appendParagraph("Repair");
+  await expect.poll(current).toMatchObject({ generation: 2, quote: "cots", state: "anchored" });
+  expect(current()?.start).not.toBe(anchor.start);
+});
+
+it("places delayed generation-one comments against the edited body and keeps lost quotes", async () => {
+  const { id, client, sync, room, rows, connect } = await openDocument();
+  client.setOnline(false);
+  const binding = createDocumentCommentResolver(client.document, 1);
+  const sent = [
+    {
+      threadId: crypto.randomUUID(),
+      anchor: binding.capture(1, 5)!,
+      state: "anchored",
+      quote: "Best",
+    },
+    {
+      threadId: crypto.randomUUID(),
+      anchor: binding.capture(6, 10)!,
+      state: "text_removed",
+      quote: "cots",
+    },
+    {
+      threadId: crypto.randomUUID(),
+      anchor: binding.capture(18, 23)!,
+      state: "detached",
+      quote: "Other",
+    },
+  ] as const;
+  expect(await room.forceCompaction()).toBe(true);
+  const peer = await connect();
+  const settled = await room.settles();
+  expect(peer.deleteBlock(sent[2].anchor.blockId)).toBe(true);
+  expect(peer.updateBlockText(sent[0].anchor.blockId, "The Best today")).toBe(true);
+  await expect.poll(() => room.settles()).toBeGreaterThan(settled);
+
+  // Deliver the outbox only after the last body settle. No writeback can help the reader yet.
+  for (const { threadId, anchor, state, quote } of sent) {
+    await sync.mutate({
+      mutationId: crypto.randomUUID(),
+      type: "comments.post",
+      payload: {
+        id: threadId,
+        subject: { kind: "document", id },
+        body: "Discuss " + quote,
+        anchor,
+      },
+    });
+    await expect.poll(() => rows.get(threadId)?.anchor).toEqual(anchor);
+    const reader = createDocumentCommentResolver(peer.document, peer.getGeneration()!);
+    const range = reader.resolve(rows.get(threadId)!.anchor);
+    expect(range).toMatchObject({ state, ...(state === "anchored" && { from: 5, to: 9 }) });
+  }
+  peer.appendParagraph("Settle delayed comments");
+  for (const { threadId, state, quote } of sent) {
+    await expect
+      .poll(() => rows.get(threadId)?.anchor)
+      .toMatchObject({ state, quote, ...(state === "anchored" && { generation: 2 }) });
+  }
 });
