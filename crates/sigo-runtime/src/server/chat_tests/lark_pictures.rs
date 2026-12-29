@@ -8,9 +8,9 @@ use sigo_protocol::chat_apps::v1::chat_account::App;
 
 use super::attachments::png;
 use super::lark_direct::{MESSAGE, OWNER, Paired, Setup, words};
+use super::log::Log;
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
-use std::sync::Mutex;
 
 const ANSWER: &str = "Hello from Ada.";
 const NOT_DOWNLOADED: &str = "I could not get that from Lark. Send it again.";
@@ -320,6 +320,37 @@ async fn a_picture_that_quotes_a_question_goes_to_the_bot_and_settles_nothing() 
 }
 
 #[tokio::test]
+async fn words_arrive_when_the_computer_cannot_save_their_picture() {
+    let paired = Setup::paired(None).await;
+    let app = paired.lark();
+    let dir = paired.setup.dir.join("bots").join(&paired.bot);
+    // No file can be written below a file.
+    std::fs::write(dir.join("attachments"), "").unwrap();
+    let reached = app.stop_at(Boundary::BeforeDownload).await;
+    app.send_picture("om_1", OWNER, png(4, 4)).await;
+    stopped_at(reached).await;
+    app.wait_until_confirmed().await;
+    let changed = paired.database().execute(
+        "UPDATE chatapp_events SET work = json_set(work, '$.text', 'What is this?')
+         WHERE work IS NOT NULL",
+        [],
+    );
+    assert_eq!(changed.unwrap(), 1);
+
+    let paired = paired.restart().await;
+    let not_saved = "I could not save that. My owner can see why in Sigo.";
+    assert_eq!(paired.said_in_lark(2).await, [ANSWER, not_saved]);
+    let messages = paired.owner_messages().await;
+    assert_eq!((messages.len(), &*messages[0].text), (1, "What is this?"));
+    let skipped = &messages[0].skipped_attachments;
+    assert_eq!(
+        skipped[0].reason(),
+        sigo_protocol::bots::v1::SkippedBotAttachmentReason::NotSaved
+    );
+    paired.end().await;
+}
+
+#[tokio::test]
 async fn the_pictures_of_a_formatted_message_arrive_in_their_order_with_its_words() {
     let paired = Setup::paired(None).await;
     let lines = json!([[text("Before")], [img(0)], [text("and after")], [img(1)]]);
@@ -547,31 +578,9 @@ async fn a_lost_network_is_no_failed_try() {
     paired.end().await;
 }
 
-#[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<u8>>>);
-
-impl std::io::Write for Log {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 #[tokio::test]
 async fn no_part_of_a_picture_reaches_the_log() {
-    let log = Log::default();
-    let writer = log.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::TRACE)
-        .with_writer(move || writer.clone())
-        .finish();
-    // For every thread, since a picture is also handled beside the Runtime's own.
-    tracing::subscriber::set_global_default(subscriber).unwrap();
-
+    let log = Log::begin();
     let (paired, mut asked, _) = seeing(Hold::For(Duration::ZERO)).await;
     let app = paired.lark();
     let original = png(64, 48);
@@ -594,11 +603,9 @@ async fn no_part_of_a_picture_reaches_the_log() {
         given[40..80].into(),
     ];
     paired.end().await;
-    let log = log.0.lock().unwrap();
-    let holds = |form: &[u8]| log.windows(form.len()).any(|bytes| bytes == form);
-    assert!(holds(b"A file of a message did not arrive"));
-    assert!(holds(b"A picture could not be decoded"));
+    assert!(log.holds(b"A file of a message did not arrive"));
+    assert!(log.holds(b"A picture could not be decoded"));
     for form in forms {
-        assert!(!holds(&form), "{}", String::from_utf8_lossy(&form));
+        assert!(!log.holds(&form), "{}", String::from_utf8_lossy(&form));
     }
 }

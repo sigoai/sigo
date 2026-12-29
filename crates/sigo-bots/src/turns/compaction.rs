@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::taint::sha256_hex;
+use crate::attachments::Attachment;
 
 /// Verbatim-verified constraint persisted inside `bot_compaction_mirror.constraints_json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -172,6 +173,32 @@ pub(crate) fn format_compaction_summary(
     }
 
     sections.join("\n").chars().take(SUMMARY_LIMIT).collect()
+}
+
+/// How many Attachments a summary names, the newest.
+const MAX_LISTED_ATTACHMENTS: usize = 20;
+
+/// Between the words of a summary and the list of Sigo, which has one line for each Attachment.
+const LEFT_BEHIND: &str = "\n\n## Attachments of these messages\nListed by Sigo, the newest last. \
+The images are not in the context any more. To look at one again, ask for it to be sent again.\n";
+
+/// The words of a stored summary, and the lines of the list after them.
+pub(crate) fn split_recap(summary: &str) -> (&str, Vec<&str>) {
+    match summary.rsplit_once(LEFT_BEHIND) {
+        Some((words, list)) => (words, list.lines().collect()),
+        None => (summary, Vec::new()),
+    }
+}
+
+/// `listed` are the lines of the checkpoint before, and `left` what this one leaves behind.
+pub(crate) fn join_recap(words: String, listed: Vec<&str>, left: &[&Attachment]) -> String {
+    let mut lines: Vec<String> = listed.into_iter().map(str::to_owned).collect();
+    lines.extend(left.iter().map(|one| format!("- {}", one.description())));
+    let newest = lines.split_off(lines.len().saturating_sub(MAX_LISTED_ATTACHMENTS));
+    if newest.is_empty() {
+        return words;
+    }
+    format!("{words}{LEFT_BEHIND}{}", newest.join("\n"))
 }
 
 /// Renders a persisted `CompactionMirrorRecord` into a system prompt section.

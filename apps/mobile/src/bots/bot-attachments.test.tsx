@@ -13,6 +13,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { press, render, textOf } from "../test/chat-harness.ts";
 import { disk } from "../test/expo-files.ts";
 import { noLocalTasks } from "../test/no-local-tasks.ts";
+import type { ConfirmDestructiveRequest } from "../ui/infra/confirm-destructive/useConfirmDestructive.ts";
 import { fileName } from "./attachment-files.ts";
 import { BotAttachmentsProvider } from "./bot-attachments.tsx";
 import { BotOwnerMessage } from "./bot-chat-timeline.tsx";
@@ -41,6 +42,7 @@ vi.mock("../ui/index.ts", async () => ({
   IconButton: "IconButton",
   Spinner: "Spinner",
   SwipePager: "SwipePager",
+  useConfirmDestructive: () => confirm,
   useSwipeTabsPager: (
     values: readonly string[],
     value: string,
@@ -52,6 +54,7 @@ vi.mock("../ui/index.ts", async () => ({
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "folder" }));
 
+const confirm = vi.hoisted(() => vi.fn<(request: ConfirmDestructiveRequest) => void>());
 const BYTES = new Uint8Array([137, 80, 78, 71]);
 const read = vi.fn<(input: unknown) => unknown>(() => ({ data: BYTES, mediaType: "image/png" }));
 
@@ -104,7 +107,7 @@ async function show(
   };
   const root = render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <BotAttachmentsProvider target={target} live={live}>
+      <BotAttachmentsProvider target={target} live={live} botName="Iris" computerName="Mac mini">
         <BotOwnerMessage item={item} botName="Iris" />
       </BotAttachmentsProvider>
     </QueryClientProvider>,
@@ -174,8 +177,12 @@ test("a picture that did not load says so in its place and is read again on a pr
 
 test("without its bytes or its computer a picture keeps its place and cannot be opened", async () => {
   const removed = picture("pay", { bytes: { state: "removed", reason: "by_owner" } });
-  for (const root of [await show([removed]), await show([picture("pay")], { live: false })]) {
-    const place = labeled(root, "pay.png").props;
+  const away = await show([picture("pay")], { live: false });
+  for (const [root, label] of [
+    [await show([removed]), "pay.png. Removed by you"],
+    [away, "pay.png"],
+  ] as const) {
+    const place = labeled(root, label).props;
     expect(place).toMatchObject({ accessibilityRole: "image", style: { width: 272, height: 170 } });
     expect(place.onPress).toBeUndefined();
   }
@@ -215,6 +222,53 @@ test("a picture that may not be added to the photos says how to allow it", async
     "Sigo may not add to your photos. You can allow it in the system settings.",
   );
   expect(MediaLibrary.Asset.create).not.toHaveBeenCalled();
+});
+
+const REMOVED = { state: "removed", reason: "by_owner" } as const;
+
+test("removing a picture is asked once, and then the viewer closes", async () => {
+  const root = await show([picture("pay"), picture("log")]);
+  await press(root, "Open log.png");
+  await settle();
+  await press(root, "Remove\u2026");
+  const [question] = confirm.mock.calls.at(-1) ?? [];
+  expect(question).toMatchObject({
+    title: "Remove this picture?",
+    message:
+      "It is deleted from Mac mini for good, and Iris no longer sees it. Your message stays.",
+    confirmLabel: "Remove",
+  });
+  const target = { case: "one", value: { conversationId: "iris", attachmentId: "log" } };
+  const asked = () => read.mock.calls.filter(([input]) => (input as { target?: unknown }).target);
+  expect(asked()).toEqual([]);
+
+  read.mockImplementationOnce(() => {
+    throw new DaemonRpcError(StatusCode.UNAVAILABLE, "", "gone");
+  });
+  await act(async () => question?.onConfirm());
+  await settle();
+  expect(textOf(root.container)).toContain("Not removed. Check the connection and try again.");
+
+  read.mockReturnValueOnce({ attachments: [] });
+  await act(async () => question?.onConfirm());
+  await settle();
+  expect(asked()).toEqual([
+    [expect.objectContaining({ target })],
+    [expect.objectContaining({ target })],
+  ]);
+  expect(labels(root)).not.toContain("Close");
+});
+
+test("a picture whose bytes are gone keeps its place, with its name and why", async () => {
+  const root = await show([
+    picture("pay", { bytes: REMOVED }),
+    picture("log", { bytes: { state: "removed", reason: "no_room" } }),
+    { ...csv, bytes: { state: "removed", reason: "not_moved" } },
+  ]);
+  expect(textOf(labeled(root, "pay.png. Removed by you"))).toBe("pay.pngRemoved by you");
+  expect(textOf(labeled(root, "log.png. Removed to make room"))).toContain("Removed to make room");
+  expect(labeled(root, `${csv.name}. Not moved`).props.disabled).toBe(true);
+  expect(read).not.toHaveBeenCalled();
 });
 
 test("a file is a row that hands its bytes to the system and is never drawn", async () => {

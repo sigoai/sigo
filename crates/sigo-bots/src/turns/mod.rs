@@ -31,6 +31,7 @@ pub(crate) use proposals::{proposal_title, record_proposal_lines};
 pub(crate) mod provider;
 mod quiet_turns;
 pub(crate) mod reply;
+pub(crate) mod request_images;
 pub use reply::Overheard;
 pub(crate) use reply::TurnReply;
 mod rpc;
@@ -246,10 +247,12 @@ enum ToolRunError {
 
 /// The Coding plan session a finished turn leaves behind, and the context it was built from.
 struct FinishedCliSession<'a> {
+    target: &'a ResolvedBrainTarget,
     adapter: &'a str,
     model_id: &'a ModelId,
     cli_session_id: CliSessionId,
     compaction_epoch: u32,
+    pictures: crate::attachments::PicturesSeen,
 }
 
 /// What came of waking a Bot.

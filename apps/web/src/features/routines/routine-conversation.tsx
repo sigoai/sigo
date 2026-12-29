@@ -137,7 +137,11 @@ export function RoutineConversation({
               if (item.kind === "assistant_message")
                 return (
                   <div key={item.id} data-slot="bot-assistant-message">
-                    <BotReplyBody item={item} botName={bot.name} reach={{ target, online }} />
+                    <BotReplyBody
+                      item={item}
+                      botName={bot.name}
+                      reach={{ target, online, computerName }}
+                    />
                   </div>
                 );
               if (item.kind === "decision_card") {
@@ -159,7 +163,7 @@ export function RoutineConversation({
                     key={item.id}
                     item={item}
                     botName={bot.name}
-                    reach={{ target, online }}
+                    reach={{ target, online, computerName }}
                   />
                 );
               return null;

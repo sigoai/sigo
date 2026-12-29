@@ -66,8 +66,9 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, panel=connectors, state=guardrail, width=wide, fresh=none | desktop | partial | 0 |
 | platform=web, panel=closed, state=longText / outsideText / reviewNote / agentAsks / agentGuardrail / agentTerminal / paused, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=connectors, state=guardrail, width=wide, fresh=none | web | partial | 0 |
-| platform=desktop, panel=closed, state=picture / pictures / picturesTen / pictureOpen / file / skipped / viaLark | desktop | partial | 1 |
-| platform=desktop, panel=closed, state=pictureRemove / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / awayPictures | desktop | not-started | 0 |
+| platform=desktop, panel=closed, state=picture / pictures / picturesTen / pictureOpen / file / skipped / viaLark | desktop | partial | 0 |
+| platform=desktop, panel=closed, state=cannotSee / onItsWay / awayPictures | desktop | not-started | 0 |
+| platform=desktop, panel=closed, state=pictureRemove / removedByYou / removedForRoom / notMoved | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=attached / plus / drop | desktop | partial | 2 |
 | platform=desktop, panel=closed, state=uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee | desktop | partial | 0 |
 | platform=desktop, panel=oneOutsidePictures, state=guardrail | desktop | partial | 0 |
@@ -300,20 +301,20 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=desktop, state=skipped, panel=closed | light | `DeskBotChat/platform-desktop__state-skipped__panel-closed.light.png` |
 | platform=desktop, state=viaLark, panel=closed | dark | `DeskBotChat/platform-desktop__state-viaLark__panel-closed.dark.png` |
 | platform=desktop, state=viaLark, panel=closed | light | `DeskBotChat/platform-desktop__state-viaLark__panel-closed.light.png` |
-| platform=desktop, state=pictureRemove, panel=closed | dark | `DeskBotChat/platform-desktop__state-pictureRemove__panel-closed.dark.png` |
-| platform=desktop, state=pictureRemove, panel=closed | light | `DeskBotChat/platform-desktop__state-pictureRemove__panel-closed.light.png` |
 | platform=desktop, state=cannotSee, panel=closed | dark | `DeskBotChat/platform-desktop__state-cannotSee__panel-closed.dark.png` |
 | platform=desktop, state=cannotSee, panel=closed | light | `DeskBotChat/platform-desktop__state-cannotSee__panel-closed.light.png` |
 | platform=desktop, state=onItsWay, panel=closed | dark | `DeskBotChat/platform-desktop__state-onItsWay__panel-closed.dark.png` |
 | platform=desktop, state=onItsWay, panel=closed | light | `DeskBotChat/platform-desktop__state-onItsWay__panel-closed.light.png` |
+| platform=desktop, state=awayPictures, panel=closed | dark | `DeskBotChat/platform-desktop__state-awayPictures__panel-closed.dark.png` |
+| platform=desktop, state=awayPictures, panel=closed | light | `DeskBotChat/platform-desktop__state-awayPictures__panel-closed.light.png` |
+| platform=desktop, state=pictureRemove, panel=closed | dark | `DeskBotChat/platform-desktop__state-pictureRemove__panel-closed.dark.png` |
+| platform=desktop, state=pictureRemove, panel=closed | light | `DeskBotChat/platform-desktop__state-pictureRemove__panel-closed.light.png` |
 | platform=desktop, state=removedByYou, panel=closed | dark | `DeskBotChat/platform-desktop__state-removedByYou__panel-closed.dark.png` |
 | platform=desktop, state=removedByYou, panel=closed | light | `DeskBotChat/platform-desktop__state-removedByYou__panel-closed.light.png` |
 | platform=desktop, state=removedForRoom, panel=closed | dark | `DeskBotChat/platform-desktop__state-removedForRoom__panel-closed.dark.png` |
 | platform=desktop, state=removedForRoom, panel=closed | light | `DeskBotChat/platform-desktop__state-removedForRoom__panel-closed.light.png` |
 | platform=desktop, state=notMoved, panel=closed | dark | `DeskBotChat/platform-desktop__state-notMoved__panel-closed.dark.png` |
 | platform=desktop, state=notMoved, panel=closed | light | `DeskBotChat/platform-desktop__state-notMoved__panel-closed.light.png` |
-| platform=desktop, state=awayPictures, panel=closed | dark | `DeskBotChat/platform-desktop__state-awayPictures__panel-closed.dark.png` |
-| platform=desktop, state=awayPictures, panel=closed | light | `DeskBotChat/platform-desktop__state-awayPictures__panel-closed.light.png` |
 | platform=desktop, state=attached, panel=closed | dark | `DeskBotChat/platform-desktop__state-attached__panel-closed.dark.png` |
 | platform=desktop, state=attached, panel=closed | light | `DeskBotChat/platform-desktop__state-attached__panel-closed.light.png` |
 | platform=desktop, state=plus, panel=closed | dark | `DeskBotChat/platform-desktop__state-plus__panel-closed.dark.png` |

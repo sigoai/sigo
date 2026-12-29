@@ -11,8 +11,10 @@ mod lark_direct;
 mod lark_groups;
 mod lark_pictures;
 mod lark_recovery;
+mod log;
 mod notices;
 mod routines;
+mod telegram_pictures;
 
 use super::{
     Arc, MuxSession, PathBuf, RuntimeHostConfig, RuntimeHostError, RuntimeLifecycle,

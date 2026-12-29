@@ -12,7 +12,7 @@ The images and files of one message with a Bot, in a Bot conversation, the conve
 - `BotAttachments`: pictures, then files, above the words. `BotSkippedAttachments`: what was not added, one quiet line each, below `via <chat app>`.
 - One picture keeps its shape, at most 272 wide and 340 high. Several are squares of 94, three in a row, cut from the top. The place comes from the record, so nothing moves when the picture is there.
 - A file is a row of 60: its name, cut in the middle, its size, and the sign for saving. A press reads it and opens the share sheet of the system.
-- `BotPictureViewer`: the whole screen with the name, the place in the message and `Save`, which adds the original to the photos. A swipe goes to the others. On iOS a pinch makes it larger.
+- `BotPictureViewer`: the whole screen with the name, the place in the message and `Save`, which adds the original to the photos, and under it `Remove...`, which the system asks about once. A swipe goes to the others. On iOS a pinch makes it larger.
 - `BotAttachmentsProvider` stands once around a conversation. It has the computer to read from and the opened picture, because a row of the list is reused while it scrolls.
 
 ## Variants
@@ -24,18 +24,18 @@ The images and files of one message with a Bot, in a Bot conversation, the conve
 - `platform`: desk / ios / android
 - `state`: picture / pictures / picturesTen / file / skipped / viaLark / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / away / outside / outsideFile / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee
 
-- Built: picture, pictures, picturesTen, file, skipped, viaLark, outside, outsideFile.
-- Not built yet: cannotSee (SIGO-1497), the states above the field (SIGO-1500), removedByYou / removedForRoom (SIGO-1503), onItsWay / notMoved / away (SIGO-1504 and later). Until then a picture without its bytes has its place and its name.
+- Built: picture, pictures, picturesTen, file, skipped, viaLark, outside, outsideFile, removedByYou, removedForRoom, notMoved.
+- Not built yet: cannotSee (SIGO-1497), the states above the field (SIGO-1500), onItsWay / away (SIGO-1504 and later). Until then a picture that cannot be read while the computer is offline has its place and its name.
 - Not on the board: a picture that did not load shows its name and `Try again`, and a press reads it again. A file that was not saved says so in the place of its size.
 
 ## Props mapping
 
-| Board      | Code                     | Notes                                         |
-| ---------- | ------------------------ | --------------------------------------------- |
-| `platform` | -                        | Sizes are the same; type follows the platform |
-| `state`    | `attachments`, `skipped` | From the records of the message               |
-| `computer` | -                        | Named in reasons that later tickets build     |
-| `bare`     | -                        | Board only                                    |
+| Board      | Code                     | Notes                                                         |
+| ---------- | ------------------------ | ------------------------------------------------------------- |
+| `platform` | -                        | Sizes are the same; type follows the platform                 |
+| `state`    | `attachments`, `skipped` | From the records of the message                               |
+| `computer` | `computerName`           | Of `BotAttachmentsProvider`, for the question and the reasons |
+| `bare`     | -                        | Board only                                                    |
 
 ## Tokens
 
@@ -45,7 +45,7 @@ The images and files of one message with a Bot, in a Bot conversation, the conve
 
 ## Accessibility
 
-- The pictures are a group with their number. Each is a button `Open <name>`; one without its bytes is an image with its name.
+- The pictures are a group with their number. Each is a button `Open <name>`; one without its bytes is an image with its name and the reason.
 - A file is a button `Save <name>, <size>`.
 
 ## Do not
