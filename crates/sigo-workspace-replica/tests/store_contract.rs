@@ -2222,7 +2222,7 @@ async fn recovery_rejects_late_frames_and_keeps_all_three_write_states_across_re
     );
     assert_eq!(store.checkpoint(&scope, &ws.id).await.unwrap(), Some(92));
     store.save_catalog(&scope, vec![]).await.unwrap();
-    assert!(store.unsent_changes(&scope).await.unwrap().is_empty());
+    assert_eq!(store.unsent_changes(&scope).await.unwrap(), []);
     store.close().await;
     fs::remove_dir_all(dir).unwrap();
 }
@@ -2237,7 +2237,7 @@ async fn a_lost_reply_does_not_restart_the_retry_clock() {
         receipt_id: None,
     };
     let ws = sample_workspace("ws-a", "PAY", "Payments", WorkspaceRole::Owner);
-    let store = WorkspaceReplicaStore::open_with_clock(&dir, clock.clone())
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, Arc::<FakeClock>::clone(&clock))
         .await
         .unwrap();
     store.save_catalog(&scope, vec![ws.clone()]).await.unwrap();
@@ -2255,10 +2255,10 @@ async fn a_lost_reply_does_not_restart_the_retry_clock() {
         .unwrap();
     let entry = store.next_mutation(&scope).await.unwrap().unwrap();
     assert!(store.begin_attempt(&scope, &entry).await.unwrap());
-    clock.advance(Duration::from_secs(6 * 86400));
+    clock.advance(Duration::from_hours(6 * 24));
     assert!(store.begin_attempt(&scope, &entry).await.unwrap());
     store.close().await;
-    clock.advance(Duration::from_secs(86400 - 60));
+    clock.advance(Duration::from_hours(24) - Duration::from_mins(1));
     let store = WorkspaceReplicaStore::open_with_clock(&dir, clock)
         .await
         .unwrap();
