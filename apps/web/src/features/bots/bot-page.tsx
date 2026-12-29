@@ -301,6 +301,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
             key={routine.hit.conversationId}
             target={localTasks.target}
             online={canReadLive}
+            computerName={computerName}
             bot={bot}
             selection={routine}
             skills={skills}
@@ -347,7 +348,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
                 bot={bot}
                 cardsById={cardsById}
                 environmentId={environmentId}
-                reach={{ target: controller.target, online: canReadLive }}
+                reach={{ target: controller.target, online: canReadLive, computerName }}
                 hasEarlierMessages={hasEarlierMessages}
                 loadingEarlier={loadingEarlier}
                 onLoadEarlier={loadEarlierMessages}

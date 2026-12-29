@@ -95,7 +95,12 @@ export function BotRoutineConversation({
     );
   }
   return (
-    <BotAttachmentsProvider target={target} live={online}>
+    <BotAttachmentsProvider
+      target={target}
+      live={online}
+      botName={bot.name}
+      computerName={computer}
+    >
       <View className="flex-1 bg-surface-grouped">
         <ScrollView
           contentInsetAdjustmentBehavior="automatic"

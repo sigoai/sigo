@@ -16816,11 +16816,24 @@
       "board": "BotAttachments",
       "state": {
         "platform": "desk",
-        "state": "cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|away|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+        "state": "cannotSee|onItsWay|away|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
       },
       "platform": "desktop",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "desk",
+        "state": "removedByYou|removedForRoom|notMoved"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-message-attachments.tsx#MessageAttachments"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-attachments-gone"
     },
     {
       "board": "BotAttachments",
@@ -16839,11 +16852,24 @@
       "board": "BotAttachments",
       "state": {
         "platform": "ios",
-        "state": "cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|away|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+        "state": "cannotSee|onItsWay|away|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
       },
       "platform": "ios",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "ios",
+        "state": "removedByYou|removedForRoom|notMoved"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-attachments.tsx#BotAttachments"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotAttachments"
     },
     {
       "board": "BotAttachments",
@@ -16862,11 +16888,24 @@
       "board": "BotAttachments",
       "state": {
         "platform": "android",
-        "state": "cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|away|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+        "state": "cannotSee|onItsWay|away|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
       },
       "platform": "android",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "android",
+        "state": "removedByYou|removedForRoom|notMoved"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-attachments.tsx#BotAttachments"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "DeskBotChat",
@@ -16880,28 +16919,32 @@
         "component": "apps/web/src/features/bots/bot-message-attachments.tsx#MessageAttachments"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/bot-attachments.spec.ts#a picture that came with a message shows in the conversation, opens in full and is saved",
-      "exceptions": [
-        {
-          "state": {
-            "state": "pictureOpen"
-          },
-          "what": "The title row has no Remove…",
-          "reason": "Removing an Attachment is built with its storage limits",
-          "ticket": "SIGO-1503"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/bot-attachments.spec.ts#a picture that came with a message shows in the conversation, opens in full and is saved"
     },
     {
       "board": "DeskBotChat",
       "state": {
         "platform": "desktop",
         "panel": "closed",
-        "state": "pictureRemove|cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|awayPictures"
+        "state": "cannotSee|onItsWay|awayPictures"
       },
       "platform": "desktop",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "pictureRemove|removedByYou|removedForRoom|notMoved"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-message-attachments.tsx#MessageAttachments"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/bot-attachments.spec.ts#a picture that the owner removes leaves its place with the reason on every device"
     },
     {
       "board": "DeskBotChat",
@@ -16961,27 +17004,39 @@
         "component": "apps/mobile/src/bots/bot-chat-timeline.tsx#BotChatTimeline"
       },
       "status": "partial",
-      "fixture": "manual:verify-mobile",
-      "exceptions": [
-        {
-          "state": {
-            "state": "pictureOpen"
-          },
-          "what": "Remove… is not there yet",
-          "reason": "The computer refuses to remove an Attachment until SIGO-1503.",
-          "ticket": "SIGO-1503"
-        }
-      ]
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "pictureRemove|cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|awayPictures"
+        "state": "cannotSee|onItsWay|awayPictures"
       },
       "platform": "ios",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "pictureRemove|removedByYou|removedForRoom|notMoved"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-timeline.tsx#BotChatTimeline"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "pictureRemove"
+          },
+          "what": "The question is the action sheet of the system",
+          "reason": "Every deletion for good on Mobile asks with useConfirmDestructive, so this one asks the same way"
+        }
+      ]
     },
     {
       "board": "IOSBotChat",
@@ -17017,27 +17072,39 @@
         "component": "apps/mobile/src/bots/bot-chat-timeline.tsx#BotChatTimeline"
       },
       "status": "partial",
-      "fixture": "manual:verify-mobile",
-      "exceptions": [
-        {
-          "state": {
-            "state": "pictureOpen"
-          },
-          "what": "Remove… is not there yet",
-          "reason": "The computer refuses to remove an Attachment until SIGO-1503.",
-          "ticket": "SIGO-1503"
-        }
-      ]
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",
       "state": {
         "platform": "android",
-        "state": "pictureRemove|cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|awayPictures"
+        "state": "cannotSee|onItsWay|awayPictures"
       },
       "platform": "android",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "pictureRemove|removedByYou|removedForRoom|notMoved"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-timeline.tsx#BotChatTimeline"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "pictureRemove"
+          },
+          "what": "The question is the alert of the system",
+          "reason": "Every deletion for good on Mobile asks with useConfirmDestructive, so this one asks the same way"
+        }
+      ]
     },
     {
       "board": "IOSBotChat",

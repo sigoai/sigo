@@ -17,7 +17,13 @@ export function BotUserMessage({
   const via = item.source.kind === "chat_account" ? item.source.label : undefined;
   return (
     <div className="flex w-full min-w-0 flex-col items-end gap-1.5">
-      <MessageAttachments reach={reach} message={item} attachments={item.attachments} side="end" />
+      <MessageAttachments
+        reach={reach}
+        message={item}
+        attachments={item.attachments}
+        side="end"
+        botName={botName}
+      />
       {(item.text || item.replyToCardId) && (
         <div
           data-slot="bot-user-message"
@@ -40,7 +46,11 @@ export function BotUserMessage({
         </span>
       )}
       <SkippedAttachmentNotes
-        lines={skippedAttachmentLines(item.skippedAttachments, { botName, chatApp: via })}
+        lines={skippedAttachmentLines(item.skippedAttachments, {
+          botName,
+          computerName: reach.computerName,
+          chatApp: via,
+        })}
         side="end"
       />
     </div>

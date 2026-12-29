@@ -86,7 +86,7 @@ const skipped: readonly SkippedAttachment[] = [
 export function GalleryAttachments({ children }: { readonly children: ReactNode }) {
   return (
     <QueryClientProvider client={cache}>
-      <BotAttachmentsProvider target={TARGET} live>
+      <BotAttachmentsProvider target={TARGET} live botName="Iris" computerName="Cloud computer">
         {children}
       </BotAttachmentsProvider>
     </QueryClientProvider>
@@ -118,6 +118,13 @@ const outside = (attachments: readonly BotAttachment[]) => (
 );
 
 const ask = "People can\u2019t pay in Safari. Can you look?";
+const without = (reason: "by_owner" | "no_room" | "not_moved") =>
+  message(ask, [{ ...pay, id: reason, bytes: { state: "removed", reason } }]);
+const gone = {
+  removedByYou: without("by_owner"),
+  removedForRoom: without("no_room"),
+  notMoved: without("not_moved"),
+};
 const STATES: Readonly<Record<string, ReactNode>> = {
   picture: message(ask, [pay]),
   pictures: message("Nothing happens in Safari. In Chrome it works.", [pay, log, chrome]),
@@ -125,6 +132,7 @@ const STATES: Readonly<Record<string, ReactNode>> = {
   file: message("Which of these arrived twice?", files),
   skipped: message(ask, [pay], { via: true, skipped }),
   viaLark: message(ask, [pay], { via: true }),
+  ...gone,
   outside: outside([EXPORT_PICTURE]),
   outsideFile: outside([EXPORT_FILE]),
 };
@@ -153,7 +161,10 @@ export const attachmentGalleryEntries: readonly GalleryEntry[] = [
                 place={{ ...PLACE, target: TARGET }}
                 pictures={[pay, log, chrome]}
                 first={pay.id}
+                own
                 live
+                botName="Iris"
+                computerName="Cloud computer"
                 onClose={noop}
               />
             </View>

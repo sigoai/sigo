@@ -58,6 +58,7 @@ export function BotTimelineGap() {
 export function BotChatTimeline({
   scroll: { list, timeline, scrollProps },
   conversation,
+  computerName,
   items,
   cardsById,
   now,
@@ -73,6 +74,7 @@ export function BotChatTimeline({
     readonly scrollProps: ReturnType<typeof usePageScrolled>["scrollProps"];
   };
   readonly conversation: BotConversationActions;
+  readonly computerName: string;
   readonly items: readonly BotTimelineItem[];
   readonly cardsById: ReadonlyMap<string, BotDecisionCardView>;
   readonly now: number;
@@ -91,6 +93,8 @@ export function BotChatTimeline({
     <BotAttachmentsProvider
       target={conversation.target}
       live={conversation.readOnlySource !== "snapshot"}
+      botName={botName}
+      computerName={computerName}
     >
       <FlashList
         ref={list}

@@ -7,6 +7,9 @@ import {
   outsideMessages,
   pictureFact,
   pictureSize,
+  missingBytesReason,
+  outOfSpace,
+  removePictureQuestion,
   skippedAttachmentLines,
   type BotAttachment,
 } from "../contract.ts";
@@ -60,6 +63,31 @@ test("one picture keeps its shape inside its place, is never enlarged, and stays
   expect(size(9000, 10)).toEqual({ width: 320, height: 44 });
 });
 
+test("a picture that is not there says why, and removing one says from where", () => {
+  const why = (bytes: BotAttachment["bytes"]) => missingBytesReason({ ...picture, bytes });
+  expect(why({ state: "kept" })).toBeUndefined();
+  expect(why({ state: "awaited", environmentId: "env_1", computerName: "MacBook Pro" })).toBe(
+    "On its way from MacBook Pro",
+  );
+  expect(why({ state: "removed", reason: "by_owner" })).toBe("Removed by you");
+  expect(why({ state: "removed", reason: "no_room" })).toBe("Removed to make room");
+  expect(why({ state: "removed", reason: "not_moved" })).toBe("Not moved");
+  expect(
+    removePictureQuestion({ botName: "Iris", computerName: "Cloud computer", own: true }),
+  ).toEqual({
+    title: "Remove this picture?",
+    body: "It is deleted from the Cloud computer for good, and Iris no longer sees it. Your message stays.",
+  });
+  expect(
+    removePictureQuestion({ botName: "Iris", computerName: "Mac mini", own: false }).body,
+  ).toBe("It is deleted from Mac mini for good, and Iris no longer sees it. The message stays.");
+  expect(["Cloud computer", "This computer", "leen-mbp"].map(outOfSpace)).toEqual([
+    "The Cloud computer is out of space.",
+    "This computer is out of space.",
+    "leen-mbp is out of space.",
+  ]);
+});
+
 test("each skipped attachment says why, and those over the limit are counted once", () => {
   const lines = skippedAttachmentLines(
     [
@@ -74,7 +102,7 @@ test("each skipped attachment says why, and those over the limit are counted onc
       { name: "d.png", reason: "not_readable" },
       { name: "e.png", reason: "not_saved" },
     ],
-    { botName: "Iris", chatApp: "Lark" },
+    { botName: "Iris", computerName: "Mac mini", chatApp: "Lark" },
   );
   expect(lines).toEqual([
     { name: "pay-click.mov", text: "was not added. Iris does not take videos." },
@@ -84,7 +112,7 @@ test("each skipped attachment says why, and those over the limit are counted onc
     { name: "One attachment", text: "was not added. Lark did not send it." },
     { name: "c.png", text: "was not added. Lark does not let Iris read it." },
     { name: "d.png", text: "was not added. It could not be opened. Send it again." },
-    { name: "e.png", text: "was not added. The computer could not save it." },
+    { name: "e.png", text: "was not added. Mac mini is out of space." },
     { name: "2 more", text: "were not added. A message takes up to 10 attachments." },
   ]);
   const one = skippedAttachmentLines(
@@ -92,13 +120,15 @@ test("each skipped attachment says why, and those over the limit are counted onc
       { name: "x", reason: "too_many" },
       { name: "y.png", reason: "not_downloaded" },
     ],
-    { botName: "Iris" },
+    { botName: "Iris", computerName: "Mac mini" },
   );
   expect(one).toEqual([
     { name: "y.png", text: "was not added. The chat app did not send it." },
     { name: "1 more", text: "was not added. A message takes up to 10 attachments." },
   ]);
-  expect(skippedAttachmentLines(undefined, { botName: "Iris" })).toEqual([]);
+  expect(skippedAttachmentLines(undefined, { botName: "Iris", computerName: "Mac mini" })).toEqual(
+    [],
+  );
 });
 
 test("a message of an Outside conversation hands on what came with it", () => {

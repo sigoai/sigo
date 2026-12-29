@@ -18,7 +18,10 @@ export function BotReplyBody({
   readonly botName: string;
   readonly reach: AttachmentReach;
 }) {
-  const lines = skippedAttachmentLines(item.skippedAttachments, { botName });
+  const lines = skippedAttachmentLines(item.skippedAttachments, {
+    botName,
+    computerName: reach.computerName,
+  });
   const text = <ReplyMarkdown text={botReplyText(item.parts)} />;
   if (!item.attachments?.length && !lines.length) return text;
   return (
@@ -28,6 +31,7 @@ export function BotReplyBody({
         message={item}
         attachments={item.attachments}
         side="start"
+        botName={botName}
       />
       <div className="w-full min-w-0">{text}</div>
       <SkippedAttachmentNotes lines={lines} side="start" />
