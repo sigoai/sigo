@@ -46,7 +46,7 @@ function task(number: number, title: string): TaskRow {
 
 const TASKS = [task(1, "Refund flow"), task(12, "Refund limits"), task(41, "Fix Safari pay click")];
 const REFERENCES: CommentReferences = {
-  currentAccountId: "zio",
+  excludedMentionId: "zio",
   people: [
     { id: "mei", name: "Mei", email: "mei@example.test", isGuest: false },
     { id: "zio", name: "zio-314", email: "zio@example.test", isGuest: false },

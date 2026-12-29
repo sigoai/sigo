@@ -420,7 +420,7 @@ One comment and its replies, one level deep, on a Task or anchored in a Document
 _Avoid_: Conversation (which is a coding agent's), discussion, nested reply
 
 **Reaction**:
-One emoji that a person adds to a Task comment. A person adds each emoji once to a comment and can take it back. It goes and comes back with its comment.
+One emoji that a person adds to a Task or Document comment. A person adds each emoji once to a comment and can take it back. It goes and comes back with its comment.
 _Avoid_: Like, vote
 
 **Follower**:

@@ -12,7 +12,7 @@ The Document design repeats the Task rules for replies, reactions, mentions, res
 
 The first comment supplies the thread ID. A reply names only the thread and reopens it in the same transaction. A resolution can name a reply in that thread. A deleted opening comment leaves a placeholder while replies remain. After 30 days the store forgets the text and keeps enough identity for an offline reply to arrive. Guests can comment without writing to a body.
 
-Followers and unread updates belong to the subject. The creator, commenters and people mentioned follow until they explicitly stop. A mention can still reach a person who stopped. A Task also has an Assignee and changes to track. Only comments generate Document updates. Each person's unread projection stays private under ADR-0113. The Task implementation remains in Tasks until the follower migration.
+Followers and unread updates belong to the subject. The creator, commenters and people mentioned follow until they explicitly stop. A mention can still reach a person who stopped. A Task also has an Assignee and changes to track. Only comments generate Document updates. Each person's unread projection stays private under ADR-0113. The comments context migrates Task followers and unread items and republishes waiting mentions to the account Inbox.
 
 ## Anchors belong to Documents (P2)
 
@@ -33,4 +33,4 @@ Paste keeps a block ID unless it collides. Cut and paste therefore preserve iden
 
 Workspace sync v5 replaces the Task comment collections and mutations. The comments namespace migrates threads, comments, reactions and mentions after Task migrations and moves attachment ownership. Kernel migration 11 discards retained v4 deltas and clears changes in receipts, preserving deduplication. Clients rebuild from a snapshot. The CLI keeps its Task-facing output.
 
-Service, Web, Desktop and CLI require a coordinated release. Version 4 clients receive the update requirement. The release check must continue to block a v5-only Service while the latest published Desktop still speaks v4.
+Service, Web, Desktop and CLI require a coordinated release. Version 4 clients receive the update requirement. The [release notes](../release-notes.md) cover rollout and Inbox changes. The release check must continue to block a v5-only Service while the latest published Desktop still speaks v4.

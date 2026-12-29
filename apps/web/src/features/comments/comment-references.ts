@@ -40,7 +40,7 @@ export interface CommentTasks {
 export interface CommentReferences {
   /** Members of the Workspace, the people of this Task first. Empty while they are not known. */
   readonly people: readonly CommentPerson[];
-  readonly currentAccountId: string | null;
+  readonly excludedMentionId: string | null;
   readonly tasks?: CommentTasks | undefined;
 }
 

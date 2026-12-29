@@ -46,7 +46,7 @@ export function useTaskCommentReferences(
     people: followers
       ? people.toSorted((a, b) => Number(followers.has(b.id)) - Number(followers.has(a.id)))
       : people,
-    currentAccountId,
+    excludedMentionId: task ? currentAccountId : null,
     tasks: {
       linkTo: (taskKey, commentAddress) => taskLink(workspace.id, taskKey, commentAddress),
       currentId: task?.id,
