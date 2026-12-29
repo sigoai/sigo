@@ -9,7 +9,7 @@ use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{
     ApprovalRequestId, BotId, CoreId, DeviceId, EnvironmentId, ExplainerId, PaneId, SpaceId, TabId,
-    TaskId, TerminalId, WorkspaceEntityId, WorkspaceId,
+    TaskId, TerminalId, WorkspaceEntityId, WorkspaceId, WorkspaceRequestId,
 };
 use sigo_types::page_route::Place;
 
@@ -392,7 +392,7 @@ pub struct WaitingThingVm {
 pub struct WaitingWorkspaceVm {
     pub workspace_id: JsId<WorkspaceId>,
     /// An invitation, a request to join or an ownership transfer; `None` for a mention.
-    pub request_id: Option<String>,
+    pub request_id: Option<JsId<WorkspaceRequestId>>,
 }
 
 /// Everything that waits for the person, the longest wait first. TSX shows it and counts nothing.

@@ -419,7 +419,7 @@ impl From<sigo_shell_client::WaitingThing> for WaitingThingVm {
                     request_id,
                 } => Some(WaitingWorkspaceVm {
                     workspace_id: workspace_id.clone().into(),
-                    request_id: Some(request_id.clone()),
+                    request_id: Some(request_id.clone().into()),
                 }),
                 WaitingSubject::Mention { workspace_id, .. } => Some(WaitingWorkspaceVm {
                     workspace_id: workspace_id.clone().into(),

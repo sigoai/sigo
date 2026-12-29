@@ -7,7 +7,7 @@ use sigo_environment_client::{
     LocalTaskWaitKind, OperationApprovalStateKind,
 };
 use sigo_service_client::{AccountIdentity, WorkspaceInbox};
-use sigo_types::id::{BotId, DeviceId, EnvironmentId};
+use sigo_types::id::{BotAskId, BotId, DeviceId, EnvironmentId};
 
 use super::bots::shows_bots;
 use super::{ComputerRecord, ProjectionState, WorkbenchProjection, ensure_computer_record};
@@ -190,7 +190,7 @@ pub(super) fn asks_of_bots(
             let subject = WaitingSubject::BotAsk(BotAsk {
                 environment_id: environment_id.clone(),
                 bot_id: Some(bot.id.clone()),
-                ask_id: Some(card.id.clone()),
+                ask_id: card.id.parse().ok(),
                 task: None,
             });
             SaidAsk {
@@ -244,14 +244,15 @@ fn task_asks(
         .filter(|decision| !decision.lent)
         .peekable();
     if own.peek().is_none() {
-        let id = (entry.waits_for == LocalTaskWaitKind::KeptWorktree).then(|| "worktree".into());
+        let id = (entry.waits_for == LocalTaskWaitKind::KeptWorktree)
+            .then(|| BotAskId::from_static("worktree"));
         ask(entry.waits_for, id, entry.since, "");
         return;
     }
     for decision in own {
         ask(
             decision.kind,
-            Some(decision.id.clone()),
+            decision.id.parse().ok(),
             decision.since,
             &decision.text,
         );

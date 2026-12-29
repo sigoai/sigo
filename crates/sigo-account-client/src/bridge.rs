@@ -2,13 +2,15 @@
 //!
 //! No `sigo_protocol` type ever leaves this module (ADR-0087 §9 & §10).
 
+mod workspace_inbox;
+
 use prost::Message as _;
 use sigo_protocol::desktop_bridge::v1::{
     AccountTokenResponse, AccountTokenStatus, BridgeError, CarrierStreamClosed, CarrierStreamData,
     CarrierStreamOpened, CarrierStreamReset, CloseWebTab, ConnectorSignInReturned,
     CreatedPersonalAccessTokenResult, DensityPreference, DesktopUpdatePhase, FocusWebSurface,
     NativeToWeb, NavigateWebSurface, OwnerAccessActionResponse, PaletteSearchItemKind,
-    PaletteSearchRequest, ReportWorkspaceInbox, RightPanelState, SensitiveAccountActionCompleted,
+    PaletteSearchRequest, RightPanelState, SensitiveAccountActionCompleted,
     SensitiveAccountActionError, SensitiveAccountActionResponse, SensitiveActionErrorCode,
     SessionCleared, SyncDesktopUpdate, SyncPreferences, SyncShortcuts, ThemePreference,
     ToggleRightPanel, WebFocusState, WebToNative, native_to_web, owner_access_action_request,
@@ -18,9 +20,6 @@ use sigo_protocol::desktop_bridge::v1::{
 use sigo_service_client::DeleteUserOutcome;
 use sigo_service_client::EnvironmentLinkOutcome;
 use sigo_service_client::ServiceError;
-use sigo_service_client::{
-    WorkspaceInbox, WorkspaceInboxItem, WorkspaceInboxMention, WorkspaceInboxPlace,
-};
 use sigo_types::id::{IdError, OperationId, SignInRequestId};
 use sigo_types::secret::SecretString;
 
@@ -174,48 +173,6 @@ pub(crate) async fn dispatch_bridge_frame(
         payload: Some(payload),
     };
     Ok(response.encode_to_vec())
-}
-
-fn from_proto_workspace_inbox(
-    report: ReportWorkspaceInbox,
-) -> Result<WorkspaceInbox, BridgeDecodeError> {
-    let place = |id: &str, name| {
-        Ok::<_, BridgeDecodeError>(WorkspaceInboxPlace {
-            id: decode_id(id)?,
-            name,
-        })
-    };
-    let named = |id: &str| {
-        if id.trim().is_empty() {
-            return Err(BridgeDecodeError::InvalidFrame(
-                "ReportWorkspaceInbox names something without an id.".into(),
-            ));
-        }
-        Ok(())
-    };
-    let items = report.requests.into_iter().map(|request| {
-        named(&request.id)?;
-        Ok(WorkspaceInboxItem {
-            workspace: place(&request.workspace_id, request.workspace_name)?,
-            id: request.id,
-            created_at: request.since_ms,
-        })
-    });
-    let mentions = report.mentions.into_iter().map(|mention| {
-        named(&mention.task_key)?;
-        named(&mention.comment_id)?;
-        Ok(WorkspaceInboxMention {
-            workspace: place(&mention.workspace_id, mention.workspace_name)?,
-            task_key: mention.task_key,
-            task_title: mention.task_title,
-            comment_id: mention.comment_id,
-            since: mention.since_ms,
-        })
-    });
-    Ok(WorkspaceInbox {
-        items: items.collect::<Result<_, BridgeDecodeError>>()?,
-        mentions: mentions.collect::<Result<_, BridgeDecodeError>>()?,
-    })
 }
 
 async fn handle_sensitive_request(
@@ -724,7 +681,7 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
             }
         }
         Some(web_to_native::Payload::ReportWorkspaceInbox(report)) => {
-            BridgeIncoming::ReportWorkspaceInbox(from_proto_workspace_inbox(report)?)
+            BridgeIncoming::ReportWorkspaceInbox(workspace_inbox::from_proto(report)?)
         }
         Some(web_to_native::Payload::ReportUnsyncedChanges(report)) => {
             BridgeIncoming::ReportUnsyncedChanges {
@@ -1368,7 +1325,12 @@ mod tests {
 
     #[test]
     fn decodes_what_waits_in_workspaces_and_refuses_what_has_no_id() {
-        use sigo_protocol::desktop_bridge::v1::{WaitingMention, WaitingWorkspaceRequest};
+        use sigo_protocol::desktop_bridge::v1::{
+            ReportWorkspaceInbox, WaitingMention, WaitingWorkspaceRequest,
+        };
+        use sigo_service_client::{
+            WorkspaceInbox, WorkspaceInboxItem, WorkspaceInboxMention, WorkspaceInboxPlace,
+        };
         let frame = |request_id: &str| {
             WebToNative {
                 request_id: String::new(),
@@ -1401,7 +1363,7 @@ mod tests {
             decode_bridge_incoming(&frame("i1")).unwrap(),
             BridgeIncoming::ReportWorkspaceInbox(WorkspaceInbox {
                 items: vec![WorkspaceInboxItem {
-                    id: "i1".into(),
+                    id: "i1".parse().unwrap(),
                     workspace: place.clone(),
                     created_at: 5,
                 }],
@@ -1409,12 +1371,12 @@ mod tests {
                     workspace: place,
                     task_key: "PAY-1".into(),
                     task_title: "Refunds".into(),
-                    comment_id: "c1".into(),
+                    comment_id: "c1".parse().unwrap(),
                     since: 9,
                 }],
             })
         );
-        assert!(decode_bridge_incoming(&frame(" ")).is_err());
+        assert!(decode_bridge_incoming(&frame("")).is_err());
     }
 
     #[test]

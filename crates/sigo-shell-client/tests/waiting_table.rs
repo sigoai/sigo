@@ -307,7 +307,7 @@ fn workspace_inbox(workspaces: &[Workspace]) -> WorkspaceInbox {
         inbox
             .items
             .extend(workspace.requests.iter().map(|request| WorkspaceInboxItem {
-                id: request.id.clone(),
+                id: request.id.parse().unwrap(),
                 workspace: place(workspace),
                 created_at: request.since,
             }));
@@ -318,7 +318,7 @@ fn workspace_inbox(workspaces: &[Workspace]) -> WorkspaceInbox {
                 workspace: place(workspace),
                 task_key: mention.task.clone(),
                 task_title: mention.task.clone(),
-                comment_id: "c".into(),
+                comment_id: "c".parse().unwrap(),
                 since: mention.since,
             }));
     }

@@ -8,7 +8,10 @@
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::LocalTaskWaitKind;
 use sigo_types::{
-    id::{ApprovalRequestId, BotId, DeviceId, EnvironmentId, TaskId, WorkspaceId},
+    id::{
+        ApprovalRequestId, BotAskId, BotId, DeviceId, EnvironmentId, TaskCommentId, TaskId,
+        WorkspaceId, WorkspaceRequestId,
+    },
     page_route::Place,
 };
 
@@ -79,7 +82,7 @@ pub struct BotAsk {
     /// `None` when the computer owner supervises the Task.
     pub bot_id: Option<BotId>,
     /// The card, or its name within the Task. `None` until the Computer said which one it is.
-    pub ask_id: Option<String>,
+    pub ask_id: Option<BotAskId>,
     /// `None` for what the Bot itself asks in its conversation.
     pub task: Option<AskingTask>,
 }
@@ -100,7 +103,7 @@ impl BotAsk {
         Some(
             self.task
                 .as_ref()
-                .map_or_else(|| id.clone(), |task| format!("task:{}:{id}", task.id)),
+                .map_or_else(|| id.to_string(), |task| format!("task:{}:{id}", task.id)),
         )
     }
 
@@ -164,13 +167,13 @@ pub enum WaitingSubject {
     /// An invitation, a request to join, or an ownership transfer.
     WorkspaceRequest {
         workspace_id: WorkspaceId,
-        request_id: String,
+        request_id: WorkspaceRequestId,
     },
     /// The mentions of one Task that the person has not read.
     Mention {
         workspace_id: WorkspaceId,
         task_key: String,
-        comment_id: String,
+        comment_id: TaskCommentId,
     },
 }
 
@@ -213,7 +216,7 @@ impl WaitingSubject {
             Self::BotAsk(ask) => Some(ask.page(self.answer_place())),
             Self::WorkspaceRequest { request_id, .. } => Some(WaitingPage {
                 tab: format!("request:{request_id}"),
-                route: page_route(&[("request", request_id)]),
+                route: page_route(&[("request", request_id.as_str())]),
             }),
             Self::Mention {
                 workspace_id,
@@ -224,7 +227,7 @@ impl WaitingSubject {
                 route: page_route(&[
                     ("workspaces", workspace_id.as_str()),
                     ("task", task_key),
-                    ("taskComment", comment_id),
+                    ("taskComment", comment_id.as_str()),
                 ]),
             }),
         }
@@ -245,7 +248,7 @@ impl WaitingSubject {
                     ask.bot_id.as_ref().map_or("", BotId::as_str),
                 ];
                 parts.extend(ask.task.as_ref().map(|task| task.id.as_str()));
-                parts.extend(ask.ask_id.as_deref());
+                parts.extend(ask.ask_id.as_ref().map(BotAskId::as_str));
                 parts.join("/")
             }
             Self::Agent(TerminalTarget {
@@ -410,7 +413,7 @@ mod tests {
         WaitingSubject::BotAsk(BotAsk {
             environment_id: "mac".parse().unwrap(),
             bot_id: bot.map(|bot| bot.parse().unwrap()),
-            ask_id: ask_id.map(Into::into),
+            ask_id: ask_id.map(|id| id.parse().unwrap()),
             task: Some(AskingTask {
                 id: "k1".parse().unwrap(),
                 waits_for,
@@ -453,7 +456,7 @@ mod tests {
         let mention = WaitingSubject::Mention {
             workspace_id: "pay".parse().unwrap(),
             task_key: "PAY-1".into(),
-            comment_id: "c1".into(),
+            comment_id: "c1".parse().unwrap(),
         };
         assert_eq!(
             mention.page().unwrap().route,
@@ -461,7 +464,7 @@ mod tests {
         );
         let request = WaitingSubject::WorkspaceRequest {
             workspace_id: "pay".parse().unwrap(),
-            request_id: "r1".into(),
+            request_id: "r1".parse().unwrap(),
         };
         assert_eq!(request.page().unwrap().route, "/?request=r1");
     }

@@ -2,7 +2,8 @@
 //! and hibernating WebSocket sync ([`WORKSPACE_SYNC_PROTOCOL`]).
 
 use sigo_types::id::{
-    AccountId, StreamId, TaskId, WorkspaceEntityId, WorkspaceId, WorkspaceMutationId,
+    AccountId, StreamId, TaskCommentId, TaskId, WorkspaceEntityId, WorkspaceId,
+    WorkspaceMutationId, WorkspaceRequestId,
 };
 use std::time::Duration;
 
@@ -449,7 +450,7 @@ pub struct WorkspaceInboxPlace {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceInboxItem {
-    pub id: String,
+    pub id: WorkspaceRequestId,
     pub workspace: WorkspaceInboxPlace,
     pub created_at: i64,
 }
@@ -460,7 +461,7 @@ pub struct WorkspaceInboxMention {
     pub workspace: WorkspaceInboxPlace,
     pub task_key: String,
     pub task_title: String,
-    pub comment_id: String,
+    pub comment_id: TaskCommentId,
     pub since: i64,
 }
 

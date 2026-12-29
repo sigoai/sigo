@@ -775,7 +775,7 @@ mod tests {
             projection.set_workspaces(&zoe, vec![payments()]);
             let inbox = WorkspaceInbox {
                 items: vec![WorkspaceInboxItem {
-                    id: "i1".into(),
+                    id: "i1".parse().unwrap(),
                     workspace: WorkspaceInboxPlace {
                         id: "pay".parse().unwrap(),
                         name: "Payments".into(),
@@ -1003,7 +1003,7 @@ mod tests {
         projection.set_account(Some(zoe()));
         let inbox = WorkspaceInbox {
             items: vec![WorkspaceInboxItem {
-                id: "i1".into(),
+                id: "i1".parse().unwrap(),
                 workspace: WorkspaceInboxPlace {
                     id: "pay".parse().unwrap(),
                     name: "Payments".into(),
