@@ -17,6 +17,7 @@ mod ids;
 mod inbox;
 mod lark;
 pub mod migration;
+mod moving;
 mod notices;
 mod reports;
 pub use reports::{Notices, RoutineNotice};
@@ -37,6 +38,7 @@ pub use host::{
     TurnFailure, Withdrawn,
 };
 pub use lark::Lark;
+pub use moving::Held;
 pub use notices::{
     DecisionNotice, NoticeKind, NoticeSource, Question, QuestionKind, QuestionState,
 };
@@ -50,7 +52,12 @@ use ids::MessageId;
 use platform::{Credential, Platform, Setup, Verified};
 use sigo_store::SqliteStore;
 use sigo_types::{error::DomainError, id::BotId, time::Clock};
-use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{Arc, Weak},
+    time::Duration,
+};
 use store::{SavedAccount, Store};
 use tokio::{
     sync::{Mutex, Notify, RwLock, RwLockReadGuard, watch},
@@ -103,8 +110,8 @@ struct Connection {
     /// A reply can arrive before the report message ID has been recorded.
     reporting: Arc<Mutex<()>>,
     send_after: Mutex<Instant>,
-    /// Held from a send until it is recorded. A worker that stops lets those that began end, since
-    /// one without its record is sent again.
+    /// Held from a send until it is recorded, and while the Bot takes a message. A worker that stops
+    /// lets those that began end, since one without its record is done again.
     sending: RwLock<()>,
 }
 
@@ -142,9 +149,36 @@ struct Context {
 pub struct ChatApps {
     context: Arc<Context>,
     workers: Arc<Mutex<HashMap<String, Worker>>>,
+    /// The Bots whose accounts stand still for a move, each with what ends the wait for it.
+    held: Arc<std::sync::Mutex<HashMap<BotId, CancellationToken>>>,
+}
+
+/// The same, without keeping it alive.
+pub struct WeakChatApps {
+    context: Weak<Context>,
+    workers: Weak<Mutex<HashMap<String, Worker>>>,
+    held: Weak<std::sync::Mutex<HashMap<BotId, CancellationToken>>>,
+}
+
+impl WeakChatApps {
+    pub fn upgrade(&self) -> Option<ChatApps> {
+        Some(ChatApps {
+            context: self.context.upgrade()?,
+            workers: self.workers.upgrade()?,
+            held: self.held.upgrade()?,
+        })
+    }
 }
 
 impl ChatApps {
+    pub fn downgrade(&self) -> WeakChatApps {
+        WeakChatApps {
+            context: Arc::downgrade(&self.context),
+            workers: Arc::downgrade(&self.workers),
+            held: Arc::downgrade(&self.held),
+        }
+    }
+
     pub async fn open(
         sqlite: SqliteStore,
         dir: &Path,
@@ -177,6 +211,7 @@ impl ChatApps {
         Ok(Self {
             context,
             workers: Arc::new(Mutex::new(workers)),
+            held: Arc::default(),
         })
     }
 

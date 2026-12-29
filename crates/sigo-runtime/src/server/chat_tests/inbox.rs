@@ -9,7 +9,7 @@ pub(super) struct Setup {
     pub(super) telegram: FakeTelegram,
     dir: PathBuf,
     clock: Arc<FakeClock>,
-    model: Arc<dyn ModelAccessPort>,
+    pub(super) model: Arc<dyn ModelAccessPort>,
     brain: tokio::task::JoinHandle<()>,
 }
 
@@ -90,7 +90,7 @@ impl Setup {
     }
 }
 
-async fn said_by_the_owner(runtime: &Runtime, bot: &str) -> Vec<String> {
+pub(super) async fn said_by_the_owner(runtime: &Runtime, bot: &str) -> Vec<String> {
     runtime
         .bot(bot)
         .await
