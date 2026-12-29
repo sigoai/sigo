@@ -356,6 +356,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
           },
         ],
         decisionCards: [],
+        routineConversations: [],
         outsideConversations: [],
       });
       const cloudReadCipher = await encryptE2eJson({
@@ -463,6 +464,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         archivePages: [],
         documents: [],
         decisionCards: [],
+        routineConversations: [],
         outsideConversations: [],
       });
       const offlineReadCipher = await encryptE2eJson({

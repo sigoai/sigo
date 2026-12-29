@@ -196,9 +196,6 @@ pub trait RoutinesPort: Send + Sync + 'static {
 
 /// Runtime-owned data that must move in the same transaction as the Bot.
 pub trait MigrationPort: Send + Sync {
-    /// The bundle version from which this extension has the form that `export` writes.
-    fn bundle_version(&self) -> u32;
-
     fn export(&self, conn: &Connection, bot: &BotId) -> Result<Option<Value>, StoreError>;
     /// `version` is that of the bundle, whose extension can have an earlier form.
     fn import(

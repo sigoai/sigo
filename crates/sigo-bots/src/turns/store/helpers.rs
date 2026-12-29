@@ -614,6 +614,19 @@ pub(crate) fn query_card_by_id(
     .map_err(StoreError::from)
 }
 
+pub(crate) fn query_bot_cards(
+    conn: &Connection,
+    bot_id: &BotId,
+) -> Result<Vec<DecisionCardView>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
+            answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
+         FROM bot_decision_cards WHERE scope_id = ?1 ORDER BY created_at, id",
+    )?;
+    let rows = stmt.query_map([bot_id.as_str()], map_card_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 pub(crate) fn query_cards_by_conversation(
     conn: &Connection,
     conversation_id: &ConversationId,

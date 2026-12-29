@@ -402,15 +402,7 @@ impl TurnStore {
     ) -> Result<Vec<DecisionCardView>, StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite
-            .read_async(move |conn| {
-                let mut stmt = conn.prepare(
-                    "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
-                        answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
-                     FROM bot_decision_cards WHERE scope_id = ?1 ORDER BY created_at, id",
-                )?;
-                let rows = stmt.query_map([bot_id.as_str()], map_card_row)?;
-                Ok(rows.collect::<rusqlite::Result<_>>()?)
-            })
+            .read_async(move |conn| super::query_bot_cards(conn, &bot_id))
             .await
     }
 

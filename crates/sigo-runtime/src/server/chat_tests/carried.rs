@@ -331,6 +331,9 @@ async fn a_bundle_with_numbers_for_ids_arrives_with_its_pairing_and_groups() {
     let (bot, account, request) = exported(&telegram).await;
     let mut bundle = open_bundle(&request);
     bundle["version"] = json!(9);
+    let core = bundle["core"].as_object_mut().unwrap();
+    core.remove("routineHits");
+    core.remove("routineDeliveries");
     bundle["extensions"] = json!({
         "id": account.id, "telegramId": 123_456_789, "name": "Ada", "username": "ada_bot",
         "ownerId": 9, "pairedAtMs": 1, "updates": [[701, "turn-a"]],

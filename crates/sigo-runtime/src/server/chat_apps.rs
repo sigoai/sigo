@@ -585,10 +585,6 @@ pub(super) async fn open(
 pub(super) struct Migration(pub tokio::sync::watch::Sender<()>);
 
 impl sigo_bots::MigrationPort for Migration {
-    fn bundle_version(&self) -> u32 {
-        sigo_chat_apps::migration::BUNDLE_VERSION
-    }
-
     fn export(
         &self,
         conn: &rusqlite::Connection,

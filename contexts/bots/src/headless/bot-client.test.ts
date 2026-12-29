@@ -17,6 +17,7 @@ import {
   type BotDecisionCardView,
   type BotReadSnapshotPlaintext,
 } from "../contract.ts";
+import { asBotResponse } from "./bot-cache.ts";
 import {
   botActions,
   BotCatalogLockedError,
@@ -118,6 +119,7 @@ const snapshot: BotReadSnapshotPlaintext = {
     autonomyLevel: "answer_for_me",
     guardrails: [],
   },
+  routineConversations: [],
   outsideConversations: [],
   items: [item(4), item(5)],
   archivePages: [pageRef("old", 1, 2), pageRef("recent", 2, 4)],
@@ -190,7 +192,15 @@ test("keeps an Outside snapshot independent of the owner window", async () => {
     working: false,
     compactedThroughSeq: 0,
     lastActivityAt: 20,
-    items: [{ ...item(4), conversationId: "group_1", speaker: "Mei", text: "Outside" }],
+    items: [
+      {
+        ...item(4),
+        conversationId: "group_1",
+        turnId: "turn_outside",
+        speaker: "Mei",
+        text: "Outside",
+      },
+    ],
   };
   const raw = { ...snapshot, outsideConversations: [outside] };
   const parsed = parseBotReadSnapshot(raw);
@@ -487,4 +497,43 @@ test("shows the saved conversation until the computer answers, and never after",
   });
   await cancelled;
   expect(streamed.source()).toBe("live");
+});
+
+test("keeps the unsigned webhook transcript and its decisions in their own snapshot window", async () => {
+  const id = "conv_hook";
+  const window = {
+    id,
+    scope: "routine",
+    hitId: "hit_a",
+    routineId: "rtn_a",
+    turnId: "turn_hook",
+    webhookVerified: false,
+    compactedThroughSeq: 0,
+    readSeq: 0,
+    items: [{ ...item(1), conversationId: id, turnId: "turn_hook" }],
+  };
+  const raw = {
+    ...snapshot,
+    routineConversations: [window],
+    decisionCards: [{ ...card, conversationId: id }],
+  };
+  const parsed = parseBotReadSnapshot(raw);
+  expect(parsed).toEqual(raw);
+  const target = targetForSnapshot();
+  target.snapshots.readConversation = async () => parsed;
+  const read = await createTestQueryClient().fetchQuery(
+    botDetailQueryOptions(target, botId, true, () => false),
+  );
+  const view = createBotConversationStore(botId, () => read).getState().view;
+  expect(asBotResponse(view)?.routineConversations).toEqual([window]);
+  expect(view.items).toEqual(snapshot.items);
+  expect(() =>
+    parseBotReadSnapshot({ ...raw, routineConversations: [{ ...window, turnId: "turn_a" }] }),
+  ).toThrow(BotConversationError);
+  expect(() => parseBotReadSnapshot({ ...raw, routineConversations: [] })).toThrow(
+    BotConversationError,
+  );
+  expect(() =>
+    parseBotReadSnapshot({ ...raw, routineConversations: [{ ...window, items: snapshot.items }] }),
+  ).toThrow(BotConversationError);
 });

@@ -260,7 +260,7 @@ pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminals.v1.TerminalService/Re
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[10];
 
 /// Live Bot conversations and sealed read snapshots (contexts/bots/src/contract/core-schemas.ts).
-pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 5;
+pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 6;
 
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.
 pub fn negotiate_hello(

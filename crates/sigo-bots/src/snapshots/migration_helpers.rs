@@ -322,6 +322,36 @@ fn import_bot_history(
         )?;
     }
 
+    for history in core.routine_hits.iter().flatten() {
+        let Some(thread) = &history.conversation else {
+            continue;
+        };
+        let id = &history.hit.conversation_id;
+        let seq = thread
+            .items
+            .last()
+            .map_or(0, |item| json_i64(item, "seq", 0));
+        tx.execute(
+            "INSERT INTO bot_conversations (id,bot_id,kind,scope,routine_context,webhook_verified,
+             last_activity_at,read_seq,last_message_seq,last_message_preview)
+             VALUES (?1,?2,'owner','routine',?3,?4,?5,?6,?7,?8)",
+            params![
+                id.as_str(),
+                bot_id.as_str(),
+                thread.routine_context,
+                thread.webhook_verified,
+                thread.last_activity_at,
+                thread.read_seq,
+                seq,
+                thread.last_message_preview
+            ],
+        )?;
+        for item in &thread.items {
+            insert_history_item(tx, bot_id, id, item, timestamp)?;
+        }
+        insert_context(tx, bot_id, id, &thread.context, seq, timestamp)?;
+    }
+
     for card in &core.decision_cards {
         let card_id = json_str(card, "id", "");
         let mut payload = card

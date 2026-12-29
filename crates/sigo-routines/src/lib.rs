@@ -12,6 +12,8 @@ mod crypto;
 mod error;
 mod migration;
 mod model;
+mod moved_delivery;
+mod moved_hit;
 mod relay_http;
 mod schedule;
 mod service;
@@ -35,6 +37,8 @@ pub use model::{
     RelayDelivery, RelaySync, RoutineHit, RoutineSummary, RoutineTrigger, ScheduleTrigger,
     WebhookOutcome, WebhookTrigger,
 };
+pub use moved_delivery::MovedDelivery;
+pub use moved_hit::{MovedHit, snapshot_hit};
 pub use schedule::{
     DEFAULT_CONDITION_POLL_INTERVAL_MS, DEFAULT_ROUTINE_COOLDOWN_MS,
     MAX_CONDITION_POLL_INTERVAL_MS, MAX_ROUTINE_COOLDOWN_MS, MAX_SCHEDULE_INTERVAL_MS,
