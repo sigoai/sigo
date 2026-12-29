@@ -189,6 +189,7 @@ export {
   attachmentSize,
   cannotSeeImages,
   cutAttachmentName,
+  lastPictureMessage,
   missingBytesReason,
   outOfSpace,
   PICTURE_NOT_REMOVED,

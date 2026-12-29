@@ -7,7 +7,11 @@ import type { ReactNode } from "react";
 import { View } from "react-native";
 import { toByteArray } from "react-native-quick-base64";
 
-import { BotAttachments, BotAttachmentsProvider } from "../../../bots/bot-attachments.tsx";
+import {
+  BotAttachments,
+  BotAttachmentsProvider,
+  BotCannotSee,
+} from "../../../bots/bot-attachments.tsx";
 import { BotOwnerMessage } from "../../../bots/bot-chat-timeline.tsx";
 import { BotPictureViewer } from "../../../bots/bot-picture-viewer.tsx";
 import { FIXED_NOW, noop } from "../fixtures.ts";
@@ -96,7 +100,11 @@ export function GalleryAttachments({ children }: { readonly children: ReactNode 
 function message(
   text: string,
   attachments: readonly BotAttachment[],
-  more: { readonly via?: true; readonly skipped?: readonly SkippedAttachment[] } = {},
+  more: {
+    readonly via?: true;
+    readonly skipped?: readonly SkippedAttachment[];
+    readonly cannotSee?: true;
+  } = {},
 ) {
   const item: Extract<BotConversationItem, { kind: "user_message" }> = {
     ...PLACE,
@@ -110,7 +118,13 @@ function message(
     attachments,
     skippedAttachments: more.skipped,
   };
-  return <BotOwnerMessage item={item} botName="Iris" />;
+  return (
+    <BotOwnerMessage
+      item={item}
+      botName="Iris"
+      sight={more.cannotSee && <BotCannotSee botName="Iris" onChangeModel={noop} />}
+    />
+  );
 }
 
 const outside = (attachments: readonly BotAttachment[]) => (
@@ -132,6 +146,7 @@ const STATES: Readonly<Record<string, ReactNode>> = {
   file: message("Which of these arrived twice?", files),
   skipped: message(ask, [pay], { via: true, skipped }),
   viaLark: message(ask, [pay], { via: true }),
+  cannotSee: message(ask, [pay], { cannotSee: true }),
   ...gone,
   outside: outside([EXPORT_PICTURE]),
   outsideFile: outside([EXPORT_FILE]),

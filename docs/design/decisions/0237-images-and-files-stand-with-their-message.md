@@ -23,7 +23,7 @@ date: 2026-12-29
 - **A file is a row**: its name, its size and the sign for saving. A press saves it, on the phone with the sheet of the system. It is never opened in Sigo.
 - **A picture whose bytes are not there keeps its place**, with its name and why: `On its way from MacBook Pro`, `Removed by you`, `Removed to make room`, `Not moved`, and while the computer is offline `Shows when Mac mini is online`. What this device has shown before still shows. In the row of a file the reason stands in the place of the size.
 - **What did not arrive is a line, not a tile**, because nothing is kept of it: `<name> was not added.` and the reason. `It is over 20 MB.`, `Iris does not take videos.`, `Lark did not send it.`, and for those after the tenth, once: `3 more were not added. A message takes up to 10 attachments.`
-- **`Iris’s model cannot see images.` stands under the message, with `Change model`.** Also above the message field, before anything is sent.
+- **`Iris’s model cannot see images.` stands under the message, with `Change model`.** Only the last message of the owner with a picture has it, because it is about the model of now, and it goes when the model changes. Also above the message field, before anything is sent.
 - **An Outside conversation has the same parts**, at the left under the name, above the words.
 
 ### A picture in full

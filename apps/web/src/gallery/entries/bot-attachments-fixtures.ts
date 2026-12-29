@@ -122,6 +122,7 @@ interface SampleMessage {
   readonly text: string;
   readonly attachments: readonly BotAttachment[];
   readonly via?: string;
+  readonly cannotSee?: true;
   readonly skippedAttachments?: readonly SkippedAttachment[];
 }
 
@@ -153,6 +154,13 @@ export const SAMPLE_MESSAGES: readonly SampleMessage[] = [
     skippedAttachments: skipped,
   },
   { state: "viaLark", title: "From a chat app", text: ASK, attachments: pay, via: "Lark" },
+  {
+    state: "cannotSee",
+    title: "The model cannot see",
+    text: ASK,
+    attachments: pay,
+    cannotSee: true,
+  },
 ];
 
 const gone = (state: string, title: string, reason: "by_owner" | "no_room" | "not_moved") =>

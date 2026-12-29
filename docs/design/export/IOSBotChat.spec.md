@@ -50,12 +50,12 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, state=viaTelegram | android | partial | 0 |
 | platform=ios, state=longText / outsideText / agentAsks / agentGuardrail / agentTerminal / paused / asleep / outOfTime / tasksEmpty / settings / settingsFix / knowledge / limits / rules | ios | partial | 0 |
 | platform=android, state=longText / outsideText / agentAsks / agentGuardrail / agentTerminal / paused / asleep / outOfTime / tasksEmpty / settings / settingsFix / knowledge / limits / rules | android | partial | 0 |
-| platform=ios, state=picture / pictures / picturesTen / pictureOpen / file / skipped / viaLark | ios | partial | 0 |
-| platform=ios, state=cannotSee / onItsWay / awayPictures | ios | not-started | 0 |
+| platform=ios, state=picture / pictures / picturesTen / pictureOpen / file / skipped / viaLark / cannotSee | ios | partial | 0 |
+| platform=ios, state=onItsWay / awayPictures | ios | not-started | 0 |
 | platform=ios, state=pictureRemove / removedByYou / removedForRoom / notMoved | ios | partial | 1 |
 | platform=ios, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus | ios | not-started | 0 |
-| platform=android, state=picture / pictures / picturesTen / pictureOpen / file / skipped / viaLark | android | partial | 0 |
-| platform=android, state=cannotSee / onItsWay / awayPictures | android | not-started | 0 |
+| platform=android, state=picture / pictures / picturesTen / pictureOpen / file / skipped / viaLark / cannotSee | android | partial | 0 |
+| platform=android, state=onItsWay / awayPictures | android | not-started | 0 |
 | platform=android, state=pictureRemove / removedByYou / removedForRoom / notMoved | android | partial | 1 |
 | platform=android, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus | android | not-started | 0 |
 | platform=ios, state=task | ios | partial | 0 |

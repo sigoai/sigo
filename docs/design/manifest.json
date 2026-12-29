@@ -16790,7 +16790,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "desk",
-        "state": "picture|pictures|file|skipped|viaLark"
+        "state": "picture|pictures|file|skipped|viaLark|cannotSee"
       },
       "platform": "desktop",
       "target": {
@@ -16816,7 +16816,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "desk",
-        "state": "cannotSee|onItsWay|away"
+        "state": "onItsWay|away"
       },
       "platform": "desktop",
       "target": {},
@@ -16862,7 +16862,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "ios",
-        "state": "picture|pictures|picturesTen|file|skipped|viaLark|outside|outsideFile"
+        "state": "picture|pictures|picturesTen|file|skipped|viaLark|cannotSee|outside|outsideFile"
       },
       "platform": "ios",
       "target": {
@@ -16875,7 +16875,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "ios",
-        "state": "cannotSee|onItsWay|away|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+        "state": "onItsWay|away|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
       },
       "platform": "ios",
       "target": {},
@@ -16898,7 +16898,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "android",
-        "state": "picture|pictures|picturesTen|file|skipped|viaLark|outside|outsideFile"
+        "state": "picture|pictures|picturesTen|file|skipped|viaLark|cannotSee|outside|outsideFile"
       },
       "platform": "android",
       "target": {
@@ -16911,7 +16911,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "android",
-        "state": "cannotSee|onItsWay|away|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+        "state": "onItsWay|away|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
       },
       "platform": "android",
       "target": {},
@@ -16949,11 +16949,25 @@
       "state": {
         "platform": "desktop",
         "panel": "closed",
-        "state": "cannotSee|onItsWay|awayPictures"
+        "state": "onItsWay|awayPictures"
       },
       "platform": "desktop",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "cannotSee"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/message-sight.tsx#MessageSight"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/bot-custom-endpoint.spec.ts#discovers models, rejects tool_unsupported and plain HTTP, saves OpenAI & Anthropic custom endpoints, and Bot answers"
     },
     {
       "board": "DeskBotChat",
@@ -17055,7 +17069,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "picture|pictures|picturesTen|pictureOpen|file|skipped|viaLark"
+        "state": "picture|pictures|picturesTen|pictureOpen|file|skipped|viaLark|cannotSee"
       },
       "platform": "ios",
       "target": {
@@ -17068,7 +17082,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "cannotSee|onItsWay|awayPictures"
+        "state": "onItsWay|awayPictures"
       },
       "platform": "ios",
       "target": {},
@@ -17123,7 +17137,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "android",
-        "state": "picture|pictures|picturesTen|pictureOpen|file|skipped|viaLark"
+        "state": "picture|pictures|picturesTen|pictureOpen|file|skipped|viaLark|cannotSee"
       },
       "platform": "android",
       "target": {
@@ -17136,7 +17150,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "android",
-        "state": "cannotSee|onItsWay|awayPictures"
+        "state": "onItsWay|awayPictures"
       },
       "platform": "android",
       "target": {},

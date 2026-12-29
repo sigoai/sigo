@@ -1,4 +1,5 @@
-import type { BotAttachment } from "@sigo/bots/contract";
+import { createBotConversationStore } from "@sigo/bots/client";
+import type { BotAttachment, BotConversationItem } from "@sigo/bots/contract";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -7,6 +8,7 @@ import type { ComponentProps } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { downloadFile } from "../../ui/lib/download-file.ts";
+import { BotChatTimeline } from "./bot-chat-timeline.tsx";
 import { BotReplyBody } from "./bot-reply-body.tsx";
 import { BotUserMessage } from "./bot-user-message.tsx";
 import { iris } from "./testing/iris.ts";
@@ -315,4 +317,57 @@ test("a reply of the Bot carries attachments too, above its words", async () => 
   expect(open.compareDocumentPosition(screen.getByText("Here it is."))).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
+});
+
+test("a model that cannot see is said once, under the last picture, until the Bot gets another model", async () => {
+  let seesImages = false;
+  const rpc = createFakeRpcClient(({ method }) =>
+    method === "GetOverview"
+      ? { botSeesImages: seesImages }
+      : { data: PNG, mediaType: "image/png" },
+  );
+  const queries = createTestQueryClient();
+  const onChangeModel = vi.fn();
+  const conversation = createBotConversationStore(iris.id);
+  const timeline = (items: readonly BotConversationItem[]) => (
+    <QueryClientProvider client={queries}>
+      <BotChatTimeline
+        timelineRef={{ current: null }}
+        items={items}
+        bot={iris}
+        cardsById={new Map()}
+        activeTurn={null}
+        taskCards={null}
+        conversation={conversation}
+        environmentId={iris.environmentId}
+        reach={{ target: { environmentKey: "env", rpc }, online: true, computerName: "Mac mini" }}
+        hasEarlierMessages={false}
+        loadingEarlier={false}
+        onLoadEarlier={vi.fn()}
+        onOpenOutside={vi.fn()}
+        onChangeModel={onChangeModel}
+      />
+    </QueryClientProvider>
+  );
+  const words = said({ id: "words", text: "Only words" });
+  const { rerender } = render(timeline([words]));
+  expect(screen.queryByText(/cannot see images/)).toBeNull();
+
+  const first = said({ id: "first", text: "First", attachments: [picture("a", "a.png")] });
+  const second = said({ id: "second", text: "Second", attachments: [picture("b", "b.png")] });
+  rerender(timeline([first, second, words]));
+  const line = await screen.findByText("Iris\u2019s model cannot see images.");
+  // After the words of the second message and before those of the third.
+  expect(screen.getByText("Second").compareDocumentPosition(line)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  expect(screen.getByText("Only words").compareDocumentPosition(line)).toBe(
+    Node.DOCUMENT_POSITION_PRECEDING,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Change model" }));
+  expect(onChangeModel).toHaveBeenCalledOnce();
+
+  seesImages = true;
+  await queries.invalidateQueries();
+  await waitFor(() => expect(screen.queryByText(/cannot see images/)).toBeNull());
 });
