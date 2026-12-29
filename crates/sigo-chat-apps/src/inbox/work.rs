@@ -8,7 +8,10 @@ use std::{
 };
 
 use futures_util::stream::{FuturesUnordered, StreamExt};
-use sigo_types::error::{ErrorKind, codes};
+use sigo_types::{
+    error::{ErrorKind, codes},
+    id::ConversationId,
+};
 
 use tokio::time::Instant;
 
@@ -232,6 +235,25 @@ impl Context {
         }
     }
 
+    /// Whether the Bot has this message in a turn already, which is recorded then.
+    pub(crate) async fn find_direct_turn(
+        &self,
+        connection: &Connection,
+        event: &EventId,
+        conversation: Option<&ConversationId>,
+    ) -> Result<bool> {
+        let operation = operation(connection, event)?;
+        let begun = self
+            .host
+            .recover_turn(&connection.bot, conversation, &operation)
+            .await?;
+        let Some(turn) = begun else {
+            return Ok(false);
+        };
+        self.store.begun(&connection.id, event, turn).await?;
+        Ok(true)
+    }
+
     async fn answer_owner(
         &self,
         connection: &Connection,
@@ -250,12 +272,11 @@ impl Context {
         if !fresh || !words.files.is_empty() || words.quote.is_some() {
             // A turn that began before a crash still has its reply. It needs no second download,
             // and is not too late.
-            let begun = self
-                .host
-                .recover_turn(&connection.bot, conversation.as_ref(), &operation)
-                .await?;
-            if let Some(turn) = begun {
-                return self.store.begun(&connection.id, event, turn).await;
+            if self
+                .find_direct_turn(connection, event, conversation.as_ref())
+                .await?
+            {
+                return Ok(());
             }
         }
         if !fresh {
@@ -292,6 +313,7 @@ impl Context {
         }
         #[cfg(feature = "test-support")]
         connection.pause(Boundary::BeforeTurn).await;
+        let taking = connection.sending.read().await;
         // The Bot records this operation ID with the message itself, including when
         // it steers an active turn. A crash before the receipt commits finds that turn.
         let sent = self
@@ -314,6 +336,7 @@ impl Context {
                 #[cfg(feature = "test-support")]
                 connection.pause(Boundary::BotCommitted).await;
                 self.store.begun(&connection.id, event, turn).await?;
+                drop(taking);
                 return match missing {
                     Some(missing) => self.tell(connection, &owner.chat, &missing, event).await,
                     None => Ok(()),
@@ -330,6 +353,7 @@ impl Context {
             Err(error) if error.kind == ErrorKind::InvalidArgument => TOO_LONG,
             Err(error) => return Err(Error::Bot(error.kind)),
         };
+        drop(taking);
         self.store.finish(&connection.id, event).await?;
         self.private_notice(connection, &owner, now, declined, event)
             .await

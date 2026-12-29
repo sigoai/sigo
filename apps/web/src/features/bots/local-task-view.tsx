@@ -34,6 +34,7 @@ import {
 import { useNow } from "../../ui/lib/clock.tsx";
 import { BOT_HOME_BAR_TITLE_CLASS, BotHomeCardBar, BotHomeCardBody } from "./bot-home-card.tsx";
 import { BOT_HOME_TITLES } from "./bot-home-view.ts";
+import { AttachmentRow } from "./bot-message-attachments.tsx";
 import {
   BOT_SETTINGS_PILL_ACTION_CLASS,
   BotSettingsPageRow,
@@ -204,6 +205,24 @@ export function LocalTaskView({
                     </li>
                   ))}
                 </ul>
+              </section>
+            )}
+            {task.attachments && (
+              <section aria-label="Files, only you see them">
+                <div className="mb-1.5 flex">
+                  <h4 className={HEADING}>Files</h4>
+                  <span className="text-label text-fg-muted">Only you</span>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  {task.attachments.map(({ conversationId, attachment }) => (
+                    <AttachmentRow
+                      key={attachment.id}
+                      place={{ target, botId: bot.id, conversationId }}
+                      online={!offline}
+                      file={attachment}
+                    />
+                  ))}
+                </div>
               </section>
             )}
             {page.result && (

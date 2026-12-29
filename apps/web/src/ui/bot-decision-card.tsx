@@ -4,6 +4,7 @@ import {
   turnErrorWords,
   type ApprovalReview,
   type BotDecisionAnswer,
+  type BotAttachment,
   type BotDecisionCardView,
   type QuestionDecisionOption,
   type SettledLine,
@@ -84,6 +85,7 @@ function OpenDecision({
   const question = card.kind === "question" ? card.payload : undefined;
   // Other people's words led to it, so it is started like a guardrail is approved, and never by a digit.
   const proposal = question?.proposal !== undefined;
+  const files = card.kind === "question" ? card.attachments : undefined;
   const off = pending || offlineComputer !== undefined;
   const canApprove = !off && review?.state === "ready";
   const words = card.kind === "error" ? turnErrorWords(card.payload, botName) : undefined;
@@ -147,7 +149,7 @@ function OpenDecision({
             : `${cause.label}: this always comes to you.`}
         </CardText>
       )}
-      {review && <ReviewedText {...{ proposal, review, showFullText }} />}
+      {review && <ReviewedText {...{ proposal, review, files, showFullText }} />}
       {cause?.kind === "rule" && cause.detail && (
         <div className="mt-2">
           <CardText>{cause.detail}</CardText>
@@ -272,6 +274,7 @@ function SettledDecision({
       : undefined;
   const title = words?.title ?? card.payload.title;
   const proposal = card.kind === "question" && card.payload.proposal !== undefined;
+  const files = card.kind === "question" ? card.attachments : undefined;
   const about =
     words?.text ??
     ("prompt" in card.payload
@@ -300,7 +303,7 @@ function SettledDecision({
           <CardTitle>{title}</CardTitle>
           <DecisionOrigin origin={card.origin} onOpenOutside={onOpenOutside} />
           {about && about !== title && !proposal && <CardText raw>{about}</CardText>}
-          {review && <ReviewedText {...{ proposal, review, showFullText }} />}
+          {review && <ReviewedText {...{ proposal, review, files, showFullText }} />}
           {words?.message && <YourMessage>{words.message}</YourMessage>}
           {words?.said && <CardCode label={words.said.label}>{words.said.text}</CardCode>}
           {note && (
@@ -318,14 +321,16 @@ function SettledDecision({
 function ReviewedText({
   proposal,
   review,
+  files,
   showFullText,
 }: {
   readonly proposal: boolean;
   readonly review: ApprovalReview;
+  readonly files: readonly BotAttachment[] | undefined;
   readonly showFullText: () => void;
 }) {
   return proposal ? (
-    <TaskProposal review={review} onShowFullText={showFullText} />
+    <TaskProposal review={review} files={files} onShowFullText={showFullText} />
   ) : (
     <ApprovalText review={review} onShowFullText={showFullText} />
   );

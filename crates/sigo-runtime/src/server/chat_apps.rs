@@ -663,9 +663,54 @@ pub(super) async fn open(
     .await
 }
 
-pub(super) struct Migration(pub tokio::sync::watch::Sender<()>);
+/// Known once the chat apps are open, which is after Bots. They hold Bots, and so this.
+type OpenedChatApps = Arc<std::sync::OnceLock<sigo_chat_apps::WeakChatApps>>;
+
+struct Migration {
+    changed: tokio::sync::watch::Sender<()>,
+    chat_apps: OpenedChatApps,
+}
+
+pub(super) fn migration(
+    lifecycle: &RuntimeLifecycle,
+    chat_apps: &OpenedChatApps,
+) -> Arc<dyn sigo_bots::MigrationPort> {
+    Arc::new(Migration {
+        changed: lifecycle.accounts_changed.clone(),
+        chat_apps: Arc::clone(chat_apps),
+    })
+}
+
+/// `None` when there is no chat app that could go on.
+struct ChatsHeld(Option<sigo_chat_apps::Held>);
+
+impl sigo_bots::Held for ChatsHeld {
+    fn until_moved(self: Box<Self>) {
+        if let Some(held) = self.0 {
+            held.until_moved();
+        }
+    }
+}
 
 impl sigo_bots::MigrationPort for Migration {
+    fn hold<'a>(
+        &'a self,
+        bot: &'a BotId,
+    ) -> BoxFuture<'a, Result<Box<dyn sigo_bots::Held>, DomainError>> {
+        Box::pin(async move {
+            let held = match self
+                .chat_apps
+                .get()
+                .and_then(sigo_chat_apps::WeakChatApps::upgrade)
+            {
+                Some(chat_apps) => Some(chat_apps.hold(bot).await?),
+                None => None,
+            };
+            let held: Box<dyn sigo_bots::Held> = Box::new(ChatsHeld(held));
+            Ok(held)
+        })
+    }
+
     fn export(
         &self,
         conn: &rusqlite::Connection,
@@ -703,6 +748,6 @@ impl sigo_bots::MigrationPort for Migration {
     }
 
     fn committed(&self) {
-        self.0.send_replace(());
+        self.changed.send_replace(());
     }
 }

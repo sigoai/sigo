@@ -3,10 +3,10 @@
 # Web · Home page on a phone (WebHomePhone)
 
 - Source: [WebHomePhone.dc.html](../WebHomePhone.dc.html)
-- Source hash: `sha256:ef278254735bf666`
+- Source hash: `sha256:b85a8dc0c1fbe1eb`
 - Page title: Sigo: AI workbench for coding agents
 - Group: Desktop / Web
-- Preview size: 390 × 6340
+- Preview size: 390 × 4256
 - Theme: dark / light
 
 ## State table
@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| store=ios / android | web | not-started | 0 |
+| store=ios / android | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render WebHomePhone` into `docs/design/export/WebHomePhone/`, 2×, not committed):
 

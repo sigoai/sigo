@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:60707eced68c43d1`
+- Source hash: `sha256:678239beac340ea8`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | tasks / tasksDetails / tasksEmpty / task / settings / settingsNew / settingsFix / settingsOn / settingsWith / asks / knowledge / model / limits / routines / routinesTrouble / routinesEmpty / skills / connectors / connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded / rules / memory / skill / skillOfficial / skillUntrusted / import / importError / outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline / oneOutsidePictures | "tasks" |
+| `view` | enum | tasks / tasksDetails / tasksEmpty / task / taskFiles / taskFilesAwaited / taskFilesGone / settings / settingsNew / settingsFix / settingsOn / settingsWith / asks / knowledge / model / limits / routines / routinesTrouble / routinesEmpty / skills / connectors / connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded / rules / memory / skill / skillOfficial / skillUntrusted / import / importError / outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline / oneOutsidePictures | "tasks" |
 | `bare` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -32,7 +32,7 @@ Manifest records (`docs/design/manifest.json`):
 | view=asks | web | partial | 0 |
 | view=limits | web | partial | 0 |
 | view=outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline | web | partial | 0 |
-| view=task / tasksDetails | web | partial | 0 |
+| view=task / taskFiles / taskFilesAwaited / taskFilesGone / tasksDetails | web | partial | 0 |
 | view=settingsNew / settingsOn / settingsWith | web | partial | 0 |
 | view=knowledge | web | partial | 0 |
 | view=model | web | partial | 0 |
@@ -106,6 +106,12 @@ State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/e
 | view=oneOutsideOffline | light | `DeskBotMaterials/view-oneOutsideOffline.light.png` |
 | view=task | dark | `DeskBotMaterials/view-task.dark.png` |
 | view=task | light | `DeskBotMaterials/view-task.light.png` |
+| view=taskFiles | dark | `DeskBotMaterials/view-taskFiles.dark.png` |
+| view=taskFiles | light | `DeskBotMaterials/view-taskFiles.light.png` |
+| view=taskFilesAwaited | dark | `DeskBotMaterials/view-taskFilesAwaited.dark.png` |
+| view=taskFilesAwaited | light | `DeskBotMaterials/view-taskFilesAwaited.light.png` |
+| view=taskFilesGone | dark | `DeskBotMaterials/view-taskFilesGone.dark.png` |
+| view=taskFilesGone | light | `DeskBotMaterials/view-taskFilesGone.light.png` |
 | view=tasksDetails | dark | `DeskBotMaterials/view-tasksDetails.dark.png` |
 | view=tasksDetails | light | `DeskBotMaterials/view-tasksDetails.light.png` |
 | view=settingsNew | dark | `DeskBotMaterials/view-settingsNew.dark.png` |
@@ -256,6 +262,17 @@ Only semantic elements, control flow (if / each) and component references are ke
       - each `{{task.checks}}` as `c`
         - svg role=“img” aria-label=“{{c.label}}”
         - “{{c.text}}”
+    - if `{{task.files}}`
+      - section aria-label=“Files, only you see them”
+        - h4 “Files”
+        - “Only you”
+        - each `{{task.files}}` as `f`
+          - button aria-label=“{{f.label}}” type=“button”
+            - svg
+            - “{{f.name}}”
+            - “{{f.fact}}”
+            - if `{{f.saves}}`
+              - svg
     - section aria-label=“What happened”
       - h4 “What happened”
       - each `{{task.steps}}` as `p`
@@ -355,6 +372,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Needs you”
 - “Details of {{r.name}}”
 - “Done when”
+- “Files, only you see them”
+- “Files”
+- “Only you”
 - “What happened”
 - “Open terminal”
 - “Asks you”
@@ -552,15 +572,20 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Met”
 - “Not met”
 - “M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16”
+- “Save”
+- “On its way from MacBook Pro”
+- “Removed by you”
 - “The pay button on the checkout page does not respond to clicks in Safari.”
 - “The pay window opens within 300 ms in Safari 17”
 - “Chrome and Firefox behave as before”
 - “It opens only once in Safari 16”
+- “Waits for receipts-december.csv”
+- “Iris gave it to Claude Code”
+- “You asked Iris for it”
+- “Z”
 - “Claude Code is fixing Safari 16”
 - “PR acceptance saw the pay window open twice in Safari 16”
 - “Claude Code made it work in Safari 17”
-- “You asked Iris for it”
-- “Z”
 - “PAY-41 in Payments”
 - “answers what it can judge and brings you the rest.”
 - “Every time”

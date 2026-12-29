@@ -716,7 +716,7 @@ impl TurnEngine {
                     "item": bot_item_to_json(item),
                 }),
             );
-            self.emit_card_updated(card, bot);
+            self.core.emit_card_updated(card, bot);
         }
         self.emit_bots_updated().await;
     }

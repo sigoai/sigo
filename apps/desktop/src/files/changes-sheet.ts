@@ -3,7 +3,6 @@ import {
   type FilesChangeEntrySliceVm,
   type FilePeekSliceVm,
   type FilesRailSliceVm,
-  SigoShell,
 } from "sigo-native";
 
 import {
@@ -40,22 +39,6 @@ export function watchChangesSheet(
     return { key, listed };
   });
   return () => opened().listed;
-}
-
-/** What an open file takes out of focus behind it (Decision 0187); the overlay dims it. */
-export function behindFile(
-  peek: Accessor<FilePeekSliceVm> | undefined,
-  changesSheet: Accessor<boolean>,
-  covered: Accessor<boolean>,
-) {
-  const part = computed<"nothing" | "panes" | "window">(() => {
-    if (!peek?.().open || covered() || SigoShell.reduceTransparency()) return "nothing";
-    return changesSheet() ? "window" : "panes";
-  });
-  return {
-    panes: () => part() === "panes",
-    window: () => part() === "window",
-  };
 }
 
 /** `null` when the computer could not be asked, `undefined` while it is. */

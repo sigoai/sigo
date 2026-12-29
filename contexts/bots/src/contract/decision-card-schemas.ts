@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { botAttachmentSchema, type BotAttachment } from "./attachments.ts";
 import { conversationIdSchema } from "./core-schemas.ts";
 import {
   botDecisionStatusSchema,
@@ -89,6 +90,8 @@ export type BotDecisionCardView = DecisionCardBase &
     | {
         readonly kind: "question";
         readonly payload: QuestionDecisionPayload;
+        /** What a proposed Task hands to its agent with `Start`, as it is now. Absent without any. */
+        readonly attachments?: readonly BotAttachment[] | undefined;
         readonly answer?: SettledQuestionAnswer | undefined;
       }
     | {
@@ -141,6 +144,7 @@ export const botDecisionCardViewSchema: z.ZodType<BotDecisionCardView> = z.discr
       ...decisionCardBaseFields,
       kind: z.literal("question"),
       payload: questionDecisionPayloadSchema,
+      attachments: z.array(botAttachmentSchema).optional(),
       answer: settledQuestionAnswerSchema.optional(),
     }),
     z.object({

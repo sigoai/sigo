@@ -11,7 +11,9 @@ use serde_json::Value;
 use sigo_types::time::Clock;
 use tokio::sync::broadcast;
 
-use crate::attachments::{Attachment, AttachmentError, Attachments, PicturePort, StageAttachment};
+use crate::attachments::{
+    Attachment, AttachmentBytes, AttachmentError, Attachments, PicturePort, StageAttachment,
+};
 use crate::config::ActivityPort;
 use crate::files::BotFileStore;
 use crate::store::{BotStore, BotsStore};
@@ -141,8 +143,29 @@ impl BotCore {
         Ok(attachment)
     }
 
-    /// Items that are older than what they hold now. A client replaces the one of the Main
-    /// conversation with the same id, and reads an open Outside conversation again.
+    pub(crate) fn emit_card_updated(
+        &self,
+        card: &crate::turns::store::DecisionCardView,
+        bot: &BotSummary,
+    ) {
+        let rev = self.next_revision();
+        self.emit_event(
+            "decision_card_updated",
+            rev,
+            Some(&card.bot_id),
+            &serde_json::json!({
+                "kind": "decision_card_updated",
+                "revision": rev,
+                "botId": card.bot_id,
+                "card": card,
+                "bot": bot_summary_to_json(bot),
+            }),
+        );
+    }
+
+    /// Items that are older than what they hold now, and the open proposals that name what changed.
+    /// A client replaces the one of the Main conversation with the same id, and reads an open Outside
+    /// conversation again.
     pub(crate) async fn emit_changed_items(&self, items: &[BotConversationItem]) {
         for item in items {
             let rev = self.next_revision();
@@ -157,6 +180,20 @@ impl BotCore {
                     "item": bot_item_to_json(item),
                 }),
             );
+        }
+        let gone: Vec<_> = items
+            .iter()
+            .flat_map(|item| &item.attachments)
+            .filter(|attachment| matches!(attachment.bytes, AttachmentBytes::Removed { .. }))
+            .map(|attachment| attachment.id.clone())
+            .collect();
+        match self.turn_store.open_proposals_naming(gone).await {
+            Ok(changed) => {
+                for (card, bot) in &changed {
+                    self.emit_card_updated(card, bot);
+                }
+            }
+            Err(error) => tracing::warn!(%error, "An open proposal was not sent again"),
         }
         self.emit_bots_updated().await;
     }

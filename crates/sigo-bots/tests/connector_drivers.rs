@@ -6,6 +6,8 @@
 mod common;
 #[path = "connector_drivers/concurrency.rs"]
 mod concurrency;
+#[path = "connector_drivers/proposal_files.rs"]
+mod proposal_files;
 mod test_bench;
 
 use std::collections::VecDeque;
@@ -188,7 +190,8 @@ impl Bench {
         )
         .with_clock(Arc::<sigo_types::time::FakeClock>::clone(&clock))
         .with_model_access(brain)
-        .with_connectors(port);
+        .with_connectors(port)
+        .with_pictures(Arc::new(common::PicturesHere));
         let agent_driver = if program.is_some() {
             "claude-code"
         } else {
@@ -373,6 +376,21 @@ async fn model_endpoint_gated(
                 let (_, rest) = prompt.split_once("about Task ").unwrap();
                 let (task, repository) = rest.split_once("]\n").unwrap();
                 *args = json!(json!({"taskId":task,"repository":repository}).to_string());
+            }
+            // Copy the id that stands after a name, as the model would.
+            if let Some(args) =
+                answer.pointer_mut("/choices/0/message/tool_calls/0/function/arguments")
+            {
+                let request = kept.lock().unwrap().last().unwrap().to_string();
+                let mut text = args.as_str().unwrap().to_owned();
+                while let Some((before, rest)) = text.split_once("$id:") {
+                    let (name, after) = rest.split_once('"').unwrap();
+                    let (_, told) = request.rsplit_once(name).unwrap();
+                    let (_, id) = told.split_once("id ").unwrap();
+                    let end = id.find(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_');
+                    text = format!("{before}{}\"{after}", &id[..end.unwrap()]);
+                }
+                *args = json!(text);
             }
             let answer = answer.to_string();
             let head = format!(

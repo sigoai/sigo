@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Bot proposal card</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.bpc-quiet:hover{background:var(--fill-regular)!important;color:var(--fg)!important}
+</style>
+</helmet>
+<!-- A Bot offers its owner another Bot (decision 0241). The card shows everything that Create does, and nothing exists before it: what the Bot is for, when it starts, what it may use, and its whole job. The surface and sizes are those of BotDecisionCard. In a conversation it stands in the one card at the bottom (bare), and words typed in the field below change the proposal. Settled, it is one line that opens the new Bot -->
+<section aria-label="{{label}}" data-state="{{state}}" class="{{themeClass}}" style="{{s.root}}">
+  <sc-if value="{{line}}" hint-placeholder-val="{{ false }}">
+    <button type="button" class="bpc-quiet" style="{{s.line}}">
+      <sc-if value="{{line.who}}" hint-placeholder-val="{{ true }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="nova" size="{{s.lineMark}}" hint-size="18px,18px"></dc-import></sc-if>
+      <span style="{{s.lineBody}}"><span style="{{s.lineResult}}">{{line.result}}</span><span style="{{line.look}}">{{line.note}}</span></span>
+      <sc-if value="{{line.dot}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="{{s.dot}}"></span></sc-if>
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 6 6 6-6 6"></path></svg>
+    </button>
+  </sc-if>
+
+  <sc-if value="{{card}}" hint-placeholder-val="{{ true }}">
+    <header style="{{s.head}}">
+      <dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="nova" size="{{s.mark}}" hint-size="36px,36px"></dc-import>
+      <span style="flex: 1; min-width: 0"><h3 style="{{s.title}}">Create Nova?</h3><p style="{{s.about}}">{{card.about}}</p></span>
+    </header>
+
+    <!-- What it may do comes before the long text, so it is always in sight -->
+    <dl style="{{s.facts}}">
+      <sc-for list="{{card.rows}}" as="r" hint-placeholder-count="4">
+        <div style="{{r.style}}">
+          <dt style="{{s.what}}">{{r.what}}</dt>
+          <dd style="{{s.value}}">
+            <sc-if value="{{r.of}}" hint-placeholder-val="{{ false }}"><dc-import name="ConnectorMark" theme="{{theme}}" platform="{{platform}}" of="{{r.of}}" size="{{s.icon}}" hint-size="16px,16px"></dc-import></sc-if>
+            <sc-if value="{{r.text}}" hint-placeholder-val="{{ true }}"><span style="min-width: 0; overflow-wrap: anywhere">{{r.text}}<sc-if value="{{r.note}}" hint-placeholder-val="{{ false }}"> <span style="color: var(--fg-muted)">{{r.note}}</span></sc-if></span></sc-if>
+            <sc-if value="{{r.pick}}" hint-placeholder-val="{{ false }}"><button type="button" class="bpc-quiet" aria-haspopup="menu" aria-expanded="{{r.open}}" aria-label="Model: {{r.pick}}" disabled="{{off}}" style="{{s.pick}}"><sc-if value="{{r.who}}" hint-placeholder-val="{{ true }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{r.who}}" size="{{s.icon}}" hint-size="16px,16px"></dc-import></sc-if><span>{{r.pick}}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m8 10 4-4 4 4M8 14l4 4 4-4"></path></svg></button></sc-if>
+          </dd>
+        </div>
+      </sc-for>
+    </dl>
+    <!-- Only what is ready on this computer. On macOS it is a native menu (decision 0156) -->
+    <sc-if value="{{menu}}" hint-placeholder-val="{{ false }}">
+      <div role="menu" aria-label="Model" style="{{s.menu}}"><sc-for list="{{menu}}" as="m" hint-placeholder-count="2"><button type="button" role="menuitemradio" aria-checked="{{m.on}}" style="{{m.style}}"><span style="width: 14px; flex: none; display: grid; place-items: center"><sc-if value="{{m.tick}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></sc-if></span><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{m.who}}" size="{{s.icon}}" hint-size="16px,16px"></dc-import><span style="flex: 1">{{m.name}}</span><span style="color: var(--fg-muted)">{{m.note}}</span></button></sc-for></div>
+    </sc-if>
+
+    <h4 style="{{s.jobHead}}">Its job</h4>
+    <p style="{{s.job}}">{{card.job}}<sc-if value="{{cut}}" hint-placeholder-val="{{ false }}"><strong style="{{s.cut}}">{{cut}}</strong></sc-if></p>
+    <sc-if value="{{cut}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.small}}">Show full text</button></sc-if>
+
+    <sc-if value="{{note}}" hint-placeholder-val="{{ false }}"><p style="{{s.note}}">{{note}}</p></sc-if>
+    <sc-if value="{{offline}}" hint-placeholder-val="{{ false }}"><div role="status" style="{{s.offline}}"><p style="{{s.offlineTitle}}">Computer offline</p><p style="{{s.offlineText}}">You can create Nova when MacBook Pro is back.</p></div></sc-if>
+    <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.problem}}">{{problem}}</p></sc-if>
+    <footer style="{{s.foot}}"><sc-for list="{{buttons}}" as="b" hint-placeholder-count="2"><button type="button" disabled="{{b.off}}" aria-keyshortcuts="{{b.shortcut}}" style="{{b.style}}">{{b.text}}<sc-if value="{{b.key}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="font-size: 12px; opacity: .6">{{b.key}}</span></sc-if></button></sc-for></footer>
+  </sc-if>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"state":{"editor":"enum","options":["open","onMessage","now","full","signIn","longText","outsideText","models","noModel","creating","failed","offline","created","createdElsewhere","needsSignIn","declined","replaced"],"default":"open"},"bare":{"editor":"boolean","default":false},"focused":{"editor":null},"$preview":{"width":680,"height":760}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desk';
+    const phone = platform !== 'desk', ios = platform === 'ios', strong = platform === 'android' ? 500 : 600, tap = ios ? 50 : 48;
+    const bare = this.props.bare === true || this.props.bare === 'true';
+    // open: a Routine starts it. onMessage: no time was named, so it waits for the owner. now: its first turn begins with Create. full: it also gets a Skill and may write. signIn: nobody is signed in to the service on this computer yet; creating it still works, and the new Bot asks for the sign-in.
+    // longText: the job does not fit; the cut is marked and Create waits for the whole text (rule A8). outsideText: the Bot had read text from outside before it wrote this. models: the menu of Model is open. noModel: nothing is ready on this computer; the Bot can still be made.
+    // creating: after 300ms. failed: nothing was made and the card stays. offline: the computer of the Bot is away. created, createdElsewhere: here or on another device. needsSignIn: made, and it waits for the owner. declined: Not now. replaced: a newer proposal took its place
+    const state = this.props.state ?? 'open', is = (...names) => names.includes(state);
+    const settled = is('created', 'createdElsewhere', 'needsSignIn', 'declined', 'replaced'), off = is('offline', 'creating');
+    const focused = !phone && !settled && !off && (this.props.focused === true || this.props.focused === 'true');
+    const quietText = phone ? 'var(--fg-muted)' : 'var(--fg-subtle)';
+    const body = phone ? 'font-size: 16px; line-height: 22px;' : 'font-size: 14px; line-height: 21px;', mid = phone ? 'font-size: 15px; line-height: 20px;' : 'font-size: 13px; line-height: 20px;', small = phone ? 'font-size: 13px; line-height: 18px;' : 'font-size: 12px; line-height: 16px;';
+    const job = is('onMessage') ? 'Answer questions about the pull requests of acme-app: what changed, who waits for whom, and which checks failed. Change nothing.'
+      : is('now') ? 'Watch the release of acme-app today. Tell me when a check of the release pull request fails, and when all have passed. Change nothing.'
+        : is('full') ? 'Look at the pull requests in acme-app that wait for my review. Leave out drafts. Start with the one that has waited longest, and put labels on those that need a second reviewer. Never approve or merge.'
+          : 'Look at the pull requests in acme-app that wait for my review. Leave out drafts. Start with the one that has waited longest, and say in one line what each changes. Change nothing on GitHub.' + (is('longText') && !(bare && phone) ? ' When a pull request touches the payment code, say so first, and name the files. When its checks failed, say which one and since when. When two pull requests change the same file, put them next to each other' : '');
+    const row = (what, text, o = {}) => ({ what, text, note: '', of: '', who: '', pick: '', open: 'false', ...o });
+    const rows = [
+      row('Starts', is('onMessage') ? 'When you message it' : is('now') ? 'Now' : 'Weekdays at 9:00'),
+      row('Uses', 'GitHub', { of: 'github', note: is('signIn', 'needsSignIn') ? 'Read only · Sign in after creating' : is('full') ? 'Read and write' : 'Read only' }),
+      ...(is('full') ? [row('Skills', 'PR acceptance')] : []),
+      is('noModel') ? row('Model', 'None is ready', { note: 'Nova starts when it has one' }) : row('Model', '', { pick: 'Claude Code', who: 'claude', open: String(is('models')) }),
+      row('Computer', 'MacBook Pro')
+    ].map((r, i) => ({ ...r, style: 'display: flex; align-items: center; gap: 12px; box-sizing: border-box; min-height: ' + (phone ? 40 : 30) + 'px;' + (phone ? ' padding: 8px 0;' : '') + (i && phone ? ' box-shadow: inset 0 .5px 0 var(--line-hair);' : '') }));
+    const long = is('longText');
+    const button = (text, filled) => { const dead = off || long && filled; return { text, off: dead, shortcut: filled && focused && !dead ? 'Meta+Enter' : null, key: filled && focused && !dead ? '⌘⏎' : '', style: 'display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: var(--radius-capsule, 999px); white-space: nowrap; font: inherit; '
+      + (phone ? 'flex: 1 1 0; min-width: 0; min-height: ' + tap + 'px; padding: 0 18px; font-size: ' + (ios ? 17 : 16) + 'px; line-height: 22px; font-weight: ' + strong + ';' : 'height: 32px; flex: none; padding: 0 14px; font-size: 13px; line-height: 18px; font-weight: 500;')
+      + ' background: ' + (filled && !dead ? 'var(--fill-primary)' : phone ? 'var(--fill-strong)' : 'var(--fill-regular)') + '; color: ' + (dead ? 'var(--fg-disabled)' : filled ? 'var(--fg-on-primary)' : 'var(--fg)') + ';' }; };
+    const line = {
+      created: { who: true, result: 'Created Nova', note: 'Starts tomorrow at 9:00' }, createdElsewhere: { who: true, result: 'Created Nova', note: 'on iPhone' },
+      needsSignIn: { who: true, result: 'Created Nova', note: 'Needs you to sign in to GitHub', dot: true },
+      declined: { result: 'Did not create Nova', note: '' }, replaced: { result: 'Changed the proposal of Nova', note: '' }
+    }[state] ?? null;
+    return {
+      theme, platform, state, off, label: settled ? line.result : 'Create Nova?', themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
+      line: line ? { who: false, dot: false, ...line, look: (line.dot ? 'color: var(--fg);' : 'color: ' + quietText + ';') + ' min-width: 0; overflow-wrap: anywhere;' } : null,
+      card: settled ? null : { about: is('onMessage') ? 'Answers questions about the pull requests of acme-app.' : is('now') ? 'Watches the release of acme-app and tells you how it goes.' : 'Tells you which pull requests wait for you.', rows, job },
+      menu: is('models') ? [['Claude Code', 'claude', 'Your plan', true], ['Codex', 'codex', 'Your plan']].map(([name, who, note, on]) => ({ name, who, note, tick: !!on, on: String(!!on), style: 'width: 100%; min-height: ' + (phone ? tap : 28) + 'px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner, 6px); background: ' + (on ? 'var(--fill-hover, var(--fill-regular))' : 'transparent') + '; color: inherit; font: inherit; text-align: left;' })) : null,
+      // On the phone the field and the conversation need room too, so it is cut earlier there
+      cut: long ? 'Cut here. ' + (bare && phone ? 463 : 212) + ' more characters' : '',
+      note: long ? 'Show the full text to create it.' : is('outsideText') ? 'Iris had read text from outside Sigo before it wrote this. Check that it is what you asked for.' : '',
+      offline: is('offline'), problem: is('failed') ? 'Nova was not created, and nothing was changed. The disk of MacBook Pro is full.' : '',
+      buttons: phone || !settled ? [button('Not now', false), button(is('creating') ? 'Creating…' : is('failed') ? 'Try again' : 'Create', true)] : [],
+      s: {
+        icon: phone ? 18 : 16, mark: phone ? 40 : 36, lineMark: phone ? 20 : 18,
+        root: 'position: relative; box-sizing: border-box; width: 100%; max-width: ' + (phone ? 390 : 680) + 'px; font-family: ' + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : phone ? 'Roboto, system-ui, sans-serif' : 'var(--font-sans)') + '; ' + mid + ' color: var(--fg); -webkit-font-smoothing: antialiased; '
+          + (settled ? '' : 'display: flex; flex-direction: column; ' + (bare ? 'padding: ' + (phone ? '18px 18px 14px' : '16px 18px 14px') + ';' : 'padding: ' + (phone ? '18px' : '18px 22px 16px') + '; border-radius: ' + (ios ? '26px' : phone ? '24px' : 'var(--radius-panel)') + '; background: ' + (phone ? 'var(--surface-card)' : 'var(--surface-float); box-shadow: var(--elevation-composer' + (focused ? '-focus' : '') + ')') + ';')),
+        line: 'width: 100%; box-sizing: border-box; min-height: ' + (ios ? 44 : phone ? 48 : 32) + 'px; display: flex; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: ' + quietText + '; font: inherit; text-align: left;',
+        lineBody: 'flex: 1; min-width: 0; display: flex; align-items: baseline; ' + (phone ? 'flex-wrap: wrap; gap: 0 8px; padding: 6px 0;' : 'gap: 8px;'), lineResult: 'flex: none; font-weight: 500; color: var(--fg-muted);',
+        dot: 'flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--status-attention);',
+        head: 'display: flex; align-items: center; gap: ' + (phone ? 14 : 12) + 'px;',
+        title: 'margin: 0; font-size: ' + (phone ? 20 : 15) + 'px; line-height: ' + (phone ? 26 : 22) + 'px; font-weight: ' + strong + '; text-wrap: pretty;', about: 'margin: 0; ' + mid + ' color: var(--fg-muted); text-wrap: pretty;',
+        facts: 'margin: ' + (phone ? 14 : 12) + 'px 0 0;', what: 'flex: none; width: ' + (phone ? 88 : 80) + 'px; color: var(--fg-muted);', value: 'flex: 1; min-width: 0; margin: 0; display: flex; align-items: center; gap: 8px;',
+        pick: 'min-height: ' + (ios ? 44 : phone ? 48 : 28) + 'px; margin: ' + (phone ? '-12px' : '0') + ' -8px; padding: 0 8px; display: flex; align-items: center; gap: 8px; border: 0; border-radius: var(--radius-row, 10px); background: ' + (is('models') ? 'var(--fill-regular)' : 'transparent') + '; color: ' + (off ? 'var(--fg-disabled)' : 'var(--fg)') + '; font: inherit;',
+        menu: 'position: absolute; z-index: 2; left: ' + (phone ? 98 : bare ? 102 : 106) + 'px; top: ' + (phone ? 200 : 164) + 'px; width: 260px; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card, 16px); background: var(' + (phone ? '--surface-modal' : '--surface-popover') + '); box-shadow: var(--elevation-overlay), 0 0 0 1px var(' + (phone ? '--line-glass' : '--line-overlay') + ');',
+        jobHead: 'margin: ' + (phone ? 14 : 12) + 'px 0 2px; ' + mid + ' font-weight: 400; color: var(--fg-muted);', job: 'margin: 0; max-width: 68ch; ' + body + ' text-wrap: pretty; overflow-wrap: anywhere;', cut: 'display: block; margin-top: 4px; font-weight: ' + strong + ';',
+        small: 'align-self: flex-start; height: ' + (ios ? 44 : phone ? 48 : 28) + 'px; margin-top: 10px; padding: 0 ' + (phone ? 18 : 12) + 'px; border: 0; border-radius: var(--radius-capsule, 999px); background: ' + (phone ? 'var(--fill-strong)' : 'var(--fill-regular)') + '; color: var(--fg); font: inherit; font-size: ' + (phone ? 15 : 12) + 'px; font-weight: ' + (phone ? strong : 500) + ';',
+        note: 'margin: 12px 0 0; ' + mid + ' color: var(--fg-muted); text-wrap: pretty;', problem: 'margin: 12px 0 0; ' + mid + ' color: var(--danger); text-wrap: pretty;',
+        offline: 'margin: 14px 0 0; padding: ' + (phone ? '14px 16px' : '12px 14px') + '; border-radius: ' + (phone ? '16px' : 'var(--radius-card)') + '; background: ' + (phone ? 'var(--fill-regular)' : 'var(--fill-faint)') + ';', offlineTitle: 'margin: 0; ' + body + ' font-weight: ' + strong + ';', offlineText: 'margin: 2px 0 0; ' + mid + ' color: var(--fg-muted); text-wrap: pretty;',
+        foot: 'display: flex; gap: 8px; padding-top: 16px;' + (phone ? '' : ' justify-content: flex-end; margin-right: -4px;')
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

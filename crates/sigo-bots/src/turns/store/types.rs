@@ -185,6 +185,9 @@ pub struct DecisionCardView {
     pub status: String,
     pub version: u32,
     pub payload: Value,
+    /// What a proposed Task names, as the records are now. The payload has only the ids.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Attachment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

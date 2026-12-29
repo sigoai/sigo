@@ -18,9 +18,6 @@ import type { ConnectorDialogFlow, ConnectorStep } from "./use-connector-dialog.
 /** Steps with a list are wide. */
 const WIDE: ReadonlySet<ConnectorStep["name"]> = new Set(["catalog", "review"]);
 
-const BLURRED =
-  "bg-fill-scrim/40 backdrop-blur-sm [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none";
-
 const NO_CATALOG: CatalogList = { unused: [], services: [], kinds: [] };
 
 /**
@@ -67,8 +64,8 @@ export function ConnectorDialog({
           onInteractOutside={(event) => {
             if (step.name !== "catalog") event.preventDefault();
           }}
-          // The Desktop window puts what is behind it out of focus.
-          {...(place.host && { overlayClassName: BLURRED })}
+          // The Desktop window dims the background.
+          {...(place.host && { overlayClassName: "bg-fill-scrim/40" })}
           className={cn(
             "max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] gap-0 bg-surface-popover p-6",
             step.name === "catalog" && "pb-3",

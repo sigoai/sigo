@@ -850,7 +850,7 @@ pub(crate) fn map_item_row(row: &Row<'_>) -> rusqlite::Result<BotConversationIte
         text,
         parts,
         attachments: match row.get::<_, Option<String>>(8)? {
-            Some(json) => crate::attachments::read_item_attachments(&json)?,
+            Some(json) => crate::attachments::read_attachments_column(&json)?,
             None => Vec::new(),
         },
         skipped_attachments,

@@ -1,5 +1,10 @@
 // Feature Gallery entries for `BotAttachments` and for `pictureOpen` of `IOSBotChat`, with the data of the board.
-import type { BotAttachment, BotConversationItem, SkippedAttachment } from "@sigo/bots/contract";
+import type {
+  BotAttachment,
+  BotConversationItem,
+  SkippedAttachment,
+  TaskAttachment,
+} from "@sigo/bots/contract";
 import { botAttachmentQueryOptions, type BotActionTarget } from "@sigo/bots/headless";
 import { createSigoQueryClient } from "@sigo/state/react";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -7,7 +12,11 @@ import type { ReactNode } from "react";
 import { View } from "react-native";
 import { toByteArray } from "react-native-quick-base64";
 
-import { BotAttachments, BotAttachmentsProvider } from "../../../bots/bot-attachments.tsx";
+import {
+  BotAttachments,
+  BotAttachmentsProvider,
+  LocalTaskFiles,
+} from "../../../bots/bot-attachments.tsx";
 import { BotOwnerMessage } from "../../../bots/bot-chat-timeline.tsx";
 import { CannotSeeImages } from "../../../bots/bot-picture-tray.tsx";
 import { BotPictureViewer } from "../../../bots/bot-picture-viewer.tsx";
@@ -82,6 +91,21 @@ const files = [
 const skipped: readonly SkippedAttachment[] = [
   { name: "pay-click.mov", reason: "not_accepted" },
   { name: "safari-trace.zip", reason: "too_large" },
+];
+
+const TASK_FILES: readonly TaskAttachment[] = [
+  { conversationId: PLACE.conversationId, attachment: pay },
+  {
+    conversationId: PLACE.conversationId,
+    attachment: {
+      ...EXPORT_FILE,
+      bytes: { state: "awaited", environmentId: "former", computerName: "MacBook Pro" },
+    },
+  },
+  {
+    conversationId: PLACE.conversationId,
+    attachment: { ...log, bytes: { state: "removed", reason: "by_owner" } },
+  },
 ];
 
 export function GalleryAttachments({
@@ -179,6 +203,21 @@ export const attachmentGalleryEntries: readonly GalleryEntry[] = [
         </GalleryAttachments>
       ),
     })),
+  },
+  {
+    component: "LocalTaskFiles",
+    states: [
+      {
+        label: "state=taskFilesAwaited",
+        render: () => (
+          <QueryClientProvider client={cache}>
+            <View className="bg-surface-modal p-4">
+              <LocalTaskFiles target={TARGET} live botId={PLACE.botId} files={TASK_FILES} />
+            </View>
+          </QueryClientProvider>
+        ),
+      },
+    ],
   },
   {
     component: "BotPictureViewer",

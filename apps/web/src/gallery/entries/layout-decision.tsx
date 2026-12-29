@@ -43,6 +43,39 @@ function BotDecisionCardGallery() {
       },
     },
   };
+  const proposalWithFiles: BotDecisionCardView = {
+    ...proposal,
+    id: "proposal-files",
+    attachments: [
+      {
+        id: "shot",
+        name: "export-timeout.png",
+        mediaType: "image/png",
+        size: 421_888,
+        kind: { type: "image", width: 1440, height: 900 },
+        bytes: { state: "kept" },
+        quoted: false,
+      },
+      {
+        id: "csv",
+        name: "payouts-november.csv",
+        mediaType: "text/csv",
+        size: 1_258_291,
+        kind: { type: "file" },
+        bytes: { state: "kept" },
+        quoted: false,
+      },
+      {
+        id: "gone",
+        name: "merchants.csv",
+        mediaType: "text/csv",
+        size: 84_000,
+        kind: { type: "file" },
+        bytes: { state: "removed", reason: "by_owner" },
+        quoted: false,
+      },
+    ],
+  };
   const questionCard: BotDecisionCardView = {
     id: "card-q-1",
     botId: "bot-iris",
@@ -185,6 +218,11 @@ function BotDecisionCardGallery() {
       <GalleryState title="Proposed Task" code="kind=proposal state=open">
         <BotDock>
           <Decision card={proposal} />
+        </BotDock>
+      </GalleryState>
+      <GalleryState title="Proposed Task with files" code="kind=proposal state=files">
+        <BotDock>
+          <Decision card={proposalWithFiles} />
         </BotDock>
       </GalleryState>
       <GalleryState title="Guardrail" code="kind=guardrail state=open">

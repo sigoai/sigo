@@ -20,7 +20,15 @@ import { GALLERY_NOW } from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 import { OutsideGallery } from "./bot-outside.tsx";
 import { BotPanelFrame } from "./bot-panel-frame.tsx";
-import { COUPONS, FASTER, IRIS, NOT_STARTED, TASKS } from "./bot-tasks-fixtures.ts";
+import {
+  COUPONS,
+  FASTER,
+  IRIS,
+  NOT_STARTED,
+  TASKS,
+  WAITS_FOR_FILE,
+  WITH_FILES,
+} from "./bot-tasks-fixtures.ts";
 
 // DeskBotMaterials (decisions 0142, 0203 and 0225): the pages beside the conversation of a Bot, at the size of the card.
 // `Settings` reads its rows from the computer, so the browser tests cover it.
@@ -219,6 +227,30 @@ function BotMaterialsGallery() {
 
         <GalleryState title="One Task: with a result, at work, not begun" code="view=task">
           {[COUPONS, FASTER, NOT_STARTED].map((task) => (
+            <BotPanelFrame key={task.id}>
+              <LocalTaskView
+                target={TARGET}
+                bot={IRIS}
+                task={task}
+                computerName="Cloud computer"
+                offline={false}
+                livePreview={{ busyAttemptId: undefined, open: noop }}
+                onBack={noop}
+                onTell={noop}
+                onShowInChat={noop}
+                hasTerminal={() => true}
+                onOpenTerminal={noop}
+                onOpenChanges={noop}
+              />
+            </BotPanelFrame>
+          ))}
+        </GalleryState>
+
+        <GalleryState
+          title="One Task with files: at work, and waiting for one"
+          code="view=taskFiles|taskFilesAwaited|taskFilesGone"
+        >
+          {[WITH_FILES, WAITS_FOR_FILE].map((task) => (
             <BotPanelFrame key={task.id}>
               <LocalTaskView
                 target={TARGET}

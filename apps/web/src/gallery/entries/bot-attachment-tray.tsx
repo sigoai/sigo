@@ -4,6 +4,7 @@ import { useState } from "react";
 import {
   AttachmentDropArea,
   BotAttachmentTray,
+  CannotSeeImages,
   DropNotice,
   type BotAttachmentTrayProps,
 } from "../../ui/index.ts";
@@ -121,7 +122,7 @@ function Trays() {
 }
 
 export const botAttachmentTrayEntries = {
-  "bot-attachment-tray": { covers: [BotAttachmentTray], render: Trays },
+  "bot-attachment-tray": { covers: [BotAttachmentTray, CannotSeeImages], render: Trays },
   "bot-attachment-drop": {
     covers: [AttachmentDropArea, DropNotice],
     render: () => (

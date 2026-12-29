@@ -357,7 +357,7 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
 }
 
 /// The Attachments that a Task hands to its agents.
-fn attachments() -> Value {
+pub(crate) fn attachments() -> Value {
     json!({
         "type": "array",
         "maxItems": MAX_TASK_ATTACHMENTS,

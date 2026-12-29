@@ -3,7 +3,7 @@
 # Desktop · Workbench · Changes sheet (DeskChanges)
 
 - Source: [DeskChanges.dc.html](../DeskChanges.dc.html)
-- Source hash: `sha256:b949d21b153c4396`
+- Source hash: `sha256:59a44821b85a0d7f`
 - Page title: Desktop · Changes sheet
 - Group: Desktop / Web
 - Preview size: 1440 × 900

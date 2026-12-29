@@ -1,3 +1,4 @@
+import type { BotAttachment } from "./attachments.ts";
 import type { CapturedChanges, DeliveryEvidence } from "./delivery-evidence.ts";
 import type { LentWork } from "./lending.ts";
 
@@ -161,6 +162,12 @@ export type OpenTaskDecision =
   | { readonly kind: "guardrail"; readonly requestId: string }
   | { readonly kind: "review"; readonly revision: number };
 
+/** An image or a file that every agent on a Task gets a copy of. It stays in the conversation it came with. */
+export interface TaskAttachment {
+  readonly conversationId: string;
+  readonly attachment: BotAttachment;
+}
+
 export interface LocalTask {
   readonly outsideOrigin?: import("./decision-card-schemas.ts").DecisionOrigin;
   readonly id: string;
@@ -173,6 +180,8 @@ export interface LocalTask {
   readonly state: LocalTaskState;
   /** Set when the state is `done`. */
   readonly acceptedRevision?: number;
+  /** In the order its agents have them. Only the owner sees them. Absent without any. */
+  readonly attachments?: readonly TaskAttachment[];
   /** Oldest first. */
   readonly attempts: readonly TaskAttempt[];
   /** Oldest first. */

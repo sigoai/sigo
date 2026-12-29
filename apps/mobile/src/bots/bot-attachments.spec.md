@@ -14,6 +14,7 @@ The images and files of one message with a Bot, in a Bot conversation, the conve
 - A file is a row of 60: its name, cut in the middle, its size, and the sign for saving. A press reads it and opens the share sheet of the system.
 - `BotPictureTray` (`bot-picture-tray.tsx`): above the message field, tiles of 72 in one row that moves sideways, each with a cross. A file is 250 wide with its name, cut in the middle, and its size. One in trouble is as wide with its reason and, where it can help, `Try again`; the row comes to rest there. Under them is one line for all, and one for the model. `useBotPictures` uploads them, and the tray outlives the page: `../picture-tray.ts`, shared with the chat with an agent.
 - `BotPictureViewer`: the whole screen with the name, the place in the message and `Save`, which adds the original to the photos, and under it `Remove...`, which the system asks about once. A swipe goes to the others. On iOS a pinch makes it larger.
+- `LocalTaskFiles`: what the agents of a Task are handed, on its page, each as the row of a file that fills the width, also a picture. It needs no provider.
 - `BotAttachmentsProvider` stands once around a conversation. It has the computer to read from and the opened picture, because a row of the list is reused while it scrolls.
 
 ## Variants

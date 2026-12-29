@@ -12,6 +12,7 @@ import {
   type BotPicture,
   type PictureSize,
   type SkippedAttachment,
+  type TaskAttachment,
 } from "@sigo/bots/contract";
 import {
   readBotAttachmentOnce,
@@ -126,7 +127,7 @@ function AttachmentList({
   readonly conversationId: string;
   readonly side: Side;
 }) {
-  const { target, onOpen } = useReach();
+  const { target, live, onOpen, sharing, onSharing } = useReach();
   const place = { target, botId, conversationId };
   const { pictures, files } = attachmentParts(attachments);
   const [first] = pictures;
@@ -158,7 +159,14 @@ function AttachmentList({
         </View>
       )}
       {files.map((file) => (
-        <FileRow key={file.id} place={place} file={file} />
+        <FileRow
+          key={file.id}
+          place={place}
+          file={file}
+          live={live}
+          sharing={sharing}
+          onSharing={onSharing}
+        />
       ))}
     </View>
   );
@@ -245,11 +253,16 @@ function PictureTile({
 function FileRow({
   place,
   file,
+  live,
+  sharing,
+  onSharing,
+  wide = false,
 }: {
   readonly place: AttachmentPlace;
   readonly file: BotAttachment;
-}) {
-  const { live, sharing, onSharing } = useReach();
+  /** Fills its place. */
+  readonly wide?: boolean;
+} & Pick<AttachmentReach, "live" | "sharing" | "onSharing">) {
   const queries = useQueryClient();
   const colors = useThemeColors();
   const [failed, setFailed] = useState(false);
@@ -274,7 +287,7 @@ function FileRow({
       accessibilityState={{ disabled: !saves, busy }}
       disabled={!saves || sharing !== undefined}
       onPress={() => void share()}
-      className="min-h-[60px] w-[292px] max-w-full flex-row items-center gap-3 rounded-banner bg-fill-strong px-4 py-1.5"
+      className={`min-h-[60px] ${wide ? "w-full" : "w-[292px]"} max-w-full flex-row items-center gap-3 rounded-banner bg-fill-strong px-4 py-1.5`}
     >
       <Icon accessible={false} name="document-outline" size={22} color={colors.fgMuted} />
       <View className="min-w-0 flex-1">
@@ -297,6 +310,36 @@ function FileRow({
         )
       )}
     </Pressable>
+  );
+}
+
+/** What the agents of a Task are handed (decision 0237). A picture is a row too; it is drawn where it was sent. */
+export function LocalTaskFiles({
+  files,
+  target,
+  live,
+  botId,
+}: {
+  readonly files: readonly TaskAttachment[];
+  readonly target: BotActionTarget;
+  readonly live: boolean;
+  readonly botId: string;
+}) {
+  const [sharing, onSharing] = useState<string>();
+  return (
+    <View className="gap-1.5">
+      {files.map(({ conversationId, attachment }) => (
+        <FileRow
+          key={attachment.id}
+          place={{ target, botId, conversationId }}
+          file={attachment}
+          live={live}
+          sharing={sharing}
+          onSharing={onSharing}
+          wide
+        />
+      ))}
+    </View>
   );
 }
 

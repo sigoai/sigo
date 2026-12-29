@@ -3,7 +3,7 @@
 # Desktop · Models (DeskModels)
 
 - Source: [DeskModels.dc.html](../DeskModels.dc.html)
-- Source hash: `sha256:c9fb8e68b491eeba`
+- Source hash: `sha256:7ee0b47242233443`
 - Page title: Desktop · Models
 - Group: Desktop / Web
 - Preview size: 1440 × 900

@@ -144,6 +144,11 @@ export function missingBytesReason({ bytes }: BotAttachment): string | undefined
   }
 }
 
+/** Beside a name: how much it is, or why it is not there. */
+export function attachmentFact(attachment: BotAttachment): string {
+  return missingBytesReason(attachment) ?? attachmentSize(attachment.size);
+}
+
 /** What stands in the place of a picture that this device has not read: why, or when it can. */
 export function missingPictureReason(
   picture: BotPicture,

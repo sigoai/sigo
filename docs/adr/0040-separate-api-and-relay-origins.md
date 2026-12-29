@@ -22,7 +22,7 @@ A Sigo Service has two roles with their own public origins in the official deplo
 | ----------------------- | ----------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **API** (control plane) | `https://api.sigo.sh`   | `sigo-server` | `/.well-known/sigo`, `/api/auth/*`, Web and Desktop sign-in and handoff, device codes, Accounts, Environment links and quota, BootstrapGrants, Cloud environments, plans and usage, Bot snapshots, webhook routes, ingress and mailboxes, push gateway, Live Activities, cron |
 | **Relay** (data plane)  | `https://relay.sigo.sh` | `sigo-relay`  | Companion, browser, and tunnel WebSockets under `/v1/environments/:id/*`, the Live Preview proxy, and the `EnvironmentRelay` Durable Objects                                                                                                                                  |
-| **Web** (static client) | `https://sigo.sh`       | `sigo-web`    | The static workbench only                                                                                                                                                                                                                                                     |
+| **Web** (static client) | `https://sigo.sh`       | `sigo-web`    | Static home page and workbench                                                                                                                                                                                                                                                |
 
 1. **The API origin is the Service identity.** It is the URL users enter, the JWT issuer (`SIGO_SERVICE_ORIGIN`), the OAuth callback host, and the JWKS host. Clients still store only this origin.
 2. **Clients discover Relay.** `/.well-known/sigo` gains a required `relay` URL and its metadata version becomes 2. Every WebSocket and Live Preview URL is built from `relay`; every HTTP API call uses the API origin. Clients do not derive one origin from the other.
@@ -40,3 +40,11 @@ A Sigo Service has two roles with their own public origins in the official deplo
 - Companion, Web, Desktop, and Mobile read `relay` from discovery before they connect, and cache it with the Service they are signed in to.
 - Deployment config declares per-environment custom domains (`production`, `staging`) in each Worker's `wrangler.jsonc`. The self-host packer strips those environments.
 - This supersedes the service split cutover runbook, which has been removed: there is no live combined-to-split switch to rehearse.
+
+## Official Web entry (2026-12-29)
+
+The official build serves static HTML on the existing Web origin. Moving the workbench would strand origin-bound device keys and change sign-in and device links (P4). Self-hosted and Desktop builds keep their own shells.
+
+Only a bare root on production or staging, including the home page's own section anchors, can show the home page. Queries, handoff fragments, other paths and the Desktop bridge select the workbench. The HTML contains the home copy and social metadata. With scripting enabled it stays hidden until a small entry module checks for the official Service's stored Account token. Without scripting, the default desktop copy and phone links remain readable.
+
+A token is a routing hint, never proof of a session. Its presence starts the existing workbench without painting the home page (P1). Only the Account client checks the API, clears an expired credential and sends the visitor to sign-in. There is no second redirect back to the home page. The prerendered shell is inert inside templates until selected, so visitors without a token download neither workbench modules nor terminal Wasm. Its external scripts retain their CSP and run in parser order with the module last.

@@ -86,7 +86,7 @@ export function MessageAttachments({
         </MessagePictures>
       )}
       {files.map((file) => (
-        <MessageFile key={file.id} place={place} online={reach.online} file={file} />
+        <AttachmentRow key={file.id} place={place} online={reach.online} file={file} />
       ))}
       {open && (
         <OpenPicture
@@ -236,7 +236,8 @@ function RemovePicture({
   );
 }
 
-function MessageFile({
+/** Not drawn here: a press saves it, also when it is a picture. */
+export function AttachmentRow({
   place,
   online,
   file,
