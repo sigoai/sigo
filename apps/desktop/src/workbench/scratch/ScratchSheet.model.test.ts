@@ -6,6 +6,7 @@ import {
   computeScratchSheetRect,
   scratchDisabledHint,
   SCRATCH_SHEET_MOTION,
+  scratchHiddenOffset,
   scratchMenuStateFromSnapshot,
   scratchOwnsFocus,
   scratchRootName,
@@ -61,10 +62,18 @@ test("Scratch menu states and disabled hints", () => {
   expect(scratchDisabledHint("no_root")).toBe("Choose a Space to open Scratch");
 });
 
-test("Scratch motion uses shared motion tokens (200ms enter, 150ms exit, 24px offset)", () => {
-  expect(SCRATCH_SHEET_MOTION.offsetPx).toBe(24);
-  expect(SCRATCH_SHEET_MOTION.enter.duration).toBe(MOTION_DURATION.base.value);
-  expect(SCRATCH_SHEET_MOTION.exit.duration).toBe(MOTION_DURATION.fast.value);
-  expect(SCRATCH_SHEET_MOTION.enter.easing).toEqual([...MOTION_EASING.enter]);
+test("a hidden Scratch sheet clears the window bottom with its shadow", () => {
+  const rect = { left: 0, top: 554, width: 1168, height: 342, innerHeight: 340 };
+  expect(scratchHiddenOffset(rect, 900)).toBe(370);
+  // Before the viewport is measured, its own height is the least it moves.
+  expect(scratchHiddenOffset(rect, 0)).toBe(366);
+});
+
+test("Scratch motion uses shared motion tokens (250ms enter, 200ms exit, 300ms zoom)", () => {
+  expect(SCRATCH_SHEET_MOTION.enter.duration).toBe(MOTION_DURATION.moderate.value);
+  expect(SCRATCH_SHEET_MOTION.exit.duration).toBe(MOTION_DURATION.base.value);
+  expect(SCRATCH_SHEET_MOTION.zoom.duration).toBe(MOTION_DURATION.slow.value);
+  expect(SCRATCH_SHEET_MOTION.enter.easing).toEqual([...MOTION_EASING.emphasized]);
+  expect(SCRATCH_SHEET_MOTION.zoom.easing).toEqual([...MOTION_EASING.emphasized]);
   expect(SCRATCH_SHEET_MOTION.exit.easing).toEqual([...MOTION_EASING.exit]);
 });

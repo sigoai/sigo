@@ -8,7 +8,7 @@ import {
   type ScratchSheetActionOverrides,
   invokeScratchCommand,
 } from "./scratch-sheet-actions.ts";
-import { SCRATCH_SLIDE_OFFSET_PX, type ScratchStageBounds } from "./scratch-sheet-model.ts";
+import type { ScratchStageBounds } from "./scratch-sheet-model.ts";
 import { installScratchSheetMotion } from "./scratch-sheet-motion.ts";
 import { createScratchSheetResize } from "./scratch-sheet-resize.ts";
 import {
@@ -48,6 +48,8 @@ function createScratchSheetStyles(
     readonly handleHovered: Accessor<boolean>;
     readonly handleFocused: Accessor<boolean>;
     readonly slideY: ReturnType<typeof createAnimatedValue>;
+    readonly viewport: Accessor<{ readonly width: number; readonly height: number }>;
+    readonly zoomTail: Accessor<number | null>;
   },
 ) {
   return createScratchSheetStyleState({
@@ -62,6 +64,8 @@ function createScratchSheetStyles(
     handleHovered: input.handleHovered,
     handleFocused: input.handleFocused,
     slideY: input.slideY,
+    viewport: input.viewport,
+    zoomTail: input.zoomTail,
   });
 }
 
@@ -75,7 +79,8 @@ function createScratchSheetSignals(props: ScratchSheetProps) {
     surfaceRef: signal<PaneSurfaceHandle | undefined>(undefined),
     handleHovered: signal(false),
     handleFocused: signal(false),
-    slideY: createAnimatedValue(SCRATCH_SLIDE_OFFSET_PX),
+    slideY: createAnimatedValue(0),
+    zoomTail: signal<number | null>(null),
   };
 }
 
@@ -114,6 +119,8 @@ function createScratchSheetShellModel(props: ScratchSheetProps) {
     handleHovered: signals.handleHovered,
     handleFocused: signals.handleFocused,
     slideY: signals.slideY,
+    viewport: signals.viewport,
+    zoomTail: signals.zoomTail,
   });
   return { ...signals, view, gridState, resize, styles };
 }
@@ -174,6 +181,9 @@ export function createScratchSheetController(props: ScratchSheetProps) {
     exiting: shell.exiting,
     retained: shell.retained,
     slideY: shell.slideY,
+    zoomTail: shell.zoomTail,
+    hiddenOffset: shell.gridState.hiddenOffset,
+    zoomTravel: shell.gridState.zoomTravel,
   });
   const geometry = createScratchSheetGeometryHandlers(props);
   installScratchSheetGeometrySync({

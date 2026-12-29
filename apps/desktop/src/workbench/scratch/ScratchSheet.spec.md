@@ -15,7 +15,7 @@ Floating bottom sheet hosting the persistent Scratch terminal above the pane sta
 - **Header (40px, one layer only)**: `pl-3.5 pr-2 gap-2`, inset hairline; 15px terminal icon, semibold `Scratch` + muted `· <short root name>` (single line, truncated with right actions preserved), `Open as pane` 28px capsule with `⌘↵` kbd, double-chevron zoom/restore 28px icon button (`accessibilityState.pressed`), 28px hide button. No generic pane title, terminal ID/path, `Terminal / Chat`, cols×rows, `Mounting`, `Controlled`, or `Observing` strips.
 - **Body**: directly renders `TerminalSurface` (`sigo.pane`) with `backgroundToken={() => "surface-card"}` and a single `TerminalSearchBar`; waiting (opening skeleton), error/retry, open-as-pane failure notice, and `needs_space` feedback stay inside the body. No `ViewportScrollPill`.
 - **Focus and shortcuts**: header controls set logical focus `scratch-header`; body sets `scratch-input` and commands native `focus`; `Cmd+Enter` is bound only while Scratch owns focus (`scratch-input|scratch-header|scratch-search`) and calls `openAsPane()` once; `Cmd+Shift+Enter` routes `toggle-pane-zoom` to `SigoScratch.toggleZoom()` from `runDesktopCommand` when Scratch owns focus, otherwise layout zoom. `Cmd+J` toggles globally through the keymap.
-- **Motion**: one NSH `AnimatedValue` translates the whole surface from +24px to 0 in `MOTION_DURATION.base` (200ms, `MOTION_EASING.enter`), exits to +24px in `MOTION_DURATION.fast` (150ms, `MOTION_EASING.exit`), retargets from the current value on reverse toggles, and switches directly with no offset/wait under Reduce Motion. Exiting sets `pointer-events: none`; focus restoration is immediate at hide start in Rust and never waits for the exit animation. Shell exit/placement success clears the active session and hides without a finished state.
+- **Motion**: one NSH `AnimatedValue` translates the whole surface; no layout or PTY size changes per frame. The sheet enters from below the window in `MOTION_DURATION.moderate` (250ms, `MOTION_EASING.emphasized`) and leaves the same way in `MOTION_DURATION.base` (200ms, `MOTION_EASING.exit`). Zoom and restore move the top edge in `MOTION_DURATION.slow` (300ms, `MOTION_EASING.emphasized`): the terminal takes its final size in the first frame, and on restore a `surface-card` tail covers the space below it until the sheet arrives. The sheet is cut at the bottom of the pane grid only while its size changes. A reversal continues from the current position. Reduce Motion switches directly. Exiting sets `pointer-events: none`; focus restoration is immediate at hide start in Rust and never waits for the exit animation. Shell exit/placement success clears the active session and hides without a finished state.
 
 ## Variants
 
@@ -41,7 +41,7 @@ Additional host inputs: `theme` selects `ELEVATION.overlay` light/dark; `stageBo
 ## Tokens
 
 - `surface-modal`, `surface-card`, `surface-popover`, `fill-regular`, `fill-hover`, `fill-selected`, `fill-strong`, `line-overlay`, `line-hair`, `line-focus`, `fg`, `fg-muted`, `fg-subtle`, `status-active`, `radius-card`, `radius-capsule`, `radius-inner`, `text-body`, `text-caption`.
-- Motion: `MOTION_DURATION.base` / `fast`, `MOTION_EASING.enter` / `exit`; offset 24px.
+- Motion: `MOTION_DURATION.moderate` / `base` / `slow`, `MOTION_EASING.emphasized` / `exit`.
 - Native terminal typography/padding remain the shared `sigo.pane` cell metrics (8pt padding, terminal font setting) rather than the board's static 12.5/20 text sample and 10×16 inset; see manifest exceptions. The header `Open as pane` label uses the `--text-label` token (12px/18px) instead of the board's 12.5px literal.
 
 ## Accessibility
@@ -53,4 +53,4 @@ Additional host inputs: `theme` selects `ELEVATION.overlay` light/dark; `stageBo
 
 - Do not show an `Observing` strip or any generic Pane chrome on Scratch (`Decision 0113`); summoning takes control immediately and waiting/error feedback stays inside the body.
 - Do not resize or unmount underlying workbench panes when opening, zooming, resizing, or closing Scratch.
-- Do not add a second search bar, or animate layout height on open/close.
+- Do not add a second search bar, or animate layout height on open, close, or zoom.

@@ -8,6 +8,7 @@ import {
   type ScratchStageBounds,
   scratchHeightMax,
   scratchHeightMin,
+  scratchHiddenOffset,
   scratchRootName,
 } from "./scratch-sheet-model.ts";
 import {
@@ -81,6 +82,10 @@ export function createScratchSheetDisplayState(input: {
 export interface ScratchSheetGridState {
   readonly grid: Accessor<ScratchStageBounds | undefined>;
   readonly sheetRect: Accessor<ScratchSheetRect | undefined>;
+  /** How far down the sheet moves to leave the window. */
+  readonly hiddenOffset: Accessor<number>;
+  /** Distance between the top edges of the zoomed and the restored sheet. */
+  readonly zoomTravel: Accessor<number>;
   readonly heightMin: Accessor<number>;
   readonly heightMax: Accessor<number>;
   readonly heightNow: Accessor<number>;
@@ -104,19 +109,25 @@ export function createScratchSheetGridState(input: {
       sidebarCollapsed: input.sidebarCollapsed?.() ?? false,
     });
   });
-  const sheetRect = computed(() => {
+  const rectAt = (zoomed: boolean) => {
     const bounds = grid();
     if (!bounds) return undefined;
     return computeScratchSheetRect({
       grid: bounds,
-      zoomed: input.display().zoomed,
+      zoomed,
       snapshot: input.display(),
       dragHeightPx: input.dragHeight() ?? input.pendingHeight(),
     });
-  });
+  };
+  const sheetRect = computed(() => rectAt(input.display().zoomed));
   return {
     grid,
     sheetRect,
+    hiddenOffset: () => {
+      const rect = sheetRect();
+      return rect ? scratchHiddenOffset(rect, input.viewport().height) : 0;
+    },
+    zoomTravel: () => (rectAt(false)?.top ?? 0) - (rectAt(true)?.top ?? 0),
     heightMin: computed(() => scratchHeightMin(grid()?.height ?? 0)),
     heightMax: computed(() => scratchHeightMax(grid()?.height ?? 0)),
     heightNow: computed(() => sheetRect()?.innerHeight ?? 0),
@@ -124,6 +135,8 @@ export function createScratchSheetGridState(input: {
 }
 
 export interface ScratchSheetStyleState {
+  readonly clipStyle: Accessor<Record<string, unknown>>;
+  readonly tailStyle: Accessor<Record<string, unknown>>;
   readonly contentStyle: Accessor<ReturnType<typeof scratchSheetContentStyle>>;
   readonly sheetStyle: Accessor<Record<string, unknown>>;
   readonly handleStyle: Accessor<Record<string, unknown>>;
@@ -143,10 +156,23 @@ export function createScratchSheetStyleState(input: {
   readonly handleHovered: Accessor<boolean>;
   readonly handleFocused: Accessor<boolean>;
   readonly slideY: AnimatedValue;
+  readonly viewport: Accessor<{ readonly width: number; readonly height: number }>;
+  readonly zoomTail: Accessor<number | null>;
 }): ScratchSheetStyleState {
   const handleActive = computed(
     () => input.resizing() || input.handleHovered() || input.handleFocused(),
   );
+  // A size change moves the sheet past its bottom edge. Cut it there and keep the side shadows.
+  const clipStyle = computed<Record<string, unknown>>(() => {
+    const rect = input.sheetRect();
+    const clipped = input.zoomTail() !== null && rect !== undefined;
+    return {
+      pointerEvents: "box-none" as const,
+      bottom: clipped ? Math.max(0, input.viewport().height - rect.top - rect.height) : 0,
+      overflow: clipped ? ("hidden" as const) : ("visible" as const),
+    };
+  });
+  const tailStyle = computed<Record<string, unknown>>(() => ({ height: input.zoomTail() ?? 0 }));
   const contentStyle = computed(() => scratchSheetContentStyle(input.dimmed(), input.exiting()));
   const sheetStyle = computed<Record<string, unknown>>(() => {
     const rect = input.sheetRect();
@@ -157,7 +183,7 @@ export function createScratchSheetStyleState(input: {
             left: rect.left,
             top: rect.top,
             width: rect.width,
-            height: rect.height,
+            height: rect.height + (input.zoomTail() ?? 0),
             translate: [0, input.slideY] as [number, number | typeof input.slideY],
           }
         : {}),
@@ -172,6 +198,8 @@ export function createScratchSheetStyleState(input: {
     display: input.display().zoomed ? ("none" as const) : ("flex" as const),
   }));
   return {
+    clipStyle,
+    tailStyle,
     contentStyle,
     sheetStyle,
     handleStyle,

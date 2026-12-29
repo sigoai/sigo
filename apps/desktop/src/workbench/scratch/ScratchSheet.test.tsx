@@ -117,3 +117,42 @@ test("ScratchSheet core-lost dims content, waiting/error states stay in body, an
   expect(app.shows("id:scratch-sheet")).toBe(true);
   expect(app.shows("text:stage:1164x850 pty:120x36")).toBe(true);
 });
+
+test("ScratchSheet sizes its terminal once per zoom and stays mounted until it slid out", async () => {
+  const app = await open("./ScratchSheet.interaction.fixture.tsx", {
+    platform: "macos",
+    width: 1440,
+    height: 900,
+    reducedMotion: false,
+    clock: {},
+  });
+  await app.waitFor("id:fixture-root");
+  // The fixture starts with Reduce Motion on.
+  await app.press("id:btn-toggle-reduced");
+  app.clock?.pause();
+  const height = (id: string) => app.layout(`id:${id}`)?.height;
+
+  await app.press("id:btn-open");
+  await app.clock?.runFor(400);
+  const body = height("scratch-sheet-body");
+
+  await app.press("id:scratch-sheet-zoom");
+  const zoomedBody = height("scratch-sheet-body");
+  expect(height("scratch-sheet")).toBe(854);
+  await app.clock?.runFor(500);
+  expect(height("scratch-sheet-body")).toBe(zoomedBody);
+
+  // While the sheet moves down, a tail covers the panes and the terminal already has its size.
+  await app.press("id:scratch-sheet-zoom");
+  expect(height("scratch-sheet-body")).toBe(body);
+  expect(height("scratch-sheet")).toBe(854);
+  await app.clock?.runFor(500);
+  expect(height("scratch-sheet-body")).toBe(body);
+  expect(height("scratch-sheet")).toBe(342);
+
+  await app.press("id:scratch-sheet-close");
+  await app.clock?.runFor(100);
+  expect(app.shows("id:scratch-sheet")).toBe(true);
+  await app.clock?.runFor(300);
+  expect(app.shows("id:scratch-sheet")).toBe(false);
+});

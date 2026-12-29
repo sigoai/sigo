@@ -25,19 +25,23 @@ export const SCRATCH_DEFAULT_HEIGHT_RATIO = 0.4;
 export const SCRATCH_MIN_HEIGHT_PX = 120;
 export const SCRATCH_MAX_HEIGHT_RATIO = 0.85;
 export const SCRATCH_OUTSET_PX = 2;
-export const SCRATCH_SLIDE_OFFSET_PX = 24;
+/** Room for the shadow above the sheet, so a hidden sheet leaves nothing at the window edge. */
+export const SCRATCH_SHADOW_CLEARANCE_PX = 24;
 export const SCRATCH_KEYBOARD_STEP_PX = 24;
 export const SCRATCH_KEYBOARD_STEP_LARGE_PX = 64;
 
 export const SCRATCH_SHEET_MOTION = {
-  offsetPx: SCRATCH_SLIDE_OFFSET_PX,
   enter: {
-    duration: MOTION_DURATION.base.value,
-    easing: [...MOTION_EASING.enter] as [number, number, number, number],
+    duration: MOTION_DURATION.moderate.value,
+    easing: [...MOTION_EASING.emphasized] as [number, number, number, number],
   },
   exit: {
-    duration: MOTION_DURATION.fast.value,
+    duration: MOTION_DURATION.base.value,
     easing: [...MOTION_EASING.exit] as [number, number, number, number],
+  },
+  zoom: {
+    duration: MOTION_DURATION.slow.value,
+    easing: [...MOTION_EASING.emphasized] as [number, number, number, number],
   },
 } as const;
 
@@ -123,6 +127,11 @@ export function computeScratchSheetRect(input: {
     height,
     innerHeight,
   };
+}
+
+/** How far down the sheet moves until it is below the window. */
+export function scratchHiddenOffset(rect: ScratchSheetRect, viewportHeight: number): number {
+  return Math.max(rect.height, viewportHeight - rect.top) + SCRATCH_SHADOW_CLEARANCE_PX;
 }
 
 /** Fallback grid bounds when no measured `DesktopShell` stage bounds are available. */
