@@ -5,6 +5,7 @@ import { cdp, userEvent } from "vitest/browser";
 
 import { CommentBody } from "../src/features/comments/comment-body.tsx";
 import { CommentComposer } from "../src/features/comments/comment-composer.tsx";
+import { documentEnd, documentStart, submitComment, undo } from "./browser-keys.ts";
 
 import "../src/styles.css";
 
@@ -73,23 +74,23 @@ test("is one line high, grows with its text, and has a foot with the focus or te
   expect(button()).toBeEnabled();
 });
 
-test("Command Enter posts the text once, and the field is empty for the next one", async () => {
+test("Cmd+Enter or Ctrl+Enter posts the text once, and the field is empty for the next one", async () => {
   render(<Page />);
   await userEvent.click(field());
-  await userEvent.keyboard("Fixed in 17.2{Meta>}{Enter}{/Meta}");
+  await userEvent.keyboard(`Fixed in 17.2${submitComment}`);
   expect(onSubmit.mock.calls).toEqual([["Fixed in 17.2"]]);
   expect(field()).toHaveTextContent("");
   expect(field()).toHaveFocus();
 
   // Undo is for the text being written. It does not bring back what was posted.
-  await userEvent.keyboard("{Meta>}z{/Meta}");
+  await userEvent.keyboard(undo);
   expect(draft()).toBe("");
 });
 
 test("nothing is posted without text, and the key still belongs to the field", async () => {
   render(<Page />);
   await userEvent.click(field());
-  await userEvent.keyboard("  {Enter}- {Meta>}{Enter}{/Meta}");
+  await userEvent.keyboard(`  {Enter}- ${submitComment}`);
   expect(onSubmit).not.toHaveBeenCalled();
   expect(button()).toBeDisabled();
   expect(onPageKey.mock.calls.filter(([key]) => key === "Enter")).toHaveLength(1);
@@ -137,10 +138,10 @@ test("says why a text is too long, and posts it when it fits", async () => {
   );
   expect(button()).toBeDisabled();
   await userEvent.click(field());
-  await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
+  await userEvent.keyboard(submitComment);
   expect(onSubmit).not.toHaveBeenCalled();
 
-  await userEvent.keyboard("{Meta>}{ArrowDown}{/Meta}{Backspace}{Meta>}{Enter}{/Meta}");
+  await userEvent.keyboard(`${documentEnd}{Backspace}${submitComment}`);
   expect(screen.queryByRole("alert")).toBeNull();
   expect(onSubmit).toHaveBeenCalledWith("a".repeat(65_536));
 });
@@ -155,7 +156,7 @@ test("shows a text that comes back, with the reason", async () => {
   expect(screen.getByRole("alert")).toHaveTextContent("Not posted. Your text is still here.");
 
   await userEvent.click(field());
-  await userEvent.keyboard("{Meta>}{ArrowDown}{/Meta}!{Meta>}{Enter}{/Meta}");
+  await userEvent.keyboard(`${documentEnd}!${submitComment}`);
   expect(onSubmit).toHaveBeenCalledWith("**Refused**\n\ntyped since!");
 });
 
@@ -173,9 +174,9 @@ test.each([
   render(<Page initial={markdown} />);
   await userEvent.click(field());
   // A letter in and out again: the text goes through the editor and back.
-  await userEvent.keyboard("{Meta>}{ArrowUp}{/Meta}x");
+  await userEvent.keyboard(`${documentStart}x`);
   await expect.poll(draft).not.toBe(markdown);
-  await userEvent.keyboard("{Backspace}{Meta>}{Enter}{/Meta}");
+  await userEvent.keyboard(`{Backspace}${submitComment}`);
   expect(onSubmit).toHaveBeenCalledWith(markdown);
 });
 

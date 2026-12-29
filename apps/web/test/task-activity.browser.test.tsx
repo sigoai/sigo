@@ -10,6 +10,7 @@ import { userEvent } from "vitest/browser";
 
 import { clearAllTaskCommentDrafts } from "../src/features/tasks/task-comment-drafts.ts";
 import { MEMBERS, NOW, makeComment } from "../src/features/tasks/task-list-test-fixture.tsx";
+import { MOD } from "./browser-keys.ts";
 import { TASK, openTask } from "./task-activity-fixture.tsx";
 
 import "../src/styles.css";
@@ -22,7 +23,6 @@ afterEach(() => {
   clearAllTaskCommentDrafts("https://api.sigo.sh");
 });
 
-const MOD = navigator.userAgent.includes("Mac") ? "Meta" : "Control";
 const TALK = [
   makeComment({ id: "c-1", body: "Only Safari 17 is affected." }),
   makeComment({

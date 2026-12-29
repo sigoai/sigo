@@ -11,6 +11,7 @@ import {
   type CommentReferences,
 } from "../src/features/comments/comment-references.ts";
 import { taskLink } from "../src/features/workspaces/workspaces-links.ts";
+import { redo, submitComment, undo } from "./browser-keys.ts";
 
 import "../src/styles.css";
 
@@ -148,11 +149,11 @@ test("the keys choose a person, and Enter and Esc belong to the list while it is
   await userEvent.click(field());
   expect(options()).toEqual([]);
 
-  // Command Enter does not post a name that is half written.
-  await write("{End} @le{Meta>}{Enter}{/Meta}");
+  // Cmd+Enter or Ctrl+Enter does not post a name that is half written.
+  await write(`{End} @le${submitComment}`);
   expect(onSubmit).not.toHaveBeenCalled();
   expect(draft()).toBe("@ [@Leen](sigo://member/leen)");
-  await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
+  await userEvent.keyboard(submitComment);
   expect(onSubmit.mock.calls).toEqual([["@ [@Leen](sigo://member/leen)"]]);
 });
 
@@ -212,7 +213,7 @@ test("a typed key becomes a link when it is complete, and Undo takes only the li
   await userEvent.keyboard(",");
   expect(draft()).toBe("See [PAY-12](sigo://task/task-12),");
 
-  await userEvent.keyboard("{Meta>}z{/Meta}");
+  await userEvent.keyboard(undo);
   expect(draft()).toBe("See PAY-12,");
   await userEvent.keyboard(" and");
   expect(draft()).toBe("See PAY-12, and");
@@ -220,13 +221,13 @@ test("a typed key becomes a link when it is complete, and Undo takes only the li
 
 test("a key at the end is a link in what is posted, but not one in code or without a Task", async () => {
   render(<Page />);
-  await write("PAY-99 `PAY-12` UTF-8 pay-1{Meta>}{Enter}{/Meta}");
+  await write(`PAY-99 \`PAY-12\` UTF-8 pay-1${submitComment}`);
   expect(onSubmit.mock.calls).toEqual([["PAY-99 `PAY-12` UTF-8 [PAY-1](sigo://task/task-1)"]]);
 });
 
 test("a link that Undo took back does not return when the text is posted", async () => {
   render(<Page />);
-  await write("PAY-12,{Meta>}z{/Meta} but PAY-12, and PAY-1{Meta>}{Enter}{/Meta}");
+  await write(`PAY-12,${undo} but PAY-12, and PAY-1${submitComment}`);
   expect(onSubmit.mock.calls).toEqual([
     ["PAY-12, but [PAY-12](sigo://task/task-12), and [PAY-1](sigo://task/task-1)"],
   ]);
@@ -234,7 +235,7 @@ test("a link that Undo took back does not return when the text is posted", async
 
 test("a link that Redo makes again is posted", async () => {
   render(<Page />);
-  await write("PAY-12,{Meta>}z{/Meta}{Meta>}{Shift>}z{/Shift}{/Meta}{Meta>}{Enter}{/Meta}");
+  await write(`PAY-12,${undo}${redo}${submitComment}`);
   expect(onSubmit.mock.calls).toEqual([["[PAY-12](sigo://task/task-12),"]]);
 });
 
