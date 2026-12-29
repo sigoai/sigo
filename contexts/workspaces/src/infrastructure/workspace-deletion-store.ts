@@ -75,12 +75,7 @@ function deletedView(db: WorkspacesDatabase, ownerAccountId: string, where: SQL 
     );
 }
 
-type DeletedRow = Pick<
-  typeof workspaces.$inferSelect,
-  "id" | "name" | "key" | "color" | "deletedAt"
-> & {
-  readonly memberCount: number;
-};
+type DeletedRow = Awaited<ReturnType<typeof deletedView>>[number];
 
 function toDeletedWorkspace(row: DeletedRow): DeletedWorkspace {
   const { deletedAt } = row;
