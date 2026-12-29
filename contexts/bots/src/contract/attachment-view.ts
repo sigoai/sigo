@@ -81,13 +81,18 @@ export const ATTACHMENT_OVER_SIZE: string = `This is over ${MEGABYTES} MB. Choos
 /** Under all of them. */
 export const TOO_MANY_ATTACHMENTS: string = `A message takes up to ${String(MAX_MESSAGE_ATTACHMENTS)} attachments.`;
 
-/** Under all of them, while the words answer something: an answer takes no image. */
-export const IMAGES_NOT_WITH_AN_ANSWER =
-  "Images do not go with an answer. They wait for your next message.";
+/** Under all of them, while the words answer something: an answer takes nothing with it. */
+export const ATTACHMENTS_NOT_WITH_AN_ANSWER =
+  "Attachments do not go with an answer. They wait for your next message.";
 
 /** Under all of them. `waiting`: Send was pressed, and the message goes when they are there. */
-export function uploadingImages(count: number, waiting: boolean): string {
-  const uploading = `Uploading ${String(count)} ${count === 1 ? "image" : "images"}`;
+export function uploadingAttachments(
+  { images, files }: { readonly images: number; readonly files: number },
+  waiting: boolean,
+): string {
+  const count = images + files;
+  const kind = files === 0 ? "image" : images === 0 ? "file" : "attachment";
+  const uploading = `Uploading ${String(count)} ${kind}${count === 1 ? "" : "s"}`;
   return waiting ? `${uploading}. It is sent when that is done.` : uploading;
 }
 

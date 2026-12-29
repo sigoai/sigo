@@ -284,6 +284,59 @@ test("pictures are pasted, dropped and picked in the message field, and go when 
   });
 });
 
+test("files are pasted, dropped and picked in the message field, and the Bot reads the one that was sent", async ({
+  browser,
+  page,
+}) => {
+  await withIris(browser, page, async ({ bot, state }) => {
+    const field = page.getByRole("textbox", { name: "Message Iris" });
+    const send = page.getByRole("button", { name: "Send", exact: true });
+    const tray = page.locator('[data-slot="bot-attachment-tray"]');
+    const uploading = tray.getByText(/^Uploading/);
+    const file = (name: string, type: string, data: Buffer) => ({ name, type, data });
+    const log = Buffer.from("GET /pay 200\nGET /pay 502 upstream closed\n");
+
+    // Pasted, and named like a picture: only the computer knows better.
+    await hand(field, "paste", [file("shot.png", "image/png", Buffer.from("not a picture"))]);
+    await expect(tray.getByText("13 B")).toBeVisible();
+    await expect(tray.getByRole("img")).toHaveCount(0);
+
+    const notice = page.getByText("Drop to add to your message");
+    const dropped = [file("trace.zip", "application/zip", Buffer.from("PK\u0003\u0004"))];
+    await hand(page.locator('[data-slot="attachment-drop-area"]'), "dragover", dropped);
+    await expect(page.getByText("Up to 10 images and files, 20 MB each")).toBeVisible();
+    await hand(notice, "drop", dropped);
+
+    const pick = async (name: string, buffer: Buffer) => {
+      await page.getByRole("button", { name: "Message actions" }).click();
+      const choosing = page.waitForEvent("filechooser");
+      await page.getByRole("menuitem", { name: "Add file\u2026" }).click();
+      await (await choosing).setFiles({ name, mimeType: "", buffer });
+    };
+    await pick("video.mov", Buffer.alloc(20 * 1024 * 1024 + 1));
+    await expect(tray.getByText("This is over 20 MB. Choose a smaller one.")).toBeVisible();
+    await tray.getByRole("button", { name: "Remove video.mov" }).click();
+    await pick("app.log", log);
+    await expect(tray.getByRole("group", { name: "3 attachments" })).toBeVisible();
+    await expect(uploading).toBeHidden();
+    await shoot(page, "uploading");
+    // One file on the disk for each: nothing smaller is made of a file.
+    await expect.poll(() => kept(state, bot.id).length).toBe(3);
+
+    await field.fill("Read the file");
+    await send.click();
+    await expect(tray).toBeHidden();
+    const rows = page.locator('[data-slot="message-file"]');
+    await expect(rows).toHaveCount(3);
+    await expect(page.getByRole("button", { name: "Save shot.png" })).toBeVisible();
+    const saving = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Save app.log" }).click();
+    expect(readFileSync(await (await saving).path()).equals(log)).toBe(true);
+    // The Bot called its tool with the ID that it was given.
+    await expect(page.getByText("GET /pay 502 upstream closed")).toBeVisible({ timeout: 60_000 });
+  });
+});
+
 test("a picture that the owner removes leaves its place with the reason on every device", async ({
   browser,
   page,

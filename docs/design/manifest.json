@@ -16852,17 +16852,7 @@
         "component": "apps/web/src/ui/bot-attachment-tray.tsx#BotAttachmentTray"
       },
       "status": "partial",
-      "fixture": "gallery:bot-attachment-tray",
-      "exceptions": [
-        {
-          "state": {
-            "state": "uploading|tooBig"
-          },
-          "what": "The file beside the pictures is a picture",
-          "reason": "The message field takes images only until files are built",
-          "ticket": "SIGO-1508"
-        }
-      ]
+      "fixture": "gallery:bot-attachment-tray"
     },
     {
       "board": "BotAttachments",
@@ -16898,17 +16888,7 @@
         "component": "apps/mobile/src/bots/bot-picture-tray.tsx#BotPictureTray"
       },
       "status": "partial",
-      "fixture": "mobile-gallery:BotPictureTray",
-      "exceptions": [
-        {
-          "state": {
-            "state": "uploading|tooBig"
-          },
-          "what": "The file beside the pictures is a picture",
-          "reason": "The message field takes images only until files are built",
-          "ticket": "SIGO-1508"
-        }
-      ]
+      "fixture": "mobile-gallery:BotPictureTray"
     },
     {
       "board": "BotAttachments",
@@ -16957,17 +16937,7 @@
         "component": "apps/mobile/src/bots/bot-picture-tray.tsx#BotPictureTray"
       },
       "status": "partial",
-      "fixture": "manual:verify-mobile",
-      "exceptions": [
-        {
-          "state": {
-            "state": "uploading|tooBig"
-          },
-          "what": "The file beside the pictures is a picture",
-          "reason": "The message field takes images only until files are built",
-          "ticket": "SIGO-1508"
-        }
-      ]
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "BotAttachments",
@@ -17053,17 +17023,15 @@
           "state": {
             "state": "plus"
           },
-          "what": "Add file… is left out, and the skills of the Bot stand under a line",
-          "reason": "Files are built with SIGO-1508 (decision 0237); the menu has offered the skills since before the board",
-          "ticket": "SIGO-1508"
+          "what": "The skills of the Bot stand under a line",
+          "reason": "The menu has offered them since before the board"
         },
         {
           "state": {
             "state": "drop"
           },
-          "what": "The second line says images, not images and files; the first is 18px, not 17px",
-          "reason": "Until files are built (decision 0237). 18px is the nearest text size of the tokens",
-          "ticket": "SIGO-1508"
+          "what": "The first line is 18px, not 17px",
+          "reason": "18px is the nearest text size of the tokens"
         }
       ]
     },
@@ -17184,19 +17152,10 @@
         },
         {
           "state": {
-            "state": "uploading|tooBig"
-          },
-          "what": "The file beside the pictures is a picture",
-          "reason": "The message field takes images only until files are built",
-          "ticket": "SIGO-1508"
-        },
-        {
-          "state": {
             "state": "plus"
           },
-          "what": "The ways to add one are the menu of the system on iOS and a sheet on Android, without Choose a file",
-          "reason": "The same as in the chat with an agent. Files come with SIGO-1508.",
-          "ticket": "SIGO-1508"
+          "what": "The ways to add one are the menu of the system on iOS and a sheet on Android",
+          "reason": "The same as in the chat with an agent"
         }
       ]
     },
@@ -17280,19 +17239,10 @@
         },
         {
           "state": {
-            "state": "uploading|tooBig"
-          },
-          "what": "The file beside the pictures is a picture",
-          "reason": "The message field takes images only until files are built",
-          "ticket": "SIGO-1508"
-        },
-        {
-          "state": {
             "state": "plus"
           },
-          "what": "The ways to add one are the menu of the system on iOS and a sheet on Android, without Choose a file",
-          "reason": "The same as in the chat with an agent. Files come with SIGO-1508.",
-          "ticket": "SIGO-1508"
+          "what": "The ways to add one are the menu of the system on iOS and a sheet on Android",
+          "reason": "The same as in the chat with an agent"
         }
       ]
     },

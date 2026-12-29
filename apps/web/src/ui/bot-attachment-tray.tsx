@@ -2,18 +2,20 @@ import {
   MAX_ATTACHMENT_BYTES,
   MAX_MESSAGE_ATTACHMENTS,
   attachmentSize,
-  uploadingImages,
+  cutAttachmentName,
+  uploadingAttachments,
 } from "@sigo/bots/contract";
-import { X } from "lucide-react";
+import { File as FileIcon, X } from "lucide-react";
 import { useState, type DragEvent, type ReactNode } from "react";
 
 import { CannotSeeImages } from "./cannot-see-images.tsx";
 import { FileImage } from "./chat-composer-images.tsx";
+import { transferFiles } from "./lib/transfer-files.ts";
 import { cn } from "./lib/utils.ts";
-import type { ComposerImage } from "./use-composer-images.ts";
+import { isImage, type ComposerImage } from "./use-composer-images.ts";
 
-// What stands above the message field of a Bot (BotAttachments board, decision 0237): each image with its own way out,
-// and one in trouble says why in its own place.
+// What stands above the message field of a Bot (BotAttachments board, decision 0237): each image and file with its own way
+// out, and one in trouble says why in its own place.
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line-focus";
 const SMALL_BUTTON = cn(
@@ -21,11 +23,15 @@ const SMALL_BUTTON = cn(
   FOCUS,
 );
 
+/** As many characters as a file has room for. */
+const NAME = 28;
+
 export interface BotAttachmentTrayProps {
+  /** Images, and other files. */
   readonly images: readonly ComposerImage[];
-  /** While the computer is offline the images wait, and nothing about them can be tried again. */
+  /** While the computer is offline they wait, and nothing about them can be tried again. */
   readonly online: boolean;
-  /** Send was pressed, and the message waits for its images. */
+  /** Send was pressed, and the message waits for them. */
   readonly waiting: boolean;
   /** What is true of all of them, such as that there are too many. */
   readonly problem: string | undefined;
@@ -44,9 +50,13 @@ export function BotAttachmentTray({
   onRemove,
   onRetry,
 }: BotAttachmentTrayProps) {
-  const uploading = online ? images.filter(({ state }) => state === "uploading").length : 0;
+  const uploading = online ? images.filter(({ state }) => state === "uploading") : [];
+  const pictures = uploading.filter(isImage).length;
   const note =
-    (!waiting && problem) || (uploading > 0 ? uploadingImages(uploading, waiting) : problem);
+    (!waiting && problem) ||
+    (uploading.length > 0
+      ? uploadingAttachments({ images: pictures, files: uploading.length - pictures }, waiting)
+      : problem);
   if (images.length === 0 && !note) return null;
   return (
     <div data-slot="bot-attachment-tray" className="flex-none px-3 pt-3">
@@ -57,7 +67,7 @@ export function BotAttachmentTray({
           className="flex flex-wrap gap-2"
         >
           {images.map((image) => (
-            <TrayImage
+            <TrayItem
               key={image.id}
               image={image}
               online={online}
@@ -82,7 +92,8 @@ export function BotAttachmentTray({
   );
 }
 
-function TrayImage({
+/** A picture is its thumbnail; a file is wider, with its name and size. */
+function TrayItem({
   image,
   online,
   onRemove,
@@ -93,7 +104,8 @@ function TrayImage({
   readonly onRemove: () => void;
   readonly onRetry: () => void;
 }) {
-  const name = image.file.name || "image";
+  const picture = isImage(image);
+  const name = image.file.name || (picture ? "image" : "file");
   // It is tried again by itself when the computer is back.
   const trouble = image.state === "unsaved" && (online || !image.again) ? image : undefined;
   const busy = online && image.state === "uploading";
@@ -102,24 +114,37 @@ function TrayImage({
       data-slot="bot-attachment-tray-item"
       className={cn(
         "relative h-14 flex-none rounded-row",
-        trouble ? "flex w-67 max-w-full items-center bg-fill-regular" : "w-14",
+        trouble || !picture ? "flex w-67 max-w-full items-center bg-fill-regular" : "w-14",
       )}
     >
-      <span className="relative block size-14 flex-none overflow-hidden rounded-row bg-surface-ground ring-[0.5px] ring-line">
-        <FileImage
-          file={image.file}
-          alt={name}
-          className={cn(
-            "block size-full object-cover object-top",
-            (busy || trouble) && "opacity-40",
-          )}
-        />
-      </span>
+      {picture ? (
+        <span className="relative block size-14 flex-none overflow-hidden rounded-row bg-surface-ground ring-[0.5px] ring-line">
+          <FileImage
+            file={image.file}
+            alt={name}
+            className={cn(
+              "block size-full object-cover object-top",
+              (busy || trouble) && "opacity-40",
+            )}
+          />
+        </span>
+      ) : (
+        <span className="grid w-11 flex-none place-items-center text-fg-muted">
+          <FileIcon
+            aria-hidden="true"
+            className={cn("size-5", busy && "opacity-40")}
+            strokeWidth={1.7}
+          />
+        </span>
+      )}
       {busy && (
         <span
           role="status"
           aria-label={`Uploading ${name}`}
-          className="pointer-events-none absolute inset-0 grid place-items-center"
+          className={cn(
+            "pointer-events-none absolute inset-y-0 left-0 grid place-items-center",
+            picture ? "w-14" : "w-11",
+          )}
         >
           <svg
             aria-hidden="true"
@@ -134,8 +159,23 @@ function TrayImage({
           </svg>
         </span>
       )}
+      {!picture && !trouble && (
+        <span title={name} className="flex min-w-0 flex-1 flex-col pr-5">
+          <bdi className="truncate text-body text-fg">{cutAttachmentName(name, NAME)}</bdi>
+          <span className="truncate text-label text-fg-muted">
+            {attachmentSize(image.file.size)}
+          </span>
+        </span>
+      )}
       {trouble && (
-        <span className="flex min-w-0 flex-1 items-center justify-between gap-2 pr-5 pl-3">
+        <span
+          title={name}
+          className={cn(
+            "flex min-w-0 flex-1 items-center justify-between gap-2 pr-5",
+            picture && "pl-3",
+          )}
+        >
+          {!picture && <bdi className="sr-only">{name}</bdi>}
           <span role="status" className="min-w-0 text-label text-pretty text-fg">
             {trouble.problem}
           </span>
@@ -177,7 +217,7 @@ export function AttachmentDropArea({
   children,
 }: {
   /** Without it nothing is taken now. */
-  readonly onFiles: ((files: readonly File[]) => void) | undefined;
+  readonly onFiles: ((files: readonly File[], folder: boolean) => void) | undefined;
   readonly children: ReactNode;
 }) {
   const [over, setOver] = useState(false);
@@ -197,7 +237,8 @@ export function AttachmentDropArea({
         if (!hasFiles(event)) return;
         event.preventDefault();
         setOver(false);
-        onFiles?.([...event.dataTransfer.files]);
+        const { files, folder } = transferFiles(event.dataTransfer);
+        onFiles?.(files, folder);
       }}
     >
       {children}
@@ -219,7 +260,7 @@ export function DropNotice({ onLeave }: { readonly onLeave: () => void }) {
     >
       <p className="m-0 text-title-lg font-semibold text-fg">Drop to add to your message</p>
       <p className="m-0 mt-1 text-body text-fg-muted">
-        {`Up to ${String(MAX_MESSAGE_ATTACHMENTS)} images, ${attachmentSize(MAX_ATTACHMENT_BYTES)} each`}
+        {`Up to ${String(MAX_MESSAGE_ATTACHMENTS)} images and files, ${attachmentSize(MAX_ATTACHMENT_BYTES)} each`}
       </p>
     </div>
   );

@@ -1,9 +1,17 @@
 import { createStore, type StoreApi } from "@sigo/state";
 
-// The pictures that wait in a message field, for a chat with an agent or with a Bot. Each one uploads as soon as it is
-// added. A tray is no part of a page, so an upload and a message that waits for it go on when the person leaves.
+// The pictures that wait in a message field, for a chat with an agent or with a Bot, which takes other files the same
+// way. Each one uploads as soon as it is added. A tray is no part of a page, so an upload and a message that waits for it go on when the person leaves.
 
-/** A picture that the person picked. */
+/** What a computer takes as a picture. A phone also has others, such as HEIC. */
+export const PICTURE_TYPES: ReadonlySet<string> = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+]);
+
+/** A picture, or another file, that the person picked. */
 export interface PickedPicture {
   /** For the thumbnail. */
   readonly uri: string;
@@ -22,7 +30,13 @@ export interface PictureProblem {
 }
 
 /** What the destination calls the saved picture, for the message that takes it; or why it was not saved. */
-export type PictureUploadResult = { readonly savedAs: string } | PictureProblem;
+export type PictureUploadResult = SavedAs | PictureProblem;
+
+interface SavedAs {
+  readonly savedAs: string;
+  /** What its bytes are, from a destination that takes other files too and has read them. */
+  readonly isImage?: boolean;
+}
 
 /** Where the pictures of a message go. */
 export interface PictureDestination {
@@ -46,7 +60,7 @@ interface AddedPicture {
   readonly picked: PickedPicture;
 }
 /** A picture that is there. */
-export type SavedPicture = AddedPicture & { readonly state: "saved"; readonly savedAs: string };
+export type SavedPicture = AddedPicture & SavedAs & { readonly state: "saved" };
 export type TrayPicture =
   /** On its way, or waiting until the destination can be reached. */
   | (AddedPicture & { readonly state: "uploading" })
@@ -89,6 +103,12 @@ export interface PictureTray {
   readonly clear: () => void;
 }
 
+/** Whether it is shown as a picture. Its type is what the phone says, until the destination has read its bytes. */
+export function isImage(picture: TrayPicture): boolean {
+  const known = picture.state === "saved" ? picture.isImage : undefined;
+  return known ?? PICTURE_TYPES.has(picture.picked.mediaType);
+}
+
 const isSaved = (picture: TrayPicture): picture is SavedPicture => picture.state === "saved";
 
 export function createPictureTray(): PictureTray {
@@ -129,7 +149,7 @@ export function createPictureTray(): PictureTray {
     void started.end.then((end) => {
       if (uploads.get(id) === started) uploads.delete(id);
       if (typeof end === "string") return;
-      if ("savedAs" in end) put({ ...picture, state: "saved", savedAs: end.savedAs });
+      if ("savedAs" in end) put({ ...picture, ...end, state: "saved" });
       else put({ ...picture, ...end, state: "unsaved" });
     });
   }

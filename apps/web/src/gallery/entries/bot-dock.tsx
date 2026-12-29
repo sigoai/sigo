@@ -7,7 +7,6 @@ export const NO_IMAGES: MessageImages = {
   tray: null,
   some: false,
   waiting: false,
-  accept: "image/png",
   onAdd: () => false,
 };
 

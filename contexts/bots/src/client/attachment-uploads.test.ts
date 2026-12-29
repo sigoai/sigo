@@ -1,5 +1,5 @@
 import { BotsService, DaemonRpcError, DOMAIN_CODES, StatusCode } from "@sigo/daemon-protocol";
-import { serveTestRpc } from "@sigo/daemon-protocol/testing";
+import { createFakeRpcClient, serveTestRpc } from "@sigo/daemon-protocol/testing";
 import { expect, test, vi } from "vitest";
 
 import { attachmentUploads } from "../client.ts";
@@ -28,7 +28,9 @@ async function computer() {
           name,
           mediaType: "image/png",
           size: 4,
-          kind: { case: "image", value: { width: 1, height: 1 } },
+          kind: name.endsWith(".log")
+            ? { case: "file", value: {} }
+            : { case: "image", value: { width: 1, height: 1 } },
           bytes: { case: "kept", value: {} },
         },
       };
@@ -48,11 +50,19 @@ test("two are on their way at once, and the bytes of the next one are not read b
   await vi.waitFor(() => expect(put).toHaveLength(2));
   expect(files[2]?.read).not.toHaveBeenCalled();
   put[0]?.answer();
-  await expect(results[0]).resolves.toEqual({ savedAs: "att_a.png" });
+  await expect(results[0]).resolves.toEqual({ savedAs: "att_a.png", isImage: true });
   await vi.waitFor(() => expect(put).toHaveLength(3));
   put[1]?.answer();
   put[2]?.answer();
   await expect(Promise.all(results)).resolves.toHaveLength(3);
+});
+
+test("the computer says whether it is a picture, whatever its name is", async () => {
+  const { put, uploads } = await computer();
+  const result = uploads.upload(file("app.log"), signal(), "a");
+  await vi.waitFor(() => expect(put).toHaveLength(1));
+  put[0]?.answer();
+  await expect(result).resolves.toEqual({ savedAs: "att_a", isImage: false });
 });
 
 test("one that fails says why, and whether another try can go better", async () => {
@@ -69,6 +79,35 @@ test("one that fails says why, and whether another try can go better", async () 
     again: false,
   });
   expect(put).toHaveLength(1);
+});
+
+test("a connection that is cut costs one more try, under the same operation", async () => {
+  const tried: unknown[] = [];
+  let cuts = 1;
+  const rpc = createFakeRpcClient(({ input }) => {
+    tried.push(input["target"]);
+    if (cuts-- > 0) throw new Error("Stream reset.");
+    return {
+      attachment: {
+        id: "att_a",
+        name: "app.log",
+        mediaType: "application/octet-stream",
+        size: 4,
+        kind: { case: "file", value: {} },
+        bytes: { case: "kept", value: {} },
+      },
+    };
+  });
+  const uploads = attachmentUploads(rpc, PLACE, "Mac mini");
+  const log = file("app.log");
+  await expect(uploads.upload(log, signal(), "a")).resolves.toMatchObject({ savedAs: "att_a" });
+  expect(tried).toHaveLength(2);
+  expect(tried[1]).toEqual(tried[0]);
+
+  cuts = 2;
+  const failed = { problem: "Not added.", again: true };
+  await expect(uploads.upload(log, signal(), "b")).resolves.toEqual(failed);
+  expect(tried).toHaveLength(4);
 });
 
 test("one that was taken out while it was on its way is deleted when it arrives", async () => {

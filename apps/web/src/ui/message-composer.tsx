@@ -1,4 +1,4 @@
-import { ImagePlus, Plus, X } from "lucide-react";
+import { File as FileIcon, ImagePlus, Plus, X } from "lucide-react";
 import { useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
 import { ComposerSendButton, ComposerStopButton } from "./chat-composer-buttons.tsx";
@@ -16,10 +16,12 @@ import {
   COMPOSER_TEXT_CLASS,
 } from "./lib/composer-look.ts";
 import { isComposingKey } from "./lib/composing-key.ts";
+import { IMAGE_TYPES } from "./lib/image-types.ts";
 import { thinScrollPointer } from "./lib/thin-scroll.ts";
+import { transferFiles } from "./lib/transfer-files.ts";
 import { cn } from "./lib/utils.ts";
 
-/** Images that go with the words. */
+/** Images and files that go with the words. */
 type MessageImages = {
   /** They stand above the field. */
   tray: ReactNode;
@@ -27,10 +29,8 @@ type MessageImages = {
   some: boolean;
   /** Send was pressed, and the message waits for them: its words stay as they are until it goes. */
   waiting: boolean;
-  /** For the file picker. */
-  accept: string;
-  /** Pasted or picked; returns whether there was an image. */
-  onAdd: (files: readonly File[]) => boolean;
+  /** Pasted or picked; returns whether there was anything. `folder`: one was left out. */
+  onAdd: (files: readonly File[], folder?: boolean) => boolean;
 };
 
 type MessageComposerProps = {
@@ -90,7 +90,8 @@ function MessageComposer({
 }: MessageComposerProps) {
   const [internalDraft, setInternalDraft] = useState("");
   const ownRef = useRef<HTMLTextAreaElement>(null);
-  const picker = useRef<HTMLInputElement>(null);
+  const imagePicker = useRef<HTMLInputElement>(null);
+  const filePicker = useRef<HTMLInputElement>(null);
   const input = inputRef ?? ownRef;
   const isControlled = value !== undefined;
   const draft = isControlled ? value : internalDraft;
@@ -169,10 +170,16 @@ function MessageComposer({
               }}
             >
               {images && (
-                <DropdownMenuItem onSelect={() => picker.current?.click()}>
-                  <ImagePlus aria-hidden="true" strokeWidth={1.5} />
-                  Add image…
-                </DropdownMenuItem>
+                <>
+                  <DropdownMenuItem onSelect={() => imagePicker.current?.click()}>
+                    <ImagePlus aria-hidden="true" strokeWidth={1.5} />
+                    Add image…
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => filePicker.current?.click()}>
+                    <FileIcon aria-hidden="true" strokeWidth={1.5} />
+                    Add file…
+                  </DropdownMenuItem>
+                </>
               )}
               {images && actions && <DropdownMenuSeparator />}
               {actions}
@@ -180,17 +187,10 @@ function MessageComposer({
           </DropdownMenu>
         )}
         {images && (
-          <input
-            ref={picker}
-            type="file"
-            accept={images.accept}
-            multiple
-            hidden
-            onChange={({ target }) => {
-              images.onAdd([...(target.files ?? [])]);
-              target.value = "";
-            }}
-          />
+          <>
+            <FilePicker ref={imagePicker} accept={IMAGE_TYPES.join(",")} onPick={images.onAdd} />
+            <FilePicker ref={filePicker} onPick={images.onAdd} />
+          </>
         )}
         <label className={COMPOSER_FIELD_CLASS}>
           <span className="sr-only">{`Message ${name}`}</span>
@@ -201,7 +201,9 @@ function MessageComposer({
             disabled={disabled}
             readOnly={waiting}
             onPaste={(event) => {
-              if (!waiting && images?.onAdd([...event.clipboardData.files])) event.preventDefault();
+              if (waiting || !images) return;
+              const { files, folder } = transferFiles(event.clipboardData);
+              if (images.onAdd(files, folder)) event.preventDefault();
             }}
             onChange={(event) => updateDraft(event.target.value)}
             onKeyDown={onKeyDown}
@@ -221,6 +223,31 @@ function MessageComposer({
         )}
       </div>
     </div>
+  );
+}
+
+/** Opens the panel of the system when it is clicked. Without `accept` it offers every file. */
+function FilePicker({
+  ref,
+  accept,
+  onPick,
+}: {
+  ref: RefObject<HTMLInputElement | null>;
+  accept?: string;
+  onPick: (files: readonly File[]) => void;
+}) {
+  return (
+    <input
+      ref={ref}
+      type="file"
+      accept={accept}
+      multiple
+      hidden
+      onChange={({ target }) => {
+        onPick([...(target.files ?? [])]);
+        target.value = "";
+      }}
+    />
   );
 }
 

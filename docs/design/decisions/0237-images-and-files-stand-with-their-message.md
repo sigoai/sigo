@@ -44,7 +44,7 @@ date: 2026-12-29
 
 - **Desktop and Web**: paste, drop, and `+` with `Add image…` and `Add file…`. The whole conversation takes what is dropped, not only the field, and says so while something is held over it. `Add file…` has no `@`, because `@` names a Bot or a Task here ([0225](./0225-a-calm-bot-chat-and-two-pages.md)).
 - **Phone**: `+` with `Photo library`, `Take a photo` and `Paste picture`, as in the chat of an agent, and `Choose a file`.
-- **Files come later than pictures** (step 5 of the ADR). Until then `Add file…` and `Choose a file` are left out, not shown as disabled, and the drop says `Up to 10 images, 20 MB each`.
+- **Files came later than pictures** (step 5 of the ADR, SIGO-1508). What a file is, the computer says once it has read the bytes: something that is only called a picture becomes a file in the field too.
 
 ### On a Task (amended 2026-12-30, SIGO-1509)
 
