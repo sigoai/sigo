@@ -542,8 +542,8 @@ jobs:
         run: pnpm build:test --filter=@sigo/web... --filter=@sigo/server... --filter=@sigo/relay-worker...
       - name: Require CLI cold-start budgets (p50 <= 5 ms, p99 <= 15 ms)
         run: node tooling/check/measure-cli-startup.mjs --warmup 1 --samples 100 --baseline auto --budget-p50 5 --budget-p99 15 target/x86_64-unknown-linux-musl/release/sigo
-      - name: Require cached completion median <= 5 ms
-        run: node --conditions=@sigo/source tooling/check/measure-cli-completion.mjs --baseline auto --budget-p50 5 target/x86_64-unknown-linux-musl/release/sigo
+      - name: Require cached completion median <= 4 ms over the launch floor
+        run: node --conditions=@sigo/source tooling/check/measure-cli-completion.mjs --baseline auto --delta-budget-p50 4 target/x86_64-unknown-linux-musl/release/sigo
       - name: Require Rust Host daemon start-to-hello budget (p95 <= 50 ms)
         run: >-
           node --conditions=@sigo/source tooling/check/measure-daemon-startup.mjs

@@ -257,12 +257,14 @@ CI runs the linkage, size, cold-start, and cached completion gates on `ubuntu-24
 ```sh
 node tooling/check/rust-binary-guard.mjs --binary target/release/sigo
 node tooling/check/measure-cli-startup.mjs target/release/sigo --budget-p50 5 --budget-p99 15 --warmup 1 --samples 100 --baseline auto
-node tooling/check/measure-cli-completion.mjs target/release/sigo --budget-p50 5 --baseline auto
+node tooling/check/measure-cli-completion.mjs target/release/sigo --delta-budget-p50 4 --baseline auto
 ```
 
 The binary guard rejects dynamic libraries outside the macOS allowlist, dynamic linkage on Linux, and executables over 15 MiB. From 13.5 MiB it also runs `cargo bloat`. Run `pnpm rust:bloat` for that analysis at any size; it builds into `target/bloat` and leaves the release executable untouched.
 
 When the trivial baseline executable launch floor exceeds 2 ms p50 (for example on macOS hosts with endpoint security agents), `--baseline auto` automatically applies the ADR-0072 paired-delta gate (`p50 <= 2 ms`, `p99 <= 10 ms` for startup).
+
+The completion gate always subtracts that floor, because the launch time of a shared runner varies more than the work of Sigo. A resource over its budget is measured once more, and fails only when it is over both times.
 
 Point Playwright CLI suites at a specific binary by setting `SIGO_TEST_CLI` (defaulting to `target/release/sigo` in `tooling/tests/host-daemon-fixture.ts`):
 

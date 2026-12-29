@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 let executableArg;
 let budgetMs = 50;
-let deltaBudgetMs = 5;
+let deltaBudgetMs = 4;
 let sampleCount = 30;
 let baselineArg;
 
@@ -49,7 +49,6 @@ const env = {
   SIGO_SERVICE_ORIGIN: scope.service,
 };
 const now = Date.now();
-const FLOOR_FALLBACK_THRESHOLD_MS = 2;
 
 function resolveBaseline(workDir) {
   if (!baselineArg) return undefined;
@@ -281,13 +280,10 @@ function measureLane({ args, expected }, baseline) {
   const median = percentile(samples, 0.5);
   const name = `${args[1]} (${args[0]}): p50=${median.toFixed(2)} ms, p95=${percentile(samples, 0.95).toFixed(2)} ms`;
   if (!baseline) return { line: `${name} (budget ${budgetMs} ms p50)`, over: median > budgetMs };
-  const floorP50 = percentile(floors, 0.5);
-  const floorText = `${name} | floor p50=${floorP50.toFixed(2)} ms`;
-  if (floorP50 <= FLOOR_FALLBACK_THRESHOLD_MS)
-    return { line: `${floorText} (budget ${budgetMs} ms p50)`, over: median > budgetMs };
+  // Launching anything takes longer on a slow runner, so only what Sigo adds counts.
   const deltaP50 = percentile(deltas, 0.5);
   return {
-    line: `${floorText} (> ${FLOOR_FALLBACK_THRESHOLD_MS} ms), paired delta p50=${deltaP50.toFixed(2)} ms (budget ${deltaBudgetMs} ms p50)`,
+    line: `${name} | floor p50=${percentile(floors, 0.5).toFixed(2)} ms, paired delta p50=${deltaP50.toFixed(2)} ms (budget ${deltaBudgetMs} ms p50)`,
     over: deltaP50 > deltaBudgetMs,
   };
 }
