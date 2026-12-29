@@ -16408,8 +16408,21 @@
         "view": "reports|working|needsYou|failed|failedRestart|waitsModel|waitsComputer|waitsTurn|late|superseded|empty|condition|webhook|webhookUnsigned|webhookNew|off|offInterval|offFailures|offCondition|long|loading|loadingLong"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/routines/routine-detail.tsx#RoutineDetail"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "view": "failed|offFailures"
+          },
+          "what": "The computer supplies the reason and next step. A failed attempt offers Try again when available.",
+          "reason": "The failure does not identify a connector to reconnect.",
+          "ticket": "SIGO-1467"
+        }
+      ]
     },
     {
       "board": "DeskBotRoutine",
@@ -16428,8 +16441,21 @@
         "view": "reports|working|needsYou|failed|failedRestart|waitsModel|waitsComputer|waitsTurn|late|superseded|empty|condition|webhook|webhookUnsigned|webhookNew|off|offInterval|offFailures|offCondition|long|loading|loadingLong"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/routines/routine-detail.tsx#RoutineDetail"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-web",
+      "exceptions": [
+        {
+          "state": {
+            "view": "failed|offFailures"
+          },
+          "what": "The computer supplies the reason and next step. A failed attempt offers Try again when available.",
+          "reason": "The failure does not identify a connector to reconnect.",
+          "ticket": "SIGO-1467"
+        }
+      ]
     },
     {
       "board": "DeskBotRoutine",
@@ -16882,7 +16908,18 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "routineOpen"
+          },
+          "what": "The conversation shows the Bot reply and cards without a reply field.",
+          "reason": "Replies from the Web page follow in SIGO-1468.",
+          "ticket": "SIGO-1467"
+        }
+      ]
     },
     {
       "board": "DeskBotChat",
@@ -16897,7 +16934,18 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "routineOpen"
+          },
+          "what": "The conversation shows the Bot reply and cards without a reply field.",
+          "reason": "Replies from the Web page follow in SIGO-1468.",
+          "ticket": "SIGO-1467"
+        }
+      ]
     },
     {
       "board": "DeskBotChat",
@@ -16912,7 +16960,18 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-web",
+      "exceptions": [
+        {
+          "state": {
+            "state": "routineOpen"
+          },
+          "what": "The conversation shows the Bot reply and cards without a reply field.",
+          "reason": "Replies from the Web page follow in SIGO-1468.",
+          "ticket": "SIGO-1467"
+        }
+      ]
     },
     {
       "board": "DeskBotChat",
@@ -16927,7 +16986,18 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-web",
+      "exceptions": [
+        {
+          "state": {
+            "state": "routineOpen"
+          },
+          "what": "The conversation shows the Bot reply and cards without a reply field.",
+          "reason": "Replies from the Web page follow in SIGO-1468.",
+          "ticket": "SIGO-1467"
+        }
+      ]
     },
     {
       "board": "ChatComposer",

@@ -24,9 +24,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=reports / working / needsYou / failed / failedRestart / waitsModel / waitsComputer / waitsTurn / late / superseded / empty / condition / webhook / webhookUnsigned / webhookNew / off / offInterval / offFailures / offCondition / long / loading / loadingLong | desktop | not-started | 0 |
+| view=reports / working / needsYou / failed / failedRestart / waitsModel / waitsComputer / waitsTurn / late / superseded / empty / condition / webhook / webhookUnsigned / webhookNew / off / offInterval / offFailures / offCondition / long / loading / loadingLong | desktop | partial | 1 |
 | view=editWebhook / editWebhookSigned / editSchedule | desktop | not-started | 0 |
-| view=reports / working / needsYou / failed / failedRestart / waitsModel / waitsComputer / waitsTurn / late / superseded / empty / condition / webhook / webhookUnsigned / webhookNew / off / offInterval / offFailures / offCondition / long / loading / loadingLong | web | not-started | 0 |
+| view=reports / working / needsYou / failed / failedRestart / waitsModel / waitsComputer / waitsTurn / late / superseded / empty / condition / webhook / webhookUnsigned / webhookNew / off / offInterval / offFailures / offCondition / long / loading / loadingLong | web | partial | 1 |
 | view=editWebhook / editWebhookSigned / editSchedule | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskBotRoutine` into `docs/design/export/DeskBotRoutine/`, 2×, not committed):

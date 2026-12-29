@@ -68,6 +68,7 @@ export async function getRoutine(
   return {
     routine: decodeProtoRoutineSummary(resp.routine),
     hits: resp.hits.map(decodeProtoRoutineHit),
+    replayableWebhookAt: resp.replayableWebhookAt,
   };
 }
 

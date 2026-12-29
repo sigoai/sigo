@@ -325,7 +325,7 @@ function RoutinesRow({ environmentId, botId, enabled, onOpen }: PageRowProps) {
     <BotSettingsPageRow
       title={BOT_HOME_TITLES.routines}
       value={value}
-      disabled={!enabled}
+      disabled={!enabled && !data}
       data-slot="bot-routines-row"
       onOpen={() => onOpen({ page: "routines" })}
     />

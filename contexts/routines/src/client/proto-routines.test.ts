@@ -93,6 +93,7 @@ describe("proto-routines client", () => {
       nextScheduledWakeAt: 1_700_000_060_000,
     }));
     server.handleUnary(RoutinesService.method.getRoutine, () => ({
+      replayableWebhookAt: 1_700_000_000_000,
       routine: SAMPLE_ROUTINE_PROTO,
       hits: [
         {
@@ -180,6 +181,7 @@ describe("proto-routines client", () => {
       const detail = await getRoutine(rpc, {
         routineId: SAMPLE_ROUTINE_PROTO.id,
       });
+      expect(detail).toHaveProperty("replayableWebhookAt", 1_700_000_000_000);
       expect(detail).toMatchObject({
         hits: [{ id: "rout_112233445566", state: { kind: "reported", report: "All green" } }],
       });
