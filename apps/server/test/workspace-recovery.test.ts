@@ -191,6 +191,12 @@ test("the replacement branch skips every Task number reserved before the switch"
   expect((await pull(6, 1)).status).toBe(409);
   const next = await run({ type: "reserve", bindingId: switched.bindingId, minimum: 0 });
   expect(next).toMatchObject({ floor: candidate.taskNumberLimit });
+  const minimum = candidate.taskNumberLimit + 1;
+  const resumed = await run({ type: "reserve", bindingId: switched.bindingId, minimum });
+  expect(resumed).toMatchObject({
+    floor: minimum,
+    taskNumberLimit: z.object({ taskNumberLimit: z.int().positive() }).parse(next).taskNumberLimit,
+  });
   expect(await run({ type: "reserve", bindingId: id, minimum: 0 })).toBeNull();
   expect(await run({ ...op, type: "freeze" })).toBeNull();
 });
