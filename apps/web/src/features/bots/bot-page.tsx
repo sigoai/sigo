@@ -112,7 +112,8 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
   const { routine, setRoutine, conversations } = thread;
   const { bot, items, documents, decisionCards, activeTurn } = view;
   const lend = useBotLend(localTasks, { id: botId, name: bot?.name ?? "The Bot" });
-  const botFailed = !isLoading && (Boolean(failure) || !bot);
+  const pageFailure = failure ?? thread.linkFailure;
+  const botFailed = !isLoading && (Boolean(pageFailure) || !bot);
   const home = useBotHome(bot !== undefined, request);
   const cardsById = new Map(decisionCards.map((card) => [card.id, card]));
   const linked = decisionTarget(thread.decision, cardsById, localTasks, !canReadLive);
@@ -166,13 +167,16 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
     return (
       <BotPageLayout
         {...page}
-        label={botFailed ? botFailureTitle(failure ?? undefined) : "Loading Bot session"}
+        label={botFailed ? botFailureTitle(pageFailure) : "Loading Bot session"}
         title={null}
         home={botFailed ? undefined : home.open ? <BotHomeSkeleton /> : null}
         homeLabel={botFailed ? "Bot home" : "Loading Bot home"}
       >
         {botFailed ? (
-          <BotChatFailed failure={failure ?? undefined} onRetry={retry} />
+          <BotChatFailed
+            failure={pageFailure}
+            onRetry={thread.linkFailure && !failure ? thread.retryLink : retry}
+          />
         ) : (
           <BotChatLoading />
         )}

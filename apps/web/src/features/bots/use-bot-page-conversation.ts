@@ -18,7 +18,7 @@ export function useBotPageConversation(
     failure,
   } = controller;
   const routines = useBotRoutines(environmentId, botId, online);
-  const { conversations, pending } = useRoutineConversations(
+  const { conversations, pending, retry } = useRoutineConversations(
     environmentId,
     botId,
     online,
@@ -41,7 +41,18 @@ export function useBotPageConversation(
         ? hit.conversationId === card.conversationId
         : push === `routine:${hit.routineId}:${hit.turnId}`,
     );
-  const resolving = Boolean(online && push && !linked && (routines.isLoading || pending));
+  const unresolved = Boolean(push && !linked && taken !== push);
+  const resolving = unresolved && online && (routines.isLoading || pending);
+  const linkFailure =
+    unresolved && !resolving
+      ? {
+          title: "This Routine conversation did not load",
+          description: online
+            ? "Try again or open the Routine to check its history."
+            : "Reconnect the computer and try again.",
+          retryable: online,
+        }
+      : undefined;
   if (taken !== push && (!push || linked)) {
     setTaken(push);
     if (linked) setRoutine(linked);
@@ -49,7 +60,7 @@ export function useBotPageConversation(
 
   // Bot unread aggregates Main and Routine messages. Main advances only its own sequence.
   const latest =
-    online && !failure && !routine && !resolving && bot && bot.lastMessageSeq > bot.readSeq
+    online && !failure && !routine && !unresolved && bot && bot.lastMessageSeq > bot.readSeq
       ? bot.lastMessageSeq
       : undefined;
   const marked = useRef(0);
@@ -69,6 +80,11 @@ export function useBotPageConversation(
     setRoutine,
     conversations,
     resolving,
+    linkFailure,
+    retryLink: () => {
+      routines.invalidate();
+      retry();
+    },
     decision: linked ? undefined : decision,
     mainCards: decisionCards.filter(
       (card) =>

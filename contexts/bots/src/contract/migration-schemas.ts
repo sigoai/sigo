@@ -90,7 +90,7 @@ export const botReadArchivePagePlaintextSchema: z.ZodType<BotReadArchivePagePlai
   items: z.array(botConversationItemSchema),
 });
 
-const routineWindowSchema = z.object({
+const routineWindowSchema: z.ZodType<RoutineWindow> = z.object({
   scope: z.literal("routine"),
   id: conversationIdSchema,
   hitId: z.string().min(1).max(128),
@@ -173,7 +173,11 @@ export const botReadSnapshotPlaintextSchema: z.ZodType<BotReadSnapshotPlaintext>
         return false;
     }
     return (
-      value.items.every(ownsTurn) &&
+      value.items.every(
+        (item) =>
+          ownsTurn(item) &&
+          (item.kind !== "decision_card" || cards.get(item.cardId) === item.conversationId),
+      ) &&
       value.decisionCards.every(
         (card) => card.botId === value.bot.id && ids.has(card.conversationId) && ownsTurn(card),
       )

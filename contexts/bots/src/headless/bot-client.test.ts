@@ -517,6 +517,12 @@ test("keeps the unsigned webhook transcript and its decisions in their own snaps
     routineConversations: [window],
     decisionCards: [{ ...card, conversationId: id }],
   };
+  expect(() =>
+    parseBotReadSnapshot({
+      ...raw,
+      items: [{ ...item(4), kind: "decision_card", cardId: card.id }],
+    }),
+  ).toThrow(BotConversationError);
   const parsed = parseBotReadSnapshot(raw);
   expect(parsed).toEqual(raw);
   const target = targetForSnapshot();

@@ -43,12 +43,16 @@ export function useRoutineConversations(
   routines: readonly RoutineSummary[] | undefined,
 ): {
   readonly pending: boolean;
+  readonly retry: () => void;
   readonly conversations: readonly { readonly name: string; readonly hit: RoutineHit }[];
 } {
   const histories = useQueries({
     queries: (routines ?? []).map((routine) => historyOptions(client, botId, routine.id, online)),
   });
   return {
+    retry: () => {
+      for (const history of histories) void history.refetch();
+    },
     pending: histories.some((query) => query.isPending),
     conversations: histories.flatMap(({ data }) =>
       data ? data.hits.map((hit) => ({ name: data.routine.name, hit })) : [],

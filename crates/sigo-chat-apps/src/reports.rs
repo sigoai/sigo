@@ -71,6 +71,7 @@ impl Context {
         if reports.is_empty() {
             return Ok(());
         }
+        let _recording = connection.reporting.lock().await;
         let (account, bot) = (connection.id.clone(), connection.bot.clone());
         let host = std::sync::Arc::clone(&self.host);
         let pending = self
@@ -112,7 +113,6 @@ impl Context {
                     break;
                 }
                 let key = SendKey::reply(&notice.turn, index);
-                let _recording = connection.reporting.lock().await;
                 let sent = self
                     .send_direct(connection, &owner.chat, part, &key)
                     .await?;
