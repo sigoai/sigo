@@ -3,7 +3,7 @@
 # Component · EarlierVersions versions of a text (EarlierVersions)
 
 - Source: [EarlierVersions.dc.html](../EarlierVersions.dc.html)
-- Source hash: `sha256:1be25e6c90cbde37`
+- Source hash: `sha256:855c416a85c6179d`
 - Page title: Component · EarlierVersions versions of a text
 - Group: Shared components
 - Preview size: 336 × 620
@@ -202,9 +202,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Your text is safe. You can go on writing.”
 - “Retry”
 - “Earlier versions did not load”
-- “Nothing is lost. The versions are still there.”
+- “Sigo could not reach the service. Check your connection.”
 - “Older versions did not load”
-- “Nothing is lost.”
 - “Earlier versions need a connection”
 - “They appear by themselves when you are online again.”
 - “Update Sigo to see earlier versions”

@@ -276,6 +276,17 @@ export interface CollabSchemaMigrationResult {
 }
 
 export interface CollabRevisionPendingState {
+  readonly source:
+    | {
+        readonly cause: "restore";
+        readonly restoredFromId: string;
+        readonly restoredFromCreatedAt: number;
+      }
+    | {
+        readonly cause: "edit";
+        readonly restoredFromId: null;
+        readonly restoredFromCreatedAt: null;
+      };
   readonly startedAt: number | null;
   readonly dirty: boolean;
   readonly snapshotDirty: boolean;
@@ -285,4 +296,41 @@ export interface CollabRevisionPendingState {
   readonly lastEditAt: number | null;
   readonly lastEditorAccountId: string | null;
   readonly lastActivityAt: number | null;
+}
+
+export function writePendingSource(
+  tx: SqliteExecutor,
+  restore: { readonly id: string; readonly createdAt: number } | undefined,
+): void {
+  // A subsequent peer edit makes the pending content a new edit, not a pure restore.
+  if (restore) {
+    writeMeta(tx, "revision_source_id", restore.id);
+    writeMeta(tx, "revision_source_created_at", String(restore.createdAt));
+  } else {
+    tx.run(
+      "DELETE FROM collab_meta WHERE key IN ('revision_source_id', 'revision_source_created_at')",
+    );
+  }
+}
+
+export function readPendingRevision(tx: SqliteExecutor): CollabRevisionPendingState {
+  const id = readMeta(tx, "revision_source_id");
+  const createdAt = parseOptionalInt(readMeta(tx, "revision_source_created_at"));
+  return {
+    source:
+      id && createdAt !== null
+        ? { cause: "restore", restoredFromId: id, restoredFromCreatedAt: createdAt }
+        : { cause: "edit", restoredFromId: null, restoredFromCreatedAt: null },
+    startedAt: parseOptionalInt(readMeta(tx, "revision_started_at")),
+    dirty: readMeta(tx, "revision_dirty") === "1",
+    snapshotDirty: readMeta(tx, "snapshot_dirty") === "1",
+    compactionDirty: readMeta(tx, "compaction_dirty") === "1",
+    editors: parseEditorsJson(readMeta(tx, "revision_editors_json")),
+    editorNames: parseEditorNamesJson(readMeta(tx, "revision_editor_names_json")),
+    lastEditAt: parseOptionalInt(readMeta(tx, "revision_last_edit_at")),
+    lastEditorAccountId: readMeta(tx, "last_editor_account_id") ?? null,
+    lastActivityAt:
+      parseOptionalInt(readMeta(tx, "last_activity_at")) ??
+      parseOptionalInt(readMeta(tx, "revision_last_edit_at")),
+  };
 }

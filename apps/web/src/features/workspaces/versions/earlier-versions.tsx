@@ -17,6 +17,7 @@ interface PanelProps {
   readonly now: number;
   readonly current: { readonly at: number; readonly authorId: string | null };
   readonly state: ListState;
+  readonly failureReason?: string | null;
   readonly narrow: boolean;
   readonly onSelect: (id: string | null) => void;
   readonly onRetry: () => void;
@@ -31,6 +32,7 @@ export function EarlierVersions({
   now,
   current,
   state,
+  failureReason,
   narrow,
   onName,
   onSelect,
@@ -182,7 +184,7 @@ export function EarlierVersions({
               state === "failed" ? "Earlier versions did not load" : "Older versions did not load"
             }
           >
-            Nothing is lost. The versions are still there.
+            {failureReason ?? "Sigo could not reach the service. Check your connection."}
             <div>
               <Button type="button" onClick={onRetry}>
                 Retry

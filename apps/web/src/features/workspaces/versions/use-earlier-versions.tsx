@@ -6,6 +6,7 @@ import {
   restoreCollabRevision,
   type CollabDocumentSession,
 } from "@sigo/collab/client";
+import { queryKeys } from "@sigo/state/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
@@ -31,16 +32,24 @@ function restoreBlock(room: CollabDocumentSession | null, desktop: boolean) {
 
 type Restore = { id: string; undo: boolean };
 function failure(error: Error, undo: boolean) {
+  if (!(error instanceof CollabRevisionError) || error.status >= 500 || error.status === 408)
+    return (undo ? "Undo" : "Restore") + " was not confirmed. Check the text before trying again.";
   if (undo) return "Not undone. What was there before is still in the list.";
-  if (error instanceof CollabRevisionError) {
-    if (error.status === 413)
-      return "Not restored. The text would be over the 512 KB limit. Remove some content from it now, then restore again.";
-    if (error.status === 404)
-      return "This version is no longer kept. Choose another one from the list.";
-    if (error.status === 403) return "Not restored. Ask a member to restore it.";
-    return "Not restored. The text is as it was.";
-  }
-  return "The connection was lost. Check the text before trying again.";
+  if (error.status === 413)
+    return "Not restored. The text would be over the 512 KB limit. Remove some content from it now, then restore again.";
+  if (error.status === 404)
+    return "This version is no longer kept. Choose another one from the list.";
+  if (error.status === 403) return "Not restored. Ask a member to restore it.";
+  return "Not restored. The text is as it was.";
+}
+
+function loadFailure(error: Error) {
+  if (!(error instanceof CollabRevisionError))
+    return "Sigo could not reach the service. Check your connection.";
+  if (error.status === 401) return "Your session expired. Sign in again.";
+  if (error.status === 403) return "You no longer have access. Ask a Workspace owner for access.";
+  if (error.status === 404) return "This text is no longer available. Check the trash.";
+  return "The service could not load these versions. Try again in a moment.";
 }
 
 export function useEarlierVersions(
@@ -61,15 +70,14 @@ export function useEarlierVersions(
   } = useWorkspaceTasksSession();
   const api = { serviceOrigin, workspaceId: workspace.id, roomId, getToken: getAuthToken };
   const queryClient = useQueryClient();
-  const key = [
-    "service",
+  const key = queryKeys.service(
     serviceOrigin,
     "workspaces",
     workspace.id,
     "collab-rooms",
     roomId,
     "revisions",
-  ] as const;
+  );
   const [open, setOpen] = useState(false);
   const [overlay, setOverlay] = useState(false);
   const [selected, select] = useState<string | null>(null);
@@ -156,7 +164,7 @@ export function useEarlierVersions(
       setNotice({
         message: undo
           ? "The restore is undone"
-          : result.revision
+          : result.undoRevisionId
             ? "Restored the version from " + when
             : "Nothing to restore. This version is the same as now.",
         undoId: undo ? null : result.undoRevisionId,
@@ -192,7 +200,7 @@ export function useEarlierVersions(
   }
   const update =
     syncStatus === "upgrade-required" ||
-    [list.error, detail.error, previous.error, restore.error].some(
+    [list.error, detail.error, previous.error, restore.error, naming.error].some(
       (error) => error instanceof CollabRevisionError && error.status === 426,
     );
 
@@ -289,6 +297,7 @@ export function useEarlierVersions(
                         ? "more"
                         : "ready"
           }
+          failureReason={list.error ? loadFailure(list.error) : null}
           narrow={narrow}
           onName={canMutate ? nameVersion : undefined}
           onSelect={choose}

@@ -89,8 +89,8 @@ export class CollabRevisionStore {
   async recordRevision(input: RecordInput): Promise<CollabRevisionSummary | null> {
     this.ensureMigrated(() => input.now);
     const last = this.latest(input.roomId);
-    if (input.cause === "start") {
-      if (last) return last;
+    if (input.cause === "start" && last) return last;
+    if (!last && (input.cause === "start" || (input.cause === "edit" && !input.title?.trim()))) {
       const blocks = input.body.content ?? [];
       if (
         !blocks.length ||
@@ -102,7 +102,8 @@ export class CollabRevisionStore {
     if (last && !prior) throw new Error("Cannot load previous revision.");
     const changes = prior ? revisionChanges(prior, input) : null;
     if (
-      input.cause === "edit" &&
+      (input.cause === "edit" ||
+        (last?.cause === "restore" && last.restoredFromId === input.restoredFromId)) &&
       changes &&
       !changes.added &&
       !changes.deleted &&

@@ -188,9 +188,7 @@ export class RoomSnapshots {
     const content = revisionContent(doc, identity.entityType === "document");
     await host.recordRevision(identity, {
       ...content,
-      cause: "edit",
-      restoredFromId: null,
-      restoredFromCreatedAt: null,
+      ...pending.source,
       editorAccountIds: pending.editors,
       editorNames: pending.editorNames,
     });

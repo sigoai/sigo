@@ -162,6 +162,11 @@ test("Document history, live restore and Undo", async ({ browser }) => {
     await expect(preview).toContainText("Checks pass on staging.");
     await expect(preview).not.toContainText("Revised.");
     await captureDocumentDesign(page, "history");
+    await page.route("**/revisions/*/restore", (route) => route.fulfill({ status: 500 }), {
+      times: 1,
+    });
+    await page.getByRole("button", { name: "Restore this version" }).click();
+    await expect(page.getByText(/Restore was not confirmed/)).toBeVisible();
     // Let the peer edit the live body while the owner is still waiting for the HTTP response.
     let releaseResponse: () => void = () => undefined;
     const pending = new Promise<void>((resolve) => {
@@ -176,7 +181,7 @@ test("Document history, live restore and Undo", async ({ browser }) => {
       },
       { times: 1 },
     );
-    await page.getByRole("button", { name: "Restore this version" }).click();
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
     try {
       await expect(title(peer)).toHaveText("Checkout runbook");
       await expect(body(peer)).not.toContainText("Revised.");
@@ -200,7 +205,10 @@ test("Document history, live restore and Undo", async ({ browser }) => {
       parentId: null,
       projectId,
     });
+    await page.route("**/revisions/*/restore", (route) => route.abort(), { times: 1 });
     await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(page.getByText(/Undo was not confirmed/)).toBeVisible();
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
     await expect(title(peer)).toContainText("draft");
     await expect(body(peer)).toContainText("Revised.");
     await openVersions(peer);
@@ -217,10 +225,19 @@ test("Document history, live restore and Undo", async ({ browser }) => {
     const peerPreview = peer.getByRole("document", { name: "Version preview" });
     await expect(peerPreview.locator("h1 ins")).toContainText("draft");
     await expect(peerPreview.locator("p ins").filter({ hasText: "Revised" })).toBeVisible();
+    await peer.route("**/revisions/*/name", (route) => route.fulfill({ status: 426 }), {
+      times: 1,
+    });
+    await versions(peer).getByRole("button", { name: "Rename this version" }).click();
+    const peerName = versions(peer).getByRole("textbox", { name: "Name of this version" });
+    await peerName.fill("Renamed");
+    await peerName.press("Enter");
+    await expect(versions(peer)).toContainText("Update Sigo to see earlier versions");
     const reader = await openAuthedPage(guest.sessionToken, baseUrl.href);
     await reader.route("**/revisions", (route) => route.abort(), { times: 1 });
     await openVersions(reader);
     await expect(versions(reader)).toContainText("Earlier versions did not load");
+    await expect(versions(reader)).toContainText("Check your connection");
     await versions(reader).getByRole("button", { name: "Retry" }).click();
     await selectFirst(reader);
     await expect(reader.getByText(/Guests can look at versions/)).toBeVisible();

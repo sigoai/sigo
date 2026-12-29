@@ -329,6 +329,7 @@ export abstract class BaseCollabRoom<
             isPurged: () => this.purged,
             maxStateBytes: () => this.maxStateBytes(),
             now: () => this.now(),
+            scheduleAlarm: (now) => this.snapshots.scheduleAlarmForPendingWork(now),
             flushMarkdownSnapshotIfDirty: (now) => this.snapshots.flushIfDirty(now),
             recordRevision: (identity, record) => this.recordRevision(identity, record),
           },

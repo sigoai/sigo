@@ -58,6 +58,7 @@ function fixture(now = () => 10, idleMs = 100, owner: CollabRoomIdentity = ident
     maxStateBytes: () => COLLAB_MAX_STATE_BYTES,
     isPurged: () => false,
     now,
+    scheduleAlarm: async () => {},
     flushMarkdownSnapshotIfDirty: async () => {},
     recordRevision: (owner, input) => revisions.recordRevision({ ...owner, ...input, now: 10 }),
   };
@@ -268,3 +269,63 @@ it.each(["task-description", "project-brief", "document-body"])(
     }
   },
 );
+
+it("keeps Undo after committing even if history and snapshot writes fail", async () => {
+  const room = fixture(() => 150);
+  try {
+    await room.snapshots().recordStart();
+    const [start] = room.list();
+    if (!start) throw new Error("Expected a starting revision.");
+    room.edit(10);
+    const result = await restoreCollabRevision(
+      {
+        ...room.host,
+        async recordRevision(owner, input) {
+          if (input.cause === "restore") throw new Error("History unavailable.");
+          return room.host.recordRevision(owner, input);
+        },
+        async flushMarkdownSnapshotIfDirty() {
+          throw new Error("Snapshot unavailable.");
+        },
+      },
+      { revisionId: start.id, actorAccountId: "alice" },
+    );
+    if (!result.ok || !result.undoRevisionId) throw new Error("Expected an Undo target.");
+    expect(yDocToMarkdown(room.host.document)).toBe("Beta");
+    await room.snapshots().closePendingRevision(300);
+    expect(room.list()[0]).toMatchObject({ cause: "restore", restoredFromId: start.id });
+    await restoreCollabRevision(room.host, {
+      revisionId: result.undoRevisionId,
+      actorAccountId: "alice",
+    });
+    expect(yDocToMarkdown(room.host.document)).toBe("Be!ta");
+  } finally {
+    room.close();
+  }
+});
+
+it("keeps an empty pre-restore body and title as an Undo target", async () => {
+  const room = fixture();
+  try {
+    await room.snapshots().recordStart();
+    const [start] = room.list();
+    if (!start) throw new Error("Missing version.");
+    const { document } = room.host;
+    document.getXmlFragment(COLLAB_XML_FRAGMENT_NAME).delete(0, 1);
+    yDocSetTitle(document, "");
+    const result = await restoreCollabRevision(room.host, {
+      actorAccountId: "alice",
+      revisionId: start.id,
+    });
+    if (!result.ok || !result.undoRevisionId) throw new Error("Expected an Undo target.");
+    expect(yDocToMarkdown(document)).toBe("Beta");
+    await restoreCollabRevision(room.host, {
+      actorAccountId: "alice",
+      revisionId: result.undoRevisionId,
+    });
+    expect(yDocToMarkdown(document)).toBe("");
+    expect(yDocReadTitle(document)).toBe("");
+  } finally {
+    room.close();
+  }
+});

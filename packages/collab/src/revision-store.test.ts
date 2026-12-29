@@ -95,6 +95,7 @@ it("skips empty starts and identical edits and pages backward without duplicatin
   try {
     const store = new CollabRevisionStore(sqlite);
     await store.recordRevision({ ...edit("", 0), cause: "start" });
+    await store.recordRevision(edit("", 1));
     expect(store.listRevisions(roomId).revisions).toHaveLength(0);
     await store.recordRevision({ ...edit("1", 1), cause: "start" });
     for (let i = 1; i <= 51; i++) await store.recordRevision(edit(String(i), i));

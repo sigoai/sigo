@@ -24,6 +24,8 @@ import {
   parseSnapshotRow,
   parseUpdateLogRow,
   readMeta,
+  readPendingRevision,
+  writePendingSource,
   toUint8Array,
   writeMeta,
   type CollabRevisionPendingState,
@@ -270,6 +272,7 @@ export class CollabRoomStorage {
     readonly now: number;
     readonly schemaVersion?: number | undefined;
     readonly finishTaskEdit?: boolean;
+    readonly restore?: { readonly id: string; readonly createdAt: number };
     readonly descriptionConversion?: {
       readonly operationId: string;
       readonly receipt: DescriptionConversionReceipt;
@@ -283,6 +286,7 @@ export class CollabRoomStorage {
         input.actorAccountId,
         input.now,
       );
+      writePendingSource(tx, input.restore);
       if (input.finishTaskEdit) this.taskEdits.clear(tx);
       if (input.descriptionConversion) {
         const { operationId, receipt } = input.descriptionConversion;
@@ -402,19 +406,7 @@ export class CollabRoomStorage {
 
   readPendingState(): CollabRevisionPendingState {
     this.ensureMigrated();
-    return this.store.transaction((tx) => ({
-      startedAt: parseOptionalInt(readMeta(tx, "revision_started_at")),
-      dirty: readMeta(tx, "revision_dirty") === "1",
-      snapshotDirty: readMeta(tx, "snapshot_dirty") === "1",
-      compactionDirty: readMeta(tx, "compaction_dirty") === "1",
-      editors: parseEditorsJson(readMeta(tx, "revision_editors_json")),
-      editorNames: parseEditorNamesJson(readMeta(tx, "revision_editor_names_json")),
-      lastEditAt: parseOptionalInt(readMeta(tx, "revision_last_edit_at")),
-      lastEditorAccountId: readMeta(tx, "last_editor_account_id") ?? null,
-      lastActivityAt:
-        parseOptionalInt(readMeta(tx, "last_activity_at")) ??
-        parseOptionalInt(readMeta(tx, "revision_last_edit_at")),
-    }));
+    return this.store.transaction(readPendingRevision);
   }
 
   markSnapshotFlushed(now: number): void {
@@ -438,7 +430,9 @@ export class CollabRoomStorage {
       writeMeta(tx, "revision_dirty", "0");
       writeMeta(tx, "revision_editors_json", "[]");
       writeMeta(tx, "revision_editor_names_json", "{}");
-      tx.run("DELETE FROM collab_meta WHERE key='revision_started_at'");
+      tx.run(
+        "DELETE FROM collab_meta WHERE key IN ('revision_started_at', 'revision_source_id', 'revision_source_created_at')",
+      );
       writeMeta(tx, "last_revision_closed_at", String(now));
       return { editors, editorNames };
     });
