@@ -685,10 +685,14 @@ pub(crate) async fn invoke_coding_plan_cli(
     let child_pid = child.id();
 
     if let Some(mut stdin) = child.stdin.take() {
-        if adapter == "claude-agent-sdk" || adapter == "codex-app-server" {
-            let mut bytes = prompt.into_bytes();
-            bytes.push(b'\n');
-            let _ = stdin.write_all(&bytes).await;
+        let text = format!("{prompt}\n");
+        let input = match adapter {
+            "claude-agent-sdk" => Some(claude::user_message(&text)),
+            "codex-app-server" => Some(text),
+            _ => None,
+        };
+        if let Some(input) = input {
+            let _ = stdin.write_all(input.as_bytes()).await;
             let _ = stdin.shutdown().await;
         }
         drop(stdin);

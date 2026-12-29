@@ -20,6 +20,16 @@ Sigo Bots treat model access as orthogonal to the runtime environment: users can
 
 Each launch starts in a new private empty directory and keeps the login home. Sigo consumes a resume cursor before the CLI can change the session and saves the next cursor only after a successful step. The new cursor hash invalidates sessions created before these restrictions. CLI text stays private until the turn finishes. An unexpected tool event ends the turn, stops the process group and discards the answer and stderr. The Bot conversation continues to support all three adapters.
 
+Sigo writes the prompt of a turn as one text, on a fresh session and on a resume alike, and hands it over in the form each CLI reads (amended by SIGO-1488, [ADR-0123](./0123-a-bot-conversation-takes-images-and-files.md)):
+
+| CLI         | How it gets the prompt                                                                                   |
+| ----------- | -------------------------------------------------------------------------------------------------------- |
+| Claude Code | `--input-format stream-json`: one line on stdin with one `user` message, whose content is one text block |
+| Codex       | Plain text on stdin                                                                                      |
+| Antigravity | The `--print=<prompt>` argument                                                                          |
+
+The input form changes no isolation flag.
+
 The adapter declares its minimum verified version through `sigo_bots::minimum_isolated_cli_version`. A version requires a signed-in test with the real CLI, owner customization fixtures and Sigo's bridge, including a fresh turn and a resume. The following probes used a disposable home with an instruction file, settings, a plugin entry, a hook, an MCP server and an out-of-directory file. The test home had no active subscription login.
 
 | CLI tried           | Launch restrictions and observed result                                                                                                                                                                                                             | Isolation | Minimum verified version |
