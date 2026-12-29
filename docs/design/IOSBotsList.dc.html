@@ -29,7 +29,7 @@ body{margin:0}
       </section>
     </sc-if>
     <sc-for list="{{rows}}" as="r" hint-placeholder-count="3">
-      <button type="button" aria-label="{{r.label}}" style="{{s.row}}">
+      <button type="button" aria-label="{{r.label}}" aria-current="{{r.current}}" style="{{s.row}}{{r.style}}">
         <span style="position: relative; flex: none; height: 44px"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{r.who}}" quiet="{{r.off}}" size="44" hint-size="44px,44px"></dc-import><sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.dot}}"></span></sc-if></span>
         <span style="flex: 1; min-width: 0">
           <span style="display: flex; align-items: center; gap: 8px"><span style="{{r.nameStyle}}">{{r.name}}</span>
@@ -62,11 +62,11 @@ body{margin:0}
   </header>
 
   <div style="position: absolute; left: 0; right: 0; bottom: 0; z-index: 3">
-    <dc-import name="PhoneTabs" theme="{{theme}}" platform="{{platform}}" tab="bots" terminals="{{terminals}}" bots="{{waiting}}" hint-size="100%,104px"></dc-import>
+    <sc-if value="{{tabs}}" hint-placeholder-val="{{ true }}"><dc-import name="PhoneTabs" theme="{{theme}}" platform="{{platform}}" tab="bots" terminals="{{terminals}}" bots="{{waiting}}" hint-size="100%,104px"></dc-import></sc-if>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["populated","empty","localOffline","quotaExhausted","noConnection","loading","long"],"default":"populated"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["populated","empty","localOffline","quotaExhausted","noConnection","loading","long"],"default":"populated"},"w":{"editor":null},"h":{"editor":null},"top":{"editor":null},"open":{"editor":null},"tabs":{"editor":null},"plus":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -75,11 +75,13 @@ class Component extends DCLogic {
     const state = this.props.state ?? 'populated';
     const ios = platform === 'ios';
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
-    const med = ios ? 600 : 500, body = ios ? 17 : 16, tap = ios ? 44 : 48, top = ios ? 54 : 40, head = ios ? 52 : 56;
+    const med = ios ? 600 : 500, body = ios ? 17 : 16, tap = ios ? 44 : 48, top = Number(this.props.top ?? (ios ? 54 : 40)), head = ios ? 52 : 56;
+    // The same props as on PhoneTerminals
+    const w = Number(this.props.w ?? 390), h = Number(this.props.h ?? 844), at = this.props.open ?? '';
     const one = 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
     const text = 'font-size: ' + (ios ? 15 : 14) + 'px; line-height: 20px;', strong = 'font-size: ' + body + 'px; line-height: 22px; font-weight: ' + med + ';';
     // Names are all alike: what is new is told by the dot, the time and the line, not by a weight
-    const row = (r) => ({ time: '', needs: false, runs: false, off: false, ...r,
+    const row = (r) => ({ time: '', needs: false, runs: false, off: false, ...r, current: r.name === at ? 'page' : 'false', style: r.name === at ? ' width: calc(100% - 16px); margin: 0 8px; padding: 10px 12px; border-radius: 16px; background: var(--fill-selected);' : '',
       label: [r.name, r.needs ? 'needs you' : r.runs ? 'working' : r.off ? 'offline' : '', r.line, r.time].filter(Boolean).join(', '),
       nameStyle: 'flex: 1; ' + one + ' ' + strong + (r.off ? ' color: var(--fg-muted);' : ''),
       lineStyle: 'display: block; ' + one + ' ' + text + ' color: var(' + (r.needs ? '--fg' : '--fg-muted') + ');' });
@@ -96,7 +98,7 @@ class Component extends DCLogic {
     const list = ['empty', 'loading'].includes(state) ? null : bots.map(row);
     const bar = (w, h) => 'display: block; width: ' + w + 'px; height: ' + h + 'px; border-radius: 999px; background: var(--fill-strong);';
     return {
-      theme, platform, android: !ios, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), rows: list ?? [], limit, empty: state === 'empty', loading: state === 'loading', canAdd: state !== 'empty',
+      theme, platform, android: !ios, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), rows: list ?? [], limit, empty: state === 'empty', loading: state === 'loading', canAdd: state !== 'empty' && this.props.plus !== 'false', tabs: this.props.tabs !== 'false',
       shapes: [[96, 210], [132, 180], [118, 150]].map(([a, b]) => ({ a: bar(a, 14), b: bar(b, 12) })),
       note: still ? 'No connection. This is from 2 minutes ago.' : '',
       waiting: limit || !list ? '0' : '1', terminals: state === 'empty' || state === 'loading' ? '0' : '2',
@@ -104,7 +106,7 @@ class Component extends DCLogic {
       content: 'position: absolute; left: 0; right: 0; top: ' + (top + head) + 'px;',
       s: {
         small: text, strong,
-        page: 'position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: ' + font + '; -webkit-font-smoothing: antialiased;',
+        page: 'position: relative; width: ' + w + 'px; height: ' + h + 'px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: ' + font + '; -webkit-font-smoothing: antialiased;',
         bar: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: ' + (top + head) + 'px; box-sizing: border-box; display: flex; align-items: center; padding: ' + top + 'px ' + (ios ? 9 : 4) + 'px 0 20px; background: linear-gradient(var(--surface-canvas) 88%, transparent);',
         barButton: 'width: ' + tap + 'px; height: ' + tap + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fg);',
         title: 'flex: 1; margin: 0; font-size: ' + (ios ? 18 : 22) + 'px; line-height: 24px; font-weight: ' + (ios ? 600 : 400) + ';',

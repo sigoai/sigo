@@ -284,10 +284,6 @@ _Avoid_: Usage, quota, rate limit, credits, AI usage
 The cross-computer list of agents grouped in priority order: `Pinned`, `Needs you` (including `Error`), `Done`, `Working`, `Idle`, and `Snoozed` (collapsed by default at the end of `Inbox`). Agents with panes appear as top-level rows with sub-agents nested beneath their parent; ordinary terminals live in `Spaces`. Tasks from every Workspace I belong to also appear as rows, placed per person and labeled with their Workspace key: a review request naming me, a delegation request for my Bot, or a failed attempt on my Task goes to `Needs you`, my active Tasks to `Working`, and my newly accepted Tasks to `Done` ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: Pending items (as the name of the Inbox view or notification channel)
 
-**Home**:
-The first page of the iPad app: what waits for me, the longest wait as a card that is answered there. The phone starts with the list of its **Terminals** ([Design Decision 0234](./docs/design/decisions/0234-the-phone-starts-with-terminals.md)), and the desktop lists what needs me under `Agents` in its sidebar ([Design Decision 0177](./docs/design/decisions/0177-the-phone-follows-the-same-line.md), [Design Decision 0179](./docs/design/decisions/0179-tabs-on-top-places-and-agents.md)).
-_Avoid_: Dashboard, Start page, Bot home (that is the panel of one Bot)
-
 **Done**:
 An agent that finished its current turn and has not yet been viewed by the user. Viewing that turn on any client moves the agent to `Idle`.
 _Avoid_: Completed

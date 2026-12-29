@@ -66,13 +66,13 @@ body{margin:0}
       <button type="button" aria-label="Close search" style="width: 50px; height: 50px; flex: none; box-sizing: border-box; display: grid; place-items: center; padding: 0; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg);"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
     </div></sc-if>
     <!-- System keyboard, drawn for scale only -->
-      <div aria-hidden="true" style="{{kb.box}}">
+      <sc-if value="{{typed}}" hint-placeholder-val="{{ true }}"><div aria-hidden="true" style="{{kb.box}}">
         <sc-for list="{{kb.rows}}" as="r" hint-placeholder-count="4"><div style="{{r.style}}"><sc-for list="{{r.keys}}" as="k" hint-placeholder-count="10"><span style="{{k.style}}">{{k.label}}</span></sc-for></div></sc-for>
-      </div>
+      </div></sc-if>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["results","recent","noMatch","offline"],"default":"results"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["results","recent","noMatch","offline"],"default":"results"},"w":{"editor":null},"h":{"editor":null},"top":{"editor":null},"keyboard":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -85,7 +85,9 @@ class Component extends DCLogic {
     // Material 3: Roboto with 500 where iOS has 600, targets of 48 instead of 44
     const med = ios ? 600 : 500, tap = ios ? 44 : 48, big = ios ? 50 : 48, body = ios ? 17 : 16, small = ios ? 15 : 14;
     const themeClass = (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark');
-    const page = 'position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: ' + font + '; -webkit-font-smoothing: antialiased;';
+    // The column of the list on a wide screen, with a keyboard attached (keyboard = false)
+    const w = Number(this.props.w ?? 390), h = Number(this.props.h ?? 844), top = Number(this.props.top ?? (ios ? 62 : 116)), typed = this.props.keyboard !== 'false';
+    const page = 'position: relative; width: ' + w + 'px; height: ' + h + 'px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: ' + font + '; -webkit-font-smoothing: antialiased;';
     // Each system has its own keyboard: iOS with words on its keys, Android with a round Enter and a pill for symbols
     const key = (label, w, alt, round) => ({ label, style: 'height: ' + (ios ? 42 : 46) + 'px; flex: ' + (w || 1) + '; min-width: 0; display: grid; place-items: center; border-radius: ' + (round ? 999 : 8) + 'px; background: ' + (round && w < 2 ? 'var(--accent-dim)' : alt ? (ios ? 'var(--fill-key-active)' : 'var(--fill-strong)') : ios ? 'var(--surface-card)' : 'var(--surface-canvas)') + ';' + (ios ? ' box-shadow: 0 1px 0 var(--line-hair);' : '') + ' color: ' + (round && w < 2 ? 'var(--fg-on-accent-dim)' : 'var(--fg)') + '; font-family: ' + (/^[\w?,.]*$/.test(label) ? 'inherit' : 'Inter, sans-serif') + '; font-size: ' + (label.length > 1 ? 15 : 22) + 'px;' });
     const keys = (list, pad) => ({ keys: list, style: 'display: flex; gap: ' + (ios ? 6 : 5) + 'px; padding: 0 ' + (pad || 0) + 'px;' });
@@ -107,8 +109,8 @@ class Component extends DCLogic {
       offline: [['media', 'Mac mini', 'space'], ['Metrics API', 'service-api', 'agy', 'off']]
     }[state];
     return {
-      theme, platform, ios, android: !ios, themeClass, page, kb,
-      s: { top: ios ? '62px' : '116px', body: body + 'px', small: small + 'px', med, label: 'margin: 0; padding: 6px 20px 4px; font-size: ' + small + 'px; line-height: 20px; font-weight: 400; color: var(--fg-muted);',
+      theme, platform, ios, android: !ios, themeClass, page, kb, typed,
+      s: { top: top + 'px', body: body + 'px', small: small + 'px', med, label: 'margin: 0; padding: 6px 20px 4px; font-size: ' + small + 'px; line-height: 20px; font-weight: 400; color: var(--fg-muted);',
         row: 'width: 100%; height: ' + (ios ? 46 : 48) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 20px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: ' + body + 'px; line-height: 22px; text-align: left;', none: 'position: absolute; left: 20px; right: 20px; bottom: ' + (ios ? 352 : 296) + 'px; display: flex; flex-direction: column; gap: 2px;',
         filled: 'height: ' + big + 'px; margin-top: 14px; border: 0; border-radius: 999px; background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: ' + (ios ? 17 : 14) + 'px; line-height: 22px; font-weight: ' + med + ';',
         plain: 'width: 48px; height: 48px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg);' },

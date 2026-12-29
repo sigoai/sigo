@@ -3,7 +3,7 @@
 # Component · PhoneTerminals list of terminals (PhoneTerminals)
 
 - Source: [PhoneTerminals.dc.html](../PhoneTerminals.dc.html)
-- Source hash: `sha256:f5c1009198f5d1a9`
+- Source hash: `sha256:c6187566a679eac2`
 - Page title: Component · PhoneTerminals
 - Group: Shared components
 - Preview size: 390 × 844
@@ -20,6 +20,11 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `state` | enum | open / idleOpen / calm / people / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / long | "open" |
 | `scroll` | enum | top / scrolled | "top" |
 | `lent` | data | — | — |
+| `h` | data | — | — |
+| `top` | data | — | — |
+| `open` | data | — | — |
+| `tabs` | data | — | — |
+| `plus` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -238,7 +243,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - if `{{r.swiped}}`
           - button type=“button” “Mark as read”
           - button type=“button” “Later”
-        - button aria-label=“{{r.label}}” type=“button”
+        - button aria-label=“{{r.label}}” aria-current=“{{r.current}}” type=“button”
           - component **MarkIcon**
           - if `{{r.needs}}`
           - “{{r.name}}”
@@ -268,7 +273,8 @@ Only semantic elements, control flow (if / each) and component references are ke
     - “Answered “Mark as unverified””
     - “SIGO-13 wrap-up”
     - button type=“button” “Undo”
-- component **PhoneTabs**
+- if `{{tabs}}`
+  - component **PhoneTabs**
 - if `{{placeMenu}}`
   - div role=“menu” aria-label=“More for {{place.name}}”
     - each `{{placeMenu}}` as `m`

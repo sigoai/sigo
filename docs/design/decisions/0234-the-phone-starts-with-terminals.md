@@ -67,6 +67,7 @@ date: 2026-12-29
 - **What needs you and errors always come through.** What is done has a switch.
 - **`Stay quiet while I use my Mac`** holds back what is done while the Mac is in use. The Mac counts as left when it is locked, asleep, or untouched for five minutes.
 - **Several that finish one after the other are one notification**: `2 agents are done`.
+- **The live activity stays**: how many wait and the first of them, without buttons. A tap opens the list.
 
 ## Rationale
 
@@ -84,10 +85,9 @@ The phone is taken out for a minute, because something asks. So the question is 
 
 ## Not covered
 
-- **The newest sentence of an agent in the list** (what it asks, does or did) is not sent to the phone today. Without it a row has only the first line. This comes before the page is built.
+- **The newest sentence of an agent in the list** is not read by the phone today, but the computer can already give it: the question is in the Inbox entry, and what runs or was said last comes from the chat's `Watch` with one row, while the list is open ([ADR-0102](../../adr/0102-one-chat-state-computed-by-the-host.md)). Where it does not come, on a Remote machine or from an older computer, a row has only its first line. There is no placeholder.
 - **Whether the Mac is in use** has to be told by the computer. Until then the switch cannot be offered.
-- **iPad** keeps the pages it has ([0177](./0177-the-phone-follows-the-same-line.md), board `PhoneHome`). It gets a round of its own.
-- **The live activity on the lock screen** stays as it was drawn. Nobody has decided about it here.
+- **iPad and iPhone Duo** are in [0235](./0235-wide-screens-put-the-list-beside-what-is-open.md).
 - **Pages of rows and settings** (Settings, a Routine, Changes, Models, Explainers) keep the gray ground with white cards. `Models`, `Explainers`, `Connectors` and the pages of the first run still have glass circles in their bar.
 - **Android** is drawn in the same change; the iPhone is built first.
 

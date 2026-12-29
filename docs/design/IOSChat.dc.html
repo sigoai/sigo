@@ -16,16 +16,18 @@
 body{margin:0}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; display: flex; flex-direction: column; background: var(--surface-canvas); color: var(--fg); font-family: {{font}}; -webkit-font-smoothing: antialiased">
+<div class="{{themeClass}}" style="position: relative; width: {{w}}px; height: {{h}}px; overflow: hidden; display: flex; flex-direction: column; background: var(--surface-canvas); color: var(--fg); font-family: {{font}}; -webkit-font-smoothing: antialiased">
   <!-- The system's bar, pinned (decision 0126): on iOS without a background of its own, on Android the small Material 3 app bar, which takes the color of a card once something is under it: back, who works here and where, and one button with everything else (rule T7). Who and where stand at the left, as in the list (decision 0234) -->
   <div aria-hidden="true" style="{{s.edge}}"></div>
   <header aria-label="Navigation bar" style="{{s.bar}}">
-    <a href="IOSInbox.dc.html" aria-label="Back to Terminals" style="{{s.round}}"><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2"><path d="M10 3L5 8l5 5"></path></svg></sc-if><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11.500 5.500 5 12l6.500 6.500"></path></svg></sc-if></a>
+    <sc-if value="{{back}}" hint-placeholder-val="{{ true }}"><a href="IOSInbox.dc.html" aria-label="Back to Terminals" style="{{s.round}}"><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2"><path d="M10 3L5 8l5 5"></path></svg></sc-if><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11.500 5.500 5 12l6.500 6.500"></path></svg></sc-if></a></sc-if>
+    <!-- On a wide screen the list is beside this page, so there is no Back: this hides the list and brings it again. While it is hidden the red dot says that something waits in it -->
+    <sc-if value="{{listButton}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="{{listButton}}" style="{{s.round}} position: relative"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM9.500 5v14"></path></svg><sc-if value="{{listWaits}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="position: absolute; right: 7px; top: 8px; width: 9px; height: 9px; border-radius: 999px; background: var(--status-attention)"></span></sc-if></button></sc-if>
     <div style="{{s.who}}">
       <dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{who}}" size="28" hint-size="28px,28px"></dc-import>
       <span style="min-width: 0; display: flex; flex-direction: column"><span style="{{s.name}}">{{name}}</span><span style="{{s.place}}">{{place}}</span></span>
     </div>
-    <button type="button" aria-label="More" aria-haspopup="menu" aria-expanded="{{menuOpen}}" style="{{s.round}}"><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.4"></circle><circle cx="8" cy="8" r="1.4"></circle><circle cx="13" cy="8" r="1.4"></circle></svg></sc-if><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5.500" r="1.7"></circle><circle cx="12" cy="12" r="1.7"></circle><circle cx="12" cy="18.500" r="1.7"></circle></svg></sc-if></button>
+    <button type="button" aria-label="More" aria-haspopup="menu" aria-expanded="{{menuOpen}}" style="{{s.round}} display: {{dots}}"><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.4"></circle><circle cx="8" cy="8" r="1.4"></circle><circle cx="13" cy="8" r="1.4"></circle></svg></sc-if><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5.500" r="1.7"></circle><circle cx="12" cy="12" r="1.7"></circle><circle cx="12" cy="18.500" r="1.7"></circle></svg></sc-if></button>
   </header>
 
   <!-- Everything else about this agent: the view first, the same in Chat and Terminal (decision 0139) -->
@@ -189,7 +191,7 @@ body{margin:0}
       </sc-if>
 
       <sc-if value="{{request}}" hint-placeholder-val="{{ true }}">
-        <dc-import name="RequestCard" platform="{{platform}}" theme="{{theme}}" request-mode="{{request.mode}}" settled="{{request.settled}}" question="{{request.question}}" options="{{request.options}}" text-scale="{{request.scale}}" hint-size="100%,250px"></dc-import>
+        <dc-import name="RequestCard" platform="{{platform}}" theme="{{theme}}" request-mode="{{request.mode}}" settled="{{request.settled}}" question="{{request.question}}" options="{{request.options}}" keys="{{keys}}" text-scale="{{request.scale}}" hint-size="100%,250px"></dc-import>
       </sc-if>
       <!-- What is not a question Sigo can read: the agent's own screen with its keys (rule A4). It is wider than the phone, so its lines move sideways together -->
       <sc-if value="{{panel}}" hint-placeholder-val="{{ false }}">
@@ -254,7 +256,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["question","longOptions","many","several","longList","permission","panel","page","password","signIn","unsent","stopFailed","notSent","answeredElsewhere","next","home","working","steps","plan","agents","queued","result","blocks","typing","mention","commands","commandsMore","commandsFilter","commandsLoading","commandsNone","commandsFailed","codexCommands","codexSkills","image","attach","menu","settings","settingsModel","older","loading","loadingLong","notStarted","unavailable","error","offline","largeText"],"default":"question"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["question","longOptions","many","several","longList","permission","panel","page","password","signIn","unsent","stopFailed","notSent","answeredElsewhere","next","home","working","steps","plan","agents","queued","result","blocks","typing","mention","commands","commandsMore","commandsFilter","commandsLoading","commandsNone","commandsFailed","codexCommands","codexSkills","image","attach","menu","settings","settingsModel","older","loading","loadingLong","notStarted","unavailable","error","offline","largeText"],"default":"question"},"w":{"editor":null},"h":{"editor":null},"top":{"editor":null},"pane":{"editor":null},"fold":{"editor":null},"keys":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -262,6 +264,10 @@ class Component extends DCLogic {
     const platform = this.props.platform ?? 'ios';
     const ios = platform === 'ios';
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
+    // w, h, top: the same page on a wide screen, where it stands beside the list (IPadSplit, DuoOpen): its size, and the space for the system above it
+    const w = Number(this.props.w ?? 390), h = Number(this.props.h ?? 844), top = Number(this.props.top ?? (ios ? 54 : 36));
+    // pane: beside = the list is at the left, whole = it is hidden, side = iPhone Duo, whose own column has the buttons of the bar (DuoColumn). fold: where the lower half of a half-open Duo begins
+    const pane = this.props.pane ?? '', fold = Number(this.props.fold ?? 0), side = Math.max(0, Math.round((w - 680) / 2));
     const radius = ios ? 26 : 24, strong = ios ? 600 : 500, heavy = ios ? 700 : 400, body = ios ? 17 : 16, tap = ios ? 50 : 48;
     // question: what a tap on a row or on a notification opens. The names are those of Desktop (ChatThread) where the state is the same. next, home: answered here, and something else waits or nothing does. answeredElsewhere: the answer came from the computer while the notification was still on the lock screen.
     // steps: a run of calls, opened. plan, agents: what goes on beside the text. queued: a message sent while the agent works. older: earlier messages load above while new ones arrive below. largeText: the largest text size and a long name
@@ -418,6 +424,7 @@ class Component extends DCLogic {
     }[state];
     const sheet = sheets[state] ? { ...sheets[state], rows: sheets[state].rows.map((o, i) => ({ ...o, style: listRow(i) + ' align-items: center; gap: 10px; min-height: ' + (o.line ? 66 : 52) + 'px; padding: 8px 16px 8px 18px; font-size: ' + body + 'px; line-height: 22px;' })) } : null;
     return {
+      w, h, keys: String(this.props.keys ?? ''), back: !pane, listButton: { beside: 'Hide the list', whole: 'Show the list, 2 more need you' }[pane] ?? '', listWaits: pane === 'whole', dots: pane === 'side' ? 'none' : 'grid',
       theme, platform, ios, android: !ios, font, viewRadius: ios ? 18 : 999, radius, strong, heavy, body, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), ...who,
       isMenu: is('menu'), menuOpen: String(is('menu')),
       blocks, page, request, note: notes[state] ? { buttons: null, ...notes[state] } : null,
@@ -434,23 +441,23 @@ class Component extends DCLogic {
       sends: !works && !silent, dictates: !works && silent, stops: works, cannotSend: String(!ready && !ticked),
       keyboard: is('typing', 'mention') || menus ? (ios ? keyboard('return') : droidKeyboard(false)) : null,
       s: {
-        edge: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; pointer-events: none; ' + (ios ? 'height: 124px; background: linear-gradient(var(--surface-canvas) 80%, transparent);' : 'height: 100px; background: var(' + (under ? '--surface-card' : '--surface-canvas') + ');'),
-        bar: 'position: absolute; left: 0; right: 0; z-index: 3; box-sizing: border-box; display: flex; align-items: center; gap: 4px; ' + (ios ? 'top: 54px; height: 52px; padding: 0 6px 0 4px;' : 'top: 36px; height: 64px; padding: 0 4px;'),
+        edge: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; pointer-events: none; ' + (ios ? 'height: ' + (top + 70) + 'px; background: linear-gradient(var(--surface-canvas) 80%, transparent);' : 'height: 100px; background: var(' + (under ? '--surface-card' : '--surface-canvas') + ');'),
+        bar: 'position: absolute; left: 0; right: 0; z-index: 3; box-sizing: border-box; display: flex; align-items: center; gap: 4px; ' + 'top: ' + top + 'px; ' + (ios ? 'height: 52px; padding: 0 6px 0 ' + (pane === 'side' ? 18 : 4) + 'px;' : 'height: 64px; padding: 0 4px;'),
         who: 'flex: 1; min-width: 0; display: flex; align-items: center; ' + (ios ? 'gap: 10px;' : 'gap: 12px;'),
         round: 'width: ' + (ios ? 44 : 48) + 'px; height: ' + (ios ? 44 : 48) + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fg);',
         name: 'font-size: ' + (ios ? 17 : 18) + 'px; line-height: ' + (ios ? 22 : 24) + 'px; font-weight: ' + strong + '; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
         place: 'font-size: 13px; line-height: 17px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
-        menu: 'position: absolute; z-index: 5; width: 272px; box-sizing: border-box; ' + (ios ? 'top: 112px; right: 16px; padding: 6px 0; border-radius: ' + radius + 'px;' : 'top: 96px; right: 12px; padding: 8px 0; border-radius: 16px;') + ' background: var(--surface-modal); box-shadow: var(--elevation-overlay);',
+        menu: 'position: absolute; z-index: 5; width: 272px; box-sizing: border-box; ' + (ios ? 'top: ' + (top + 58) + 'px; right: 16px; padding: 6px 0; border-radius: ' + radius + 'px;' : 'top: 96px; right: 12px; padding: 8px 0; border-radius: 16px;') + ' background: var(--surface-modal); box-shadow: var(--elevation-overlay);',
         menuRow: 'width: 100%; height: ' + (ios ? 46 : 48) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 0 18px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: ' + body + 'px; text-align: left; text-decoration: none;',
         // At most one button is filled, the second is fill-strong, the rest is plain text (rule T8)
         filled: capsule + ' background: var(--fill-primary); color: var(--fg-on-primary);', second: capsule + ' background: var(--fill-strong); color: var(--fg);', plain: capsule + ' color: var(--fg); font-weight: 500;',
         nextRow: 'box-sizing: border-box; min-height: 66px; display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-radius: ' + radius + 'px; background: var(--fill-key); color: var(--fg); text-decoration: none;' + ring,
         note: 'padding: 18px 18px ' + (is('offline') ? 16 : 18) + 'px;',
-        whole: 'flex: 1; min-height: 0; box-sizing: border-box; padding: ' + (ios ? 118 : 112) + 'px 16px 4px;',
+        whole: 'flex: 1; min-height: 0; box-sizing: border-box; padding: ' + (top + (ios ? 64 : 76)) + 'px 16px 4px;',
         sheet: 'position: absolute; left: 0; right: 0; bottom: 0; z-index: 7; box-sizing: border-box; display: flex; flex-direction: column; padding: 8px 16px 34px; border-radius: ' + (ios ? '38px 38px' : '28px 28px') + ' 0 0; background: var(--surface-modal); color: var(--fg);',
         sheetButton: 'width: ' + (ios ? 44 : 48) + 'px; height: ' + (ios ? 44 : 48) + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg);',
         sheetGroup: 'overflow: hidden; margin-top: 8px; border-radius: ' + radius + 'px; background: var(--fill-regular);',
-        stream: 'flex: 1; min-height: 0; overflow: hidden; box-sizing: border-box; padding: ' + (ios ? 118 : 112) + 'px 20px 14px; display: flex; flex-direction: column; justify-content: ' + (is('older') ? 'flex-start' : 'flex-end') + '; gap: 14px; ' + typeSize,
+        stream: (fold ? 'flex: none; height: ' + (fold - 20) + 'px;' : 'flex: 1; min-height: 0;') + ' overflow: hidden; box-sizing: border-box; padding: ' + (top + (ios ? 64 : 76)) + 'px ' + (side + 20) + 'px 14px; display: flex; flex-direction: column; justify-content: ' + (is('older') ? 'flex-start' : 'flex-end') + '; gap: 14px; ' + typeSize,
         text: 'margin: 0; text-wrap: pretty;', heading: 'margin: 4px 0 -4px; font-size: 20px; line-height: 26px; font-weight: ' + strong + ';',
         list: 'margin: -4px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 2px;',
         code: "font-family: 'JetBrains Mono', monospace; font-size: 15px; padding: 1px 5px; border-radius: 6px; background: var(--fill-regular); overflow-wrap: anywhere;",
@@ -467,7 +474,7 @@ class Component extends DCLogic {
         changes: 'min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 12px 0 0; box-shadow: inset 0 .5px 0 var(--line-hair); color: var(--fg); font-size: 16px; line-height: 22px; text-decoration: none;',
         title: 'margin: 0; font-size: 18px; line-height: 24px; font-weight: ' + strong + '; text-wrap: pretty;', half: 'flex: 1; min-width: 0; height: 48px; padding: 0 10px; border: 0; border-radius: 999px; font: inherit; font-size: 16px; font-weight: ' + strong + '; white-space: nowrap;',
         shot: 'display: flex; flex-direction: column; gap: 10px; margin-top: 14px; padding: 14px 16px; border-radius: 16px; background: var(--fill-regular); font-size: 13px; line-height: 20px;',
-        bottom: 'position: relative; z-index: 2; flex: none; display: flex; flex-direction: column; gap: 10px; padding: 8px 16px ' + (ios ? 30 : 28) + 'px; background: var(--surface-canvas);',
+        bottom: 'position: relative; z-index: 2; ' + (fold ? 'flex: 1; margin-top: 40px; justify-content: center;' : 'flex: none;') + ' display: flex; flex-direction: column; gap: 10px; padding: 8px ' + (side + 16) + 'px ' + (ios ? 30 : 28) + 'px; background: var(--surface-canvas);',
         jump: 'position: absolute; top: -52px; left: 50%; transform: translateX(-50%); height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--surface-modal); box-shadow: var(--elevation-overlay); color: var(--fg); font: inherit; font-size: 15px; font-weight: ' + strong + '; white-space: nowrap;',
         folded: 'width: 100%; min-height: 50px; display: flex; align-items: center; gap: 12px; padding: 14px 16px 14px 18px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 16px; line-height: 22px; font-weight: ' + strong + '; text-align: left; text-wrap: pretty;',
         fall: 'width: 230px; height: 9px; margin: 0 auto -5px;', card: 'position: relative; border-radius: 28px; background: var(--surface-card);' + (ios ? ' box-shadow: 0 0 0 .5px var(--line-glass), var(--elevation-overlay);' : ''),

@@ -7,7 +7,7 @@ date: 2026-12-23
 
 # 0177 The phone follows the same line: Home, Bots and Computers, one card that is answered in place, and handing something off from every screen
 
-> Superseded for the phone by [0234](./0234-the-phone-starts-with-terminals.md) (2026-12-29): the first tab is Terminals, nothing is answered on it, and there is no Home there. The iPad keeps what is written here until it has a round of its own.
+> Superseded for the phone by [0234](./0234-the-phone-starts-with-terminals.md) (2026-12-29): the first tab is Terminals, nothing is answered on it, and there is no Home there. The iPad follows since [0235](./0235-wide-screens-put-the-list-beside-what-is-open.md), so only the marks are left of this decision.
 
 > Amended by [0179](./0179-tabs-on-top-places-and-agents.md) (2026-12-23): an agent at work is `Working` with moving amber dots on the phone too; done keeps its time and its bold name there. The desktop has no Home any more; the phone keeps its own.
 

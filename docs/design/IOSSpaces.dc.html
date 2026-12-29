@@ -18,8 +18,8 @@ body{margin:0}
 </helmet>
 <!-- Choosing a Space (decision 0234): the switcher at the top left of Terminals opens this sheet. It says where things are, and what belongs to places is here too: a new Space, another computer, Settings. A tap narrows the list to that Space -->
 <div class="{{themeClass}}" style="{{s.page}}">
-  <dc-import name="PhoneTerminals" theme="{{theme}}" platform="{{platform}}" state="{{under}}" hint-size="390px,844px"></dc-import>
-  <div aria-hidden="true" style="position: absolute; inset: 0; z-index: 5; background: var(--fill-scrim)"></div>
+  <sc-if value="{{phone}}" hint-placeholder-val="{{ true }}"><dc-import name="PhoneTerminals" h="844" theme="{{theme}}" platform="{{platform}}" state="{{under}}" hint-size="390px,844px"></dc-import></sc-if>
+  <sc-if value="{{phone}}" hint-placeholder-val="{{ true }}"><div aria-hidden="true" style="position: absolute; inset: 0; z-index: 5; background: var(--fill-scrim)"></div></sc-if>
   <section role="dialog" aria-modal="true" aria-label="Choose a Space" style="{{s.sheet}}">
     <div style="{{s.scroll}}">
       <button type="button" aria-pressed="{{all.on}}" style="{{s.row}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M5.800 4h2.900a1.800 1.800 0 0 1 1.800 1.800v2.900a1.800 1.800 0 0 1-1.800 1.800H5.800A1.800 1.800 0 0 1 4 8.700V5.800A1.800 1.800 0 0 1 5.800 4zM15.300 4h2.900A1.800 1.800 0 0 1 20 5.800v2.900a1.800 1.800 0 0 1-1.800 1.800h-2.900a1.800 1.800 0 0 1-1.800-1.800V5.800A1.800 1.800 0 0 1 15.300 4zM5.800 13.500h2.900a1.800 1.800 0 0 1 1.800 1.800v2.900A1.800 1.800 0 0 1 8.700 20H5.800A1.800 1.800 0 0 1 4 18.200v-2.900a1.800 1.800 0 0 1 1.800-1.800zM15.300 13.500h2.900a1.800 1.800 0 0 1 1.800 1.800v2.900a1.800 1.800 0 0 1-1.800 1.800h-2.900a1.800 1.800 0 0 1-1.800-1.800v-2.900a1.800 1.800 0 0 1 1.800-1.800z"></path></svg><span style="{{s.name}}">All Spaces</span><sc-if value="{{all.tick}}" hint-placeholder-val="{{ true }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.500 4.500 4.500L19 7.500"></path></svg></sc-if></button>
@@ -64,7 +64,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","chosen","oneComputer","worktrees","offline","offlineMenu","remove","removeFailed","reconnecting","noConnection","noSpace","loading","waitingLong","long"],"default":"open"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","chosen","oneComputer","worktrees","offline","offlineMenu","remove","removeFailed","reconnecting","noConnection","noSpace","loading","waitingLong","long"],"default":"open"},"popover":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'ios', ios = platform === 'ios';
@@ -73,6 +73,8 @@ class Component extends DCLogic {
     // offline, offlineMenu, remove, removeFailed = a computer cannot be reached, and taking it out of the account; reconnecting = one has not answered for 30 seconds
     // noConnection = the phone itself has none; noSpace = the first computer was just added; waitingLong = after 10 seconds
     const asked = this.props.state ?? 'open', state = ['offlineMenu', 'remove', 'removeFailed'].includes(asked) ? 'offline' : asked;
+    // popover: on a wide screen it hangs from the switcher, over the list only
+    const popover = this.props.popover === 'true';
     const body = ios ? 17 : 16, row = ios ? 46 : 48, still = state === 'noConnection';
     const rowStyle = 'width: 100%; height: ' + row + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 0 4px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: ' + body + 'px; line-height: 22px; text-align: left;';
     const longSpace = 'edgex-web-checkout-redesign-with-apple-pay-and-instant-payouts';
@@ -96,15 +98,15 @@ class Component extends DCLogic {
         }) };
     });
     return {
-      theme, platform, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), computers,
+      phone: !popover, theme, platform, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), computers,
       under: { chosen: 'space', offline: 'offline', noConnection: 'noConnection', noSpace: 'empty', loading: 'loading', waitingLong: 'waitingLong' }[state] ?? 'open',
       all: { on: String(!front), tick: !front }, removing: ['remove', 'removeFailed'].includes(asked), removeFailed: asked === 'removeFailed',
       note: still ? 'No connection. This is from 2 minutes ago.' : state === 'waitingLong' ? 'Your computers have not answered yet. Sigo keeps trying.' : '', retry: state === 'waitingLong',
       shapes: state === 'loading' ? [120, 156, 96].map((w) => 'display: block; width: ' + w + 'px; height: 14px; border-radius: 999px; background: var(--fill-strong);') : null,
       s: {
-        page: 'position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: ' + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif') + '; -webkit-font-smoothing: antialiased;',
+        page: 'position: relative; ' + (popover ? '' : 'width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas);') + ' color: var(--fg); font-family: ' + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif') + '; -webkit-font-smoothing: antialiased;',
         // The sheet is as tall as what it holds, at most up to the bar of the page, and its buttons stay in reach (rule T9)
-        sheet: 'position: absolute; z-index: 6; box-sizing: border-box; max-height: 734px; display: flex; flex-direction: column; background: var(--surface-modal); ' + (ios ? 'left: 8px; right: 8px; bottom: 8px; padding: 20px 20px; border-radius: 40px;' : 'left: 0; right: 0; bottom: 0; padding: 20px 20px 32px; border-radius: 28px 28px 0 0;'),
+        sheet: (popover ? 'position: relative; box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line);' : 'position: absolute; z-index: 6; max-height: 734px;') + ' box-sizing: border-box; display: flex; flex-direction: column; background: var(--surface-modal); ' + (popover ? 'padding: 12px 16px 16px; border-radius: 32px;' : ios ? 'left: 8px; right: 8px; bottom: 8px; padding: 20px 20px; border-radius: 40px;' : 'left: 0; right: 0; bottom: 0; padding: 20px 20px 32px; border-radius: 28px 28px 0 0;'),
         scroll: 'flex: 1; min-height: 0; overflow: hidden; margin: 0 -4px;' + (state === 'long' ? ' -webkit-mask: linear-gradient(var(--fg) 92%, transparent); mask: linear-gradient(var(--fg) 92%, transparent);' : ''),
         row: rowStyle, name: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
         head: 'margin: 0; display: flex; align-items: center; gap: 8px; padding: 12px 4px 2px; font-size: 14px; line-height: 20px; font-weight: 400; color: var(--fg-muted);',

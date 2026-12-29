@@ -3,7 +3,7 @@
 # Component · RequestCard request card (RequestCard)
 
 - Source: [RequestCard.dc.html](../RequestCard.dc.html)
-- Source hash: `sha256:ebf82e067b93e043`
+- Source hash: `sha256:3888c71f38c03f5b`
 - Page title: Component · Request card
 - Group: Shared components
 - Preview size: 560 × 360
@@ -23,6 +23,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `question` | data | — | — |
 | `options` | data | — | — |
 | `textScale` | data | — | — |
+| `keys` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 

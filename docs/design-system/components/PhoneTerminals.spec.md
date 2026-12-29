@@ -27,14 +27,19 @@ The first page of the phone: every agent on every computer, by what it waits for
 
 ## Props mapping
 
-| Board      | Code | Notes                                                                                          |
-| ---------- | ---- | ---------------------------------------------------------------------------------------------- |
-| `platform` | -    | Follows the OS                                                                                 |
-| `state`    | -    | Pending: the agents, the chosen Space and the connection                                       |
-| `scroll`   | -    | Pending: the scroll position; content fades under the bar                                      |
-| `lent`     | -    | Pending (decision 0209): the line of an agent whose terminal is lent to a Bot, under `Working` |
+| Board      | Code | Notes                                                                                           |
+| ---------- | ---- | ----------------------------------------------------------------------------------------------- |
+| `platform` | -    | Follows the OS                                                                                  |
+| `state`    | -    | Pending: the agents, the chosen Space and the connection                                        |
+| `scroll`   | -    | Pending: the scroll position; content fades under the bar                                       |
+| `lent`     | -    | Pending (decision 0209): the line of an agent whose terminal is lent to a Bot, under `Working`  |
+| `h`        | -    | Drawing only: the height of the column and the space for the system above it                    |
+| `top`      | -    | Drawing only: the height of the column and the space for the system above it                    |
+| `open`     | -    | Pending (decision 0235): the row whose page is beside the list, on `fill-selected`              |
+| `tabs`     | -    | False on iPhone Duo, where the system has them in its column ([DuoColumn](./DuoColumn.spec.md)) |
+| `plus`     | -    | False on iPhone Duo, where the system has them in its column ([DuoColumn](./DuoColumn.spec.md)) |
 
-The newest sentence of an agent is not sent to the phone today; the page needs it first.
+The newest sentence: the question is in the Inbox entry; what runs or was said last comes from the chat's `Watch` with one row, while the list is open. Where it does not come, the row has only its first line.
 
 ## Tokens
 

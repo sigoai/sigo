@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:2e1b2ea4af10bc51`
+- Source hash: `sha256:b9fa8b7007fb870d`
 - Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844
@@ -19,6 +19,10 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `platform` | enum | ios / android | "ios" |
 | `state` | enum | guardrail / longText / outsideText / notSent / question / agentAsks / agentGuardrail / agentTerminal / review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / waits / failure / answered / answeredElsewhere / working / tasksMixed / tasksAway / typing / mention / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / modelError / interrupted / paused / asleep / outOfTime / noModel / signIn / limitReached / keyRejected / first / loading / loadingSlow / connecting / offline / failed / update / gone / tasks / tasksEmpty / taskDetails / task / settings / settingsFix / asks / knowledge / limits / rules / routines / routinesTrouble / routinesEmpty / model / modelProblem / fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed / freshDone / reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect / viaTelegram / proposal / outside / outsideEmpty / outsideOffline | "guardrail" |
 | `bot` | data | — | — |
+| `w` | data | — | — |
+| `h` | data | — | — |
+| `top` | data | — | — |
+| `pane` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -52,6 +56,11 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / mention | android | not-started | 0 |
 | platform=ios, state=routines / routinesTrouble / routinesEmpty | ios | not-started | 0 |
 | platform=android, state=routines / routinesTrouble / routinesEmpty | android | not-started | 0 |
+| platform=android, state=answered / answeredElsewhere / tasks / taskDetails / loading / loadingSlow / connecting / offline / failed / update / gone / notSent / working / typing / modelError / interrupted / first / reconnectWaiting / reconnectNotSignedIn / reconnected / turnedOn | android | not-started | 0 |
+| platform=android, state=noModel / signIn / limitReached / keyRejected | android | not-started | 0 |
+| platform=android, state=model / modelProblem | android | not-started | 0 |
+| platform=android, state=fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed | android | not-started | 0 |
+| platform=android, state=freshDone | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/IOSBotChat/`, 2×, not committed):
 
@@ -327,6 +336,76 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=android, state=routinesTrouble | light | `IOSBotChat/platform-android__state-routinesTrouble.light.png` |
 | platform=android, state=routinesEmpty | dark | `IOSBotChat/platform-android__state-routinesEmpty.dark.png` |
 | platform=android, state=routinesEmpty | light | `IOSBotChat/platform-android__state-routinesEmpty.light.png` |
+| platform=android, state=answered | dark | `IOSBotChat/platform-android__state-answered.dark.png` |
+| platform=android, state=answered | light | `IOSBotChat/platform-android__state-answered.light.png` |
+| platform=android, state=answeredElsewhere | dark | `IOSBotChat/platform-android__state-answeredElsewhere.dark.png` |
+| platform=android, state=answeredElsewhere | light | `IOSBotChat/platform-android__state-answeredElsewhere.light.png` |
+| platform=android, state=tasks | dark | `IOSBotChat/platform-android__state-tasks.dark.png` |
+| platform=android, state=tasks | light | `IOSBotChat/platform-android__state-tasks.light.png` |
+| platform=android, state=taskDetails | dark | `IOSBotChat/platform-android__state-taskDetails.dark.png` |
+| platform=android, state=taskDetails | light | `IOSBotChat/platform-android__state-taskDetails.light.png` |
+| platform=android, state=loading | dark | `IOSBotChat/platform-android__state-loading.dark.png` |
+| platform=android, state=loading | light | `IOSBotChat/platform-android__state-loading.light.png` |
+| platform=android, state=loadingSlow | dark | `IOSBotChat/platform-android__state-loadingSlow.dark.png` |
+| platform=android, state=loadingSlow | light | `IOSBotChat/platform-android__state-loadingSlow.light.png` |
+| platform=android, state=connecting | dark | `IOSBotChat/platform-android__state-connecting.dark.png` |
+| platform=android, state=connecting | light | `IOSBotChat/platform-android__state-connecting.light.png` |
+| platform=android, state=offline | dark | `IOSBotChat/platform-android__state-offline.dark.png` |
+| platform=android, state=offline | light | `IOSBotChat/platform-android__state-offline.light.png` |
+| platform=android, state=failed | dark | `IOSBotChat/platform-android__state-failed.dark.png` |
+| platform=android, state=failed | light | `IOSBotChat/platform-android__state-failed.light.png` |
+| platform=android, state=update | dark | `IOSBotChat/platform-android__state-update.dark.png` |
+| platform=android, state=update | light | `IOSBotChat/platform-android__state-update.light.png` |
+| platform=android, state=gone | dark | `IOSBotChat/platform-android__state-gone.dark.png` |
+| platform=android, state=gone | light | `IOSBotChat/platform-android__state-gone.light.png` |
+| platform=android, state=notSent | dark | `IOSBotChat/platform-android__state-notSent.dark.png` |
+| platform=android, state=notSent | light | `IOSBotChat/platform-android__state-notSent.light.png` |
+| platform=android, state=working | dark | `IOSBotChat/platform-android__state-working.dark.png` |
+| platform=android, state=working | light | `IOSBotChat/platform-android__state-working.light.png` |
+| platform=android, state=typing | dark | `IOSBotChat/platform-android__state-typing.dark.png` |
+| platform=android, state=typing | light | `IOSBotChat/platform-android__state-typing.light.png` |
+| platform=android, state=modelError | dark | `IOSBotChat/platform-android__state-modelError.dark.png` |
+| platform=android, state=modelError | light | `IOSBotChat/platform-android__state-modelError.light.png` |
+| platform=android, state=interrupted | dark | `IOSBotChat/platform-android__state-interrupted.dark.png` |
+| platform=android, state=interrupted | light | `IOSBotChat/platform-android__state-interrupted.light.png` |
+| platform=android, state=first | dark | `IOSBotChat/platform-android__state-first.dark.png` |
+| platform=android, state=first | light | `IOSBotChat/platform-android__state-first.light.png` |
+| platform=android, state=reconnectWaiting | dark | `IOSBotChat/platform-android__state-reconnectWaiting.dark.png` |
+| platform=android, state=reconnectWaiting | light | `IOSBotChat/platform-android__state-reconnectWaiting.light.png` |
+| platform=android, state=reconnectNotSignedIn | dark | `IOSBotChat/platform-android__state-reconnectNotSignedIn.dark.png` |
+| platform=android, state=reconnectNotSignedIn | light | `IOSBotChat/platform-android__state-reconnectNotSignedIn.light.png` |
+| platform=android, state=reconnected | dark | `IOSBotChat/platform-android__state-reconnected.dark.png` |
+| platform=android, state=reconnected | light | `IOSBotChat/platform-android__state-reconnected.light.png` |
+| platform=android, state=turnedOn | dark | `IOSBotChat/platform-android__state-turnedOn.dark.png` |
+| platform=android, state=turnedOn | light | `IOSBotChat/platform-android__state-turnedOn.light.png` |
+| platform=android, state=noModel | dark | `IOSBotChat/platform-android__state-noModel.dark.png` |
+| platform=android, state=noModel | light | `IOSBotChat/platform-android__state-noModel.light.png` |
+| platform=android, state=signIn | dark | `IOSBotChat/platform-android__state-signIn.dark.png` |
+| platform=android, state=signIn | light | `IOSBotChat/platform-android__state-signIn.light.png` |
+| platform=android, state=limitReached | dark | `IOSBotChat/platform-android__state-limitReached.dark.png` |
+| platform=android, state=limitReached | light | `IOSBotChat/platform-android__state-limitReached.light.png` |
+| platform=android, state=keyRejected | dark | `IOSBotChat/platform-android__state-keyRejected.dark.png` |
+| platform=android, state=keyRejected | light | `IOSBotChat/platform-android__state-keyRejected.light.png` |
+| platform=android, state=model | dark | `IOSBotChat/platform-android__state-model.dark.png` |
+| platform=android, state=model | light | `IOSBotChat/platform-android__state-model.light.png` |
+| platform=android, state=modelProblem | dark | `IOSBotChat/platform-android__state-modelProblem.dark.png` |
+| platform=android, state=modelProblem | light | `IOSBotChat/platform-android__state-modelProblem.light.png` |
+| platform=android, state=fresh | dark | `IOSBotChat/platform-android__state-fresh.dark.png` |
+| platform=android, state=fresh | light | `IOSBotChat/platform-android__state-fresh.light.png` |
+| platform=android, state=freshStarting | dark | `IOSBotChat/platform-android__state-freshStarting.dark.png` |
+| platform=android, state=freshStarting | light | `IOSBotChat/platform-android__state-freshStarting.light.png` |
+| platform=android, state=freshAnswering | dark | `IOSBotChat/platform-android__state-freshAnswering.dark.png` |
+| platform=android, state=freshAnswering | light | `IOSBotChat/platform-android__state-freshAnswering.light.png` |
+| platform=android, state=freshDeciding | dark | `IOSBotChat/platform-android__state-freshDeciding.dark.png` |
+| platform=android, state=freshDeciding | light | `IOSBotChat/platform-android__state-freshDeciding.light.png` |
+| platform=android, state=freshOffline | dark | `IOSBotChat/platform-android__state-freshOffline.dark.png` |
+| platform=android, state=freshOffline | light | `IOSBotChat/platform-android__state-freshOffline.light.png` |
+| platform=android, state=freshOutdated | dark | `IOSBotChat/platform-android__state-freshOutdated.dark.png` |
+| platform=android, state=freshOutdated | light | `IOSBotChat/platform-android__state-freshOutdated.light.png` |
+| platform=android, state=freshUnconfirmed | dark | `IOSBotChat/platform-android__state-freshUnconfirmed.dark.png` |
+| platform=android, state=freshUnconfirmed | light | `IOSBotChat/platform-android__state-freshUnconfirmed.light.png` |
+| platform=android, state=freshDone | dark | `IOSBotChat/platform-android__state-freshDone.dark.png` |
+| platform=android, state=freshDone | light | `IOSBotChat/platform-android__state-freshDone.light.png` |
 
 ## Shared components
 
@@ -418,11 +497,16 @@ Only semantic elements, control flow (if / each) and component references are ke
       - button aria-label=“Send” type=“button”
         - svg
   - header aria-label=“Navigation bar”
-    - a aria-label=“Back” → IOSInbox
-      - if `{{ios}}`
+    - if `{{back}}`
+      - a aria-label=“Back” → IOSInbox
+        - if `{{ios}}`
+          - svg
+        - if `{{android}}`
+          - svg
+    - if `{{listButton}}`
+      - button aria-label=“{{listButton}}” type=“button”
         - svg
-      - if `{{android}}`
-        - svg
+        - if `{{listWaits}}`
     - component **MarkIcon**
     - h1 “{{heading}}”
     - span role=“status” “{{place}}”
@@ -739,6 +823,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Iris was deleted”
 - “That happened on another of your devices.”
 - “See your Bots”
+- “Hide the list”
+- “Show the list, 2 more need you”
 - “Iris starts fresh with your next message.”
 - “Check Sentry for new errors, with”
 - “Chat with”

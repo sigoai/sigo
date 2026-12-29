@@ -3,7 +3,7 @@
 # iOS · New (IOSCompose)
 
 - Source: [IOSCompose.dc.html](../IOSCompose.dc.html)
-- Source hash: `sha256:723201f86ffb31a1`
+- Source hash: `sha256:b1df70c61cd9a8e1`
 - Page title: Phone · New
 - Group: iOS
 - Preview size: 390 × 844
@@ -18,6 +18,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
 | `state` | enum | empty / written / agents / spaces / noAgent / dictating / starting / offline / noConnection / notSent | "empty" |
+| `w` | data | — | — |
+| `h` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -73,7 +75,7 @@ State screenshots (run `pnpm design:render IOSCompose` into `docs/design/export/
 
 ## Shared components
 
-- **PhoneTerminals** (theme={{theme}}, platform={{platform}}, state={{under}})
+- **PhoneTerminals** (h=844, theme={{theme}}, platform={{platform}}, state={{under}})
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{agent.who}}, size=20)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{m.who}}, size=22)
 - **SpaceMark** (theme={{theme}}, platform={{platform}}, space={{m.space}}, size=20)
@@ -86,7 +88,8 @@ State screenshots (run `pnpm design:render IOSCompose` into `docs/design/export/
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- component **PhoneTerminals**
+- if `{{phone}}`
+  - component **PhoneTerminals**
 - section role=“dialog” aria-label=“New” aria-modal=“true”
   - if `{{bare}}`
     - h1 “An empty terminal”

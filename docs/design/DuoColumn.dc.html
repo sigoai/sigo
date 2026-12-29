@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iPad · Home and an agent</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- The right edge of iPhone Duo, closed or open wide: iOS puts the camera, the time, the buttons of the bar and the tabs in one column of 84 there. Camera and time are the system's and drawn for scale only -->
+<div class="{{themeClass}}" style="width: 84px; height: {{h}}px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; padding: 16px 0 22px; color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+  <span aria-hidden="true" style="width: 26px; height: 26px; flex: none; border-radius: 999px; background: var(--fill-key-active)"></span>
+  <span aria-hidden="true" style="margin-top: 8px; font-size: 15px; line-height: 20px; font-weight: 600; font-variant-numeric: tabular-nums">9:41</span>
+  <div role="group" aria-label="Page buttons" style="display: flex; flex-direction: column; gap: 4px; margin-top: 14px"><sc-for list="{{buttons}}" as="b" hint-placeholder-count="2"><button type="button" aria-label="{{b.label}}" style="position: relative; width: 48px; height: 48px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fg)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{b.weight}}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{b.icon}}"></path></svg><sc-if value="{{b.waits}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="position: absolute; right: 8px; top: 9px; width: 9px; height: 9px; border-radius: 999px; background: var(--status-attention)"></span></sc-if></button></sc-for></div>
+  <span style="flex: 1"></span>
+  <sc-if value="{{tabs}}" hint-placeholder-val="{{ true }}"><dc-import name="PhoneTabs" theme="{{theme}}" platform="ios" side="true" tab="{{tab}}" terminals="{{terminals}}" bots="{{bots}}" hint-size="62px,194px"></dc-import></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"page":{"editor":"enum","options":["terminals","bots","agent","wide","whole"],"default":"terminals"},"calm":{"editor":"boolean","default":false},"tab":{"editor":null},"h":{"editor":null},"$preview":{"width":84,"height":678}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    // Closed: terminals, bots = a root page; agent = an agent is open, so Back is here and the tabs are not. Open: wide = the list and an agent; whole = the list is hidden
+    const page = this.props.page ?? 'terminals', calm = this.props.calm === true || this.props.calm === 'true';
+    const b = (label, icon, weight = 1.9, waits = false) => ({ label, icon, weight, waits });
+    const more = b('More', 'M5 12h.01M12 12h.01M19 12h.01', 3), side = 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM9.500 5v14';
+    const buttons = { terminals: [b('New', 'M12 5v14M5 12h14')], bots: [b('New Bot', 'M12 5v14M5 12h14')], agent: [b('Back to Terminals', 'M15 5l-7 7 7 7', 2.2), more], wide: [b('Hide the list', side, 1.7), ...(calm ? [] : [more])], whole: [b('Show the list, 2 more need you', side, 1.7, true), more] }[page];
+    return { theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', h: Number(this.props.h ?? 678), buttons, tabs: page !== 'agent', tab: this.props.tab ?? (page === 'bots' ? 'bots' : 'terminals'), terminals: calm ? '0' : '2', bots: calm ? '0' : '1' };
+  }
+}
+</script>
+</body>
+</html>

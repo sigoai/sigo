@@ -3,7 +3,7 @@
 # iOS · Choose a Space (IOSSpaces)
 
 - Source: [IOSSpaces.dc.html](../IOSSpaces.dc.html)
-- Source hash: `sha256:927270cc49fc8696`
+- Source hash: `sha256:7d9d6c582af90dbd`
 - Page title: Phone · Choose a Space
 - Group: iOS
 - Preview size: 390 × 844
@@ -18,6 +18,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
 | `state` | enum | open / chosen / oneComputer / worktrees / offline / offlineMenu / remove / removeFailed / reconnecting / noConnection / noSpace / loading / waitingLong / long | "open" |
+| `popover` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -89,19 +90,21 @@ State screenshots (run `pnpm design:render IOSSpaces` into `docs/design/export/I
 
 ## Shared components
 
-- **PhoneTerminals** (theme={{theme}}, platform={{platform}}, state={{under}})
+- **PhoneTerminals** (h=844, theme={{theme}}, platform={{platform}}, state={{under}})
 - **SpaceMark** (theme={{theme}}, platform={{platform}}, space={{p.space}}, quiet={{p.off}}, size=22)
 - **StateMark** (theme={{theme}}, platform={{platform}}, size=16, state=working)
 
 ## Token
 
-`--danger`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--status-attention`, `--surface-canvas`, `--surface-modal`
+`--danger`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--line`, `--status-attention`, `--surface-canvas`, `--surface-modal`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- component **PhoneTerminals**
+- if `{{phone}}`
+  - component **PhoneTerminals**
+- if `{{phone}}`
 - section role=“dialog” aria-label=“Choose a Space” aria-modal=“true”
   - button aria-pressed=“{{all.on}}” type=“button”
     - svg

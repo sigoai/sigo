@@ -3240,6 +3240,28 @@
       "status": "not-started"
     },
     {
+      "board": "IOSQuickReply",
+      "state": {
+        "platform": "android",
+        "state": "terminalOnly"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/inbox/quick-reply.tsx#QuickReply"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSQuickReply",
+      "state": {
+        "platform": "android",
+        "state": "longOptions|running"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "LendDialog",
       "state": {
         "platform": "desk",
@@ -3688,6 +3710,18 @@
       "fixture": "manual:verify-mobile"
     },
     {
+      "board": "IOSLend",
+      "state": {
+        "platform": "android",
+        "state": "terminalMenu|neverAsks|cannot|offline|lentMenu|judging|edit|draftOffline"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/lending/lending-host.tsx#LendingHost"
+      },
+      "status": "not-started"
+    },
+    {
       "board": "IOSLockScreen",
       "state": {
         "platform": "ios",
@@ -3833,6 +3867,40 @@
       "target": {
         "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
       },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSTerminal",
+      "state": {
+        "platform": "android",
+        "state": "working|ctrl|arrows|page2|page3|message|draft|attach|picture|sendMenu|dictating|pinch|scrolledUp"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSTerminal",
+      "state": {
+        "platform": "android",
+        "state": "noConnection"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/terminal-connection-banner.tsx#TerminalConnectionBanner"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSTerminal",
+      "state": {
+        "platform": "android",
+        "state": "next|shell|offline|restarted|restartedShell|opening"
+      },
+      "platform": "android",
+      "target": {},
       "status": "not-started"
     },
     {
@@ -3994,6 +4062,40 @@
       "status": "not-started"
     },
     {
+      "board": "IOSChat",
+      "state": {
+        "platform": "android",
+        "state": "answeredElsewhere|steps|blocks|typing|image|loading|notStarted|unavailable|error|home|plan|agents|queued|mention|commandsMore|older|commandsLoading|commandsNone|codexCommands"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSChat",
+      "state": {
+        "platform": "android",
+        "state": "attach"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/terminal-chat-pictures.tsx#useChatPictures"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSChat",
+      "state": {
+        "platform": "android",
+        "state": "loadingLong"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "IOSChanges",
       "state": {
         "platform": "ios",
@@ -4039,6 +4141,28 @@
       "target": {
         "component": "apps/mobile/src/terminal-changes.tsx#TerminalChangesScreen"
       },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSChanges",
+      "state": {
+        "platform": "android",
+        "state": "many|empty|noHistory|failed"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/terminal-changes.tsx#TerminalChangesScreen"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSChanges",
+      "state": {
+        "platform": "android",
+        "state": "loading"
+      },
+      "platform": "android",
+      "target": {},
       "status": "not-started"
     },
     {
@@ -4119,6 +4243,16 @@
       "target": {
         "component": "apps/mobile/src/split/sidebar-search-results.tsx#SidebarSearchResults"
       },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSSearch",
+      "state": {
+        "platform": "android",
+        "state": "offline"
+      },
+      "platform": "android",
+      "target": {},
       "status": "not-started"
     },
     {
@@ -4280,26 +4414,6 @@
       "platform": "ios",
       "target": {},
       "status": "not-started"
-    },
-    {
-      "board": "IPadSplit",
-      "state": {
-        "state": "home|agent|calm|offline"
-      },
-      "platform": "ipad",
-      "target": {
-        "component": "apps/mobile/src/split/split-shell.tsx#SplitShell"
-      },
-      "status": "not-started",
-      "exceptions": [
-        {
-          "state": {
-            "state": "home|agent|calm|offline"
-          },
-          "what": "Without known Bots, the list shows Could not load your Bots with Try again when a computer did not answer, and Open a computer to see its Bots when this device cannot open what the computer saved",
-          "reason": "The board has no failed state. An empty list must mean that there are no Bots, not that they did not load."
-        }
-      ]
     },
     {
       "board": "AndroidInbox",
@@ -6377,7 +6491,7 @@
             "state": "review"
           },
           "what": "In the place of the card, one sentence with Close: “Nothing is left to decide here.”, or “Could not read this Task from <computer>.” with Try again",
-          "reason": "The row was answered elsewhere before its card was read, or the read failed; the phone's board PhoneHome draws the same as nothingLeft"
+          "reason": "The row was answered elsewhere before its card was read, or the read failed"
         }
       ]
     },
@@ -6459,7 +6573,7 @@
             "state": "review"
           },
           "what": "In the place of the card, one sentence with Close: “Nothing is left to decide here.”, or “Could not read this Task from <computer>.” with Try again",
-          "reason": "The row was answered elsewhere before its card was read, or the read failed; the phone's board PhoneHome draws the same as nothingLeft"
+          "reason": "The row was answered elsewhere before its card was read, or the read failed"
         }
       ]
     },
@@ -6771,6 +6885,18 @@
           "reason": "The board has no failed state. An empty list must mean that there are no Bots, not that they did not load."
         }
       ]
+    },
+    {
+      "board": "IOSBotsList",
+      "state": {
+        "platform": "android",
+        "state": "localOffline|quotaExhausted|noConnection|loading|long"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bots-list-screen.tsx#BotsListScreen"
+      },
+      "status": "not-started"
     },
     {
       "board": "IOSBotChat",
@@ -14780,103 +14906,12 @@
       "status": "not-started"
     },
     {
-      "board": "PhoneHome",
-      "state": {
-        "platform": "ios",
-        "state": "review|reviewOffline|reviewAnswered|reviewNotSent|nothingLeft|failure",
-        "handoff": "false"
-      },
-      "platform": "ios",
-      "target": {
-        "component": "apps/mobile/src/inbox/inbox-local-tasks.tsx#InboxLocalTasks"
-      },
-      "status": "partial",
-      "fixture": "manual:verify-mobile",
-      "exceptions": [
-        {
-          "state": {
-            "state": "review|reviewOffline|reviewAnswered|reviewNotSent|nothingLeft|failure"
-          },
-          "what": "The page is still titled Inbox, the card stands above the sections of today, and Next lists only Local Tasks",
-          "reason": "The rest of Home is not built yet: other questions, guardrails and terminals keep their rows below the card"
-        },
-        {
-          "state": {
-            "state": "nothingLeft"
-          },
-          "what": "The same card also says “Could not read this Task.” with Try again",
-          "reason": "A failed read has to show and has the place, look and one button of nothingLeft"
-        }
-      ]
-    },
-    {
-      "board": "PhoneHome",
-      "state": {
-        "platform": "ios",
-        "state": "needsYou|longOptions|guardrail|terminalOnly|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|long",
-        "handoff": "false"
-      },
-      "platform": "ios",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "PhoneHome",
-      "state": {
-        "platform": "ios",
-        "handoff": "true"
-      },
-      "platform": "ios",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "PhoneHome",
-      "state": {
-        "platform": "android",
-        "state": "review|reviewOffline|reviewAnswered|reviewNotSent|nothingLeft|failure",
-        "handoff": "false"
-      },
-      "platform": "android",
-      "target": {
-        "component": "apps/mobile/src/inbox/inbox-local-tasks.tsx#InboxLocalTasks"
-      },
-      "status": "partial",
-      "fixture": "manual:verify-mobile",
-      "exceptions": [
-        {
-          "state": {
-            "state": "review|reviewOffline|reviewAnswered|reviewNotSent|nothingLeft|failure"
-          },
-          "what": "The page is still titled Inbox, the card stands above the sections of today, and Next lists only Local Tasks",
-          "reason": "The rest of Home is not built yet: other questions, guardrails and terminals keep their rows below the card"
-        },
-        {
-          "state": {
-            "state": "nothingLeft"
-          },
-          "what": "The same card also says “Could not read this Task.” with Try again",
-          "reason": "A failed read has to show and has the place, look and one button of nothingLeft"
-        }
-      ]
-    },
-    {
-      "board": "PhoneHome",
-      "state": {
-        "platform": "android",
-        "state": "needsYou|longOptions|guardrail|terminalOnly|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|long",
-        "handoff": "false"
-      },
-      "platform": "android",
-      "target": {},
-      "status": "not-started"
-    },
-    {
       "board": "PhoneTabs",
       "state": {
         "platform": "ios",
         "tab": "terminals|bots|tasks",
-        "tasks": "true|false"
+        "tasks": "true|false",
+        "side": "false"
       },
       "platform": "ios",
       "target": {},
@@ -14887,7 +14922,8 @@
       "state": {
         "platform": "android",
         "tab": "terminals|bots|tasks",
-        "tasks": "true|false"
+        "tasks": "true|false",
+        "side": "false"
       },
       "platform": "android",
       "target": {},
@@ -14966,17 +15002,6 @@
       },
       "platform": "android",
       "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "IPadPortrait",
-      "state": {
-        "state": "home|sidebar|handoff|chat"
-      },
-      "platform": "ipad",
-      "target": {
-        "component": "apps/mobile/src/split/split-shell.tsx#SplitShell"
-      },
       "status": "not-started"
     },
     {
@@ -16877,6 +16902,66 @@
       "status": "not-started"
     },
     {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "answered|answeredElsewhere|tasks|taskDetails|loading|loadingSlow|connecting|offline|failed|update|gone|notSent|working|typing|modelError|interrupted|first|reconnectWaiting|reconnectNotSignedIn|reconnected|turnedOn"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "noModel|signIn|limitReached|keyRejected"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-model-fix-card.tsx#BotModelFixCard"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "model|modelProblem"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-model-section.tsx#BotModelSection"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "fresh|freshStarting|freshAnswering|freshDeciding|freshOffline|freshOutdated|freshUnconfirmed"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-fresh-start-sheet.tsx#BotFreshStartContent"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "freshDone"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-timeline.tsx#BotChatTimeline"
+      },
+      "status": "not-started"
+    },
+    {
       "board": "IOSBotRoutine",
       "state": {
         "platform": "ios",
@@ -17197,6 +17282,86 @@
         "quiet": "true|false"
       },
       "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IPadSplit",
+      "state": {
+        "state": "agent|keyboard|terminal|whole|changes|bots|calm|offline|spaces|compose|search"
+      },
+      "platform": "ipad",
+      "target": {
+        "component": "apps/mobile/src/split/split-shell.tsx#SplitShell"
+      },
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "state": "bots"
+          },
+          "what": "Without known Bots, the list shows Could not load your Bots with Try again when a computer did not answer, and Open a computer to see its Bots when this device cannot open what the computer saved",
+          "reason": "The board has no failed state. An empty list must mean that there are no Bots, not that they did not load."
+        }
+      ]
+    },
+    {
+      "board": "IPadPortrait",
+      "state": {
+        "state": "agent|keyboard|terminal|whole|changes|bots|calm|offline|spaces|compose|search"
+      },
+      "platform": "ipad",
+      "target": {
+        "component": "apps/mobile/src/split/split-shell.tsx#SplitShell"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "DuoClosed",
+      "state": {
+        "state": "terminals|question|terminal|bots|compose"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DuoOpen",
+      "state": {
+        "state": "question|book|terminal|whole|bots|calm|spaces|compose"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DuoUpright",
+      "state": {
+        "state": "terminals|question|laptop|laptopTerminal"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DuoColumn",
+      "state": {
+        "page": "terminals|bots|agent|wide|whole",
+        "calm": "false|true"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "PhoneTabs",
+      "state": {
+        "platform": "ios",
+        "tab": "terminals|bots|tasks",
+        "tasks": "false",
+        "side": "true"
+      },
+      "platform": "ios",
       "target": {},
       "status": "not-started"
     }

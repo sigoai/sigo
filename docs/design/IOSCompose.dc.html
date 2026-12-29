@@ -18,7 +18,7 @@ body{margin:0}
 </helmet>
 <!-- Starting something new (decision 0234): the plus of Terminals opens this sheet over the list. One sentence, who does it and where, both as last time, or the Space the list shows. Sending opens a terminal with the agent in it and leads to its chat -->
 <div class="{{themeClass}}" style="{{s.page}}">
-  <dc-import name="PhoneTerminals" theme="{{theme}}" platform="{{platform}}" state="{{under}}" hint-size="390px,844px"></dc-import>
+  <sc-if value="{{phone}}" hint-placeholder-val="{{ true }}"><dc-import name="PhoneTerminals" h="844" theme="{{theme}}" platform="{{platform}}" state="{{under}}" hint-size="390px,844px"></dc-import></sc-if>
   <div aria-hidden="true" style="position: absolute; inset: 0; z-index: 5; background: var(--fill-scrim)"></div>
   <div style="position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; flex-direction: column">
     <section role="dialog" aria-modal="true" aria-label="New" style="{{s.sheet}}">
@@ -73,16 +73,18 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["empty","written","agents","spaces","noAgent","dictating","starting","offline","noConnection","notSent"],"default":"empty"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["empty","written","agents","spaces","noAgent","dictating","starting","offline","noConnection","notSent"],"default":"empty"},"w":{"editor":null},"h":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'ios', ios = platform === 'ios';
     // empty = just opened; written = with a picture; agents, spaces = the menus of the two chips; noAgent = only a terminal, so there is nothing to write
     // starting = sent, then the sheet closes and the chat opens; offline = the chosen computer cannot be reached; noConnection = the phone itself has none; notSent = the computer did not take it. What was written stays in all three
     const state = this.props.state ?? 'empty', is = (...names) => names.includes(state);
+    // w, h: over a wide screen the sheet stands in the middle, at most 560 wide, above the keyboard
+    const w = Number(this.props.w ?? 0), h = Number(this.props.h ?? 844), phone = !w, big = w > 640;
     const body = ios ? 17 : 16, small = ios ? 15 : 14, tap = ios ? 44 : 48;
     // Each system has its own keyboard: iOS with words on its keys, Android with a round Enter and a pill for symbols
-    const key = (label, w, alt, round) => ({ label, style: 'height: ' + (ios ? 42 : 46) + 'px; flex: ' + (w || 1) + '; min-width: 0; display: grid; place-items: center; border-radius: ' + (round ? 999 : 8) + 'px; background: ' + (round && w < 2 ? 'var(--accent-dim)' : alt ? (ios ? 'var(--fill-key-active)' : 'var(--fill-strong)') : ios ? 'var(--surface-card)' : 'var(--surface-canvas)') + ';' + (ios ? ' box-shadow: 0 1px 0 var(--line-hair);' : '') + ' color: ' + (round && w < 2 ? 'var(--fg-on-accent-dim)' : 'var(--fg)') + '; font-family: ' + (/^[\w?,.]*$/.test(label) ? 'inherit' : 'Inter, sans-serif') + '; font-size: ' + (label.length > 1 ? 15 : 22) + 'px;' });
+    const key = (label, w, alt, round) => ({ label, style: 'height: ' + (big ? 52 : ios ? 42 : 46) + 'px; flex: ' + (w || 1) + '; min-width: 0; display: grid; place-items: center; border-radius: ' + (round ? 999 : 8) + 'px; background: ' + (round && w < 2 ? 'var(--accent-dim)' : alt ? (ios ? 'var(--fill-key-active)' : 'var(--fill-strong)') : ios ? 'var(--surface-card)' : 'var(--surface-canvas)') + ';' + (ios ? ' box-shadow: 0 1px 0 var(--line-hair);' : '') + ' color: ' + (round && w < 2 ? 'var(--fg-on-accent-dim)' : 'var(--fg)') + '; font-family: ' + (/^[\w?,.]*$/.test(label) ? 'inherit' : 'Inter, sans-serif') + '; font-size: ' + (label.length > 1 ? 15 : 22) + 'px;' });
     const keys = (list, pad) => ({ keys: list, style: 'display: flex; gap: ' + (ios ? 6 : 5) + 'px; padding: 0 ' + (pad || 0) + 'px;' });
     const last = ios ? [key('123', 2.4, true), key('space', 5.4), key('return', 2.4, true)] : [key('?123', 1.6, true, true), key(',', 1), key('', 5.4), key('.', 1), key('↵', 1.6, true, true)];
     const kb = { box: 'flex: none; display: flex; flex-direction: column; gap: ' + (ios ? 11 : 9) + 'px; padding: ' + (ios ? '10px 6px 38px' : '10px 5px 30px') + '; background: ' + (ios ? 'var(--surface-grouped)' : 'var(--surface-card)') + ';' + (ios ? ' border-radius: 26px 26px 0 0;' : ''), rows: [keys([...'qwertyuiop'].map((c) => key(c))), keys([...'asdfghjkl'].map((c) => key(c)), 18), keys([key('⇧', 1.4, true), ...[...'zxcvbnm'].map((c) => key(c)), key('⌫', 1.4, true)]), keys(last)] };
@@ -90,7 +92,7 @@ class Component extends DCLogic {
     const rowStyle = 'width: 100%; height: ' + (ios ? 46 : 48) + 'px; display: flex; align-items: center; gap: 14px; padding: 0 12px; border: 0; border-radius: 20px; background: transparent; color: var(--fg); font: inherit; font-size: ' + body + 'px; line-height: 22px; text-align: left;';
     const pick = (o, on) => ({ who: '', space: '', head: '', line: false, name: '', ...o, on, checked: String(on), style: rowStyle });
     return {
-      theme, platform, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), kb, bare, writes: !bare, hears, tools: !hears, busy, ready: !busy,
+      phone, theme, platform, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), kb, bare, writes: !bare, hears, tools: !hears, busy, ready: !busy,
       under: is('offline') ? 'offline' : is('noConnection') ? 'noConnection' : 'open',
       text: wordless ? '' : hears ? 'The login button does nothing ' : 'The login button does nothing in Safari. Find out why and fix it.', heard: hears ? 'in Safari' : '', placeholder: wordless ? 'What should Claude do?' : '', photo: is('written'),
       // A Space with a longer name gets the room: the agent keeps its mark
@@ -103,8 +105,8 @@ class Component extends DCLogic {
       wave: [6, 10, 16, 9, 22, 14, 26, 18, 8, 12, 24, 20, 10, 16, 28, 14, 8, 18, 22, 12, 6, 14, 20, 10, 6].map((h) => 'width: 3px; height: ' + h + 'px; flex: none; border-radius: 999px; background: var(--fg-subtle);'),
       s: {
         small: 'font-size: ' + small + 'px; line-height: 20px;', write: ios ? '19px; line-height: 27px' : '18px; line-height: 26px',
-        page: 'position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: ' + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif') + '; -webkit-font-smoothing: antialiased;',
-        sheet: 'position: relative; box-sizing: border-box; background: var(--surface-modal); ' + (ios ? 'margin: 8px; padding: 20px 16px 16px; border-radius: 34px;' : 'padding: 22px 16px ' + (bare ? 32 : 12) + 'px; border-radius: 28px 28px 0 0;'),
+        page: 'position: relative; width: ' + (w || 390) + 'px; height: ' + h + 'px; overflow: hidden;' + (phone ? ' background: var(--surface-canvas);' : '') + ' color: var(--fg); font-family: ' + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif') + '; -webkit-font-smoothing: antialiased;',
+        sheet: 'position: relative; box-sizing: border-box; background: var(--surface-modal); ' + (big ? 'width: 560px; align-self: center;' : '') + (ios ? 'margin: ' + (big ? '8px 8px 16px' : '8px') + '; padding: 20px 16px 16px; border-radius: 34px;' : 'padding: 22px 16px ' + (bare ? 32 : 12) + 'px; border-radius: 28px 28px 0 0;'),
         chip: 'height: ' + tap + 'px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 15px; line-height: 20px; white-space: nowrap;',
         tool: 'width: ' + tap + 'px; height: ' + tap + 'px; margin: 0 -5px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg);',
         send: 'width: ' + tap + 'px; height: ' + tap + 'px; margin-left: 4px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; ' + (blocked ? 'background: var(--fill-strong); color: var(--fg-disabled);' : 'background: var(--fill-primary); color: var(--fg-on-primary);'),

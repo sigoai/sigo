@@ -3,7 +3,7 @@
 # iOS · Changes view (IOSChanges)
 
 - Source: [IOSChanges.dc.html](../IOSChanges.dc.html)
-- Source hash: `sha256:cf2037f0841254a1`
+- Source hash: `sha256:7141d2cf5c218bee`
 - Page title: Sigo iOS changes view
 - Group: iOS
 - Preview size: 390 × 844
@@ -18,6 +18,10 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
 | `state` | enum | ready / many / loading / empty / noHistory / failed | "ready" |
+| `w` | data | — | — |
+| `h` | data | — | — |
+| `top` | data | — | — |
+| `pane` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -27,6 +31,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, state=empty / noHistory / failed | ios | partial | 0 |
 | platform=ios, state=loading | ios | not-started | 0 |
 | platform=android, state=ready | android | not-started | 0 |
+| platform=android, state=many / empty / noHistory / failed | android | not-started | 0 |
+| platform=android, state=loading | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSChanges` into `docs/design/export/IOSChanges/`, 2×, not committed):
 
@@ -46,6 +52,16 @@ State screenshots (run `pnpm design:render IOSChanges` into `docs/design/export/
 | platform=ios, state=loading | light | `IOSChanges/platform-ios__state-loading.light.png` |
 | platform=android, state=ready | dark | `IOSChanges/platform-android__state-ready.dark.png` |
 | platform=android, state=ready | light | `IOSChanges/platform-android__state-ready.light.png` |
+| platform=android, state=many | dark | `IOSChanges/platform-android__state-many.dark.png` |
+| platform=android, state=many | light | `IOSChanges/platform-android__state-many.light.png` |
+| platform=android, state=empty | dark | `IOSChanges/platform-android__state-empty.dark.png` |
+| platform=android, state=empty | light | `IOSChanges/platform-android__state-empty.light.png` |
+| platform=android, state=noHistory | dark | `IOSChanges/platform-android__state-noHistory.dark.png` |
+| platform=android, state=noHistory | light | `IOSChanges/platform-android__state-noHistory.light.png` |
+| platform=android, state=failed | dark | `IOSChanges/platform-android__state-failed.dark.png` |
+| platform=android, state=failed | light | `IOSChanges/platform-android__state-failed.light.png` |
+| platform=android, state=loading | dark | `IOSChanges/platform-android__state-loading.dark.png` |
+| platform=android, state=loading | light | `IOSChanges/platform-android__state-loading.light.png` |
 
 ## Shared components
 
@@ -53,18 +69,23 @@ State screenshots (run `pnpm design:render IOSChanges` into `docs/design/export/
 
 ## Token
 
-`--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--surface-card`, `--surface-grouped`, `--surface-modal`
+`--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--status-attention`, `--surface-card`, `--surface-grouped`, `--surface-modal`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - header aria-label=“Navigation bar”
-  - a aria-label=“Back to the chat” → IOSChat
-    - if `{{ios}}`
+  - if `{{back}}`
+    - a aria-label=“Back to the chat” → IOSChat
+      - if `{{ios}}`
+        - svg
+      - if `{{android}}`
+        - svg
+  - if `{{listButton}}`
+    - button aria-label=“{{listButton}}” type=“button”
       - svg
-    - if `{{android}}`
-      - svg
+      - if `{{listWaits}}`
   - component **MarkIcon**
   - “{{name}}”
   - “{{place}}”
@@ -153,4 +174,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Accept”
 - “Request changes…”
 - “Try again”
+- “Hide the list”
+- “Show the list, 2 more need you”
 - “files changed”

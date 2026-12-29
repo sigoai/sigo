@@ -3,7 +3,7 @@
 # iOS · Search (IOSSearch)
 
 - Source: [IOSSearch.dc.html](../IOSSearch.dc.html)
-- Source hash: `sha256:ad6f0fbdfcdf5f01`
+- Source hash: `sha256:eb63269e7e64979a`
 - Page title: Phone · Search
 - Group: iOS
 - Preview size: 390 × 844
@@ -18,6 +18,10 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
 | `state` | enum | results / recent / noMatch / offline | "results" |
+| `w` | data | — | — |
+| `h` | data | — | — |
+| `top` | data | — | — |
+| `keyboard` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -26,6 +30,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, state=recent / results / noMatch | android | not-started | 0 |
 | platform=ios, state=recent / results / noMatch / offline | ios | not-started | 0 |
 | — | ipad | not-started | 0 |
+| platform=android, state=offline | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSSearch` into `docs/design/export/IOSSearch/`, 2×, not committed):
 
@@ -47,6 +52,8 @@ State screenshots (run `pnpm design:render IOSSearch` into `docs/design/export/I
 | platform=ios, state=offline | light | `IOSSearch/platform-ios__state-offline.light.png` |
 | default | dark | `IOSSearch/default.dark.png` |
 | default | light | `IOSSearch/default.light.png` |
+| platform=android, state=offline | dark | `IOSSearch/platform-android__state-offline.dark.png` |
+| platform=android, state=offline | light | `IOSSearch/platform-android__state-offline.light.png` |
 
 ## Shared components
 
@@ -105,8 +112,9 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
     - button aria-label=“Close search” type=“button”
       - svg
-- each `{{kb.rows}}` as `r`
-  - each `{{r.keys}}` as `k` “{{k.label}}”
+- if `{{typed}}`
+  - each `{{kb.rows}}` as `r`
+    - each `{{r.keys}}` as `k` “{{k.label}}”
 
 ## Copy
 

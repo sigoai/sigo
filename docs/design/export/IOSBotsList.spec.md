@@ -3,7 +3,7 @@
 # iOS · Bots (IOSBotsList)
 
 - Source: [IOSBotsList.dc.html](../IOSBotsList.dc.html)
-- Source hash: `sha256:7572ee91471a5a60`
+- Source hash: `sha256:0cb41d7e0dbfcc73`
 - Page title: Phone · Bots
 - Group: iOS
 - Preview size: 390 × 844
@@ -18,6 +18,12 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
 | `state` | enum | populated / empty / localOffline / quotaExhausted / noConnection / loading / long | "populated" |
+| `w` | data | — | — |
+| `h` | data | — | — |
+| `top` | data | — | — |
+| `open` | data | — | — |
+| `tabs` | data | — | — |
+| `plus` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -25,6 +31,7 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | platform=ios, state=populated / empty / localOffline / quotaExhausted / noConnection / loading / long | ios | not-started | 1 |
 | platform=android, state=populated / empty | android | not-started | 1 |
+| platform=android, state=localOffline / quotaExhausted / noConnection / loading / long | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSBotsList` into `docs/design/export/IOSBotsList/`, 2×, not committed):
 
@@ -48,6 +55,16 @@ State screenshots (run `pnpm design:render IOSBotsList` into `docs/design/export
 | platform=android, state=populated | light | `IOSBotsList/platform-android__state-populated.light.png` |
 | platform=android, state=empty | dark | `IOSBotsList/platform-android__state-empty.dark.png` |
 | platform=android, state=empty | light | `IOSBotsList/platform-android__state-empty.light.png` |
+| platform=android, state=localOffline | dark | `IOSBotsList/platform-android__state-localOffline.dark.png` |
+| platform=android, state=localOffline | light | `IOSBotsList/platform-android__state-localOffline.light.png` |
+| platform=android, state=quotaExhausted | dark | `IOSBotsList/platform-android__state-quotaExhausted.dark.png` |
+| platform=android, state=quotaExhausted | light | `IOSBotsList/platform-android__state-quotaExhausted.light.png` |
+| platform=android, state=noConnection | dark | `IOSBotsList/platform-android__state-noConnection.dark.png` |
+| platform=android, state=noConnection | light | `IOSBotsList/platform-android__state-noConnection.light.png` |
+| platform=android, state=loading | dark | `IOSBotsList/platform-android__state-loading.dark.png` |
+| platform=android, state=loading | light | `IOSBotsList/platform-android__state-loading.light.png` |
+| platform=android, state=long | dark | `IOSBotsList/platform-android__state-long.dark.png` |
+| platform=android, state=long | light | `IOSBotsList/platform-android__state-long.light.png` |
 
 ## Shared components
 
@@ -58,7 +75,7 @@ State screenshots (run `pnpm design:render IOSBotsList` into `docs/design/export
 
 ## Token
 
-`--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-primary`, `--fill-strong`, `--status-attention`, `--surface-canvas`, `--surface-card-plain`
+`--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-primary`, `--fill-selected`, `--fill-strong`, `--status-attention`, `--surface-canvas`, `--surface-card-plain`
 
 ## Structure
 
@@ -73,7 +90,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - p “Iris goes on tomorrow. With more cloud time it goes on now.”
       - button type=“button” “See plans”
   - each `{{rows}}` as `r`
-    - button aria-label=“{{r.label}}” type=“button”
+    - button aria-label=“{{r.label}}” aria-current=“{{r.current}}” type=“button”
       - component **MarkIcon**
       - if `{{r.needs}}`
       - “{{r.name}}”
@@ -96,7 +113,8 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{canAdd}}`
     - button aria-label=“New Bot” type=“button”
       - svg
-- component **PhoneTabs**
+- if `{{tabs}}`
+  - component **PhoneTabs**
 
 ## Copy
 

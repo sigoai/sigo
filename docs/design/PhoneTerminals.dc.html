@@ -34,7 +34,7 @@ body{margin:0}
               <!-- A swipe never answers: it holds harmless actions only (rule A9) -->
               <div style="position: absolute; top: 0; right: 0; bottom: 0; display: flex"><button type="button" style="{{s.swipe}} background: var(--fill-strong)">Mark as read</button><button type="button" style="{{s.swipe}} background: var(--fill-selected, var(--fill-regular))">Later</button></div>
             </sc-if>
-            <button type="button" aria-label="{{r.label}}" style="{{r.style}}">
+            <button type="button" aria-label="{{r.label}}" aria-current="{{r.current}}" style="{{r.style}}">
               <span style="position: relative; flex: none; height: 26px"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{r.who}}" letter="{{r.letter}}" quiet="{{r.off}}" size="26" hint-size="26px,26px"></dc-import><sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.dot}}"></span></sc-if></span>
               <span style="flex: 1; min-width: 0">
                 <span style="display: flex; align-items: center; gap: 8px"><span style="{{r.nameStyle}}">{{r.name}}</span>
@@ -69,7 +69,7 @@ body{margin:0}
       <!-- An answer from the menu of a row leaves five seconds later, so a wrong tap can be taken back (rule A12) -->
       <div role="status" style="{{s.notice}}"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-size: 15px; line-height: 20px; font-weight: 500">Answered “Mark as unverified”</span><span style="font-size: 13px; line-height: 18px; color: var(--fg-muted)">SIGO-13 wrap-up</span></span><button type="button" style="{{s.undo}}">Undo</button></div>
     </sc-if>
-    <dc-import name="PhoneTabs" theme="{{theme}}" platform="{{platform}}" tab="terminals" terminals="{{count}}" bots="{{bots}}" hint-size="100%,104px"></dc-import>
+    <sc-if value="{{tabs}}" hint-placeholder-val="{{ true }}"><dc-import name="PhoneTabs" theme="{{theme}}" platform="{{platform}}" tab="terminals" terminals="{{count}}" bots="{{bots}}" hint-size="100%,104px"></dc-import></sc-if>
   </div>
 
   <sc-if value="{{placeMenu}}" hint-placeholder-val="{{ false }}">
@@ -95,7 +95,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","idleOpen","calm","people","space","spaceMenu","spaceEmpty","outside","offline","spaceOffline","noConnection","loading","waitingLong","empty","menu","swiped","answered","invitation","accessRequest","explainerRequest","long"],"default":"open"},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"lent":{"editor":null},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","idleOpen","calm","people","space","spaceMenu","spaceEmpty","outside","offline","spaceOffline","noConnection","loading","waitingLong","empty","menu","swiped","answered","invitation","accessRequest","explainerRequest","long"],"default":"open"},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"lent":{"editor":null},"h":{"editor":null},"top":{"editor":null},"open":{"editor":null},"tabs":{"editor":null},"plus":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'ios', ios = platform === 'ios';
@@ -104,7 +104,9 @@ class Component extends DCLogic {
     // menu = long press on a finished agent; swiped = harmless actions of a row; answered = an answer from the menu of a row can be taken back; invitation, accessRequest, explainerRequest = the row of a person was opened
     const state = this.props.state ?? 'open', is = (...names) => names.includes(state);
     const scrolled = (this.props.scroll ?? 'top') === 'scrolled', still = is('noConnection');
-    const med = ios ? 600 : 500, body = ios ? 17 : 16, small = ios ? 15 : 14, tap = ios ? 44 : 48, bar = ios ? 48 : 64, top = ios ? 54 : 36;
+    const med = ios ? 600 : 500, body = ios ? 17 : 16, small = ios ? 15 : 14, tap = ios ? 44 : 48, bar = ios ? 48 : 64, top = Number(this.props.top ?? (ios ? 54 : 36));
+    // h, top: the size on a wide screen and the space for the system above it. open: the row whose page is beside the list. tabs, plus = false: iPhone Duo has them in its own column (DuoColumn)
+    const h = Number(this.props.h ?? (ios ? 844 : 915)), at = this.props.open ?? '';
     const one = 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
     const chosen = { space: 'edgex-web', spaceMenu: 'sigo', spaceEmpty: 'media', outside: 'Not in a Space', spaceOffline: 'service-api' }[state] ?? '';
 
@@ -138,8 +140,8 @@ class Component extends DCLogic {
     const inside = { space: [['Working', [review]], ['Other terminals', [shell('pnpm dev', 'Local: http://localhost:5173'), shell('zsh', '~/repos/edgex-web')]]], spaceMenu: [['Needs you', [sigo, slow]], ['Done', [audit]], ['Other terminals', [shell('pnpm dev:web', 'Local: http://localhost:5173')]]], spaceEmpty: [], outside: [['Other terminals', [shell('pnpm test --watch', '~/repos/acme-app'), shell('zsh', '~')]]], spaceOffline: [['Working', [api]]] };
     const none = is('loading', 'waitingLong', 'empty');
     const row = (r) => ({ letter: '', needs: false, off: false, swiped: false, right: '', ...r, runs: !!r.runs && !still, space: chosen ? '' : r.space,
-      label: [r.name, r.needs ? 'needs you' : r.off ? 'offline' : r.runs ? 'working' : '', r.space, r.line, r.right && r.right !== 'Offline' ? r.right + ' ago' : ''].filter(Boolean).join(', '),
-      style: 'position: relative; width: 100%; box-sizing: border-box; display: flex; gap: 14px; padding: 10px 20px; border: 0; background: var(--surface-canvas); color: var(--fg); font: inherit; text-align: left;' + (r.swiped ? ' transform: translateX(-176px);' : ''),
+      current: r.name === at ? 'page' : 'false', label: [r.name, r.needs ? 'needs you' : r.off ? 'offline' : r.runs ? 'working' : '', r.space, r.line, r.right && r.right !== 'Offline' ? r.right + ' ago' : ''].filter(Boolean).join(', '),
+      style: 'position: relative; width: 100%; box-sizing: border-box; display: flex; gap: 14px; padding: 10px 20px; border: 0; background: var(--surface-canvas); color: var(--fg); font: inherit; text-align: left;' + (r.swiped ? ' transform: translateX(-176px);' : '') + (r.name === at ? ' width: calc(100% - 16px); margin: 0 8px; padding: 10px 12px; border-radius: 16px; background: var(--fill-selected);' : ''),
       nameStyle: one + ' font-size: ' + body + 'px; line-height: 22px; letter-spacing: -.01em; font-weight: ' + (r.who === 'shell' || r === runner ? 500 : med) + ';' + (r.off ? ' color: var(--fg-muted);' : ''),
       lineStyle: 'margin-top: 2px; font-size: ' + small + 'px; line-height: 20px; color: ' + (r.needs ? 'var(--fg)' : 'var(--fg-muted)') + '; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;' });
     // An empty group is not drawn. Idle starts folded, and only a person opens it (decision 0231)
@@ -159,7 +161,7 @@ class Component extends DCLogic {
       theme, platform, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), groups, answered: is('answered'),
       count: String(is('spaceOffline') ? 0 : chosen ? 2 : waiting), bots: none || calm || is('spaceOffline') ? '0' : '1',
       place: { name: chosen || 'All Spaces', waits: elsewhere, label: (chosen || 'All Spaces') + (elsewhere ? ', something needs you in another Space' : '') + ', choose a Space' },
-      buttons: [...(ios ? [] : [find]), ...(chosen && !is('outside') ? [dots] : []), plus],
+      tabs: this.props.tabs !== 'false', buttons: this.props.plus === 'false' ? [] : [...(ios ? [] : [find]), ...(chosen && !is('outside') ? [dots] : []), plus],
       note: still ? 'No connection. This is from 2 minutes ago.' : is('waitingLong') ? 'Your computers have not answered yet. Sigo keeps trying.' : is('spaceOffline') ? 'vps-tokyo is offline. Its agents keep running.' : '', retry: is('waitingLong'),
       shapes: is('loading', 'waitingLong') ? [[150, 230], [190, 170], [170, 210], [120, 190]].map(([a, b]) => ({ name: barOf(a, 14), line: barOf(b, 12) })) : null,
       blank: is('empty') ? { art: true, title: 'Nothing is running', text: 'Say what to do, and an agent starts.' } : is('spaceEmpty') ? { art: false, title: 'Nothing runs in media', text: 'Say what to do, and an agent starts there.' } : null,
@@ -172,7 +174,7 @@ class Component extends DCLogic {
       ask: asks[state] ?? null,
       s: {
         one, small: text, strong,
-        page: 'position: relative; width: 100%; height: ' + (ios ? 844 : 915) + 'px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: ' + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif') + '; -webkit-font-smoothing: antialiased;',
+        page: 'position: relative; width: 100%; height: ' + h + 'px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: ' + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif') + '; -webkit-font-smoothing: antialiased;',
         content: 'position: absolute; left: 0; right: 0; top: ' + (top + bar) + 'px;' + (scrolled ? ' transform: translateY(-150px);' : ''),
         bar: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: ' + (top + bar + (scrolled && ios ? 28 : 0)) + 'px; box-sizing: border-box; display: flex; align-items: center; padding: ' + top + 'px ' + (ios ? 9 : 4) + 'px ' + (scrolled && ios ? 28 : 0) + 'px 20px; background: ' + (scrolled && !ios ? 'var(--surface-card)' : 'linear-gradient(var(--surface-canvas) ' + (scrolled ? 72 : 88) + '%, transparent)') + ';',
         switcher: 'max-width: 100%; height: ' + tap + 'px; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: ' + (ios ? 18 : 22) + 'px; line-height: 24px; font-weight: ' + (ios ? 600 : 400) + ';',

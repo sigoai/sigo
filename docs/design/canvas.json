@@ -1035,13 +1035,6 @@
       "x": 16440,
       "y": -3600
     },
-    "PhoneHome.dc.html": {
-      "h": 1000,
-      "title": "Component · PhoneHome phone Home",
-      "w": 390,
-      "x": 16900,
-      "y": -3600
-    },
     "IPadPortrait.dc.html": {
       "x": -900,
       "y": 6951,
@@ -1265,6 +1258,34 @@
       "title": "Component · PhoneTerminals list of terminals",
       "w": 390,
       "x": 21640,
+      "y": -3600
+    },
+    "DuoClosed.dc.html": {
+      "h": 678,
+      "title": "iOS · iPhone Duo closed",
+      "w": 466,
+      "x": 0,
+      "y": 21000
+    },
+    "DuoOpen.dc.html": {
+      "h": 669,
+      "title": "iOS · iPhone Duo open",
+      "w": 951,
+      "x": 546,
+      "y": 21000
+    },
+    "DuoUpright.dc.html": {
+      "h": 951,
+      "title": "iOS · iPhone Duo upright",
+      "w": 669,
+      "x": 1577,
+      "y": 21000
+    },
+    "DuoColumn.dc.html": {
+      "h": 678,
+      "title": "Component · DuoColumn edge of iPhone Duo",
+      "w": 84,
+      "x": 22110,
       "y": -3600
     }
   },

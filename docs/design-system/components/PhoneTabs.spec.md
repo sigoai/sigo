@@ -21,8 +21,9 @@ The bottom of every root screen on the phone: Terminals and Bots, and Search bes
 - `platform`: ios / android
 - `tab`: terminals / bots / tasks
 - `tasks`: true / false
+- `side`: true / false
 
-`tasks` is true once the phone can read the Tasks of a Workspace. Until then there are two tabs, and nothing promises a third.
+`tasks` is true once the phone can read the Tasks of a Workspace. Until then there are two tabs, and nothing promises a third. `side` is the column of iPhone Duo, where the system stacks the tabs, with Search under them ([DuoColumn](./DuoColumn.spec.md)).
 
 ## Props mapping
 
@@ -31,6 +32,7 @@ The bottom of every root screen on the phone: Terminals and Bots, and Search bes
 | `platform`  | -    | Follows the OS                                         |
 | `tab`       | -    | Pending: the selected tab                              |
 | `tasks`     | -    | Pending: true once Tasks can be read on the phone      |
+| `side`      | -    | Placed by the system on iPhone Duo                     |
 | `terminals` | -    | Pending: the number of agents and people that need you |
 | `bots`      | -    | Pending: the number of Bots that need you              |
 

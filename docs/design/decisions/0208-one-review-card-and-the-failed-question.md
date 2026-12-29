@@ -9,6 +9,8 @@ date: 2026-12-26
 
 > Amended by [0225](./0225-a-calm-bot-chat-and-two-pages.md) (2026-12-28): what is not met or not verified is counted once, above the buttons; the Question of a failure stands in the one card at the bottom; `Tell Iris what to do…` is the message field there.
 
+> Amended by [0235](./0235-wide-screens-put-the-list-beside-what-is-open.md) (2026-12-29): the iPad has no Home any more; a Review is in the Bot chat there, as on the phone.
+
 > 2026-12-26, for SIGO-1328, under [ADR-0103](../../adr/0103-one-task-kept-on-a-computer-or-a-workspace.md) and [ADR-0104](../../adr/0104-bot-as-foreman-attempts-on-the-computer.md). Decided by the agent on delegation; the owner has not looked at the boards yet. Code follows.
 
 ## Background
@@ -90,4 +92,4 @@ P1: the thing that waits is decided where it is seen, without losing the termina
 ## Corresponding check rules
 
 - Rules [A5, A10, A11 and A20 to A23](../rules/answering.md). `answer-equal-options` and `answer-one-shortcut` read the new boards too; the rest is checked by eye.
-- Boards: [ReviewCard](../ReviewCard.dc.html), [BotDecisionCard](../BotDecisionCard.dc.html), [DeskNeedsYou](../DeskNeedsYou.dc.html), [DeskBotChat](../DeskBotChat.dc.html), [DeskBotMaterials](../DeskBotMaterials.dc.html), [IOSBotChat](../IOSBotChat.dc.html), [PhoneHome](../PhoneHome.dc.html).
+- Boards: [ReviewCard](../ReviewCard.dc.html), [BotDecisionCard](../BotDecisionCard.dc.html), [DeskNeedsYou](../DeskNeedsYou.dc.html), [DeskBotChat](../DeskBotChat.dc.html), [DeskBotMaterials](../DeskBotMaterials.dc.html), [IOSBotChat](../IOSBotChat.dc.html), `PhoneHome`.

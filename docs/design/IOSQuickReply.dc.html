@@ -18,7 +18,7 @@ body{margin:0}
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: {{font}}; -webkit-font-smoothing: antialiased">
   <!-- Long press on an agent in the list of Terminals or in Search: the context menu, on Android with Material's menu. The preview is the end of its terminal and opens it; under it is what can be done, the answers first -->
-  <div aria-hidden="true" style="position: absolute; inset: 0; filter: blur(12px)"><dc-import name="PhoneTerminals" theme="{{theme}}" platform="{{platform}}" state="open" hint-size="390px,844px"></dc-import></div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; filter: blur(12px)"><dc-import name="PhoneTerminals" h="844" theme="{{theme}}" platform="{{platform}}" state="open" hint-size="390px,844px"></dc-import></div>
   <div style="position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 40px 16px 34px; background: var(--fill-scrim)">
     <a href="IOSTerminal.dc.html" aria-label="Open {{name}}" style="{{s.preview}}">
       <span style="display: flex; align-items: center; gap: 10px; padding: 14px 18px 12px">

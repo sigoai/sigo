@@ -29,12 +29,14 @@ body{margin:0}
   <sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Search" style="{{s.search}}"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 4.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 1 0 0-13zM16 16l4 4"></path></svg></button></sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"tab":{"editor":"enum","options":["terminals","bots","tasks"],"default":"terminals"},"tasks":{"editor":"boolean","default":false},"terminals":{"editor":null},"bots":{"editor":null},"$preview":{"width":390,"height":104}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"tab":{"editor":"enum","options":["terminals","bots","tasks"],"default":"terminals"},"tasks":{"editor":"boolean","default":false},"terminals":{"editor":null},"bots":{"editor":null},"side":{"editor":"boolean","default":false},"$preview":{"width":390,"height":104}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const ios = (this.props.platform ?? 'ios') === 'ios';
     const tab = this.props.tab ?? 'terminals';
+    // side = in the column of iPhone Duo, where the system stacks the tabs
+    const side = this.props.side === true || this.props.side === 'true';
     // terminals, bots: how many need you there. tasks: the third place, only once the phone can read the Tasks of a Workspace
     const counts = { terminals: String(this.props.terminals ?? '2'), bots: String(this.props.bots ?? '1') };
     const tasks = tab === 'tasks' || this.props.tasks === true || this.props.tasks === 'true';
@@ -59,9 +61,9 @@ class Component extends DCLogic {
       ios, tabs, icon: ios ? 27 : 24, under: ios ? 'var(--surface-canvas)' : 'var(--surface-card)',
       themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'),
       s: {
-        root: 'position: relative; box-sizing: border-box; color: var(--fg); -webkit-font-smoothing: antialiased; ' + (ios ? "display: flex; justify-content: center; gap: 10px; padding: 21px; background: linear-gradient(transparent, var(--surface-canvas)); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif;" : 'font-family: Roboto, system-ui, sans-serif;'),
-        bar: ios ? glass + ' height: 62px; display: flex; padding: 3px; border-radius: 999px;' : 'height: 80px; box-sizing: border-box; display: flex; align-items: center; padding: 0 8px; background: var(--surface-card);',
-        tab: 'position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0; border: 0; color: inherit; font: inherit; ' + (ios ? 'width: ' + (tasks ? 88 : 104) + 'px; gap: 2px; border-radius: 999px; font-size: 10px; line-height: 12px;' : 'flex: 1; height: 64px; gap: 4px; background: transparent; font-size: 12px; line-height: 16px;'),
+        root: 'position: relative; box-sizing: border-box; color: var(--fg); -webkit-font-smoothing: antialiased; ' + (ios ? "display: flex; justify-content: center; gap: 10px; " + (side ? "flex-direction: column; align-items: center;" : "padding: 21px; background: linear-gradient(transparent, var(--surface-canvas));") + " font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif;" : 'font-family: Roboto, system-ui, sans-serif;'),
+        bar: ios ? glass + (side ? ' width: 62px; flex-direction: column;' : ' height: 62px;') + ' display: flex; padding: 3px; border-radius: 999px;' : 'height: 80px; box-sizing: border-box; display: flex; align-items: center; padding: 0 8px; background: var(--surface-card);',
+        tab: 'position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0; border: 0; color: inherit; font: inherit; ' + (ios ? (side ? 'height: 58px;' : 'width: ' + (tasks ? 88 : 104) + 'px;') + ' gap: 2px; border-radius: 999px; font-size: 10px; line-height: 12px;' : 'flex: 1; height: 64px; gap: 4px; background: transparent; font-size: 12px; line-height: 16px;'),
         search: glass + ' width: 62px; height: 62px; flex: none; display: grid; place-items: center; padding: 0; border-radius: 999px; color: var(--fg);',
         badge: 'position: absolute; top: ' + (ios ? -6 : -2) + 'px; left: ' + (ios ? 19 : 36) + 'px; min-width: ' + (ios ? 20 : 16) + 'px; height: ' + (ios ? 20 : 16) + 'px; box-sizing: border-box; padding: 0 ' + (ios ? 6 : 4) + 'px; border-radius: 999px; background: ' + (ios ? 'var(--fill-badge)' : 'var(--status-attention)') + '; color: var(--fg-on-danger); font-size: ' + (ios ? 13 : 11) + 'px; line-height: ' + (ios ? 20 : 16) + 'px; font-weight: 500; text-align: center;'
       }
