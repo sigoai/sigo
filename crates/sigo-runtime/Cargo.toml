@@ -50,6 +50,7 @@ sigo-chat-apps = { workspace = true, features = ["test-support"] }
 sigo-types = { workspace = true, features = ["test-support"] }
 sigo-bots = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tracing-subscriber = { workspace = true, features = ["fmt", "registry", "std"] }
 uuid = { workspace = true, features = ["v4"] }
 
 [lints]

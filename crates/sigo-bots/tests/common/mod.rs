@@ -340,7 +340,8 @@ pub(crate) fn clock() -> Arc<FakeClock> {
     Arc::new(FakeClock::new(UnixMs(1_760_000_000_000)))
 }
 
-/// Resolves every Bot to one fake Codex executable.
+/// Resolves every Bot to one fake executable. A file `<executable>.version` beside it says which
+/// version was detected; without one it is the version that Sigo was probed with.
 pub(crate) struct CliModelAccess {
     pub executable: PathBuf,
 }
@@ -376,11 +377,14 @@ impl ModelAccessPort for CliModelAccess {
         } else {
             ("codex-app-server", "codex", "gpt-5-codex")
         };
+        let detected = std::fs::read_to_string(self.executable.with_extension("version"));
+        let cli_version = detected.map_or([2, 1, 358], |v| serde_json::from_str(&v).unwrap());
         Box::pin(async move {
             Ok(ResolvedModelTarget::SubscriptionCli {
                 adapter: adapter.to_owned(),
                 cli_kind: cli_kind.to_owned(),
                 executable_path: self.executable.to_string_lossy().into_owned(),
+                cli_version: Some(cli_version),
                 model_id: model_id.parse().unwrap(),
                 effort: None,
             })

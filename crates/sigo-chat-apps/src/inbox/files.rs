@@ -13,18 +13,21 @@ use sigo_types::{
 };
 use tokio::time::Instant;
 
-use super::{SentFile, SentFileKind};
+use super::{SentFile, SentFileKind, Words};
 #[cfg(feature = "test-support")]
 use crate::test_support::Boundary;
 use crate::{
     App, ArrivedFile, Attached, Connection, Context, Error, Result, SkipReason, Skipped,
     backoff::Backoff,
-    platform::{DOWNLOAD_TIME, Download},
+    ids::ChatId,
+    platform::{DOWNLOAD_TIME, Download, MOST_FILES},
 };
 
 const TRIES: usize = 3;
 const FIRST_RETRY: Duration = Duration::from_millis(500);
 const LONGEST_RETRY: Duration = Duration::from_secs(5);
+/// How long the words wait to learn what the message that they quote brings.
+const QUOTE_TIME: Duration = Duration::from_secs(15);
 
 /// A file of a message, and whether it is of one that this message quotes or forwards.
 pub(super) struct Wanted<'a> {
@@ -47,12 +50,19 @@ impl SentFile {
 
 impl SkipReason {
     /// What the sender reads about it, with the next step.
-    fn line(self, app: App) -> String {
+    pub(super) fn line(self, app: App) -> String {
         match self {
             Self::NotAccepted => {
                 "I can read text and pictures. I cannot listen to voice messages or watch videos."
             }
             Self::TooLarge => "That one is over 20 MB. Send a smaller one.",
+            Self::TooMany => "I took the first 10. Send the rest in another message.",
+            Self::NotPermitted { permission } => {
+                return format!(
+                    "{} does not let me read pictures and files yet. Allow {permission} for this app, then send it again.",
+                    app.label()
+                );
+            }
             Self::NotDownloaded => {
                 return format!("I could not get that from {}. Send it again.", app.label());
             }
@@ -92,6 +102,50 @@ fn refusal(error: &DomainError) -> Option<SkipReason> {
 }
 
 impl Context {
+    /// Gives the Bot the files of a message in the direct chat, and after them those of the message
+    /// that it quotes.
+    pub(super) async fn fetch_direct(
+        &self,
+        connection: &Connection,
+        chat: &ChatId,
+        report: Option<&ConversationId>,
+        operation: &OperationId,
+        words: &Words,
+    ) -> Result<Attached> {
+        // A report is the Bot's own, and has none.
+        let quote = words.quote.as_ref().filter(|_| report.is_none());
+        let of_quoted = match quote {
+            Some(quote) => {
+                let get = || connection.platform.quoted_files(chat, quote);
+                match tokio::time::timeout(QUOTE_TIME, try_to_get(connection, get)).await {
+                    Ok(files) => files?,
+                    Err(_) => None,
+                }
+            }
+            None => Some(Vec::new()),
+        };
+        let own = words.files.iter().map(|file| Wanted {
+            file,
+            quoted: words.forwarded,
+        });
+        let quoted = of_quoted.iter().flatten();
+        let quoted = quoted.map(|file| Wanted { file, quoted: true });
+        let files: Vec<_> = own.chain(quoted).collect();
+        let mut attached = if files.is_empty() {
+            Attached::default()
+        } else {
+            self.fetch(connection, report, operation, files).await?
+        };
+        if of_quoted.is_none() {
+            // Nobody knows whether it had any.
+            attached.skipped.push(Skipped {
+                name: "Quoted message".to_owned(),
+                reason: SkipReason::NotDownloaded,
+            });
+        }
+        Ok(attached)
+    }
+
     /// Gives the Bot the files of a message that is sent to `conversation`, or to the Main one,
     /// after this. An error leaves the message stored, and all of it is done again.
     pub(super) async fn fetch(
@@ -99,22 +153,32 @@ impl Context {
         connection: &Connection,
         conversation: Option<&ConversationId>,
         operation: &OperationId,
-        files: impl IntoIterator<Item = Wanted<'_>> + Send,
+        files: Vec<Wanted<'_>>,
     ) -> Result<Attached> {
         #[cfg(feature = "test-support")]
         connection.pause(Boundary::BeforeDownload).await;
         let mut attached = Attached::default();
         let mut time_left = DOWNLOAD_TIME;
-        let files: Vec<_> = files.into_iter().collect();
+        let mut left = MOST_FILES;
         for (position, Wanted { file, quoted }) in (0_u32..).zip(files) {
             let started = Instant::now();
-            let download = tokio::time::timeout(time_left, download(connection, file)).await;
+            let download = if file.kind == SentFileKind::NotAccepted {
+                Download::Never(SkipReason::NotAccepted)
+            } else if left == 0 {
+                Download::Never(SkipReason::TooMany)
+            } else {
+                left -= 1;
+                let get = try_to_get(connection, || connection.platform.download(file));
+                match tokio::time::timeout(time_left, get).await {
+                    Ok(download) => download?,
+                    Err(_) => None,
+                }
+                .unwrap_or(Download::Never(SkipReason::NotDownloaded))
+            };
             time_left = time_left.saturating_sub(started.elapsed());
             let kept = match download {
-                Err(_) => Err(SkipReason::NotDownloaded),
-                Ok(Err(error)) => return Err(error),
-                Ok(Ok(Download::Never(reason))) => Err(reason),
-                Ok(Ok(Download::Bytes(bytes))) => {
+                Download::Never(reason) => Err(reason),
+                Download::Bytes(bytes) => {
                     let arrived = ArrivedFile {
                         operation,
                         position,
@@ -149,16 +213,16 @@ impl Context {
     }
 }
 
-/// Asks for a file up to three times. An error says that the chat app cannot be asked now, which is
-/// not the fault of the file: without a network, or with the account turned off.
-async fn download(connection: &Connection, file: &SentFile) -> Result<Download> {
-    if file.kind == SentFileKind::NotAccepted {
-        return Ok(Download::Never(SkipReason::NotAccepted));
-    }
+/// Asks the chat app up to three times. `None` when no try went well. An error says that it cannot be
+/// asked now, which is not the fault of the file: without a network, or with the account turned off.
+async fn try_to_get<T, F>(connection: &Connection, ask: impl Fn() -> F) -> Result<Option<T>>
+where
+    F: Future<Output = Result<T>>,
+{
     let mut retry = Backoff::new(FIRST_RETRY, LONGEST_RETRY);
     for tries_left in (0..TRIES).rev() {
-        let error = match connection.platform.download(file).await {
-            Ok(download) => return Ok(download),
+        let error = match ask().await {
+            Ok(got) => return Ok(Some(got)),
             Err(error) if error.ends_connection() || error.is_offline() => return Err(error),
             Err(error) => error,
         };
@@ -176,5 +240,5 @@ async fn download(connection: &Connection, file: &SentFile) -> Result<Download> 
             tokio::time::sleep(wait).await;
         }
     }
-    Ok(Download::Never(SkipReason::NotDownloaded))
+    Ok(None)
 }

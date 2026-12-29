@@ -6,14 +6,19 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
+use tokio::process::Command;
 
 use super::mcp_bridge::MCP_SERVER_NAME;
+use super::prompt::{Prompt, PromptPart};
 use super::{DISABLED_NATIVE_TOOLS, is_default_model_placeholder};
+use crate::turns::http_tools::HttpApi;
 use crate::turns::provider::ProviderStreamEvent;
 
 pub(crate) const MAX_CLAUDE_EVENT_BYTES: usize = 4 * 1024 * 1024;
 
 pub(super) const MINIMUM_ISOLATED_VERSION: Option<[u32; 3]> = None;
+/// Older ones do not know every argument of [`build_claude_args`].
+pub(super) const MINIMUM_SEEING_VERSION: Option<[u32; 3]> = Some([2, 1, 0]);
 
 pub(super) fn unexpected_tool(event: &Value, allowed: &HashSet<&str>) -> bool {
     let unexpected = |block: &Value| match block["type"].as_str() {
@@ -84,18 +89,36 @@ pub(crate) fn build_claude_args(
 }
 
 /// The one line that Claude Code reads from stdin: a `stream-json` user message that holds the
-/// whole prompt as a text block.
-pub(super) fn user_message(prompt: &str) -> String {
+/// whole prompt, each picture where it came.
+pub(super) fn user_message(prompt: &Prompt) -> String {
+    let blocks = prompt.parts().iter().map(|part| match part {
+        PromptPart::Text(text) => serde_json::json!({ "type": "text", "text": text }),
+        PromptPart::Picture(picture) => HttpApi::AnthropicMessages.picture(picture),
+    });
+    let content: Vec<Value> = blocks.collect();
     let message = serde_json::json!({
         "type": "user",
-        "message": { "role": "user", "content": [{ "type": "text", "text": prompt }] },
+        "message": { "role": "user", "content": content },
     });
     format!("{message}\n")
 }
 
+/// The environment of a turn, over what the owner's login shell sets.
+pub(super) fn set_environment(command: &mut Command, directory: &Path) {
+    // Claude Code writes each picture of a prompt to its folder for temporary files and leaves it
+    // there. This one goes with the turn.
+    command.env("CLAUDE_CODE_TMPDIR", directory);
+    // Claude Code replaces `@path` in a prompt with that file, also without any tool. A prompt holds
+    // the words of other people, so they could read files of this computer.
+    command.env("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1");
+    if let Some(dir) = chosen_config_dir() {
+        command.env("CLAUDE_CONFIG_DIR", dir);
+    }
+}
+
 /// The folder that the owner chose with `CLAUDE_CONFIG_DIR`. Claude Code keeps another sign-in for
 /// each value, also for the default folder, so the CLI gets the variable only when the owner set it.
-pub(super) fn chosen_config_dir() -> Option<PathBuf> {
+fn chosen_config_dir() -> Option<PathBuf> {
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
@@ -406,7 +429,7 @@ mod tests {
     #[test]
     fn the_prompt_is_one_line_with_one_user_message() {
         let prompt = "<system>\nBe \"brief\".\n</system>\n\n[User]: \u{4f60}\u{597d}\n";
-        let line = user_message(prompt);
+        let line = user_message(&Prompt::from(prompt));
         assert_eq!(line.find('\n'), Some(line.len() - 1));
         assert_eq!(
             serde_json::from_str::<Value>(&line).unwrap(),
@@ -426,6 +449,17 @@ mod tests {
             );
             assert_eq!(args[..3], ["--print", "--input-format", "stream-json"]);
         }
+    }
+
+    #[test]
+    fn a_path_in_the_prompt_is_never_read_and_no_picture_stays_behind() {
+        let mut command = Command::new("claude");
+        command.env("CLAUDE_CODE_DISABLE_ATTACHMENTS", "0");
+        set_environment(&mut command, Path::new("/turn"));
+        let set: HashMap<_, _> = command.as_std().get_envs().collect();
+        let value = |name: &str| set[std::ffi::OsStr::new(name)].unwrap();
+        assert_eq!(value("CLAUDE_CODE_DISABLE_ATTACHMENTS"), "1");
+        assert_eq!(value("CLAUDE_CODE_TMPDIR"), "/turn");
     }
 
     #[test]

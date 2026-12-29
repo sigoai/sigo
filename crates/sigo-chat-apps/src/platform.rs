@@ -14,7 +14,7 @@ use crate::{
     Connection, Context, Error, FailureCause, Result, SkipReason,
     account::{Account, App, Identity, Profile, Status},
     ids::{AppAccountId, ChatId, EventId, MessageId, PersonId, ThreadId},
-    inbox::SentFile,
+    inbox::{Quote, SentFile},
     lark::{self, AppCredential, Lark},
     notices::{DecisionNotice, Question, REPLY},
     store::Store,
@@ -122,6 +122,8 @@ pub(crate) struct Outbound<'a> {
 pub(crate) const DOWNLOAD_TIME: Duration = Duration::from_secs(60);
 /// What a Bot takes. No more is read of a file whose size nobody says.
 pub(crate) const LARGEST_FILE: usize = 20 * 1024 * 1024;
+/// How many files a Bot takes with one message.
+pub(crate) const MOST_FILES: usize = 10;
 
 /// What became of asking for a file. An error is worth another try.
 pub(crate) enum Download {
@@ -428,6 +430,15 @@ impl Platform {
         match self {
             Self::Telegram(_) => None,
             Self::Lark(session) => session.words_of(chat, message).await,
+        }
+    }
+
+    /// The files of a message that is quoted in this direct chat. An error is worth another try.
+    pub(crate) async fn quoted_files(&self, chat: &ChatId, quote: &Quote) -> Result<Vec<SentFile>> {
+        match self {
+            // The event brings them.
+            Self::Telegram(_) => Ok(quote.files.clone()),
+            Self::Lark(session) => session.files_of(chat, &quote.message).await,
         }
     }
 

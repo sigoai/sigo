@@ -8,7 +8,10 @@ use super::{
     query_bot_by_id, query_compaction_mirror, query_turn_by_id, query_turn_by_op, truncate_preview,
 };
 use crate::attachments::{attach_tx, named_attachments, preview_of_names};
-use crate::turns::{reply::TurnReply, taint::sha256_hex};
+use crate::turns::{
+    reply::TurnReply,
+    taint::{QUOTED_MESSAGE, sha256_hex},
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_store::{row_id, row_optional_id};
 use sigo_types::id::{
@@ -411,7 +414,16 @@ impl TurnStore {
                 ).optional()?;
                 let steered = active.is_some();
                 let turn_id = active.unwrap_or(input.turn_id);
-                let effective_tainted = kind.always_tainted() || input.tainted ||
+                let ids = serde_json::json!(
+                    input.attachments.ids.iter().map(AttachmentId::as_str).collect::<Vec<_>>()
+                );
+                let attachments = named_attachments(&tx, &conversation, &ids.to_string())?;
+                // What another message brought is as untrusted as its words.
+                let quotes_one = attachments.iter().any(|one| one.quoted);
+                let taint_source = input
+                    .taint_source
+                    .or_else(|| quotes_one.then(|| QUOTED_MESSAGE.to_owned()));
+                let effective_tainted = kind.always_tainted() || input.tainted || quotes_one ||
                     super::machine::load_conversation_state_conn(&tx, &conversation, "")?
                         .is_some_and(|state| state.context_tainted());
 
@@ -423,7 +435,7 @@ impl TurnStore {
                         "UPDATE bot_turns SET steering_count = steering_count + 1,
                          tainted = MAX(tainted, ?1), taint_source = COALESCE(taint_source, ?2), updated_at = ?3, reply = ?6
                          WHERE id = ?4 AND conversation_id = ?5",
-                        params![effective_tainted, input.taint_source, input.now_ms, turn_id.as_str(), conversation.as_str(), now.joined_by(input.reply)],
+                        params![effective_tainted, taint_source, input.now_ms, turn_id.as_str(), conversation.as_str(), now.joined_by(input.reply)],
                     )?;
                 } else {
                     let queued = !main && (shared_slots(&tx, &input.bot_id)? == 0 || tx.query_row(
@@ -447,7 +459,7 @@ impl TurnStore {
                         input.bot_id.as_str(),
                         input.operation_id.as_str(),
                         i32::from(effective_tainted),
-                        input.taint_source,
+                        taint_source,
                         input.now_ms,
                         input.prompt_text,
                         conversation.as_str(),
@@ -495,10 +507,7 @@ impl TurnStore {
                     }
                 }
                 let preview = if input.display_text.is_empty() {
-                    let ids = serde_json::json!(
-                        input.attachments.ids.iter().map(AttachmentId::as_str).collect::<Vec<_>>()
-                    );
-                    preview_of_names(&named_attachments(&tx, &conversation, &ids.to_string())?)
+                    preview_of_names(&attachments)
                 } else {
                     input.display_text
                 };
