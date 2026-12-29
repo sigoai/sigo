@@ -1,6 +1,6 @@
 import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
-import type { WorkspaceInboxMention, WorkspaceInboxOutput } from "@sigo/workspaces/contract";
+import type { WorkspaceInboxWaitingItem, WorkspaceInboxOutput } from "@sigo/workspaces/contract";
 import { EMPTY_WORKSPACE_INBOX, workspacesQueryKeys } from "@sigo/workspaces/headless";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -10,13 +10,14 @@ import { cn } from "../../ui/index.ts";
 import { usePageOnScreen } from "../desktop-host/page-on-screen.ts";
 import {
   isEditableShortcutTarget,
-  useOpenWorkspaceMentions,
+  useOpenWorkspaceWaiting,
   useOptionalWorkspaceTasksSession,
   useTaskListClock,
   type WorkspaceTasksContextValue,
 } from "../tasks/index.ts";
-import { WaitingMentionCard } from "./waiting-mention-card.tsx";
+import { WaitingCard } from "./waiting-card.tsx";
 import { useAccountWorkspaceInbox } from "./workspace-inbox-items.tsx";
+import { waitingGroups } from "./workspace-inbox-rows.tsx";
 import { useWorkspacesApi } from "./workspaces-api.ts";
 import { taskLink, documentLink } from "./workspaces-links.ts";
 
@@ -25,24 +26,25 @@ const laterStore = createStore<{ readonly closed: ReadonlySet<string> }>(() => (
   closed: new Set(),
 }));
 
-const keyOf = ({ workspace, commentId }: WorkspaceInboxMention) => `${workspace.id}/${commentId}`;
+const keyOf = ({ workspace, subject, commentId, since }: WorkspaceInboxWaitingItem) =>
+  JSON.stringify([workspace.id, subject.kind, subject.id, commentId, since]);
 
 /**
  * Who waits for the person, on the page of Workspaces (decision 0215). One card at a time, the longest wait
- * first. The red dot on the icon stays until the mention was read, whatever happens to the card.
+ * first. The red dot on the icon stays until the waiting item is settled, whatever happens to the card.
  */
-export function WorkspaceWaitingMentions({
+export function WorkspaceWaiting({
   floats,
 }: {
   /** Over a list, as the board draws it. Beside anything that is read or written it takes its own room. */
   readonly floats: boolean;
 }) {
   const open = useOptionalWorkspaceTasksSession();
-  const { mentions } = useAccountWorkspaceInbox();
+  const { waiting } = useAccountWorkspaceInbox();
   return open ? (
-    <OfOpenWorkspace key={open.workspace.id} open={open} inbox={mentions ?? []} floats={floats} />
+    <OfOpenWorkspace key={open.workspace.id} open={open} inbox={waiting ?? []} floats={floats} />
   ) : (
-    <OneCard waiting={mentions ?? []} openId={undefined} floats={floats} />
+    <OneCard waiting={waiting ?? []} openId={undefined} floats={floats} />
   );
 }
 
@@ -52,16 +54,16 @@ function OfOpenWorkspace({
   floats,
 }: {
   readonly open: WorkspaceTasksContextValue;
-  readonly inbox: readonly WorkspaceInboxMention[];
+  readonly inbox: readonly WorkspaceInboxWaitingItem[];
   readonly floats: boolean;
 }) {
-  const { waiting: here, isCurrent } = useOpenWorkspaceMentions(open);
+  const { waiting: here, isCurrent } = useOpenWorkspaceWaiting(open);
   const { id } = open.workspace;
   useInboxFollowsReplica(id, isCurrent ? here : undefined);
   const known = new Set(here.map(keyOf));
   // A replica that has not caught up takes nothing away from what the Inbox knows.
-  const others = inbox.filter((mention) =>
-    mention.workspace.id === id ? !isCurrent && !known.has(keyOf(mention)) : true,
+  const others = inbox.filter((item) =>
+    item.workspace.id === id ? !isCurrent && !known.has(keyOf(item)) : true,
   );
   const waiting = [...here, ...others].sort((a, b) => a.since - b.since);
   return <OneCard waiting={waiting} openId={id} floats={floats} />;
@@ -73,28 +75,31 @@ function OfOpenWorkspace({
  */
 function useInboxFollowsReplica(
   workspaceId: string,
-  here: readonly WorkspaceInboxMention[] | undefined,
+  here: readonly WorkspaceInboxWaitingItem[] | undefined,
 ): void {
   const origin = useWorkspacesApi()?.origin;
   const queryClient = useQueryClient();
-  const { mentions } = useAccountWorkspaceInbox();
-  const longest = here?.[0];
-  const known = here !== undefined;
-  const cached = mentions?.find(({ workspace }) => workspace.id === workspaceId);
-  const differs = known && (longest && keyOf(longest)) !== (cached && keyOf(cached));
+  const { waiting } = useAccountWorkspaceInbox();
+  const cached = waiting?.filter(({ workspace }) => workspace.id === workspaceId);
+  const differs =
+    here !== undefined && JSON.stringify(here.slice(0, 50)) !== JSON.stringify(cached);
   useEffect(() => {
-    if (!origin || !differs) return;
+    if (!origin || !differs || !here) return;
     queryClient.setQueryData<WorkspaceInboxOutput>(
       workspacesQueryKeys.inbox(origin),
-      (inbox = EMPTY_WORKSPACE_INBOX) => ({
-        ...inbox,
-        waitingMentions: [
-          ...(inbox.waitingMentions ?? []).filter(({ workspace }) => workspace.id !== workspaceId),
-          ...(longest ? [longest] : []),
-        ],
-      }),
+      (inbox = EMPTY_WORKSPACE_INBOX) => {
+        const workspace = here[0]?.workspace;
+        const groups = waitingGroups(inbox);
+        return {
+          ...inbox,
+          waiting: [
+            ...groups.filter(({ workspace }) => workspace.id !== workspaceId),
+            ...(workspace ? [{ workspace, total: here.length, items: here.slice(0, 50) }] : []),
+          ],
+        };
+      },
     );
-  }, [origin, queryClient, workspaceId, differs, longest]);
+  }, [origin, queryClient, workspaceId, differs, here]);
 }
 
 function OneCard({
@@ -102,7 +107,7 @@ function OneCard({
   openId,
   floats,
 }: {
-  readonly waiting: readonly WorkspaceInboxMention[];
+  readonly waiting: readonly WorkspaceInboxWaitingItem[];
   readonly openId: string | undefined;
   readonly floats: boolean;
 }) {
@@ -110,8 +115,8 @@ function OneCard({
   const now = useTaskListClock();
   const closed = useStore(laterStore, (state) => state.closed);
   const [opening, setOpening] = useState<string>();
-  if (opening && !waiting.some((mention) => keyOf(mention) === opening)) setOpening(undefined);
-  const next = waiting.find((mention) => keyOf(mention) !== opening && !closed.has(keyOf(mention)));
+  if (opening && !waiting.some((item) => keyOf(item) === opening)) setOpening(undefined);
+  const next = waiting.find((item) => keyOf(item) !== opening && !closed.has(keyOf(item)));
   const nextKey = next && keyOf(next);
   const typing = useTyping();
   const [shownKey, setShownKey] = useState<string>();
@@ -130,10 +135,10 @@ function OneCard({
       )}
       data-floats={floats ? "" : undefined}
     >
-      <WaitingMentionCard
+      <WaitingCard
         key={nextKey}
         ref={cardRef}
-        mention={next}
+        item={next}
         elsewhere={next.workspace.id !== openId}
         now={now}
         onOpen={() => {
@@ -141,7 +146,7 @@ function OneCard({
           void navigate(
             next.subject.kind === "task"
               ? taskLink(next.workspace.id, next.subject.key)
-              : documentLink(next.workspace.id, next.subject.id, next.commentId),
+              : documentLink(next.workspace.id, next.subject.id, next.commentId ?? undefined),
           ).catch(() => setOpening(undefined));
         }}
         onLater={() => {

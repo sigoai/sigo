@@ -1,5 +1,5 @@
 import type { SqliteExecutor } from "@sigo/sqlite-store";
-import type { WaitingMention, WaitingSummary } from "@sigo/workspaces/contract";
+import type { StoredWaiting, WaitingSummary } from "@sigo/workspaces/contract";
 import type { WorkspaceHookContext } from "@sigo/workspaces/server";
 import { z } from "zod";
 
@@ -18,7 +18,7 @@ const accountSchema = z.object({ account_id: z.string() });
 type DescribeSubject = (
   tx: SqliteExecutor,
   subject: CommentSubject,
-) => WaitingMention["subject"] | null;
+) => StoredWaiting["subject"] | null;
 
 export interface MentionSummary {
   readonly accountId: string;
@@ -35,7 +35,7 @@ export type PublishMentionSummaries = (
 export async function markAllMentionSummaries(ctx: WorkspaceHookContext): Promise<void> {
   await ctx.runSystemTransaction((system) => {
     const waiting = system.tx.all(
-      "SELECT DISTINCT account_id FROM comment_update_items WHERE is_mention = 1 AND read_by IS NULL",
+      "SELECT DISTINCT account_id FROM comment_update_items WHERE (is_mention = 1 OR kind = 'owner') AND read_by IS NULL",
     );
     for (const raw of waiting) markMentionSummary(system, accountSchema.parse(raw).account_id);
   });
@@ -46,21 +46,24 @@ function readWaitingSummary(
   accountId: string,
   describe: DescribeSubject,
 ): WaitingSummary | null {
-  const items: WaitingMention[] = [];
-  for (const { subject, mentionedAt, news, at } of readUpdates(tx, accountId)) {
-    if (mentionedAt === null || news.kind !== "comment") continue;
-    const { actorId, via, commentId, excerpt } = news;
+  const items: StoredWaiting[] = [];
+  for (const { subject, waiting, news, at } of readUpdates(tx, accountId)) {
+    if (!waiting) continue;
     const display = describe(tx, subject);
     if (!display) continue;
-    items.push({
-      subject: display,
-      commentId,
-      actorId,
-      via,
-      excerpt,
-      at,
-      since: mentionedAt,
-    });
+    const { actorId, via } = news;
+    const shared = { actorId, via, at, since: waiting.since };
+    if (waiting.reason === "mention" && news.kind === "comment") {
+      items.push({ ...shared, subject: display, commentId: news.commentId, excerpt: news.excerpt });
+    } else if (waiting.reason === "assignment" && display.kind === "task") {
+      items.push({
+        ...shared,
+        subject: display,
+        reason: "assignment",
+        commentId: null,
+        excerpt: "",
+      });
+    }
   }
   items.sort((a, b) => a.since - b.since);
   return items.length ? { total: items.length, items: items.slice(0, 50) } : null;

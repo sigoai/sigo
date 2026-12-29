@@ -35,7 +35,11 @@ const itemSchema = z.object({
 type Item = z.infer<typeof itemSchema>;
 
 const accountSchema = z.object({ account_id: z.string() });
-const touchedSchema = z.object({ subject_key: z.string(), is_mention: z.number() });
+const touchedSchema = z.object({
+  subject_key: z.string(),
+  is_mention: z.number(),
+  kind: itemSchema.shape.kind,
+});
 
 /** A comment that names somebody still does so, and nobody took it away. */
 const IS_MENTION = `(i.is_mention = 1 AND EXISTS (
@@ -65,20 +69,27 @@ function newsOf(item: Item): UpdateNews {
     : { kind: item.kind, ...by };
 }
 
+function reasonOf(item: Item) {
+  if (item.mentions === 1) return "mention";
+  return item.kind === "owner" ? "assignment" : null;
+}
+
 /** One row for each person and subject from their unread items. */
 function rowsOf(raw: readonly Record<string, unknown>[]) {
   const rows: { readonly accountId: string; readonly update: SubjectUpdate }[] = [];
   let latest: Item | undefined;
   let through = 0;
-  let mentionedAt: number | null = null;
+  let since = 0;
   let firstCommentId: string | null = null;
   function finish() {
     if (!latest) return;
     const { account_id: accountId, subject_key: id, at } = latest;
     const news = newsOf(latest);
+    const reason = reasonOf(latest);
+    const waiting: SubjectUpdate["waiting"] = reason ? { reason, since } : null;
     rows.push({
       accountId,
-      update: { id, subject: subjectFromKey(id), mentionedAt, news, at, firstCommentId, through },
+      update: { id, subject: subjectFromKey(id), waiting, news, at, firstCommentId, through },
     });
   }
   for (const value of raw) {
@@ -87,18 +98,20 @@ function rowsOf(raw: readonly Record<string, unknown>[]) {
       finish();
       latest = undefined;
       through = 0;
-      mentionedAt = null;
+      since = 0;
       firstCommentId = null;
     }
-    // A mention stands before anything that came after it.
-    if (
-      !latest ||
-      item.mentions > latest.mentions ||
-      (item.mentions === latest.mentions && item.seq > latest.seq)
-    )
+    // A mention takes precedence over an assignment. Ordinary news cannot displace either.
+    const reason = reasonOf(item);
+    const previous = latest && reasonOf(latest);
+    if (!latest || reason === previous) {
+      since = latest ? Math.min(since, item.at) : item.at;
+      if (!latest || item.seq > latest.seq) latest = item;
+    } else if (reason === "mention" || (reason === "assignment" && !previous)) {
       latest = item;
+      since = item.at;
+    }
     through = Math.max(through, item.seq);
-    if (item.mentions === 1) mentionedAt = Math.min(mentionedAt ?? item.at, item.at);
     if (item.kind === "comment") firstCommentId ??= item.comment_id;
   }
   finish();
@@ -183,13 +196,14 @@ function emitUpdates(
     if (JSON.stringify(update) === JSON.stringify(known)) continue;
     emitUpdate(ctx, accountId, key, update);
     if (isWaiting(known) || isWaiting(update)) markMentionSummary(ctx, accountId);
-    if (isWaiting(known) && !isWaiting(update)) stopMention(ctx, accountId, key);
+    if (known?.waiting?.reason === "mention" && update?.waiting?.reason !== "mention")
+      stopMention(ctx, accountId, key);
   }
 }
 
-const isWaiting = (update: SubjectUpdate | undefined) => typeof update?.mentionedAt === "number";
+const isWaiting = (update: SubjectUpdate | undefined) => update?.waiting != null;
 
-/** The summary of a mention names its subject, so a new title is for everyone who is waited for there. */
+/** The waiting summary names its subject, so a new title is for everyone who is waited for there. */
 export function announceSubjectTitle(ctx: Emitting, subject: CommentSubject): void {
   const key = subjectKey(subject);
   for (const [accountId, update] of readUpdatesOfSubject(ctx.tx, key))
@@ -382,15 +396,16 @@ export function emitUpdatesOf(
   for (const key of keys) {
     const update = left.get(key);
     emitUpdate(ctx, accountId, key, update);
-    if (!isWaiting(update)) stopMention(ctx, accountId, key, deviceId);
+    if (update?.waiting?.reason !== "mention") stopMention(ctx, accountId, key, deviceId);
   }
-  if (touched.some(({ is_mention }) => is_mention === 1)) markMentionSummary(ctx, accountId);
+  if (touched.some(({ is_mention, kind }) => is_mention === 1 || kind === "owner"))
+    markMentionSummary(ctx, accountId);
 }
 
 /** Nothing waits for a person who left, also when they come back. */
 export function forgetUpdates(ctx: WorkspaceSystemTxContext, accountId: string): void {
   const forgotten = ctx.tx.all(
-    "DELETE FROM comment_update_items WHERE account_id = ? RETURNING subject_key, is_mention",
+    "DELETE FROM comment_update_items WHERE account_id = ? RETURNING subject_key, is_mention, kind",
     accountId,
   );
   emitUpdatesOf(ctx, accountId, forgotten);

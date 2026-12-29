@@ -75,6 +75,10 @@ export function forgetMentionsOfDeleted(
     .where(inArray(workspaceMentionSummaries.workspaceId, deleted));
 }
 
+function taskDisplay(task: { id: string; title: string; number: number }, key: string) {
+  return { kind: "task" as const, id: task.id, title: task.title, key: `${key}-${task.number}` };
+}
+
 /** Who waits for this person, the longest wait first. */
 export async function listWaiting(
   db: WorkspacesDatabase,
@@ -139,21 +143,32 @@ export async function listWaiting(
       return {
         workspace,
         total: summary.total,
-        items: summary.items.map(({ subject, actorId, ...mention }) => ({
-          ...mention,
-          reason: "mention" as const,
-          workspace,
-          subject:
-            subject.kind === "task"
-              ? {
-                  kind: "task" as const,
-                  id: subject.id,
-                  title: subject.title,
-                  key: `${key}-${subject.number}`,
-                }
-              : subject,
-          actorName: nameById.get(actorId) ?? null,
-        })),
+        items: summary.items.map((item) => {
+          const { subject, actorId } = item;
+          const shared = {
+            workspace,
+            actorName: nameById.get(actorId) ?? null,
+            via: item.via,
+            at: item.at,
+            since: item.since,
+          };
+          if (item.commentId === null) {
+            return {
+              ...shared,
+              reason: "assignment" as const,
+              subject: taskDisplay(item.subject, key),
+              commentId: null,
+              excerpt: "" as const,
+            };
+          }
+          return {
+            ...shared,
+            reason: "mention" as const,
+            subject: subject.kind === "task" ? taskDisplay(subject, key) : subject,
+            commentId: item.commentId,
+            excerpt: item.excerpt,
+          };
+        }),
       };
     })
     .sort((a, b) => (a.items[0]?.since ?? 0) - (b.items[0]?.since ?? 0));

@@ -158,6 +158,72 @@ test("tells a person on every device who waits in each Workspace, and nobody els
   expect(await s.stored()).not.toContain(SECRET);
 });
 
+test("only the assignee sees the assignment, and v5 sees only mentions as waiting", async () => {
+  const s = await setup();
+  const { ada, bea, cem, payments } = s;
+  const subject = { kind: "task", id: "task" };
+  const assign = (recipient: TestAccount | null) =>
+    s.send(bea, payments.id, "tasks.update", {
+      id: "task",
+      assignee: recipient && { kind: "member", accountId: recipient.accountId },
+    });
+  const inbox = () => s.inbox(ada.sessionToken);
+  const pull = async () => {
+    const response = await s.service.fetch(`${workspaceSyncRpcBasePath(payments.id)}/pull`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${ada.sessionToken}`,
+        "Content-Type": "application/json",
+        [WORKSPACE_SYNC_CONTRACT_HEADER]: "5",
+      },
+      body: JSON.stringify({ json: { sinceSeq: 0 } }),
+    });
+    expect(response.status).toBe(200);
+    const { json } = (await response.json()) as {
+      json: { collections: { collection: string; items: unknown[] }[] };
+    };
+    return json.collections.find(({ collection }) => collection === "comment_updates")?.items;
+  };
+  await assign(ada);
+  await expect
+    .poll(async () => (await inbox()).waiting)
+    .toMatchObject([
+      {
+        total: 1,
+        items: [
+          { reason: "assignment", commentId: null, actorName: "Bea", subject: { key: "PAY-1" } },
+        ],
+      },
+    ]);
+  expect((await inbox()).waitingMentions).toBeUndefined();
+  for (const other of [bea, cem]) expect((await s.inbox(other.sessionToken)).waiting).toEqual([]);
+  const old = await pull();
+  expect(old).toMatchObject([{ mentionedAt: null, news: { kind: "owner" } }]);
+  expect(old?.[0]).not.toHaveProperty("waiting");
+  await s.send(bea, payments.id, "tasks.create", { id: "other", title: "Check invoice" });
+  await s.mention(ada, payments.id, "first", { subject: { kind: "task", id: "other" } });
+  await expect
+    .poll(async () => (await inbox()).waitingMentions)
+    .toMatchObject([{ commentId: "first" }]);
+  expect(await pull()).toEqual(
+    expect.arrayContaining([expect.objectContaining({ mentionedAt: expect.any(Number) })]),
+  );
+  await assign(cem);
+  await expect.poll(async () => (await inbox()).waiting?.[0]?.total).toBe(1);
+  await assign(ada);
+  await expect.poll(async () => (await inbox()).waiting?.[0]?.total).toBe(2);
+  await s.send(ada, payments.id, "comments.markUpdatesRead", {
+    subjects: [subject],
+    through: 1_000,
+  });
+  await expect.poll(async () => (await inbox()).waiting?.[0]?.total).toBe(1);
+  await assign(null);
+  await assign(ada);
+  await expect.poll(async () => (await inbox()).waiting?.[0]?.total).toBe(2);
+  await s.send(bea, payments.id, "tasks.delete", { id: "task" });
+  await expect.poll(async () => (await inbox()).waiting?.[0]?.total).toBe(1);
+});
+
 test("republishes an unreadable Inbox summary without opening its Workspace", async () => {
   const { ada, payments, inbox, mention, d1 } = await setup();
   await mention(ada, payments.id, "first");

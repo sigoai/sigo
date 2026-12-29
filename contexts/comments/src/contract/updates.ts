@@ -26,7 +26,7 @@ const actor: NewsActor = {
   via: z.string().nullable(),
 };
 
-/** The latest thing that is new, or the latest mention while one waits. */
+/** The latest waiting item, or the latest news when nothing waits. */
 const updateNewsSchema: z.ZodDiscriminatedUnion<
   [
     z.ZodObject<
@@ -53,7 +53,12 @@ export type UpdateNews = z.infer<typeof updateNewsSchema>;
 export const subjectUpdateSchema: z.ZodObject<{
   id: z.ZodString;
   subject: typeof commentSubjectSchema;
-  mentionedAt: z.ZodNullable<z.ZodNumber>;
+  waiting: z.ZodNullable<
+    z.ZodObject<{
+      reason: z.ZodEnum<{ mention: "mention"; assignment: "assignment" }>;
+      since: z.ZodNumber;
+    }>
+  >;
   news: typeof updateNewsSchema;
   at: z.ZodNumber;
   firstCommentId: z.ZodNullable<z.ZodString>;
@@ -62,8 +67,13 @@ export const subjectUpdateSchema: z.ZodObject<{
   .object({
     id: z.string().min(1),
     subject: commentSubjectSchema,
-    /** Since when somebody waits who named the person. Null when nobody does. */
-    mentionedAt: z.number().int().nonnegative().nullable(),
+    /** What waits for this person and when it first started waiting. */
+    waiting: z
+      .object({
+        reason: z.enum(["mention", "assignment"]),
+        since: z.number().int().nonnegative(),
+      })
+      .nullable(),
     news: updateNewsSchema,
     /** When the news came. */
     at: z.number().int().nonnegative(),
@@ -90,6 +100,15 @@ function isUpdateNews(raw: unknown): boolean {
   return isId(raw["commentId"]) && typeof raw["excerpt"] === "string";
 }
 
+function isWaiting(raw: unknown): boolean {
+  return (
+    raw === null ||
+    (isRecord(raw) &&
+      (raw["reason"] === "mention" || raw["reason"] === "assignment") &&
+      isCount(raw["since"]))
+  );
+}
+
 function validSubject(raw: unknown, id: unknown) {
   const parsed = commentSubjectSchema.safeParse(raw);
   return parsed.success && subjectKey(parsed.data) === id;
@@ -101,7 +120,7 @@ export function isSubjectUpdate(raw: unknown): raw is SubjectUpdate {
     isRecord(raw) &&
     isId(raw["id"], 128) &&
     validSubject(raw["subject"], raw["id"]) &&
-    (raw["mentionedAt"] === null || isCount(raw["mentionedAt"])) &&
+    isWaiting(raw["waiting"]) &&
     isCount(raw["at"]) &&
     isCount(raw["through"]) &&
     raw["through"] > 0 &&

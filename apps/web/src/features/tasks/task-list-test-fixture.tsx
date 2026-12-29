@@ -182,7 +182,7 @@ export function makeUpdate(
   const { news, ...update } = overrides;
   const subject = { kind: "task", id: update.id } as const;
   return subjectUpdateSchema.parse({
-    mentionedAt: null,
+    waiting: null,
     at: NOW - 12 * 60_000,
     firstCommentId: null,
     through: 1,

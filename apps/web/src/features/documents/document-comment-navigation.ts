@@ -74,13 +74,7 @@ export function useDocumentCommentNavigation(
     return () => clearTimeout(timer);
   }, [lit, point]);
   useEffect(() => {
-    if (
-      !onScreen ||
-      !rail ||
-      !update ||
-      update.mentionedAt === null ||
-      update.news.kind !== "comment"
-    )
+    if (!onScreen || !rail || !update || update.waiting === null || update.news.kind !== "comment")
       return;
     const target = findComment(rail, update.news.commentId);
     if (!target) return;
@@ -130,7 +124,7 @@ export function useDocumentReading(
       !enabled ||
       !onScreen ||
       !update ||
-      update.mentionedAt !== null ||
+      update.waiting !== null ||
       update.through <= through.current
     )
       return;

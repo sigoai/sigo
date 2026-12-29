@@ -93,5 +93,6 @@ export const WORKSPACE_STORE_KERNEL_MIGRATIONS: NamespaceMigrationSet = {
       name: "move_comment_alarm",
       sql: "UPDATE ws_alarms SET owner='comments:forget' WHERE owner='task-comments:forget';",
     },
+    { version: 13, ...dropHistoryBeforeContract(6) },
   ],
 };

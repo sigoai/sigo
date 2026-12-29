@@ -49,12 +49,14 @@ export async function listAccountWorkspaceInbox(
     ...accessRequests,
     ...transfers,
   ]);
-  const mentions = waiting.groups.flatMap(({ items }) => {
-    const first = items[0];
-    if (!first) return [];
-    const { reason: _, ...mention } = first;
-    return [mention];
-  });
+  const mentions = waiting.groups
+    .flatMap(({ items }) => {
+      const first = items.find(({ reason }) => reason === "mention");
+      if (first?.reason !== "mention") return [];
+      const { reason: _, ...mention } = first;
+      return [mention];
+    })
+    .sort((a, b) => a.since - b.since);
   return {
     items,
     notifications,

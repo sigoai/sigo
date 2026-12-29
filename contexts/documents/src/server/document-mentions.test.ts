@@ -66,7 +66,11 @@ it("publishes a Guest's private Document mention for the Inbox until they answer
   const { kernel, published, subject, post, send, updates } = await discussion();
   await post(`${guest} ${owner} Please check`);
   expect(await updates("bob")).toMatchObject([
-    { subject, mentionedAt: expect.any(Number), news: { commentId: "a" } },
+    {
+      subject,
+      waiting: { reason: "mention", since: expect.any(Number) },
+      news: { commentId: "a" },
+    },
   ]);
   expect(await updates("ada")).toEqual([]);
   expect(await updates("mei")).toEqual([]);
@@ -156,9 +160,7 @@ it("delivers one private update to the creator, commenters and mentioned followe
     },
     "mei",
   );
-  expect(await updates("ada")).toMatchObject([
-    { subject, firstCommentId: "root", mentionedAt: null },
-  ]);
+  expect(await updates("ada")).toMatchObject([{ subject, firstCommentId: "root", waiting: null }]);
   expect(await updates("mei")).toEqual([]);
   await reply("next", "Details", "ada");
   expect(await updates("ada")).toEqual([]);
@@ -171,7 +173,11 @@ it("delivers one private update to the creator, commenters and mentioned followe
   expect(await updates("bob")).toEqual([]);
   await reply("direct", guest, "ada");
   expect(await updates("bob")).toMatchObject([
-    { subject, firstCommentId: "direct", mentionedAt: expect.any(Number) },
+    {
+      subject,
+      firstCommentId: "direct",
+      waiting: { reason: "mention", since: expect.any(Number) },
+    },
   ]);
   await reply("dismiss", "Received", "bob");
   await reply("later", "Notes", "mei");

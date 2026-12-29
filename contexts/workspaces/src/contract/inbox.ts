@@ -303,19 +303,59 @@ export const workspaceInboxMentionSchema: z.ZodObject<{
 });
 export type WorkspaceInboxMention = z.infer<typeof workspaceInboxMentionSchema>;
 
+type Assignment = {
+  reason: z.ZodLiteral<"assignment">;
+  commentId: z.ZodNull;
+  excerpt: z.ZodLiteral<"">;
+};
+const assignment: Assignment = {
+  reason: z.literal("assignment"),
+  commentId: z.null(),
+  excerpt: z.literal(""),
+};
+// Stored mentions predate the reason field. Only an assignment needs a new stored shape.
+const storedAssignment: z.ZodObject<
+  Omit<typeof waitingMentionSchema.shape, "commentId" | "excerpt" | "subject"> &
+    Assignment & {
+      subject: z.ZodObject<MentionTask & { number: z.ZodNumber }>;
+    }
+> = waitingMentionSchema.extend({
+  ...assignment,
+  subject: mentionTask.extend({ number: z.number().int().positive() }),
+});
+const storedWaiting: z.ZodUnion<[typeof waitingMentionSchema, typeof storedAssignment]> = z.union([
+  waitingMentionSchema,
+  storedAssignment,
+]);
+export type StoredWaiting = z.infer<typeof storedWaiting>;
+
 /** A bounded copy of the person's waiting subjects in one Workspace (ADR-0125). */
 export const waitingSummarySchema: z.ZodObject<{
   total: z.ZodNumber;
-  items: z.ZodArray<typeof waitingMentionSchema>;
+  items: z.ZodArray<typeof storedWaiting>;
 }> = z.object({
   total: z.number().int().positive(),
-  items: z.array(waitingMentionSchema).min(1).max(50),
+  items: z.array(storedWaiting).min(1).max(50),
 });
 export type WaitingSummary = z.infer<typeof waitingSummarySchema>;
 
-const waitingItemSchema: z.ZodObject<
+const inboxMention: z.ZodObject<
   typeof workspaceInboxMentionSchema.shape & { reason: z.ZodLiteral<"mention"> }
 > = workspaceInboxMentionSchema.extend({ reason: z.literal("mention") });
+const inboxAssignment: z.ZodObject<
+  Omit<typeof workspaceInboxMentionSchema.shape, "commentId" | "excerpt" | "subject"> &
+    Assignment & {
+      subject: z.ZodObject<MentionTask & { key: z.ZodString }>;
+    }
+> = workspaceInboxMentionSchema.extend({
+  ...assignment,
+  subject: mentionTask.extend({ key: z.string().min(1) }),
+});
+const waitingItemSchema: z.ZodDiscriminatedUnion<
+  [typeof inboxMention, typeof inboxAssignment],
+  "reason"
+> = z.discriminatedUnion("reason", [inboxMention, inboxAssignment]);
+export type WorkspaceInboxWaitingItem = z.infer<typeof waitingItemSchema>;
 
 export const workspaceInboxWaitingSchema: z.ZodObject<{
   workspace: typeof workspaceInboxWorkspaceSchema;
@@ -339,7 +379,7 @@ export const workspaceInboxOutputSchema: z.ZodObject<{
   /** Oldest first, including the total before the per-Workspace limit. Absent on older Services and while summaries rebuild. */
   waiting: z.array(workspaceInboxWaitingSchema).optional(),
   // A field of its own: installed clients refuse the whole Inbox for a `kind` that they do not know.
-  /** One for each Workspace where somebody waits, the longest wait first. Absent when nobody does. */
+  /** The oldest mention per Workspace for clients that only show mentions. */
   waitingMentions: z.array(workspaceInboxMentionSchema).optional(),
 });
 export type WorkspaceInboxOutput = z.infer<typeof workspaceInboxOutputSchema>;

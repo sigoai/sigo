@@ -8,7 +8,11 @@ export type TaskTarget = NonNullable<PushInbox["task"]>;
 export function taskMentions(groups: readonly WorkspaceInboxWaiting[]) {
   const rows = groups
     .flatMap(({ items }) => items)
-    .flatMap(({ subject, ...item }) => (subject.kind === "task" ? [{ ...item, subject }] : []))
+    .flatMap((item) => {
+      // Assignment targets join the mobile list in SIGO-1541.
+      if (item.reason !== "mention" || item.subject.kind !== "task") return [];
+      return [{ ...item, subject: item.subject }];
+    })
     .sort((a, b) => a.since - b.since);
   const overflow = groups.filter(({ total, items }) => total > items.length);
   const count =

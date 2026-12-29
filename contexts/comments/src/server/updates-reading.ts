@@ -20,7 +20,7 @@ export function handleMarkUpdatesRead(ctx: WorkspaceMutationContext, raw: unknow
     `UPDATE comment_update_items SET read_by = ?, read_at = ?
      WHERE account_id = ? AND read_by IS NULL AND seq <= ?
        AND subject_key IN (SELECT value FROM json_each(?))
-     RETURNING subject_key, is_mention`,
+     RETURNING subject_key, is_mention, kind`,
     ctx.mutationId,
     ctx.now,
     ctx.actorAccountId,
@@ -36,7 +36,7 @@ export function handleUndoMarkUpdatesRead(ctx: WorkspaceMutationContext, raw: un
   const { operationId } = parse(undoMarkUpdatesReadInputSchema, raw);
   const unread = ctx.tx.all(
     `UPDATE comment_update_items SET read_by = NULL, read_at = NULL
-     WHERE account_id = ? AND read_by = ? RETURNING subject_key, is_mention`,
+     WHERE account_id = ? AND read_by = ? RETURNING subject_key, is_mention, kind`,
     ctx.actorAccountId,
     operationId,
   );
