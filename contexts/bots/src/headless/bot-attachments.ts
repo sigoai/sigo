@@ -1,4 +1,5 @@
 import {
+  skipToken,
   useMutation,
   useQuery,
   useQueryClient,
@@ -102,17 +103,35 @@ export interface RemoveAttachment {
   readonly pending: boolean;
   readonly failed: boolean;
   readonly remove: () => void;
-  readonly reset: () => void;
+}
+
+/** Kept beside the bytes, which go from the memory of this device with the Attachment. */
+export function copiesLeftKey(
+  { target, botId, conversationId }: AttachmentPlace,
+  id: string,
+): readonly string[] {
+  const bot = botQueryKeys.detail(target.environmentKey, botId);
+  return [...bot, "attachment-copies", conversationId, id];
+}
+
+/** The CLIs that may keep a copy of what this device removed. It is known until the conversation is left for a while. */
+export function useCopiesLeft(place: AttachmentPlace, attachmentId: string): readonly string[] {
+  const { data } = useQuery<readonly string[]>({
+    queryKey: copiesLeftKey(place, attachmentId),
+    queryFn: skipToken,
+  });
+  return data ?? [];
 }
 
 /** Deletes the bytes on the computer for good. The message then comes again, without them. */
 export function useRemoveBotAttachment(
-  { target, botId, conversationId }: AttachmentPlace,
+  place: AttachmentPlace,
   attachmentId: string,
   onRemoved: () => void,
 ): RemoveAttachment {
+  const { target, botId, conversationId } = place;
   const queries = useQueryClient();
-  const { isPending, isError, mutate, reset } = useMutation({
+  const { isPending, isError, mutate } = useMutation({
     ...botMutationPolicy,
     mutationFn: () =>
       removeBotAttachment(
@@ -120,7 +139,8 @@ export function useRemoveBotAttachment(
         { botId, conversationId, attachmentId },
         target.mutationSignal?.(25_000),
       ),
-    onSuccess() {
+    onSuccess({ copiesMayRemainIn }) {
+      queries.setQueryData(copiesLeftKey(place, attachmentId), copiesMayRemainIn);
       onRemoved();
       // The event stream brings the Main conversation. The others are read.
       const bot = botQueryKeys.detail(target.environmentKey, botId);
@@ -130,5 +150,5 @@ export function useRemoveBotAttachment(
       void queries.invalidateQueries({ queryKey: [...bot, "routine", conversationId] });
     },
   });
-  return { pending: isPending, failed: isError, remove: () => mutate(), reset };
+  return { pending: isPending, failed: isError, remove: () => mutate() };
 }

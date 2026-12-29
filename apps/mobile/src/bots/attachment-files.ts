@@ -78,9 +78,33 @@ export async function saveToPhotos(
   }
 }
 
-/** Hands a file to the sheet of the system, which saves it or passes it on. */
-export async function shareFile({ name }: BotAttachment, data: BotAttachmentData): Promise<void> {
-  const file = writeFile(fileName(name), data.data);
-  // iOS would add a second ending to a name that does not fit the type.
-  await shareAsync(file.uri, Platform.OS === "android" ? { mimeType: data.mediaType } : {});
+/** The folder of the last file, where the next one starts. */
+let lastFolder: string | undefined;
+
+/**
+ * Saves a file on the phone. On iOS that is in the sheet of the system. The one of Android offers only other apps, so
+ * there the person chooses a folder. True when this knows that the file is saved.
+ */
+export async function saveFile({ name }: BotAttachment, data: BotAttachmentData): Promise<boolean> {
+  if (Platform.OS !== "android") {
+    // iOS would add a second ending to a name that does not fit the type.
+    await shareAsync(writeFile(fileName(name), data.data).uri, {});
+    return false;
+  }
+  const folder = await Directory.pickDirectoryAsync(lastFolder).catch((error: unknown) => {
+    if (error instanceof Error && "code" in error && error.code === "ERR_PICKER_CANCELLED")
+      return undefined;
+    throw error;
+  });
+  if (!folder) return false;
+  lastFolder = folder.uri;
+  // With any other type Android would add an ending of its own. A name that is taken gets a number.
+  const file = folder.createFile(fileName(name), "application/octet-stream");
+  try {
+    file.writeSync(data.data);
+  } catch (error) {
+    file.delete();
+    throw error;
+  }
+  return true;
 }

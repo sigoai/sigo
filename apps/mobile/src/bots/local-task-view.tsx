@@ -35,7 +35,7 @@ import {
 } from "../ui/index.ts";
 import { TaskFields } from "../ui/patterns/bot-lend-card/TaskFields.tsx";
 import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
-import { LocalTaskFiles } from "./bot-attachments.tsx";
+import { LocalTaskFiles } from "./bot-file-row.tsx";
 import { HomeProblem, HomeSection, HomeText } from "./bot-home-parts.tsx";
 
 /** The conversation of the Bot, as its Tasks need it. Each of these leaves the sheet first. */

@@ -1,8 +1,9 @@
 import {
   attachmentParts,
+  copyLeft,
   missingPictureReason,
-  PICTURE_NOT_REMOVED,
-  removePictureQuestion,
+  NOT_REMOVED,
+  removeAttachmentQuestion,
   type BotAttachment,
   type BotAttachmentData,
   type BotPicture,
@@ -11,11 +12,12 @@ import {
   botMutationPolicy,
   readBotAttachmentOnce,
   useBotPicture,
+  useCopiesLeft,
   useRemoveBotAttachment,
   type AttachmentPlace,
 } from "@sigo/bots/headless";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
 import {
   AlertDialog,
@@ -28,6 +30,7 @@ import {
   Button,
   COMPACT_CONFIRM_CLASS,
   FileRow,
+  MessageNote,
   MessagePictures,
   PictureTile,
   PictureViewer,
@@ -48,6 +51,8 @@ function save({ name }: BotAttachment, { data }: BotAttachmentData) {
   downloadFile(new Uint8Array(data), name, "application/octet-stream");
 }
 
+type RemoveQuestion = ReturnType<typeof removeAttachmentQuestion>;
+
 /** The pictures of a message, then its files (decision 0237). They stand above its words. */
 export function MessageAttachments({
   reach,
@@ -65,6 +70,13 @@ export function MessageAttachments({
   const [openId, setOpenId] = useState<string>();
   const { pictures, files } = attachmentParts(attachments);
   const place = { target: reach.target, botId, conversationId };
+  const question = (attachment: BotAttachment) =>
+    removeAttachmentQuestion({
+      attachment,
+      botName,
+      computerName: reach.computerName,
+      own: side === "end",
+    });
   // One that is removed while it is open closes.
   const shown = pictures.filter(({ bytes }) => bytes.state === "kept");
   const position = shown.findIndex(({ id }) => id === openId);
@@ -85,8 +97,19 @@ export function MessageAttachments({
           ))}
         </MessagePictures>
       )}
+      {pictures.map(({ id }) => (
+        <CopyLeft key={id} place={place} attachmentId={id} side={side} />
+      ))}
       {files.map((file) => (
-        <AttachmentRow key={file.id} place={place} online={reach.online} file={file} />
+        <Fragment key={file.id}>
+          <AttachmentRow
+            place={place}
+            online={reach.online}
+            file={file}
+            question={question(file)}
+          />
+          <CopyLeft place={place} attachmentId={file.id} side={side} />
+        </Fragment>
       ))}
       {open && (
         <OpenPicture
@@ -95,16 +118,32 @@ export function MessageAttachments({
           picture={open}
           position={position}
           count={shown.length}
-          question={removePictureQuestion({
-            botName,
-            computerName: reach.computerName,
-            own: side === "end",
-          })}
+          question={question(open)}
           onStep={(by) => setOpenId(shown[(position + by + shown.length) % shown.length]?.id)}
           onClose={() => setOpenId(undefined)}
         />
       )}
     </>
+  );
+}
+
+/** On the device that removed it: Sigo could not make sure that a CLI has no copy. */
+function CopyLeft({
+  place,
+  attachmentId,
+  side,
+}: {
+  readonly place: AttachmentPlace;
+  readonly attachmentId: string;
+  readonly side: MessageSide;
+}) {
+  const text = copyLeft(useCopiesLeft(place, attachmentId));
+  return (
+    text && (
+      <MessageNote side={side} slot="message-copy-left">
+        {text}
+      </MessageNote>
+    )
   );
 }
 
@@ -148,7 +187,7 @@ function OpenPicture({
   readonly picture: BotPicture;
   readonly position: number;
   readonly count: number;
-  readonly question: ReturnType<typeof removePictureQuestion>;
+  readonly question: RemoveQuestion;
   readonly onStep: (by: 1 | -1) => void;
   readonly onClose: () => void;
 }) {
@@ -167,9 +206,9 @@ function OpenPicture({
         onRemove={() => setAsking(true)}
       />
       {asking && (
-        <RemovePicture
+        <RemoveAttachment
           place={place}
-          pictureId={picture.id}
+          attachmentId={picture.id}
           question={question}
           online={online}
           onRemoved={viewer.onClose}
@@ -181,26 +220,26 @@ function OpenPicture({
 }
 
 /** Asked once, because the bytes are gone for good (rule D10). */
-function RemovePicture({
+function RemoveAttachment({
   place,
-  pictureId,
+  attachmentId,
   question,
   online,
   onRemoved,
   onClose,
 }: {
   readonly place: AttachmentPlace;
-  readonly pictureId: string;
-  readonly question: ReturnType<typeof removePictureQuestion>;
+  readonly attachmentId: string;
+  readonly question: RemoveQuestion;
   readonly online: boolean;
   readonly onRemoved: () => void;
   readonly onClose: () => void;
 }) {
-  const { pending, failed, remove } = useRemoveBotAttachment(place, pictureId, onRemoved);
+  const { pending, failed, remove } = useRemoveBotAttachment(place, attachmentId, onRemoved);
   return (
     <AlertDialog open onOpenChange={(open) => !open && !pending && onClose()}>
       <AlertDialogContent
-        data-slot="remove-picture-dialog"
+        data-slot="remove-attachment-dialog"
         className={COMPACT_CONFIRM_CLASS.content}
       >
         <AlertDialogHeader className={COMPACT_CONFIRM_CLASS.header}>
@@ -213,7 +252,7 @@ function RemovePicture({
         </AlertDialogHeader>
         {failed && (
           <p role="alert" className="m-0 text-body leading-5 text-danger">
-            {PICTURE_NOT_REMOVED}
+            {NOT_REMOVED}
           </p>
         )}
         <AlertDialogFooter className={COMPACT_CONFIRM_CLASS.footer}>
@@ -241,11 +280,16 @@ export function AttachmentRow({
   place,
   online,
   file,
+  question,
 }: {
   readonly place: AttachmentPlace;
   readonly online: boolean;
   readonly file: BotAttachment;
+  /** Asked before it is removed. Without it, it is removed somewhere else. */
+  readonly question?: RemoveQuestion;
 }) {
+  const [asking, setAsking] = useState(false);
+  const usable = online && file.bytes.state === "kept";
   const queries = useQueryClient();
   const saving = useMutation({
     ...botMutationPolicy,
@@ -253,10 +297,23 @@ export function AttachmentRow({
     onSuccess: (data) => save(file, data),
   });
   return (
-    <FileRow
-      file={file}
-      saving={saving.isPending ? "saving" : saving.isError ? "failed" : "idle"}
-      onSave={online && file.bytes.state === "kept" ? () => saving.mutate() : undefined}
-    />
+    <>
+      <FileRow
+        file={file}
+        saving={saving.isPending ? "saving" : saving.isError ? "failed" : "idle"}
+        onSave={usable ? () => saving.mutate() : undefined}
+        onRemove={usable && question ? () => setAsking(true) : undefined}
+      />
+      {asking && question && (
+        <RemoveAttachment
+          place={place}
+          attachmentId={file.id}
+          question={question}
+          online={online}
+          onRemoved={() => setAsking(false)}
+          onClose={() => setAsking(false)}
+        />
+      )}
+    </>
   );
 }

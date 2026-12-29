@@ -108,6 +108,8 @@ export { useRoutineConversation } from "./use-routine-conversation.ts";
 export {
   botAttachmentQueryOptions,
   readBotAttachmentOnce,
+  copiesLeftKey,
+  useCopiesLeft,
   useRemoveBotAttachment,
   useBotPicture,
   type AttachmentPlace,

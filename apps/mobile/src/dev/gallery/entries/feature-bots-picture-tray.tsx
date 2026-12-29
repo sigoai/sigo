@@ -2,11 +2,8 @@
 import { ATTACHMENT_OVER_SIZE, TOO_MANY_ATTACHMENTS } from "@sigo/bots/contract";
 import { View } from "react-native";
 
-import {
-  BotPictureTray,
-  CannotSeeImages,
-  type BotPictureTrayProps,
-} from "../../../bots/bot-picture-tray.tsx";
+import { BotPictureTray, type BotPictureTrayProps } from "../../../bots/bot-picture-tray.tsx";
+import { CannotSeeImages } from "../../../bots/bot-sight.tsx";
 import type { TrayPicture } from "../../../picture-sources.ts";
 import { ChatBottomCard } from "../../../ui/patterns/chat-thread/ChatBottomCard.tsx";
 import { ChatField, ChatFieldAttach } from "../../../ui/patterns/chat-thread/ChatField.tsx";

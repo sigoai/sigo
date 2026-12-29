@@ -14,6 +14,16 @@ class Directory {
   get exists() {
     return [...disk.keys()].some((uri) => uri.startsWith(`${this.uri}/`));
   }
+  /** What the person chooses. Without one they go back. */
+  static chosen: string | undefined;
+  static async pickDirectoryAsync() {
+    if (Directory.chosen === undefined)
+      throw Object.assign(new Error("Cancelled"), { code: "ERR_PICKER_CANCELLED" });
+    return new Directory(Directory.chosen);
+  }
+  createFile(name: string) {
+    return new File(this, name);
+  }
   create() {
     return undefined;
   }
@@ -42,3 +52,8 @@ class File {
 
 /** Stands in for `expo-file-system`, which needs a native module at import time. */
 export const expoFileSystemMock = { Directory, File, Paths: { cache: "file:///cache" } };
+
+/** The folder that the person chooses on Android. */
+export function chooseFolder(uri: string | undefined): void {
+  Directory.chosen = uri;
+}

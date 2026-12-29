@@ -23,13 +23,13 @@ import { BotMarkdown } from "../ui/patterns/chat-thread/ChatMarkdown.tsx";
 import {
   BotAttachments,
   BotAttachmentsProvider,
-  BotMessageSight,
   BotSkippedAttachments,
 } from "./bot-attachments.tsx";
 import { BotOwnerMessage } from "./bot-chat-timeline.tsx";
 import { HomeText } from "./bot-home-parts.tsx";
-import { BotPictureTray, BotSight } from "./bot-picture-tray.tsx";
+import { BotPictureTray } from "./bot-picture-tray.tsx";
 import { routineTime } from "./bot-routine-list.tsx";
+import { BotSight } from "./bot-sight.tsx";
 import { messageNotSent } from "./use-bot-chat-handlers.ts";
 import { useBotPictures } from "./use-bot-pictures.ts";
 
@@ -129,6 +129,7 @@ export function BotRoutineConversation({
       live={online}
       botName={bot.name}
       computerName={computer}
+      items={items}
     >
       <View className="flex-1 bg-surface-grouped">
         <ScrollView
@@ -165,7 +166,14 @@ export function BotRoutineConversation({
                   botName={bot.name}
                   sight={
                     item.id === withPicture && (
-                      <BotMessageSight botId={bot.id} onChangeModel={onChangeModel} />
+                      <BotSight
+                        place="message"
+                        target={target}
+                        botId={bot.id}
+                        botName={bot.name}
+                        live={online}
+                        onChangeModel={onChangeModel}
+                      />
                     )
                   }
                 />
@@ -233,6 +241,7 @@ export function BotRoutineConversation({
                 problem={pictures.problem}
                 sight={
                   <BotSight
+                    place="field"
                     target={target}
                     botId={bot.id}
                     botName={bot.name}

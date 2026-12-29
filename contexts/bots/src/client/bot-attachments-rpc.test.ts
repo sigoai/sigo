@@ -81,16 +81,21 @@ test("removing an attachment tells what is left of it", async () => {
   const rpc = await serveTestRpc((server) => {
     server.handleUnary(BotsService.method.removeBotAttachment, async ({ botId, target }) => {
       asked.push([botId, target.case, target.value]);
-      return { attachments: asked.length === 1 ? [removed] : [] };
+      return asked.length === 1
+        ? { attachments: [removed], copiesMayRemainIn: ["Codex"] }
+        : { attachments: [] };
     });
   });
   const which = { botId: "bot_1", conversationId: "routine_1", attachmentId: "att_1" };
   await expect(removeBotAttachment(rpc, which)).resolves.toEqual({
-    ...SHOWN,
-    bytes: { state: "removed", reason: "by_owner" },
+    attachment: { ...SHOWN, bytes: { state: "removed", reason: "by_owner" } },
+    copiesMayRemainIn: ["Codex"],
   });
   // A staged one leaves nothing.
-  await expect(removeBotAttachment(rpc, which)).resolves.toBeUndefined();
+  await expect(removeBotAttachment(rpc, which)).resolves.toEqual({
+    attachment: undefined,
+    copiesMayRemainIn: [],
+  });
   const one = expect.objectContaining({ conversationId: "routine_1", attachmentId: "att_1" });
   expect(asked[0]).toEqual(["bot_1", "one", one]);
 });

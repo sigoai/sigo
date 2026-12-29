@@ -164,23 +164,35 @@ const REMOVED = {
 } as const;
 
 /** What `Remove` asks once, because the bytes are gone for good (decision 0237). */
-export function removePictureQuestion({
+export function removeAttachmentQuestion({
+  attachment,
   botName,
   computerName,
   own,
 }: {
+  readonly attachment: BotAttachment;
   readonly botName: string;
   readonly computerName: string;
   /** The owner wrote the message. */
   readonly own: boolean;
 }): { readonly title: string; readonly body: string } {
+  const [what, after] = isPicture(attachment)
+    ? ["picture", "no longer sees"]
+    : ["file", "can no longer read"];
   return {
-    title: "Remove this picture?",
-    body: `It is deleted from ${inSentence(computerName)} for good, and ${botName} no longer sees it. ${own ? "Your" : "The"} message stays.`,
+    title: `Remove this ${what}?`,
+    body: `It is deleted from ${inSentence(computerName)} for good, and ${botName} ${after} it. ${own ? "Your" : "The"} message stays.`,
   };
 }
 
-export const PICTURE_NOT_REMOVED = "Not removed. Check the connection and try again.";
+export const NOT_REMOVED = "Not removed. Check the connection and try again.";
+
+/** Under what was removed, when Sigo could not make sure that the session files of these CLIs lost it too. */
+export function copyLeft(agents: readonly string[]): string | undefined {
+  if (agents.length === 0) return undefined;
+  const whose = agents.length === 1 ? "its" : "their";
+  return `${agents.join(" and ")} may keep a copy in ${whose} history.`;
+}
 
 function skippedReason(
   { name, reason }: SkippedAttachment,

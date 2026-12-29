@@ -24,7 +24,7 @@ The images and files of one message with a Bot, in a Bot conversation, the conve
 ## States
 
 - `platform`: desk / ios / android
-- `state`: picture / pictures / picturesTen / file / skipped / viaLark / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / away / outside / outsideFile / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee
+- `state`: picture / pictures / picturesTen / file / skipped / viaLark / cannotSee / onItsWay / removedByYou / removedCopyLeft / removedForRoom / notMoved / away / outside / outsideFile / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee
 
 - Built: picture, pictures, picturesTen, file, skipped, viaLark, cannotSee, outside, outsideFile, removedByYou, removedForRoom, notMoved, away, and the states above the field with pictures and files.
 - Not built yet: onItsWay (its words are there, nothing makes the state yet).

@@ -5,21 +5,22 @@ import type {
   SkippedAttachment,
   TaskAttachment,
 } from "@sigo/bots/contract";
-import { botAttachmentQueryOptions, type BotActionTarget } from "@sigo/bots/headless";
+import {
+  botAttachmentQueryOptions,
+  copiesLeftKey,
+  type BotActionTarget,
+} from "@sigo/bots/headless";
 import { createSigoQueryClient } from "@sigo/state/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import { toByteArray } from "react-native-quick-base64";
 
-import {
-  BotAttachments,
-  BotAttachmentsProvider,
-  LocalTaskFiles,
-} from "../../../bots/bot-attachments.tsx";
+import { BotAttachments, BotAttachmentsProvider } from "../../../bots/bot-attachments.tsx";
 import { BotOwnerMessage } from "../../../bots/bot-chat-timeline.tsx";
-import { CannotSeeImages } from "../../../bots/bot-picture-tray.tsx";
+import { LocalTaskFiles } from "../../../bots/bot-file-row.tsx";
 import { BotPictureViewer } from "../../../bots/bot-picture-viewer.tsx";
+import { CannotSeeImages } from "../../../bots/bot-sight.tsx";
 import { FIXED_NOW, noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
 
@@ -35,6 +36,8 @@ const PLACE = { botId: "iris", conversationId: "iris" };
 /** Every picture is in the cache, so nothing is ever read. */
 const TARGET = { environmentKey: "gallery", environmentId: "gallery" } as BotActionTarget;
 const cache = createSigoQueryClient();
+
+cache.setQueryData(copiesLeftKey({ ...PLACE, target: TARGET }, "copy"), ["Claude Code"]);
 
 function keep(id: string, data: Uint8Array, mediaType: string) {
   for (const conversationId of [PLACE.conversationId, "0"])
@@ -122,6 +125,7 @@ export function GalleryAttachments({
         live={live}
         botName="Iris"
         computerName="Cloud computer"
+        items={[]}
       >
         {children}
       </BotAttachmentsProvider>
@@ -170,6 +174,12 @@ const without = (reason: "by_owner" | "no_room" | "not_moved") =>
   message(ask, [{ ...pay, id: reason, bytes: { state: "removed", reason } }]);
 const gone = {
   removedByYou: without("by_owner"),
+  removedCopyLeft: message("Which of these arrived twice?", [
+    {
+      ...file("copy", "receipts-december.csv", 1_258_291),
+      bytes: { state: "removed", reason: "by_owner" },
+    },
+  ]),
   removedForRoom: without("no_room"),
   notMoved: without("not_moved"),
 };

@@ -53,6 +53,7 @@ export {
   MessagePictures,
   PictureTile,
   PictureViewer,
+  MessageNote,
   SkippedAttachmentNotes,
   type FileSaving,
   type MessageSide,

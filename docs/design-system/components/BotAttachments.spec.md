@@ -12,7 +12,7 @@ In code, Web and Desktop have what is in the text and has its bytes (`apps/web/s
 
 - In the text, from top to bottom: pictures, files, the words in their bubble, then quiet lines: where it came from, what was not added, what the model cannot do. 6px between them.
 - One picture keeps its shape, at most 320 wide (phone 272) and 400 high (phone 340), so that a long screenshot does not fill the text. Several are squares of 132 (phone 94), three in a row, cut from the top. The space is taken from the width and height of the record.
-- A picture without its bytes has the same place, with its name and the reason. A file is a row of at least 48px (phone 60pt): name, size or reason, and the sign for saving. A long name is cut in the middle.
+- A picture without its bytes has the same place, with its name and the reason. A file is a row of at least 48px (phone 60pt): name, size or reason, the sign for saving, and a cross that asks and then removes it. On the desk the cross is there under the pointer and with the focus; its place is always kept. On a Task there is none. A long name is cut in the middle. Where a CLI may keep a copy of what was removed, one quiet line under it says so.
 - Above the field: tiles of 56px (phone 72pt), each with a cross. A file, and one in trouble, is 268 wide (phone 250) with its text beside it. Under them is at most one line each for all of them and for the model.
 
 ## Variants
@@ -22,7 +22,7 @@ In code, Web and Desktop have what is in the text and has its bytes (`apps/web/s
 ## States
 
 - `platform`: desk / ios / android
-- `state`: picture / pictures / picturesTen / file / skipped / viaLark / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / away / outside / outsideFile / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee
+- `state`: picture / pictures / picturesTen / file / skipped / viaLark / cannotSee / onItsWay / removedByYou / removedCopyLeft / removedForRoom / notMoved / away / outside / outsideFile / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee
 
 `picture` to `outsideFile` are in the text, `attached` to `attachedCannotSee` above the field. The opened picture, `Remove…`, the menu of `+` and the drop belong to the conversation boards.
 
@@ -50,7 +50,7 @@ Not on the board: a picture that was not read yet has its name in its place, and
 ## Accessibility
 
 - The pictures of a message are a group with their number. Each is a button `Open <name>`; one without its bytes is an image named `<name>. <reason>`.
-- A file is a button `Save <name>, <size>`.
+- A file is a button `Save <name>, <size>`, and its cross is `Remove <name>`.
 - An upload, and what is said under the tiles, is a `status`. `Try again` and the cross name the picture they belong to.
 
 ## Do not

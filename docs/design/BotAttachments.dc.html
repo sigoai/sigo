@@ -33,8 +33,11 @@ body{margin:0}
       </div>
     </sc-if>
     <sc-for list="{{files}}" as="f" hint-placeholder-count="1">
-      <button type="button" aria-label="{{f.label}}" disabled="{{f.off}}" style="{{s.file}}"><svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"></path></svg><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="{{s.fileName}}">{{f.name}}</span><span style="{{s.small}}">{{f.fact}}</span></span><sc-if value="{{f.saves}}" hint-placeholder-val="{{ true }}"><svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14"></path></svg></sc-if></button>
+      <!-- A press saves it. The cross asks before it removes the file; on the desk it is there under the pointer and with the focus -->
+      <div style="{{s.file}}"><button type="button" aria-label="{{f.label}}" disabled="{{f.off}}" style="{{s.fileSave}}"><svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"></path></svg><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="{{s.fileName}}">{{f.name}}</span><span style="{{s.small}}">{{f.fact}}</span></span><sc-if value="{{f.saves}}" hint-placeholder-val="{{ true }}"><svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14"></path></svg></sc-if></button><sc-if value="{{f.removes}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Remove {{f.full}}" style="{{f.cross}}"><svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button></sc-if></div>
     </sc-for>
+    <!-- Where a copy may be left that Sigo could not delete, on the device that removed it -->
+    <sc-if value="{{copy}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.line}}">{{copy}}</p></sc-if>
     <sc-if value="{{words}}" hint-placeholder-val="{{ true }}"><p style="{{s.words}}">{{words}}</p></sc-if>
     <sc-if value="{{via}}" hint-placeholder-val="{{ false }}"><p style="{{s.line}}">{{via}}</p></sc-if>
     <sc-for list="{{skipped}}" as="k" hint-placeholder-count="1"><p style="{{s.line}}">{{k}}</p></sc-for>
@@ -62,11 +65,11 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"state":{"editor":"enum","options":["picture","pictures","picturesTen","file","skipped","viaLark","cannotSee","onItsWay","removedByYou","removedForRoom","notMoved","away","outside","outsideFile","attached","uploading","uploadingSent","notAdded","tooBig","tooMany","noSpace","attachedCannotSee"],"default":"picture"},"bare":{"editor":null},"computer":{"editor":null},"$preview":{"width":680,"height":640}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"state":{"editor":"enum","options":["picture","pictures","picturesTen","file","skipped","viaLark","cannotSee","onItsWay","removedByYou","removedCopyLeft","removedForRoom","notMoved","away","outside","outsideFile","attached","uploading","uploadingSent","notAdded","tooBig","tooMany","noSpace","attachedCannotSee"],"default":"picture"},"bare":{"editor":null},"computer":{"editor":null},"$preview":{"width":680,"height":640}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desk', phone = platform !== 'desk', ios = platform === 'ios', bare = !!this.props.bare;
-    // In the text. picture to viaLark: as sent. cannotSee: the model of the Bot takes no images. onItsWay: the Bot moved, and its computer does not have all bytes yet. removedByYou, removedForRoom, notMoved: the bytes are gone, the record stays. away: the computer is offline; this device shows what it has shown before. outside, outsideFile: the same in an Outside conversation, at the left and without a bubble; the words are drawn there.
+    // In the text. picture to viaLark: as sent. cannotSee: the model of the Bot takes no images. onItsWay: the Bot moved, and its computer does not have all bytes yet. removedByYou, removedForRoom, notMoved: the bytes are gone, the record stays. removedCopyLeft: the session file of a CLI that may hold it was not found. away: the computer is offline; this device shows what it has shown before. outside, outsideFile: the same in an Outside conversation, at the left and without a bubble; the words are drawn there.
     // Above the field. attached: ready. uploading: Send can be pressed. uploadingSent: it was pressed and waits. notAdded: the upload failed. tooBig, tooMany: refused before an upload. noSpace: the computer could not keep it. attachedCannotSee: said before it is sent.
     const state = this.props.state ?? 'picture', computer = this.props.computer ?? 'MacBook Pro';
     const left = state.startsWith('outside'), bot = 'Iris';
@@ -81,9 +84,9 @@ class Component extends DCLogic {
     const pic = (name, art, why = '') => ({ name, art: arts[art], why });
     const pay = pic('safari-pay.png', 'page'), log = pic('safari-console.png', 'log'), chrome = pic('chrome-pay.png', 'page'), slow = pic('payout-export.png', 'table');
     // A long name is cut in the middle, so its end still says what kind of file it is; the label has all of it
-    const short = (name, most = phone ? 24 : 34) => name.length > most ? name.slice(0, most - 13) + '…' + name.slice(-12) : name;
-    const file = (name, fact, o = {}) => ({ name: short(name), fact, label: o.gone ? name + '. ' + fact : 'Save ' + name + ', ' + fact, saves: !o.gone, off: !!o.gone });
-    const csv = file('receipts-december.csv', '1.2 MB'), way = 'On its way from ' + computer, shows = 'Shows when ' + computer + ' is online';
+    const short = (name, most = phone ? 20 : 30) => name.length > most ? name.slice(0, most - 13) + '…' + name.slice(-12) : name;
+    const file = (name, fact, o = {}) => ({ name: short(name), full: name, fact, removes: !o.gone && !o.plain, cross: 'flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-muted); ' + (phone ? 'width: 44px; height: 44px; margin-right: 4px;' : 'width: 28px; height: 28px; margin-right: 8px; border-radius: var(--radius-row);' + (o.over ? ' background: var(--fill-hover);' : ' opacity: 0;')), label: o.gone ? name + '. ' + fact : 'Save ' + name + ', ' + fact, saves: !o.gone, off: !!o.gone });
+    const csv = file('receipts-december.csv', '1.2 MB', { over: true }), way = 'On its way from ' + computer, shows = 'Shows when ' + computer + ' is online';
     const without = (p, why) => ({ ...p, why });
     const ask = 'People can’t pay in Safari. Can you look?', both = 'Nothing happens in Safari. In Chrome it works.';
     const sent = {
@@ -96,6 +99,7 @@ class Component extends DCLogic {
       cannotSee: { pictures: [pay], words: ask, cannotSee: true },
       onItsWay: { pictures: [pay, without(log, way), without(chrome, way)], files: [file('receipts-december.csv', way, { gone: true })], words: both },
       removedByYou: { pictures: [without(pay, 'Removed by you')], words: ask },
+      removedCopyLeft: { files: [file('receipts-december.csv', 'Removed by you', { gone: true })], copy: 'Claude Code may keep a copy in its history.', words: 'Which of these arrived twice?' },
       removedForRoom: { pictures: [without(pay, 'Removed to make room')], words: ask },
       notMoved: { pictures: [without(pay, 'Not moved')], words: ask },
       away: { pictures: [pay, without(log, shows), without(chrome, shows)], words: both },
@@ -126,7 +130,7 @@ class Component extends DCLogic {
     const button = 'flex: none; border: 0; font: inherit; font-weight: 500; white-space: nowrap; color: var(--fg); ';
     return {
       theme, bot, themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
-      sent: !!sent, picturesLabel: list.length + (many ? ' pictures' : ' picture'), words: sent?.words ?? '', via: sent?.via ?? '', skipped: sent?.skipped ?? [], cannotSee: !!sent?.cannotSee, files: sent?.files ?? [],
+      sent: !!sent, picturesLabel: list.length + (many ? ' pictures' : ' picture'), words: sent?.words ?? '', via: sent?.via ?? '', skipped: sent?.skipped ?? [], cannotSee: !!sent?.cannotSee, copy: sent?.copy ?? '', files: sent?.files ?? [],
       pictures: list.length ? list.map((p) => ({ ...p, shown: !p.why, style: place + ' flex: none; box-sizing: border-box; overflow: hidden; border: 0; border-radius: ' + radius + '; font: inherit; color: var(--fg);' + (p.why ? ' display: flex; flex-direction: column; align-items: center; justify-content: center; padding: ' + (phone && many ? 5 : 10) + 'px; text-align: center; background: var(--fill-regular);' : ' padding: 0; background: var(--fill-regular); box-shadow: 0 0 0 .5px var(--line);') })) : null,
       tray, trayLabel: tray ? tray.length + (tray.length > 1 ? ' attachments' : ' attachment') : '', trayBlind: state === 'attachedCannotSee',
       note: { tooMany: 'A message takes up to 10 attachments.', uploading: 'Uploading 1 image', uploadingSent: 'Uploading 1 image. It is sent when that is done.' }[state] ?? '',
@@ -137,7 +141,8 @@ class Component extends DCLogic {
         grid: 'max-width: 100%; display: flex; flex-wrap: wrap; justify-content: ' + (left ? 'flex-start' : 'flex-end') + '; gap: ' + gap + 'px; ' + (many ? 'width: ' + (tile * 3 + gap * 2) + 'px;' : 'width: ' + (phone ? 272 : 320) + 'px;'),
         tileName: 'max-width: 100%; ' + small + ' font-weight: 500;' + cut,
         tileWhy: 'max-width: 100%; ' + small + ' color: var(--fg-muted); text-wrap: balance;',
-        file: 'width: ' + (phone ? 292 : 320) + 'px; max-width: 100%; min-height: ' + (phone ? 60 : 48) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: ' + (phone ? 12 : 10) + 'px; padding: 6px ' + (phone ? 16 : 14) + 'px; border: 0; border-radius: ' + radius + '; background: var(' + (phone ? '--fill-strong' : '--fill-regular') + '); color: var(--fg); font: inherit; text-align: left;',
+file: 'width: ' + (phone ? 292 : 320) + 'px; max-width: 100%; min-height: ' + (phone ? 60 : 48) + 'px; box-sizing: border-box; display: flex; align-items: center; border-radius: ' + radius + '; background: var(' + (phone ? '--fill-strong' : '--fill-regular') + '); color: var(--fg);',
+        fileSave: 'flex: 1; min-width: 0; min-height: inherit; box-sizing: border-box; display: flex; align-items: center; gap: ' + (phone ? 12 : 10) + 'px; padding: 6px ' + (phone ? 8 : 6) + 'px 6px ' + (phone ? 16 : 14) + 'px; border: 0; border-radius: inherit; background: transparent; color: inherit; font: inherit; text-align: left;',
         fileName: 'max-width: 100%; ' + (phone ? 'font-size: 16px; line-height: 21px;' : 'font-size: 13px; line-height: 18px;') + cut, small: small + ' color: var(--fg-muted);' + cut,
         // The bubble of the owner, as in DeskBotChat and IOSBotChat
         words: phone ? 'max-width: 82%; box-sizing: border-box; margin: 0; padding: 10px 16px; border-radius: 22px; background: var(--fill-strong); font-size: ' + (ios ? 17 : 16) + 'px; line-height: 22px; text-wrap: pretty;' : 'max-width: 78%; box-sizing: border-box; margin: 0; padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular); font-size: 15px; line-height: 24px; overflow-wrap: anywhere;',

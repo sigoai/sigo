@@ -107,6 +107,7 @@ function LiveOutside({
       live={!offline}
       botName={bot.name}
       computerName={computerName}
+      items={transcript.items}
     >
       <BotOutsideConversation
         bot={bot}

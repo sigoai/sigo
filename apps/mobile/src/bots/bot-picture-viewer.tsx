@@ -1,7 +1,7 @@
 // One picture of a message in full (IOSBotChat `pictureOpen`, decision 0237). A swipe goes to the others.
 import {
-  PICTURE_NOT_REMOVED,
-  removePictureQuestion,
+  NOT_REMOVED,
+  removeAttachmentQuestion,
   type BotAttachmentData,
   type BotPicture,
   type PictureSize,
@@ -26,7 +26,7 @@ import { saveToPhotos, writePicture } from "./attachment-files.ts";
 
 export interface OpenedPicture {
   readonly place: AttachmentPlace;
-  /** Those of the message whose bytes are there. */
+  /** Those of the message whose bytes are there now. */
   readonly pictures: readonly BotPicture[];
   readonly first: string;
   /** The owner wrote the message. */
@@ -53,8 +53,13 @@ export function BotPictureViewer({
   const [shown, setShown] = useState(first);
   const ids = pictures.map(({ id }) => id);
   const binding = useSwipeTabsPager(ids, shown, setShown, pager);
+  // It was removed on another device.
+  const gone = !ids.includes(shown);
+  useEffect(() => {
+    if (gone) onClose();
+  }, [gone, onClose]);
   const picture = pictures[binding.selectedIndex];
-  if (!picture) return null;
+  if (gone || !picture) return null;
   return (
     <ScreenModal screenId="bot-picture" presentation="fullScreenModal" onDismiss={onClose}>
       <View
@@ -102,7 +107,7 @@ export function BotPictureViewer({
             place={place}
             picture={picture}
             live={live}
-            question={removePictureQuestion({ botName, computerName, own })}
+            question={removeAttachmentQuestion({ attachment: picture, botName, computerName, own })}
             onRemoved={onClose}
           />
         </View>
@@ -247,7 +252,7 @@ function RemovePicture({
   readonly place: AttachmentPlace;
   readonly picture: BotPicture;
   readonly live: boolean;
-  readonly question: ReturnType<typeof removePictureQuestion>;
+  readonly question: ReturnType<typeof removeAttachmentQuestion>;
   readonly onRemoved: () => void;
 }) {
   const confirm = useConfirmDestructive();
@@ -272,7 +277,7 @@ function RemovePicture({
       </Button>
       {failed && (
         <Text accessibilityLiveRegion="polite" className="text-center text-label text-danger">
-          {PICTURE_NOT_REMOVED}
+          {NOT_REMOVED}
         </Text>
       )}
     </>

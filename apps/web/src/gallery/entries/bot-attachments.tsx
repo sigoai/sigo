@@ -8,6 +8,7 @@ import { BotUserMessage } from "../../features/bots/bot-user-message.tsx";
 import { CannotSeeLine } from "../../features/bots/message-sight.tsx";
 import {
   FileRow,
+  MessageNote,
   MessagePictures,
   PictureTile,
   PictureViewer,
@@ -67,7 +68,7 @@ const [first] = PICTURES;
 
 export const botAttachmentsEntries = {
   "bot-attachments": {
-    covers: [FileRow, MessagePictures, PictureTile, SkippedAttachmentNotes],
+    covers: [FileRow, MessageNote, MessagePictures, PictureTile, SkippedAttachmentNotes],
     render: () => (
       <Pictures>
         {SAMPLE_MESSAGES.map((message) => (

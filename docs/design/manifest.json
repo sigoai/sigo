@@ -16832,7 +16832,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "desk",
-        "state": "removedByYou|removedForRoom|notMoved|away"
+        "state": "removedByYou|removedCopyLeft|removedForRoom|notMoved|away"
       },
       "platform": "desktop",
       "target": {
@@ -16894,7 +16894,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "ios",
-        "state": "removedByYou|removedForRoom|notMoved|away"
+        "state": "removedByYou|removedCopyLeft|removedForRoom|notMoved|away"
       },
       "platform": "ios",
       "target": {
@@ -16943,7 +16943,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "android",
-        "state": "removedByYou|removedForRoom|notMoved|away"
+        "state": "removedByYou|removedCopyLeft|removedForRoom|notMoved|away"
       },
       "platform": "android",
       "target": {

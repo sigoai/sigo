@@ -3,7 +3,7 @@
 # Component · BotAttachments the images and files of a message (BotAttachments)
 
 - Source: [BotAttachments.dc.html](../BotAttachments.dc.html)
-- Source hash: `sha256:0fe42f801de2da8b`
+- Source hash: `sha256:43aeaa9ed003ae64`
 - Page title: Component · Attachments of a message
 - Group: Shared components
 - Preview size: 680 × 640
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desk / ios / android | "desk" |
-| `state` | enum | picture / pictures / picturesTen / file / skipped / viaLark / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / away / outside / outsideFile / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee | "picture" |
+| `state` | enum | picture / pictures / picturesTen / file / skipped / viaLark / cannotSee / onItsWay / removedByYou / removedCopyLeft / removedForRoom / notMoved / away / outside / outsideFile / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee | "picture" |
 | `bare` | data | — | — |
 | `computer` | data | — | — |
 
@@ -28,16 +28,16 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desk, state=picture / pictures / file / skipped / viaLark / cannotSee | desktop | partial | 0 |
 | platform=desk, state=picturesTen / outside / outsideFile | desktop | partial | 0 |
 | platform=desk, state=onItsWay | desktop | not-started | 0 |
-| platform=desk, state=removedByYou / removedForRoom / notMoved / away | desktop | partial | 0 |
+| platform=desk, state=removedByYou / removedCopyLeft / removedForRoom / notMoved / away | desktop | partial | 0 |
 | platform=desk, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee | desktop | partial | 0 |
 | platform=ios, state=picture / pictures / picturesTen / file / skipped / viaLark / cannotSee / outside / outsideFile | ios | partial | 0 |
 | platform=ios, state=onItsWay | ios | not-started | 0 |
 | platform=ios, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee | ios | partial | 0 |
-| platform=ios, state=removedByYou / removedForRoom / notMoved / away | ios | partial | 0 |
+| platform=ios, state=removedByYou / removedCopyLeft / removedForRoom / notMoved / away | ios | partial | 0 |
 | platform=android, state=picture / pictures / picturesTen / file / skipped / viaLark / cannotSee / outside / outsideFile | android | partial | 0 |
 | platform=android, state=onItsWay | android | not-started | 0 |
 | platform=android, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee | android | partial | 0 |
-| platform=android, state=removedByYou / removedForRoom / notMoved / away | android | partial | 0 |
+| platform=android, state=removedByYou / removedCopyLeft / removedForRoom / notMoved / away | android | partial | 0 |
 
 State screenshots (run `pnpm design:render BotAttachments` into `docs/design/export/BotAttachments/`, 2×, not committed):
 
@@ -65,6 +65,8 @@ State screenshots (run `pnpm design:render BotAttachments` into `docs/design/exp
 | platform=desk, state=onItsWay | light | `BotAttachments/platform-desk__state-onItsWay.light.png` |
 | platform=desk, state=removedByYou | dark | `BotAttachments/platform-desk__state-removedByYou.dark.png` |
 | platform=desk, state=removedByYou | light | `BotAttachments/platform-desk__state-removedByYou.light.png` |
+| platform=desk, state=removedCopyLeft | dark | `BotAttachments/platform-desk__state-removedCopyLeft.dark.png` |
+| platform=desk, state=removedCopyLeft | light | `BotAttachments/platform-desk__state-removedCopyLeft.light.png` |
 | platform=desk, state=removedForRoom | dark | `BotAttachments/platform-desk__state-removedForRoom.dark.png` |
 | platform=desk, state=removedForRoom | light | `BotAttachments/platform-desk__state-removedForRoom.light.png` |
 | platform=desk, state=notMoved | dark | `BotAttachments/platform-desk__state-notMoved.dark.png` |
@@ -125,6 +127,8 @@ State screenshots (run `pnpm design:render BotAttachments` into `docs/design/exp
 | platform=ios, state=attachedCannotSee | light | `BotAttachments/platform-ios__state-attachedCannotSee.light.png` |
 | platform=ios, state=removedByYou | dark | `BotAttachments/platform-ios__state-removedByYou.dark.png` |
 | platform=ios, state=removedByYou | light | `BotAttachments/platform-ios__state-removedByYou.light.png` |
+| platform=ios, state=removedCopyLeft | dark | `BotAttachments/platform-ios__state-removedCopyLeft.dark.png` |
+| platform=ios, state=removedCopyLeft | light | `BotAttachments/platform-ios__state-removedCopyLeft.light.png` |
 | platform=ios, state=removedForRoom | dark | `BotAttachments/platform-ios__state-removedForRoom.dark.png` |
 | platform=ios, state=removedForRoom | light | `BotAttachments/platform-ios__state-removedForRoom.light.png` |
 | platform=ios, state=notMoved | dark | `BotAttachments/platform-ios__state-notMoved.dark.png` |
@@ -169,6 +173,8 @@ State screenshots (run `pnpm design:render BotAttachments` into `docs/design/exp
 | platform=android, state=attachedCannotSee | light | `BotAttachments/platform-android__state-attachedCannotSee.light.png` |
 | platform=android, state=removedByYou | dark | `BotAttachments/platform-android__state-removedByYou.dark.png` |
 | platform=android, state=removedByYou | light | `BotAttachments/platform-android__state-removedByYou.light.png` |
+| platform=android, state=removedCopyLeft | dark | `BotAttachments/platform-android__state-removedCopyLeft.dark.png` |
+| platform=android, state=removedCopyLeft | light | `BotAttachments/platform-android__state-removedCopyLeft.light.png` |
 | platform=android, state=removedForRoom | dark | `BotAttachments/platform-android__state-removedForRoom.dark.png` |
 | platform=android, state=removedForRoom | light | `BotAttachments/platform-android__state-removedForRoom.light.png` |
 | platform=android, state=notMoved | dark | `BotAttachments/platform-android__state-notMoved.dark.png` |
@@ -182,7 +188,7 @@ Does not reference shared components.
 
 ## Token
 
-`--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-row`, `--surface-ground`, `--surface-modal`, `--surface-popover`
+`--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-hover`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-row`, `--surface-ground`, `--surface-modal`, `--surface-popover`
 
 ## Structure
 
@@ -206,6 +212,11 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “{{f.fact}}”
       - if `{{f.saves}}`
         - svg
+    - if `{{f.removes}}`
+      - button aria-label=“Remove {{f.full}}” type=“button”
+        - svg
+  - if `{{copy}}`
+    - p role=“status” “{{copy}}”
   - if `{{words}}`
     - p “{{words}}”
   - if `{{via}}`
@@ -247,6 +258,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Open {{p.name}}”
 - “{{p.name}}. {{p.why}}”
+- “Remove {{f.full}}”
 - “{{bot}}’s model cannot see images.”
 - “Change model”
 - “Uploading {{t.name}}”
@@ -270,6 +282,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “pay-click.mov was not added. Iris does not take videos.”
 - “safari-trace.zip was not added. It is over 20 MB.”
 - “Removed by you”
+- “Claude Code may keep a copy in its history.”
 - “Removed to make room”
 - “Not moved”
 - “Not added.”

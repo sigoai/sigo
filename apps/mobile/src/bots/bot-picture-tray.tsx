@@ -1,14 +1,7 @@
 // The pictures and files above the message field of a Bot (BotAttachments board, decision 0237): each with its own way
 // out, and one in trouble says why in its own place.
 import { isImage } from "@sigo/bots/client";
-import {
-  attachmentSize,
-  cannotSeeImages,
-  cutAttachmentName,
-  uploadingAttachments,
-} from "@sigo/bots/contract";
-import type { BotActionTarget } from "@sigo/bots/headless";
-import { useBotSeesImages } from "@sigo/model-access/headless";
+import { attachmentSize, cutAttachmentName, uploadingAttachments } from "@sigo/bots/contract";
 import { useEffect, useEffectEvent, useRef, type ReactNode } from "react";
 import { Image, Pressable, ScrollView, Text, View, type ScrollViewInstance } from "react-native";
 
@@ -226,7 +219,7 @@ function Busy() {
   );
 }
 
-function QuietButton({
+export function QuietButton({
   label,
   accessibilityLabel = label,
   onPress,
@@ -246,47 +239,5 @@ function QuietButton({
     >
       <Text className="text-body font-medium text-fg">{label}</Text>
     </Pressable>
-  );
-}
-
-/** Says so before anything is sent, once this phone knows it. */
-export function BotSight({
-  target,
-  botId,
-  botName,
-  live,
-  onChangeModel,
-}: {
-  readonly target: Pick<BotActionTarget, "environmentKey" | "rpc">;
-  readonly botId: string;
-  readonly botName: string;
-  readonly live: boolean;
-  readonly onChangeModel: () => void;
-}) {
-  const sees = useBotSeesImages(target.environmentKey, target.rpc, botId, live);
-  return sees === false ? (
-    <CannotSeeImages place="field" botName={botName} onChangeModel={onChangeModel} />
-  ) : null;
-}
-
-/** Helper text with the way out: under a message, and above the field before one is sent. */
-export function CannotSeeImages({
-  place,
-  botName,
-  onChangeModel,
-}: {
-  readonly place: "message" | "field";
-  readonly botName: string;
-  readonly onChangeModel: () => void;
-}) {
-  return (
-    <View
-      className={`flex-row items-center gap-[2px] pr-[2px] ${place === "field" ? "pl-[18px] pt-[6px]" : "justify-end pl-[16px]"}`}
-    >
-      <Text accessibilityLiveRegion="polite" className="shrink text-label text-fg-muted">
-        {cannotSeeImages(botName)}
-      </Text>
-      <QuietButton label="Change model" onPress={onChangeModel} className="-my-[6px]" />
-    </View>
   );
 }

@@ -24,11 +24,16 @@ import { cn } from "./lib/utils.ts";
 export type MessageSide = "start" | "end";
 
 /** Characters of a name before its middle is cut out. */
-const NAME = 34;
+const NAME = 30;
 /** The place of a picture that is alone. The height is for the long screenshot of a phone. */
 const ALONE = { width: 320, height: 400 };
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line-focus";
+
+const TOOL = cn(
+  "grid size-7 flex-none cursor-pointer place-items-center rounded-row border-0 bg-transparent p-0 text-fg-muted hover:bg-fill-hover hover:text-fg",
+  FOCUS,
+);
 
 function PictureBytes({
   picture: { data, mediaType },
@@ -144,16 +149,19 @@ export function PictureTile({
 
 export type FileSaving = "idle" | "saving" | "failed";
 
-/** A press saves it. It is never opened here. */
+/** A press saves it. It is never opened here. The cross asks before it removes it. */
 export function FileRow({
   file,
   saving,
   onSave,
+  onRemove,
 }: {
   readonly file: BotAttachment;
   readonly saving: FileSaving;
   /** Without it the bytes cannot be read now. */
   readonly onSave: (() => void) | undefined;
+  /** Opens the question. Without it nothing can be removed here or now. */
+  readonly onRemove?: (() => void) | undefined;
 }) {
   const { name, size } = file;
   const reason = missingBytesReason(file);
@@ -163,16 +171,19 @@ export function FileRow({
     failed: "Not saved. Try again",
   };
   return (
-    <>
+    <div
+      data-slot="message-file"
+      className="group/file box-border flex w-80 max-w-full items-center rounded-card bg-fill-regular text-fg"
+    >
       <button
         type="button"
-        data-slot="message-file"
         title={name}
         disabled={!onSave}
         aria-busy={saving === "saving" || undefined}
         onClick={saving === "saving" ? undefined : onSave}
         className={cn(
-          "box-border flex min-h-12 w-80 max-w-full items-center gap-2.5 rounded-card border-0 bg-fill-regular px-3.5 py-1.5 text-left text-fg enabled:cursor-pointer enabled:hover:bg-fill-strong",
+          "flex min-h-12 min-w-0 flex-1 items-center gap-2.5 rounded-card border-0 bg-transparent py-1.5 pl-3.5 text-left text-fg enabled:cursor-pointer enabled:hover:bg-fill-hover",
+          onRemove ? "pr-1.5" : "pr-3.5",
           FOCUS,
         )}
       >
@@ -193,10 +204,25 @@ export function FileRow({
           />
         )}
       </button>
+      {onRemove && (
+        <button
+          type="button"
+          aria-label={`Remove ${name}`}
+          title="Remove…"
+          onClick={onRemove}
+          className={cn(
+            TOOL,
+            // Where nothing points at a row, it is always there.
+            "mr-2 opacity-0 group-hover/file:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
+          )}
+        >
+          <X aria-hidden="true" className="size-4" strokeWidth={1.7} />
+        </button>
+      )}
       <span role="status" className="sr-only">
         {saving === "idle" ? "" : `${name}: ${fact[saving]}`}
       </span>
-    </>
+    </div>
   );
 }
 
@@ -210,23 +236,34 @@ export function SkippedAttachmentNotes({
 }) {
   return lines.map(({ name, text }, index) => (
     // Two of them can be the same, and the lines of a message that was sent never change.
+    <MessageNote key={`${name}:${String(index)}`} side={side} slot="message-skipped">
+      <bdi>{name}</bdi> {text}
+    </MessageNote>
+  ));
+}
+
+/** One quiet line under what it is about. */
+export function MessageNote({
+  side,
+  slot,
+  children,
+}: {
+  readonly side: MessageSide;
+  readonly slot: string;
+  readonly children: ReactNode;
+}) {
+  return (
     <p
-      key={`${name}:${String(index)}`}
-      data-slot="message-skipped"
+      data-slot={slot}
       className={cn(
         "m-0 max-w-[82%] text-label text-pretty wrap-anywhere text-fg-subtle",
         side === "end" && "mr-4 text-right",
       )}
     >
-      <bdi>{name}</bdi> {text}
+      {children}
     </p>
-  ));
+  );
 }
-
-const TOOL = cn(
-  "grid size-7 flex-none cursor-pointer place-items-center rounded-row border-0 bg-transparent p-0 text-fg-muted hover:bg-fill-hover hover:text-fg",
-  FOCUS,
-);
 
 /** One picture in full, over the window (rule M19). The arrow keys go to the others of its message. */
 export function PictureViewer({

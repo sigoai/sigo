@@ -7,11 +7,12 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import * as MediaLibrary from "expo-media-library";
 import { shareAsync } from "expo-sharing";
 import { act } from "react";
+import { Platform } from "react-native";
 import type { Root } from "test-renderer";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { press, render, textOf } from "../test/chat-harness.ts";
-import { disk } from "../test/expo-files.ts";
+import { chooseFolder, disk } from "../test/expo-files.ts";
 import { noLocalTasks } from "../test/no-local-tasks.ts";
 import type { ConfirmDestructiveRequest } from "../ui/infra/confirm-destructive/useConfirmDestructive.ts";
 import { fileName } from "./attachment-files.ts";
@@ -87,7 +88,7 @@ async function show(
     readonly live?: boolean;
     readonly skipped?: readonly SkippedAttachment[];
   } = {},
-): Promise<Root> {
+): Promise<Root & { readonly change: (now: readonly BotAttachment[]) => Promise<void> }> {
   const item: Extract<BotConversationItem, { kind: "user_message" }> = {
     id: "m1",
     kind: "user_message",
@@ -105,15 +106,28 @@ async function show(
     ...noLocalTasks().target,
     rpc: createFakeRpcClient(({ input }) => read(input)),
   };
-  const root = render(
-    <QueryClientProvider client={createTestQueryClient()}>
-      <BotAttachmentsProvider target={target} live={live} botName="Iris" computerName="Mac mini">
-        <BotOwnerMessage item={item} botName="Iris" />
+  const queries = createTestQueryClient();
+  const view = (now: readonly BotAttachment[]) => (
+    <QueryClientProvider client={queries}>
+      <BotAttachmentsProvider
+        target={target}
+        live={live}
+        botName="Iris"
+        computerName="Mac mini"
+        items={[{ ...item, attachments: now }]}
+      >
+        <BotOwnerMessage item={{ ...item, attachments: now }} botName="Iris" />
       </BotAttachmentsProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const root = render(view(attachments));
   await settle();
-  return root;
+  return Object.assign(root, {
+    async change(now: readonly BotAttachment[]) {
+      await act(async () => root.render(view(now)));
+      await settle();
+    },
+  });
 }
 
 const settle = () => act(() => new Promise<void>((done) => setTimeout(done, 5)));
@@ -280,7 +294,7 @@ test("a file is a row that hands its bytes to the system and is never drawn", as
   const root = await show([csv, svg]);
   expect(all(root, "Image")).toEqual([]);
   expect(read).not.toHaveBeenCalled();
-  expect(textOf(root.container)).toContain("receipts-th\u2026rd-about.csv412 KB");
+  expect(textOf(root.container)).toContain("receipt\u2026rd-about.csv412 KB");
   await press(root, "Save receipts-that-support-heard-about.csv, 412 KB");
   await settle();
   const uri = "file:///cache/attachments/folder/receipts-that-support-heard-about.csv";
@@ -299,6 +313,56 @@ test("a file that was not saved says so in the place of its size", async () => {
   await settle();
   expect(shareAsync).toHaveBeenCalledTimes(1);
   expect(labels(root)).toContain(`Save ${csv.name}, 412 KB`);
+});
+
+test("on Android a file goes into the folder that the person chooses", async () => {
+  Platform.OS = "android";
+  try {
+    const root = await show([csv]);
+    chooseFolder(undefined);
+    await press(root, `Save ${csv.name}, 412 KB`);
+    await settle();
+    // Going back is no failure.
+    expect(labels(root)).toContain(`Save ${csv.name}, 412 KB`);
+    chooseFolder("content://documents");
+    await press(root, `Save ${csv.name}, 412 KB`);
+    await settle();
+    expect(disk.get(`content://documents/${csv.name}`)).toEqual(BYTES);
+    expect(labels(root)).toContain(`Save ${csv.name}, Saved`);
+    expect(shareAsync).not.toHaveBeenCalled();
+  } finally {
+    Platform.OS = "ios";
+  }
+});
+
+test("a file is removed as a picture is, and a copy that may be left is said", async () => {
+  const root = await show([csv]);
+  await press(root, `Remove ${csv.name}`);
+  const [question] = confirm.mock.calls.at(-1) ?? [];
+  expect(question).toMatchObject({
+    title: "Remove this file?",
+    message:
+      "It is deleted from Mac mini for good, and Iris can no longer read it. Your message stays.",
+  });
+  read.mockImplementationOnce(() => {
+    throw new DaemonRpcError(StatusCode.UNAVAILABLE, "", "gone");
+  });
+  await act(async () => question?.onConfirm());
+  await settle();
+  expect(textOf(root.container)).toContain("Not removed. Try again.");
+  read.mockReturnValueOnce({ attachments: [], copiesMayRemainIn: ["Codex"] });
+  await act(async () => question?.onConfirm());
+  await settle();
+  expect(textOf(root.container)).toContain("Codex may keep a copy in its history.");
+});
+
+test("an open picture that is removed on another device closes", async () => {
+  const root = await show([picture("pay"), picture("log")]);
+  await press(root, "Open log.png");
+  await settle();
+  expect(labels(root)).toContain("Close");
+  await root.change([picture("pay"), picture("log", { bytes: REMOVED })]);
+  expect(labels(root)).not.toContain("Close");
 });
 
 test("where it came from and what was not added are lines under the words", async () => {
@@ -368,7 +432,10 @@ test("a model that cannot see is said once, under the last picture, until the Bo
       />
     </QueryClientProvider>,
   );
-  await settle();
+  // However busy the computer is that runs this.
+  const read = () =>
+    act(() => vi.waitFor(() => expect(queries.isFetching()).toBe(0), { timeout: 5_000 }));
+  await read();
   const lines = () => all(root, "Text").map(textOf);
   const line = "Iris\u2019s model cannot see images.";
   expect(lines()).toEqual(["First", "Second", line, "Change model", "Third"]);
@@ -377,6 +444,6 @@ test("a model that cannot see is said once, under the last picture, until the Bo
 
   botSeesImages = true;
   await act(() => queries.invalidateQueries());
-  await settle();
+  await read();
   expect(lines()).toEqual(["First", "Second", "Third"]);
 });

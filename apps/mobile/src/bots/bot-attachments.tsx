@@ -2,41 +2,38 @@
 // what was not added as quiet lines under them.
 import {
   attachmentParts,
-  attachmentSize,
-  cutAttachmentName,
-  missingBytesReason,
+  copyLeft,
   missingPictureReason,
   pictureSize,
+  removeAttachmentQuestion,
   skippedAttachmentLines,
   type BotAttachment,
+  type BotConversationItem,
   type BotPicture,
   type PictureSize,
   type SkippedAttachment,
-  type TaskAttachment,
 } from "@sigo/bots/contract";
 import {
-  readBotAttachmentOnce,
   useBotPicture,
+  useCopiesLeft,
   type AttachmentPlace,
   type BotActionTarget,
 } from "@sigo/bots/headless";
-import { useBotSeesImages } from "@sigo/model-access/headless";
-import { useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from "react";
 import { Image, Pressable, Text, View } from "react-native";
 import { fromByteArray } from "react-native-quick-base64";
 
-import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Icon, Spinner } from "../ui/index.ts";
-import { clearAttachmentFiles, shareFile } from "./attachment-files.ts";
-import { CannotSeeImages } from "./bot-picture-tray.tsx";
+import { clearAttachmentFiles } from "./attachment-files.ts";
+import { FileRow } from "./bot-file-row.tsx";
 import { BotPictureViewer, type OpenedPicture } from "./bot-picture-viewer.tsx";
+
+/** The pictures of a message, as they were when one of them was opened. What became of them since is in the items. */
+type Opened = Omit<OpenedPicture, "pictures"> & { readonly ids: readonly string[] };
 
 /** One picture keeps its shape within this. A tall screenshot of a phone would fill the screen otherwise. */
 const ALONE: PictureSize = { width: 272, height: 340 };
 /** One of several, three in a row. */
 const TILE: PictureSize = { width: 94, height: 94 };
-const LONGEST_NAME = 24;
 
 type Side = "start" | "end";
 
@@ -46,7 +43,7 @@ interface AttachmentReach {
   readonly live: boolean;
   readonly botName: string;
   readonly computerName: string;
-  readonly onOpen: (opened: OpenedPicture) => void;
+  readonly onOpen: (opened: Opened) => void;
   /** The system shows one share sheet at a time. */
   readonly sharing: string | undefined;
   readonly onSharing: (id: string | undefined) => void;
@@ -66,15 +63,18 @@ export function BotAttachmentsProvider({
   live,
   botName,
   computerName,
+  items,
   children,
 }: {
   readonly target: BotActionTarget;
   readonly live: boolean;
   readonly botName: string;
   readonly computerName: string;
+  /** The messages of the conversation as they are now. */
+  readonly items: readonly BotConversationItem[];
   readonly children: ReactNode;
 }) {
-  const [opened, onOpen] = useState<OpenedPicture>();
+  const [opened, onOpen] = useState<Opened>();
   const [sharing, onSharing] = useState<string>();
   useEffect(clearAttachmentFiles, []);
   return (
@@ -83,6 +83,11 @@ export function BotAttachmentsProvider({
       {opened && (
         <BotPictureViewer
           {...opened}
+          pictures={attachmentParts(
+            items
+              .flatMap((item) => ("attachments" in item && item.attachments) || [])
+              .filter(({ id, bytes }) => opened.ids.includes(id) && bytes.state === "kept"),
+          ).pictures.toSorted((a, b) => opened.ids.indexOf(a.id) - opened.ids.indexOf(b.id))}
           live={live}
           botName={botName}
           computerName={computerName}
@@ -127,7 +132,7 @@ function AttachmentList({
   readonly conversationId: string;
   readonly side: Side;
 }) {
-  const { target, live, onOpen, sharing, onSharing } = useReach();
+  const { target, live, botName, computerName, onOpen, sharing, onSharing } = useReach();
   const place = { target, botId, conversationId };
   const { pictures, files } = attachmentParts(attachments);
   const [first] = pictures;
@@ -149,7 +154,7 @@ function AttachmentList({
               onOpen={() =>
                 onOpen({
                   place,
-                  pictures: pictures.filter(({ bytes }) => bytes.state === "kept"),
+                  ids: pictures.map(({ id }) => id),
                   first: picture.id,
                   own: side === "end",
                 })
@@ -158,17 +163,53 @@ function AttachmentList({
           ))}
         </View>
       )}
+      {pictures.map(({ id }) => (
+        <CopyLeft key={id} place={place} attachmentId={id} side={side} />
+      ))}
       {files.map((file) => (
-        <FileRow
-          key={file.id}
-          place={place}
-          file={file}
-          live={live}
-          sharing={sharing}
-          onSharing={onSharing}
-        />
+        <Fragment key={file.id}>
+          <FileRow
+            place={place}
+            file={file}
+            live={live}
+            sharing={sharing}
+            onSharing={onSharing}
+            question={removeAttachmentQuestion({
+              attachment: file,
+              botName,
+              computerName,
+              own: side === "end",
+            })}
+          />
+          <CopyLeft place={place} attachmentId={file.id} side={side} />
+        </Fragment>
       ))}
     </View>
+  );
+}
+
+/** On the phone that removed it: Sigo could not make sure that a CLI has no copy. */
+function CopyLeft({
+  place,
+  attachmentId,
+  side,
+}: {
+  readonly place: AttachmentPlace;
+  readonly attachmentId: string;
+  readonly side: Side;
+}) {
+  const text = copyLeft(useCopiesLeft(place, attachmentId));
+  return text === undefined ? null : <MessageNote side={side}>{text}</MessageNote>;
+}
+
+/** One quiet line under what it is about. */
+function MessageNote({ side, children }: { readonly side: Side; readonly children: string }) {
+  return (
+    <Text
+      className={`max-w-[82%] text-label text-fg-muted ${side === "end" ? "mx-4 self-end text-right" : "self-start"}`}
+    >
+      {children}
+    </Text>
   );
 }
 
@@ -249,115 +290,6 @@ function PictureTile({
   );
 }
 
-/** A file is only ever handed to the system. Sigo does not open or draw it. */
-function FileRow({
-  place,
-  file,
-  live,
-  sharing,
-  onSharing,
-  wide = false,
-}: {
-  readonly place: AttachmentPlace;
-  readonly file: BotAttachment;
-  /** Fills its place. */
-  readonly wide?: boolean;
-} & Pick<AttachmentReach, "live" | "sharing" | "onSharing">) {
-  const queries = useQueryClient();
-  const colors = useThemeColors();
-  const [failed, setFailed] = useState(false);
-  const saves = live && file.bytes.state === "kept";
-  const busy = sharing === file.id;
-  const reason = missingBytesReason(file);
-  const fact = reason ?? (failed ? "Not saved. Try again." : attachmentSize(file.size));
-
-  async function share() {
-    onSharing(file.id);
-    setFailed(false);
-    await readBotAttachmentOnce(queries, place, file.id)
-      .then((data) => shareFile(file, data))
-      .catch(() => setFailed(true));
-    onSharing(undefined);
-  }
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={reason ? `${file.name}. ${reason}` : `Save ${file.name}, ${fact}`}
-      accessibilityState={{ disabled: !saves, busy }}
-      disabled={!saves || sharing !== undefined}
-      onPress={() => void share()}
-      className={`min-h-[60px] ${wide ? "w-full" : "w-[292px]"} max-w-full flex-row items-center gap-3 rounded-banner bg-fill-strong px-4 py-1.5`}
-    >
-      <Icon accessible={false} name="document-outline" size={22} color={colors.fgMuted} />
-      <View className="min-w-0 flex-1">
-        <Text numberOfLines={1} className="text-callout text-fg">
-          {cutAttachmentName(file.name, LONGEST_NAME)}
-        </Text>
-        <Text
-          numberOfLines={1}
-          accessibilityLiveRegion="polite"
-          className="text-label text-fg-muted"
-        >
-          {fact}
-        </Text>
-      </View>
-      {busy ? (
-        <Spinner />
-      ) : (
-        saves && (
-          <Icon accessible={false} name="download-outline" size={22} color={colors.fgMuted} />
-        )
-      )}
-    </Pressable>
-  );
-}
-
-/** What the agents of a Task are handed (decision 0237). A picture is a row too; it is drawn where it was sent. */
-export function LocalTaskFiles({
-  files,
-  target,
-  live,
-  botId,
-}: {
-  readonly files: readonly TaskAttachment[];
-  readonly target: BotActionTarget;
-  readonly live: boolean;
-  readonly botId: string;
-}) {
-  const [sharing, onSharing] = useState<string>();
-  return (
-    <View className="gap-1.5">
-      {files.map(({ conversationId, attachment }) => (
-        <FileRow
-          key={attachment.id}
-          place={{ target, botId, conversationId }}
-          file={attachment}
-          live={live}
-          sharing={sharing}
-          onSharing={onSharing}
-          wide
-        />
-      ))}
-    </View>
-  );
-}
-
-/** Under the message that `lastPictureMessage` names, while the model of the Bot cannot see images. */
-export function BotMessageSight({
-  botId,
-  onChangeModel,
-}: {
-  readonly botId: string;
-  readonly onChangeModel: () => void;
-}) {
-  const { target, live, botName } = useReach();
-  const sees = useBotSeesImages(target.environmentKey, target.rpc, botId, live);
-  return sees === false ? (
-    <CannotSeeImages place="message" botName={botName} onChangeModel={onChangeModel} />
-  ) : null;
-}
-
 /** What came with a message and was not added, each as one quiet line. */
 export function BotSkippedAttachments({
   skipped,
@@ -373,13 +305,10 @@ export function BotSkippedAttachments({
   const { computerName } = useReach();
   return skippedAttachmentLines(skipped, { botName, computerName, chatApp }).map(
     ({ name, text }, index) => (
-      <Text
-        // oxlint-disable-next-line react/no-array-index-key -- the list of a message never changes, and names repeat
-        key={index}
-        className={`max-w-[82%] text-label text-fg-muted ${side === "end" ? "mx-4 self-end text-right" : "self-start"}`}
-      >
+      // oxlint-disable-next-line react/no-array-index-key -- the list of a message never changes, and names repeat
+      <MessageNote key={index} side={side}>
         {`\u2068${name}\u2069 ${text}`}
-      </Text>
+      </MessageNote>
     ),
   );
 }

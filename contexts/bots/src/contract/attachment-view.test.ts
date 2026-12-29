@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import {
   attachmentParts,
   attachmentSize,
+  copyLeft,
   cutAttachmentName,
   lastPictureMessage,
   outsideMessages,
@@ -11,7 +12,7 @@ import {
   missingBytesReason,
   missingPictureReason,
   outOfSpace,
-  removePictureQuestion,
+  removeAttachmentQuestion,
   skippedAttachmentLines,
   uploadingAttachments,
   type BotAttachment,
@@ -78,14 +79,32 @@ test("a picture that is not there says why, and removing one says from where", (
   expect(why({ state: "removed", reason: "no_room" })).toBe("Removed to make room");
   expect(why({ state: "removed", reason: "not_moved" })).toBe("Not moved");
   expect(
-    removePictureQuestion({ botName: "Iris", computerName: "Cloud computer", own: true }),
+    removeAttachmentQuestion({
+      attachment: picture,
+      botName: "Iris",
+      computerName: "Cloud computer",
+      own: true,
+    }),
   ).toEqual({
     title: "Remove this picture?",
     body: "It is deleted from the Cloud computer for good, and Iris no longer sees it. Your message stays.",
   });
   expect(
-    removePictureQuestion({ botName: "Iris", computerName: "Mac mini", own: false }).body,
-  ).toBe("It is deleted from Mac mini for good, and Iris no longer sees it. The message stays.");
+    removeAttachmentQuestion({
+      attachment: file,
+      botName: "Iris",
+      computerName: "Mac mini",
+      own: false,
+    }),
+  ).toEqual({
+    title: "Remove this file?",
+    body: "It is deleted from Mac mini for good, and Iris can no longer read it. The message stays.",
+  });
+  expect([[], ["Codex"], ["Claude Code", "Codex"]].map(copyLeft)).toEqual([
+    undefined,
+    "Codex may keep a copy in its history.",
+    "Claude Code and Codex may keep a copy in their history.",
+  ]);
   expect(["Cloud computer", "This computer", "leen-mbp"].map(outOfSpace)).toEqual([
     "The Cloud computer is out of space.",
     "This computer is out of space.",

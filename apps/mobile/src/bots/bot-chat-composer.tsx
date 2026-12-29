@@ -18,7 +18,8 @@ import { Icon } from "../ui/index.ts";
 import { ChatBottomCard, JumpToLatest } from "../ui/patterns/chat-thread/ChatBottomCard.tsx";
 import { ChatField, ChatFieldAttach } from "../ui/patterns/chat-thread/ChatField.tsx";
 import { botChatTop, type BotChatTopProps } from "./bot-chat-top.tsx";
-import { BotPictureTray, BotSight } from "./bot-picture-tray.tsx";
+import { BotPictureTray } from "./bot-picture-tray.tsx";
+import { BotSight } from "./bot-sight.tsx";
 import { picturesProblem, type BotPictures } from "./use-bot-pictures.ts";
 import { useMicHold } from "./use-mic-hold.ts";
 
@@ -175,6 +176,7 @@ export function BotChatComposer({
                 problem={picturesProblem(pictures, answers)}
                 sight={
                   <BotSight
+                    place="field"
                     target={target}
                     botId={top.bot.id}
                     botName={top.bot.name}

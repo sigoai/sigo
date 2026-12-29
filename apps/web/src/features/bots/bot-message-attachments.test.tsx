@@ -202,6 +202,34 @@ test("removing a picture is asked once, and its place then says why it is empty"
   );
 });
 
+test("a file is removed as a picture is, and a copy that may be left is said on this device", async () => {
+  const log = file("f", "server.log", "text/plain");
+  const shown = show(
+    { attachments: [log] },
+    { answer: () => ({ attachments: [], copiesMayRemainIn: ["Claude Code"] }) },
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Remove server.log" }));
+  const question = await screen.findByRole("alertdialog", { name: "Remove this file?" });
+  expect(question).toHaveTextContent(
+    "It is deleted from Mac mini for good, and Iris can no longer read it. Your message stays.",
+  );
+  expect(shown.reply).not.toHaveBeenCalled();
+  fireEvent.click(within(question).getByRole("button", { name: "Remove" }));
+  expect(await screen.findByText("Claude Code may keep a copy in its history.")).toBeVisible();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+
+  shown.change({ attachments: [{ ...log, bytes: { state: "removed", reason: "by_owner" } }] });
+  expect(screen.getByRole("button", { name: "server.log. Removed by you" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Remove server.log" })).toBeNull();
+  // It stays under what was removed.
+  expect(screen.getByText("Claude Code may keep a copy in its history.")).toBeVisible();
+});
+
+test("offline a file cannot be removed", () => {
+  show({ attachments: [file("f", "server.log", "text/plain")] }, { online: false });
+  expect(screen.queryByRole("button", { name: "Remove server.log" })).toBeNull();
+});
+
 test("a file whose bytes are gone says why in the place of its size", () => {
   const gone = { state: "removed", reason: "no_room" } as const;
   show({ attachments: [{ ...file("f", "a.csv", "text/csv"), bytes: gone }] });

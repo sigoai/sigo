@@ -1,5 +1,9 @@
 import type { BotAttachment, BotPicture, SkippedAttachment } from "@sigo/bots/contract";
-import { botAttachmentQueryOptions, type AttachmentPlace } from "@sigo/bots/headless";
+import {
+  copiesLeftKey,
+  botAttachmentQueryOptions,
+  type AttachmentPlace,
+} from "@sigo/bots/headless";
 // oxlint-disable-next-line sigo/no-test-doubles -- The Gallery is a development page; production bundles leave it out.
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createSigoQueryClient } from "@sigo/state/react";
@@ -181,6 +185,17 @@ const gone = (state: string, title: string, reason: "by_owner" | "no_room" | "no
 /** The bytes are not there. */
 export const GONE_MESSAGES: readonly SampleMessage[] = [
   gone("removedByYou", "Removed by the owner", "by_owner"),
+  {
+    state: "removedCopyLeft",
+    title: "Removed on this device, and a copy may be left",
+    text: "Which of these arrived twice?",
+    attachments: [
+      {
+        ...file("copy", "receipts-december.csv", 1_258_291),
+        bytes: { state: "removed", reason: "by_owner" },
+      },
+    ],
+  },
   gone("removedForRoom", "Removed for newer ones", "no_room"),
   gone("notMoved", "Left behind by a move", "not_moved"),
   {
@@ -229,5 +244,6 @@ export function readPictures() {
               botAttachmentQueryOptions(place, `${name}-${String(index)}`, form).queryKey,
               { data, mediaType: "image/png" },
             );
+  queries.setQueryData(copiesLeftKey(place, "copy"), ["Claude Code"]);
   return queries;
 }

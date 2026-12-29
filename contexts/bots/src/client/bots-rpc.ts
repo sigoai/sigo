@@ -273,6 +273,12 @@ export async function readBotAttachment(
   return { data, mediaType };
 }
 
+export interface RemovedAttachment {
+  readonly attachment: BotAttachment | undefined;
+  /** The CLIs whose session files may still have a copy, as a person knows them. */
+  readonly copiesMayRemainIn: readonly string[];
+}
+
 /**
  * Removes one Attachment from the computer. A staged one is deleted, and nothing is returned. One of a message loses its
  * bytes for good, and its record is returned as it is now; the message is also sent again on the event stream.
@@ -281,14 +287,17 @@ export async function removeBotAttachment(
   rpc: DaemonRpcClient,
   request: RemoveBotAttachmentRequest,
   signal?: AbortSignal,
-): Promise<BotAttachment | undefined> {
+): Promise<RemovedAttachment> {
   const { botId, conversationId, attachmentId } = request;
-  const { attachments } = await rpc.unary(
+  const { attachments, copiesMayRemainIn } = await rpc.unary(
     BotsService.method.removeBotAttachment,
     { botId, target: { case: "one", value: { conversationId, attachmentId } } },
     signal && { signal },
   );
-  return attachments[0] && decodeBotAttachment(attachments[0]);
+  return {
+    attachment: attachments[0] && decodeBotAttachment(attachments[0]),
+    copiesMayRemainIn,
+  };
 }
 
 export async function stopBotTurn(

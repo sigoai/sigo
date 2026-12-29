@@ -21,7 +21,6 @@ import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
 import {
   BotAttachments,
   BotAttachmentsProvider,
-  BotMessageSight,
   BotSkippedAttachments,
 } from "./bot-attachments.tsx";
 import { BotLiveActivity, ActivitySummaryBlock } from "./bot-chat-activity.tsx";
@@ -29,6 +28,7 @@ import { botChatStyles as styles } from "./bot-chat-styles.ts";
 import { BotLiveReply } from "./bot-live-reply.tsx";
 import type { RoutineSelection } from "./bot-routine-conversation.tsx";
 import { routineTime } from "./bot-routine-list.tsx";
+import { BotSight } from "./bot-sight.tsx";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 import type { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
 
@@ -93,13 +93,15 @@ export function BotChatTimeline({
   const { hasEarlierMessages, loadEarlierMessages, loadingEarlier, state } = conversation;
   const botName = state.bot?.name ?? "The Bot";
   const withPicture = lastPictureMessage(state.items);
+  const live = conversation.readOnlySource !== "snapshot";
 
   return (
     <BotAttachmentsProvider
       target={conversation.target}
-      live={conversation.readOnlySource !== "snapshot"}
+      live={live}
       botName={botName}
       computerName={computerName}
+      items={state.items}
     >
       <FlashList
         ref={list}
@@ -177,7 +179,14 @@ export function BotChatTimeline({
                 botName={botName}
                 sight={
                   item.id === withPicture && (
-                    <BotMessageSight botId={item.botId} onChangeModel={onChangeModel} />
+                    <BotSight
+                      place="message"
+                      target={conversation.target}
+                      botId={item.botId}
+                      botName={botName}
+                      live={live}
+                      onChangeModel={onChangeModel}
+                    />
                   )
                 }
               />
