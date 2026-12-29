@@ -44,7 +44,7 @@ While the computer cannot be reached, all three say `Computer offline` and take 
 
 ### Images and files in a Bot conversation
 
-The computer takes a PNG, JPEG, GIF or WebP for a message of the owner, with or without words, and keeps it with the message ([ADR-0123](./adr/0123-a-bot-conversation-takes-images-and-files.md)). No client offers it yet: Web and Desktop show them with SIGO-1493 and send them with SIGO-1499, Mobile with SIGO-1494 and SIGO-1500. Until a model path is given images (SIGO-1492), the Bot is told that an image came which it cannot see. It needs Environment protocol 10, so an older client or computer shows `Update needed`.
+The computer takes a PNG, JPEG, GIF or WebP for a message of the owner, with or without words, and keeps it with the message ([ADR-0123](./adr/0123-a-bot-conversation-takes-images-and-files.md)). No client offers it yet: Web and Desktop show them with SIGO-1493 and send them with SIGO-1499, Mobile with SIGO-1494 and SIGO-1500. Until a model path is given images (SIGO-1492), the Bot is told that an image came which it cannot see. It needs Environment protocol 11, so an older client or computer shows `Update needed`.
 
 ### Lending a terminal to a Bot
 
@@ -63,3 +63,23 @@ Known limits, the same on all three:
 - A Bot looks after terminals on its own computer only, and not on a Remote machine.
 - Sigo has to be able to tell which conversation is open. It cannot for a Codex that was not started from Sigo, or for an agent version it does not know.
 - Whether an agent skips permission prompts is known from its last turn, for Claude Code and Codex. Otherwise the client says that the agent may act without asking.
+
+### Routines
+
+Open a Routine in Bot settings to see what starts it, its instructions and what happened, newest first. A hit that is still waiting has no conversation yet. Once it starts, it has its own private conversation. The computer keeps the report, a quiet outcome, a failure with a next step, or the reason it is waiting or was superseded ([decision 0233](./design/decisions/0233-a-routine-has-a-page-and-each-time-a-conversation.md)).
+
+| Capability                           | Web                                 | Mobile                                    | Desktop       |
+| ------------------------------------ | ----------------------------------- | ----------------------------------------- | ------------- |
+| Read history and open a conversation | Yes, including replies and cards    | Yes                                       | Same Web page |
+| Open a report from Main              | Yes, one line per report            | Yes                                       | Same Web page |
+| Reply, steer or stop                 | Yes, in the original conversation   | Yes                                       | Same Web page |
+| Start now and switch on or off       | Yes, when the computer is available | Yes, online only                          | Same Web page |
+| Create, edit or delete               | Yes                                 | Ask the Bot and confirm its Settings card | Same Web page |
+
+On a phone, open the Bot's Settings and choose Routines. A report notification opens the conversation for that start. A phone has no Routine editor. While the computer is offline, switching, starting and replying are unavailable. Nothing is queued.
+
+In a paired Telegram or Lark direct chat, quote the report to reply in its Routine conversation. If the app sends no quote information, the message goes to Main. A quiet hit stays in the history and sends no notification.
+
+Opening the conversation marks its report as read. A report link in Main stays out of the Bot's model context. A reply keeps the original permissions, so a Webhook without a verified signature can still only propose a Task. Conversations with an owner reply stay available beyond the latest 100 starts until the Routine is deleted.
+
+When the computer goes offline, a page already open keeps its last results. Start now is unavailable and nothing is queued on the device. A Webhook requires a call that the computer can reuse.

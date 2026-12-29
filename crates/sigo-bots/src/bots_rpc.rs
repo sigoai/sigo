@@ -154,6 +154,15 @@ where
         state.get_bot(&request).await
     }
 
+    async fn get_routine_conversation(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: sigo_protocol::bots::v1::GetRoutineConversationRequest,
+    ) -> Result<sigo_protocol::bots::v1::GetRoutineConversationResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.get_routine_conversation(&request).await
+    }
+
     async fn get_outside_conversation(
         &self,
         _caller: A::WorkbenchCtx,

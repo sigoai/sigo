@@ -9,7 +9,7 @@ it("lists only what the Service accepts as one emoji", () => {
   const all = groups.flatMap(({ entries }) => entries.map(({ emoji }) => emoji));
   expect(all.length).toBeGreaterThan(1_800);
   expect(new Set(all).size).toBe(all.length);
-  // The rule of `handleSetTaskCommentReaction`.
+  // The rule of `handleSetCommentReaction`.
   const oneEmoji = new RegExp("^\\p{RGI_Emoji}$", "v");
   expect(all.filter((emoji) => !oneEmoji.test(emoji))).toEqual([]);
 });

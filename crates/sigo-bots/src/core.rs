@@ -89,7 +89,7 @@ impl BotCore {
         payload: &Value,
     ) {
         let mut payload = payload.clone();
-        if let Some(bot_id) = bot_id
+        if bot_id.is_some()
             && matches!(
                 kind,
                 "conversation_item"
@@ -106,11 +106,10 @@ impl BotCore {
                 .or_else(|| payload.get("card"))
                 .and_then(|entry| entry.get("conversationId"))
                 .or_else(|| payload.get("conversationId"))
-                .cloned()
-                .unwrap_or_else(|| {
-                    serde_json::json!(sigo_types::id::ConversationId::owner(bot_id))
-                });
-            if let Some(fields) = payload.as_object_mut() {
+                .cloned();
+            if let Some(conversation_id) = conversation_id
+                && let Some(fields) = payload.as_object_mut()
+            {
                 fields.insert("conversationId".to_owned(), conversation_id);
             }
         }

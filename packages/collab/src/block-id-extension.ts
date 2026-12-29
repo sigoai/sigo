@@ -307,7 +307,8 @@ const CollabUniqueID = UniqueID.extend({
               return false;
             },
             paste: () => {
-              transformPasted = true;
+              // A cut can reclaim its ID. appendTransaction protects surviving owners.
+              transformPasted = false;
               return false;
             },
           },

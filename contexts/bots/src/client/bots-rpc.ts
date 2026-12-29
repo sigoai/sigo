@@ -107,18 +107,38 @@ export async function getBot(
   }
 }
 
-export async function getOutsideConversation(
+export function getOutsideConversation(
+  rpc: DaemonRpcClient,
+  botId: string,
+  conversationId: string,
+  signal?: AbortSignal,
+): Promise<OutsideTranscript> {
+  return getTranscript("getOutsideConversation", rpc, botId, conversationId, signal);
+}
+
+export function getRoutineConversation(
+  rpc: DaemonRpcClient,
+  botId: string,
+  conversationId: string,
+  signal?: AbortSignal,
+): Promise<OutsideTranscript> {
+  return getTranscript("getRoutineConversation", rpc, botId, conversationId, signal);
+}
+
+async function getTranscript(
+  method: "getOutsideConversation" | "getRoutineConversation",
   rpc: DaemonRpcClient,
   botId: string,
   conversationId: string,
   signal?: AbortSignal,
 ): Promise<OutsideTranscript> {
   try {
-    const reply = await rpc.unary(
-      BotsService.method.getOutsideConversation,
-      { botId, conversationId },
-      signal && { signal },
-    );
+    const request = { botId, conversationId };
+    const options = signal && { signal };
+    const reply =
+      method === "getRoutineConversation"
+        ? await rpc.unary(BotsService.method.getRoutineConversation, request, options)
+        : await rpc.unary(BotsService.method.getOutsideConversation, request, options);
     const transcript = outsideTranscriptSchema.parse({
       ...reply,
       items: reply.items.map(decodeBotConversationItem),
@@ -210,7 +230,11 @@ export async function sendBotMessage(
     },
     signal && { signal },
   );
-  return decodeSendBotMessageResponse(reply);
+  const result = decodeSendBotMessageResponse(reply);
+  if (result.bot.id !== request.botId || result.conversationId !== request.conversationId) {
+    throw new BotConversationError("invalid_response");
+  }
+  return result;
 }
 
 /** Uploads one Attachment. It waits, for up to a day, until a message of its conversation names it. */

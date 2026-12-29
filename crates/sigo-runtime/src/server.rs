@@ -227,6 +227,48 @@ pub async fn serve_runtime_unix_stream(
     serve_runtime_unix_stream_with_lifecycle(stream, config, RuntimeLifecycle::new()).await
 }
 
+async fn resume_schedules(
+    lifecycle: &RuntimeLifecycle,
+    state_dir: &std::path::Path,
+    bots: Option<&BotsServices>,
+    routines: Option<&Arc<RoutinesServiceState>>,
+) {
+    if let (Some(bots), Some(routines)) = (bots, routines) {
+        routines.set_turn_starter(Arc::new(crate::runtime_ports::RoutineStarter {
+            bots: Arc::downgrade(&bots.state),
+            state_dir: state_dir.to_owned(),
+        }));
+        let mut events = bots.state.subscribe_events();
+        routines.resume_schedules().await;
+        let routines = Arc::clone(routines);
+        let token = lifecycle.runtime_token.clone();
+        lifecycle.tracker.spawn(async move {
+            use tokio::sync::broadcast::error::RecvError;
+            loop {
+                let event = tokio::select! {
+                    biased;
+                    () = token.cancelled() => break,
+                    event = events.recv() => event,
+                };
+                let retry = match event {
+                    Err(RecvError::Closed) => break,
+                    Err(RecvError::Lagged(_)) => true,
+                    Ok(event) => matches!(
+                        event.kind.as_str(),
+                        "bots_updated"
+                            | "model_readiness_updated"
+                            | "turn_finished"
+                            | "decision_card_updated"
+                    ),
+                };
+                if retry {
+                    routines.retry_waiting().await;
+                }
+            }
+        });
+    }
+}
+
 async fn open_bots_services(
     config: BotsConfig,
     host: Arc<HostClient>,
@@ -299,6 +341,15 @@ fn follow_connections(
             }
         }
     });
+}
+
+#[cfg(unix)]
+async fn wait_for_signal(signal: Option<tokio::signal::unix::Signal>) {
+    if let Some(mut signal) = signal {
+        signal.recv().await;
+    } else {
+        std::future::pending::<()>().await;
+    }
 }
 
 /// Runs the Runtime host over an already-connected private `UnixStream` using the supplied
@@ -453,6 +504,13 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         connectors.map(Arc::as_ref),
         database.chat_apps.ready().map(|()| sqlite.clone()),
     );
+    resume_schedules(
+        &lifecycle,
+        &config.state_dir,
+        bots_services.ready(),
+        routines_state.ready(),
+    )
+    .await;
     let (drain_tx, mut drain_rx) = watch::channel(false);
     let chat_apps = database
         .chat_apps
@@ -489,8 +547,8 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};
-        let mut sigterm = signal(SignalKind::terminate()).ok();
-        let mut sigint = signal(SignalKind::interrupt()).ok();
+        let sigterm = signal(SignalKind::terminate()).ok();
+        let sigint = signal(SignalKind::interrupt()).ok();
         tokio::select! {
             biased;
             () = lifecycle.runtime_token.cancelled() => {
@@ -500,22 +558,10 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
             () = async { let _ = drain_rx.wait_for(|&v| v).await; } => {
                 drained = true;
             }
-            () = async {
-                if let Some(ref mut s) = sigterm {
-                    s.recv().await;
-                } else {
-                    std::future::pending::<()>().await;
-                }
-            } => {
+            () = wait_for_signal(sigterm) => {
                 session.close("runtime terminated");
             }
-            () = async {
-                if let Some(ref mut s) = sigint {
-                    s.recv().await;
-                } else {
-                    std::future::pending::<()>().await;
-                }
-            } => {
+            () = wait_for_signal(sigint) => {
                 session.close("runtime interrupted");
             }
         }
@@ -559,6 +605,9 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
     lifecycle.tracker.close();
     lifecycle.tracker.wait().await;
     sqlite.close_async().await;
+    if drained {
+        sigo_host_state::set_routine_recovery(&config.state_dir, false)?;
+    }
     Ok(())
 }
 

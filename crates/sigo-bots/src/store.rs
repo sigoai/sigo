@@ -60,7 +60,8 @@ pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &BotId) -> Resu
 pub(crate) const CAN_GO_ON_SQL: &str = "FROM bot_turns t
     JOIN bot_decision_cards c ON c.id = t.parked_card_id AND c.conversation_id = t.conversation_id
     JOIN bot_bots b ON b.id = t.bot_id
-    WHERE t.conversation_id = t.bot_id AND t.status = 'parked_decision' AND ((c.kind = 'connector' AND c.status != 'pending')
+    JOIN bot_conversations owner ON owner.id = t.conversation_id AND owner.kind = 'owner'
+    WHERE t.status = 'parked_decision' AND ((c.kind = 'connector' AND c.status != 'pending')
            OR (c.kind = 'guardrail' AND c.status = 'answered'))
       AND b.status = 'active'";
 
@@ -263,8 +264,9 @@ impl BotStore {
                         last_message_seq, read_seq, needs_you_count, in_progress_count,
                         paused_at, soul_updated_at, soul_updated_by,
                         memory_updated_at, memory_updated_by, memory_note_count,
-                        autonomy_level, guardrails_json
-                 FROM bot_bots b JOIN bot_conversations c ON c.bot_id = b.id AND c.kind = 'owner'
+                        autonomy_level, guardrails_json, c.id,
+                EXISTS (SELECT 1 FROM bot_conversations h WHERE h.bot_id = b.id AND h.scope = 'routine' AND h.last_message_seq > h.read_seq)
+                 FROM bot_bots b JOIN bot_conversations c ON c.bot_id = b.id AND c.kind = 'owner' AND c.scope = 'main'
                  ORDER BY b.last_activity_at DESC, created_at DESC",
                 )?;
                 let rows = stmt.query_map([], map_bot_row)?;
@@ -294,8 +296,9 @@ impl BotStore {
             .await
     }
 
-    pub(crate) async fn outside_items(
+    pub(crate) async fn transcript(
         &self,
+        scope: Option<crate::OwnerScope>,
         bot_id: &BotId,
         conversation_id: &ConversationId,
     ) -> Result<Option<(Vec<BotConversationItem>, u32)>, StoreError> {
@@ -305,8 +308,16 @@ impl BotStore {
             .read_async(move |conn| {
                 let belongs: bool = conn.query_row(
                     "SELECT EXISTS (SELECT 1 FROM bot_conversations
-                 WHERE bot_id = ?1 AND id = ?2 AND kind = 'outside')",
-                    params![bot_id.as_str(), conversation_id.as_str()],
+                     WHERE bot_id = ?1 AND id = ?2 AND scope IS ?3)",
+                    params![
+                        bot_id.as_str(),
+                        conversation_id.as_str(),
+                        match scope {
+                            None => None,
+                            Some(crate::OwnerScope::Routine) => Some("routine"),
+                            Some(crate::OwnerScope::Main) => Some("main"),
+                        }
+                    ],
                     |row| row.get(0),
                 )?;
                 if !belongs {
@@ -321,7 +332,14 @@ impl BotStore {
     }
 
     pub async fn list_items(&self, bot_id: &BotId) -> Result<Vec<BotConversationItem>, StoreError> {
-        self.list_conversation_items(&ConversationId::owner(bot_id))
+        let bot = bot_id.clone();
+        self.sqlite
+            .read_async(move |conn| {
+                let Some(main) = main_conversation(conn, &bot).optional()? else {
+                    return Ok(vec![]);
+                };
+                query_items_by_conversation(conn, &main)
+            })
             .await
     }
 
@@ -429,7 +447,7 @@ impl BotStore {
             let bot = query_bot_by_id(&tx, &input.id)?.ok_or_else(|| {
                 StoreError::Io(std::io::Error::other("Inserted bot could not be reloaded"))
             })?;
-            let items = query_items_by_conversation(&tx, &ConversationId::owner(&input.id))?;
+            let items = query_items_by_conversation(&tx, &bot.owner_conversation_id)?;
             tx.commit()?;
             Ok((bot, items))
         }).await
@@ -664,6 +682,17 @@ pub(crate) fn delete_bot_in(
     Ok(deleted > 0)
 }
 
+pub(crate) fn main_conversation(
+    conn: &Connection,
+    bot: &BotId,
+) -> rusqlite::Result<ConversationId> {
+    conn.query_row(
+        "SELECT id FROM bot_conversations WHERE bot_id = ?1 AND scope = 'main'",
+        [bot.as_str()],
+        |row| row_id(row, 0),
+    )
+}
+
 pub(crate) fn query_bot_by_id(
     conn: &Connection,
     bot_id: &BotId,
@@ -675,8 +704,9 @@ pub(crate) fn query_bot_by_id(
                 last_message_seq, read_seq, needs_you_count, in_progress_count,
                 paused_at, soul_updated_at, soul_updated_by,
                 memory_updated_at, memory_updated_by, memory_note_count,
-                autonomy_level, guardrails_json
-         FROM bot_bots b JOIN bot_conversations c ON c.bot_id = b.id AND c.kind = 'owner'
+                autonomy_level, guardrails_json, c.id,
+                EXISTS (SELECT 1 FROM bot_conversations h WHERE h.bot_id = b.id AND h.scope = 'routine' AND h.last_message_seq > h.read_seq)
+         FROM bot_bots b JOIN bot_conversations c ON c.bot_id = b.id AND c.kind = 'owner' AND c.scope = 'main'
          WHERE b.id = ?1",
     )?;
     let bot = stmt
@@ -738,6 +768,7 @@ fn map_bot_row(row: &Row<'_>) -> rusqlite::Result<BotSummary> {
         serde_json::from_str(&guardrails_raw).unwrap_or_else(|_| create_default_bot_guardrails());
 
     Ok(BotSummary {
+        owner_conversation_id: row_id(row, 26)?,
         id: row_id(row, 0)?,
         environment_id: row_id(row, 1)?,
         name: row.get(2)?,
@@ -756,7 +787,7 @@ fn map_bot_row(row: &Row<'_>) -> rusqlite::Result<BotSummary> {
         last_message_preview: row.get(13)?,
         last_message_seq,
         read_seq,
-        unread: last_message_seq > read_seq,
+        unread: last_message_seq > read_seq || row.get::<_, bool>(27)?,
         needs_you_count: row.get(16)?,
         in_progress_count: row.get(17)?,
         paused_at,

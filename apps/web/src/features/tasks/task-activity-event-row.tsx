@@ -262,9 +262,7 @@ export function ActivityEventRow({
     event.mergedReasons ?? (event.reason ? [{ id: event.id, text: event.reason }] : []);
   const summary = (
     <span className="min-w-0 flex-1 text-body leading-5 wrap-anywhere text-fg-muted">
-      <strong className={line.kind === "agent" ? "font-normal" : "font-semibold text-fg"}>
-        {line.actor}
-      </strong>
+      {line.actor}
       {line.kind === "person" && line.isFormerMember && (
         <span
           data-slot="former-member-label"

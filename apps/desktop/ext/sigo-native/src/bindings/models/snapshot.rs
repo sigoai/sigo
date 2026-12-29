@@ -263,7 +263,6 @@ impl From<client::ModelSlotTargetInfo> for ModelSlotTargetVm {
 pub struct ModelSlotConfigVm {
     pub bot_id: JsId<BotId>,
     pub brain: Option<ModelSlotTargetVm>,
-    pub routine_cheap: Option<ModelSlotTargetVm>,
     pub updated_at: i64,
 }
 
@@ -272,7 +271,6 @@ impl From<client::ModelSlotConfigInfo> for ModelSlotConfigVm {
         Self {
             bot_id: value.bot_id.into(),
             brain: value.brain.map(Into::into),
-            routine_cheap: value.routine_cheap.map(Into::into),
             updated_at: value.updated_at,
         }
     }

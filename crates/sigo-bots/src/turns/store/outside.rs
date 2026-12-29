@@ -230,19 +230,25 @@ impl TurnStore {
         let turn = turn.clone();
         self.sqlite.write_async(move |conn| {
             let tx = conn.transaction()?;
-            let origin = tx.query_row(
-                "SELECT c.id, c.title, c.source_label, json_extract(i.payload_json, '$.speaker')
+            let (origin, outside) = tx.query_row(
+                "SELECT c.id, c.title, c.source_label, json_extract(i.payload_json, '$.speaker'), c.kind
                  FROM bot_conversations c
                  JOIN bot_turns t ON t.conversation_id = c.id AND t.bot_id = c.bot_id
                  JOIN bot_conversation_items i ON i.conversation_id = c.id AND i.turn_id = t.id
-                 WHERE c.bot_id = ?1 AND c.kind = 'outside' AND c.ended = 0
+                 WHERE c.bot_id = ?1 AND (c.kind = 'outside' OR c.webhook_verified = 0) AND c.ended = 0
                    AND t.id = ?2 AND t.status = 'running' AND i.kind = 'user_message'
                    AND i.seq = ?3",
                 params![bot.as_str(), turn.as_str(), message_seq],
-                |row| Ok(super::DecisionOrigin {
-                    conversation_id: sigo_store::row_id(row, 0)?, title: row.get(1)?,
-                    source_label: row.get(2)?, speaker: row.get(3)?,
-                }),
+                |row| {
+                    let outside = row.get::<_,String>(4)? == "outside";
+                    let conversation_id = sigo_store::row_id(row, 0)?;
+                    let origin = if outside {
+                        super::DecisionOrigin { conversation_id, speaker: row.get(3)?, title: row.get(1)?, source_label: row.get(2)? }
+                    } else {
+                        super::DecisionOrigin::unsigned_webhook(conversation_id)
+                    };
+                    Ok((origin, outside))
+                },
             )?;
             let intent = super::compute_intent_hash(&serde_json::json!([message_seq, payload]));
             let fields = payload.as_object_mut().ok_or(rusqlite::Error::InvalidQuery)?;
@@ -251,7 +257,7 @@ impl TurnStore {
             let opened = super::open_card_tx(
                 &tx, &bot, &origin.conversation_id, "question", &intent, &payload, None, now,
             )?;
-            if opened.created {
+            if opened.created && outside {
                 tx.execute("INSERT INTO bot_proposal_lines (card_id,position,kind) VALUES (?1,1,'asked')", [opened.card.id.as_str()])?;
             }
             tx.commit()?;
@@ -299,7 +305,7 @@ pub(super) fn start_proposal(
     super::open_card_tx(
         tx,
         &card.bot_id,
-        &ConversationId::owner(&card.bot_id),
+        &crate::store::main_conversation(tx, &card.bot_id)?,
         "question",
         &intent,
         &payload,

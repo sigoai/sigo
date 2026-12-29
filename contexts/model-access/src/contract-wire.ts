@@ -353,18 +353,16 @@ export const credentialBalanceResultSchema: z.ZodType<CredentialBalanceResult> =
 
 /**
  * Save a Bot's model selection. A selection that is not ready is still saved; its readiness then
- * shows the fix. Without a saved selection, `brain` is required and `routineCheap` follows it.
+ * shows the fix. Without a saved selection, `brain` is required.
  */
 export interface UpdateModelSlotsRequest {
   readonly botId: string;
   readonly brain?: ModelSlotTarget | undefined;
-  readonly routineCheap?: ModelSlotTarget | undefined;
 }
 
 export const updateModelSlotsRequestSchema: z.ZodType<UpdateModelSlotsRequest> = z.object({
   botId: z.string().min(1).max(128),
   brain: modelSlotTargetSchema.optional(),
-  routineCheap: modelSlotTargetSchema.optional(),
 });
 
 export interface UpdateModelSlotsResponse {

@@ -258,7 +258,7 @@ define_ids! {
     RoutineProposalId: 128, is_opaque;
     WebhookRouteId: 128, is_opaque;
     WebhookDeliveryId: 128, is_opaque;
-    RoutineOutputId: 128, is_opaque;
+    RoutineHitId: 128, is_opaque;
     SkillVersionId: 128, is_opaque;
     SkillRevocationId: 128, is_opaque;
     SnapshotKeyId: 128, is_opaque;
@@ -349,7 +349,7 @@ define_ids! {
 }
 
 impl ConversationId {
-    /// The owner conversation has the Bot's stable identity, also after a move.
+    /// Initial Main ID for a newly created Bot. Resolve stored conversations by scope.
     pub fn owner(bot: &BotId) -> Self {
         Self(Arc::clone(&bot.0))
     }

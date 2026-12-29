@@ -19,7 +19,7 @@ function refusal(
   payload: unknown,
   rest: Partial<WorkspaceMutationRejection> = {},
 ): WorkspaceMutationRejection {
-  const type = "tasks.postComment";
+  const type = "comments.post";
   return { mutationId, type, payload, code: "INVALID_MUTATION", reason: "No", ...rest };
 }
 
@@ -57,9 +57,9 @@ const texts = () =>
 
 it("moves every refused text to the field it came from and lets the outbox forget it", async () => {
   const kept = keptIn(
-    refusal("m-1", { id: "a", taskId: "t-1", body: "On the Task" }),
+    refusal("m-1", { id: "a", subject: { kind: "task", id: "t-1" }, body: "On the Task" }),
     refusal("m-2", { id: "b", threadId: "c-1", body: "A reply" }),
-    refusal("m-3", { id: "c", taskId: "t-1", body: "Again on the Task" }),
+    refusal("m-3", { id: "c", subject: { kind: "task", id: "t-1" }, body: "Again on the Task" }),
     refusal("m-4", { title: "Not a comment" }, { type: "tasks.create" }),
   );
   await giveBackRefusedComments(await openTab(kept), drafts);
@@ -72,14 +72,18 @@ it("moves every refused text to the field it came from and lets the outbox forge
 });
 
 it("gives a text back once when two tabs hear of the refusal", async () => {
-  const kept = keptIn(refusal("m-1", { id: "a", taskId: "t-1", body: "Once" }));
+  const kept = keptIn(
+    refusal("m-1", { id: "a", subject: { kind: "task", id: "t-1" }, body: "Once" }),
+  );
   const tabs = await Promise.all([openTab(kept), openTab(kept)]);
   await Promise.all(tabs.map((tab) => giveBackRefusedComments(tab, drafts)));
   expect(texts()).toEqual({ "task:t-1": "Once" });
 });
 
 it("writes nothing for a person who has just signed out", async () => {
-  const kept = keptIn(refusal("m-1", { id: "a", taskId: "t-1", body: "Private" }));
+  const kept = keptIn(
+    refusal("m-1", { id: "a", subject: { kind: "task", id: "t-1" }, body: "Private" }),
+  );
   const tab = await openTab(kept);
   const move = giveBackRefusedComments(tab, drafts);
   tab.close();
@@ -91,15 +95,15 @@ it("knows the Task of a reply that was refused because the Task is deleted", () 
   const reply = refusal("m-1", { id: "b", threadId: "gone", body: "A reply" }, DELETED);
   expect(refusedTaskComment(reply)).toMatchObject({
     target: "thread:gone",
-    taskId: "t-1",
+    subject: { kind: "task", id: "t-1" },
     problem: "Not posted. The Task was deleted. Your text is still here.",
   });
 });
 
 it("gives a refused edit back to the comment, and names the Task when the comment is gone", async () => {
   const edit = (mutationId: string, id: string, rest = {}) =>
-    refusal(mutationId, { id, body: `Edit of ${id}` }, { type: "tasks.editComment", ...rest });
-  const data = { reason: "comment_deleted", taskId: "t-1" };
+    refusal(mutationId, { id, body: `Edit of ${id}` }, { type: "comments.edit", ...rest });
+  const data = { reason: "comment_deleted", subject: { kind: "task", id: "t-1" } };
   const kept = keptIn(edit("m-1", "c-1"), edit("m-2", "gone", { code: "CONFLICT", data }));
   await giveBackRefusedComments(await openTab(kept), drafts);
   expect(kept.size).toBe(0);
@@ -123,4 +127,27 @@ it("leaves a text in the outbox when nobody can say which Task it belongs to", a
   expect(told.map(({ mutationId }) => mutationId)).toEqual(["m-1"]);
   expect(texts()).toEqual({});
   expect([...kept.keys()]).toEqual(["m-1"]);
+});
+
+it("returns an offline reply to the deleted Document even before its thread loads", async () => {
+  const kept = keptIn(
+    refusal(
+      "late",
+      { id: "reply", threadId: "missing", body: "Offline note" },
+      {
+        code: "CONFLICT",
+        data: { reason: "document_deleted", documentId: "0194731b-23b1-747d-b017-daf1bd95a653" },
+      },
+    ),
+  );
+  expect(refusedTaskComment(kept.get("late")!)).toMatchObject({
+    subject: { kind: "document", id: "0194731b-23b1-747d-b017-daf1bd95a653" },
+  });
+  await giveBackRefusedComments(await openTab(kept), drafts);
+  expect(drafts.getState()["thread:missing"]).toMatchObject({
+    taskId: "0194731b-23b1-747d-b017-daf1bd95a653",
+    text: "Offline note",
+    returned: { problem: expect.stringContaining("Document was deleted") },
+  });
+  expect(kept.size).toBe(0);
 });

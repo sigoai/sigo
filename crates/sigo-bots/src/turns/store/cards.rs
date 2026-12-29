@@ -6,7 +6,7 @@ use super::{
     query_turn_by_id, recompute_needs_you_count_tx, truncate_preview, validate_card_answer,
 };
 use rusqlite::{Connection, params};
-use sigo_types::id::{BotId, ConversationId, DecisionCardId, TurnId};
+use sigo_types::id::{BotId, DecisionCardId, TurnId};
 
 /// The owner's words when `answer` settles a question the Bot itself asked about a Local Task.
 fn answer_for_bot<'a>(card: &super::DecisionCardView, answer: &'a Value) -> Option<&'a str> {
@@ -70,7 +70,7 @@ fn others_wait_for_card(
             SELECT 1 FROM bot_turns
             WHERE conversation_id = ?1 AND id != ?2 AND status = 'parked_decision' AND parked_card_id = ?3
          )",
-        params![ConversationId::owner(bot_id).as_str(), turn_id.as_str(), card_id.as_str()],
+        params![crate::store::main_conversation(conn, bot_id)?.as_str(), turn_id.as_str(), card_id.as_str()],
         |row| row.get(0),
     )?)
 }
@@ -205,7 +205,7 @@ impl TurnStore {
                 let resume_parked = settled.kind == "guardrail" && tx.query_row(
                     "SELECT EXISTS (SELECT 1 FROM bot_turns
                      WHERE conversation_id = ?1 AND status = 'parked_decision' AND parked_card_id = ?2)",
-                    params![ConversationId::owner(&bot_id).as_str(), card_id.as_str()],
+                    params![settled.conversation_id.as_str(), card_id.as_str()],
                     |row| row.get::<_, bool>(0),
                 )?;
 
@@ -243,7 +243,16 @@ impl TurnStore {
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                if query_bot_by_id(&tx, &bot_id)?.is_none() {
+                // Claim completion before appending any items. A late response must not
+                // publish another report or overwrite an exhausted Routine turn.
+                if tx.execute(
+                    "UPDATE bot_turns
+                     SET status = 'done', finished_at = ?1, parked_card_id = NULL,
+                         parked_call_id = NULL, updated_at = ?1
+                     WHERE id = ?2 AND bot_id = ?3 AND status = 'running'",
+                    params![finished_at, turn_id.as_str(), bot_id.as_str()],
+                )? == 0
+                {
                     return Ok(None);
                 }
 
@@ -265,7 +274,23 @@ impl TurnStore {
                     None,
                     false,
                 )?;
-                let act_conversation = act_item.conversation_id.clone();
+                let kind = super::machine::kind_for(&tx, &bot_id, &act_item.conversation_id)?;
+                let main = kind == crate::ConversationKind::MAIN;
+                if kind.is_routine()
+                    && let Some(turn) = query_turn_by_id(&tx, &turn_id)?
+                    && turn.kind == "routine"
+                {
+                    let report = (turn.reply != crate::turns::reply::TurnReply::Silent)
+                        .then_some(reply_text.as_str());
+                    sigo_routines::report_turn_tx(
+                        &tx,
+                        &bot_id,
+                        &turn_id,
+                        report,
+                        turn.tainted,
+                        finished_at,
+                    )?;
+                }
                 appended.push(act_item);
 
                 if !reply_text.is_empty() {
@@ -289,21 +314,13 @@ impl TurnStore {
                     appended.push(msg_item);
                 }
 
-                tx.execute(
-                    "UPDATE bot_turns
-                 SET status = 'done', finished_at = ?1, parked_card_id = NULL,
-                     parked_call_id = NULL, updated_at = ?1
-                 WHERE id = ?2",
-                    params![finished_at, turn_id.as_str()],
-                )?;
-
                 // Expire stale pending turn Error cards from earlier turns.
-                let expired_cards = if act_conversation == ConversationId::owner(&bot_id) {
+                let expired_cards = if main {
                     expire_stale_turn_error_cards_tx(&tx, &bot_id, &turn_id, finished_at)?
                 } else {
                     Vec::new()
                 };
-                if act_conversation == ConversationId::owner(&bot_id) {
+                if main {
                     recompute_needs_you_count_tx(&tx, &bot_id, finished_at)?;
                 }
                 let bot = query_bot_by_id(&tx, &bot_id)?
@@ -383,7 +400,8 @@ impl TurnStore {
                     None,
                     false,
                 )?;
-                let act_conversation = act_item.conversation_id.clone();
+                let main = super::machine::kind_for(&tx, &bot_id, &act_item.conversation_id)?
+                    == crate::ConversationKind::MAIN;
                 appended.push(act_item);
 
                 if !partial_text.is_empty() {
@@ -431,7 +449,7 @@ impl TurnStore {
                  WHERE id = ?2",
                     params![finished_at, turn_id.as_str()],
                 )?;
-                if act_conversation == ConversationId::owner(&bot_id) {
+                if main {
                     recompute_needs_you_count_tx(&tx, &bot_id, finished_at)?;
                 }
                 let bot = query_bot_by_id(&tx, &bot_id)?
@@ -444,13 +462,13 @@ impl TurnStore {
 
     /// Settles a turn as `failed`, appending its activity summary and optionally opening an
     /// `Error` DecisionCard (ADR-0057: errors never become assistant messages).
-    pub async fn settle_turn_failed(
+    pub(in crate::turns) async fn settle_turn_failed(
         &self,
         bot_id: &BotId,
         turn_id: &TurnId,
         activity_entries: &[Value],
         duration_ms: i64,
-        error_card_payload: Option<Value>,
+        notice: super::FailureNotice,
         finished_at: i64,
     ) -> Result<Option<FailedTurnTuple>, StoreError> {
         let bot_id = bot_id.to_owned();
@@ -481,7 +499,8 @@ impl TurnStore {
                     None,
                     false,
                 )?;
-                let act_conversation = act_item.conversation_id.clone();
+                let main = super::machine::kind_for(&tx, &bot_id, &act_item.conversation_id)?
+                    == crate::ConversationKind::MAIN;
                 appended.push(act_item);
 
                 tx.execute(
@@ -492,10 +511,18 @@ impl TurnStore {
                     params![finished_at, turn_id.as_str()],
                 )?;
 
+                if let super::FailureNotice::Routine { reason, next_step } = &notice {
+                    sigo_routines::fail_turn_tx(
+                        &tx,
+                        &bot_id,
+                        &turn_id,
+                        reason,
+                        next_step,
+                        finished_at,
+                    )?;
+                }
                 let mut opened_card = None;
-                if act_conversation == ConversationId::owner(&bot_id)
-                    && let Some(payload) = error_card_payload
-                {
+                if main && let super::FailureNotice::Card(Some(payload)) = notice {
                     let intent_hash = compute_intent_hash(&serde_json::json!({
                         "kind": "error",
                         "intentKey": format!("turn_failed:{turn_id}"),
@@ -503,7 +530,7 @@ impl TurnStore {
                     let (created, card) = create_or_dedupe_card_tx(
                         &tx,
                         &bot_id,
-                        &ConversationId::owner(&bot_id),
+                        &crate::store::main_conversation(&tx, &bot_id)?,
                         "error",
                         &intent_hash,
                         &payload,
@@ -530,7 +557,7 @@ impl TurnStore {
                     opened_card = Some(card);
                 }
 
-                if act_conversation == ConversationId::owner(&bot_id) {
+                if main {
                     recompute_needs_you_count_tx(&tx, &bot_id, finished_at)?;
                 }
                 let bot = query_bot_by_id(&tx, &bot_id)?

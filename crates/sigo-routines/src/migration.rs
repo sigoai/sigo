@@ -41,7 +41,6 @@ pub struct RoutineMigrationEntry {
     pub name: String,
     pub instructions: String,
     pub trigger: Value,
-    pub model_slot: String,
     pub enabled: bool,
     pub cooldown_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -101,7 +100,7 @@ enum TriggerImportError {
 fn imported_wake(
     entry: &RoutineMigrationEntry,
     now: UnixMs,
-) -> Result<(&'static str, Option<i64>), TriggerImportError> {
+) -> Result<(&'static str, Option<i64>, Option<&'static str>), TriggerImportError> {
     let value = &entry.trigger;
     let kind = value
         .get("kind")
@@ -123,6 +122,9 @@ fn imported_wake(
                     .to_owned(),
                 timezone: String::new(),
             };
+            if crate::validate_schedule_trigger(&schedule).is_err() {
+                return Ok(("schedule", None, Some(crate::store::SCHEDULE_REASON)));
+            }
             ("schedule", compute_next_schedule_at(&schedule, now))
         }
         "condition" => {
@@ -135,7 +137,11 @@ fn imported_wake(
         "webhook" => ("webhook", None),
         other => return Err(TriggerImportError::UnsupportedKind(other.to_owned())),
     };
-    Ok((wake.0, wake.1.filter(|_| entry.enabled).map(|time| time.0)))
+    Ok((
+        wake.0,
+        wake.1.filter(|_| entry.enabled).map(|time| time.0),
+        None,
+    ))
 }
 
 /// Whether an imported condition names no repository that it can watch.
@@ -178,11 +184,15 @@ impl RoutinesServiceState {
                 params![entry.id.as_str()],
             )?;
 
-            let (trigger_kind, next_run_at) = imported_wake(entry, UnixMs(timestamp))
-                .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
+            let (trigger_kind, next_run_at, schedule_reason) =
+                imported_wake(entry, UnixMs(timestamp))
+                    .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
             let lacks_source =
                 trigger_kind == "condition" && lacks_condition_source(&entry.trigger);
-            let enabled = entry.enabled && !lacks_source;
+            let reason = lacks_source
+                .then_some(CONDITION_SOURCE_REMOVED_REASON)
+                .or(schedule_reason);
+            let enabled = entry.enabled && reason.is_none();
             let next_run_at = next_run_at.filter(|_| enabled);
 
             let mut stored_trigger = entry.trigger.clone();
@@ -206,13 +216,13 @@ impl RoutinesServiceState {
             tx.execute(
                 "INSERT INTO routine_routines (
                 id, environment_id, bot_id, name, instructions,
-                trigger_kind, trigger_json, model_slot, enabled, cooldown_ms,
+                trigger_kind, trigger_json, enabled, cooldown_ms,
                 last_notified_at, last_fired_at, next_run_at, version, created_at, updated_at,
                 disabled_reason
              ) VALUES (
                 ?1, ?2, ?3, ?4, ?5,
-                ?6, ?7, ?8, ?9, ?10,
-                NULL, NULL, ?11, 1, ?12, ?12, ?13
+                ?6, ?7, ?8, ?9,
+                NULL, NULL, ?10, 1, ?11, ?11, ?12
              )",
                 params![
                     entry.id.as_str(),
@@ -222,12 +232,11 @@ impl RoutinesServiceState {
                     entry.instructions,
                     trigger_kind,
                     trigger_json,
-                    entry.model_slot,
                     i32::from(enabled),
                     entry.cooldown_ms,
                     next_run_at,
                     timestamp,
-                    lacks_source.then_some(CONDITION_SOURCE_REMOVED_REASON),
+                    reason,
                 ],
             )?;
 

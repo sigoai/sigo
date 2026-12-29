@@ -303,7 +303,7 @@ describe("a message", () => {
 
   it("takes pictures with it, alone or with words, once they are on the computer", async () => {
     const pictures = { set: vi.fn(), remove: vi.fn(), add: vi.fn(), problem: "" };
-    const saved = { id: "a", uri: "file:///a.jpg", path: "/tmp/a.jpg" };
+    const saved = { id: "a", uri: "file:///a.jpg", savedAs: "/tmp/a.jpg" };
     const ready = open(chatSnapshot(), { pictures: { ...pictures, items: [saved] } });
     await send(ready.renderer);
     expect(ready.send).toHaveBeenCalledWith({
@@ -455,7 +455,7 @@ describe("the agent's commands and skills", () => {
 
   it("one of the agent's own commands that needs no words runs, and pictures stay for the message", async () => {
     const pictures = {
-      items: [{ id: "a", uri: "file:///a.jpg", path: "/tmp/a.jpg" }],
+      items: [{ id: "a", uri: "file:///a.jpg", savedAs: "/tmp/a.jpg" }],
       set: vi.fn(),
       remove: vi.fn(),
       add: vi.fn(),

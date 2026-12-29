@@ -10,6 +10,7 @@ import type { SQL } from "drizzle-orm";
 
 import { workspacesContract, type WorkspaceErrorMap } from "../contract.ts";
 import type { AccessRequestStoreRefusal } from "../infrastructure/access-request-store.ts";
+import type { AccountInboxDeps } from "../infrastructure/inbox-types.ts";
 import {
   createInvitationMembershipEffects,
   type InvitationStoreRefusal,
@@ -60,6 +61,7 @@ export interface WorkspacesContext {
   membershipEffects?: WorkspaceMembershipEffects | undefined;
   /** In-process bridge to each Workspace's `WorkspaceStore` Durable Object for immediate roster/lifecycle pushes (ADR-0059). */
   workspaceStore?: WorkspaceStorePort | undefined;
+  refreshMentionSummary?: AccountInboxDeps["refreshMentionSummary"];
   now: () => number;
   /** SQL predicate that is false while the Account is being deleted, so no Workspace write lands during deletion. */
   accountNotDeleting: (accountId: string) => SQL<boolean>;

@@ -180,7 +180,7 @@ impl Sent {
 
 /// Whether notices for the Bot's owner go through this account: the one used last, of those that can
 /// work without the owner.
-fn is_used_last(db: &Db, bot: &str, account: &str) -> rusqlite::Result<bool> {
+pub(crate) fn is_used_last(db: &Db, bot: &str, account: &str) -> rusqlite::Result<bool> {
     let used: Option<String> = db
         .query_row(
             "SELECT id FROM chatapp_accounts
@@ -418,7 +418,7 @@ impl Context {
         for notice in notices.into_iter().filter(|notice| !notice.muted) {
             self.send_notice(connection, &owner, &notice).await?;
         }
-        Ok(())
+        self.flush_reports(connection, &owner).await
     }
 
     async fn send_notice(
@@ -446,7 +446,7 @@ impl Context {
             return Ok(());
         }
         let link = self.host.decision_link(&connection.bot, &notice.card).await;
-        if !self.notices.borrow().contains(notice) {
+        if !self.notices.borrow().decisions.contains(notice) {
             return Ok(());
         }
         let link = link.as_deref();

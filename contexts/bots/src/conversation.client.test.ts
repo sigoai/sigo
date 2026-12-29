@@ -10,11 +10,49 @@ import {
 } from "./contract.ts";
 
 const botId = "bot_abc";
+const mainId = "main_abc";
+const bot: BotSummary = {
+  id: botId,
+  ownerConversationId: mainId,
+  ownerConversationScope: "main",
+  environmentId: "env",
+  name: "Nova",
+  preset: "blank",
+  avatar: { seed: 1, tone: 1 },
+  responsibility: "",
+  runtime: "local",
+  agentDriver: "claude-code",
+  status: "idle",
+  createdAt: 1,
+  updatedAt: 2,
+  lastActivityAt: 2,
+  lastMessagePreview: "Finished offline",
+  lastMessageSeq: 1,
+  readSeq: 0,
+  unread: true,
+  needsYouCount: 0,
+  inProgressCount: 0,
+  pausedAt: null,
+  soulUpdatedAt: 1,
+  soulUpdatedBy: "user",
+  memoryUpdatedAt: 1,
+  memoryUpdatedBy: "user",
+  memoryNoteCount: 0,
+  autonomyLevel: "answer_for_me",
+  guardrails: [],
+};
+
+function withSnapshot() {
+  const conversation = createBotConversationStore(botId);
+  conversation.apply({ kind: "snapshot", revision: 0, environmentId: "env", bots: [bot] });
+  return conversation;
+}
+
 const item = (seq: number) => ({
   id: `item_${seq}`,
   seq,
   botId,
-  conversationId: botId,
+  conversationId: mainId,
   turnId: "turn_1",
   kind: "user_message" as const,
   source: { kind: "trusted_device" as const },
@@ -23,12 +61,12 @@ const item = (seq: number) => ({
 });
 
 test("merges repeated conversation sequence numbers and projects the active turn", () => {
-  const conversation = createBotConversationStore(botId);
+  const conversation = withSnapshot();
   for (const seq of [3, 1, 3]) {
     conversation.apply({
       kind: "conversation_item",
       botId,
-      conversationId: botId,
+      conversationId: mainId,
       revision: seq,
       item: item(seq),
     });
@@ -36,13 +74,13 @@ test("merges repeated conversation sequence numbers and projects the active turn
   conversation.apply({
     kind: "part_started",
     botId,
-    conversationId: botId,
+    conversationId: mainId,
     revision: 4,
     turnId: "turn_1",
     startedAt: 4,
     part: { kind: "text", id: "reply", text: "Working" },
   });
-  const outside = { botId, conversationId: "group_1" };
+  const outside = { botId, conversationId: botId };
   conversation.apply({
     kind: "conversation_item",
     ...outside,
@@ -151,7 +189,7 @@ const startReply = (conversation: ReturnType<typeof createBotConversationStore>,
   conversation.apply({
     kind: "part_started",
     botId,
-    conversationId: botId,
+    conversationId: mainId,
     revision: 1,
     turnId: "turn_1",
     startedAt: 1,
@@ -159,8 +197,8 @@ const startReply = (conversation: ReturnType<typeof createBotConversationStore>,
   });
 
 test("appends deltas at UTF-16 offsets, restarts a retried reply, and rejects a gap", () => {
-  const conversation = createBotConversationStore(botId);
-  const reply = { botId, conversationId: botId, turnId: "turn_1", partId: "reply" };
+  const conversation = withSnapshot();
+  const reply = { botId, conversationId: mainId, turnId: "turn_1", partId: "reply" };
   const parts = () => conversation.getState().view.activeTurn?.parts;
   startReply(conversation, "");
   conversation.apply({ kind: "part_delta", revision: 2, ...reply, offset: 0, delta: "A\u{1F600}" });
@@ -176,35 +214,6 @@ test("appends deltas at UTF-16 offsets, restarts a retried reply, and rejects a 
 });
 
 test("announces only an observed reply finished during a disconnect, once", () => {
-  const bot: BotSummary = {
-    id: botId,
-    ownerConversationId: botId,
-    environmentId: "env",
-    name: "Nova",
-    preset: "blank",
-    avatar: { seed: 1, tone: 1 },
-    responsibility: "",
-    runtime: "local",
-    agentDriver: "claude-code",
-    status: "idle",
-    createdAt: 1,
-    updatedAt: 2,
-    lastActivityAt: 2,
-    lastMessagePreview: "Finished offline",
-    lastMessageSeq: 1,
-    readSeq: 0,
-    unread: true,
-    needsYouCount: 0,
-    inProgressCount: 0,
-    pausedAt: null,
-    soulUpdatedAt: 1,
-    soulUpdatedBy: "user",
-    memoryUpdatedAt: 1,
-    memoryUpdatedBy: "user",
-    memoryNoteCount: 0,
-    autonomyLevel: "answer_for_me",
-    guardrails: [],
-  };
   const finished: BotStreamEvent = {
     kind: "snapshot",
     revision: 9,
@@ -218,7 +227,7 @@ test("announces only an observed reply finished during a disconnect, once", () =
           kind: "assistant_message",
           id: "answer",
           botId,
-          conversationId: botId,
+          conversationId: mainId,
           seq: 1,
           turnId: "turn_1",
           parts: [{ kind: "text", id: "reply", text: "Finished offline" }],
@@ -230,7 +239,7 @@ test("announces only an observed reply finished during a disconnect, once", () =
       activeTurn: null,
     },
   };
-  const observer = createBotConversationStore(botId);
+  const observer = withSnapshot();
   const fresh = createBotConversationStore(botId);
   const completions: string[] = [];
   observer.store.subscribe((next, previous) => {

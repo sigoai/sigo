@@ -98,6 +98,17 @@ A **Routine** has a page with what happened each time it started ([0233](../deci
 | A newer one came      | `fg-muted`                             | `A newer one took its place`                                       | None                                                                              |
 | Sigo turned it off    | The switch is off, the reason under it | `Turned off because …`                                             | `Change the time…`, `Reconnect`, `Choose repository…`, `Write to Iris` on a phone |
 
+## Images and files of a message
+
+What came with a message to a Bot stands above its words, and what went wrong is said where it happened, in plain gray text ([0237](../decisions/0237-images-and-files-stand-with-their-message.md)). The words of a failure are those of [ADR-0123](../../adr/0123-a-bot-conversation-takes-images-and-files.md).
+
+| Where                           | Words                                                                                                                 |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| In its own place, while writing | `Not added.` with `Try again`; `This is over 20 MB. Choose a smaller one.`; `MacBook Pro is out of space.`            |
+| Under all of them               | `A message takes up to 10 attachments.`; `Iris’s model cannot see images.` with `Change model`                        |
+| In its own place, in the text   | `On its way from MacBook Pro`; `Removed by you`; `Removed to make room`; `Not moved`; `Shows when Mac mini is online` |
+| Under the message               | `pay-click.mov was not added. Iris does not take videos.`                                                             |
+
 ## Rules
 
 | #   | Rule                                                                                                                                                                                                                                                | Check         |

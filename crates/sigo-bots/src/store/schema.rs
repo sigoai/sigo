@@ -502,6 +502,28 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
     },
     Migration {
         version: 32,
+        name: "conversation_scope",
+        sql: include_str!("conversation_scope.sql"),
+    },
+    Migration {
+        version: 33,
+        name: "routine_scope",
+        sql: include_str!("routine_scope.sql"),
+    },
+    Migration {
+        version: 34,
+        name: "routine_interruptions",
+        sql: "ALTER TABLE bot_turns ADD COLUMN routine_interruptions INTEGER NOT NULL DEFAULT 0
+              CHECK (routine_interruptions BETWEEN 0 AND 3);",
+    },
+    Migration {
+        version: 35,
+        name: "webhook_authority",
+        sql: "ALTER TABLE bot_conversations ADD COLUMN webhook_verified INTEGER
+              CHECK (webhook_verified IS NULL OR (scope IS 'routine' AND webhook_verified IN (0,1)));",
+    },
+    Migration {
+        version: 36,
         name: "attachments",
         sql: include_str!("attachments.sql"),
     },

@@ -8,7 +8,7 @@ use sigo_protocol::bots::v1::{
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::{IntoDomainError, codes};
-use sigo_types::id::{BotId, ConversationId, DecisionCardId, OperationId, TurnId};
+use sigo_types::id::{BotId, DecisionCardId, OperationId, TurnId};
 
 use super::{
     TurnEngine,
@@ -21,15 +21,6 @@ fn invalid_request(message: &'static str) -> Trailer {
     Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
 }
 
-fn require_owner(bot_id: &BotId, conversation_id: &str) -> Result<(), Trailer> {
-    if ConversationId::owner(bot_id).as_str() != conversation_id {
-        return Err(invalid_request(
-            "Expected the owner's conversation for this Bot.",
-        ));
-    }
-    Ok(())
-}
-
 impl TurnEngine {
     pub async fn send_message(
         &self,
@@ -40,7 +31,6 @@ impl TurnEngine {
             .trim()
             .parse()
             .map_err(|_| invalid_request("Invalid SendBotMessageRequest."))?;
-        require_owner(&bot_id, &req.conversation_id)?;
         let text = req.text.trim();
         let op_id: OperationId = req
             .operation_id
@@ -78,10 +68,9 @@ impl TurnEngine {
                             label: untrusted_source.to_owned(),
                         }
                     },
-                    quote: None,
                     attachments,
                 },
-                None,
+                super::messaging::MessageTarget::Owner(&req.conversation_id),
             )
             .await
             .map_err(|error| Trailer::from(error.into_domain_error()))?;
@@ -174,17 +163,16 @@ impl TurnEngine {
 
         let answer: Value = serde_json::from_str(&req.answer_json)
             .map_err(|_| invalid_request("answer_json must be valid JSON."))?;
-        let outcome = self
-            .settle_decision(
-                bot_id,
-                card_id,
-                req.expected_version,
-                answer,
-                &req.device_label,
-                crate::MessageSource::TrustedDevice,
-            )
-            .await
-            .map_err(|error| Trailer::from(error.into_domain_error()))?;
+        let outcome = Box::pin(self.settle_decision(
+            bot_id,
+            card_id,
+            req.expected_version,
+            answer,
+            &req.device_label,
+            crate::MessageSource::TrustedDevice,
+        ))
+        .await
+        .map_err(|error| Trailer::from(error.into_domain_error()))?;
         match outcome {
             CardAnswer::Rejected {
                 reason,

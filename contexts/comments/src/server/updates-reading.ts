@@ -1,0 +1,51 @@
+import { WorkspaceStoreError, type WorkspaceMutationContext } from "@sigo/workspaces/server";
+import type { z } from "zod";
+
+import { subjectKey } from "../contract/followers.ts";
+import { markUpdatesReadInputSchema, undoMarkUpdatesReadInputSchema } from "../contract/updates.ts";
+import { emitUpdatesOf } from "./updates.ts";
+
+/** As long as `Undo` can bring them back. */
+const READ_ITEMS_KEPT_MS = 24 * 60 * 60 * 1000;
+
+/** A person has seen what was new on these subjects, up to `through`. What came after stays unread. */
+export function handleMarkUpdatesRead(ctx: WorkspaceMutationContext, raw: unknown): null {
+  const { subjects, through } = parse(markUpdatesReadInputSchema, raw);
+  ctx.tx.run(
+    "DELETE FROM comment_update_items WHERE account_id = ? AND read_at < ?",
+    ctx.actorAccountId,
+    ctx.now - READ_ITEMS_KEPT_MS,
+  );
+  const read = ctx.tx.all(
+    `UPDATE comment_update_items SET read_by = ?, read_at = ?
+     WHERE account_id = ? AND read_by IS NULL AND seq <= ?
+       AND subject_key IN (SELECT value FROM json_each(?))
+     RETURNING subject_key, is_mention`,
+    ctx.mutationId,
+    ctx.now,
+    ctx.actorAccountId,
+    through,
+    JSON.stringify(subjects.map(subjectKey)),
+  );
+  emitUpdatesOf(ctx, ctx.actorAccountId, read);
+  return null;
+}
+
+/** Makes unread again what one mutation of the same person read. */
+export function handleUndoMarkUpdatesRead(ctx: WorkspaceMutationContext, raw: unknown): null {
+  const { operationId } = parse(undoMarkUpdatesReadInputSchema, raw);
+  const unread = ctx.tx.all(
+    `UPDATE comment_update_items SET read_by = NULL, read_at = NULL
+     WHERE account_id = ? AND read_by = ? RETURNING subject_key, is_mention`,
+    ctx.actorAccountId,
+    operationId,
+  );
+  emitUpdatesOf(ctx, ctx.actorAccountId, unread);
+  return null;
+}
+
+function parse<T>(schema: z.ZodType<T>, raw: unknown): T {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid updates.");
+  return parsed.data;
+}

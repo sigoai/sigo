@@ -1,4 +1,4 @@
-import type { TaskComment } from "@sigo/tasks/contract";
+import type { CommentRow } from "@sigo/comments/contract";
 import { useState, type FocusEvent } from "react";
 
 import { CommentComposer } from "../comments/comment-composer.tsx";
@@ -16,7 +16,7 @@ export function TaskCommentEditField({
   onSave,
   onClose,
 }: {
-  readonly comment: TaskComment;
+  readonly comment: CommentRow;
   readonly taskId: string;
   readonly drafts: TaskCommentDraftStore;
   /** False while this version of Sigo cannot sync: the text stays in the field. */

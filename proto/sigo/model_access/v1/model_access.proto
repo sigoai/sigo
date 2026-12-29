@@ -75,7 +75,8 @@ message ModelSlotTarget {
 message ModelSlotConfig {
   string bot_id = 1;
   ModelSlotTarget brain = 2;
-  ModelSlotTarget routine_cheap = 3;
+  reserved 3;
+  reserved "routine_cheap";
   int64 updated_at = 4 [jstype = JS_NUMBER];
 }
 
@@ -183,7 +184,8 @@ message DetectCliAgentsResponse {
 message UpdateSlotsRequest {
   string bot_id = 1;
   ModelSlotTarget brain = 2;
-  ModelSlotTarget routine_cheap = 3;
+  reserved 3;
+  reserved "routine_cheap";
 }
 
 message UpdateSlotsResponse {

@@ -129,23 +129,11 @@ describe("mobile AddProviderSheet manage, replace, disconnect, and custom steps 
         modelId: "claude-sonnet-4-6",
         credentialId: "cred_anth_1",
       },
-      routineCheap: {
-        mode: "byok_api",
-        provider: "anthropic",
-        modelId: "claude-sonnet-4-6",
-        credentialId: "cred_anth_1",
-      },
       updatedAt: 1,
     },
     {
       botId: "bot_atlas",
       brain: {
-        mode: "byok_api",
-        provider: "anthropic",
-        modelId: "claude-sonnet-4-6",
-        credentialId: "cred_anth_1",
-      },
-      routineCheap: {
         mode: "byok_api",
         provider: "anthropic",
         modelId: "claude-sonnet-4-6",
@@ -501,12 +489,6 @@ describe("mobile AddProviderSheet manage, replace, disconnect, and custom steps 
               {
                 botId: "bot_iris",
                 brain: {
-                  mode: "custom_https",
-                  provider: "custom",
-                  modelId: "llama3.3:70b",
-                  credentialId: customCred.id,
-                },
-                routineCheap: {
                   mode: "custom_https",
                   provider: "custom",
                   modelId: "llama3.3:70b",

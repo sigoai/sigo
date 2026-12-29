@@ -1,4 +1,4 @@
-import type { TaskDiscussionThread } from "@sigo/tasks/client";
+import type { DiscussionThread } from "@sigo/comments/client";
 import type { TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
 import { startTransition, useEffect, useState, type ReactNode, type Ref } from "react";
 
@@ -29,7 +29,7 @@ export function TaskActivityView({
 }: {
   readonly task: TaskRow;
   readonly history: TaskActivityEvents;
-  readonly threads: readonly TaskDiscussionThread[];
+  readonly threads: readonly DiscussionThread[];
   readonly statuses: readonly TaskStatusRow[];
   readonly reader: TaskCommentReader;
   /** More may have been said than this device knows yet. */

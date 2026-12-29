@@ -19,6 +19,7 @@ import {
   AlertDialogTitle,
 } from "../../ui/index.ts";
 import { ConnectorsSection } from "../connectors/connectors-section.tsx";
+import type { RoutineContext } from "../routines/routine-detail.tsx";
 import { RoutinesPage } from "../routines/triggers-and-automations-section.tsx";
 import { BotSkillsSection } from "../skills/bot-skills-section.tsx";
 import { SkillDetailView } from "../skills/skill-detail-view.tsx";
@@ -69,6 +70,7 @@ export interface BotHomePanelProps extends Omit<
   BotSettingsPageProps,
   "model" | "target" | "onDelete" | "onOpen"
 > {
+  readonly routineContext?: RoutineContext;
   readonly tasks: BotHomeLocalTasks;
   readonly taskHome: LocalTaskHome;
   readonly livePreview: Pick<ReturnType<typeof useLivePreview>, "busyAttemptId" | "open">;
@@ -265,9 +267,27 @@ function BotHomePageOf({
         />
       );
     case "routines":
-      if (!canReadLive) return settingsPage();
       return (
         <RoutinesPage
+          {...props.routineContext}
+          online={canReadLive}
+          key={view.routineId}
+          initialId={view.routineId}
+          computer={props.computerName}
+          blocked={
+            bot.status === "paused"
+              ? "paused"
+              : bot.status === "quota_exhausted"
+                ? "quota"
+                : model.readiness && model.readiness.state !== "ready"
+                  ? "model"
+                  : undefined
+          }
+          onModels={() => open({ page: "model" })}
+          onConversation={(selection) => {
+            props.routineContext?.onConversation?.(selection);
+            revealConversation();
+          }}
           environmentId={environmentId}
           botId={bot.id}
           botName={bot.name}

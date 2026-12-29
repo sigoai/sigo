@@ -1,9 +1,10 @@
 import {
-  taskCommentThreadsCollectionDescriptor,
-  taskCommentsCollectionDescriptor,
-  tasksCollectionDescriptor,
-} from "@sigo/tasks/client";
-import type { TaskCommentThread, TaskEvent } from "@sigo/tasks/contract";
+  commentThreadsCollectionDescriptor,
+  commentsCollectionDescriptor,
+} from "@sigo/comments/client";
+import type { CommentThread } from "@sigo/comments/contract";
+import { tasksCollectionDescriptor } from "@sigo/tasks/client";
+import type { TaskEvent } from "@sigo/tasks/contract";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -377,12 +378,16 @@ async function choose(comment: number, item: string) {
 
 function changeThread(
   { session }: Awaited<ReturnType<typeof openTask>>,
-  resolution: TaskCommentThread["resolution"],
+  resolution: CommentThread["resolution"],
 ) {
   session
     .getPartition("t-1")
-    .getCollection(taskCommentThreadsCollectionDescriptor)
-    .applyOptimisticUpsert(crypto.randomUUID(), { id: "c-1", taskId: "t-1", resolution });
+    .getCollection(commentThreadsCollectionDescriptor)
+    .applyOptimisticUpsert(crypto.randomUUID(), {
+      id: "c-1",
+      subject: { kind: "task", id: "t-1" },
+      resolution,
+    });
 }
 
 test("folds a resolved thread to one line that says what it was about", async () => {
@@ -496,9 +501,9 @@ test("stays resolved without a conclusion when the conclusion is deleted", async
   expect(activity().queryByText("Conclusion")).toBeNull();
 });
 
-const refusal = (mutationId: string, payload: Record<string, string>) => ({
+const refusal = (mutationId: string, payload: Record<string, unknown>) => ({
   mutationId,
-  type: "tasks.postComment",
+  type: "comments.post",
   payload,
   code: "INVALID_MUTATION" as const,
   reason: "No",
@@ -530,7 +535,9 @@ test("gives a refused text back before what is being typed, and leaves the caret
   const { emitRejection } = await openTask(TALK);
   await userEvent.click(field());
   await userEvent.keyboard("I think ");
-  emitRejection(refusal("m-1", { id: "a", taskId: "t-1", body: "Refused **words**" }));
+  emitRejection(
+    refusal("m-1", { id: "a", subject: { kind: "task", id: "t-1" }, body: "Refused **words**" }),
+  );
   await waitFor(() => expect(field().textContent).toContain("Refused words"));
   await userEvent.keyboard("so");
   expect([...field().querySelectorAll("p")].map((line) => line.textContent)).toEqual([
@@ -586,7 +593,7 @@ test("offers the text of a reply whose discussion nobody knows, until it is copi
 test("opens the edit again with the text that was refused, and says why", async () => {
   const { emitRejection } = await openTask(TALK);
   const payload = { id: "c-2", body: "Better words" };
-  emitRejection({ ...refusal("m-1", payload), type: "tasks.editComment" });
+  emitRejection({ ...refusal("m-1", payload), type: "comments.edit" });
   await waitFor(() => expect(field("Edit comment")).toHaveTextContent("Better words"));
   expect(activity().getByRole("alert")).toHaveTextContent(
     "Not saved. Sigo could not save it. Your text is still here.",
@@ -626,7 +633,7 @@ test("keeps an edit in sight when its thread is folded, also one that was refuse
   });
   expect(activity().queryByRole("article")).toBeNull();
   const payload = { id: "c-2", body: "Better words" };
-  emitRejection({ ...refusal("m-1", payload), type: "tasks.editComment" });
+  emitRejection({ ...refusal("m-1", payload), type: "comments.edit" });
   await waitFor(() => expect(field("Edit comment")).toHaveTextContent("Better words"));
   expect(comments()).toHaveLength(1);
   expect(activity().getByRole("alert").textContent).toContain("Your text is still here.");
@@ -665,11 +672,11 @@ test("shows what was being written in a thread or an edit that somebody deleted"
   for (const id of ["c-1", "c-2"])
     session
       .getPartition("t-1")
-      .getCollection(taskCommentsCollectionDescriptor)
+      .getCollection(commentsCollectionDescriptor)
       .applyOptimisticDelete("gone", id);
   session
     .getPartition("t-1")
-    .getCollection(taskCommentThreadsCollectionDescriptor)
+    .getCollection(commentThreadsCollectionDescriptor)
     .applyOptimisticDelete("gone", "c-1");
   const edit = await activity().findByRole("region", { name: "Your edit was not saved" });
   const reply = activity().getByRole("region", { name: "Your comment was not posted" });

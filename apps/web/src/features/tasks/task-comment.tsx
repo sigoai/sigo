@@ -1,15 +1,15 @@
-import type { TaskDiscussionThread } from "@sigo/tasks/client";
-import type { TaskComment } from "@sigo/tasks/contract";
+import type { DiscussionThread } from "@sigo/comments/client";
+import type { CommentRow } from "@sigo/comments/contract";
 import { Check } from "lucide-react";
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
 import { cn } from "../../ui/index.ts";
 import { CommentBody } from "../comments/comment-body.tsx";
+import { ReactToComment, CommentReactions } from "../comments/comment-reactions.tsx";
 import { commentAuthor, PersonMark } from "./task-activity-people.tsx";
 import { TaskCommentEditField } from "./task-comment-edit-field.tsx";
 import { TaskCommentMenu } from "./task-comment-menu.tsx";
-import { ReactToTaskComment, TaskCommentReactions } from "./task-comment-reactions.tsx";
 import type { PointedComment, TaskCommentReader } from "./task-comment-thread.tsx";
 import { formatTaskDetailDate } from "./task-detail-helpers.ts";
 import { formatTaskUpdatedTime } from "./task-glyphs.tsx";
@@ -35,17 +35,20 @@ export function TaskCommentArticle({
   reader,
   pointed,
   settledBy,
+  resolve,
 }: {
-  readonly comment: TaskComment;
-  readonly thread: TaskDiscussionThread;
+  readonly comment: CommentRow;
+  readonly thread: DiscussionThread;
   readonly reader: TaskCommentReader;
   /** The page leads to this comment. */
   readonly pointed: PointedComment | undefined;
   /** It is the conclusion of its thread, which this person resolved. */
+  readonly resolve?: ReactNode;
   readonly settledBy?: string | undefined;
 }) {
   const { roster, accountId, now, editing, drafts } = reader;
   const author = commentAuthor(comment, roster, accountId);
+  const compact = thread.subject.kind === "document";
   const isReply = comment.id !== thread.id;
   // It is on this device only, until the Service can be reached.
   const waits = reader.isOffline && thread.unsentIds.includes(comment.id);
@@ -84,6 +87,7 @@ export function TaskCommentArticle({
         />
         <span className="flex-1">Comment deleted</span>
         {time}
+        {resolve}
       </div>
     );
 
@@ -108,13 +112,21 @@ export function TaskCommentArticle({
         "group/comment relative -mr-2.5 flex items-start gap-2.5 rounded-row px-2.5 py-1.5 outline-none",
         !edit &&
           "hover:bg-fill-selected has-[[data-comment-tool]:focus-visible]:bg-fill-selected has-[[data-comment-tool][data-state=open]]:bg-fill-selected",
-        isReply ? "ml-4.5" : "mt-2 -ml-2.5",
+        compact ? "-ml-2.5" : isReply ? "ml-4.5" : "mt-2 -ml-2.5",
       )}
     >
       <PersonMark name={author.name} />
       <div className="min-w-0 flex-1">
-        <div className="flex h-5 items-center gap-2 text-body leading-5">
-          <span className="min-w-0 truncate font-medium text-fg">{author.name}</span>
+        <div
+          className={cn(
+            "flex items-center gap-2 text-body leading-5",
+            compact ? "flex-wrap gap-x-1 gap-y-0.5" : "h-5",
+          )}
+        >
+          <span className={cn("min-w-0 truncate font-medium text-fg", compact && "max-w-full")}>
+            {author.name}
+          </span>
+          {compact && !waits && time}
           {via && (
             <span
               title={`Written by ${via} for ${author.name}`}
@@ -135,8 +147,14 @@ export function TaskCommentArticle({
           )}
           <span className="flex-1" />
           {!edit && (
-            <span className="flex flex-none gap-0.5">
-              {onReact && <ReactToTaskComment author={author.name} mine={mine} onReact={onReact} />}
+            <span
+              className={cn(
+                "flex flex-none gap-0.5",
+                compact &&
+                  "absolute -top-1 right-10 rounded-row bg-surface-popover opacity-0 group-hover/comment:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 pointer-coarse:static pointer-coarse:opacity-100",
+              )}
+            >
+              {onReact && <ReactToComment author={author.name} mine={mine} onReact={onReact} />}
               <TaskCommentMenu author={author.name} actions={reader.actionsFor(comment, thread)} />
             </span>
           )}
@@ -148,12 +166,13 @@ export function TaskCommentArticle({
               Edited
             </span>
           )}
-          {time}
+          {resolve}
+          {(!compact || waits) && time}
         </div>
         {edit ? (
           <TaskCommentEditField
             comment={comment}
-            taskId={thread.taskId}
+            taskId={thread.subject.id}
             drafts={drafts}
             canSave={reader.canPost}
             autoFocus={edit === "asked"}
@@ -163,7 +182,7 @@ export function TaskCommentArticle({
         ) : (
           <CommentBody markdown={body} whole={pointed?.whole ?? false} />
         )}
-        <TaskCommentReactions
+        <CommentReactions
           reactions={reactions}
           myAccountId={accountId}
           nameOf={(by) =>

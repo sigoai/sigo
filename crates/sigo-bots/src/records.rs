@@ -15,6 +15,7 @@ pub use crate::attempts::guardrails::GuardrailRule as BotGuardrailRule;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BotSummary {
+    pub owner_conversation_id: ConversationId,
     pub id: BotId,
     pub environment_id: EnvironmentId,
     pub name: String,

@@ -90,7 +90,7 @@ impl TurnEngine {
             documents_updated: false,
             tainted_output: false,
         };
-        if kind == ConversationKind::Owner {
+        if kind == ConversationKind::MAIN {
             return result("This tool is unavailable in this conversation.", true);
         }
         let Some(draft) = Draft::parse(args) else {

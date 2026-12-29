@@ -4,14 +4,15 @@
 //! Generates arbitrary multi-turn traces with `proptest` + `FakeClock`, replays every
 //! `TurnEffect` stream against both an in-memory oracle and a real SQLite WAL `bots.sqlite`
 //! store, injects a crash at arbitrary `TurnEffect` boundaries, and calls the real startup
-//! reconciliation after each crash while asserting the seven invariants:
+//! reconciliation after each crash while asserting the following invariants:
 //! 1. zero silent double-execution (`<= 1` external sink call per `(conversation_id, tool_call_id)`);
 //! 2. monotonic taint, and a model context that stays tainted until a clean start;
 //! 3. lease discipline and intact non-expired parked decisions;
 //! 4. lossless compaction and stale CLI cursor deletion;
 //! 5. terminal immutability;
 //! 6. one open card for each connection, and no turn that waits on a settled card;
-//! 7. SQLite / oracle parity (`needs_you_count`, Decision card CAS version, partial unique index).
+//! 7. SQLite / oracle parity (`needs_you_count`, Decision card CAS version, partial unique index);
+//! 8. one Routine hit has at most one conversation and one report.
 //!
 //! A message with an Attachment is cut off at every point between its first file and its turn, because
 //! the files are outside of SQLite: one message has one set of Attachments, and every file a record.
@@ -2210,6 +2211,8 @@ async fn outside_crash_boundaries_reconcile_independently_with_equal_call_ids() 
     }
 }
 
+#[path = "sim_turn_crash/routine.rs"]
+mod routine;
 /// Runs `future` for `polls` polls and drops it there, as a crash cuts it off.
 async fn cut_off<T>(polls: usize, future: impl Future<Output = T>) -> Option<T> {
     let mut future = std::pin::pin!(future);

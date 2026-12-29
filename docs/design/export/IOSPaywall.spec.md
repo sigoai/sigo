@@ -3,7 +3,7 @@
 # iOS · Upgrade (In-App Purchase) (IOSPaywall)
 
 - Source: [IOSPaywall.dc.html](../IOSPaywall.dc.html)
-- Source hash: `sha256:90254efedb71ab4b`
+- Source hash: `sha256:aedc371b2df830cd`
 - Page title: iOS · Plans
 - Group: iOS
 - Preview size: 390 × 844
@@ -16,14 +16,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | pro / monthly / max / buying / failed / nothingToRestore / noPrices / bought / restored / onPlan / onWeb | "pro" |
+| `state` | enum | pro / monthly / max / buying / failed / nothingToRestore / noPrices / bought / restored / onWeb | "pro" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | state=pro / monthly / max / onWeb | ios | partial | 1 |
-| state=buying / failed / nothingToRestore / noPrices / bought / restored / onPlan | ios | not-started | 0 |
+| state=buying / failed / nothingToRestore / noPrices / bought / restored | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSPaywall` into `docs/design/export/IOSPaywall/`, 2×, not committed):
 
@@ -49,8 +49,6 @@ State screenshots (run `pnpm design:render IOSPaywall` into `docs/design/export/
 | state=bought | light | `IOSPaywall/state-bought.light.png` |
 | state=restored | dark | `IOSPaywall/state-restored.dark.png` |
 | state=restored | light | `IOSPaywall/state-restored.light.png` |
-| state=onPlan | dark | `IOSPaywall/state-onPlan.dark.png` |
-| state=onPlan | light | `IOSPaywall/state-onPlan.light.png` |
 
 ## Shared components
 
@@ -140,9 +138,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Pro is back”
 - “Apple found your purchase. It renews on December 23, 2027.”
 - “Close”
-- “$96 a year. It renews on December 23, 2027.”
-- “Switch to Max”
-- “Manage with Apple”
 - “You pay for Pro on the web”
 - “Change or cancel it in Sigo on your computer. Buying it here too would charge you twice.”
 - “$20 a month”

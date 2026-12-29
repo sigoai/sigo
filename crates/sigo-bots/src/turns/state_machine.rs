@@ -277,7 +277,7 @@ impl TurnEngine {
         Ok(())
     }
 
-    async fn finish_tool_run_error(
+    pub(super) async fn finish_tool_run_error(
         &self,
         bot_id: &BotId,
         turn_id: &TurnId,
@@ -290,7 +290,14 @@ impl TurnEngine {
             turn_id,
             started_at,
             retry_item_id,
-            local_failure("model_error", err.to_string()),
+            local_failure(
+                if matches!(err, ToolRunError::RoutineConnection { .. }) {
+                    "routine_connection"
+                } else {
+                    "model_error"
+                },
+                err.to_string(),
+            ),
         )
         .await;
     }
@@ -374,19 +381,10 @@ impl TurnEngine {
         if current.status != "running" {
             return None;
         }
-        let token = self.active_turns_token.child_token();
-        let (cancel_tx, cancel_rx) = self
-            .supervisor
-            .register(
-                &turn.bot_id,
-                &turn.conversation_id,
-                &turn.id,
-                turn.started_at,
-                token.is_cancelled(),
-            )
-            .await;
-        self.emit_turn_started(turn);
-        let Ok(Some(kind)) = store.conversation_kind(&turn.conversation_id).await else {
+        let Ok(Some(kind)) = store
+            .conversation_kind(&turn.bot_id, &turn.conversation_id)
+            .await
+        else {
             self.finish_failed(
                 &turn.bot_id,
                 &turn.id,
@@ -397,6 +395,19 @@ impl TurnEngine {
             .await;
             return None;
         };
+        let token = self.active_turns_token.child_token();
+        let (cancel_tx, cancel_rx) = self
+            .supervisor
+            .register(
+                &turn.bot_id,
+                &turn.conversation_id,
+                kind,
+                &turn.id,
+                turn.started_at,
+                token.is_cancelled(),
+            )
+            .await;
+        self.emit_turn_started(turn);
         Some((kind, token, cancel_tx, cancel_rx))
     }
 
@@ -498,18 +509,24 @@ impl TurnEngine {
                         target: target.clone(),
                         system_prompt: system_prompt.clone(),
                         messages: messages.clone(),
-                        tools: self.turn_tools(kind, turn.reply),
+                        tools: self.turn_tools(kind, turn.reply, turn.kind == "routine"),
                         cli_session_id: None,
                         mode_delta: false,
                         mcp_executor,
                     },
                     epoch,
-                    &initial_turn,
+                    (&initial_turn, kind),
                     &turn_token,
                     &cancel_tx,
                     &cancel_rx,
                 )
                 .await;
+
+            if initial_turn.kind == "routine"
+                && matches!(step_outcome, ProviderStepOutcome::Completed { .. })
+            {
+                wait_at_barrier("routine_before_report").await;
+            }
 
             // A bridge call parked the turn and the CLI has now wound down. However it ended, the
             // answer to the card decides what happens next; only the user's Stop overrides that.
@@ -541,14 +558,9 @@ impl TurnEngine {
                 return;
             }
 
-            // Sigo ends. A turn that no message started stays as after a crash, and the next start runs
-            // it again. So does an Outside turn, which can only read or propose.
-            let runs_again = matches!(initial_turn.kind.as_str(), WAKE_TURN_KIND | JUDGE_TURN_KIND)
-                || *conversation != sigo_types::id::ConversationId::owner(&bot_id);
             if !rejected_tool
                 && turn_token.is_cancelled()
-                && runs_again
-                && !matches!(step_outcome, ProviderStepOutcome::Completed { .. })
+                && resumes_after_shutdown(&initial_turn, kind, &step_outcome)
             {
                 self.release_active_turn_for_park(&bot_id, &turn_id).await;
                 return;
@@ -801,7 +813,7 @@ impl TurnEngine {
         &self,
         mut request: ProviderInvokeRequest,
         epoch: u32,
-        turn: &TurnRecord,
+        (turn, kind): (&TurnRecord, crate::ConversationKind),
         turn_token: &tokio_util::sync::CancellationToken,
         cancel_tx: &tokio::sync::watch::Sender<bool>,
         cancel_rx: &tokio::sync::watch::Receiver<bool>,
@@ -824,7 +836,7 @@ impl TurnEngine {
             _ = cancelled.wait_for(|stop| *stop) => return ProviderStepOutcome::Aborted { partial_text: String::new() },
         };
         if turn.kind == "user"
-            && conversation == &sigo_types::id::ConversationId::owner(bot_id)
+            && kind == crate::ConversationKind::MAIN
             && let Err(error) = self
                 .core
                 .turn_store
@@ -1060,6 +1072,20 @@ impl From<TurnContextError> for ProviderFailure {
             other => local_failure("model_error", other.to_string()),
         }
     }
+}
+
+/// An interrupted unattended turn resumes on startup. Outside turns can also resume
+/// because they can only read or propose.
+fn resumes_after_shutdown(
+    turn: &TurnRecord,
+    kind: crate::ConversationKind,
+    outcome: &ProviderStepOutcome,
+) -> bool {
+    let retryable = matches!(
+        turn.kind.as_str(),
+        WAKE_TURN_KIND | JUDGE_TURN_KIND | "routine"
+    ) || kind.is_outside();
+    retryable && !matches!(outcome, ProviderStepOutcome::Completed { .. })
 }
 
 fn local_failure(code: &str, summary: String) -> ProviderFailure {

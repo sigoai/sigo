@@ -77,6 +77,7 @@ async fn bots_facade_crud_materials_protocol_and_fake_clock_work_without_runtime
         .unwrap();
     let bot = fetched.bot.expect("bot");
     assert_eq!(bot.owner_conversation_id, bot_id);
+    assert_eq!(bot.owner_conversation_scope.as_deref(), Some("main"));
     assert_eq!(
         fetched.outside_conversations,
         Vec::<OutsideConversation>::new()

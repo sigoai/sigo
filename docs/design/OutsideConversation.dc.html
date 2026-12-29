@@ -31,6 +31,8 @@ body{margin:0}
           <div style="flex: 1; min-width: 0">
             <p style="{{s.head}}"><bdi style="{{s.name}}">{{m.name}}</bdi><time style="{{s.time}}">{{m.when}}</time></p>
             <sc-if value="{{m.read}}" hint-placeholder-val="{{ false }}"><p style="{{s.quiet}}">{{m.read}}</p></sc-if>
+            <!-- What came with the message, the same as in the Bot conversation (decision 0237) -->
+            <sc-if value="{{m.att}}" hint-placeholder-val="{{ false }}"><div style="{{s.att}}"><dc-import name="BotAttachments" theme="{{theme}}" platform="{{platform}}" bare="{{ true }}" state="{{m.att}}" hint-size="272px,170px"></dc-import></div></sc-if>
             <sc-if value="{{m.text}}" hint-placeholder-val="{{ true }}"><p data-content dir="auto" style="{{s.text}}">{{m.text}}</p></sc-if>
             <sc-if value="{{m.now}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.quiet}}"><span style="background: linear-gradient(100deg, var(--fg-muted) 18%, var(--fg) 46%, var(--fg-muted) 74%); -webkit-background-clip: text; background-clip: text; color: transparent">{{m.now}}</span> <span style="color: {{s.took}}">{{m.took}}</span></p></sc-if>
             <sc-if value="{{m.stopped}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.quiet}}">Stopped</p></sc-if>
@@ -64,18 +66,19 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"state":{"editor":"enum","options":["idle","asked","working","stopped","notStopped","fresh","forgotten","ended","offline","loading","loadingLong","failed"],"default":"idle"},"$preview":{"width":332,"height":640}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"state":{"editor":"enum","options":["idle","asked","working","stopped","notStopped","fresh","forgotten","ended","offline","loading","loadingLong","failed","pictures"],"default":"idle"},"$preview":{"width":332,"height":640}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desk';
     const phone = platform !== 'desk', ios = platform === 'ios', strong = platform === 'android' ? 500 : 600;
     // idle: nothing is going on. asked: someone asked for work, so the Bot proposed a Task to its owner; the last message is one of the fixed lines Sigo writes for the thread. working: the Bot answers; Stop takes the place of Start fresh. stopped: the owner stopped it. notStopped: the computer did not take it. fresh: the owner started fresh. forgotten: nobody wrote for 30 days.
     // ended: the group or the chat app was removed; it can still be read. offline: the last messages this device has, and nothing to press
+    // pictures: an image and a file came with two of the messages
     const state = this.props.state ?? 'idle';
     const works = state === 'working' || state === 'notStopped';
     // The label is one text that comes with the conversation. It is shown as it is and never taken apart
     const ended = state === 'ended', source = ended ? 'Checkout beta (Telegram)' : '#eng (Telegram)';
-    const says = (name, when, text, o = {}) => ({ name, when, text, who: name === 'Iris' ? 'iris' : 'person', letter: name[0].toUpperCase(), read: '', took: '', now: '', stopped: false, line: '', style: 'display: flex; align-items: flex-start; gap: 10px;', ...o });
+    const says = (name, when, text, o = {}) => ({ name, when, text, who: name === 'Iris' ? 'iris' : 'person', letter: name[0].toUpperCase(), read: '', took: '', now: '', stopped: false, line: '', att: '', style: 'display: flex; align-items: flex-start; gap: 10px;', ...o });
     const line = (text) => ({ name: '', line: text, style: 'display: block;' });
     const start = [
       says('Mei', '26m', 'Iris, the payout export times out for big merchants. Do you know why?'),
@@ -90,6 +93,7 @@ class Component extends DCLogic {
       : state === 'forgotten' ? [...start, end, line('Nobody wrote for 30 days. Iris no longer knows what is above.')].map((m) => ({ ...m, when: m.when && 'Nov 18' }))
       : ended ? [says('Ana', 'Dec 9', 'Iris, can we still support Safari 15?'), says('Iris', 'Dec 9', 'Not with the new pay button. It needs something that came with Safari 16.')]
       : state === 'asked' ? [...start, end, says('Mei', '2m', 'Iris, please make the export faster.'), says('Iris', '2m', 'I asked my owner. Nothing starts before they decide.')]
+      : state === 'pictures' ? [{ ...start[0], att: 'outside' }, start[1], says('zio-314', '14m', 'Iris, is November in here complete?', { att: 'outsideFile' }), says('Iris', '13m', 'Yes, all 1,204 payouts are there.')]
       : [...start, end];
     const write = 'To say something, write in ' + source + '.';
     const foot = { role: 'group', title: '', text: write, button: 'Start fresh…', label: 'Start fresh in this conversation', ...{
@@ -119,6 +123,7 @@ class Component extends DCLogic {
         name: mid + ' font-weight: ' + strong + '; min-width: 0; overflow-wrap: anywhere;',
         time: 'flex: none; ' + small + ' color: ' + quiet + ';',
         text: 'margin: 1px 0 0; ' + text + ' text-wrap: pretty; overflow-wrap: anywhere;',
+        att: 'margin: 6px 0;',
         quiet: 'margin: 2px 0 0; ' + mid + ' color: var(--fg-muted);',
         line: 'margin: 0; text-align: center; text-wrap: balance; ' + small + ' color: ' + quiet + ';',
         foot: 'flex: none; margin: 0 ' + (phone ? 16 : 8) + 'px ' + (ios ? 34 : phone ? 24 : 8) + 'px; box-sizing: border-box; display: flex; ' + (phone ? 'flex-direction: column; gap: 14px; padding: 14px 18px ' + (foot.button ? 18 : 16) + 'px; border-radius: ' + (ios ? 26 : 24) + 'px; background: var(--surface-card);' : (state === 'notStopped' ? 'flex-direction: column; align-items: flex-start; gap: 10px; padding: 12px 14px;' : 'align-items: center; gap: 12px; padding: 10px 10px 10px 14px;') + ' border-radius: var(--radius-card); background: var(--fill-faint);'),

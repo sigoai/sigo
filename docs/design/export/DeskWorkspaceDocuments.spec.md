@@ -3,7 +3,7 @@
 # Desktop · Workspace · Documents (DeskWorkspaceDocuments)
 
 - Source: [DeskWorkspaceDocuments.dc.html](../DeskWorkspaceDocuments.dc.html)
-- Source hash: `sha256:88d2455588198540`
+- Source hash: `sha256:4ec32a9bd728faaa`
 - Page title: Desktop · Workspace Documents
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | editing / loading / slash / mention / tree-menu / offline / sync-error / save-error / trash / backlinks / comments / history / history-open / history-name / history-name-now / history-loading / history-failed / history-offline / history-update / history-guest / history-unsynced / history-restored / suggestion / info / empty | "editing" |
+| `state` | enum | editing / loading / slash / mention / tree-menu / offline / sync-error / save-error / trash / tree-unread / backlinks / comments / comments-selected / comments-menu / comments-select / comments-new / comments-offline / comments-resolved / comments-end / comments-guest / comments-empty / history / history-open / history-name / history-name-now / history-loading / history-failed / history-offline / history-update / history-guest / history-unsynced / history-restored / suggestion / info / empty | "editing" |
 | `width` | enum | wide / narrow | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -38,10 +38,20 @@ Manifest records (`docs/design/manifest.json`):
 | state=mention, platform=web | web | partial | 1 |
 | state=backlinks, platform=desktop | desktop | partial | 1 |
 | state=backlinks, platform=web | web | partial | 1 |
-| state=comments / suggestion, platform=desktop | desktop | not-started | 0 |
+| state=suggestion, platform=desktop | desktop | not-started | 0 |
+| state=comments / comments-select / comments-new, platform=desktop, width=wide | desktop | partial | 0 |
+| state=comments-selected / comments-menu / comments-offline / comments-resolved / comments-guest / comments-empty, platform=desktop, width=wide | desktop | partial | 0 |
+| state=comments-end, platform=desktop, width=wide | desktop | partial | 0 |
+| state=tree-unread, platform=desktop, width=wide | desktop | not-started | 0 |
+| state=comments / comments-selected / comments-new, platform=desktop, width=narrow | desktop | partial | 0 |
 | state=history, platform=desktop | desktop | implemented | 1 |
 | state=info, platform=desktop | desktop | partial | 1 |
-| state=comments / suggestion, platform=web | web | not-started | 0 |
+| state=suggestion, platform=web | web | not-started | 0 |
+| state=comments / comments-select / comments-new, platform=web, width=wide | web | implemented | 0 |
+| state=comments-selected / comments-menu / comments-offline / comments-resolved / comments-guest / comments-empty, platform=web, width=wide | web | implemented | 0 |
+| state=comments-end, platform=web, width=wide | web | partial | 0 |
+| state=tree-unread, platform=web, width=wide | web | not-started | 0 |
+| state=comments / comments-selected / comments-new, platform=web, width=narrow | web | implemented | 0 |
 | state=history, platform=web | web | implemented | 1 |
 | state=info, platform=web | web | partial | 1 |
 | state=loading, platform=desktop, width=wide | desktop | not-started | 0 |
@@ -96,18 +106,70 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 | platform=desktop, state=backlinks | light | `DeskWorkspaceDocuments/platform-desktop__state-backlinks.light.png` |
 | platform=web, state=backlinks | dark | `DeskWorkspaceDocuments/platform-web__state-backlinks.dark.png` |
 | platform=web, state=backlinks | light | `DeskWorkspaceDocuments/platform-web__state-backlinks.light.png` |
-| platform=desktop, state=comments | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments.dark.png` |
-| platform=desktop, state=comments | light | `DeskWorkspaceDocuments/platform-desktop__state-comments.light.png` |
 | platform=desktop, state=suggestion | dark | `DeskWorkspaceDocuments/platform-desktop__state-suggestion.dark.png` |
 | platform=desktop, state=suggestion | light | `DeskWorkspaceDocuments/platform-desktop__state-suggestion.light.png` |
+| platform=desktop, state=comments, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments__width-wide.dark.png` |
+| platform=desktop, state=comments, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments__width-wide.light.png` |
+| platform=desktop, state=comments-select, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-select__width-wide.dark.png` |
+| platform=desktop, state=comments-select, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-select__width-wide.light.png` |
+| platform=desktop, state=comments-new, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-new__width-wide.dark.png` |
+| platform=desktop, state=comments-new, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-new__width-wide.light.png` |
+| platform=desktop, state=comments-selected, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-selected__width-wide.dark.png` |
+| platform=desktop, state=comments-selected, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-selected__width-wide.light.png` |
+| platform=desktop, state=comments-menu, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-menu__width-wide.dark.png` |
+| platform=desktop, state=comments-menu, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-menu__width-wide.light.png` |
+| platform=desktop, state=comments-offline, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-offline__width-wide.dark.png` |
+| platform=desktop, state=comments-offline, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-offline__width-wide.light.png` |
+| platform=desktop, state=comments-resolved, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-resolved__width-wide.dark.png` |
+| platform=desktop, state=comments-resolved, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-resolved__width-wide.light.png` |
+| platform=desktop, state=comments-guest, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-guest__width-wide.dark.png` |
+| platform=desktop, state=comments-guest, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-guest__width-wide.light.png` |
+| platform=desktop, state=comments-empty, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-empty__width-wide.dark.png` |
+| platform=desktop, state=comments-empty, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-empty__width-wide.light.png` |
+| platform=desktop, state=comments-end, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-end__width-wide.dark.png` |
+| platform=desktop, state=comments-end, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-end__width-wide.light.png` |
+| platform=desktop, state=tree-unread, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-tree-unread__width-wide.dark.png` |
+| platform=desktop, state=tree-unread, width=wide | light | `DeskWorkspaceDocuments/platform-desktop__state-tree-unread__width-wide.light.png` |
+| platform=desktop, state=comments, width=narrow | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments__width-narrow.dark.png` |
+| platform=desktop, state=comments, width=narrow | light | `DeskWorkspaceDocuments/platform-desktop__state-comments__width-narrow.light.png` |
+| platform=desktop, state=comments-selected, width=narrow | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-selected__width-narrow.dark.png` |
+| platform=desktop, state=comments-selected, width=narrow | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-selected__width-narrow.light.png` |
+| platform=desktop, state=comments-new, width=narrow | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments-new__width-narrow.dark.png` |
+| platform=desktop, state=comments-new, width=narrow | light | `DeskWorkspaceDocuments/platform-desktop__state-comments-new__width-narrow.light.png` |
 | platform=desktop, state=history | dark | `DeskWorkspaceDocuments/platform-desktop__state-history.dark.png` |
 | platform=desktop, state=history | light | `DeskWorkspaceDocuments/platform-desktop__state-history.light.png` |
 | platform=desktop, state=info | dark | `DeskWorkspaceDocuments/platform-desktop__state-info.dark.png` |
 | platform=desktop, state=info | light | `DeskWorkspaceDocuments/platform-desktop__state-info.light.png` |
-| platform=web, state=comments | dark | `DeskWorkspaceDocuments/platform-web__state-comments.dark.png` |
-| platform=web, state=comments | light | `DeskWorkspaceDocuments/platform-web__state-comments.light.png` |
 | platform=web, state=suggestion | dark | `DeskWorkspaceDocuments/platform-web__state-suggestion.dark.png` |
 | platform=web, state=suggestion | light | `DeskWorkspaceDocuments/platform-web__state-suggestion.light.png` |
+| platform=web, state=comments, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments__width-wide.dark.png` |
+| platform=web, state=comments, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments__width-wide.light.png` |
+| platform=web, state=comments-select, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-select__width-wide.dark.png` |
+| platform=web, state=comments-select, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-select__width-wide.light.png` |
+| platform=web, state=comments-new, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-new__width-wide.dark.png` |
+| platform=web, state=comments-new, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-new__width-wide.light.png` |
+| platform=web, state=comments-selected, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-selected__width-wide.dark.png` |
+| platform=web, state=comments-selected, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-selected__width-wide.light.png` |
+| platform=web, state=comments-menu, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-menu__width-wide.dark.png` |
+| platform=web, state=comments-menu, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-menu__width-wide.light.png` |
+| platform=web, state=comments-offline, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-offline__width-wide.dark.png` |
+| platform=web, state=comments-offline, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-offline__width-wide.light.png` |
+| platform=web, state=comments-resolved, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-resolved__width-wide.dark.png` |
+| platform=web, state=comments-resolved, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-resolved__width-wide.light.png` |
+| platform=web, state=comments-guest, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-guest__width-wide.dark.png` |
+| platform=web, state=comments-guest, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-guest__width-wide.light.png` |
+| platform=web, state=comments-empty, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-empty__width-wide.dark.png` |
+| platform=web, state=comments-empty, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-empty__width-wide.light.png` |
+| platform=web, state=comments-end, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-comments-end__width-wide.dark.png` |
+| platform=web, state=comments-end, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-comments-end__width-wide.light.png` |
+| platform=web, state=tree-unread, width=wide | dark | `DeskWorkspaceDocuments/platform-web__state-tree-unread__width-wide.dark.png` |
+| platform=web, state=tree-unread, width=wide | light | `DeskWorkspaceDocuments/platform-web__state-tree-unread__width-wide.light.png` |
+| platform=web, state=comments, width=narrow | dark | `DeskWorkspaceDocuments/platform-web__state-comments__width-narrow.dark.png` |
+| platform=web, state=comments, width=narrow | light | `DeskWorkspaceDocuments/platform-web__state-comments__width-narrow.light.png` |
+| platform=web, state=comments-selected, width=narrow | dark | `DeskWorkspaceDocuments/platform-web__state-comments-selected__width-narrow.dark.png` |
+| platform=web, state=comments-selected, width=narrow | light | `DeskWorkspaceDocuments/platform-web__state-comments-selected__width-narrow.light.png` |
+| platform=web, state=comments-new, width=narrow | dark | `DeskWorkspaceDocuments/platform-web__state-comments-new__width-narrow.dark.png` |
+| platform=web, state=comments-new, width=narrow | light | `DeskWorkspaceDocuments/platform-web__state-comments-new__width-narrow.light.png` |
 | platform=web, state=history | dark | `DeskWorkspaceDocuments/platform-web__state-history.dark.png` |
 | platform=web, state=history | light | `DeskWorkspaceDocuments/platform-web__state-history.light.png` |
 | platform=web, state=info | dark | `DeskWorkspaceDocuments/platform-web__state-info.dark.png` |
@@ -181,7 +243,7 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 
 ## Token
 
-`--accent`, `--elevation-composer`, `--elevation-composer-focus`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-presence`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-presence-1`, `--line-presence-2`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`, `--syntax-comment`, `--syntax-function`, `--syntax-keyword`, `--syntax-string`
+`--accent`, `--elevation-composer`, `--elevation-composer-focus`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-presence`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-presence-1`, `--line-presence-2`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`, `--syntax-comment`, `--syntax-function`, `--syntax-keyword`, `--syntax-string`
 
 ## Structure
 
@@ -199,7 +261,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - svg
       - div role=“tree” aria-label=“Documents”
         - each `{{tree}}` as `n`
-          - div role=“treeitem” aria-selected=“{{n.selected}}” aria-expanded=“{{n.expanded}}”
+          - div role=“treeitem” aria-label=“{{n.aria}}” aria-selected=“{{n.selected}}” aria-expanded=“{{n.expanded}}”
             - if `{{n.arrow}}`
               - svg
             - svg
@@ -225,6 +287,11 @@ Only semantic elements, control flow (if / each) and component references are ke
           - button aria-pressed=“{{treeOn}}” type=“button”
             - svg
             - “All Documents”
+        - if `{{marginTop}}`
+          - div role=“group” aria-label=“Which comments”
+            - each `{{filter}}` as `f`
+              - button aria-pressed=“{{f.on}}” type=“button” “{{f.name}}”
+          - button aria-pressed=“{{follows}}” type=“button” title=“{{followHint}}” “{{follow}}”
         - if `{{here}}`
           - span role=“group” aria-label=“Mei and Leen are here”
             - each `{{here}}` as `p`
@@ -245,9 +312,9 @@ Only semantic elements, control flow (if / each) and component references are ke
             - p “Bots read it before they work. They only suggest changes.”
             - div role=“separator”
             - button type=“button” “Earlier versions”
-        - button aria-label=“2 comments” aria-pressed=“{{commentsOn}}” type=“button”
+        - button aria-label=“{{commentsLabel}}” aria-pressed=“{{commentsOn}}” type=“button” title=“{{commentsLabel}}”
           - svg
-          - “2”
+          - “{{openCount}}”
       - article aria-label=“Checkout runbook”
         - if `{{heading}}`
           - h1 “Checkout runbook”
@@ -297,19 +364,60 @@ Only semantic elements, control flow (if / each) and component references are ke
                       - component **MarkIcon**
                     - “{{m.name}}”
                     - “{{m.note}}”
+          - if `{{b.offer}}`
+            - button type=“button”
+              - svg
+              - “Comment”
+              - kbd “⌘⌥M”
+          - if `{{b.mark}}`
+            - button aria-label=“{{b.mark.label}}” aria-expanded=“{{b.mark.on}}” type=“button” title=“{{b.mark.label}}”
+              - svg
           - if `{{b.thread}}`
             - each `{{b.thread}}` as `t`
-              - section aria-label=“Comment”
+              - section role=“{{t.role}}” aria-label=“{{t.label}}” aria-current=“{{t.on}}”
+                - if `{{t.ended}}`
+                  - “{{t.ended}}”
+                  - button type=“button” “Reopen”
                 - if `{{t.gone}}`
                   - “These words are gone:”
                   - “{{t.gone}}”
+                - if `{{t.part}}` “This part is gone.”
                 - each `{{t.messages}}` as `m`
-                  - component **MarkIcon**
-                  - “{{m.who.name}}”
-                  - “{{m.time}}”
-                  - “{{m.text}}”
-                - “Reply”
-                - button type=“button” “Resolve”
+                  - article aria-label=“Comment by {{m.who.name}}”
+                    - component **MarkIcon**
+                    - header
+                      - “{{m.who.name}}”
+                      - “{{m.time}}”
+                      - if `{{m.ends}}`
+                        - svg
+                        - “Conclusion”
+                      - if `{{m.waits}}` “Sends when you are online”
+                      - if `{{m.menu}}`
+                        - button aria-label=“React” type=“button” title=“React”
+                          - svg
+                        - button aria-label=“More” aria-expanded=“true” type=“button” title=“More”
+                          - svg
+                        - div role=“menu” aria-label=“Comment”
+                          - each `{{m.menu}}` as `a`
+                            - if `{{a.line}}`
+                              - div role=“separator”
+                            - button role=“menuitem” type=“button” “{{a.name}}”
+                      - if `{{m.check}}`
+                        - button aria-label=“Resolve thread” type=“button” title=“Resolve thread”
+                          - svg
+                    - “{{m.text}}”
+                - div role=“textbox” aria-label=“{{t.field.label}}”
+                  - “{{t.field.text}}”
+                  - if `{{t.field.foot}}`
+                - if `{{t.field.foot}}`
+                  - button aria-label=“Attach a file” type=“button” title=“Attach a file”
+                    - svg
+                  - if `{{t.field.fresh}}`
+                    - button aria-label=“Discard” type=“button” title=“Discard”
+                      - svg
+                  - button type=“button”
+                    - “{{t.field.foot}}”
+                    - “⌘⏎”
         - if `{{backlinks}}`
           - section aria-label=“Mentioned in”
             - h2 “Mentioned in”
@@ -333,6 +441,15 @@ Only semantic elements, control flow (if / each) and component references are ke
           - p “{{next.text}}”
           - each `{{next.buttons}}` as `b`
             - button type=“button” “{{b.name}}”
+      - if `{{margin}}`
+        - aside aria-label=“Comments”
+          - div role=“group” aria-label=“Which comments”
+            - each `{{filter}}` as `f`
+              - button aria-pressed=“{{f.on}}” type=“button” “{{f.name}}”
+          - button aria-pressed=“{{follows}}” type=“button” title=“{{followHint}}” “{{follow}}”
+          - if `{{none}}`
+            - p “No open comments”
+            - p “Select some words to comment on them.”
       - if `{{versions}}`
         - component **EarlierVersions**
   - if `{{trash}}`
@@ -380,21 +497,33 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Trash”
 - “Checkout runbook”
 - “All Documents”
+- “Which comments”
 - “Mei and Leen are here”
 - “Earlier versions”
 - “About this {{kind}}”
 - “Bots read it before they work. They only suggest changes.”
-- “2 comments”
-- “2”
 - “Who to ask”
 - “Dismiss”
 - “Apply”
 - “Comment”
+- “⌘⌥M”
+- “Reopen”
 - “These words are gone:”
-- “Reply”
-- “Resolve”
+- “This part is gone.”
+- “Comment by {{m.who.name}}”
+- “Conclusion”
+- “Sends when you are online”
+- “React”
+- “More”
+- “Resolve thread”
+- “Attach a file”
+- “Discard”
+- “⌘⏎”
 - “Mentioned in”
 - “Next step”
+- “Comments”
+- “No open comments”
+- “Select some words to comment on them.”
 - “Deleted Documents stay here for 30 days, with everything inside them.”
 - “Restore {{r.name}}”
 - “Restore”
@@ -433,6 +562,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M3 2.500h7.500a2 2 0 0 1 2 2v9H5a2 2 0 0 1-2-2zM3 11.500a2 2 0 0 1 2-2h7.500”
 - “Added”
 - “Removed”
+- “Comments, started by”
+- “Reply”
 - “M8 2.250a5.750 5.750 0 1 0 0 11.500a5.750 5.750 0 0 0 0-11.500M8 7.250v3.500M8 5h.01”
 - “M6 4l4 4-4 4”
 - “Text”
@@ -470,6 +601,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Refund policy”
 - “# Go back to the release before this one”
 - “"https://status.example.com/checkout"”
+- “Edit”
+- “Copy link”
+- “Copy text”
+- “Resolve with this reply”
+- “Delete”
+- “Is this still the right number to call?”
+- “Call the payment provider before you go back”
+- “This picture shows the old page.”
 - “Why we go back before we look for the cause”
 - “What”
 - “Who”
@@ -482,7 +621,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “. Ask”
 - “Does this cover Apple Pay too?”
 - “Yes, the same script.”
+- “Take a release back only with”
+- “a second person”
+- “on the call.”
 - “Take a release back only with a second person on the call.”
+- “Dec 18”
+- “Can a Bot be the second person?”
+- “No. Someone who can decide.”
+- “Resolved by Leen, Dec 18”
 - “Insert”
 - “Ask @”
 - “Mention”
@@ -492,7 +638,17 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “test keys”
 - “are new”
 - “The test keys are new”
+- “Ana”
+- “Dec 19”
+- “Mine stopped working today.”
+- “Resolved by Ana, Dec 19”
+- “Support knows about”
+- “the maintenance window”
 - “Support knows about the maintenance window”
+- “New comment”
+- “Add a comment”
+- “Who tells them, and when?”
+- “Comment”
 - “The pay click works in Safari 17 on staging”
 - “Go back”
 - “Steps to go back”
@@ -508,10 +664,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “, then look for the cause.”
 - “Mei changed this line”
 - “Should going back come first?”
-- “Yes. The steps below say it now.”
+- “Yes, it reads better now.”
+- “Run the script from”
+- “the repository of the Project”
 - “Run the script from the repository of the Project”
+- “Check that”
+- “the pay click works”
+- “in Safari 17”
 - “Check that the pay click works in Safari 17”
+- “@zio-314 can you check this in Safari 17.2?”
+- “It works there too.”
 - “Wait 10 minutes before you try again.”
+- “, new comments”
 - “M4 6l4 4 4-4”
 - “Release checklist”
 - “Getting started”
@@ -523,9 +687,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “New Document inside”
 - “Move to…”
 - “Change icon…”
-- “Copy link”
 - “Keep offline”
-- “Delete”
 - “Keep writing. Nothing is lost, and they are sent once the connection works.”
 - “Try again”
 - “Your last words are not saved”
@@ -551,6 +713,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mei, 5m”
 - “read this version”
 - “read it on Dec 21”
+- “Comments,”
+- “Comments”
+- “Open”
+- “Resolved”
+- “Follow”
+- “Following”
+- “Hear about new comments here”
+- “You hear about new comments here. Press to stop”
 - “PAY-41 Fix Safari pay click”
 - “The steps are in Checkout runbook”
 - “Follow Checkout runbook for every release”

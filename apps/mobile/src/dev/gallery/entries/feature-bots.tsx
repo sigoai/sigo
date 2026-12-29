@@ -13,6 +13,7 @@ import {
 import { botFreshStartGalleryEntry } from "./feature-bots-fresh-start.tsx";
 import { modelsScreenGalleryEntry } from "./feature-bots-models.tsx";
 import { outsideGalleryEntries } from "./feature-bots-outside.tsx";
+import { routineGalleryEntry } from "./feature-bots-routine.tsx";
 import { lendingGalleryEntries } from "./lending.tsx";
 
 export const botFeatureEntries: readonly GalleryEntry[] = [
@@ -25,5 +26,6 @@ export const botFeatureEntries: readonly GalleryEntry[] = [
   chatAppsGalleryEntry,
   ...lendingGalleryEntries,
   ...outsideGalleryEntries,
+  routineGalleryEntry,
   botAnsweringGalleryEntry,
 ];

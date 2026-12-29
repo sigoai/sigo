@@ -28,7 +28,8 @@ fn wire_guardrail(value: domain::BotGuardrailRule) -> wire::BotGuardrailRule {
 impl From<domain::BotSummary> for wire::BotSummary {
     fn from(value: domain::BotSummary) -> Self {
         Self {
-            owner_conversation_id: sigo_types::id::ConversationId::owner(&value.id).into_inner(),
+            owner_conversation_id: value.owner_conversation_id.into_inner(),
+            owner_conversation_scope: Some("main".to_owned()),
             id: value.id.into_inner(),
             environment_id: value.environment_id.into_inner(),
             name: value.name,

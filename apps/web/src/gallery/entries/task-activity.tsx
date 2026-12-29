@@ -1,11 +1,6 @@
-import type { TaskDiscussionThread } from "@sigo/tasks/client";
-import {
-  DEFAULT_TASK_STATUSES,
-  type TaskComment,
-  type TaskCommentReaction,
-  type TaskEvent,
-  type TaskRow,
-} from "@sigo/tasks/contract";
+import type { DiscussionThread } from "@sigo/comments/client";
+import { type CommentRow, type CommentReaction } from "@sigo/comments/contract";
+import { DEFAULT_TASK_STATUSES, type TaskEvent, type TaskRow } from "@sigo/tasks/contract";
 import { useState } from "react";
 
 import { CommentFilesContext } from "../../features/comments/comment-files.ts";
@@ -71,10 +66,10 @@ const CREATED: TaskEvent = {
   createdAt: TASK.createdAt,
 };
 
-function said(author: string, body: string, ago: number, via: string | null = null): TaskComment {
+function said(author: string, body: string, ago: number, via: string | null = null): CommentRow {
   return {
     id: `${author}-${ago}`,
-    taskId: TASK.id,
+    subject: { kind: "task", id: TASK.id },
     threadId: "",
     body,
     authorId: author,
@@ -86,10 +81,10 @@ function said(author: string, body: string, ago: number, via: string | null = nu
   };
 }
 
-function thread(comments: TaskComment[], unsentIds: readonly string[] = []): TaskDiscussionThread {
+function thread(comments: CommentRow[], unsentIds: readonly string[] = []): DiscussionThread {
   return {
     id: comments[0]?.id ?? "",
-    taskId: TASK.id,
+    subject: { kind: "task", id: TASK.id },
     resolution: null,
     comments,
     unsentIds,
@@ -97,7 +92,7 @@ function thread(comments: TaskComment[], unsentIds: readonly string[] = []): Tas
   };
 }
 
-function talk(unsentIds: readonly string[] = []): TaskDiscussionThread[] {
+function talk(unsentIds: readonly string[] = []): DiscussionThread[] {
   return [
     thread([
       said("Mei", "Only Safari 17 is affected. Keep Chrome and Firefox unchanged.", 2 * DAY),
@@ -123,7 +118,7 @@ function talk(unsentIds: readonly string[] = []): TaskDiscussionThread[] {
 }
 
 /** The first comment is gone and keeps its place, and the reader's own reply just went. */
-function talkWithDeletions(): TaskDiscussionThread[] {
+function talkWithDeletions(): DiscussionThread[] {
   const [first, second] = talk();
   if (!first || !second) return [];
   const [opening, ...replies] = first.comments;
@@ -134,10 +129,10 @@ function talkWithDeletions(): TaskDiscussionThread[] {
   ];
 }
 
-function agreed(accountId: string, commentId: string): TaskCommentReaction {
+function agreed(accountId: string, commentId: string): CommentReaction {
   return {
     id: `${accountId}:${commentId}`,
-    taskId: TASK.id,
+    subject: { kind: "task", id: TASK.id },
     commentId,
     emoji: "👍",
     accountId,
@@ -147,7 +142,7 @@ function agreed(accountId: string, commentId: string): TaskCommentReaction {
 }
 
 /** With a reaction and an edited reply. */
-function talkWithEdit(): TaskDiscussionThread[] {
+function talkWithEdit(): DiscussionThread[] {
   const [first, second] = talk();
   const [opening, reply] = second?.comments ?? [];
   if (!first || !second || !opening || !reply) return [];
@@ -192,7 +187,7 @@ function editingOf(id?: string): TaskCommentEditing {
 }
 const SETTLED = { resolvedBy: "Leen", resolvedByName: "Leen", resolvedAt: NOW - DAY };
 /** Mei's thread, settled: with `answer` as its conclusion, or without one. */
-function settled(replies: TaskComment[], answer: TaskComment | null): TaskDiscussionThread[] {
+function settled(replies: CommentRow[], answer: CommentRow | null): DiscussionThread[] {
   const mei = TALK[0]?.comments[0];
   const open = thread([...(mei ? [mei] : []), ...replies]);
   const resolution = { ...SETTLED, conclusionId: answer?.id ?? null };
@@ -214,7 +209,7 @@ const UPLOADING: CommentUpload = {
 };
 const NOTHING_WRITTEN: TaskCommentDrafts = {};
 
-const ATTACHED: readonly TaskDiscussionThread[] = [
+const ATTACHED: readonly DiscussionThread[] = [
   ...TALK.slice(0, 1),
   thread([said("Mei", CUSTOMER_SEES, 40 * MINUTE)]),
 ];
@@ -241,7 +236,7 @@ function Activity({
 }: {
   readonly uploading?: readonly CommentUpload[];
   readonly pointed?: PointedComment;
-  readonly threads?: readonly TaskDiscussionThread[];
+  readonly threads?: readonly DiscussionThread[];
   readonly offline?: boolean;
   readonly written?: TaskCommentDrafts;
   readonly editingId?: string;

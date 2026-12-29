@@ -39,7 +39,7 @@ impl Runtime {
         BotsServiceClient::new(self.rpc.clone())
     }
 
-    /// Uploads `data` for the owner's conversation.
+    /// Uploads `data` for the Main conversation.
     pub(super) async fn put(
         &self,
         bot: &str,
@@ -47,10 +47,21 @@ impl Runtime {
         name: &str,
         data: Vec<u8>,
     ) -> Result<BotAttachment, RpcError> {
+        self.put_in(bot, bot, operation, name, data).await
+    }
+
+    pub(super) async fn put_in(
+        &self,
+        bot: &str,
+        conversation: &str,
+        operation: &str,
+        name: &str,
+        data: Vec<u8>,
+    ) -> Result<BotAttachment, RpcError> {
         let request = PutBotAttachmentRequest {
             bot_id: bot.into(),
             target: Some(Target::New(NewBotAttachment {
-                conversation_id: bot.into(),
+                conversation_id: conversation.into(),
                 operation_id: operation.into(),
                 name: name.into(),
             })),
@@ -70,9 +81,20 @@ impl Runtime {
         text: &str,
         attachments: &[&str],
     ) -> Result<SendBotMessageResponse, RpcError> {
+        self.say_in(bot, bot, operation, text, attachments).await
+    }
+
+    pub(super) async fn say_in(
+        &self,
+        bot: &str,
+        conversation: &str,
+        operation: &str,
+        text: &str,
+        attachments: &[&str],
+    ) -> Result<SendBotMessageResponse, RpcError> {
         let request = SendBotMessageRequest {
             bot_id: bot.into(),
-            conversation_id: bot.into(),
+            conversation_id: conversation.into(),
             text: text.into(),
             operation_id: operation.into(),
             attachment_ids: attachments.iter().map(ToString::to_string).collect(),
@@ -89,10 +111,20 @@ impl Runtime {
         id: &str,
         form: BotAttachmentForm,
     ) -> Result<ReadBotAttachmentResponse, RpcError> {
+        self.read_in(bot, bot, id, form).await
+    }
+
+    pub(super) async fn read_in(
+        &self,
+        bot: &str,
+        conversation: &str,
+        id: &str,
+        form: BotAttachmentForm,
+    ) -> Result<ReadBotAttachmentResponse, RpcError> {
         let request = ReadBotAttachmentRequest {
             bot_id: bot.into(),
             attachment: Some(BotAttachmentRef {
-                conversation_id: bot.into(),
+                conversation_id: conversation.into(),
                 attachment_id: id.into(),
             }),
             form: form.into(),
@@ -108,9 +140,17 @@ impl Runtime {
         items
     }
 
-    async fn idle(&self, bot: &str) {
+    /// Until the Bot has answered `turns` messages.
+    async fn answered(&self, bot: &str, turns: usize) {
+        let answers = async || {
+            let items = self.bot(bot).await.items.into_iter();
+            items
+                .flat_map(|item| item.parts)
+                .filter(|part| part.text == "Hello from Ada.")
+                .count()
+        };
         tokio::time::timeout(PATIENCE, async {
-            while !self.bot(bot).await.active_turn_json.is_empty() {
+            while answers().await < turns {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })
@@ -279,7 +319,7 @@ async fn the_next_turn_still_reads_that_the_image_came() {
             .await
             .starts_with("Look\n[Sigo: this message came with an image")
     );
-    runtime.idle(&bot).await;
+    runtime.answered(&bot, 1).await;
     runtime.say(&bot, "op-2", "And now?", &[]).await.unwrap();
     let request = tokio::time::timeout(PATIENCE, setup.asked.recv()).await;
     let request = request.unwrap().unwrap();
@@ -291,7 +331,7 @@ async fn the_next_turn_still_reads_that_the_image_came() {
     assert!(first.is_some(), "{messages:?}");
 
     // The bytes do not move yet, so the bundle promises none.
-    runtime.idle(&bot).await;
+    runtime.answered(&bot, 2).await;
     let bundle = carried::open_bundle(&runtime.check_migration(&bot).await).to_string();
     assert!(bundle.contains("Look") && !bundle.contains(&id));
     setup.end(runtime).await;
@@ -386,6 +426,86 @@ async fn an_attachment_of_another_conversation_is_refused() {
     assert_eq!(refusal(sent), codes::ATTACHMENT_NOT_FOUND);
     assert_eq!(runtime.owner_messages(&bob).await, []);
     runtime.say(&ada, "op-1", "Look", &[&id]).await.unwrap();
+    setup.end(runtime).await;
+}
+
+/// A Routine conversation is the owner's too, and still another one than Main.
+#[tokio::test]
+async fn main_and_a_routine_conversation_keep_their_attachments_apart() {
+    let setup = Setup::new().await;
+    let runtime = setup.start();
+    let bot = runtime.create_bot().await;
+    let turns = runtime.lifecycle.turns.get().unwrap().clone();
+    let owner = bot.clone();
+    turns
+        .turn_store()
+        .sqlite()
+        .write_async(move |db| {
+            db.execute(
+                "INSERT INTO routine_routines (id, environment_id, bot_id, name, instructions,
+                     trigger_kind, trigger_json, created_at, updated_at)
+                 VALUES ('rtn_1', 'env-chat', ?1, 'Digest', 'Summarize', 'schedule', '{}', 1, 1)",
+                [&owner],
+            )?;
+            db.execute(
+                "INSERT INTO routine_hits (id, operation_id, routine_id, bot_id, turn_id,
+                     conversation_id, name, instructions, trigger_kind, trigger_summary,
+                     trigger_input, manual, scheduled_for, created_at, tainted, status)
+                 VALUES ('hit_1', 'hit-1', 'rtn_1', ?1, 'turn_hit', 'routine_1', 'Digest',
+                     'Summarize', 'schedule', 'Digest', '', 1, 1, 1, 0, 'waiting')",
+                [&owner],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    turns
+        .start_routine_turn(sigo_routines::RoutineTurn {
+            operation_id: "hit-1".parse().unwrap(),
+            bot_id: bot.parse().unwrap(),
+            turn_id: "turn_hit".parse().unwrap(),
+            conversation_id: "routine_1".parse().unwrap(),
+            instructions: "Summarize".into(),
+            context: String::new(),
+            webhook: None,
+        })
+        .await
+        .unwrap();
+    let original = png(4, 4);
+    let put = runtime.put_in(&bot, "routine_1", "up-1", "hit.png", original.clone());
+    let there = put.await.unwrap().id;
+    // The same operation in another conversation is another Attachment.
+    let put = runtime.put(&bot, "up-1", "main.png", original.clone());
+    let main = put.await.unwrap().id;
+    assert_ne!(there, main);
+
+    let form = BotAttachmentForm::Original;
+    assert_eq!(
+        refusal(runtime.read(&bot, &there, form).await),
+        codes::ATTACHMENT_NOT_FOUND
+    );
+    assert_eq!(
+        refusal(runtime.read_in(&bot, "routine_1", &main, form).await),
+        codes::ATTACHMENT_NOT_FOUND
+    );
+    assert_eq!(
+        refusal(runtime.say(&bot, "op-1", "", &[&there]).await),
+        codes::ATTACHMENT_NOT_FOUND
+    );
+    let sent = runtime
+        .say_in(&bot, "routine_1", "op-1", "", &[&main])
+        .await;
+    assert_eq!(refusal(sent), codes::ATTACHMENT_NOT_FOUND);
+
+    let sent = runtime
+        .say_in(&bot, "routine_1", "op-1", "", &[&there])
+        .await;
+    let item = sent.unwrap().user_item.unwrap();
+    assert_eq!(item.conversation_id, "routine_1");
+    assert_eq!(item.attachments[0].id, there);
+    let read = runtime.read_in(&bot, "routine_1", &there, form).await;
+    assert_eq!(read.unwrap().data, original);
+    assert_eq!(runtime.owner_messages(&bot).await, []);
     setup.end(runtime).await;
 }
 

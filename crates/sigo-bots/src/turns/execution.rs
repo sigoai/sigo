@@ -61,6 +61,38 @@ impl TurnEngine {
         tainted: bool,
         kind: ConversationKind,
     ) -> tools::ExecutedToolOutcome {
+        if kind.is_routine() && tool_name.starts_with("propose_routine_") {
+            return tools::ExecutedToolOutcome {
+                result: ToolExecutionResult {
+                    text: "Ask the owner to manage Routines in Main.".to_owned(),
+                    is_error: true,
+                    details: None,
+                },
+                memory_receipt: None,
+                documents_updated: false,
+                tainted_output: false,
+            };
+        }
+        if tool_name == "routine_nothing_to_report" {
+            let (text, is_error) = match self.core.turn_store.quiet_routine(turn_id).await {
+                Ok(true) => ("End this turn without a report.", false),
+                Ok(false) => (
+                    "Only the initial Routine turn can end without a report. Answer the owner.",
+                    true,
+                ),
+                Err(_) => ("Sigo could not save this choice. Try again.", true),
+            };
+            return tools::ExecutedToolOutcome {
+                result: ToolExecutionResult {
+                    text: text.to_owned(),
+                    is_error,
+                    details: None,
+                },
+                memory_receipt: None,
+                documents_updated: false,
+                tainted_output: false,
+            };
+        }
         if tool_name == super::reply::DECIDE_REPLY {
             return self.decide_reply(turn_id, args).await;
         }
@@ -114,6 +146,7 @@ impl TurnEngine {
         if matches!(
             tool_name,
             "list_routines"
+                | "routine_read_reports"
                 | "propose_routine_create"
                 | "propose_routine_update"
                 | "propose_routine_delete"
@@ -159,7 +192,7 @@ impl TurnEngine {
             Ok(work) => work.clone(),
             Err(drift) => return failed(drift.message.clone()),
         };
-        if tool_name == "bot_read_tasks" && kind != ConversationKind::Owner {
+        if tool_name == "bot_read_tasks" && kind.read_or_propose() {
             return match foreman::read_outside_tasks(&work, bot, args).await {
                 Ok(text) => finished(text, false, None, true),
                 Err(refused) => failed(refused.to_string()),
@@ -282,7 +315,44 @@ impl TurnEngine {
                 Ok(card.id)
             })
         };
+        let mut tainted_output = false;
         let result = match tool_name {
+            "routine_read_reports" => {
+                let name = args.get("name").and_then(Value::as_str).map(str::to_owned);
+                match routines.recent_reports(bot_id, name).await {
+                    Ok(reports) => {
+                        use sigo_types::time::{UnixMs, format_rfc3339_millis};
+                        let lines: Vec<_> = reports
+                            .into_iter()
+                            .map(|report| {
+                                let at = format_rfc3339_millis(UnixMs(report.finished_at));
+                                let line = format!("{} ({at})\n{}", report.name, report.text);
+                                if report.tainted {
+                                    tainted_output = true;
+                                    super::wrap_untrusted_content(&line, Some("routine report"))
+                                        .wrapped
+                                } else {
+                                    line
+                                }
+                            })
+                            .collect();
+                        ToolExecutionResult {
+                            text: if lines.is_empty() {
+                                "No matching Routine reports.".to_owned()
+                            } else {
+                                lines.join("\n\n")
+                            },
+                            is_error: false,
+                            details: None,
+                        }
+                    }
+                    Err(_) => ToolExecutionResult {
+                        text: "Could not read Routine reports. Try again.".to_owned(),
+                        is_error: true,
+                        details: None,
+                    },
+                }
+            }
             "list_routines" => match routines.list_routines_for_bot(bot_id).await {
                 Ok(list) if list.is_empty() => ToolExecutionResult {
                     text: "This Bot has no standing routines configured yet.".to_owned(),
@@ -383,7 +453,7 @@ impl TurnEngine {
             result,
             memory_receipt: None,
             documents_updated: false,
-            tainted_output: false,
+            tainted_output,
         }
     }
 
@@ -433,8 +503,23 @@ impl TurnEngine {
         &self,
         kind: ConversationKind,
         reply: TurnReply,
+        routine_turn: bool,
     ) -> Vec<BrainToolSpec> {
         let mut specs = self.conversation_tools(kind);
+        if kind == ConversationKind::MAIN {
+            specs.push(BrainToolSpec {
+                name: "routine_read_reports".to_owned(),
+                description: "Read this Bot's ten most recent Routine reports, up to 8192 characters each. Optionally filter by exact Routine name.".to_owned(),
+                parameters: serde_json::json!({"type":"object","properties":{"name":{"type":"string"}},"additionalProperties":false}),
+            });
+        }
+        if routine_turn && kind.is_routine() {
+            specs.push(BrainToolSpec {
+                name: "routine_nothing_to_report".to_owned(),
+                description: "Call only when this Routine succeeded and there is nothing to report. Ends the turn without a message or notification.".to_owned(),
+                parameters: serde_json::json!({"type":"object","properties":{},"additionalProperties":false}),
+            });
+        }
         // A turn that may stay silent keeps all of them from the start, because a CLI reads its tools
         // once. What runs is decided at the call.
         if reply != TurnReply::Always {
@@ -448,10 +533,13 @@ impl TurnEngine {
             return vec![super::proposals::tool()];
         }
         let mut specs = builtin_tool_specs();
+        if kind.is_routine() {
+            specs.retain(|spec| !spec.name.starts_with("propose_routine_"));
+        }
         if self.ports.connectors.is_some() {
             specs.extend(connector_tool_specs());
         }
-        if kind != ConversationKind::Owner {
+        if kind.read_or_propose() {
             specs.retain(|spec| {
                 matches!(
                     spec.name.as_str(),
@@ -482,14 +570,14 @@ impl TurnEngine {
             .read_document(bot_id, "soul")
             .await?
             .unwrap_or_default();
-        let memory = if kind == ConversationKind::Owner {
+        let memory = if kind.read_or_propose() {
+            String::new()
+        } else {
             self.core
                 .files
                 .read_document(bot_id, "memory")
                 .await?
                 .unwrap_or_default()
-        } else {
-            String::new()
         };
         let mirror = self
             .core
@@ -500,6 +588,9 @@ impl TurnEngine {
         let after_seq = mirror.as_ref().map_or(0, |m| m.compacted_through_seq);
 
         let mut sys_sections = Vec::new();
+        if kind.is_routine() {
+            sys_sections.push(self.core.turn_store.routine_context(conversation).await?);
+        }
         if !soul.trim().is_empty() {
             sys_sections.push(format!("<soul>\n{}\n</soul>", soul.trim()));
         }
@@ -520,7 +611,7 @@ impl TurnEngine {
                 "<skill_catalog>\n{skill_catalog}\n</skill_catalog>"
             ));
         }
-        if kind == ConversationKind::Owner
+        if !kind.read_or_propose()
             && let Some(connectors) = &self.ports.connectors
         {
             sys_sections.push(format!(
@@ -585,6 +676,12 @@ impl TurnEngine {
                         "\"{name}\" did not run: the turn is no longer active."
                     )),
                 }
+            }
+            Err(err @ super::ToolRunError::RoutineConnection { started_at, .. }) => {
+                *parked = true;
+                self.finish_tool_run_error(bot_id, turn_id, started_at, None, &err)
+                    .await;
+                bridge_error(err.to_string())
             }
             Err(err) => bridge_error(err.to_string()),
         }

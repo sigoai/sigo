@@ -38,6 +38,8 @@ struct Account {
     events: Vec<Event>,
     replies: Vec<Delivery>,
     notices: Vec<Notice>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    reports: Vec<ReportPart>,
     groups: Vec<groups::SavedGroup>,
     cards: Vec<WorkingCard>,
 }
@@ -71,6 +73,16 @@ struct Event {
     turn: Option<TurnId>,
     /// What the Bot has not begun yet. The chat app does not send it again.
     work: Option<Work>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReportPart {
+    turn: TurnId,
+    conversation: ConversationId,
+    part: u32,
+    message: MessageId,
+    last: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -134,6 +146,7 @@ pub fn export(
                 events: Vec::new(),
                 replies: Vec::new(),
                 notices: Vec::new(),
+                reports: Vec::new(),
                 groups: Vec::new(),
                 cards: Vec::new(),
             })
@@ -191,6 +204,23 @@ fn read_records(
                 version: row.get(2)?,
                 message: row.get(3)?,
                 waits: row.get(4)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    account.reports = conn
+        .prepare(
+            "SELECT r.turn_id, r.conversation_id, r.part, r.message, r.last_part
+             FROM chatapp_routine_reports r
+             JOIN chatapp_accounts a ON a.id = r.account_id AND a.owner = r.owner
+             WHERE r.account_id = ?1 ORDER BY r.rowid",
+        )?
+        .query_map([&account.id], |row| {
+            Ok(ReportPart {
+                turn: sigo_store::row_id(row, 0)?,
+                conversation: sigo_store::row_id(row, 1)?,
+                part: row.get(2)?,
+                message: row.get(3)?,
+                last: row.get(4)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -275,6 +305,22 @@ fn import_account(conn: &Connection, bot: &BotId, account: &Account) -> Result<(
             "INSERT INTO chatapp_decision_notices (account_id, owner, source, card_id, version, message, waits)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![account.id, owner, notice.source, notice.card.as_str(), notice.version, notice.message, notice.waits],
+        )?;
+    }
+    for report in &account.reports {
+        conn.execute(
+            "INSERT INTO chatapp_routine_reports
+             (account_id, owner, turn_id, conversation_id, part, message, last_part)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                account.id,
+                owner,
+                report.turn.as_str(),
+                report.conversation.as_str(),
+                report.part,
+                report.message,
+                report.last
+            ],
         )?;
     }
     for event in &account.events {

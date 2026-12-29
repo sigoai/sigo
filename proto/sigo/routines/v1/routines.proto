@@ -120,7 +120,8 @@ message RoutineSummary {
   string name = 4;
   string instructions = 5;
   RoutineTrigger trigger = 6;
-  string model_slot = 7;
+  reserved 7;
+  reserved "model_slot";
   bool enabled = 8;
   int64 cooldown_ms = 9 [jstype = JS_NUMBER];
   bool has_last_notified_at = 10;
@@ -136,22 +137,46 @@ message RoutineSummary {
   // Why Sigo turned the Routine off, and what the owner does next. A new trigger clears it.
   bool has_disabled_reason = 20;
   string disabled_reason = 21;
+  bool can_enable = 22;
 }
 
-message RoutineOutputRecord {
+message RoutineHit {
   string id = 1;
   string routine_id = 2;
   string bot_id = 3;
-  bool has_turn_id = 4;
+  string conversation_id = 4;
   string turn_id = 5;
   string trigger_kind = 6;
   string trigger_summary = 7;
-  string output_text = 8;
-  string model_slot = 9;
+  int64 scheduled_for = 8 [jstype = JS_NUMBER];
+  bool manual = 9;
   bool tainted = 10;
-  bool has_push_suppressed_reason = 11;
-  string push_suppressed_reason = 12;
-  int64 created_at = 13 [jstype = JS_NUMBER];
+  string push_suppressed_reason = 11;
+  int64 created_at = 12 [jstype = JS_NUMBER];
+  int64 finished_at = 13 [jstype = JS_NUMBER];
+  oneof state {
+    bool working = 14;
+    RoutineWaitReason waiting = 15;
+    string reported = 16;
+    bool nothing_to_report = 17;
+    RoutineFailure failed = 18;
+    bool superseded = 19;
+  }
+}
+
+enum RoutineWaitReason {
+  ROUTINE_WAIT_REASON_UNSPECIFIED = 0;
+  ROUTINE_WAIT_REASON_MODEL = 1;
+  ROUTINE_WAIT_REASON_CAPACITY = 2;
+  ROUTINE_WAIT_REASON_PAUSED = 3;
+  ROUTINE_WAIT_REASON_OFFLINE = 4;
+  ROUTINE_WAIT_REASON_DECISION = 5;
+  ROUTINE_WAIT_REASON_QUOTA = 6;
+}
+
+message RoutineFailure {
+  string reason = 1;
+  string next_step = 2;
 }
 
 message SealedWebhookBox {
@@ -185,7 +210,10 @@ message GetRoutineRequest {
 
 message GetRoutineResponse {
   RoutineSummary routine = 1;
-  repeated RoutineOutputRecord outputs = 2;
+  reserved 2;
+  repeated RoutineHit hits = 3;
+  // Present only when Start now can reuse the last verified or unsigned call.
+  optional int64 replayable_webhook_at = 4 [jstype = JS_NUMBER];
 }
 
 message CreateRoutineRequest {
@@ -193,7 +221,8 @@ message CreateRoutineRequest {
   string name = 2;
   string instructions = 3;
   RoutineTriggerInput trigger = 4;
-  string model_slot = 5;
+  reserved 5;
+  reserved "model_slot";
   bool has_enabled = 6;
   bool enabled = 7;
   bool has_cooldown_ms = 8;
@@ -214,8 +243,10 @@ message UpdateRoutineRequest {
   bool has_instructions = 6;
   string instructions = 7;
   RoutineTriggerInput trigger = 8;
-  bool has_model_slot = 9;
-  string model_slot = 10;
+  reserved 9;
+  reserved "has_model_slot";
+  reserved 10;
+  reserved "model_slot";
   bool has_enabled = 11;
   bool enabled = 12;
   bool has_cooldown_ms = 13;
@@ -259,7 +290,8 @@ message RunRoutineNowResponse {
   bool executed = 1;
   bool queued = 2;
   string turn_id = 3;
-  RoutineOutputRecord output = 4;
+  reserved 4;
+  RoutineHit hit = 6;
   string reason = 5;
 }
 

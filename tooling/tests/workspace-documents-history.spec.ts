@@ -151,16 +151,66 @@ test("Document history, live restore and Undo", async ({ browser }) => {
     await page.keyboard.type(" Revised.");
     await expect(body(peer)).toContainText("Revised.");
     await expect(title(peer)).toContainText("draft");
+    const rail = page.getByRole("complementary", { name: "Comments" });
+    const commentsButton = page.getByRole("button", { name: "Comments, 1 open" });
+    const closeHistory = versions(page).getByRole("button", { name: "Close earlier versions" });
+    await body(page)
+      .locator("p")
+      .first()
+      .dblclick({ position: { x: 12, y: 10 } });
+    const comment = page.getByRole("button", { name: "Comment", exact: true });
+    await comment.click();
+    await rail.getByRole("textbox", { name: "Add a comment" }).pressSequentially("Still valid?");
+    await comment.click();
+    await expect(body(peer).locator('[role="mark"]')).toHaveText("Checks");
+    await body(page).getByText("Release notes").click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Later addition");
+    await body(page)
+      .locator("p")
+      .last()
+      .dblclick({ position: { x: 12, y: 10 } });
+    await comment.click();
+    await rail.getByRole("textbox", { name: "Add a comment" }).pressSequentially("Approved");
+    await comment.click();
+    await rail
+      .getByRole("region")
+      .filter({ hasText: "Approved" })
+      .getByRole("button", { name: "Resolve thread" })
+      .click();
+    const peerRail = peer.getByRole("complementary", { name: "Comments" });
+    const showResolved = async () => {
+      await expect(peerRail.getByRole("region")).toHaveCount(1);
+      await expect(peerRail).toContainText("Still valid?");
+      await peerRail.getByRole("button", { name: "Resolved", exact: true }).click();
+      await expect(peerRail.getByRole("region")).toHaveCount(1);
+      await expect(peerRail).toContainText("Approved");
+      await expect(peerRail.getByRole("button", { name: "Reopen thread" })).toBeVisible();
+    };
+    const showOpen = () => peerRail.getByRole("button", { name: "Open", exact: true }).click();
+    await commentsButton.click();
+    await openVersions(page);
+    await closeHistory.click();
+    await expect(rail).toHaveCount(0);
+    await commentsButton.click();
+    const reply = rail.getByRole("textbox", { name: "Reply" });
+    await reply.pressSequentially("Not sent yet");
     await body(peer).getByText("Release notes").click();
     await peer.keyboard.press("End");
     await openVersions(page);
     await expect(versions(page).getByText("Now", { exact: true })).toBeVisible();
+    await expect(commentsButton).toHaveAttribute("aria-pressed", "false");
+    await expect(rail).toHaveCount(0);
+    await expect(body(page).locator('[role="mark"]')).toHaveCount(0);
     await selectFirst(page);
     const preview = page.getByRole("document", { name: "Version preview" });
     await expect(preview).toHaveAttribute("contenteditable", "false");
     await expect(preview.getByRole("heading", { level: 1 })).toHaveText("Checkout runbook");
     await expect(preview).toContainText("Checks pass on staging.");
     await expect(preview).not.toContainText("Revised.");
+    await expect(preview.locator('[role="mark"]')).toHaveCount(0);
+    await expect(rail).toHaveCount(0);
     await captureDocumentDesign(page, "history");
     await page.route("**/revisions/*/restore", (route) => route.fulfill({ status: 500 }), {
       times: 1,
@@ -192,6 +242,11 @@ test("Document history, live restore and Undo", async ({ browser }) => {
     }
     await expect(heading).toHaveAttribute("data-blockid", blockId);
     await expect(body(page)).toContainText("Release notes retained");
+    await expect(body(peer).locator('[role="mark"]')).toHaveText("Checks");
+    await showResolved();
+    await expect(peerRail.locator("s")).toHaveText("Later");
+    await expect(body(peer).locator('[role="mark"]')).toHaveCount(0);
+    await showOpen();
     await expect(title(page)).toHaveText("Checkout runbook");
     await expect(page.getByRole("treeitem", { name: /Checkout runbook/ }).last()).toHaveAttribute(
       "aria-selected",
@@ -206,11 +261,24 @@ test("Document history, live restore and Undo", async ({ browser }) => {
       projectId,
     });
     await page.route("**/revisions/*/restore", (route) => route.abort(), { times: 1 });
-    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await page
+      .getByRole("region", { name: "Document editor" })
+      .getByRole("button", { name: "Undo", exact: true })
+      .click();
     await expect(page.getByText(/Undo was not confirmed/)).toBeVisible();
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     await expect(title(peer)).toContainText("draft");
     await expect(body(peer)).toContainText("Revised.");
+    await expect(body(peer).locator('[role="mark"]')).toHaveText("Checks");
+    await showResolved();
+    await expect(body(peer).locator('[role="mark"]')).toHaveText("Later");
+    await showOpen();
+    await closeHistory.click();
+    await expect(commentsButton).toHaveAttribute("aria-pressed", "true");
+    await expect(rail).toContainText("Still valid?");
+    await expect(reply).toHaveText("Not sent yet");
+    await expect(body(page).locator('[role="mark"]')).toHaveText("Checks");
+    await openVersions(page);
     await openVersions(peer);
     const latest = versions(page).getByRole("listitem").nth(1);
     await latest.hover();

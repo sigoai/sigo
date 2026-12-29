@@ -87,5 +87,11 @@ export const WORKSPACE_STORE_KERNEL_MIGRATIONS: NamespaceMigrationSet = {
     { version: 8, ...dropHistoryBeforeContract(3) },
     { version: 9, name: "add_change_never_shared", sql: syncSql.addChangeNeverShared },
     { version: 10, ...dropHistoryBeforeContract(4) },
+    { version: 11, ...dropHistoryBeforeContract(5) },
+    {
+      version: 12,
+      name: "move_comment_alarm",
+      sql: "UPDATE ws_alarms SET owner='comments:forget' WHERE owner='task-comments:forget';",
+    },
   ],
 };

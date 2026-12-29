@@ -1,3 +1,4 @@
+import { documentCommentAnchorSchema, type DocumentCommentAnchor } from "@sigo/comments/contract";
 import { createPersistedStore, type PersistedStore, type SyncKeyValueStorage } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import { uuidv7 } from "@sigo/workspaces/contract";
@@ -18,17 +19,17 @@ import { localPreferenceStorage } from "../preferences/local-preference-storage.
 const TASK_COMMENT_DRAFTS_PREFIX = "sigo:task-comment-drafts:v1:";
 
 /** The field a draft belongs to: a new comment on a Task, a reply to a thread, or the edit of a comment. */
-export type TaskCommentDraftTarget = `${"task" | "thread" | "comment"}:${string}`;
+export type TaskCommentDraftTarget = `${"document" | "task" | "thread" | "comment"}:${string}`;
 
 /** What a field is about. Its target is the name of its draft. */
 export function readDraftTarget(target: string): {
-  readonly kind: "task" | "thread" | "comment";
+  readonly kind: "document" | "task" | "thread" | "comment";
   readonly id: string;
 } {
   const separator = target.indexOf(":");
   const kind = target.slice(0, separator);
   return {
-    kind: kind === "task" || kind === "thread" ? kind : "comment",
+    kind: kind === "document" || kind === "task" || kind === "thread" ? kind : "comment",
     id: target.slice(separator + 1),
   };
 }
@@ -37,7 +38,8 @@ const draftSchema = z.object({
   /** Names the change that the text becomes, and the comment when it is a new one. */
   id: z.string().min(1),
   taskId: z.string().min(1),
-  text: z.string().min(1),
+  text: z.string(),
+  anchor: documentCommentAnchorSchema.optional(),
   /** Text that came back because it was not posted. It stands before what was typed since. */
   returned: z
     .object({
@@ -54,23 +56,57 @@ export type TaskCommentDraft = z.infer<typeof draftSchema>;
 
 const sendingSchema = z.object({
   id: z.string().min(1),
-  target: z.templateLiteral([z.enum(["task", "thread", "comment"]), ":", z.string()]),
+  target: z.templateLiteral([z.enum(["document", "task", "thread", "comment"]), ":", z.string()]),
   taskId: z.string().min(1),
   text: z.string().min(1),
+  anchor: documentCommentAnchorSchema.optional(),
+  document: z.literal(true).optional(),
 });
 /** A text that has left its field and is not known to be in the outbox yet. */
 export type SendingTaskComment = Readonly<z.infer<typeof sendingSchema>>;
 
-const storedSchema = z.object({
-  drafts: z.record(z.string(), draftSchema),
-  sending: z.array(sendingSchema),
+const documentDraftSchema = z.object({
+  id: z.string().min(1),
+  anchor: documentCommentAnchorSchema,
+  text: z.string(),
+  threadId: z.string().optional(),
+  problem: z.string().optional(),
 });
+
+const documentCommentsSchema = z.object({
+  open: z.boolean().optional(),
+  drafts: z.array(documentDraftSchema).optional(),
+});
+export type LocalDocumentComments = z.infer<typeof documentCommentsSchema>;
+const storedSchema = z
+  .object({
+    documents: z.record(z.string(), documentCommentsSchema).optional(),
+    drafts: z.record(z.string(), draftSchema),
+    sending: z.array(sendingSchema),
+  })
+  .transform((value) => {
+    // Move earlier Document drafts to the same fields as Task replies and edits.
+    for (const [taskId, local] of Object.entries(value.documents ?? {})) {
+      for (const { id, anchor, text, threadId, problem } of local.drafts ?? []) {
+        value.drafts[threadId ? `thread:${threadId}` : `document:${id}`] = {
+          id,
+          taskId,
+          text,
+          ...(!threadId && { anchor }),
+          ...(problem && { returned: { problem, mutationIds: [], length: text.length } }),
+        };
+      }
+      delete local.drafts;
+    }
+    return value;
+  });
 type StoredTaskComments = z.infer<typeof storedSchema>;
 export type TaskCommentDrafts = Readonly<Record<string, TaskCommentDraft>>;
 
 const NOTHING: StoredTaskComments = { drafts: {}, sending: [] };
 
 export interface ReturnedTaskComment {
+  readonly anchor?: DocumentCommentAnchor | undefined;
   readonly mutationId: string;
   readonly target: TaskCommentDraftTarget;
   readonly taskId: string;
@@ -91,11 +127,21 @@ export interface TaskCommentDraftStore extends Pick<
   /** The files on their way to a field. A draft has them once they are at the Service. */
   readonly uploads: CommentUploads;
   /** Keeps what a field holds. Empty text removes the draft. */
-  write(target: TaskCommentDraftTarget, taskId: string, text: string): void;
+  write(
+    target: TaskCommentDraftTarget,
+    taskId: string,
+    text: string,
+    anchor?: DocumentCommentAnchor,
+  ): void;
   /** Lets go of a draft, whatever field it had. */
   discard(target: string): void;
   /** Empties a field in the same write that keeps its text until `sent`. */
-  send(target: TaskCommentDraftTarget, taskId: string, text: string): SendingTaskComment;
+  send(
+    target: TaskCommentDraftTarget,
+    taskId: string,
+    text: string,
+    document?: true,
+  ): SendingTaskComment;
   /** The outbox has the text now. */
   sent(id: string): void;
   /** What an earlier start of Sigo did not see reach the outbox, in the order it was written. */
@@ -140,6 +186,26 @@ function persistedDrafts(scope: TaskCommentDraftScope): {
   return { name, store };
 }
 
+/** Starts remain local until the first comment has been queued. */
+export function documentCommentDrafts(scope: TaskCommentDraftScope, documentId: string) {
+  const { store } = persistedDrafts(scope);
+  const empty: LocalDocumentComments = {};
+  return {
+    getState: () => store.getState().documents?.[documentId] ?? empty,
+    getInitialState: () => store.getInitialState().documents?.[documentId] ?? empty,
+    subscribe: (listener: () => void) => store.subscribe(listener),
+    update(change: (current: LocalDocumentComments) => LocalDocumentComments) {
+      store.update((before) => ({
+        ...before,
+        documents: {
+          ...before.documents,
+          [documentId]: change(before.documents?.[documentId] ?? empty),
+        },
+      }));
+    },
+  };
+}
+
 /** Whether the device itself has the text, and not only this page. */
 function isStored(name: string, target: TaskCommentDraftTarget, mutationId: string): boolean {
   try {
@@ -154,7 +220,7 @@ function isStored(name: string, target: TaskCommentDraftTarget, mutationId: stri
 
 function withReturned(
   before: TaskCommentDraft | undefined,
-  { mutationId, taskId, text, problem }: ReturnedTaskComment,
+  { mutationId, taskId, text, problem, anchor }: ReturnedTaskComment,
 ): TaskCommentDraft {
   // The files of both stay the last lines of the draft.
   const back = splitCommentAttachments(text);
@@ -163,6 +229,7 @@ function withReturned(
   const typed = held.text.slice(earlier.length).replace(/^\n+/, "");
   const returned = [earlier, back.text].filter(Boolean).join("\n\n");
   return {
+    ...(anchor && { anchor }),
     id: before?.id ?? uuidv7(),
     taskId,
     text: joinCommentAttachments([returned, typed].filter(Boolean).join("\n\n"), [
@@ -199,7 +266,9 @@ export function taskCommentDrafts(scope: TaskCommentDraftScope): TaskCommentDraf
   const uploads = uploadsOf.get(name) ?? createCommentUploads();
   uploadsOf.set(name, uploads);
   function keep(next: StoredTaskComments): void {
-    if (Object.keys(next.drafts).length > 0 || next.sending.length > 0) store.setState(next);
+    const documents = store.getState().documents;
+    if (documents || Object.keys(next.drafts).length > 0 || next.sending.length > 0)
+      store.setState({ ...next, ...(documents && { documents }) });
     else store.clear();
   }
   function discard(target: string): void {
@@ -213,18 +282,37 @@ export function taskCommentDrafts(scope: TaskCommentDraftScope): TaskCommentDraf
     getInitialState: () => store.getInitialState().drafts,
     subscribe: (listener) =>
       store.subscribe((state, before) => listener(state.drafts, before.drafts)),
-    write(target, taskId, text) {
+    write(target, taskId, text, start) {
       const { drafts, sending } = store.getState();
       const { [target]: before, ...others } = drafts;
-      if ((before?.text ?? "") === text) return;
-      if (text) keep({ drafts: { ...others, [target]: withTyped(before, taskId, text) }, sending });
+      if (!start && (before?.text ?? "") === text) return;
+      const anchor = start ?? before?.anchor;
+      if (text || anchor)
+        keep({
+          drafts: {
+            ...others,
+            [target]: {
+              ...withTyped(before, taskId, text),
+              ...(anchor && { anchor }),
+              ...(start && { id: readDraftTarget(target).id }),
+            },
+          },
+          sending,
+        });
       else discard(target);
     },
     discard,
-    send(target, taskId, text) {
+    send(target, taskId, text, document) {
       const { drafts, sending } = store.getState();
       const { [target]: before, ...others } = drafts;
-      const comment = { id: before?.id ?? uuidv7(), target, taskId, text };
+      const comment = {
+        id: before?.id ?? uuidv7(),
+        target,
+        taskId,
+        text,
+        ...(document && { document }),
+        ...(before?.anchor && { anchor: before.anchor }),
+      };
       keep({ drafts: others, sending: [...sending, comment] });
       return comment;
     },

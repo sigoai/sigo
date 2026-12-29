@@ -69,7 +69,6 @@ const SAMPLE_ROUTINE_PROTO = {
       },
     },
   },
-  modelSlot: "routineCheap",
   enabled: true,
   cooldownMs: 300_000,
   hasLastNotifiedAt: false,
@@ -94,20 +93,22 @@ describe("proto-routines client", () => {
       nextScheduledWakeAt: 1_700_000_060_000,
     }));
     server.handleUnary(RoutinesService.method.getRoutine, () => ({
+      replayableWebhookAt: 1_700_000_000_000,
       routine: SAMPLE_ROUTINE_PROTO,
-      outputs: [
+      hits: [
         {
           id: "rout_112233445566",
           routineId: SAMPLE_ROUTINE_PROTO.id,
           botId: SAMPLE_ROUTINE_PROTO.botId,
-          hasTurnId: true,
+          conversationId: "conv_routine",
+          scheduledFor: 1_700_000_010_000,
+          manual: true,
+          finishedAt: 1_700_000_011_000,
           turnId: "turn_aabbccddeeff",
           triggerKind: "schedule",
           triggerSummary: "Manual trigger",
-          outputText: "All green",
-          modelSlot: "routineCheap",
+          state: { case: "reported", value: "All green" },
           tainted: false,
-          hasPushSuppressedReason: false,
           pushSuppressedReason: "",
           createdAt: 1_700_000_010_000,
         },
@@ -180,7 +181,10 @@ describe("proto-routines client", () => {
       const detail = await getRoutine(rpc, {
         routineId: SAMPLE_ROUTINE_PROTO.id,
       });
-      expect(detail).toMatchObject({ outputs: [{ id: "rout_112233445566" }] });
+      expect(detail).toHaveProperty("replayableWebhookAt", 1_700_000_000_000);
+      expect(detail).toMatchObject({
+        hits: [{ id: "rout_112233445566", state: { kind: "reported", report: "All green" } }],
+      });
 
       const created = await createRoutine(rpc, {
         botId: SAMPLE_ROUTINE_PROTO.botId,

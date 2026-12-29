@@ -1,6 +1,7 @@
 // SQLite generation compaction and room-stats transaction helpers for CollabRoomStorage (server.ts).
-import type { SqliteExecutor } from "@sigo/sqlite-store";
+import type { SqliteExecutor, SqliteStore } from "@sigo/sqlite-store";
 import * as Y from "yjs";
+import { z } from "zod";
 
 import { COLLAB_SCHEMA_VERSION } from "./block-ids.ts";
 import {
@@ -17,6 +18,38 @@ import {
   writeMeta,
 } from "./server-schema.ts";
 
+const endpoints = z.object({ start: z.string(), end: z.string() });
+export class CommentRebindStorage {
+  private readonly store: SqliteStore;
+
+  constructor(store: SqliteStore) {
+    this.store = store;
+  }
+
+  /** Keep only the new endpoints until WorkspaceStore sees the new generation.
+   * Per-thread rows keep long discussions below the SQLite row size limit. */
+  replace(entries: readonly { id: string; anchor: { start: string; end: string } }[]): void {
+    this.store.transaction((tx) => {
+      tx.run("DELETE FROM collab_meta WHERE key GLOB 'comment_rebind:*'");
+      for (const {
+        id,
+        anchor: { start, end },
+      } of entries)
+        writeMeta(tx, `comment_rebind:${id}`, JSON.stringify({ start, end }));
+    });
+  }
+
+  read(): ReadonlyMap<string, { start: string; end: string }> {
+    const result = new Map<string, { start: string; end: string }>();
+    for (const row of this.store.all(
+      "SELECT key,value FROM collab_meta WHERE key GLOB 'comment_rebind:*'",
+    )) {
+      const id = z.string().parse(row["key"]).slice("comment_rebind:".length);
+      result.set(id, endpoints.parse(JSON.parse(z.string().parse(row["value"]))));
+    }
+    return result;
+  }
+}
 export function readGenerationMeta(tx: SqliteExecutor): number {
   return Math.max(
     COLLAB_INITIAL_GENERATION,

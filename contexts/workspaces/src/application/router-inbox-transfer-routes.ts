@@ -33,12 +33,7 @@ export const inboxAndTransferRoutes: Pick<
 > = {
   inbox: {
     list: authed.inbox.list.handler(({ context }) =>
-      listAccountWorkspaceInbox(
-        context.db,
-        { memberProfiles: context.memberProfiles, entitlement: context.entitlement },
-        context.accountId,
-        context.now(),
-      ),
+      listAccountWorkspaceInbox(context.db, context, context.accountId, context.now()),
     ),
     markNotificationRead: authed.inbox.markNotificationRead.handler(
       async ({ input, context, errors }) => {

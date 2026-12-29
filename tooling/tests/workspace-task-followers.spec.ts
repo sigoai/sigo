@@ -1,10 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import {
-  CREATE_TASK_MUTATION,
-  POST_TASK_COMMENT_MUTATION,
-  UPDATE_TASK_MUTATION,
-} from "../../contexts/tasks/src/contract.ts";
+import { POST_COMMENT_MUTATION } from "../../contexts/comments/src/contract.ts";
+import { CREATE_TASK_MUTATION, UPDATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import {
   projectMod,
@@ -95,9 +92,9 @@ test("people who have to do with a Task follow it until they say otherwise", asy
       id: "pay-click",
       assignee: { kind: "member", accountId: mei },
     });
-    await sender(fixture, fixture.member)(POST_TASK_COMMENT_MUTATION, {
+    await sender(fixture, fixture.member)(POST_COMMENT_MUTATION, {
       id: "last",
-      taskId: "pay-click",
+      subject: { kind: "task", id: "pay-click" },
       body: "It is WebKit.",
     });
     await expect(activity(member).getByRole("article").last()).toContainText("It is WebKit.");

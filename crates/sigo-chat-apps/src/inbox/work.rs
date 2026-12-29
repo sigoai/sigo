@@ -3,10 +3,7 @@
 
 use std::{collections::HashSet, time::Duration};
 
-use sigo_types::{
-    error::{ErrorKind, codes},
-    id::ConversationId,
-};
+use sigo_types::error::{ErrorKind, codes};
 
 use super::{PAUSED, TOO_LONG, Words, Work, direct_is_fresh, group_is_fresh, operation};
 #[cfg(feature = "test-support")]
@@ -184,26 +181,27 @@ impl Context {
         now: i64,
     ) -> Result<()> {
         let operation = operation(connection, event)?;
+        let owner = self
+            .store
+            .owner(connection.id.clone())
+            .await?
+            .ok_or(Error::Missing)?;
+        let conversation = self.quoted_report(connection, &owner, words).await?;
         if !direct_is_fresh(words.sent_at_ms, now) {
             // Too late to begin, but a turn that began before a crash still has its reply.
-            let conversation = ConversationId::owner(&connection.bot);
             let begun = self
                 .host
-                .recover_turn(&connection.bot, &conversation, &operation)
+                .recover_turn(&connection.bot, conversation.as_ref(), &operation)
                 .await?;
             return match begun {
                 Some(turn) => self.store.begun(&connection.id, event, turn).await,
                 None => self.store.finish(&connection.id, event).await,
             };
         }
-        let owner = self
-            .store
-            .owner(connection.id.clone())
-            .await?
-            .ok_or(Error::Missing)?;
-        if self
-            .reply_to_notice(connection, event, words, &owner)
-            .await?
+        if conversation.is_none()
+            && self
+                .reply_to_notice(connection, event, words, &owner)
+                .await?
         {
             return Ok(());
         }
@@ -218,7 +216,11 @@ impl Context {
                 connection.app,
                 operation,
                 &words.text,
-                words.forwarded,
+                match &conversation {
+                    Some(id) => crate::DirectSource::Report(id),
+                    None if words.forwarded => crate::DirectSource::Forwarded,
+                    None => crate::DirectSource::Owner,
+                },
             )
             .await;
         let declined = match sent {
@@ -232,6 +234,9 @@ impl Context {
                 "This Bot needs a model. Check Models in Sigo and send your message again."
             }
             // The Bot will never take it, so trying again would hold up the next messages.
+            Err(error) if conversation.is_some() && error.code == codes::INVALID_REQUEST => {
+                "Open Sigo to check whether this Routine conversation is still available."
+            }
             Err(error) if error.kind == ErrorKind::InvalidArgument => TOO_LONG,
             Err(error) => return Err(Error::Bot(error.kind)),
         };

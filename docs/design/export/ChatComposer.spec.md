@@ -3,7 +3,7 @@
 # Component · ChatComposer chat composer (ChatComposer)
 
 - Source: [ChatComposer.dc.html](../ChatComposer.dc.html)
-- Source hash: `sha256:3491569b1a8ca23c`
+- Source hash: `sha256:4d3c61dfd22551e7`
 - Page title: Component · Chat message field
 - Group: Shared components
 - Preview size: 640 × 380
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `agent` | enum | claude / codex / agy | "claude" |
-| `state` | enum | idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / mentionBot / command / commandMore / commandFilter / commandLoading / commandNone / commandFailed / skill / skillFilter / model / effort / permissions / settingFailed / limits / limitNear | "idle" |
+| `state` | enum | idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / mentionBot / plusBot / command / commandMore / commandFilter / commandLoading / commandNone / commandFailed / skill / skillFilter / model / effort / permissions / settingFailed / limits / limitNear | "idle" |
 | `bare` | data | — | — |
 | `who` | data | — | — |
 | `placeholder` | data | — | — |
@@ -25,6 +25,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `text` | data | — | — |
 | `part` | data | — | — |
 | `ticked` | data | — | — |
+| `attached` | data | — | — |
 | `textSize` | data | — | — |
 | `limit` | data | — | — |
 
@@ -47,6 +48,7 @@ Manifest records (`docs/design/manifest.json`):
 | agent=codex, state=commandMore | desktop | partial | 0 |
 | agent=codex, state=permissions | desktop | not-started | 0 |
 | agent=agy, state=idle / model / effort / limits | desktop | partial | 0 |
+| agent=claude, state=plusBot | desktop | not-started | 0 |
 | state=mentionBot | desktop | not-started | 0 |
 | state=mentionBot | web | not-started | 0 |
 
@@ -120,6 +122,8 @@ State screenshots (run `pnpm design:render ChatComposer` into `docs/design/expor
 | agent=agy, state=effort | light | `ChatComposer/agent-agy__state-effort.light.png` |
 | agent=agy, state=limits | dark | `ChatComposer/agent-agy__state-limits.dark.png` |
 | agent=agy, state=limits | light | `ChatComposer/agent-agy__state-limits.light.png` |
+| agent=claude, state=plusBot | dark | `ChatComposer/agent-claude__state-plusBot.dark.png` |
+| agent=claude, state=plusBot | light | `ChatComposer/agent-claude__state-plusBot.light.png` |
 | state=mentionBot | dark | `ChatComposer/state-mentionBot.dark.png` |
 | state=mentionBot | light | `ChatComposer/state-mentionBot.light.png` |
 
@@ -225,6 +229,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Add image…”
 - “M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 16l5-5 5 5 3-3 5 5”
 - “Add file”
+- “Add file…”
 - “Files matching keymap”
 - “Bots and Tasks”
 - “PR acceptance”

@@ -4,7 +4,7 @@ status: accepted
 
 # Connectors: Shared Sign-ins, a Catalog of Remote MCP Servers, and Tools Found on Demand
 
-Date: 2026-12-26. Accepted by the owner on 2026-12-26, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Built by SIGO-1351, except that no Routine meets a broken connection yet (see `Open`). Amends [ADR-0031](./0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md) (what the `connectors` context holds) and [ADR-0046](./0046-feature-plans-own-models-and-one-billing-channel.md) (what the MCP server limit counts). Keeps [ADR-0030](./0030-container-unified-bot-runtime-and-zero-knowledge-cloud-environments.md): tokens live only on the computer.
+Date: 2026-12-26. Accepted by the owner on 2026-12-26, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Built by SIGO-1351. SIGO-1463 added notifications for a broken connection during a Routine turn. Amends [ADR-0031](./0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md) (what the `connectors` context holds) and [ADR-0046](./0046-feature-plans-own-models-and-one-billing-channel.md) (what the MCP server limit counts). Keeps [ADR-0030](./0030-container-unified-bot-runtime-and-zero-knowledge-cloud-environments.md): tokens live only on the computer.
 
 A Bot can use GitHub, Linear, Sentry and Slack through tools written by hand in `sigo-connectors`, and remote MCP servers the owner adds by address. Read on 2026-12-26, the code has three faults:
 
@@ -187,9 +187,12 @@ The first services tried are those the owner has accounts for: GitHub, Linear, S
 - **A GitHub OAuth App.** Rejected: one scope opens every repository of the account, and GitHub recommends a GitHub App for this.
 - **GitHub through the `gh` on the computer**. Rejected: it exists only where the owner installed and signed in to it, and it is outside the grant and the policy.
 
+## Routine connection failures
+
+The initial Routine turn runs unattended. Missing access ends the hit with the service name and a next step in Connectors. This follows the same once-per-Routine notification window of 24 hours as model failures ([ADR-0122](./0122-a-routine-hit-starts-its-own-conversation.md)). An owner message still waits on its connection card.
+
 ## Open
 
-- **A Routine does not run its Bot.** Found on 2026-12-27 (SIGO-1363): `sigo-routines` records an output for each hit and starts no turn, so nothing of a Routine can meet a broken connection, and the push once in 24 hours is not built. It belongs to the work that lets a Routine run a turn, decided in [ADR-0122](./0122-a-routine-hit-starts-its-own-conversation.md).
 - **Tried with a fake service only:** the redirect through the account service (SIGO-1356).
 - **Tried with the owner on 2026-12-26 (SIGO-1367):** GitHub's MCP server takes a token from the device flow of a GitHub App, also after a refresh without a client secret. A refresh ends the old access token at once.
 - **Tried with the owner on 2026-12-26 (SIGO-1366):** Sentry, Notion, Vercel and Cloudflare sign in through the account service with a registration of their own and no code for one service. Each listed its tools and answered one read-only call.

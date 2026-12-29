@@ -1,20 +1,19 @@
 import {
   DEFAULT_CONDITION_POLL_INTERVAL_MS,
   DEFAULT_ROUTINE_COOLDOWN_MS,
+  MIN_SCHEDULE_MINUTES,
   type ConditionOperator,
   type RepositoryConditionMetric,
-  type RoutineModelSlot,
   type RoutineSummary,
   type RoutineTriggerInput,
   type RoutineTriggerKind,
 } from "@sigo/routines/contract";
-
 import {
   localOffsetMinutes,
   presetToUtcCron,
   utcCronToPreset,
   type SchedulePreset,
-} from "./routine-schedule.ts";
+} from "@sigo/routines/headless";
 
 /** How a schedule repeats in the form: a local-time preset, an interval, or a raw UTC cron. */
 export type RoutineRepeat = SchedulePreset | "interval" | "cron";
@@ -37,9 +36,9 @@ export interface RoutineFormState {
   readonly threshold: string;
   readonly rearmThreshold: string;
   readonly pollIntervalSeconds: string;
+  readonly hasHmacSecret: boolean;
   readonly hmacHeader: string;
   readonly hmacSecret: string;
-  readonly modelSlot: RoutineModelSlot;
   readonly cooldownMinutes: string;
 }
 
@@ -59,9 +58,9 @@ export function defaultFormState(): RoutineFormState {
     threshold: "5",
     rearmThreshold: "",
     pollIntervalSeconds: String(DEFAULT_CONDITION_POLL_INTERVAL_MS / 1000),
+    hasHmacSecret: false,
     hmacHeader: "x-hub-signature-256",
     hmacSecret: "",
-    modelSlot: "routineCheap",
     cooldownMinutes: String(DEFAULT_ROUTINE_COOLDOWN_MS / 60_000),
   };
 }
@@ -78,7 +77,6 @@ export function formStateFromRoutine(
     editingVersion: routine.version,
     name: routine.name,
     instructions: routine.instructions,
-    modelSlot: routine.modelSlot,
     cooldownMinutes: String(Math.round(routine.cooldownMs / 60_000)),
   };
 
@@ -93,9 +91,7 @@ export function formStateFromRoutine(
       repeat: routine.trigger.scheduleKind === "interval" ? "interval" : (preset?.preset ?? "cron"),
       time: preset?.time ?? base.time,
       cron,
-      intervalMinutes: String(
-        Math.max(1, Math.round((routine.trigger.intervalMs ?? 3_600_000) / 60_000)),
-      ),
+      intervalMinutes: String((routine.trigger.intervalMs ?? 3_600_000) / 60_000),
     };
   }
   if (routine.trigger.kind === "condition") {
@@ -114,6 +110,7 @@ export function formStateFromRoutine(
   return {
     ...baseWithCommon,
     triggerKind: "webhook",
+    hasHmacSecret: routine.trigger.hasHmacSecret,
     hmacHeader: routine.trigger.hmacHeader ?? base.hmacHeader,
     hmacSecret: "",
   };
@@ -133,7 +130,7 @@ export function buildTriggerFromForm(
       return { kind: "schedule", scheduleKind: "cron", cron, timezone: "UTC" };
     }
     const mins = Number(form.intervalMinutes);
-    if (!Number.isFinite(mins) || mins <= 0) return null;
+    if (!Number.isFinite(mins) || mins < MIN_SCHEDULE_MINUTES) return null;
     return { kind: "schedule", scheduleKind: "interval", intervalMs: Math.round(mins * 60_000) };
   }
 

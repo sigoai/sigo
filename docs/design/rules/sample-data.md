@@ -50,6 +50,10 @@ All boards show **one** person's day, so two boards can be put side by side and 
 - In Lark, zio-314 asks `Why did some receipts arrive twice on Friday?` in the direct chat: 37 of 1,204 on Friday, December 18. Mei asks `Which test covers the Safari button?` in `Payments team`. Priya writes to Iris and is told `This Bot is private.`
 - Iris asks in Lark: `How far back should I look for double receipts?` with `Only Friday` and `The last 30 days`.
 
+## Images and files sent to Iris
+
+`safari-pay.png` (1440 × 900, 412 KB), `safari-console.png` and `chrome-pay.png` with `People can’t pay in Safari. Can you look?`. `receipts-december.csv` (1.2 MB) with `Which of these arrived twice?`: 37 of 1,204. Not added: `pay-click.mov`, a video, and `safari-trace.zip`, over 20 MB. In `#eng (Telegram)`, Mei sends `payout-export.png` and zio-314 `payouts-november.csv` (1.2 MB).
+
 ## Routines of Iris
 
 They need connectors, so where a board shows them Iris works on MacBook Pro.
@@ -145,6 +149,11 @@ Design Crit has the key `CRIT`; Ana owns it, Leen and zio-314 are members.
 - Description of `PAY-41`: `As support reported it` (Mei, Dec 20).
 - Brief of `Payments v2`: `Before the ledger moved` (Leen, Dec 9).
 - Names being typed: `Before the new checkout`, `Before the Safari 17.2 release`, `Checked with support`.
+
+## Comments and updates
+
+- On `Checkout runbook`, three open threads: Leen asks `Does this cover Apple Pay too?` (2d), Mei `Should going back come first?` (5m) and Mei `@zio-314 can you check this in Safari 17.2?` (20m). That mention waits in Workspaces and in `Updates` until zio-314 opens it here and answers `It works there too.` (now). A guest is not mentioned and sees two; the end of the Document shows two others, whose text is gone.
+- `Updates` has 6: `PAY-41` (12m) and `Checkout runbook` (20m) mention you; `PAY-46` (35m), `PAY-39` (1h), `Incident log` (2h, Ana: `The second outage of Dec 9 is missing.`) and `PAY-38` (3h) are new.
 
 ## Codes, dates and versions
 

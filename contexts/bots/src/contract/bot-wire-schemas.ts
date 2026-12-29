@@ -149,7 +149,20 @@ export const outsideTranscriptSchema: z.ZodType<OutsideTranscript> = z.object({
   compactedThroughSeq: z.number().int().nonnegative(),
 });
 
+export interface RoutineWindow {
+  readonly scope: "routine";
+  readonly id: string;
+  readonly hitId: string;
+  readonly routineId: string;
+  readonly turnId: string;
+  readonly webhookVerified: boolean | null;
+  readonly readSeq: number;
+  readonly compactedThroughSeq: number;
+  readonly items: readonly BotConversationItem[];
+}
+
 export interface GetBotResponse {
+  readonly routineConversations?: readonly RoutineWindow[];
   readonly outsideConversations: readonly OutsideConversation[];
   readonly bot: BotSummary;
   readonly items: readonly BotConversationItem[];
@@ -258,7 +271,7 @@ export const sendBotMessageResponseSchema: z.ZodType<SendBotMessageResponse> = z
     ({ bot, userItem, conversationId }) =>
       userItem.botId === bot.id &&
       userItem.conversationId === conversationId &&
-      conversationId === bot.ownerConversationId,
+      userItem.kind === "user_message",
   );
 
 export interface StopBotTurnRequest {

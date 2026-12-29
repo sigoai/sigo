@@ -15,7 +15,7 @@ export function TaskListGroupHeader({
   onToggleClosed,
   selection,
 }: {
-  readonly item: Exclude<VirtualListItem, { kind: "task" }>;
+  readonly item: Exclude<VirtualListItem, { kind: "task" | "document" }>;
   readonly statuses?: readonly TaskStatusRow[] | undefined;
   readonly selection?: TaskSelectionToggle | undefined;
   readonly onToggleClosed: (statusId: string) => void;
@@ -37,7 +37,7 @@ export function TaskListGroupHeader({
     return (
       <h2 className="m-0 mt-2 flex h-8 items-center gap-2.5 px-8.5 text-body font-semibold text-fg">
         {label}
-        <span className="font-normal text-fg-subtle tabular-nums">{item.taskIds.length}</span>
+        <span className="font-normal text-fg-subtle tabular-nums">{item.count}</span>
       </h2>
     );
   if (item.kind === "property-header") {

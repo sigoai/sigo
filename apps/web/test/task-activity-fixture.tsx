@@ -1,11 +1,7 @@
+import type { SubjectUpdate } from "@sigo/comments/contract";
+import type { CommentRow, CommentReaction, CommentThread } from "@sigo/comments/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
-import type {
-  TaskComment,
-  TaskCommentReaction,
-  TaskCommentThread,
-  TaskEvent,
-  TaskUpdate,
-} from "@sigo/tasks/contract";
+import type { TaskEvent } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
@@ -31,13 +27,13 @@ export interface TaskPageProps {
   readonly role?: WorkspaceRole;
   readonly offline?: boolean;
   readonly members?: readonly WorkspaceMember[];
-  readonly resolution?: TaskCommentThread["resolution"];
-  readonly reactions?: readonly TaskCommentReaction[];
+  readonly resolution?: CommentThread["resolution"];
+  readonly reactions?: readonly CommentReaction[];
   /** Account ids of who follows the Task. */
   readonly followers?: readonly string[];
   readonly history?: readonly TaskEvent[];
   /** What is new on the Task for the person who opens it. */
-  readonly update?: TaskUpdate;
+  readonly update?: SubjectUpdate;
   /** The comment that a link leads to. */
   readonly linked?: string;
   /** The device has everything that was said. */
@@ -54,7 +50,7 @@ function drawAsPage(page: ReactNode) {
 }
 
 /** The page of `TASK` with these comments, for a test that puts it somewhere itself. */
-export async function taskPage(comments: readonly TaskComment[], initial: TaskPageProps = {}) {
+export async function taskPage(comments: readonly CommentRow[], initial: TaskPageProps = {}) {
   const session = await createSeededSession({
     tasks: [TASK],
     comments,
@@ -120,7 +116,7 @@ export async function taskPage(comments: readonly TaskComment[], initial: TaskPa
 }
 
 /** Opens the page of `TASK` with these comments. */
-export async function openTask(comments: readonly TaskComment[], initial: TaskPageProps = {}) {
+export async function openTask(comments: readonly CommentRow[], initial: TaskPageProps = {}) {
   const { page, ...task } = await taskPage(comments, { ...initial, synced: false });
   const { rerender } = initial.unhurried ? drawAsPage(page(initial)) : render(page(initial));
   // The connection comes after the page.

@@ -144,6 +144,12 @@ pub type ProposalCardOpener<'a> = dyn for<'b> Fn(
 
 /// Narrow port for Routines listing, conversational automation proposals, and migration.
 pub trait RoutinesPort: Send + Sync + 'static {
+    fn recent_reports<'a>(
+        &'a self,
+        bot: &'a BotId,
+        name: Option<String>,
+    ) -> BoxFuture<'a, Result<Vec<sigo_routines::RecentReport>, DomainError>>;
+
     fn list_routines_for_bot<'a>(
         &'a self,
         bot_id: &'a BotId,
@@ -191,9 +197,6 @@ pub trait RoutinesPort: Send + Sync + 'static {
 
 /// Runtime-owned data that must move in the same transaction as the Bot.
 pub trait MigrationPort: Send + Sync {
-    /// The bundle version from which this extension has the form that `export` writes.
-    fn bundle_version(&self) -> u32;
-
     fn export(&self, conn: &Connection, bot: &BotId) -> Result<Option<Value>, StoreError>;
     /// `version` is that of the bundle, whose extension can have an earlier form.
     fn import(

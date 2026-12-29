@@ -56,6 +56,14 @@ impl ActivityPort for NoActivity {
 struct SignedWebhookRoutine;
 
 impl RoutinesPort for SignedWebhookRoutine {
+    fn recent_reports<'a>(
+        &'a self,
+        _bot: &'a BotId,
+        _name: Option<String>,
+    ) -> BoxFuture<'a, Result<Vec<sigo_routines::RecentReport>, DomainError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     fn list_routines_for_bot<'a>(
         &'a self,
         bot_id: &'a BotId,
@@ -75,7 +83,6 @@ impl RoutinesPort for SignedWebhookRoutine {
                     has_hmac_secret: true,
                     relay_registered: true,
                 }),
-                model_slot: "routineCheap".to_owned(),
                 enabled: true,
                 cooldown_ms: 0,
                 last_notified_at: None,
@@ -157,13 +164,18 @@ impl RoutinesPort for SignedWebhookRoutine {
 
     fn import_migration_routines_tx(
         &self,
-        _tx: &Connection,
-        _env_id: &EnvironmentId,
-        _bot_id: &BotId,
-        _bundle: &BotRoutinesMigrationBundle,
+        tx: &Connection,
+        env_id: &EnvironmentId,
+        bot_id: &BotId,
+        bundle: &BotRoutinesMigrationBundle,
         _prepared_keys: &HashMap<RoutineId, PreparedWebhookKeys>,
         _timestamp: i64,
     ) -> Result<Vec<RepointedWebhookRoute>, StoreError> {
+        for entry in &bundle.routines {
+            tx.execute("INSERT OR REPLACE INTO routine_routines (id,environment_id,bot_id,name,instructions,
+                trigger_kind,trigger_json,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,'webhook',?6,1,1)",
+                params![entry.id.as_str(),env_id.as_str(),bot_id.as_str(),entry.name,entry.instructions,entry.trigger.to_string()])?;
+        }
         Ok(Vec::new())
     }
 
@@ -182,6 +194,15 @@ impl Computer {
     async fn new(environment_id: &EnvironmentId) -> Self {
         let dir = std::env::temp_dir().join(format!("sigo-snapshots-{}", uuid::Uuid::new_v4()));
         let store = BotsStore::open_in_state_dir(&dir).await.unwrap();
+        let path = store.sqlite().path().to_path_buf();
+        store
+            .sqlite()
+            .write_async(move |conn| {
+                sigo_store::rehearse_and_apply(&path, conn, &sigo_routines::schema_plan())?;
+                Ok(())
+            })
+            .await
+            .unwrap();
         let config = Config::new(
             &dir,
             environment_id.clone(),
@@ -246,6 +267,7 @@ impl Computer {
         let turns = &self.bots.core.turn_store;
         let admission = turns
             .insert_user_turn_and_message(InsertUserTurnInput {
+                routine_context: None,
                 conversation_id: sigo_types::id::ConversationId::owner(bot_id),
                 speaker: None,
                 bot_id: bot_id.clone(),
@@ -286,7 +308,7 @@ impl Computer {
             .build_turn_prompt(
                 bot_id,
                 &sigo_types::id::ConversationId::owner(bot_id),
-                crate::ConversationKind::Owner,
+                crate::ConversationKind::MAIN,
                 &"turn_next".parse().unwrap(),
             )
             .await
@@ -413,6 +435,12 @@ impl Service {
 fn make_earlier(bundle: &mut Value, version: u32) {
     bundle["version"] = json!(version);
     let core = bundle["core"].as_object_mut().unwrap();
+    core["bot"]
+        .as_object_mut()
+        .unwrap()
+        .remove("ownerConversationScope");
+    core.remove("routineHits");
+    core.remove("routineDeliveries");
     core.remove("work");
     core.remove("outsideConversations");
     core.insert("nextTaskNumber".to_owned(), json!(3));
@@ -694,11 +722,15 @@ async fn a_moved_bot_does_not_remember_what_it_forgot() {
     // Without the position nobody knows what the Bot forgot, so the context counts as tainted.
     let mut unknown = source.bundle(&bot).await;
     unknown["version"] = json!(5);
-    unknown["core"]
-        .as_object_mut()
-        .unwrap()
-        .remove("outsideConversations");
-    unknown["core"].as_object_mut().unwrap().remove("context");
+    let core = unknown["core"].as_object_mut().unwrap();
+    for key in [
+        "routineHits",
+        "routineDeliveries",
+        "outsideConversations",
+        "context",
+    ] {
+        core.remove(key);
+    }
     target.import(&unknown, &bot).await.unwrap();
     assert_eq!(
         target.bundle(&bot).await["core"]["context"]["tainted"],
@@ -816,7 +848,7 @@ async fn a_moved_bot_keeps_its_context_taint() {
     );
 
     let mut later = source.bundle(&clean).await;
-    later["version"] = json!(11);
+    later["version"] = json!(12);
     assert_eq!(
         target.import(&later, &clean).await,
         Err("invalid_bundle".to_owned())
@@ -839,6 +871,28 @@ fn outside_conversation(bot: &BotId) -> Value {
 }
 
 #[tokio::test]
+async fn a_move_keeps_an_independently_identified_main_conversation() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let mut bundle = source.bundle(&bot).await;
+    bundle["core"]["bot"]["ownerConversationId"] = json!("separate_main");
+    for item in bundle["core"]["items"].as_array_mut().unwrap() {
+        item["conversationId"] = json!("separate_main");
+    }
+    target.import(&bundle, &bot).await.unwrap();
+    let moved = target.bundle(&bot).await;
+    assert_eq!(moved["core"]["bot"]["ownerConversationId"], "separate_main");
+    assert!(
+        moved["core"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["conversationId"] == "separate_main")
+    );
+}
+
+#[tokio::test]
 async fn a_move_rejects_wrong_owner_and_unattributed_outside_messages_before_import() {
     let source = Computer::new(&"env-source".parse().unwrap()).await;
     let target = Computer::new(&"env-target".parse().unwrap()).await;
@@ -848,6 +902,9 @@ async fn a_move_rejects_wrong_owner_and_unattributed_outside_messages_before_imp
     let before = target.bundle(&bot).await;
     bundle["core"]["outsideConversations"] = json!([outside_conversation(&bot)]);
 
+    assert_eq!(bundle["core"]["bot"]["ownerConversationScope"], "main");
+    let mut wrong_scope = bundle.clone();
+    wrong_scope["core"]["bot"]["ownerConversationScope"] = json!("unknown");
     let mut wrong_owner = bundle.clone();
     wrong_owner["core"]["bot"]["ownerConversationId"] = json!("group_1");
     let mut missing_source = bundle.clone();
@@ -863,7 +920,13 @@ async fn a_move_rejects_wrong_owner_and_unattributed_outside_messages_before_imp
         .as_object_mut()
         .unwrap()
         .remove("speaker");
-    for invalid in [wrong_owner, missing_source, trusted_source, missing_speaker] {
+    for invalid in [
+        wrong_scope,
+        wrong_owner,
+        missing_source,
+        trusted_source,
+        missing_speaker,
+    ] {
         assert_eq!(
             target.import(&invalid, &bot).await.unwrap_err(),
             "invalid_bundle"
@@ -983,6 +1046,7 @@ async fn published_outside_windows(
     )
     .unwrap();
     // The destination appends its own migration receipt to the original history.
+    assert_eq!(snapshot["bot"]["ownerConversationScope"], "main");
     let owner = snapshot["items"].as_array().unwrap();
     assert!(owner.starts_with(owner_items.as_array().unwrap()));
     assert_eq!(owner.last().unwrap()["kind"], "activity_summary");
@@ -996,7 +1060,7 @@ async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
     let target = Computer::new(&"env-target".parse().unwrap()).await;
     let bot = source.create_bot().await;
     let mut bundle = source.bundle(&bot).await;
-    assert_eq!(bundle["version"], 8);
+    assert_eq!(bundle["version"], 11);
     let outside = outside_conversation(&bot);
     bundle["core"]["outsideConversations"] = json!([outside]);
     target.import(&bundle, &bot).await.unwrap();
@@ -1254,7 +1318,7 @@ async fn a_snapshot_from_before_local_tasks_arrives_as_local_tasks() {
 
     // It moves on in the new form, and again onto a computer that still has it.
     let onward = target.bundle(&bot).await;
-    assert_eq!(onward["version"], json!(8));
+    assert_eq!(onward["version"], json!(11));
     assert_eq!(onward["core"].get("tasks"), None);
     source.import(&onward, &bot).await.unwrap();
     source.import(&onward, &bot).await.unwrap();
@@ -1547,4 +1611,188 @@ async fn a_moved_task_keeps_its_outside_origin_and_only_unacknowledged_lines() {
         moved["core"]["work"]["bot_proposal_lines"],
         bundle["core"]["work"]["bot_proposal_lines"]
     );
+}
+
+#[tokio::test]
+async fn a_move_preserves_the_private_hit_and_publishes_a_bounded_offline_window() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let mut bundle = source.bundle(&bot).await;
+    let thread = "conv_hook";
+    let user = |seq, turn, text: &str| {
+        json!({"id":format!("message_{seq}"),"botId":bot,"conversationId":thread,
+        "seq":seq,"kind":"user_message","turnId":turn,"createdAt":seq,"text":text,"source":{"kind":"trusted_device"}})
+    };
+    bundle["core"]["routineHits"] = json!([{
+       "hit":{"id":"hit_a","operationId":"op_a","botId":bot,"conversationId":thread,"turnId":"turn_a",
+          "routineId":"rtn_deploy","name":"Deploy Hook","instructions":"Check","triggerKind":"webhook",
+          "triggerSummary":"New deployment","triggerInput":"Deploy","manual":false,"scheduledFor":1,
+          "createdAt":1,"tainted":true,"webhookVerified":false,"entityKey":"deploy",
+          "status":"reported","report":"All clear","finishedAt":2},
+       "conversation":{"scope":"routine","routineContext":"Deployment","webhookVerified":false,"readSeq":2,
+          "lastActivityAt":3,"lastMessagePreview":"Explain",
+          "context":{"compactedThroughSeq":1,"summary":"Inspect deploy","constraints":[],"tainted":true},
+          "items":[user(1,"turn_a","Check"),{"id":"message_2","botId":bot,"conversationId":thread,
+            "seq":2,"kind":"assistant_message","turnId":"turn_a","createdAt":2,
+            "parts":[{"id":"reply","kind":"text","text":"All clear\nDetails"}]},user(3,"turn_b","Explain")]}
+    }]);
+    bundle["core"]["decisionCards"] = json!([{
+        "id":"question_a","botId":bot,"conversationId":thread,"turnId":"turn_a",
+        "kind":"question","status":"answered","version":2,
+        "origin":{"conversationId":thread,"title":"Routine","sourceLabel":"a Routine without a signature","speaker":"another service"},
+        "payload":{"title":"Check deploy","prompt":"Check now?","answerableOn":"trusted_device",
+            "allowFreeText":false,"proposal":{"description":"Check the deploy","checklist":[]},
+            "options":[{"key":"start","label":"Start"},{"key":"decline","label":"Don't start"}]},
+        "answer":{"source":{"kind":"trusted_device"},"kind":"option","optionKey":"decline","label":"Don't start"},
+        "createdAt":1,"updatedAt":2,"settledAt":2,
+    }]);
+    for (pointer, invalid) in [
+        ("/core/routineHits/0/conversation/scope", json!("main")),
+        ("/core/routineHits/0/hit/botId", json!("bot_other")),
+        ("/core/routineHits/0/hit/routineId", json!("rtn_other")),
+        ("/core/routineHits/0/hit/turnId", json!("turn_b")),
+        (
+            "/core/routineHits/0/hit/report",
+            json!("All clear\nDetails"),
+        ),
+        (
+            "/core/routineHits/0/conversation/webhookVerified",
+            json!(true),
+        ),
+        (
+            "/core/routineHits/0/conversation/items/1/conversationId",
+            json!(bot),
+        ),
+        ("/core/decisionCards/0/conversationId", json!(bot)),
+        ("/core/decisionCards/0/origin/title", json!("Main")),
+        ("/core/decisionCards/0/turnId", json!("turn_other")),
+    ] {
+        let mut corrupt = bundle.clone();
+        *corrupt.pointer_mut(pointer).unwrap() = invalid;
+        assert_eq!(
+            target.import(&corrupt, &bot).await,
+            Err("invalid_bundle".to_owned()),
+            "{pointer}"
+        );
+    }
+    target.import(&bundle, &bot).await.unwrap();
+    let onward = target.bundle(&bot).await;
+    let history = &onward["core"]["routineHits"][0];
+    assert_eq!(
+        history["conversation"],
+        bundle["core"]["routineHits"][0]["conversation"]
+    );
+    assert_eq!(history["hit"]["entityKey"], "deploy");
+    assert_eq!(history["hit"]["report"], "All clear");
+    assert_eq!(onward["core"]["decisionCards"][0]["status"], "answered");
+    assert!(!onward["core"]["items"].to_string().contains("All clear"));
+    let service = Service::default();
+    let env = target.host.link(&service.start().await);
+    let publisher = open_publisher_with_window(&target, &Revocations::default(), 2).await;
+    assert_eq!(publisher.publish_all_now().await.bots_published, 1);
+    let read = service.upload(&format!("/v1/environments/{env}/bots/{bot}/read-snapshot"));
+    let aad = bot_read_snapshot_aad(&env, &bot, read["snapshotSeq"].as_i64().unwrap());
+    let snapshot = decrypt_e2e_json(
+        publisher.key().key_base64_url.expose_secret(),
+        &aad,
+        read["ciphertext"].as_str().unwrap(),
+    )
+    .unwrap();
+    let window = &snapshot["routineConversations"][0];
+    assert_eq!(window["scope"], "routine");
+    assert_eq!(window["hitId"], "hit_a");
+    assert_eq!(window["webhookVerified"], false);
+    assert_eq!(window["items"].as_array().unwrap().len(), 2);
+    assert_eq!(window["items"][0]["parts"][0]["text"], "All clear\nDetails");
+    assert_eq!(window["items"][1]["turnId"], "turn_b");
+    assert!(!snapshot["items"].to_string().contains("All clear"));
+
+    let db = Connection::open(target.dir.join("bots.sqlite")).unwrap();
+    let conversation = thread.parse().unwrap();
+    let turn = "turn_a".parse().unwrap();
+    assert_eq!(
+        crate::TurnStore::routine_report(&db, &bot, &conversation, &turn).unwrap(),
+        "All clear\nDetails"
+    );
+    assert!(
+        crate::TurnStore::routine_report(&db, &bot, &conversation, &"turn_b".parse().unwrap())
+            .is_err()
+    );
+    assert!(
+        crate::TurnStore::routine_report(&db, &"bot_other".parse().unwrap(), &conversation, &turn)
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn a_move_keeps_pending_webhooks_and_latest_call_authority_out_of_read_history() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let mut bundle = source.bundle(&bot).await;
+    let delivery = |id: &str, status: &str, at: i64, verified: bool| {
+        json!({
+            "deliveryId":id,"routineId":"rtn_deploy","routeId":"route-1",
+            "dedupKey":id,"status":status,"receivedAt":at,"createdAt":at,"coalescedCount":1,
+            "payloadSummary":format!("private {id}"),"entityKey":id,"webhookVerified":verified
+        })
+    };
+    bundle["core"]["routineDeliveries"] = json!([
+        delivery("first", "processed", 1, true),
+        delivery("queued", "queued", 2, true),
+        delivery("latest", "processed", 3, false)
+    ]);
+    target.import(&bundle, &bot).await.unwrap();
+    let onward = target.bundle(&bot).await;
+    let deliveries = &onward["core"]["routineDeliveries"];
+    assert_eq!(deliveries[0]["dedupKey"], "first");
+    assert!(deliveries[0]["payloadSummary"].is_null());
+    assert_eq!(deliveries[1]["payloadSummary"], "private queued");
+    assert_eq!(deliveries[1]["webhookVerified"], true);
+    assert_eq!(deliveries[2]["payloadSummary"], "private latest");
+    assert_eq!(deliveries[2]["webhookVerified"], false);
+    assert!(!onward["core"]["items"].to_string().contains("private"));
+    bundle["core"]["routineDeliveries"][0]["routineId"] = json!("rtn_other");
+    assert_eq!(
+        target.import(&bundle, &bot).await,
+        Err("invalid_bundle".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn a_waiting_hit_moves_without_a_transcript_and_old_bundles_still_open() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let mut bundle = source.bundle(&bot).await;
+    bundle["core"]["routineHits"] = json!([{
+        "hit": {
+            "id":"hit_waiting", "operationId":"op_waiting", "botId":bot,
+            "conversationId":"reserved", "turnId":"turn_waiting", "routineId":"rtn_deploy",
+            "name":"Deploy Hook", "instructions":"Check", "triggerKind":"webhook",
+            "triggerSummary":"Deploy", "triggerInput":"Check deployment", "manual":false,
+            "scheduledFor":1, "createdAt":2, "tainted":true, "webhookVerified":true,
+            "entityKey":"deploy", "status":"capacity"
+        }
+    }]);
+    target.import(&bundle, &bot).await.unwrap();
+    let onward = target.bundle(&bot).await;
+    let history = &onward["core"]["routineHits"][0];
+    assert!(history["conversation"].is_null());
+    assert_eq!(history["hit"]["webhookVerified"], true);
+    assert_eq!(history["hit"]["status"], "capacity");
+    assert_eq!(history["hit"]["scheduledFor"], 1);
+    let core = bundle["core"].as_object_mut().unwrap();
+    core.remove("routineHits");
+    core.remove("routineDeliveries");
+    assert_eq!(
+        target.import(&bundle, &bot).await,
+        Err("invalid_bundle".to_owned())
+    );
+    for version in [8, 10] {
+        bundle["version"] = json!(version);
+        target.import(&bundle, &bot).await.unwrap();
+        assert_eq!(target.bundle(&bot).await["core"]["routineHits"], json!([]));
+    }
 }

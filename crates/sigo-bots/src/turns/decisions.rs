@@ -435,7 +435,14 @@ impl TurnEngine {
         let prompt = format!("[Reply to {title}]: {text}");
         let ts = &self.core.turn_store;
         let input = InsertUserTurnInput {
-            conversation_id: sigo_types::id::ConversationId::owner(&bot_id),
+            routine_context: None,
+            conversation_id: self
+                .core
+                .bot_store
+                .get_bot(&bot_id)
+                .await?
+                .ok_or(TurnCommandError::BotNotFound)?
+                .owner_conversation_id,
             speaker: None,
             bot_id: bot_id.clone(),
             turn_id,

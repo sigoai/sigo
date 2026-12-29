@@ -33,6 +33,7 @@ pub(crate) struct Snapshot {
     bots: Vec<Bot>,
     routines: Vec<Routine>,
     push_alerts: Vec<Alert>,
+    reports: Vec<sigo_chat_apps::RoutineNotice>,
     live_activity: LiveActivity,
     degraded_connectors: Vec<ConnectorDegradation>,
     bot_turn_running: bool,
@@ -278,8 +279,32 @@ impl RuntimeStatePublisher {
             &bots_by_id,
             cards,
             tasks,
-            &routines_snapshot.pushable_outputs,
+            &routines_snapshot.pushable_reports,
         );
+        // Only the owner chat needs these references. The body stays in Bots.
+        let reports = routines_snapshot
+            .pushable_reports
+            .into_iter()
+            .rev()
+            .filter_map(|output| {
+                let bot = bots_by_id.get(&output.bot_id)?;
+                if bot.notifications_muted
+                    || bot.status == "paused"
+                    || now_ms.saturating_sub(output.created_at).unsigned_abs()
+                        >= alerts::PUSH_TTL_MS
+                {
+                    return None;
+                }
+                Some(sigo_chat_apps::RoutineNotice {
+                    bot: output.bot_id,
+                    conversation: output.conversation_id,
+                    turn: output.turn_id,
+                    name: output.routine_name,
+                    failure: output.is_failure.then_some(output.report),
+                    created_at: output.created_at,
+                })
+            })
+            .collect();
         let mut chat_demand = false;
         for account in accounts {
             if let Some(bot) = bots_by_id.get(&account.bot) {
@@ -310,6 +335,7 @@ impl RuntimeStatePublisher {
             bots: bot_entries,
             routines: routine_entries,
             push_alerts,
+            reports,
             live_activity,
             degraded_connectors,
             bot_turn_running: bots_state.is_some_and(|bots| *bots.turns.watch_running().borrow()),

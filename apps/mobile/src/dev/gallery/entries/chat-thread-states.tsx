@@ -91,7 +91,7 @@ const states: Readonly<Record<string, ComponentProps<typeof ChatDemo>>> = {
     draft: "Make the card match this",
     pictures: {
       items: [
-        { id: "first", uri: "", path: "/tmp/first.png" },
+        { id: "first", uri: "", savedAs: "/tmp/first.png" },
         { id: "second", uri: "" },
       ],
       set: noop,

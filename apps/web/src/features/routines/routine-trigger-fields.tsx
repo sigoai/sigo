@@ -1,6 +1,10 @@
-import { type ConditionOperator, type RepositoryConditionMetric } from "@sigo/routines/contract";
-import { ChevronRight } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import {
+  MIN_SCHEDULE_MINUTES,
+  type ConditionOperator,
+  type RepositoryConditionMetric,
+} from "@sigo/routines/contract";
+import { formatPresetHelp, localOffsetMinutes } from "@sigo/routines/headless";
+import { useId, type ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
 import {
@@ -8,7 +12,6 @@ import {
   BOT_SETTINGS_INPUT_CLASS,
 } from "../bots/bot-settings-section.tsx";
 import type { RoutineFormState, RoutineRepeat } from "./routine-form.ts";
-import { formatPresetHelp, localOffsetMinutes } from "./routine-schedule.ts";
 
 const HELP_CLASS = "text-label text-fg-subtle";
 const MONO_INPUT_CLASS = cn(BOT_SETTINGS_INPUT_CLASS, "font-mono text-label");
@@ -54,12 +57,21 @@ export function FieldGroup({
 }
 
 export function ScheduleFields({
+  cronError,
   form,
   set,
 }: {
+  readonly cronError: string | undefined;
   readonly form: RoutineFormState;
   readonly set: SetForm;
 }) {
+  const messageId = useId();
+  const error =
+    form.repeat === "interval" && Number(form.intervalMinutes) < MIN_SCHEDULE_MINUTES
+      ? "Five minutes is the shortest. Write 5 or more."
+      : form.repeat === "cron"
+        ? cronError
+        : undefined;
   const preset = form.repeat !== "interval" && form.repeat !== "cron" ? form.repeat : null;
   const help = preset
     ? formatPresetHelp(preset, form.time, localOffsetMinutes())
@@ -67,7 +79,18 @@ export function ScheduleFields({
       ? "Cron runs in UTC."
       : "Minutes between runs.";
   return (
-    <FieldGroup label="Repeat" help={help}>
+    <FieldGroup
+      label="Repeat"
+      help={
+        error ? (
+          <span id={messageId} role="alert" className="text-danger">
+            {error}
+          </span>
+        ) : (
+          help
+        )
+      }
+    >
       <div className="flex gap-1.5">
         <select
           aria-label="Repeat"
@@ -95,24 +118,28 @@ export function ScheduleFields({
         {form.repeat === "interval" && (
           <input
             type="number"
-            min={1}
+            min={MIN_SCHEDULE_MINUTES}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? messageId : undefined}
             aria-label="Minutes"
             value={form.intervalMinutes}
             onChange={(event) => set({ intervalMinutes: event.target.value })}
             data-slot="routine-interval-input"
-            className={cn(BOT_SETTINGS_INPUT_CLASS, "w-20 flex-none")}
+            className={cn(BOT_SETTINGS_INPUT_CLASS, "w-20 flex-none", error && "ring-danger")}
           />
         )}
       </div>
       {form.repeat === "cron" && (
         <input
           type="text"
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? messageId : undefined}
           aria-label="Cron expression (UTC)"
           value={form.cron}
           onChange={(event) => set({ cron: event.target.value })}
           placeholder="0 9 * * 1-5"
           data-slot="routine-cron-input"
-          className={MONO_INPUT_CLASS}
+          className={cn(MONO_INPUT_CLASS, error && "ring-danger")}
         />
       )}
     </FieldGroup>
@@ -200,53 +227,51 @@ export function ConditionFields({
 export function WebhookFields({
   form,
   set,
+  botName,
+  computer,
 }: {
   readonly form: RoutineFormState;
   readonly set: SetForm;
+  readonly botName: string;
+  readonly computer: string;
 }) {
-  const [signaturesOpen, setSignaturesOpen] = useState(false);
+  const signed = form.hasHmacSecret || form.hmacSecret.trim().length > 0;
   return (
-    <div className="flex flex-col gap-2">
-      <span className={HELP_CLASS}>
-        A webhook URL is created when you save. It is shown once, so copy it then. What it receives
-        reaches the Bot as untrusted content.
-      </span>
-      <button
-        type="button"
-        aria-expanded={signaturesOpen}
-        onClick={() => setSignaturesOpen((open) => !open)}
-        data-slot="routine-signatures-toggle"
-        className="inline-flex cursor-pointer items-center gap-1 self-start rounded-inner border-0 bg-transparent p-0 text-label font-medium text-accent outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
-      >
-        Verify signatures (optional)
-        <ChevronRight
-          aria-hidden="true"
-          className={cn("size-3 flex-none transition-transform", signaturesOpen && "rotate-90")}
-        />
-      </button>
-      {signaturesOpen && (
-        <>
-          <Field label="Signature header">
-            <input
-              type="text"
-              value={form.hmacHeader}
-              onChange={(event) => set({ hmacHeader: event.target.value })}
-              placeholder="x-hub-signature-256"
-              data-slot="routine-hmac-header-input"
-              className={MONO_INPUT_CLASS}
-            />
-          </Field>
-          <Field label="Signing secret" help="Stored encrypted locally.">
-            <input
-              type="password"
-              value={form.hmacSecret}
-              onChange={(event) => set({ hmacSecret: event.target.value })}
-              data-slot="routine-hmac-secret-input"
-              className={BOT_SETTINGS_INPUT_CLASS}
-            />
-          </Field>
-        </>
+    <div role="group" aria-label="Signature" className="flex flex-col gap-3">
+      {form.mode === "create" && (
+        <span className={HELP_CLASS}>
+          The webhook address is shown once when you save. Copy it then.
+        </span>
       )}
+      <Field label="Signature header, optional">
+        <input
+          type="text"
+          value={form.hmacHeader}
+          onChange={(event) => set({ hmacHeader: event.target.value })}
+          placeholder="x-hub-signature-256"
+          data-slot="routine-hmac-header-input"
+          className={MONO_INPUT_CLASS}
+        />
+      </Field>
+      <Field label="Signing secret, optional">
+        <input
+          type="password"
+          value={form.hmacSecret}
+          onChange={(event) => set({ hmacSecret: event.target.value })}
+          placeholder={
+            form.hasHmacSecret
+              ? "Stored on this computer"
+              : "The secret the other service signs with"
+          }
+          data-slot="routine-hmac-secret-input"
+          className={BOT_SETTINGS_INPUT_CLASS}
+        />
+      </Field>
+      <p className="-mt-1 text-label text-pretty text-fg-muted">
+        {signed
+          ? `Only calls with the right signature count, and ${botName} may start Tasks for them by itself. The secret stays on ${computer}.`
+          : `Without a signature, ${botName} only proposes a Task and you start it, because anyone who has the address can call it.`}
+      </p>
     </div>
   );
 }

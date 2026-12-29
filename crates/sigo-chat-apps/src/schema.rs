@@ -68,6 +68,11 @@ pub fn schema_plan() -> SchemaPlan {
             },
             Migration {
                 version: 13,
+                name: "routine_reports",
+                sql: include_str!("reports.sql"),
+            },
+            Migration {
+                version: 14,
                 name: "message_files",
                 sql: include_str!("message_files.sql"),
             },

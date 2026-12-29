@@ -1,5 +1,5 @@
 use super::helpers::{append_item_with_id_tx, name_attachments_tx};
-use super::machine::load_conversation_state_conn;
+use super::machine::load_main_state;
 use super::{
     BotConversationItem, BotSummary, BrainMessage, CliCursorRecord, CliCursorResolution,
     CompactionMirrorRecord, EarlierTurn, InsertQuietTurnInput, InsertUserTurnInput,
@@ -17,31 +17,28 @@ use sigo_types::id::{
 
 /// [`crate::turn_machine::BotDurableState::context_tainted`] of the stored conversation.
 pub(crate) fn context_tainted_conn(conn: &Connection, bot_id: &BotId) -> Result<bool, StoreError> {
-    Ok(
-        load_conversation_state_conn(conn, &ConversationId::owner(bot_id), "")?
-            .is_some_and(|state| state.context_tainted()),
-    )
+    Ok(load_main_state(conn, bot_id)?.is_some_and(|state| state.context_tainted()))
 }
 
 pub(super) fn owner_idle(conn: &Connection, bot: &BotId) -> Result<bool, StoreError> {
     Ok(!conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM bot_turns WHERE conversation_id = ?1 AND status IN ('running','compacting'))",
+        "SELECT EXISTS (SELECT 1 FROM bot_turns t JOIN bot_conversations c ON c.id = t.conversation_id WHERE t.bot_id = ?1 AND c.scope = 'main' AND t.status IN ('running','compacting'))",
         [bot.as_str()], |row| row.get::<_, bool>(0),
     )?)
 }
 
-/// One of the four slots belongs to the Bot conversation, even while it is idle.
+/// One of the four slots belongs to Main, even while it is idle.
 const MAX_CONCURRENT_TURNS: u32 = 4;
-const OUTSIDE_SLOTS: u32 = MAX_CONCURRENT_TURNS - 1;
+const SHARED_SLOTS: u32 = MAX_CONCURRENT_TURNS - 1;
 
-fn outside_slots(conn: &Connection, bot: &BotId) -> Result<u32, StoreError> {
+pub(super) fn shared_slots(conn: &Connection, bot: &BotId) -> Result<u32, StoreError> {
     let used: u32 = conn.query_row(
-        "SELECT COUNT(*) FROM bot_turns WHERE bot_id = ?1 AND conversation_id != bot_id
+        "SELECT COUNT(*) FROM bot_turns t JOIN bot_conversations c ON c.id = t.conversation_id WHERE t.bot_id = ?1 AND c.scope IS NOT 'main'
          AND status IN ('running', 'compacting')",
         [bot.as_str()],
         |row| row.get(0),
     )?;
-    Ok(OUTSIDE_SLOTS.saturating_sub(used))
+    Ok(SHARED_SLOTS.saturating_sub(used))
 }
 
 /// A steered operation owns an item but no second turn. Keep operation IDs private and
@@ -112,7 +109,7 @@ pub(super) fn insert_quiet_turn_tx(
             id, bot_id, conversation_id, operation_id, kind, status, tainted, taint_source,
             started_at, finished_at, steering_count, parked_card_id, parked_call_id,
             prompt_text, updated_at
-         ) VALUES (?1, ?2, ?2, ?3, ?4, ?8, ?5, NULL, ?6, NULL, 0, NULL, NULL, ?7, ?6)",
+         ) VALUES (?1, ?2, (SELECT id FROM bot_conversations WHERE bot_id = ?2 AND scope = 'main'), ?3, ?4, ?8, ?5, NULL, ?6, NULL, 0, NULL, NULL, ?7, ?6)",
         params![
             turn_id.as_str(),
             bot_id.as_str(),
@@ -150,19 +147,19 @@ impl TurnStore {
         let bot = bot.clone();
         self.sqlite.write_async(move |conn| {
             let tx = conn.transaction()?;
-            let slots = outside_slots(&tx, &bot)?;
+            let slots = shared_slots(&tx, &bot)?;
             let owner_idle = owner_idle(&tx, &bot)?;
             let mut ids: Vec<TurnId> = {
                 let mut stmt = tx.prepare(
                     "SELECT t.id FROM bot_turns t JOIN bot_bots b ON b.id = t.bot_id
                      JOIN bot_conversations c ON c.id = t.conversation_id
-                     WHERE t.bot_id = ?1 AND b.status = 'active' AND c.ended = 0 AND t.status = 'queued' AND t.conversation_id != t.bot_id
+                     WHERE t.bot_id = ?1 AND b.status = 'active' AND c.ended = 0 AND t.status = 'queued' AND c.scope IS NOT 'main'
                      ORDER BY t.rowid LIMIT ?2")?;
                 stmt.query_map(params![bot.as_str(), slots], |row| row_id(row, 0))?.collect::<Result<_, _>>()?
             };
             if owner_idle {
                 let owner = tx.query_row(
-                    "SELECT t.id FROM bot_turns t JOIN bot_bots b ON b.id = t.bot_id WHERE t.conversation_id = ?1
+                    "SELECT t.id FROM bot_turns t JOIN bot_bots b ON b.id = t.bot_id JOIN bot_conversations c ON c.id = t.conversation_id WHERE t.bot_id = ?1 AND c.scope = 'main'
                      AND b.status = 'active' AND t.status = 'queued' ORDER BY t.rowid LIMIT 1",
                     [bot.as_str()], |row| row_id(row, 0),
                 ).optional()?;
@@ -195,6 +192,19 @@ impl TurnStore {
                     params![turn.as_str(), http],
                 )?;
                 Ok(())
+            })
+            .await
+    }
+
+    pub(crate) async fn quiet_routine(&self, turn: &TurnId) -> Result<bool, StoreError> {
+        let turn = turn.clone();
+        self.sqlite
+            .write_async(move |db| {
+                Ok(db.execute(
+                    "UPDATE bot_turns SET reply = 'silent'
+                WHERE id = ?1 AND status = 'running' AND kind = 'routine' AND steering_count = 0",
+                    [turn.as_str()],
+                )? == 1)
             })
             .await
     }
@@ -287,7 +297,7 @@ impl TurnStore {
         &self,
         bot_id: &BotId,
     ) -> Result<Option<TurnRecord>, StoreError> {
-        let conversation = ConversationId::owner(bot_id);
+        let bot = bot_id.clone();
         self.sqlite
             .read_async(move |conn| {
                 conn.query_row(
@@ -295,10 +305,10 @@ impl TurnStore {
                         started_at, finished_at, steering_count, parked_card_id,
                         parked_call_id, prompt_text, updated_at, conversation_id, reply
                  FROM bot_turns
-                 WHERE conversation_id = ?1 AND status IN ('running', 'compacting', 'parked_decision')
+                 WHERE conversation_id = (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND scope = 'main') AND status IN ('running', 'compacting', 'parked_decision')
                  ORDER BY started_at DESC
                  LIMIT 1",
-                    params![conversation.as_str()],
+                    params![bot.as_str()],
                     map_turn_row,
                 )
                 .optional()
@@ -337,18 +347,18 @@ impl TurnStore {
         bot_id: &BotId,
         item_id: &ConversationItemId,
     ) -> Result<Option<BotConversationItem>, StoreError> {
-        let conversation = ConversationId::owner(bot_id);
+        let bot = bot_id.clone();
         let item_id = item_id.to_owned();
         self.sqlite
             .read_async(move |conn| {
                 conn.query_row(
                     &format!(
                         "SELECT {} FROM bot_conversation_items
-                 WHERE conversation_id = ?1 AND id = ?2
+                 WHERE conversation_id = (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND scope = 'main') AND id = ?2
                  LIMIT 1",
                         crate::store::item_columns()
                     ),
-                    params![conversation.as_str(), item_id.as_str()],
+                    params![bot.as_str(), item_id.as_str()],
                     map_item_row,
                 )
                 .optional()
@@ -378,13 +388,19 @@ impl TurnStore {
                 if bot.status != "active" {
                     return Ok(super::UserTurnAdmission::Paused(bot.name));
                 }
-                let outside = conversation != ConversationId::owner(&input.bot_id);
-                if outside && !tx.query_row(
-                    "SELECT EXISTS (SELECT 1 FROM bot_conversations WHERE id = ?1 AND bot_id = ?2 AND ended = 0 AND kind = 'outside')",
-                    [conversation.as_str(), input.bot_id.as_str()], |row| row.get::<_, bool>(0)
-                )? {
-                    return Ok(super::UserTurnAdmission::Unavailable);
+                if let Some(context) = &input.routine_context {
+                    tx.execute("INSERT INTO bot_conversations(id,bot_id,kind,scope,routine_context,webhook_verified) VALUES (?1,?2,'owner','routine',?3,?4)",
+                       params![conversation.as_str(), input.bot_id.as_str(),context.text,context.webhook_verified])?;
                 }
+                let Some(kind) = tx.query_row(
+                    "SELECT kind, access_level, scope, webhook_verified FROM bot_conversations
+                     WHERE id = ?1 AND bot_id = ?2 AND ended = 0",
+                    [conversation.as_str(), input.bot_id.as_str()], |row| super::machine::conversation_kind(row, 0)
+                ).optional()? else {
+                    return Ok(super::UserTurnAdmission::Unavailable);
+                };
+                let main = kind == crate::ConversationKind::MAIN;
+                let outside = kind.is_outside();
                 let reset = if outside {
                     super::outside::expire_idle_tx(&tx, &input.bot_id, &conversation, input.now_ms)?
                 } else { None };
@@ -395,7 +411,9 @@ impl TurnStore {
                 ).optional()?;
                 let steered = active.is_some();
                 let turn_id = active.unwrap_or(input.turn_id);
-                let effective_tainted = outside || input.tainted || context_tainted_conn(&tx, &input.bot_id)?;
+                let effective_tainted = kind.always_tainted() || input.tainted ||
+                    super::machine::load_conversation_state_conn(&tx, &conversation, "")?
+                        .is_some_and(|state| state.context_tainted());
 
                 if steered {
                     let now: TurnReply = tx.query_row(
@@ -408,16 +426,22 @@ impl TurnStore {
                         params![effective_tainted, input.taint_source, input.now_ms, turn_id.as_str(), conversation.as_str(), now.joined_by(input.reply)],
                     )?;
                 } else {
-                    let queued = outside && (outside_slots(&tx, &input.bot_id)? == 0 || tx.query_row(
-                        "SELECT EXISTS (SELECT 1 FROM bot_turns WHERE bot_id = ?1 AND conversation_id != bot_id AND status = 'queued')",
+                    let queued = !main && (shared_slots(&tx, &input.bot_id)? == 0 || tx.query_row(
+                        "SELECT EXISTS (SELECT 1 FROM bot_turns t JOIN bot_conversations c ON c.id = t.conversation_id WHERE t.bot_id = ?1 AND c.scope IS NOT 'main' AND status = 'queued')",
                         [input.bot_id.as_str()], |row| row.get::<_, bool>(0)
                     )?);
+                    if input.routine_context.is_some() && (queued || !sigo_routines::admit_turn_tx(
+                        &tx, &input.bot_id, &turn_id, input.now_ms,
+                        |previous, replace| super::routine::parked_decision(&tx, &input.bot_id, previous, replace, input.now_ms),
+                    )?) {
+                        return Ok(super::UserTurnAdmission::AtCapacity);
+                    }
                 tx.execute(
                     "INSERT INTO bot_turns (
                     id, bot_id, conversation_id, operation_id, kind, status, tainted, taint_source,
                     started_at, finished_at, steering_count, parked_card_id, parked_call_id,
                     prompt_text, updated_at, reply
-                 ) VALUES (?1, ?2, ?8, ?3, 'user', ?9, ?4, ?5, ?6, NULL, 0, NULL, NULL, ?7, ?6, ?10)",
+                 ) VALUES (?1, ?2, ?8, ?3, ?11, ?9, ?4, ?5, ?6, NULL, 0, NULL, NULL, ?7, ?6, ?10)",
                     params![
                         turn_id.as_str(),
                         input.bot_id.as_str(),
@@ -429,6 +453,7 @@ impl TurnStore {
                         conversation.as_str(),
                         if queued { "queued" } else { "running" },
                         input.reply,
+                        if input.routine_context.is_some() { "routine" } else { "user" },
                     ],
                 )?;
 
@@ -490,10 +515,10 @@ impl TurnStore {
                     &item_id,
                 )?;
 
-                let prompt = if conversation == ConversationId::owner(&input.bot_id) {
-                    input.prompt_text
-                } else {
+                let prompt = if kind.read_or_propose() {
                     format!("Message {}\n{}", user_item.seq, input.prompt_text)
+                } else {
+                    input.prompt_text
                 };
                 append_turn_message_tx(
                     &tx,
@@ -530,16 +555,16 @@ impl TurnStore {
         bot: &BotId,
         task: &TaskId,
     ) -> Result<bool, StoreError> {
-        let (conversation, task) = (ConversationId::owner(bot), task.clone());
+        let (bot, task) = (bot.clone(), task.clone());
         self.sqlite
             .read_async(move |conn| {
                 Ok(conn.query_row(
                     "SELECT NOT EXISTS (SELECT 1 FROM bot_turns
-                         WHERE conversation_id = ?1 AND status IN ('running', 'compacting', 'parked_decision', 'queued'))
+                         WHERE conversation_id = (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND scope = 'main') AND status IN ('running', 'compacting', 'parked_decision', 'queued'))
                      AND NOT EXISTS (SELECT 1 FROM bot_decision_cards
-                         WHERE conversation_id = ?1 AND status = 'pending'
+                         WHERE conversation_id = (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND scope = 'main') AND status = 'pending'
                            AND json_extract(payload_json, '$.taskId') = ?2)",
-                    [conversation.as_str(), task.as_str()],
+                    [bot.as_str(), task.as_str()],
                     |row| row.get(0),
                 )?)
             })
@@ -563,7 +588,7 @@ impl TurnStore {
             if only_when_idle && bot.status != "active" {
                 return Ok(QuietTurnOutcome::Busy);
             }
-            let conversation = ConversationId::owner(bot_id);
+            let conversation = bot.owner_conversation_id;
             if let Some(turn) = query_turn_by_op(&tx, &conversation, &input.operation_id)? {
                 return Ok(QuietTurnOutcome::InsertedBefore(
                     match turn.status.as_str() {
@@ -576,7 +601,7 @@ impl TurnStore {
             let busy: bool = tx.query_row(
                 "SELECT EXISTS (SELECT 1 FROM bot_turns
                      WHERE conversation_id = ?1 AND status IN ('running', 'compacting', 'queued'))",
-                [bot_id.as_str()],
+                [conversation.as_str()],
                 |row| row.get(0),
             )?;
             if only_when_idle && busy {
@@ -657,7 +682,7 @@ impl TurnStore {
                 if changed == 0 {
                     return Ok(None);
                 }
-                if conversation_id == ConversationId::owner(&bot_id) {
+                if super::machine::kind_for(&tx, &bot_id, &conversation_id)? == crate::ConversationKind::MAIN {
                     tx.execute(
                         "UPDATE bot_bots SET updated_at = ?1 WHERE id = ?2",
                         params![now_ms, bot_id.as_str()],
@@ -674,7 +699,14 @@ impl TurnStore {
         &self,
         bot_id: &BotId,
     ) -> Result<Option<CompactionMirrorRecord>, StoreError> {
-        self.get_conversation_mirror(&ConversationId::owner(bot_id))
+        let bot = bot_id.clone();
+        self.sqlite
+            .read_async(move |conn| {
+                let Some(main) = crate::store::main_conversation(conn, &bot).optional()? else {
+                    return Ok(None);
+                };
+                query_compaction_mirror(conn, &main)
+            })
             .await
     }
 

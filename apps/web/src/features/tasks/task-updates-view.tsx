@@ -1,4 +1,4 @@
-import { markTaskUpdatesReadOptimistically } from "@sigo/tasks/client";
+import { markUpdatesReadOptimistically } from "@sigo/comments/client";
 import { ALL_TASKS_VIEW, type SubTaskProgress } from "@sigo/tasks/contract";
 import { useTaskUpdates, useWorkspaceTaskStatuses } from "@sigo/tasks/headless";
 import { useRef, useState } from "react";
@@ -18,22 +18,19 @@ import { useTaskListClock } from "./use-task-list-clock.ts";
 import { useTaskListKeyboard } from "./use-task-list-keyboard.ts";
 import { rowsInOrder } from "./use-task-list-rows.ts";
 import { useTaskListSelection } from "./use-task-list-selection.ts";
-import { useTaskUpdateList, type TaskWithUpdate } from "./use-task-update-list.ts";
+import { useTaskUpdateList, type UpdateRow } from "./use-task-update-list.ts";
 import type { OpenTaskView } from "./use-task-view.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 const NOTHING: ReadonlyMap<string, never> = new Map<string, never>();
 const NO_PROGRESS: ReadonlyMap<string, SubTaskProgress> = NOTHING;
 
-function group(name: string, rows: readonly TaskWithUpdate[]): VirtualListItem[] {
+function group(name: string, rows: readonly UpdateRow[]): VirtualListItem[] {
   if (rows.length === 0) return [];
-  return [
-    { kind: "updates-header", name, taskIds: rows.map(({ task }) => task.id) },
-    ...rows.map(({ task, update }) => ({ kind: "task" as const, task, depth: 0, update })),
-  ];
+  return [{ kind: "updates-header", name, count: rows.length }, ...rows];
 }
 
-function updateRows(listed: readonly TaskWithUpdate[]): readonly VirtualListItem[] {
+function updateRows(listed: readonly UpdateRow[]): readonly VirtualListItem[] {
   // Mentions stand first in the list.
   const firstOther = listed.findIndex(({ update }) => update.mentionedAt === null);
   const mentions = firstOther < 0 ? listed.length : firstOther;
@@ -44,7 +41,7 @@ function updateRows(listed: readonly TaskWithUpdate[]): readonly VirtualListItem
 }
 
 /**
- * What is new on the Tasks that a person follows (DeskTaskList board, `updates`; decision 0215). It is the
+ * What is new on the Tasks and Documents that a person follows (DeskTaskList board, `updates`; decision 0215). It is the
  * Task list with one order and nothing to arrange. Its rows come from the updates alone, so it opens as
  * fast in a large Workspace as in a small one.
  */
@@ -85,7 +82,7 @@ export function TaskUpdatesView({
   });
 
   function markAllAsRead() {
-    const { mutationId, confirmed, undo } = markTaskUpdatesReadOptimistically(
+    const { mutationId, confirmed, undo } = markUpdatesReadOptimistically(
       session,
       listed.map(({ update }) => update),
     );
@@ -123,7 +120,7 @@ export function TaskUpdatesView({
       {listed.length === 0 ? (
         <EmptyPage
           title="Nothing new"
-          detail="Comments and changes on Tasks you follow show up here."
+          detail="What is new on Tasks and Documents you follow shows up here."
         >
           <Button
             type="button"
