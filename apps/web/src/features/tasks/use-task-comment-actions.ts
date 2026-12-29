@@ -7,7 +7,7 @@ import {
   type DiscussionThread,
 } from "@sigo/comments/client";
 import { type CommentRow } from "@sigo/comments/contract";
-import { formatTaskIdentifier, type TaskRow } from "@sigo/tasks/contract";
+import { formatTaskIdentifier } from "@sigo/tasks/contract";
 
 import { pageHrefOr } from "../account/page-location.ts";
 import { formatCommentAddress } from "./comment-address.ts";
@@ -25,7 +25,7 @@ export type TaskCommentActionsFor = (
 
 /** The menu of every comment of a Task, in the order of the TaskActivity board. */
 export function useTaskCommentActions(
-  task: TaskRow,
+  task: { id: string; number?: number | null },
   editing: TaskCommentEditing,
   canPost: boolean,
 ): TaskCommentActionsFor {
@@ -83,11 +83,16 @@ export function useTaskCommentActions(
     void deleted.confirmed.catch(() => undefined);
     // By then another page may be open.
     recordWorkspaceUndo(deleted.mutationId, "Comment deleted", () =>
-      withDiscussion(session, task.id, (discussion) => {
-        const restored = restoreCommentOptimistically(session, thread, comment);
-        void restored.confirmed.catch(() => undefined);
-        concludeAgain(thread, comment.id, discussion);
-      }),
+      withDiscussion(
+        session,
+        task.id,
+        (discussion) => {
+          const restored = restoreCommentOptimistically(session, thread, comment);
+          void restored.confirmed.catch(() => undefined);
+          concludeAgain(thread, comment.id, discussion);
+        },
+        thread.subject.kind,
+      ),
     );
   }
 
@@ -96,7 +101,7 @@ export function useTaskCommentActions(
     if (body === null) return [];
     const { number } = task;
     // Nobody else could open the link of a comment that only this device has.
-    const hasLink = number !== null && !thread.unsentIds.includes(id);
+    const hasLink = number != null && !thread.unsentIds.includes(id);
     const isMine = comment.authorId === currentAccountId;
     return [
       [

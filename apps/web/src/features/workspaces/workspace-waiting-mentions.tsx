@@ -29,7 +29,7 @@ const keyOf = ({ workspace, commentId }: WorkspaceInboxMention) => `${workspace.
 
 /**
  * Who waits for the person, on the page of Workspaces (decision 0215). One card at a time, the longest wait
- * first. The red dot on the icon stays until the Task was opened, whatever happens to the card.
+ * first. The red dot on the icon stays until the mention was read, whatever happens to the card.
  */
 export function WorkspaceWaitingMentions({
   floats,
@@ -109,7 +109,9 @@ function OneCard({
   const navigate = useNavigate();
   const now = useTaskListClock();
   const closed = useStore(laterStore, (state) => state.closed);
-  const next = waiting.find((mention) => !closed.has(keyOf(mention)));
+  const [opening, setOpening] = useState<string>();
+  if (opening && !waiting.some((mention) => keyOf(mention) === opening)) setOpening(undefined);
+  const next = waiting.find((mention) => keyOf(mention) !== opening && !closed.has(keyOf(mention)));
   const nextKey = next && keyOf(next);
   const typing = useTyping();
   const [shownKey, setShownKey] = useState<string>();
@@ -134,13 +136,14 @@ function OneCard({
         mention={next}
         elsewhere={next.workspace.id !== openId}
         now={now}
-        onOpen={() =>
+        onOpen={() => {
+          setOpening(nextKey);
           void navigate(
             next.subject.kind === "task"
               ? taskLink(next.workspace.id, next.subject.key)
-              : documentLink(next.workspace.id, next.subject.id),
-          )
-        }
+              : documentLink(next.workspace.id, next.subject.id, next.commentId),
+          ).catch(() => setOpening(undefined));
+        }}
         onLater={() => {
           focusNext();
           laterStore.setState({ closed: new Set([...closed, keyOf(next)]) });

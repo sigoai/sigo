@@ -258,7 +258,8 @@ export function createTasksWorkspaceModule({
       }).map(([type, handler]) => [type, withTaskWriteAttribution(handler)]),
     ),
     queries: {
-      [LIST_TASK_EVENTS_QUERY]: handleListEventsQuery,
+      [LIST_TASK_EVENTS_QUERY]: (ctx, payload) =>
+        handleListEventsQuery(ctx, payload, documentComments),
       [LIST_PROJECT_TASK_COMPLETIONS_QUERY]: handleProjectCompletionsQuery,
       [GET_DELETED_TASK_INFO_QUERY]: handleGetDeletedInfoQuery,
       [GET_TASK_CONTEXT_QUERY]: handleGetTaskContextQuery,
@@ -386,7 +387,7 @@ export function createTasksWorkspaceModule({
     },
     async onAlarm(ctx) {
       await publishMentionSummaries(ctx, publishMentions, (tx, subject) => {
-        if (subject.kind !== "task") return null;
+        if (subject.kind === "document") return documentComments?.describe(tx, subject.id) ?? null;
         const task = readStoredTask(tx, subject.id);
         return task ? { kind: "task", id: task.id, number: task.number, title: task.title } : null;
       });

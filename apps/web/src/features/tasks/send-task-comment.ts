@@ -33,7 +33,7 @@ export function sendTaskComment(
   session: WorkspaceSyncSession,
   drafts: TaskCommentDraftStore,
   author: TaskCommentAuthor,
-  { id, target, taskId, text }: SendingTaskComment,
+  { id, target, taskId, text, document, anchor }: SendingTaskComment,
   { resume = false } = {},
 ): void {
   const { kind, id: about } = readDraftTarget(target);
@@ -47,8 +47,14 @@ export function sendTaskComment(
         )
       : postCommentOptimistically(session, {
           id,
-          subject: { kind: "task", id: taskId },
-          threadId: kind === "thread" ? about : undefined,
+          ...(kind === "thread"
+            ? {
+                subject: { kind: document ? ("document" as const) : ("task" as const), id: taskId },
+                threadId: about,
+              }
+            : anchor
+              ? { subject: { kind: "document" as const, id: taskId }, anchor }
+              : { subject: { kind: "task" as const, id: taskId } }),
           body: text,
           authorId: author.id,
           authorName: author.name,
@@ -61,6 +67,7 @@ export function sendTaskComment(
     if (["closed", "revoked"].includes(session.getStatus())) return;
     drafts.giveBack({
       mutationId: id,
+      anchor,
       target,
       taskId,
       text,

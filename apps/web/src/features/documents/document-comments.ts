@@ -1,8 +1,4 @@
-import {
-  createDiscussion,
-  postCommentOptimistically,
-  type DiscussionThread,
-} from "@sigo/comments/client";
+import { createDiscussion, type DiscussionThread } from "@sigo/comments/client";
 import type { DocumentCommentAnchor } from "@sigo/comments/contract";
 import { documentAnchorsDescriptor } from "@sigo/documents/client";
 import { useStore } from "@sigo/state/react";
@@ -10,11 +6,13 @@ import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
 import { uuidv7 } from "@sigo/workspaces/contract";
 import { createContext, useMemo, useState } from "react";
 
+import { sendTaskComment } from "../tasks/send-task-comment.ts";
 import {
   documentCommentDrafts,
-  type DocumentDraft,
+  type TaskCommentDraftTarget,
   type TaskCommentDraftScope,
 } from "../tasks/task-comment-drafts.ts";
+import { useWorkspaceTasksSession } from "../tasks/workspace-tasks-sync-context.tsx";
 
 export interface DocumentCommentScope extends TaskCommentDraftScope {
   readonly sync: WorkspaceSyncSession;
@@ -25,12 +23,12 @@ export interface DocumentCard {
   readonly id: string;
   readonly anchor: DocumentCommentAnchor;
   readonly thread?: DiscussionThread;
-  readonly draft?: DocumentDraft;
+  readonly target: TaskCommentDraftTarget;
 }
 export type DocumentComments = ReturnType<typeof useDocumentComments>;
 export const DocumentCommentsContext = createContext<DocumentComments | null>(null);
 
-export function useDocumentComments(scope: DocumentCommentScope, documentId: string) {
+export function useDocumentComments(scope: DocumentCommentScope, documentId: string, now: number) {
   const { sync, accountId, workspaceId, serviceOrigin, name } = scope;
   const discussion = useMemo(
     () => createDiscussion(sync, documentId, "document"),
@@ -47,70 +45,58 @@ export function useDocumentComments(scope: DocumentCommentScope, documentId: str
   const { threads } = useStore(discussion, (state) => state);
   const rows = useStore(anchors, (state) => state);
   const local = useStore(store, (state) => state);
+  const [resolved, setResolved] = useState(false);
   const [selected, select] = useState<string | null>(null);
   const byId = new Map(rows.map((row) => [row.id, row.anchor]));
-  const drafts = new Map(local.drafts.map((draft) => [draft.threadId ?? draft.id, draft]));
+  const { commentDrafts } = useWorkspaceTasksSession();
+  const drafts = useStore(commentDrafts, (state) => state);
   const cards: DocumentCard[] = [];
   for (const thread of threads) {
-    if (thread.resolution) continue;
+    if (Boolean(thread.resolution) !== resolved) continue;
     const anchor = byId.get(thread.id);
-    const draft = drafts.get(thread.id);
-    if (anchor) cards.push({ id: thread.id, anchor, thread, ...(draft?.threadId && { draft }) });
-    drafts.delete(thread.id);
+    if (anchor) cards.push({ id: thread.id, anchor, thread, target: `thread:${thread.id}` });
   }
-  const count = cards.length;
-  for (const draft of drafts.values())
-    if (!draft.threadId) cards.push({ id: draft.id, draft, anchor: draft.anchor });
-  function write(draft: DocumentDraft) {
-    store.update((current) => ({
-      ...current,
-      drafts: [...current.drafts.filter((row) => row.id !== draft.id), draft],
-    }));
-  }
-  function discard(id: string) {
-    store.update((current) => ({
-      ...current,
-      drafts: current.drafts.filter((row) => row.id !== id),
-    }));
-  }
+  const count = threads.filter((thread) => !thread.resolution).length;
+  if (!resolved)
+    for (const [target, draft] of Object.entries(drafts)) {
+      if (draft.taskId !== documentId || !draft.anchor || !target.startsWith("document:")) continue;
+      const id = target.slice("document:".length);
+      if (!threads.some((thread) => thread.id === draft.id))
+        cards.push({ id, target: `document:${id}`, anchor: draft.anchor });
+    }
   function toggle(open: boolean) {
     store.update((current) => ({ ...current, open }));
   }
   function start(anchor: DocumentCommentAnchor) {
     const id = uuidv7();
-    write({ id, text: "", anchor });
+    setResolved(false);
+    commentDrafts.write(`document:${id}`, documentId, "", anchor);
     toggle(true);
     select(id);
   }
-  function send(draft: DocumentDraft, body: string) {
-    const subject = { kind: "document" as const, id: documentId };
-    const { confirmed } = postCommentOptimistically(sync, {
-      id: draft.id,
-      subject,
-      authorId: accountId,
-      authorName: name,
-      body,
-      onQueued: () => discard(draft.id),
-      ...(draft.threadId ? { threadId: draft.threadId } : { anchor: draft.anchor }),
-    });
-    void confirmed.catch(() =>
-      write({
-        ...draft,
-        text: body,
-        problem: "Could not post. Check this Document and try again.",
-      }),
+  function send(target: TaskCommentDraftTarget, body: string) {
+    setResolved(false);
+    sendTaskComment(
+      sync,
+      commentDrafts,
+      { id: accountId, name },
+      commentDrafts.send(target, documentId, body, true),
     );
   }
   return {
+    now,
+    resolved,
+    setResolved,
+    threads,
+    documentId,
     cards,
     count,
     selected,
     select,
     start,
-    write,
-    discard,
+
     toggle,
     send,
-    open: local.open ?? cards.length > 0,
+    open: local.open ?? (threads.length > 0 || cards.length > 0),
   };
 }

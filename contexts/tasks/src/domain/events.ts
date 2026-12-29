@@ -94,22 +94,30 @@ const taskWorkEventPayloadSchema: z.ZodObject<{
   work: typeof taskWorkSchema;
   outcome: z.ZodOptional<typeof taskWorkOutcomeSchema>;
 }> = z.object({ work: taskWorkSchema, outcome: taskWorkOutcomeSchema.optional() });
+type MentionFields = { title: z.ZodString; threadId: z.ZodString; commentId: z.ZodString };
 const taskMentionedPayloadSchema: z.ZodObject<{
-  mentionedIn: z.ZodObject<{
-    taskId: z.ZodString;
-    identifier: z.ZodString;
-    title: z.ZodString;
-    threadId: z.ZodString;
-    commentId: z.ZodString;
-  }>;
+  mentionedIn: z.ZodUnion<
+    [
+      z.ZodObject<MentionFields & { taskId: z.ZodString; identifier: z.ZodString }>,
+      z.ZodObject<MentionFields & { documentId: z.ZodString }>,
+    ]
+  >;
 }> = z.object({
-  mentionedIn: z.object({
-    taskId: z.string(),
-    identifier: z.string(),
-    title: z.string(),
-    threadId: z.string(),
-    commentId: z.string(),
-  }),
+  mentionedIn: z.union([
+    z.object({
+      taskId: z.string(),
+      identifier: z.string(),
+      title: z.string(),
+      threadId: z.string(),
+      commentId: z.string(),
+    }),
+    z.object({
+      documentId: z.string(),
+      title: z.string(),
+      threadId: z.string(),
+      commentId: z.string(),
+    }),
+  ]),
 });
 
 export const taskEventPayloadSchema: z.ZodUnion<
@@ -312,7 +320,7 @@ export function formatTaskEventSummary(
     case "mentioned": {
       const source =
         event.payload && "mentionedIn" in event.payload ? event.payload.mentionedIn : undefined;
-      return `Mentioned in ${source?.identifier ?? "another Task"} by ${actor}`;
+      return `Mentioned in ${source ? ("identifier" in source ? source.identifier : source.title) : "another Task"} by ${actor}`;
     }
     case "deleted":
       return `${actor} deleted this Task`;

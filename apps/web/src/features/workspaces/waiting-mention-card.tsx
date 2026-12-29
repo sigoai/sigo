@@ -6,7 +6,7 @@ import { formatTaskUpdatedTime } from "../tasks/index.ts";
 
 /**
  * Somebody waits for the person (DeskWorkspaceWaiting board, `mention`; rule M14): who, where, since when,
- * and their words. `Open` goes to the Task, which settles it; `Later` only closes the card.
+ * and their words. `Open` goes to the discussion, which settles it; `Later` only closes the card.
  */
 export function WaitingMentionCard({
   mention,
@@ -43,7 +43,7 @@ export function WaitingMentionCard({
         </Avatar>
         <span className="min-w-0 flex-1 truncate">
           <span className="font-medium text-fg">{via === null ? name : `${name} via ${via}`}</span>{" "}
-          mentioned you in {subject.kind === "task" ? subject.key : subject.title}
+          mentioned you in {subject.kind === "task" ? subject.key : "a Document"}
           {elsewhere && ` · ${workspace.name}`}
         </span>
         <time dateTime={new Date(at).toISOString()} className="flex-none text-label tabular-nums">

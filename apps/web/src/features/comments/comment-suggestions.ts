@@ -61,7 +61,8 @@ function wordsOf(query: string): readonly string[] {
 function suggestPeople(references: CommentReferences, query: string): CommentSuggestion[] {
   const words = wordsOf(query);
   return references.people.flatMap((person) => {
-    if (person.id === references.currentAccountId) return [];
+    if (references.tasks?.currentId !== undefined && person.id === references.currentAccountId)
+      return [];
     const name = person.name.toLocaleLowerCase();
     // Addresses share their ends, so an address fits only from its start.
     const fits =
