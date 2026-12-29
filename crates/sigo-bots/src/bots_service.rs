@@ -7,6 +7,7 @@ use sigo_types::id::{BotId, EnvironmentId};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use crate::attachments::ProgramPictures;
 use crate::attempt_machine::AttemptId;
 use crate::attempts::{AttemptExecutor, AttemptsError};
 use crate::config::{ActivityPort, Config, RoutinesPort, SkillsPort};
@@ -90,7 +91,15 @@ impl BotsServiceState {
             &config.state_dir,
             Arc::clone(&config.clock),
             Arc::clone(&config.activity),
+            config
+                .pictures
+                .clone()
+                .unwrap_or_else(|| Arc::new(ProgramPictures::new(config.sigo_program.clone()))),
         );
+        if let Err(error) = core.attachments.clean_up(core.now_ms()).await {
+            // They only take room until the next start.
+            tracing::warn!(%error, "Files of attachments without a record could not be deleted");
+        }
         drop_time_limit_from_souls(&core).await;
         let supervisor = TurnSupervisor::new(
             Arc::clone(&core),

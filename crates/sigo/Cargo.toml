@@ -58,6 +58,7 @@ proptest.workspace = true
 sigo-terminal-streams.workspace = true
 sigo-types = { workspace = true, features = ["test-support"] }
 flate2.workspace = true
+image.workspace = true
 prost.workspace = true
 sigo-bots.workspace = true
 sigo-connectors = { workspace = true, features = ["test-support"] }

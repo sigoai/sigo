@@ -6,6 +6,7 @@
 //! trait implementations.
 
 mod approval_text;
+mod attachments;
 use sigo_attempts::attempt_machine;
 use sigo_attempts::attempts;
 mod bots_rpc;
@@ -30,6 +31,12 @@ mod store;
 mod turn_machine;
 mod turns;
 
+pub use attachments::{
+    Attachment, AttachmentBytes, AttachmentKind, MAX_ATTACHMENT_BYTES, MAX_MESSAGE_ATTACHMENTS,
+    MessageAttachments, PICTURE_WORKER_ARGUMENT, Picture, PicturePort, PictureRefusal, Preview,
+    RemovedReason, SkippedAttachment, SkippedReason, StageAttachment, prepare_picture,
+    run_picture_worker,
+};
 pub use attempt_machine::{
     AgentReply, AgentRequest, AnswerStatus, AskedOf, Attempt, AttemptEffect, AttemptEnd, AttemptId,
     AttemptInput, AttemptOrigin, AttemptRefused, AttemptStatus, AttemptTerminal, BlankFeedback,

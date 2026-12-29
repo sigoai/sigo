@@ -500,6 +500,11 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
         name: "outside_replies",
         sql: include_str!("outside_replies.sql"),
     },
+    Migration {
+        version: 32,
+        name: "attachments",
+        sql: include_str!("attachments.sql"),
+    },
 ];
 
 /// The migration that writes into the `tasks` namespace.

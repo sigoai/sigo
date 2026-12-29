@@ -9,6 +9,11 @@ pub const AGENT_CHANGED: &str = "agent_changed";
 pub const AGENT_GONE: &str = "agent_gone";
 pub const APPROVAL_REQUIRED: &str = "approval_required";
 pub const APPROVAL_UNAVAILABLE: &str = "approval_unavailable";
+pub const ATTACHMENT_NOT_FOUND: &str = "attachment_not_found";
+pub const ATTACHMENT_NOT_KEPT: &str = "attachment_not_kept";
+pub const ATTACHMENT_NOT_READABLE: &str = "attachment_not_readable";
+pub const ATTACHMENT_NOT_SAVED: &str = "attachment_not_saved";
+pub const ATTACHMENT_TOO_LARGE: &str = "attachment_too_large";
 pub const ATTEMPT_REPORT_CLOSED: &str = "attempt_report_closed";
 pub const ATTEMPT_REPORT_UNKNOWN: &str = "attempt_report_unknown";
 pub const AUTH_FAILED: &str = "auth_failed";
@@ -128,6 +133,7 @@ pub const TERMINAL_NOT_FOUND: &str = "terminal_not_found";
 pub const TERMINAL_UNAVAILABLE: &str = "terminal_unavailable";
 pub const TIMEOUT: &str = "timeout";
 pub const TOKEN_REQUIRED: &str = "token_required";
+pub const TOO_MANY_ATTACHMENTS: &str = "too_many_attachments";
 pub const UNAUTHENTICATED: &str = "unauthenticated";
 pub const UNAVAILABLE: &str = "unavailable";
 pub const UNCONFIRMED: &str = "unconfirmed";
@@ -164,6 +170,11 @@ pub const ALL: &[&str] = &[
     AGENT_GONE,
     APPROVAL_REQUIRED,
     APPROVAL_UNAVAILABLE,
+    ATTACHMENT_NOT_FOUND,
+    ATTACHMENT_NOT_KEPT,
+    ATTACHMENT_NOT_READABLE,
+    ATTACHMENT_NOT_SAVED,
+    ATTACHMENT_TOO_LARGE,
     ATTEMPT_REPORT_CLOSED,
     ATTEMPT_REPORT_UNKNOWN,
     AUTH_FAILED,
@@ -283,6 +294,7 @@ pub const ALL: &[&str] = &[
     TERMINAL_UNAVAILABLE,
     TIMEOUT,
     TOKEN_REQUIRED,
+    TOO_MANY_ATTACHMENTS,
     UNAUTHENTICATED,
     UNAVAILABLE,
     UNCONFIRMED,

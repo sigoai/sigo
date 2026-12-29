@@ -1,5 +1,9 @@
 use sigo_types::id::{BotId, ConversationId, OperationId, TurnId};
 
+use crate::attachments::{
+    AttachmentError, MAX_MESSAGE_ATTACHMENTS, MessageAttachments, preview_of_names,
+};
+
 use super::{
     BotConversationItem, BotSummary, Duration, InsertUserTurnInput, OutsideMessage,
     TurnCommandError, TurnEngine, TurnReply, bot_item_to_json, bot_summary_to_json,
@@ -20,16 +24,31 @@ pub(super) enum StopOutcome {
     Noop,
 }
 
+/// What a person says to the Bot.
+pub(super) struct Said<'a> {
+    pub text: &'a str,
+    pub source: super::MessageSource,
+    pub quote: Option<&'a str>,
+    pub attachments: MessageAttachments,
+}
+
 impl TurnEngine {
     pub(super) async fn submit_message(
         &self,
         bot_id: BotId,
         op_id: OperationId,
-        text: &str,
-        source: super::MessageSource,
-        quote: Option<&str>,
+        said: Said<'_>,
         outside: Option<(&ConversationId, &OutsideMessage<'_>)>,
     ) -> Result<SentMessage, TurnCommandError> {
+        let Said {
+            text,
+            source,
+            quote,
+            attachments,
+        } = said;
+        if attachments.ids.len() > MAX_MESSAGE_ATTACHMENTS {
+            return Err(AttachmentError::TooMany.into());
+        }
         let Some(bot) = self.core.bot_store.get_bot(&bot_id).await? else {
             return Err(TurnCommandError::BotNotFound);
         };
@@ -115,6 +134,7 @@ impl TurnEngine {
             display_text,
             source,
             quote,
+            attachments,
             prompt_text,
             tainted,
             taint_source,
@@ -161,10 +181,15 @@ impl TurnEngine {
 
         if outcome.steered {
             // Record steer activity on the active turn.
+            let said = if text.is_empty() {
+                preview_of_names(&outcome.user_item.attachments)
+            } else {
+                text.to_owned()
+            };
             let steer_entry = serde_json::json!({
                 "kind": "turn_steered",
                 "id": format!("steer_{}", short_hex_12()),
-                "summary": format!("Steered active turn with: {}", truncate_preview(text, 80)),
+                "summary": format!("Steered active turn with: {}", truncate_preview(&said, 80)),
                 "createdAt": now_ms,
             });
             self.push_live_activity(&bot_id, &outcome.turn.id, steer_entry)

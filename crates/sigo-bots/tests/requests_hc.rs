@@ -429,6 +429,7 @@ impl Office {
             text: text.to_owned(),
             operation_id: format!("op-{text}"),
             untrusted_source: String::new(),
+            attachment_ids: Vec::new(),
         };
         let sent = self.client.send_bot_message(&request, options()).await;
         sent.unwrap();
@@ -482,7 +483,7 @@ impl Office {
     async fn has_no_card(&self) {
         let request = GetBotRequest {
             bot_id: self.bot.clone(),
-            protocol_version: 5,
+            protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
         };
         let read = self.client.get_bot(&request, options()).await.unwrap();
         assert!(read.decision_cards_json.is_empty(), "{read:?}");

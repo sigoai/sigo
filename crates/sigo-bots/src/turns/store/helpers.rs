@@ -3,6 +3,7 @@
 //! crash recovery (see `docs/bot-durable-turn-state-machine.md`).
 use super::types::{DecisionCardView, ToolExecutionResult, ToolIdempotencyRecord, TurnRecord};
 use crate::approval_text::{FULL_TEXT_NOT_OPENED, approval_saw_full_text};
+use crate::attachments::MessageAttachments;
 use crate::records::{BotConversationItem, BotSummary};
 use crate::store::{map_item_row, query_bot_by_id, sync_bot_task_counts_tx};
 use crate::turns::compaction::{CompactionMirrorRecord, ConstraintLedgerEntry};
@@ -11,8 +12,8 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::Value;
 use sigo_store::{StoreError, row_id, row_optional_id};
 use sigo_types::id::{
-    BotId, ConversationId, ConversationItemId, DecisionCardId, OperationId, ToolCallId, TurnId,
-    TurnMessageId,
+    AttachmentId, BotId, ConversationId, ConversationItemId, DecisionCardId, OperationId,
+    ToolCallId, TurnId, TurnMessageId,
 };
 use thiserror::Error;
 use uuid::Uuid;
@@ -154,9 +155,11 @@ pub(super) fn append_item_with_id_tx(
     )?;
 
     let item = conn.query_row(
-        "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
-         FROM bot_conversation_items
+        &format!(
+            "SELECT {} FROM bot_conversation_items
          WHERE conversation_id = ?1 AND seq = ?2",
+            crate::store::item_columns()
+        ),
         params![conversation.as_str(), next_seq],
         map_item_row,
     )?;
@@ -204,6 +207,29 @@ pub(crate) fn append_turn_message_tx(
             i32::from(tainted),
             created_at,
             conversation.as_str(),
+        ],
+    )?;
+    Ok(())
+}
+
+/// Writes beside the newest message of `turn` what came with it.
+pub(super) fn name_attachments_tx(
+    conn: &Connection,
+    turn_id: &TurnId,
+    named: &MessageAttachments,
+) -> Result<(), StoreError> {
+    if *named == MessageAttachments::default() {
+        return Ok(());
+    }
+    let ids: Vec<_> = named.ids.iter().map(AttachmentId::as_str).collect();
+    conn.execute(
+        "UPDATE bot_turn_messages SET attachment_ids = ?2, skipped_attachments = ?3
+         WHERE turn_id = ?1
+           AND seq = (SELECT MAX(seq) FROM bot_turn_messages WHERE turn_id = ?1)",
+        params![
+            turn_id.as_str(),
+            serde_json::json!(ids).to_string(),
+            serde_json::json!(named.skipped).to_string(),
         ],
     )?;
     Ok(())

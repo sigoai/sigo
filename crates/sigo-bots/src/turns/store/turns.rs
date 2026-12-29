@@ -1,4 +1,4 @@
-use super::helpers::append_item_with_id_tx;
+use super::helpers::{append_item_with_id_tx, name_attachments_tx};
 use super::machine::load_conversation_state_conn;
 use super::{
     BotConversationItem, BotSummary, BrainMessage, CliCursorRecord, CliCursorResolution,
@@ -7,11 +7,12 @@ use super::{
     Value, append_turn_message_tx, compute_cli_cursor_prefix_hash, map_item_row, map_turn_row,
     query_bot_by_id, query_compaction_mirror, query_turn_by_id, query_turn_by_op, truncate_preview,
 };
+use crate::attachments::{attach_tx, named_attachments, preview_of_names};
 use crate::turns::{reply::TurnReply, taint::sha256_hex};
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_store::{row_id, row_optional_id};
 use sigo_types::id::{
-    BotId, ConversationId, ConversationItemId, ModelId, OperationId, TaskId, TurnId,
+    AttachmentId, BotId, ConversationId, ConversationItemId, ModelId, OperationId, TaskId, TurnId,
 };
 
 /// [`crate::turn_machine::BotDurableState::context_tainted`] of the stored conversation.
@@ -64,9 +65,8 @@ fn replay(
     let item_id = message_id(conversation, op)?;
     let turn = query_turn_by_op(conn, conversation, op)?;
     let item = conn.query_row(
-        "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
-         FROM bot_conversation_items WHERE conversation_id = ?1 AND bot_id = ?2 AND kind = 'user_message'
-           AND (id = ?3 OR turn_id = ?4) ORDER BY seq LIMIT 1",
+        &format!("SELECT {} FROM bot_conversation_items WHERE conversation_id = ?1 AND bot_id = ?2 AND kind = 'user_message'
+           AND (id = ?3 OR turn_id = ?4) ORDER BY seq LIMIT 1", crate::store::item_columns()),
         params![conversation.as_str(), bot.id.as_str(), item_id.as_str(), turn.as_ref().map(|t| t.id.as_str())], map_item_row,
     ).optional()?;
     let Some(item) = item else {
@@ -101,6 +101,7 @@ pub(super) fn insert_quiet_turn_tx(
         operation_id,
         kind,
         prompt_text,
+        attachments,
         tainted,
         now_ms,
         ..
@@ -134,6 +135,7 @@ pub(super) fn insert_quiet_turn_tx(
         effective_tainted,
         now_ms,
     )?;
+    name_attachments_tx(tx, &turn_id, &attachments)?;
     query_turn_by_id(tx, &turn_id)?
         .ok_or_else(|| StoreError::Io(std::io::Error::other("turn missing after insert")))
 }
@@ -315,10 +317,12 @@ impl TurnStore {
         self.sqlite
             .read_async(move |conn| {
                 conn.query_row(
-                    "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
-                 FROM bot_conversation_items
+                    &format!(
+                        "SELECT {} FROM bot_conversation_items
                  WHERE conversation_id = ?1 AND turn_id = ?2 AND kind = 'user_message'
                  ORDER BY seq ASC LIMIT 1",
+                        crate::store::item_columns()
+                    ),
                     params![conversation.as_str(), turn_id.as_str()],
                     map_item_row,
                 )
@@ -338,10 +342,12 @@ impl TurnStore {
         self.sqlite
             .read_async(move |conn| {
                 conn.query_row(
-                    "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
-                 FROM bot_conversation_items
+                    &format!(
+                        "SELECT {} FROM bot_conversation_items
                  WHERE conversation_id = ?1 AND id = ?2
                  LIMIT 1",
+                        crate::store::item_columns()
+                    ),
                     params![conversation.as_str(), item_id.as_str()],
                     map_item_row,
                 )
@@ -427,6 +433,10 @@ impl TurnStore {
                 )?;
 
                 }
+                let item_id = message_id(&conversation, &input.operation_id)?;
+                if !attach_tx(&tx, &conversation, &item_id, &input.attachments.ids)? {
+                    return Ok(super::UserTurnAdmission::UnknownAttachment);
+                }
                 let mut payload = serde_json::json!({
                     "kind": "user_message",
                     "turnId": turn_id,
@@ -439,6 +449,12 @@ impl TurnStore {
                     }
                     if let Some(quote) = input.quote {
                         obj.insert("quote".to_owned(), Value::String(quote));
+                    }
+                    if !input.attachments.skipped.is_empty() {
+                        obj.insert(
+                            "skippedAttachments".to_owned(),
+                            serde_json::json!(input.attachments.skipped),
+                        );
                     }
                     if steered {
                         obj.insert("steered".to_owned(), Value::Bool(true));
@@ -453,7 +469,15 @@ impl TurnStore {
                         obj.insert("replyToTitle".to_owned(), Value::String(title.clone()));
                     }
                 }
-                let preview = truncate_preview(&input.display_text, 160);
+                let preview = if input.display_text.is_empty() {
+                    let ids = serde_json::json!(
+                        input.attachments.ids.iter().map(AttachmentId::as_str).collect::<Vec<_>>()
+                    );
+                    preview_of_names(&named_attachments(&tx, &conversation, &ids.to_string())?)
+                } else {
+                    input.display_text
+                };
+                let preview = truncate_preview(&preview, 160);
                 let (user_item, updated_bot) = append_item_with_id_tx(
                     &tx,
                     &input.bot_id,
@@ -463,7 +487,7 @@ impl TurnStore {
                     input.now_ms,
                     Some(&preview),
                     true,
-                    &message_id(&conversation, &input.operation_id)?,
+                    &item_id,
                 )?;
 
                 let prompt = if conversation == ConversationId::owner(&input.bot_id) {
@@ -482,6 +506,7 @@ impl TurnStore {
                     effective_tainted,
                     input.now_ms,
                 )?;
+                name_attachments_tx(&tx, &turn_id, &input.attachments)?;
 
                 let turn = query_turn_by_id(&tx, &turn_id)?.ok_or_else(|| {
                     StoreError::Io(std::io::Error::other("turn missing after insert"))
@@ -672,13 +697,14 @@ impl TurnStore {
         let turn_id = turn_id.to_owned();
         self.sqlite.read_async(move |conn| {
             let mut stmt = conn.prepare(
-                "SELECT id, bot_id, turn_id, seq, role, tool_name, tool_call_id, content, tainted, created_at
+                "SELECT id, bot_id, turn_id, seq, role, tool_name, tool_call_id, content, tainted, created_at,
+                        attachment_ids, skipped_attachments
                  FROM bot_turn_messages
                  WHERE conversation_id = ?1 AND turn_id = ?2
                  ORDER BY seq ASC",
             )?;
             let rows = stmt.query_map(params![conversation.as_str(), turn_id.as_str()], |r| {
-                Ok(TurnMessageRecord {
+                Ok((TurnMessageRecord {
                     id: row_id(r, 0)?,
                     bot_id: row_id(r, 1)?,
                     turn_id: row_id(r, 2)?,
@@ -687,13 +713,19 @@ impl TurnStore {
                     tool_name: r.get(5)?,
                     tool_call_id: row_optional_id(r, 6)?,
                     content: r.get(7)?,
+                    attachments: Vec::new(),
+                    skipped_attachments: Vec::new(),
                     tainted: r.get::<_, i32>(8)? != 0,
                     created_at: r.get(9)?,
-                })
+                }, r.get::<_, String>(10)?, r.get::<_, String>(11)?))
             })?;
             let mut out = Vec::new();
-            for r in rows {
-                out.push(r?);
+            for row in rows {
+                let (mut message, ids, skipped) = row?;
+                message.attachments = named_attachments(conn, &conversation, &ids)?;
+                message.skipped_attachments =
+                    serde_json::from_str(&skipped).map_err(std::io::Error::other)?;
+                out.push(message);
             }
             Ok(out)
         }).await

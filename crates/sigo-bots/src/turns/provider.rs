@@ -9,22 +9,44 @@ use sigo_types::id::{BotId, CliSessionId, CredentialId, ModelId, ToolCallId};
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_types::secret::SecretString;
 use tokio::sync::{mpsc, watch};
+
+use crate::attachments::{Attachment, SkippedAttachment};
 
 use super::adapters::mcp_bridge::McpToolExecutor;
 use super::adapters::{invoke_coding_plan_cli, is_quota_text};
 use super::http_tools::{HttpApi, StreamedCalls, message_text};
 
 /// Normalized transcript message passed to a model provider.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrainMessage {
     pub role: String,
     pub text: String,
     pub tool_name: Option<String>,
     pub tool_call_id: Option<ToolCallId>,
+    /// What came with the message, in its order.
+    pub attachments: Vec<Attachment>,
+    pub skipped_attachments: Vec<SkippedAttachment>,
+}
+
+impl BrainMessage {
+    pub(crate) fn new(role: &str, text: String) -> Self {
+        Self {
+            role: role.to_owned(),
+            text,
+            tool_name: None,
+            tool_call_id: None,
+            attachments: Vec::new(),
+            skipped_attachments: Vec::new(),
+        }
+    }
+
+    /// The text as every model reads it: the words, and after them what Sigo says of each Attachment.
+    pub(crate) fn announced_text(&self) -> String {
+        crate::attachments::announce(&self.text, &self.attachments, &self.skipped_attachments)
+    }
 }
 
 /// Tool schema advertised to providers and the ephemeral MCP bridge.

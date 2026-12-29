@@ -45,7 +45,7 @@ pub(crate) fn temp_dir(prefix: &str) -> PathBuf {
 
 /// Lists direct child PIDs of `parent_pid` whose command line includes `--internal-runtime`.
 #[cfg(unix)]
-fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
+pub(crate) fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
     let out = Command::new("ps")
         .args(["-o", "pid=,ppid=,command=", "-ax"])
         .output()
@@ -73,7 +73,7 @@ fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
 
 pub(crate) struct SpawnedDaemon {
     child: Child,
-    pid: u32,
+    pub(crate) pid: u32,
 }
 
 impl SpawnedDaemon {
@@ -330,7 +330,7 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
     let mut abandoned = bots
         .stream_bots(
             &StreamBotsRequest {
-                protocol_version: 5,
+                protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
                 ..Default::default()
             },
             RpcCallOptions {
@@ -390,7 +390,7 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
         .get_bot(
             &GetBotRequest {
                 bot_id: bot_id.clone(),
-                protocol_version: 5,
+                protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
             },
             RpcCallOptions::default(),
         )
@@ -430,7 +430,7 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
         .get_bot(
             &GetBotRequest {
                 bot_id: bot_id.clone(),
-                protocol_version: 5,
+                protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
             },
             RpcCallOptions::default(),
         )

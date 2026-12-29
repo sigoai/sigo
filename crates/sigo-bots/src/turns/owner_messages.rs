@@ -7,8 +7,10 @@ use sigo_types::id::{BotId, ConversationId, DecisionCardId, OperationId, TurnId}
 use tokio::sync::broadcast;
 
 use super::TurnCommandError;
+use super::messaging::Said;
 use super::{Overheard, TurnEngine};
 use crate::OutsideAccess;
+use crate::attachments::{Attachment, MessageAttachments, StageAttachment};
 
 #[derive(Debug, thiserror::Error)]
 pub enum OutsideError {
@@ -56,7 +58,13 @@ pub struct OutsideMessage<'a> {
     /// What others wrote there since the last turn. The model reads it as untrusted content, and it is
     /// never saved.
     pub overheard: &'a [Overheard],
+    pub attachments: &'a MessageAttachments,
 }
+
+static NO_ATTACHMENTS: MessageAttachments = MessageAttachments {
+    ids: Vec::new(),
+    skipped: Vec::new(),
+};
 
 impl<'a> OutsideMessage<'a> {
     /// Words that somebody addressed to the Bot.
@@ -66,6 +74,7 @@ impl<'a> OutsideMessage<'a> {
             text,
             mentioned: true,
             overheard: &[],
+            attachments: &NO_ATTACHMENTS,
         }
     }
 }
@@ -315,7 +324,7 @@ impl OwnerMessages {
             speaker: display_label(message.speaker)?,
             ..message
         };
-        validate_message(text, None, 32_000)?;
+        validate_message(text, None, 32_000, message.attachments)?;
         let label = self
             .0
             .core
@@ -329,9 +338,12 @@ impl OwnerMessages {
             .submit_message(
                 bot_id.clone(),
                 operation_id,
-                text,
-                MessageSource::Untrusted { label },
-                None,
+                Said {
+                    text,
+                    source: MessageSource::Untrusted { label },
+                    quote: None,
+                    attachments: message.attachments.clone(),
+                },
                 Some((conversation_id, &message)),
             )
             .await
@@ -354,7 +366,7 @@ impl OwnerMessages {
     ) -> Result<Option<TurnId>, DomainError> {
         let label = label.trim();
         let text = text.trim();
-        let source = chat_source(label, text, None, 4_000)?;
+        let source = chat_source(label, text, None, 4_000, &NO_ATTACHMENTS)?;
         let answer = serde_json::json!({"kind": "text", "text": sigo_routines::scrub_webhook_tokens(text).0});
         match self
             .0
@@ -385,6 +397,21 @@ impl OwnerMessages {
             .map_err(IntoDomainError::into_domain_error)
     }
 
+    /// Stores what a chat app delivered for a message that is sent after it. The message names it by
+    /// its id. A repeat after a crash returns the same one.
+    pub async fn stage_attachment(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        new: StageAttachment<'_>,
+    ) -> Result<Attachment, DomainError> {
+        let core = &self.0.core;
+        core.attachments
+            .stage(bot, conversation, new, core.now_ms())
+            .await
+            .map_err(IntoDomainError::into_domain_error)
+    }
+
     pub async fn send(
         &self,
         bot_id: BotId,
@@ -392,11 +419,18 @@ impl OwnerMessages {
         label: &str,
         text: &str,
         quote: Option<&str>,
+        attachments: MessageAttachments,
     ) -> Result<TurnId, DomainError> {
         let text = text.trim();
-        let source = chat_source(label.trim(), text, quote, 32_000)?;
+        let source = chat_source(label.trim(), text, quote, 32_000, &attachments)?;
+        let said = Said {
+            text,
+            source,
+            quote,
+            attachments,
+        };
         self.0
-            .submit_message(bot_id, operation_id, text, source, quote, None)
+            .submit_message(bot_id, operation_id, said, None)
             .await
             .map(|sent| sent.turn_id)
             .map_err(IntoDomainError::into_domain_error)
@@ -416,9 +450,10 @@ fn chat_source(
     text: &str,
     quote: Option<&str>,
     limit: usize,
+    attachments: &MessageAttachments,
 ) -> Result<MessageSource, DomainError> {
     display_label(label)?;
-    validate_message(text, quote, limit)?;
+    validate_message(text, quote, limit, attachments)?;
     Ok(MessageSource::ChatAccount {
         label: label.to_owned(),
     })
@@ -439,8 +474,13 @@ fn display_label(label: &str) -> Result<&str, DomainError> {
     Ok(label)
 }
 
-fn validate_message(text: &str, quote: Option<&str>, limit: usize) -> Result<(), DomainError> {
-    if text.is_empty()
+fn validate_message(
+    text: &str,
+    quote: Option<&str>,
+    limit: usize,
+    attachments: &MessageAttachments,
+) -> Result<(), DomainError> {
+    if (text.is_empty() && !attachments.carry_a_message())
         || text.encode_utf16().count() + quote.map_or(0, |q| q.encode_utf16().count()) > limit
     {
         return Err(DomainError::new(

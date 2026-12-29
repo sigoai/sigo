@@ -90,6 +90,7 @@ pub(crate) async fn say(local: &CliDaemonClient, bot: &str, text: &str) {
         text: text.to_owned(),
         operation_id: format!("op-{text}"),
         untrusted_source: String::new(),
+        attachment_ids: Vec::new(),
     };
     let method = bots_methods::SEND_BOT_MESSAGE;
     let _: SendBotMessageResponse = local

@@ -48,6 +48,7 @@ fn queue_answer_tx(
             .map_err(std::io::Error::other)?,
         kind: super::WAKE_TURN_KIND.to_owned(),
         prompt_text,
+        attachments: crate::MessageAttachments::default(),
         tainted: false,
         only_when_idle: false,
         now_ms,

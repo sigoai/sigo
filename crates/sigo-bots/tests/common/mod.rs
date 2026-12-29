@@ -185,6 +185,19 @@ impl AttemptExecutor for NoTerminals {
     }
 }
 
+/// Reads pictures in this process. What a program of its own adds is tested beside it, and with the
+/// real `sigo` in `crates/sigo/tests/integration/bot_attachments.rs`.
+pub(crate) struct PicturesHere;
+
+impl sigo_bots::PicturePort for PicturesHere {
+    fn read<'a>(
+        &'a self,
+        bytes: &'a [u8],
+    ) -> BoxFuture<'a, Result<sigo_bots::Picture, sigo_bots::PictureRefusal>> {
+        Box::pin(std::future::ready(sigo_bots::prepare_picture(bytes)))
+    }
+}
+
 async fn config(
     state_dir: &Path,
     environment_id: &str,
@@ -206,6 +219,7 @@ async fn config(
         Arc::new(saved),
     )
     .with_attempt_executor(Arc::new(NoTerminals))
+    .with_pictures(Arc::new(PicturesHere))
     .with_clock(match clock {
         Some(clock) => clock,
         None => Arc::new(SystemClock),

@@ -26,11 +26,13 @@ use sigo_protocol::terminals::v1::{
 use sigo_protocol::workspaces::v1::WorkspaceReplicaServiceServer;
 use sigo_protocol::{
     METHOD_PEER_ENVIRONMENT_ATTACH, METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS,
-    METHOD_TERMINAL_RECORDS, is_person_only_runtime_method, is_runtime_method,
+    METHOD_TERMINAL_RECORDS, is_person_only_runtime_method, is_remote_write_runtime_method,
+    is_runtime_method,
 };
 use sigo_records::records::ControlHolder;
 use sigo_rpc::{
-    AuthPolicy, RpcRouter, StatusCode, Trailer, decode_open_header, encode_trailer_frame,
+    AuthPolicy, RpcAuthorizer, RpcRouter, StatusCode, Trailer, decode_open_header,
+    encode_trailer_frame,
 };
 use sigo_terminal_streams::{ControllerId, RecordsCaller};
 use tokio_util::sync::CancellationToken;
@@ -319,7 +321,11 @@ impl DaemonRouter {
         caller: &SessionCaller,
         method: &str,
     ) -> Result<(), Trailer> {
-        self.services.authorizer().check_workbench(caller)?;
+        let authorizer = self.services.authorizer();
+        authorizer.check_workbench(caller)?;
+        if is_remote_write_runtime_method(method) {
+            authorizer.authorize_remote_write(caller)?;
+        }
         // A trusted device is a person's. A local caller can be anything this user runs.
         let SessionCaller::Local(peer) = caller else {
             return Ok(());

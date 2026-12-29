@@ -167,6 +167,8 @@ struct StoredItemPayload {
     text: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     parts: Vec<BotReplyPart>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    skipped_attachments: Vec<crate::attachments::SkippedAttachment>,
 }
 
 /// Parameters for inserting a brand-new Bot along with its initial opening conversation items.
@@ -388,6 +390,7 @@ impl BotStore {
                 code: Some("created".to_owned()),
                 text: Some(input.created_notice_text),
                 parts: Vec::new(),
+                skipped_attachments: Vec::new(),
             })
             .map_err(|err| StoreError::Io(std::io::Error::other(err)))?;
 
@@ -407,6 +410,7 @@ impl BotStore {
                     kind: "text".to_owned(),
                     text: input.opening_text,
                 }],
+                skipped_attachments: Vec::new(),
             })
             .map_err(|err| StoreError::Io(std::io::Error::other(err)))?;
 
@@ -710,12 +714,13 @@ pub(crate) fn query_items_by_conversation(
     conn: &Connection,
     conversation_id: &ConversationId,
 ) -> Result<Vec<BotConversationItem>, StoreError> {
-    let mut stmt = conn.prepare(
-        "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {}
          FROM bot_conversation_items
          WHERE conversation_id = ?1
          ORDER BY seq ASC",
-    )?;
+        item_columns()
+    ))?;
     let rows = stmt.query_map(params![conversation_id.as_str()], map_item_row)?;
     let mut out = Vec::new();
     for row in rows {
@@ -767,6 +772,14 @@ fn map_bot_row(row: &Row<'_>) -> rusqlite::Result<BotSummary> {
     })
 }
 
+/// The columns of `bot_conversation_items` that [`map_item_row`] reads.
+pub(crate) fn item_columns() -> String {
+    format!(
+        "id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id, {}",
+        crate::attachments::item_attachments_column()
+    )
+}
+
 pub(crate) fn map_item_row(row: &Row<'_>) -> rusqlite::Result<BotConversationItem> {
     let id = row_id(row, 0)?;
     let bot_id = row_id(row, 1)?;
@@ -789,6 +802,10 @@ pub(crate) fn map_item_row(row: &Row<'_>) -> rusqlite::Result<BotConversationIte
         .as_ref()
         .map(|payload| payload.parts.clone())
         .unwrap_or_default();
+    let skipped_attachments = parsed
+        .as_ref()
+        .map(|payload| payload.skipped_attachments.clone())
+        .unwrap_or_default();
     let effective_turn_id = turn_id.or_else(|| parsed.and_then(|payload| payload.turn_id));
 
     Ok(BotConversationItem {
@@ -801,6 +818,11 @@ pub(crate) fn map_item_row(row: &Row<'_>) -> rusqlite::Result<BotConversationIte
         code,
         text,
         parts,
+        attachments: match row.get::<_, Option<String>>(8)? {
+            Some(json) => crate::attachments::read_item_attachments(&json)?,
+            None => Vec::new(),
+        },
+        skipped_attachments,
         created_at,
         payload_json,
     })

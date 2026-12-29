@@ -200,6 +200,7 @@ fn run() -> i32 {
     match args.first().map(String::as_str) {
         Some("__complete") => sigo_cli::run_args(&args, &ProcessRunner),
         Some("--internal-runtime") => sigo_runtime::run_internal_runtime(rest),
+        Some(sigo_runtime::PICTURE_WORKER_ARGUMENT) => sigo_runtime::run_picture_worker(),
         Some(sigo_updater::INTERNAL_MIGRATE_ARGUMENT) => run_internal_rehearse_migrations(rest),
         Some(sigo_updater::INTERNAL_CUTOVER_ARGUMENT) => {
             sigo_cli::update::run_internal_runtime_cutover(rest)

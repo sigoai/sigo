@@ -1,4 +1,5 @@
 mod apart;
+mod attachments;
 mod carried;
 mod follow_ups;
 mod groups;
@@ -42,6 +43,29 @@ use uuid::Uuid;
 
 /// A model that does not answer while the test runs.
 const STUCK: Duration = Duration::from_secs(3600);
+
+pub(super) fn in_a_test(
+    config: sigo_bots::Config,
+    model: Option<&Arc<dyn ModelAccessPort>>,
+) -> sigo_bots::Config {
+    let config = config.with_pictures(Arc::new(PicturesHere));
+    match model {
+        Some(model) => config.with_model_access(Arc::clone(model)),
+        None => config,
+    }
+}
+
+/// Reads pictures in this process: the running program is the test, and no `sigo`.
+struct PicturesHere;
+
+impl sigo_bots::PicturePort for PicturesHere {
+    fn read<'a>(
+        &'a self,
+        bytes: &'a [u8],
+    ) -> BoxFuture<'a, Result<sigo_bots::Picture, sigo_bots::PictureRefusal>> {
+        Box::pin(std::future::ready(sigo_bots::prepare_picture(bytes)))
+    }
+}
 
 struct Runtime {
     dir: PathBuf,
@@ -1055,6 +1079,7 @@ async fn restart_during_a_mixed_turn_preserves_the_telegram_steer() {
                 text: "First message".into(),
                 operation_id: "op-device".into(),
                 untrusted_source: String::new(),
+                attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
         )
@@ -1112,6 +1137,7 @@ async fn a_telegram_steer_replayed_before_its_receipt_routes_one_reply() {
                 text: "Hello from Sigo".into(),
                 operation_id: "op-device".into(),
                 untrusted_source: String::new(),
+                attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
         )

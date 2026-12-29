@@ -22,6 +22,7 @@ pub use server::{
     RuntimeHostConfig, RuntimeHostError, RuntimeLifecycle, serve_runtime_unix_stream,
     serve_runtime_unix_stream_with_lifecycle,
 };
+pub use sigo_bots::{PICTURE_WORKER_ARGUMENT, run_picture_worker};
 
 /// Aggregated copy-rehearsed schema plans for the tables owned inside `bots.sqlite`.
 pub fn schema_plans() -> Vec<sigo_store::SchemaPlan> {
@@ -228,12 +229,12 @@ mod tests {
             other => panic!("expected FailedPrecondition, got {other:?}"),
         }
 
-        // 5. Get Bot succeeds with protocolVersion = 4.
+        // 5. Get Bot succeeds with the current protocolVersion.
         let fetched = bots
             .get_bot(
                 &GetBotRequest {
                     bot_id: bot_id.clone(),
-                    protocol_version: 5,
+                    protocol_version: 6,
                 },
                 RpcCallOptions::default(),
             )
@@ -343,7 +344,7 @@ mod tests {
             .get_bot(
                 &GetBotRequest {
                     bot_id: bot_id.clone(),
-                    protocol_version: 5,
+                    protocol_version: 6,
                 },
                 RpcCallOptions::default(),
             )

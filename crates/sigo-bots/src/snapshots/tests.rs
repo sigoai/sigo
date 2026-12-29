@@ -254,6 +254,7 @@ impl Computer {
                 display_text: text.to_owned(),
                 source: crate::MessageSource::TrustedDevice,
                 quote: None,
+                attachments: crate::MessageAttachments::default(),
                 prompt_text: text.to_owned(),
                 tainted,
                 taint_source: None,
@@ -1071,6 +1072,7 @@ async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
             operation_id: "op_attempt".to_owned(),
             text: "Try to write here".to_owned(),
             untrusted_source: String::new(),
+            attachment_ids: Vec::new(),
         })
         .await
         .unwrap_err();

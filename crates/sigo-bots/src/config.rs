@@ -28,6 +28,7 @@ use sigo_types::time::{Clock, SystemClock, UnixMs};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::attachments::PicturePort;
 use crate::attempts::AttemptExecutor;
 use crate::foreman::{AttemptTerminalsPort, Patience};
 use crate::store::BotsStore;
@@ -224,8 +225,10 @@ pub struct Config {
     /// with a Bot is unavailable, and a bundle without it would lose that data.
     pub migration_blocked: Option<DomainError>,
     pub migration: Option<Arc<dyn MigrationPort>>,
-    /// The `sigo` that agents report with. `None` for the running program.
+    /// The `sigo` that agents report with, and that reads pictures. `None` for the running program.
     pub sigo_program: Option<PathBuf>,
+    /// Reads the pictures that people send. `None` for a program of its own for each one.
+    pub pictures: Option<Arc<dyn PicturePort>>,
     /// Carries out the effects of Attempts. `None` for real terminals in the local `herdr-core`.
     pub attempt_executor: Option<Arc<dyn AttemptExecutor>>,
     /// Reads and types in the terminals of Attempts. Without it a Bot does not see what they show.
@@ -268,6 +271,7 @@ impl Config {
             migration_blocked: None,
             migration: None,
             sigo_program: None,
+            pictures: None,
             attempt_executor: None,
             attempt_terminals: None,
             workspace_work: None,
@@ -311,6 +315,12 @@ impl Config {
     #[must_use]
     pub fn with_sigo_program(mut self, program: PathBuf) -> Self {
         self.sigo_program = Some(program);
+        self
+    }
+
+    #[must_use]
+    pub fn with_pictures(mut self, pictures: Arc<dyn PicturePort>) -> Self {
+        self.pictures = Some(pictures);
         self
     }
 

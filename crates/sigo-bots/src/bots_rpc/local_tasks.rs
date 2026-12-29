@@ -257,6 +257,8 @@ impl LocalTaskWork {
             ResultBranch::Missing(problem) => Branch::ResultBranchProblem(problem),
         });
         Ok(LocalTask {
+            // SIGO-1507 lets a Bot name some.
+            attachments: Vec::new(),
             id: id.to_string(),
             outside_origin: conn
                 .query_row(

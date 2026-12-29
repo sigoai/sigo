@@ -12,6 +12,11 @@
 //! 5. terminal immutability;
 //! 6. one open card for each connection, and no turn that waits on a settled card;
 //! 7. SQLite / oracle parity (`needs_you_count`, Decision card CAS version, partial unique index).
+//!
+//! A message with an Attachment is cut off at every point between its first file and its turn, because
+//! the files are outside of SQLite: one message has one set of Attachments, and every file a record.
+
+mod common;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -2203,4 +2208,146 @@ async fn outside_crash_boundaries_reconcile_independently_with_equal_call_ids() 
             .unwrap();
         assert!(again.interrupted_turns.is_empty() && again.uncertain_tools.is_empty());
     }
+}
+
+/// Runs `future` for `polls` polls and drops it there, as a crash cuts it off.
+async fn cut_off<T>(polls: usize, future: impl Future<Output = T>) -> Option<T> {
+    let mut future = std::pin::pin!(future);
+    let mut left = polls;
+    std::future::poll_fn(move |cx| {
+        if left == 0 {
+            return std::task::Poll::Ready(None);
+        }
+        left -= 1;
+        future.as_mut().poll(cx).map(Some)
+    })
+    .await
+}
+
+fn attachment_files(state_dir: &std::path::Path, bot: &str) -> Vec<String> {
+    let dir = state_dir.join("bots").join(bot).join("attachments");
+    let mut names: Vec<_> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+#[tokio::test]
+async fn a_message_with_an_image_survives_a_crash_at_every_point() {
+    use sigo_protocol::bots::v1::{
+        BotAvatar, CreateBotRequest, GetBotRequest, NewBotAttachment, PutBotAttachmentRequest,
+        SendBotMessageRequest, put_bot_attachment_request::Target,
+    };
+
+    let root = std::env::temp_dir().join(format!("sigo-sim-attachment-{}", Uuid::new_v4()));
+    let state_dir = root.join("state");
+    ensure_private_dir(&state_dir).unwrap();
+    let start = async || {
+        common::open_state(
+            &state_dir,
+            "env-sim",
+            Some("Sim Mac"),
+            &common::FakeActivity::new(),
+            Some(common::clock()),
+            common::SavedSocket(None),
+        )
+        .await
+    };
+    let mut picture = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(9, 7)
+        .write_to(&mut picture, image::ImageFormat::Png)
+        .unwrap();
+    let picture = picture.into_inner();
+
+    let state = start().await;
+    let created = state
+        .create_bot(CreateBotRequest {
+            name: "Ada".to_owned(),
+            preset: "blank".to_owned(),
+            avatar: Some(BotAvatar { seed: 3, tone: 2 }),
+            runtime: "local".to_owned(),
+            agent_driver: "claude-code".to_owned(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let bot = created.bot.unwrap().id;
+    state.close().await;
+
+    // More polls than the two calls ever need, so that the last rounds end without a crash.
+    let mut completed = 0;
+    let mut expected = 0;
+    for polls in 1..=40 {
+        let put = PutBotAttachmentRequest {
+            bot_id: bot.clone(),
+            target: Some(Target::New(NewBotAttachment {
+                conversation_id: bot.clone(),
+                operation_id: format!("put-{polls}"),
+                name: "shot.png".to_owned(),
+            })),
+            data: picture.clone(),
+        };
+        let say = |id: String| SendBotMessageRequest {
+            bot_id: bot.clone(),
+            conversation_id: bot.clone(),
+            operation_id: format!("say-{polls}"),
+            attachment_ids: vec![id],
+            ..Default::default()
+        };
+        let state = start().await;
+        let crashed = cut_off(polls, async {
+            let stored = state.put_attachment(put.clone()).await.unwrap();
+            let id = stored.attachment.unwrap().id;
+            state.turns.send_message(say(id)).await.unwrap()
+        })
+        .await;
+        completed += usize::from(crashed.is_some());
+        state.shutdown();
+        state.close().await;
+
+        // Every file has its record, and every record its files.
+        let state = start().await;
+        let db = Connection::open(state_dir.join("bots.sqlite")).unwrap();
+        let mut recorded: Vec<String> = db
+            .prepare("SELECT id FROM bot_attachments")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .flat_map(|id| {
+                let id = id.unwrap();
+                [format!("{id}.preview"), id]
+            })
+            .collect();
+        recorded.sort();
+        assert_eq!(attachment_files(&state_dir, &bot), recorded, "{polls}");
+
+        // The device does not know how far it came, and does both again.
+        let stored = state.put_attachment(put).await.unwrap().attachment.unwrap();
+        state
+            .turns
+            .send_message(say(stored.id.clone()))
+            .await
+            .unwrap();
+        expected += 1;
+        let read = GetBotRequest {
+            bot_id: bot.clone(),
+            protocol_version: sigo_bots::BOT_CONVERSATION_PROTOCOL_VERSION,
+        };
+        let items = state.get_bot(&read).await.unwrap().items;
+        let messages: Vec<_> = items
+            .iter()
+            .filter(|item| item.kind == "user_message")
+            .collect();
+        assert_eq!(messages.len(), expected, "{polls}");
+        assert!(messages.iter().all(|item| item.attachments.len() == 1));
+        assert_eq!(messages.last().unwrap().attachments, [stored]);
+        assert_eq!(attachment_files(&state_dir, &bot).len(), 2 * expected);
+        state.shutdown();
+        state.close().await;
+    }
+    assert!(completed > 0 && completed < 40, "{completed}");
+    std::fs::remove_dir_all(root).unwrap();
 }

@@ -417,8 +417,8 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
                     .with_model_access(Arc::new(ModelAccessAdapter::new(Arc::clone(state))));
             }
             #[cfg(test)]
-            if let Some(model) = &lifecycle.model {
-                bots_config = bots_config.with_model_access(Arc::clone(model));
+            {
+                bots_config = chat_tests::in_a_test(bots_config, lifecycle.model.as_ref());
             }
             if let Some(state) = skills_state.ready() {
                 bots_config =

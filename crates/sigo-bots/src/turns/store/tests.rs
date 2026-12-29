@@ -10,12 +10,7 @@ use sigo_types::time::UnixMs;
 use uuid::Uuid;
 
 fn test_msg(role: &str, text: &str) -> BrainMessage {
-    BrainMessage {
-        role: role.to_owned(),
-        text: text.to_owned(),
-        tool_name: None,
-        tool_call_id: None,
-    }
+    BrainMessage::new(role, text.to_owned())
 }
 
 async fn seed_test_bot(store: &BotStore, bot_id: &str) {
@@ -215,6 +210,7 @@ async fn insert_turn(store: &TurnStore, turn_id: &str, tainted: bool, now_ms: i6
             display_text: "Look at this".to_owned(),
             source: crate::MessageSource::TrustedDevice,
             quote: None,
+            attachments: crate::MessageAttachments::default(),
             prompt_text: "Look at this".to_owned(),
             tainted,
             taint_source: None,
@@ -699,6 +695,7 @@ async fn startup_stops_work_left_in_closed_outside_conversations_once() {
                     label: "Source".to_owned(),
                 },
                 quote: None,
+                attachments: crate::MessageAttachments::default(),
                 prompt_text: "Hello".to_owned(),
                 tainted: true,
                 taint_source: None,
@@ -772,6 +769,7 @@ async fn a_chat_message_goes_on_once_after_a_restart_unless_a_cli_began_it() {
                     label: "Telegram".to_owned(),
                 },
                 quote: None,
+                attachments: crate::MessageAttachments::default(),
                 prompt_text: "Hello".to_owned(),
                 tainted: false,
                 taint_source: None,

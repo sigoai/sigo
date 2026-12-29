@@ -134,7 +134,7 @@ fn text<'a>(value: &'a Value, at: &str) -> &'a str {
 /// conversation holds no request that a structured result could answer.
 pub(crate) fn message_text(message: &BrainMessage) -> String {
     if matches!(message.role.as_str(), "user" | "assistant") {
-        return message.text.clone();
+        return message.announced_text();
     }
     let name = message.tool_name.as_deref().unwrap_or("tool");
     format!("[ToolResult {name}]: {}", message.text)

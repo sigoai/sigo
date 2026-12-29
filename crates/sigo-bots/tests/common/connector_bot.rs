@@ -331,6 +331,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
                 text: "File the checkout bug".to_owned(),
                 operation_id: operation_id.to_owned(),
                 untrusted_source: String::new(),
+                attachment_ids: Vec::new(),
             })
             .await
             .unwrap()

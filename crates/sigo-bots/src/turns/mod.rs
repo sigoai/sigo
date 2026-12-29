@@ -92,6 +92,7 @@ use sigo_model_access::{ModelTargetError, ResolvedModelTarget};
 use sigo_routines::{AutomationError, scrub_webhook_tokens};
 
 use crate::BOT_CONVERSATION_PROTOCOL_VERSION;
+use crate::attachments::AttachmentError;
 use crate::config::{ConnectorsPort, ModelAccessPort, RoutinesPort, SkillsPort};
 use crate::core::BotCore;
 use crate::foreman::AttemptTerminalsPort;
@@ -155,6 +156,8 @@ enum TurnCommandError {
     #[error("{0}")]
     ModelNotReady(#[from] ModelNotReady),
     #[error("{0}")]
+    Attachment(#[from] AttachmentError),
+    #[error("{0}")]
     Store(#[from] StoreError),
     #[error("{0}")]
     Id(#[from] sigo_types::id::IdError),
@@ -168,6 +171,7 @@ impl store::UserTurnAdmission {
             Self::Accepted(outcome) => Ok(*outcome),
             Self::Paused(name) => Err(TurnCommandError::BotPaused(name)),
             Self::Unavailable => Err(TurnCommandError::BotNotFound),
+            Self::UnknownAttachment => Err(AttachmentError::NotFound.into()),
         }
     }
 }
@@ -182,6 +186,7 @@ impl IntoDomainError for TurnCommandError {
             Self::BotPaused(_) => (ErrorKind::FailedPrecondition, codes::BOT_PAUSED),
             Self::TurnActive(_) => (ErrorKind::FailedPrecondition, codes::BOT_TURN_ACTIVE),
             Self::ModelNotReady(error) => return error.into_domain_error(),
+            Self::Attachment(error) => return error.into_domain_error(),
             Self::Store(_) | Self::Id(_) | Self::Context(_) => (ErrorKind::Internal, ""),
         };
         DomainError::new(kind, code, self.to_string())
@@ -479,6 +484,12 @@ pub(crate) fn bot_item_to_json(item: &BotConversationItem) -> Value {
             && !map.contains_key("turnId")
         {
             map.insert("turnId".to_owned(), Value::String(turn_id.to_string()));
+        }
+        if !item.attachments.is_empty() {
+            map.insert(
+                "attachments".to_owned(),
+                serde_json::json!(item.attachments),
+            );
         }
     }
     obj

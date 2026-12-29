@@ -4,7 +4,8 @@ use super::{
 };
 use crate::state_publisher::notices::one_line;
 use sigo_bots::{
-    OutsideAccess, OutsideError, OutsideMessage, OutsideReply, Overheard, OwnerMessages,
+    MessageAttachments, OutsideAccess, OutsideError, OutsideMessage, OutsideReply, Overheard,
+    OwnerMessages,
 };
 use sigo_chat_apps::{
     Admission, Answer, App, ChatApps, Clients, DirectReply, Error, FailureCause, GroupAccess,
@@ -268,6 +269,7 @@ impl GroupHost for Ports {
                         text: turn.text,
                         mentioned: turn.mentioned,
                         overheard: &overheard,
+                        attachments: &MessageAttachments::default(),
                     },
                 )
                 .await
@@ -364,7 +366,14 @@ impl Host for Ports {
                 (text, None)
             };
             messages
-                .send(bot.clone(), operation, app.label(), body, quote)
+                .send(
+                    bot.clone(),
+                    operation,
+                    app.label(),
+                    body,
+                    quote,
+                    MessageAttachments::default(),
+                )
                 .await
         })
     }

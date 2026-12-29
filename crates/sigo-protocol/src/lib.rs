@@ -226,6 +226,27 @@ const PERSON_ONLY_RUNTIME_METHODS: &[&[&str]] = &[
     tasks::v1::tasks_service::PERSON_ONLY_METHODS,
 ];
 
+/// The methods of the services in [`RUNTIME_SERVICE_NAMES`] that a device may call only while remote
+/// writes are on.
+const REMOTE_WRITE_RUNTIME_METHODS: &[&[&str]] = &[
+    bots::v1::bots_service::REMOTE_WRITE_METHODS,
+    bots::v1::bot_snapshots_service::REMOTE_WRITE_METHODS,
+    chat_apps::v1::chat_apps_service::REMOTE_WRITE_METHODS,
+    connectors::v2::connectors_service::REMOTE_WRITE_METHODS,
+    model_access::v1::model_access_service::REMOTE_WRITE_METHODS,
+    routines::v1::routines_service::REMOTE_WRITE_METHODS,
+    skills::v1::skills_service::REMOTE_WRITE_METHODS,
+    tasks::v1::tasks_service::REMOTE_WRITE_METHODS,
+];
+
+/// Returns `true` when the Host daemon must refuse `method` to a device while remote writes are off.
+/// The Runtime cannot tell: it sees only the daemon.
+pub fn is_remote_write_runtime_method(method: &str) -> bool {
+    REMOTE_WRITE_RUNTIME_METHODS
+        .iter()
+        .any(|methods| methods.contains(&method))
+}
+
 /// Returns `true` when the Host daemon must refuse `method` to an agent or a Bot. The Runtime
 /// cannot tell: it sees only the daemon.
 pub fn is_person_only_runtime_method(method: &str) -> bool {
@@ -256,10 +277,11 @@ pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminals.v1.TerminalService/Re
 /// - 7: Chat apps and Telegram pairing (ADR-0109).
 /// - 8: Tasks and Attempts have their own service, and terminals carry the Task Assignee (ADR-0114).
 /// - 9: a Bot has a chat account on each chat app, connected with that app's credential (ADR-0119).
-pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[9];
+/// - 10: messages in Bot conversations carry Attachments (ADR-0123).
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[10];
 
 /// Live Bot conversations and sealed read snapshots (contexts/bots/src/contract/core-schemas.ts).
-pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 5;
+pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 6;
 
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.
 pub fn negotiate_hello(
@@ -408,7 +430,7 @@ mod tests {
     fn peers_on_an_older_protocol_are_told_to_update() {
         // Desktop up to 0.1.29 speaks Environment protocol 1 (terminal records 8), 0.1.30 speaks 2
         // (terminal records 9), 0.1.32 speaks 3 (Bots before Local Tasks, `sigo.connectors.v1`).
-        for older in [1, 2, 3, 4, 5, 6, 7] {
+        for older in [1, 2, 3, 4, 5, 6, 7, 8, 9] {
             assert_eq!(
                 negotiate_hello(&[older], &[], SUPPORTED_PROTOCOL_VERSIONS, &[]),
                 Err(codes::UPDATE_CLIENT)
@@ -418,6 +440,23 @@ mod tests {
                 Err(codes::UPDATE_DAEMON)
             );
         }
+    }
+
+    #[test]
+    fn a_device_changes_attachments_only_while_remote_writes_are_on() {
+        use bots::v1::bots_service::methods;
+        for method in [
+            methods::PUT_BOT_ATTACHMENT,
+            methods::SEND_BOT_MESSAGE,
+            methods::REMOVE_BOT_ATTACHMENT,
+        ] {
+            assert!(is_remote_write_runtime_method(method));
+            assert!(is_person_only_runtime_method(method));
+        }
+        assert!(!is_remote_write_runtime_method(
+            methods::READ_BOT_ATTACHMENT
+        ));
+        assert!(is_person_only_runtime_method(methods::READ_BOT_ATTACHMENT));
     }
 
     #[test]

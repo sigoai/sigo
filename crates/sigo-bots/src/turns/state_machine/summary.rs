@@ -34,12 +34,7 @@ Quote complete rules verbatim only from new Owner messages, preserving punctuati
             bot_id: bot.clone(),
             target: target.clone(),
             system_prompt: prompt.to_owned(),
-            messages: vec![BrainMessage {
-                role: "user".to_owned(),
-                text: history.to_string(),
-                tool_name: None,
-                tool_call_id: None,
-            }],
+            messages: vec![BrainMessage::new("user", history.to_string())],
             tools: vec![],
             cli_session_id: None,
             mode_delta: false,

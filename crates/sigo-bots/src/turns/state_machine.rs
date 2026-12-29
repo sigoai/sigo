@@ -771,7 +771,7 @@ impl TurnEngine {
                 estimate_tokens(&system_prompt)
                     + messages
                         .iter()
-                        .map(|m| estimate_tokens(&m.text))
+                        .map(|m| estimate_tokens(&m.announced_text()))
                         .sum::<usize>()
             });
             if tokens > budget {

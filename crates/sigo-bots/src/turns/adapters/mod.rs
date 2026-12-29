@@ -112,7 +112,7 @@ pub(crate) fn format_prompt_payload(
     }
     for msg in messages {
         match msg.role.as_str() {
-            "user" => parts.push(format!("[User]: {}", msg.text)),
+            "user" => parts.push(format!("[User]: {}", msg.announced_text())),
             "assistant" => parts.push(format!("[Assistant]: {}", msg.text)),
             _ => {
                 let name = msg.tool_name.as_deref().unwrap_or("tool");

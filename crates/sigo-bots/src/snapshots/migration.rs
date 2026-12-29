@@ -25,7 +25,7 @@ use super::migration_helpers::{
 use super::moved_work::{MovedRows, WorkUnderWay, read_moved_rows};
 use crate::attempts::AttemptsError;
 use crate::earlier_tasks::soul_without_time_limit;
-use crate::records::BotSummary;
+use crate::records::{BotConversationItem, BotSummary};
 use crate::snapshots::crypto::{
     SnapshotCryptoError, bot_migration_bundle_aad, decrypt_e2e_json, encrypt_e2e_json,
     generate_snapshot_key, sha256_hex_str,
@@ -238,12 +238,21 @@ impl OutsideMigrationData {
                     last_activity_at: outside.last_activity_at,
                     access_level,
                     read_seq,
-                    items: items.iter().map(bot_item_to_json).collect(),
+                    items: items.iter().map(bundled_item).collect(),
                     context,
                 })
             })
             .collect()
     }
+}
+
+/// Version 10 cannot say that the bytes stay behind, so it leaves the records out (SIGO-1504).
+fn bundled_item(item: &BotConversationItem) -> Value {
+    let mut value = bot_item_to_json(item);
+    if let Some(fields) = value.as_object_mut() {
+        fields.remove("attachments");
+    }
+    value
 }
 
 /// What the model context holds of the conversation: `summary` and `constraints` in place of the
@@ -433,7 +442,7 @@ pub(super) async fn build_migration_bundle(
             bot: bot_summary_to_json(&bot),
             soul,
             memory,
-            items: items.iter().map(bot_item_to_json).collect(),
+            items: items.iter().map(bundled_item).collect(),
             decision_cards: cards
                 .iter()
                 .filter_map(|c| serde_json::to_value(c).ok())

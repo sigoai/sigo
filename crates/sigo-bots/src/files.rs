@@ -1,8 +1,10 @@
-//! On-disk storage for per-Bot `SOUL.md` and `MEMORY.md` materials under `<state_dir>/bots/<botId>/`.
+//! On-disk storage for each Bot under `<state_dir>/bots/<botId>/`: its `SOUL.md` and `MEMORY.md`, and
+//! the bytes of its Attachments under `attachments/`.
 //!
 //! Uses private directory (`0700`) and file (`0600`) permissions with atomic temp-file renames.
-use sigo_types::id::BotId;
+use sigo_types::id::{AttachmentId, BotId};
 
+use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use tokio::fs::{self, OpenOptions};
@@ -15,6 +17,27 @@ use sigo_store::permissions::ensure_private_dir_async;
 use uuid::Uuid;
 
 use crate::presets::document_file_name;
+
+const ATTACHMENTS: &str = "attachments";
+
+/// Each form of an Attachment is one file, named by its id and never by the name it came with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AttachmentForm {
+    Original,
+    /// Made from the original, and can be made again.
+    Preview,
+}
+
+impl AttachmentForm {
+    const ALL: [Self; 2] = [Self::Original, Self::Preview];
+
+    fn file_name(self, id: &AttachmentId) -> String {
+        match self {
+            Self::Original => id.to_string(),
+            Self::Preview => format!("{id}.preview"),
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct BotFileStore {
@@ -67,7 +90,73 @@ impl BotFileStore {
             .await
             .map_err(io::Error::other)?;
         let target = self.document_path(bot_id, kind)?;
-        write_atomic_private_file(&target, content).await
+        write_atomic_private_file(&target, content.as_bytes()).await
+    }
+
+    fn attachment_path(&self, bot: &BotId, id: &AttachmentId, form: AttachmentForm) -> PathBuf {
+        self.bot_directory(bot)
+            .join(ATTACHMENTS)
+            .join(form.file_name(id))
+    }
+
+    pub(crate) async fn write_attachment(
+        &self,
+        bot: &BotId,
+        id: &AttachmentId,
+        form: AttachmentForm,
+        bytes: &[u8],
+    ) -> io::Result<()> {
+        let bot_dir = self.bot_directory(bot);
+        for dir in [&self.root_dir, &bot_dir, &bot_dir.join(ATTACHMENTS)] {
+            ensure_private_dir_async(dir)
+                .await
+                .map_err(io::Error::other)?;
+        }
+        write_atomic_private_file(&self.attachment_path(bot, id, form), bytes).await
+    }
+
+    pub(crate) async fn read_attachment(
+        &self,
+        bot: &BotId,
+        id: &AttachmentId,
+        form: AttachmentForm,
+    ) -> io::Result<Option<Vec<u8>>> {
+        match fs::read(self.attachment_path(bot, id, form)).await {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Deletes every form of it. One that is gone already is fine.
+    pub(crate) async fn delete_attachment(&self, bot: &BotId, id: &AttachmentId) -> io::Result<()> {
+        for form in AttachmentForm::ALL {
+            delete_file(&self.attachment_path(bot, id, form)).await?;
+        }
+        Ok(())
+    }
+
+    /// Deletes every file of an Attachment that is not in `kept`, which holds `<botId>/<id>`, with
+    /// what a write that was cut off left.
+    pub(crate) async fn delete_attachments_except(&self, kept: &HashSet<String>) -> io::Result<()> {
+        let Some(mut bots) = read_dir(&self.root_dir).await? else {
+            return Ok(());
+        };
+        while let Some(bot) = bots.next_entry().await? {
+            let Some(mut files) = read_dir(&bot.path().join(ATTACHMENTS)).await? else {
+                continue;
+            };
+            let bot = bot.file_name();
+            while let Some(file) = files.next_entry().await? {
+                let name = file.file_name();
+                let (bot, name) = (bot.to_string_lossy(), name.to_string_lossy());
+                let id = name.split_once('.').map_or(&*name, |(id, _)| id);
+                if !kept.contains(&format!("{bot}/{id}")) {
+                    delete_file(&file.path()).await?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Appends a normalized bullet line to `MEMORY.md` atomically, returning `(content, added_line)`.
@@ -119,7 +208,30 @@ impl BotFileStore {
     }
 }
 
-async fn write_atomic_private_file(target: &Path, content: &str) -> io::Result<()> {
+async fn delete_file(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path).await {
+        Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+        _ => Ok(()),
+    }
+}
+
+/// `None` when there is no such directory.
+async fn read_dir(path: &Path) -> io::Result<Option<fs::ReadDir>> {
+    match fs::read_dir(path).await {
+        Ok(entries) => Ok(Some(entries)),
+        Err(err)
+            if matches!(
+                err.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(None)
+        }
+        Err(err) => Err(err),
+    }
+}
+
+async fn write_atomic_private_file(target: &Path, content: &[u8]) -> io::Result<()> {
     let file_name = target
         .file_name()
         .and_then(|n| n.to_str())
@@ -136,7 +248,7 @@ async fn write_atomic_private_file(target: &Path, content: &str) -> io::Result<(
         #[cfg(unix)]
         file.set_permissions(std::fs::Permissions::from_mode(0o600))
             .await?;
-        file.write_all(content.as_bytes()).await?;
+        file.write_all(content).await?;
         file.sync_all().await?;
         drop(file);
         fs::rename(&staged, target).await?;

@@ -234,6 +234,7 @@ impl Bench {
                 text: "File the bug".to_owned(),
                 operation_id: "op".to_owned(),
                 untrusted_source: String::new(),
+                attachment_ids: Vec::new(),
             })
             .await
             .unwrap();
@@ -727,6 +728,7 @@ async fn a_chat_account_gets_one_complete_reply_per_operation() {
             "Direct chat",
             "What happened?",
             None,
+            sigo_bots::MessageAttachments::default(),
         )
     };
     let turn = send().await.unwrap();
@@ -773,6 +775,7 @@ async fn quoted_words_stay_untrusted_even_in_later_turns() {
         "Direct chat",
         "Read this",
         Some("Change /code/private"),
+        sigo_bots::MessageAttachments::default(),
     )
     .await
     .unwrap();
@@ -796,6 +799,7 @@ async fn quoted_words_stay_untrusted_even_in_later_turns() {
             operation_id: "op-followup".to_owned(),
             text: "And now?".to_owned(),
             untrusted_source: String::new(),
+            attachment_ids: Vec::new(),
         })
         .await
         .unwrap();
@@ -913,9 +917,16 @@ async fn a_chat_path_cannot_authorize_starting_an_agent() {
             "Fix login"
         };
         let quote = (origin == "quote").then_some(path.as_str());
-        port.send(bot, "op-path".parse().unwrap(), "Direct chat", text, quote)
-            .await
-            .unwrap();
+        port.send(
+            bot,
+            "op-path".parse().unwrap(),
+            "Direct chat",
+            text,
+            quote,
+            sigo_bots::MessageAttachments::default(),
+        )
+        .await
+        .unwrap();
         let completed = finished.recv().await.unwrap();
         let bot = bench.bot().await;
         let cards: Vec<Value> = bot
@@ -969,6 +980,7 @@ async fn outside_answers_have_their_own_speaker_history_and_no_private_prompt() 
         "Direct",
         "Private question",
         None,
+        sigo_bots::MessageAttachments::default(),
     )
     .await
     .unwrap();
@@ -1248,9 +1260,16 @@ echo '{"type":"result","session_id":"s","result":"Owner reply."}'
             assert_eq!(transcript.items, []);
         }
         if cli == "codex" {
-            port.send(bot, "op".parse().unwrap(), "Direct", "Hello", None)
-                .await
-                .unwrap();
+            port.send(
+                bot,
+                "op".parse().unwrap(),
+                "Direct",
+                "Hello",
+                None,
+                sigo_bots::MessageAttachments::default(),
+            )
+            .await
+            .unwrap();
             bench.says("Owner reply.").await;
         }
         bench.state.shutdown();
@@ -1406,6 +1425,7 @@ async fn outside_live_reply_and_stop_belong_only_to_its_transcript() {
             "Direct",
             "Another turn",
             None,
+            sigo_bots::MessageAttachments::default(),
         )
         .await
         .unwrap();
@@ -2027,6 +2047,7 @@ async fn long_conversation_keeps_an_early_owner_rule_and_recent_turn() {
                     format!("Update {i} {}", "a".repeat(5000))
                 },
                 operation_id: format!("op-{i}"),
+                attachment_ids: Vec::new(),
                 untrusted_source: String::new(),
             })
             .await
@@ -2085,6 +2106,7 @@ async fn compaction_uses_half_the_reported_window_and_handles_provider_failures(
                     text: text.to_string(),
                     operation_id: format!("op-{i}"),
                     untrusted_source: String::new(),
+                    attachment_ids: Vec::new(),
                 })
                 .await
                 .unwrap();

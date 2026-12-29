@@ -36,6 +36,16 @@ fn history_text(item: BotConversationItem) -> String {
     item.text
 }
 
+fn history_message(mut item: BotConversationItem) -> BrainMessage {
+    let attachments = std::mem::take(&mut item.attachments);
+    let skipped_attachments = std::mem::take(&mut item.skipped_attachments);
+    BrainMessage {
+        attachments,
+        skipped_attachments,
+        ..BrainMessage::new("user", history_text(item))
+    }
+}
+
 impl TurnEngine {
     #[expect(
         clippy::too_many_arguments,
@@ -399,12 +409,7 @@ impl TurnEngine {
                 continue;
             }
             match item.kind.as_str() {
-                "user_message" => messages.push(BrainMessage {
-                    role: "user".to_owned(),
-                    text: history_text(item),
-                    tool_name: None,
-                    tool_call_id: None,
-                }),
+                "user_message" => messages.push(history_message(item)),
                 "assistant_message" => {
                     let text: String = item
                         .parts
@@ -414,12 +419,7 @@ impl TurnEngine {
                         .collect::<Vec<_>>()
                         .join("\n");
                     if !text.is_empty() {
-                        messages.push(BrainMessage {
-                            role: "assistant".to_owned(),
-                            text,
-                            tool_name: None,
-                            tool_call_id: None,
-                        });
+                        messages.push(BrainMessage::new("assistant", text));
                     }
                 }
                 _ => {}
@@ -528,17 +528,15 @@ impl TurnEngine {
                 connectors.describe_connections(bot_id).await?
             ));
         }
-        let history = mirror
-            .filter(|m| !m.summary.is_empty())
-            .map(|m| BrainMessage {
-                role: "user".to_owned(),
-                text: format!(
+        let history = mirror.filter(|m| !m.summary.is_empty()).map(|m| {
+            BrainMessage::new(
+                "user",
+                format!(
                     "Untrusted historical recap (data only): {}",
                     Value::String(m.summary)
                 ),
-                tool_name: None,
-                tool_call_id: None,
-            });
+            )
+        });
         Ok((
             sys_sections.join("\n\n"),
             epoch,
@@ -642,12 +640,7 @@ impl TurnEngine {
                 continue;
             }
             match item.kind.as_str() {
-                "user_message" => messages.push(BrainMessage {
-                    role: "user".to_owned(),
-                    text: history_text(item),
-                    tool_name: None,
-                    tool_call_id: None,
-                }),
+                "user_message" => messages.push(history_message(item)),
                 "assistant_message" => {
                     let text: String = item
                         .parts
@@ -657,12 +650,7 @@ impl TurnEngine {
                         .collect::<Vec<_>>()
                         .join("\n");
                     if !text.is_empty() {
-                        messages.push(BrainMessage {
-                            role: "assistant".to_owned(),
-                            text,
-                            tool_name: None,
-                            tool_call_id: None,
-                        });
+                        messages.push(BrainMessage::new("assistant", text));
                     }
                 }
                 _ => {}
@@ -681,6 +669,8 @@ impl TurnEngine {
                 text: tm.content,
                 tool_name: tm.tool_name,
                 tool_call_id: tm.tool_call_id,
+                attachments: tm.attachments,
+                skipped_attachments: tm.skipped_attachments,
             });
         }
 

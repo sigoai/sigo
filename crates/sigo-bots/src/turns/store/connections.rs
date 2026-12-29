@@ -50,8 +50,10 @@ fn stored_item(
     item: &ConversationItemState,
 ) -> Result<BotConversationItem, StoreError> {
     Ok(conn.query_row(
-        "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
-         FROM bot_conversation_items WHERE id = ?1 AND conversation_id = ?2",
+        &format!(
+            "SELECT {} FROM bot_conversation_items WHERE id = ?1 AND conversation_id = ?2",
+            crate::store::item_columns()
+        ),
         params![
             item.id.as_str(),
             ConversationId::owner(&item.bot_id).as_str()

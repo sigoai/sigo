@@ -1,4 +1,5 @@
 //! Durable Bot and conversation records. RPC projections live in the conversion module.
+use crate::attachments::{Attachment, SkippedAttachment};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{
     BotId, ConversationId, ConversationItemId, EnvironmentId, ReplyPartId, TurnId,
@@ -82,6 +83,9 @@ pub struct BotConversationItem {
     pub code: String,
     pub text: String,
     pub parts: Vec<BotReplyPart>,
+    /// As they are now: the state of their bytes changes after the item was written.
+    pub attachments: Vec<Attachment>,
+    pub skipped_attachments: Vec<SkippedAttachment>,
     pub created_at: i64,
     pub payload_json: String,
 }

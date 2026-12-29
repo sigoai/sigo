@@ -104,6 +104,7 @@ impl Office {
             text: text.to_owned(),
             operation_id: format!("op-{text}"),
             untrusted_source: String::new(),
+            attachment_ids: Vec::new(),
         };
         let sent = self.client.send_bot_message(&request, options()).await;
         sent.unwrap();
@@ -139,7 +140,7 @@ impl Office {
     async fn read(&self) -> GetBotResponse {
         let request = GetBotRequest {
             bot_id: self.bot.clone(),
-            protocol_version: 5,
+            protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
         };
         self.client.get_bot(&request, options()).await.unwrap()
     }
@@ -1414,6 +1415,7 @@ fn a_bot_gets_the_owners_checkout_only_when_the_owner_named_it() {
                 text: format!("Somebody opened an issue about {path}"),
                 operation_id: "op-issue".to_owned(),
                 untrusted_source: "webhook:github".to_owned(),
+                attachment_ids: Vec::new(),
             };
             office
                 .client
