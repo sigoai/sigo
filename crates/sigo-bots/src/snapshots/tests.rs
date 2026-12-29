@@ -166,7 +166,7 @@ impl RoutinesPort for SignedWebhookRoutine {
         &self,
         _: &rusqlite::Transaction<'_>,
         _: &BotId,
-        _: sigo_routines::RoutineTrigger,
+        _: RoutineTrigger,
         _: &str,
         _: &str,
         _: i64,
