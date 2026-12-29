@@ -71,6 +71,7 @@ impl RoutinesServiceState {
                     Some(now_ms),
                     None,
                     None,
+                    false,
                     now_ms,
                 )
                 .await?;
@@ -134,6 +135,7 @@ impl RoutinesServiceState {
                     Some(now_ms),
                     None,
                     None,
+                    false,
                     now_ms,
                 )
                 .await?;
@@ -164,13 +166,26 @@ impl RoutinesServiceState {
             });
         }
 
-        let entity_key = format!("routine:{}", routine.id);
-        let truncated_body: String = raw_body_text.chars().take(4_000).collect();
-        let compact_summary = serde_json::json!({
+        let verified = endpoint.hmac_secret.is_some();
+        // Only the signed body can identify an entity for a verified call.
+        // Without an explicit identity, preserve independent deliveries.
+        let entity_key = serde_json::from_slice::<serde_json::Value>(&raw_body_bytes)
+            .ok()
+            .and_then(|body| {
+                let id = body.get("entityKey").or_else(|| body.get("id"))?;
+                if !id.is_number() && id.as_str().is_none_or(|text| text.trim().is_empty()) {
+                    return None;
+                }
+                let key = serde_json::json!([body.get("source"), id]).to_string();
+                Some(crate::crypto::sha256_hex(key.as_bytes()))
+            })
+            .unwrap_or_else(|| format!("delivery:{delivery_id}"));
+        let payload = serde_json::json!({
             "method": plaintext.method,
             "path": "/wh/redacted",
             "headers": plaintext.headers,
-            "body": truncated_body,
+            "query": plaintext.query,
+            "body": raw_body_text,
         })
         .to_string();
 
@@ -188,7 +203,8 @@ impl RoutinesServiceState {
                     &dedup_key,
                     &entity_key,
                     received_at,
-                    compact_summary,
+                    payload,
+                    verified,
                     now_ms,
                 )
                 .await?;
@@ -204,7 +220,6 @@ impl RoutinesServiceState {
         // 6. Persist as `queued` first, then execute and atomically commit hit + `processed`.
 
         let received_at = delivery.received_at;
-        let summary_clone = compact_summary.clone();
         self.store
             .record_delivery(
                 &delivery_id,
@@ -215,8 +230,9 @@ impl RoutinesServiceState {
                 "queued",
                 received_at,
                 None,
-                Some(summary_clone),
+                Some(payload.clone()),
                 Some(entity_key),
+                verified,
                 now_ms,
             )
             .await?;
@@ -224,11 +240,16 @@ impl RoutinesServiceState {
         let run_result = self
             .execute_routine_hit(
                 &routine,
-                format!("Inbound webhook ({})", plaintext.method),
+                if verified {
+                    "Called by another service"
+                } else {
+                    "Called without a signature"
+                }
+                .to_owned(),
                 &endpoint.bot_id,
-                compact_summary,
+                payload,
                 format!("rtn_wh_{delivery_id}").parse()?,
-                true,
+                Some(verified),
                 now_ms,
                 Patch::Keep,
                 Some(delivery_id),
@@ -240,7 +261,7 @@ impl RoutinesServiceState {
             routine_id: Some(routine.id),
             turn_id: match run_result {
                 RunResult::Executed(hit) => Some(hit.turn_id),
-                RunResult::Paused | RunResult::Duplicate => None,
+                RunResult::Paused | RunResult::Duplicate | RunResult::NoWebhookCall => None,
             },
             coalesced_count: None,
         })
@@ -351,7 +372,7 @@ impl RoutinesServiceState {
             let Ok(Some(routine)) = self.store.get_routine(&item.routine_id).await else {
                 continue;
             };
-            if !routine.enabled {
+            if !routine.enabled || !matches!(routine.trigger, crate::RoutineTrigger::Webhook(_)) {
                 continue;
             }
             if !self.is_bot_active(&routine.bot_id).await.unwrap_or(false) {
@@ -375,7 +396,7 @@ impl RoutinesServiceState {
                     &routine.bot_id,
                     item.payload_summary.unwrap_or_default(),
                     operation_id,
-                    true,
+                    Some(item.webhook_verified),
                     now_ms,
                     Patch::Keep,
                     Some(item.delivery_id),

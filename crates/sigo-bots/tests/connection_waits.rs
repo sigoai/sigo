@@ -79,9 +79,20 @@ async fn an_unattended_turn_fails_when_the_service_ends_its_sign_in() {
     let fixture = signed_out(&list_issues()).await;
     let sqlite = fixture.state.turns.turn_store().sqlite();
     let path = sqlite.path().to_owned();
+    let bot = fixture.bot_id.clone();
     sqlite
         .write_async(move |conn| {
             sigo_store::rehearse_and_apply(&path, conn, &sigo_routines::schema_plan())?;
+            conn.execute(
+                "INSERT INTO routine_routines (id,environment_id,bot_id,name,instructions,trigger_kind,trigger_json,created_at,updated_at)
+                 VALUES ('rtn_linear','env_test',?1,'Digest','Check','schedule','{}',1000,1000)",
+                [bot.as_str()],
+            )?;
+            conn.execute(
+                "INSERT INTO routine_hits (id,operation_id,routine_id,bot_id,turn_id,conversation_id,name,instructions,trigger_kind,trigger_summary,trigger_input,manual,scheduled_for,created_at,tainted,status)
+                 VALUES ('hit_linear','rtn_linear','rtn_linear',?1,'turn_linear','conv_linear','Digest','Check','schedule','Digest','',0,1000,1000,0,'waiting')",
+                [bot.as_str()],
+            )?;
             Ok(())
         })
         .await
@@ -98,6 +109,7 @@ async fn an_unattended_turn_fails_when_the_service_ends_its_sign_in() {
             operation_id: "rtn_linear".parse().unwrap(),
             instructions: "Review the latest issues.".to_owned(),
             context: "Scheduled digest.".to_owned(),
+            webhook: None,
         })
         .await
         .unwrap();

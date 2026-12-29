@@ -275,7 +275,7 @@ impl TurnStore {
                 )?;
                 let kind = super::machine::kind_for(&tx, &bot_id, &act_item.conversation_id)?;
                 let main = kind == crate::ConversationKind::MAIN;
-                if kind == crate::ConversationKind::ROUTINE
+                if kind.is_routine()
                     && let Some(turn) = query_turn_by_id(&tx, &turn_id)?
                     && turn.kind == "routine"
                 {

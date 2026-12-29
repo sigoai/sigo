@@ -233,7 +233,10 @@ pub(super) fn conversation_kind(
         row.get::<_, Option<String>>(column + 1)?.as_deref(),
         row.get::<_, Option<String>>(column + 2)?.as_deref(),
     ) {
-        ("owner", None, Some("routine")) => Ok(ConversationKind::ROUTINE),
+        ("owner", None, Some("routine")) => Ok(match row.get::<_, Option<bool>>(column + 3)? {
+            Some(verified) => ConversationKind::Webhook { verified },
+            None => ConversationKind::ROUTINE,
+        }),
         ("owner", None, Some("main")) => Ok(ConversationKind::MAIN),
         ("outside", Some("answer_only"), None) => {
             Ok(ConversationKind::Outside(OutsideAccess::AnswerOnly))
@@ -249,7 +252,7 @@ pub(super) fn kind_for(
     conversation: &ConversationId,
 ) -> Result<ConversationKind, StoreError> {
     Ok(conn.query_row(
-        "SELECT kind, access_level, scope FROM bot_conversations WHERE bot_id = ?1 AND id = ?2",
+        "SELECT kind, access_level, scope, webhook_verified FROM bot_conversations WHERE bot_id = ?1 AND id = ?2",
         [bot.as_str(), conversation.as_str()],
         |row| conversation_kind(row, 0),
     )?)
@@ -273,7 +276,7 @@ pub(crate) fn load_conversation_state_conn(
 ) -> Result<Option<BotDurableState>, StoreError> {
     let conversation = conn
         .query_row(
-            "SELECT b.id, b.name, b.status, b.needs_you_count, c.kind, c.access_level, c.scope
+            "SELECT b.id, b.name, b.status, b.needs_you_count, c.kind, c.access_level, c.scope, c.webhook_verified
          FROM bot_conversations c JOIN bot_bots b ON b.id = c.bot_id
          WHERE c.id = ?1",
             [conversation_id.as_str()],
@@ -898,7 +901,7 @@ impl TurnStore {
             .read_async(move |conn| {
                 Ok(conn
                     .query_row(
-                        "SELECT kind, access_level, scope FROM bot_conversations WHERE id = ?1",
+                        "SELECT kind, access_level, scope, webhook_verified FROM bot_conversations WHERE id = ?1",
                         [conversation.as_str()],
                         |row| conversation_kind(row, 0),
                     )

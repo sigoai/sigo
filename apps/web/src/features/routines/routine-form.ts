@@ -37,6 +37,7 @@ export interface RoutineFormState {
   readonly threshold: string;
   readonly rearmThreshold: string;
   readonly pollIntervalSeconds: string;
+  readonly hasHmacSecret: boolean;
   readonly hmacHeader: string;
   readonly hmacSecret: string;
   readonly cooldownMinutes: string;
@@ -58,6 +59,7 @@ export function defaultFormState(): RoutineFormState {
     threshold: "5",
     rearmThreshold: "",
     pollIntervalSeconds: String(DEFAULT_CONDITION_POLL_INTERVAL_MS / 1000),
+    hasHmacSecret: false,
     hmacHeader: "x-hub-signature-256",
     hmacSecret: "",
     cooldownMinutes: String(DEFAULT_ROUTINE_COOLDOWN_MS / 60_000),
@@ -109,6 +111,7 @@ export function formStateFromRoutine(
   return {
     ...baseWithCommon,
     triggerKind: "webhook",
+    hasHmacSecret: routine.trigger.hasHmacSecret,
     hmacHeader: routine.trigger.hmacHeader ?? base.hmacHeader,
     hmacSecret: "",
   };

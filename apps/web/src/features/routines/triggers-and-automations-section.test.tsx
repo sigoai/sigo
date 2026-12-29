@@ -389,6 +389,23 @@ describe("Routines of a Bot", () => {
     });
   });
 
+  test("Webhook signature fields explain who can start a Task before saving", async () => {
+    const user = userEvent.setup();
+    renderSection();
+    await user.click(screen.getByRole("button", { name: "Add a routine" }));
+    await user.click(screen.getByRole("radio", { name: "Webhook" }));
+    expect(screen.getByLabelText("Signature header, optional")).toBeVisible();
+    expect(
+      screen.getByText(
+        "Without a signature, Iris only proposes a Task and you start it, because anyone who has the address can call it.",
+      ),
+    ).toBeVisible();
+    await user.type(screen.getByLabelText("Signing secret, optional"), "example");
+    expect(
+      screen.getByText(/Only calls with the right signature count, and Iris may start Tasks/),
+    ).toBeVisible();
+  });
+
   test("leaving Settings loses neither the form nor an address that is shown once", async () => {
     const user = userEvent.setup();
     let answer: (saved: { routine: RoutineSummary; oneTimeWebhookUrl: string }) => void = () =>

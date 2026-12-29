@@ -383,11 +383,11 @@ impl TurnStore {
                     return Ok(super::UserTurnAdmission::Paused(bot.name));
                 }
                 if let Some(context) = &input.routine_context {
-                    tx.execute("INSERT INTO bot_conversations(id,bot_id,kind,scope,routine_context) VALUES (?1,?2,'owner','routine',?3)",
-                       params![conversation.as_str(), input.bot_id.as_str(),context])?;
+                    tx.execute("INSERT INTO bot_conversations(id,bot_id,kind,scope,routine_context,webhook_verified) VALUES (?1,?2,'owner','routine',?3,?4)",
+                       params![conversation.as_str(), input.bot_id.as_str(),context.text,context.webhook_verified])?;
                 }
                 let Some(kind) = tx.query_row(
-                    "SELECT kind, access_level, scope FROM bot_conversations
+                    "SELECT kind, access_level, scope, webhook_verified FROM bot_conversations
                      WHERE id = ?1 AND bot_id = ?2 AND ended = 0",
                     [conversation.as_str(), input.bot_id.as_str()], |row| super::machine::conversation_kind(row, 0)
                 ).optional()? else {
@@ -405,7 +405,7 @@ impl TurnStore {
                 ).optional()?;
                 let steered = active.is_some();
                 let turn_id = active.unwrap_or(input.turn_id);
-                let effective_tainted = outside || input.tainted || (main && context_tainted_conn(&tx, &input.bot_id)?);
+                let effective_tainted = kind.always_tainted() || input.tainted || (main && context_tainted_conn(&tx, &input.bot_id)?);
 
                 if steered {
                     let now: TurnReply = tx.query_row(
@@ -489,7 +489,7 @@ impl TurnStore {
                     &message_id(&conversation, &input.operation_id)?,
                 )?;
 
-                let prompt = if outside {
+                let prompt = if kind.read_or_propose() {
                     format!("Message {}\n{}", user_item.seq, input.prompt_text)
                 } else {
                     input.prompt_text

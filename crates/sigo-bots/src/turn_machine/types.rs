@@ -309,6 +309,7 @@ pub struct TurnMessageState {
 pub enum ConversationKind {
     Owner(OwnerScope),
     Outside(OutsideAccess),
+    Webhook { verified: bool },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -321,6 +322,18 @@ pub enum OwnerScope {
 impl ConversationKind {
     pub const ROUTINE: Self = Self::Owner(OwnerScope::Routine);
     pub const MAIN: Self = Self::Owner(OwnerScope::Main);
+
+    pub fn is_routine(self) -> bool {
+        matches!(self, Self::ROUTINE | Self::Webhook { .. })
+    }
+
+    pub fn always_tainted(self) -> bool {
+        matches!(self, Self::Outside(_) | Self::Webhook { .. })
+    }
+
+    pub fn read_or_propose(self) -> bool {
+        matches!(self, Self::Outside(_) | Self::Webhook { verified: false })
+    }
 
     pub fn is_outside(self) -> bool {
         matches!(self, Self::Outside(_))
@@ -385,7 +398,7 @@ impl BotDurableState {
     /// wrote after reading it. A turn that ended before the checkpoint counts through the
     /// checkpoint's own latch.
     pub fn context_tainted(&self) -> bool {
-        if matches!(self.conversation_kind, ConversationKind::Outside(_)) {
+        if self.conversation_kind.always_tainted() {
             return true;
         }
         let (checkpoint_seq, checkpoint_tainted) = self

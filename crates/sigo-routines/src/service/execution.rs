@@ -71,7 +71,7 @@ impl RoutinesServiceState {
                             format_rfc3339_millis(UnixMs(scheduled_for))
                         ),
                         operation_id,
-                        false,
+                        None,
                         now_ms,
                         Patch::Set(next_at),
                         None,
@@ -92,7 +92,7 @@ impl RoutinesServiceState {
         bot_id: &BotId,
         trigger_input: String,
         operation_id: OperationId,
-        tainted: bool,
+        webhook_verified: Option<bool>,
         now_ms: i64,
         next_run_at_after: Patch<Option<i64>>,
         delivery_id: Option<WebhookDeliveryId>,
@@ -125,7 +125,7 @@ impl RoutinesServiceState {
             trigger_summary,
             manual,
             scheduled_for,
-            tainted,
+            tainted: webhook_verified.is_some(),
             state: crate::model::HitState::WaitingForModel,
             finished_at: None,
             push_suppressed_reason: None,
@@ -139,6 +139,7 @@ impl RoutinesServiceState {
                 routine: routine.clone(),
                 starter: self.starter.get().cloned(),
                 trigger_input,
+                webhook_verified: webhook_verified.unwrap_or(false),
                 next_run_at: next_run_at_after,
                 delivery_id,
             })
@@ -190,7 +191,9 @@ impl RoutinesServiceState {
                 pending.name,
                 if pending.manual {
                     "Start now"
-                } else if pending.condition {
+                } else if pending.turn.webhook.is_some() {
+                    "Webhook"
+                } else if pending.condition_reading.is_some() {
                     "Condition"
                 } else {
                     "Schedule"
@@ -200,6 +203,12 @@ impl RoutinesServiceState {
                 format_rfc3339_millis(UnixMs(self.now_ms())),
                 previous
             );
+            if !pending.manual
+                && let Some(reading) = pending.condition_reading
+            {
+                pending.turn.context.push_str("\nCondition reading: ");
+                pending.turn.context.push_str(&reading);
+            }
             let (status, state) = match starter.start(pending.turn).await {
                 Ok(()) => ("working", crate::HitState::Working),
                 Err(err) if err.code == sigo_types::error::codes::BOT_TURN_ACTIVE => {

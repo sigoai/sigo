@@ -247,6 +247,7 @@ pub(super) fn map_delivery_row(row: &Row<'_>) -> rusqlite::Result<InboundDeliver
         received_at: row.get(2)?,
         coalesced_count: row.get(3)?,
         payload_summary: row.get(4)?,
+        webhook_verified: row.get(5)?,
     })
 }
 

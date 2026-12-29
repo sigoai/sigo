@@ -827,7 +827,10 @@ async fn routine_decisions_release_shared_capacity_and_stay_out_of_main() {
         Ok(())
     }).await.unwrap();
     let hit = |i| InsertUserTurnInput {
-        routine_context: Some("Check".into()),
+        routine_context: Some(RoutineContext {
+            text: "Check".into(),
+            webhook_verified: (i == 6).then_some(false),
+        }),
         conversation_id: format!("turn_{i}").parse().unwrap(),
         speaker: None,
         bot_id: "bot_1".parse().unwrap(),
@@ -1035,6 +1038,24 @@ async fn routine_decisions_release_shared_capacity_and_stay_out_of_main() {
     let (resumed, _) = store.next_turn_goes_on(&bot, 2050).await.unwrap().unwrap();
     assert_eq!(resumed.id, hit(5).turn_id);
     assert_eq!(resumed.conversation_id, hit(5).conversation_id);
+    let mut owner_reply = hit(8);
+    owner_reply.routine_context = None;
+    owner_reply.conversation_id = hit(6).conversation_id;
+    let accepted = store
+        .insert_user_turn_and_message(owner_reply)
+        .await
+        .unwrap()
+        .accepted()
+        .unwrap();
+    assert!(accepted.turn.tainted);
+    let state = store
+        .load_conversation_state(&accepted.turn.conversation_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(state.conversation_kind.is_routine());
+    assert!(state.conversation_kind.read_or_propose());
+    assert!(state.context_tainted());
     bots.close().await;
     std::fs::remove_dir_all(dir).unwrap();
 }

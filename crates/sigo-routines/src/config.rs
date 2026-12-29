@@ -35,6 +35,13 @@ pub struct RoutineTurn {
     pub conversation_id: sigo_types::id::ConversationId,
     pub instructions: String,
     pub context: String,
+    pub webhook: Option<WebhookCall>,
+}
+
+/// Verification belongs to this accepted call, independent of future Routine edits.
+pub struct WebhookCall {
+    pub payload: String,
+    pub verified: bool,
 }
 
 pub trait RoutineTurnPort: Send + Sync {

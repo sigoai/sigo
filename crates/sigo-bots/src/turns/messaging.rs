@@ -146,7 +146,23 @@ impl TurnEngine {
 
         let turn_store = &self.core.turn_store;
         let input = InsertUserTurnInput {
-            routine_context: routine.map(|turn| scrub_webhook_tokens(&turn.context).0),
+            routine_context: routine.map(|turn| {
+                let mut text = scrub_webhook_tokens(&turn.context).0;
+                if let Some(call) = &turn.webhook {
+                    text.push('\n');
+                    text.push_str(
+                        &wrap_untrusted_content(
+                            &scrub_webhook_tokens(&call.payload).0,
+                            Some("webhook"),
+                        )
+                        .wrapped,
+                    );
+                }
+                super::store::RoutineContext {
+                    text,
+                    webhook_verified: turn.webhook.as_ref().map(|call| call.verified),
+                }
+            }),
             conversation_id: conversation,
             speaker: outside.map(|said| said.speaker.to_owned()),
             bot_id: bot_id.clone(),

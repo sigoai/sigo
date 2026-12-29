@@ -17,7 +17,7 @@ pub(crate) struct PendingHit {
     pub manual: bool,
     pub scheduled_for: i64,
     pub summary: String,
-    pub condition: bool,
+    pub condition_reading: Option<String>,
     pub turn: crate::RoutineTurn,
 }
 
@@ -210,7 +210,7 @@ impl RoutineStore {
             .read_async(move |conn| {
                 let row = conn
                 .query_row(
-                    "SELECT delivery_id, routine_id, received_at, coalesced_count, payload_summary
+                    "SELECT delivery_id, routine_id, received_at, coalesced_count, payload_summary, webhook_verified
                      FROM routine_inbound_deliveries
                      WHERE routine_id = ?1 AND dedup_key = ?2
                      LIMIT 1",
@@ -239,6 +239,7 @@ impl RoutineStore {
         processed_at: Option<i64>,
         payload_summary: Option<String>,
         entity_key: Option<String>,
+        verified: bool,
         now_ms: i64,
     ) -> Result<(), StoreError> {
         let delivery_id = delivery_id.to_owned();
@@ -251,8 +252,8 @@ impl RoutineStore {
             conn.execute(
                 "INSERT OR IGNORE INTO routine_inbound_deliveries (
                     delivery_id, routine_id, route_id, bot_id, dedup_key, status,
-                    received_at, processed_at, coalesced_count, payload_summary, entity_key, created_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9, ?10, ?11)",
+                    received_at, processed_at, coalesced_count, payload_summary, entity_key, created_at, webhook_verified
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9, ?10, ?11, ?12)",
                 params![
                     delivery_id.as_str(),
                     routine_id.as_str(),
@@ -265,6 +266,7 @@ impl RoutineStore {
                     payload_summary,
                     entity_key,
                     now_ms,
+                    verified,
                 ],
             )?;
             Ok(())
@@ -285,6 +287,7 @@ impl RoutineStore {
         entity_key: &str,
         received_at: i64,
         payload_summary: String,
+        verified: bool,
         now_ms: i64,
     ) -> Result<u32, StoreError> {
         let delivery_id = delivery_id.to_owned();
@@ -299,10 +302,10 @@ impl RoutineStore {
                 .query_row(
                     "SELECT delivery_id, coalesced_count
                      FROM routine_inbound_deliveries
-                     WHERE routine_id = ?1 AND status = 'queued'
+                     WHERE routine_id = ?1 AND status = 'queued' AND entity_key = ?2
                      ORDER BY received_at DESC
                      LIMIT 1",
-                    params![routine_id.as_str()],
+                    params![routine_id.as_str(),entity_key],
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()?;
@@ -310,9 +313,9 @@ impl RoutineStore {
                 let next_count = count.saturating_add(1);
                 tx.execute(
                     "UPDATE routine_inbound_deliveries
-                     SET coalesced_count = ?1, payload_summary = ?2, received_at = ?3
+                     SET coalesced_count = ?1, payload_summary = ?2, received_at = ?3, webhook_verified = ?5
                      WHERE delivery_id = ?4",
-                    params![next_count, payload_summary, received_at, existing_id],
+                    params![next_count, payload_summary, received_at, existing_id, verified],
                 )?;
                 tx.execute(
                     "INSERT OR IGNORE INTO routine_inbound_deliveries (
@@ -336,8 +339,8 @@ impl RoutineStore {
             tx.execute(
                 "INSERT OR IGNORE INTO routine_inbound_deliveries (
                     delivery_id, routine_id, route_id, bot_id, dedup_key, status,
-                    received_at, processed_at, coalesced_count, payload_summary, entity_key, created_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6, NULL, 1, ?7, ?8, ?9)",
+                    received_at, processed_at, coalesced_count, payload_summary, entity_key, created_at, webhook_verified
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6, NULL, 1, ?7, ?8, ?9, ?10)",
                 params![
                     delivery_id.as_str(),
                     routine_id.as_str(),
@@ -348,10 +351,30 @@ impl RoutineStore {
                     payload_summary,
                     entity_key,
                     now_ms,
+                    verified,
                 ],
             )?;
             tx.commit()?;
             Ok(1)
+        }).await
+    }
+
+    pub(crate) async fn latest_call(
+        &self,
+        routine: &super::RoutineSummary,
+    ) -> Result<Option<InboundDeliveryRecord>, StoreError> {
+        if !matches!(routine.trigger, RoutineTrigger::Webhook(_)) {
+            return Ok(None);
+        }
+        let id = routine.id.clone();
+        self.sqlite.read_async(move |conn| {
+            Ok(conn.query_row(
+                "SELECT delivery_id, routine_id, received_at, coalesced_count, payload_summary, webhook_verified
+                 FROM routine_inbound_deliveries WHERE routine_id = ?1
+                   AND status IN ('queued','processed') AND payload_summary IS NOT NULL
+                 ORDER BY received_at DESC, rowid DESC LIMIT 1",
+                [id.as_str()], map_delivery_row,
+            ).optional()?)
         }).await
     }
 
@@ -365,7 +388,7 @@ impl RoutineStore {
                 let mut out = Vec::new();
                 if let Some(ref rid) = routine_id {
                     let mut stmt = conn.prepare(
-                    "SELECT delivery_id, routine_id, received_at, coalesced_count, payload_summary
+                    "SELECT delivery_id, routine_id, received_at, coalesced_count, payload_summary, webhook_verified
                      FROM routine_inbound_deliveries
                      WHERE routine_id = ?1 AND status = 'queued'
                      ORDER BY received_at ASC",
@@ -375,7 +398,7 @@ impl RoutineStore {
                     }
                 } else {
                     let mut stmt = conn.prepare(
-                    "SELECT delivery_id, routine_id, received_at, coalesced_count, payload_summary
+                    "SELECT delivery_id, routine_id, received_at, coalesced_count, payload_summary, webhook_verified
                      FROM routine_inbound_deliveries
                      WHERE status = 'queued'
                      ORDER BY received_at ASC",
@@ -410,7 +433,7 @@ impl RoutineStore {
         self.sqlite.write_async(move |conn| {
             let tx = conn.transaction()?;
             let super::RecordHit {
-                operation_id, hit, routine, starter, trigger_input, next_run_at, delivery_id,
+                operation_id, hit, routine, starter, trigger_input, webhook_verified, next_run_at, delivery_id,
             } = record;
             let inserted = tx.execute(
                 "INSERT OR IGNORE INTO routine_execution_ledger (operation_id, routine_id, trigger_kind, created_at)
@@ -431,14 +454,27 @@ impl RoutineStore {
                     [hit.routine_id.as_str()],
                 )?;
             }
+            // Replace the reservation itself so a concurrent admission of the old
+            // payload cannot acquire the new call's authority.
+            let entity: Option<String> = if let Some(id) = &delivery_id {
+                let key = tx.query_row(
+                    "SELECT entity_key FROM routine_inbound_deliveries WHERE delivery_id = ?1 AND routine_id = ?2 AND status = 'queued'",
+                    params![id.as_str(), hit.routine_id.as_str()], |row| row.get::<_,Option<String>>(0),
+                ).optional()?;
+                let Some(key) = key else { return Ok(false) };
+                tx.execute("DELETE FROM routine_hits WHERE routine_id = ?1 AND entity_key = ?2
+                            AND trigger_kind = 'webhook' AND status IN ('waiting','capacity')",
+                            params![hit.routine_id.as_str(), key])?;
+                key
+            } else { None };
             tx.execute(
                 "INSERT INTO routine_hits (
                     id, operation_id, routine_id, bot_id, turn_id, conversation_id, name, instructions,
-                    trigger_kind, trigger_summary, trigger_input, manual, scheduled_for, created_at, tainted, status
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 'waiting')",
+                    trigger_kind, trigger_summary, trigger_input, manual, scheduled_for, created_at, tainted, status, webhook_verified, entity_key
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 'waiting', ?16, ?17)",
                 params![hit.id.as_str(), operation_id.as_str(), hit.routine_id.as_str(), hit.bot_id.as_str(),
                     hit.turn_id.as_str(), hit.conversation_id.as_str(), routine.name,
-                    routine.instructions, hit.trigger_kind, hit.trigger_summary, trigger_input, hit.manual, hit.scheduled_for, hit.created_at, hit.tainted],
+                    routine.instructions, hit.trigger_kind, hit.trigger_summary, trigger_input, hit.manual, hit.scheduled_for, hit.created_at, hit.tainted, webhook_verified, entity],
             )?;
             super::admission::prune_tx(&tx,&hit.routine_id,starter.as_deref(),false)?;
             let (advance, next) = match next_run_at {
@@ -461,7 +497,6 @@ impl RoutineStore {
         }).await
     }
 
-    // External payloads require a separate authority policy (removed by SIGO-1466).
     /// Admission uses the snapshot at recording time, even after the owner edits the Routine.
     pub(crate) async fn pending_hits(
         &self,
@@ -472,15 +507,16 @@ impl RoutineStore {
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
                     "SELECT id, routine_id, name, manual, scheduled_for, trigger_summary,
-                        operation_id, bot_id, turn_id, conversation_id, instructions, trigger_kind = 'condition'
+                        operation_id, bot_id, turn_id, conversation_id, instructions, trigger_kind, trigger_input, webhook_verified
                  FROM routine_hits
-                 WHERE status IN ('waiting','capacity') AND (trigger_kind IN ('schedule','condition') OR manual)
+                 WHERE status IN ('waiting','capacity')
                    AND (?1 IS NULL OR id = ?1) ORDER BY rowid",
                 )?;
                 let rows = stmt.query_map(
                     [id.as_ref().map(sigo_types::id::RoutineHitId::as_str)],
                     |row| {
                         use sigo_store::row_id;
+                        let kind = row.get::<_,String>(11)?;
                         Ok(PendingHit {
                             id: row_id(row, 0)?,
                             routine_id: row_id(row, 1)?,
@@ -488,7 +524,7 @@ impl RoutineStore {
                             manual: row.get(3)?,
                             scheduled_for: row.get(4)?,
                             summary: row.get(5)?,
-                            condition: row.get(11)?,
+                            condition_reading: if kind == "condition" { Some(row.get(12)?) } else { None },
                             turn: crate::RoutineTurn {
                                 operation_id: row_id(row, 6)?,
                                 bot_id: row_id(row, 7)?,
@@ -496,6 +532,9 @@ impl RoutineStore {
                                 conversation_id: row_id(row, 9)?,
                                 instructions: row.get(10)?,
                                 context: String::new(),
+                                webhook: if kind == "webhook" {
+                                    Some(crate::WebhookCall { payload: row.get(12)?, verified: row.get(13)? })
+                                } else { None },
                             },
                         })
                     },

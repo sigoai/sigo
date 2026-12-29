@@ -292,6 +292,8 @@ export function RoutinesPage({
 
         {form && online && (
           <RoutineEditorForm
+            botName={botName}
+            computer={context.computer ?? "this computer"}
             form={form}
             setForm={setForm}
             cronError={cronError}

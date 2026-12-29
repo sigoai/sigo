@@ -250,7 +250,7 @@ impl TurnEngine {
         };
         let found = connectors
             .search_tools(ToolSearch {
-                conversation: if kind.is_outside() {
+                conversation: if kind.read_or_propose() {
                     ConversationKind::OutsideRead
                 } else {
                     ConversationKind::Owner
@@ -500,10 +500,14 @@ impl TurnEngine {
         let kind = match store.get_turn(turn_id).await {
             Ok(Some(turn)) if &turn.bot_id == bot_id => {
                 match store.conversation_kind(&turn.conversation_id).await {
-                    Ok(Some(crate::ConversationKind::Owner(_))) => ConversationKind::Owner,
-                    Ok(Some(crate::ConversationKind::Outside(crate::OutsideAccess::Read))) => {
-                        ConversationKind::OutsideRead
-                    }
+                    Ok(Some(
+                        crate::ConversationKind::Owner(_)
+                        | crate::ConversationKind::Webhook { verified: true },
+                    )) => ConversationKind::Owner,
+                    Ok(Some(
+                        crate::ConversationKind::Outside(crate::OutsideAccess::Read)
+                        | crate::ConversationKind::Webhook { verified: false },
+                    )) => ConversationKind::OutsideRead,
                     _ => return finished("No connection access.".to_owned(), true, false),
                 }
             }

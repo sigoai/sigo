@@ -329,6 +329,11 @@ const ROUTINES_MIGRATIONS: &[Migration] = &[
         name: "admission",
         sql: include_str!("admission.sql"),
     },
+    Migration {
+        version: 8,
+        name: "webhook_authority",
+        sql: include_str!("webhook_authority.sql"),
+    },
 ];
 
 /// Copy-rehearsed schema migration plan for the `routines` namespace inside `bots.sqlite`.
@@ -380,6 +385,7 @@ pub(crate) struct InboundDeliveryRecord {
     pub received_at: i64,
     pub coalesced_count: u32,
     pub payload_summary: Option<String>,
+    pub webhook_verified: bool,
 }
 
 /// Parameters for inserting a new Routine.
@@ -404,6 +410,7 @@ pub(crate) struct RecordHit {
     pub routine: RoutineSummary,
     pub starter: Option<std::sync::Arc<dyn crate::RoutineTurnPort>>,
     pub trigger_input: String,
+    pub webhook_verified: bool,
     pub next_run_at: Patch<Option<i64>>,
     pub delivery_id: Option<WebhookDeliveryId>,
 }

@@ -51,7 +51,7 @@ impl TurnEngine {
         tainted: bool,
         kind: ConversationKind,
     ) -> tools::ExecutedToolOutcome {
-        if kind == ConversationKind::ROUTINE && tool_name.starts_with("propose_routine_") {
+        if kind.is_routine() && tool_name.starts_with("propose_routine_") {
             return tools::ExecutedToolOutcome {
                 result: ToolExecutionResult {
                     text: "Ask the owner to manage Routines in Main.".to_owned(),
@@ -182,7 +182,7 @@ impl TurnEngine {
             Ok(work) => work.clone(),
             Err(drift) => return failed(drift.message.clone()),
         };
-        if tool_name == "bot_read_tasks" && kind.is_outside() {
+        if tool_name == "bot_read_tasks" && kind.read_or_propose() {
             return match foreman::read_outside_tasks(&work, bot, args).await {
                 Ok(text) => finished(text, false, None, true),
                 Err(refused) => failed(refused.to_string()),
@@ -513,7 +513,7 @@ impl TurnEngine {
                 parameters: serde_json::json!({"type":"object","properties":{"name":{"type":"string"}},"additionalProperties":false}),
             });
         }
-        if routine_turn && kind == ConversationKind::ROUTINE {
+        if routine_turn && kind.is_routine() {
             specs.push(BrainToolSpec {
                 name: "routine_nothing_to_report".to_owned(),
                 description: "Call only when this Routine succeeded and there is nothing to report. Ends the turn without a message or notification.".to_owned(),
@@ -533,13 +533,13 @@ impl TurnEngine {
             return vec![super::proposals::tool()];
         }
         let mut specs = builtin_tool_specs();
-        if kind == ConversationKind::ROUTINE {
+        if kind.is_routine() {
             specs.retain(|spec| !spec.name.starts_with("propose_routine_"));
         }
         if self.ports.connectors.is_some() {
             specs.extend(connector_tool_specs());
         }
-        if kind.is_outside() {
+        if kind.read_or_propose() {
             specs.retain(|spec| {
                 matches!(
                     spec.name.as_str(),
@@ -570,7 +570,7 @@ impl TurnEngine {
             .read_document(bot_id, "soul")
             .await?
             .unwrap_or_default();
-        let memory = if kind.is_outside() {
+        let memory = if kind.read_or_propose() {
             String::new()
         } else {
             self.core
@@ -588,7 +588,7 @@ impl TurnEngine {
         let after_seq = mirror.as_ref().map_or(0, |m| m.compacted_through_seq);
 
         let mut sys_sections = Vec::new();
-        if kind == ConversationKind::ROUTINE {
+        if kind.is_routine() {
             sys_sections.push(self.core.turn_store.routine_context(conversation).await?);
         }
         if !soul.trim().is_empty() {
@@ -611,7 +611,7 @@ impl TurnEngine {
                 "<skill_catalog>\n{skill_catalog}\n</skill_catalog>"
             ));
         }
-        if !kind.is_outside()
+        if !kind.read_or_propose()
             && let Some(connectors) = &self.ports.connectors
         {
             sys_sections.push(format!(

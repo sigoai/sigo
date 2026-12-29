@@ -283,7 +283,16 @@ impl RoutinesServiceState {
             .store
             .list_recent_hits(routine_id, self.starter.get().cloned())
             .await?;
-        Ok(RoutineDetail { routine, hits })
+        let replayable_webhook_at = self
+            .store
+            .latest_call(&routine)
+            .await?
+            .map(|call| call.received_at);
+        Ok(RoutineDetail {
+            replayable_webhook_at,
+            routine,
+            hits,
+        })
     }
 
     async fn create_routine(&self, req: CreateRoutine) -> Result<RoutineChange, RoutineError> {
@@ -545,16 +554,30 @@ impl RoutinesServiceState {
             format!("Manual trigger ({desc})")
         });
         let op_id = format!("rtn_manual_{}_{}", routine.id, Uuid::new_v4()).parse()?;
+        let (input, verified) = if matches!(routine.trigger, RoutineTrigger::Webhook(_)) {
+            let Some(call) = self.store.latest_call(&routine).await? else {
+                return Ok(RunResult::NoWebhookCall);
+            };
+            (
+                call.payload_summary.unwrap_or_default(),
+                Some(call.webhook_verified),
+            )
+        } else {
+            (
+                format!(
+                    "Manual run requested at {}.",
+                    format_rfc3339_millis(UnixMs(now_ms))
+                ),
+                None,
+            )
+        };
         self.execute_routine_hit(
             &routine,
             summary,
             &routine.bot_id,
-            format!(
-                "Manual run requested at {}.",
-                format_rfc3339_millis(UnixMs(now_ms))
-            ),
+            input,
             op_id,
-            false,
+            verified,
             now_ms,
             Patch::Keep,
             None,

@@ -7,7 +7,7 @@ use super::connection_wait::{CONNECTOR_CARD_KIND, others_wait};
 use super::helpers::{make_card, make_item, next_item_seq, require_status, require_turn};
 use super::types::{
     BotDurableState, CardStatus, CompactionMirrorState, ConstraintCandidate, ConversationItemState,
-    ConversationKind, DecisionCardState, TurnEffect, TurnError, TurnState, TurnStatus,
+    DecisionCardState, TurnEffect, TurnError, TurnState, TurnStatus,
 };
 use crate::turns::compaction::{
     extract_constraint_candidates, format_compaction_summary, verify_constraint_candidates,
@@ -251,7 +251,7 @@ pub(crate) fn decide_start_clean_context(
             summary: String::new(),
             constraints: Vec::new(),
             compacted_through_seq: next_item_seq(&state).saturating_sub(1),
-            tainted: matches!(state.conversation_kind, ConversationKind::Outside(_)),
+            tainted: state.conversation_kind.always_tainted(),
             updated_at: now,
         },
     });

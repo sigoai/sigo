@@ -143,6 +143,19 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
 
       // 6. Create a Schedule Routine in the form.
       await section.locator('[data-slot="routine-add-button"]').click();
+      await section.getByRole("radio", { name: "Webhook" }).click();
+      const signature = section.getByRole("group", { name: "Signature" });
+      await expect(signature.getByLabel("Signature header, optional")).toBeVisible();
+      await expect(
+        signature.getByText(
+          "Without a signature, Orion only proposes a Task and you start it, because anyone who has the address can call it.",
+        ),
+      ).toBeVisible();
+      await signature.getByLabel("Signature header, optional").focus();
+      await page.keyboard.press("Tab");
+      await expect(signature.getByLabel("Signing secret, optional")).toBeFocused();
+      await page.screenshot({ path: test.info().outputPath("webhook-signature.png") });
+      await section.getByRole("radio", { name: "Schedule" }).click();
       await section.locator('[data-slot="routine-name-input"]').fill("Morning triage");
       const repeat = section.locator('[data-slot="routine-repeat-select"]');
       await repeat.selectOption("interval");

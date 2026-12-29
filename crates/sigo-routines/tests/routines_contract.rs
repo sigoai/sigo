@@ -323,7 +323,6 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         other => panic!("expected webhook trigger, got {other:?}"),
     };
 
-    // 2. Start now records one hit.
     let run_now = client
         .run_routine_now(
             &RunRoutineNowRequest {
@@ -334,8 +333,8 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         )
         .await
         .unwrap();
-    assert!(run_now.executed);
-    assert!(run_now.hit.is_some());
+    assert!(!run_now.executed);
+    assert_eq!(run_now.reason, "no_webhook_call");
     let detail1 = client
         .get_routine(
             &GetRoutineRequest {
@@ -345,7 +344,10 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         )
         .await
         .unwrap();
-    assert_eq!(detail1.hits.len(), 1);
+    assert!(detail1.hits.is_empty());
+    assert!(detail1.replayable_webhook_at.is_none());
+    let starts = Arc::new(FakeStarter::default());
+    state.set_turn_starter(starts.clone());
 
     // 3. Public endpoint DTO exposes ingress public key; seal invalid and valid deliveries.
     let endpoint = state
@@ -402,6 +404,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         .unwrap();
     assert_eq!(rejected.outcome, "rejected_hmac");
     assert!(rejected.ack);
+    assert!(starts.0.lock().unwrap().is_empty());
 
     let mut good_headers = BTreeMap::new();
     good_headers.insert(
@@ -452,8 +455,33 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         )
         .await
         .unwrap();
-    assert_eq!(detail2.hits.len(), 2);
+    assert_eq!(detail2.hits.len(), 1);
+    assert_eq!(detail2.replayable_webhook_at, Some(clock.now().0));
+    let run_now = client
+        .run_routine_now(
+            &RunRoutineNowRequest {
+                routine_id: wh_id.clone(),
+                trigger_summary: "Manual smoke".to_owned(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(run_now.executed);
+    assert!(run_now.hit.is_some());
+    {
+        let calls = starts.0.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        assert_ne!(calls[0].conversation_id, calls[1].conversation_id);
+        assert!(calls.iter().all(|turn| {
+            turn.webhook
+                .as_ref()
+                .is_some_and(|call| call.verified && call.payload.contains("v1.2.3"))
+        }));
+    }
 
+    starts.0.lock().unwrap().clear();
+    let conditions = starts;
     // 4. Condition routine arms, version CAS rejects stale update, then fires when dirty.
     let created_cond = client
         .create_routine(
@@ -500,6 +528,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
     assert_eq!(arm.checked.len(), 1);
     assert_eq!(arm.checked[0].state, "armed");
     assert!(!arm.checked[0].fired);
+    assert!(conditions.0.lock().unwrap().is_empty());
 
     let conflict = client
         .update_routine(
@@ -581,6 +610,13 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         "triggered"
     );
     assert_eq!(cond_after.hits.len(), 1);
+    {
+        let calls = conditions.0.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].instructions, "Alert on dirty repo.");
+        assert!(calls[0].context.contains("Trigger: Condition"));
+        assert!(calls[0].context.contains(r#""value":1"#));
+    }
 
     // 5. Reopen the service shell on the same SQLite database; dedup survives restart.
     drop(client);
@@ -677,16 +713,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
     assert!(detail.routine.unwrap().next_run_at > clock.now().0);
     {
         let calls = starts.0.lock().unwrap();
-        assert!(
-            calls
-                .iter()
-                .any(|turn| turn.instructions == "Alert on dirty repo."
-                    && turn.context.contains("Trigger: Condition"))
-        );
-        let calls = calls
-            .iter()
-            .filter(|turn| turn.instructions == "Run every 5 min.")
-            .collect::<Vec<_>>();
+        // The Condition already started before restart and must not start twice.
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].instructions, "Run every 5 min.");
         assert_eq!(calls[0].turn_id.as_str(), detail.hits[0].turn_id);
@@ -1040,12 +1067,28 @@ async fn deliver(
     received_at: i64,
     secret: Option<&str>,
 ) -> String {
+    deliver_body(
+        state,
+        routine_id,
+        received_at,
+        secret,
+        br#"{"deploy":true}"#,
+    )
+    .await
+}
+
+async fn deliver_body(
+    state: &RoutinesServiceState,
+    routine_id: &str,
+    received_at: i64,
+    secret: Option<&str>,
+    body: &[u8],
+) -> String {
     let endpoint = state
         .webhook_endpoint_for_routine(&routine_id.parse().unwrap())
         .await
         .unwrap()
         .unwrap();
-    let body = br#"{"deploy":true}"#;
     let headers = secret
         .map(|secret| {
             let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, secret.as_bytes());
@@ -1533,4 +1576,98 @@ async fn newer_schedule_waits_for_work_but_replaces_an_unanswered_decision() {
         .unwrap();
     assert!(turns.removed.lock().unwrap().contains(&protected));
     fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn pending_webhook_calls_keep_the_latest_payload_per_entity_across_restart() {
+    let root = std::env::temp_dir().join(format!("sigo-entities-{}", Uuid::new_v4()));
+    sigo_store::ensure_private_dir(&root).unwrap();
+    let clock = Arc::new(FakeClock::new(base_time()));
+    let state = open_state(&root, &clock, true).await;
+    let bot: BotId = "bot_entities".parse().unwrap();
+    let create = serde_json::json!({"name":"Issues","instructions":"Propose a fix","trigger":{"kind":"webhook"},"enabled":true});
+    state
+        .propose_create_from_tool(&bot, &create, |_, _| {
+            Box::pin(std::future::ready(Ok("create-card".parse().unwrap())))
+        })
+        .await
+        .unwrap();
+    state
+        .apply_proposal_by_card_id(&"create-card".parse().unwrap())
+        .await
+        .unwrap();
+    let routine = state.list_routines_for_bot(&bot).await.unwrap().remove(0);
+    for (key, change) in [("one", "old"), ("two", "other"), ("one", "latest")] {
+        clock.advance(Duration::from_millis(1));
+        let body = serde_json::json!({"source":"git","entityKey":key,"change":change}).to_string();
+        let outcome = deliver_body(
+            &state,
+            routine.id.as_str(),
+            clock.now().0,
+            None,
+            body.as_bytes(),
+        )
+        .await;
+        assert_eq!(outcome, "processed");
+    }
+    drop(state);
+    let restarted = open_state(&root, &clock, true).await;
+    let starts = Arc::new(FakeStarter::default());
+    restarted.set_turn_starter(starts.clone());
+    restarted.resume_schedules().await;
+    {
+        let calls = starts.0.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        assert!(calls.iter().all(|turn| {
+            turn.webhook
+                .as_ref()
+                .is_some_and(|call| !call.verified && !call.payload.contains("old"))
+        }));
+        assert!(
+            calls
+                .iter()
+                .any(|turn| turn.webhook.as_ref().unwrap().payload.contains("latest"))
+        );
+        assert!(
+            calls
+                .iter()
+                .any(|turn| turn.webhook.as_ref().unwrap().payload.contains("other"))
+        );
+    }
+    // Enabling signatures cannot grant work authority to a previously unsigned call.
+    let client = rpc_client(&restarted);
+    client
+        .update_routine(
+            &UpdateRoutineRequest {
+                routine_id: routine.id.to_string(),
+                trigger: Some(RoutineTriggerInput {
+                    trigger: Some(InputTrigger::Webhook(WebhookTriggerInput {
+                        hmac_secret: "new-verification".to_owned(),
+                        ..Default::default()
+                    })),
+                }),
+                ..Default::default()
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    let replay = client
+        .run_routine_now(
+            &RunRoutineNowRequest {
+                routine_id: routine.id.to_string(),
+                ..Default::default()
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(replay.hit.unwrap().tainted);
+    let calls = starts.0.lock().unwrap();
+    assert_eq!(calls.len(), 3);
+    let call = calls.last().unwrap().webhook.as_ref().unwrap();
+    assert!(!call.verified);
+    assert!(call.payload.contains("latest"));
+    drop(calls);
+    let _ = fs::remove_dir_all(&root);
 }

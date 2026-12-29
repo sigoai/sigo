@@ -245,12 +245,14 @@ pub(crate) struct RoutineList {
 }
 
 pub(crate) struct RoutineDetail {
+    pub replayable_webhook_at: Option<i64>,
     pub routine: RoutineSummary,
     pub hits: Vec<RoutineHit>,
 }
 
 pub(crate) enum RunResult {
     Executed(Box<RoutineHit>),
+    NoWebhookCall,
     Paused,
     Duplicate,
 }

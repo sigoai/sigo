@@ -19,6 +19,7 @@ mod store;
 
 pub use config::{
     ActivityLease, BotDirectoryPort, Config, RoutineActivityPort, RoutineTurn, RoutineTurnPort,
+    WebhookCall,
 };
 pub use crypto::{
     GeneratedWebhookCrypto, RoutineCryptoError, SealedBoxWire, WebhookPlaintextEnvelope,

@@ -259,6 +259,10 @@ impl From<RunResult> for wire::RunRoutineNowResponse {
                 hit: Some((*hit).into()),
                 ..Default::default()
             },
+            RunResult::NoWebhookCall => Self {
+                reason: "no_webhook_call".to_owned(),
+                ..Default::default()
+            },
             RunResult::Paused => Self {
                 reason: "bot_paused".to_owned(),
                 ..Default::default()
