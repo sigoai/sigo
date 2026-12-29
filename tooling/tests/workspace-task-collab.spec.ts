@@ -398,9 +398,80 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
       await page.getByRole("button", { name: "Restore this version" }).click();
       await expect(page.getByText("Nothing to restore.", { exact: false })).toBeVisible();
       await expect(revisionOptions).toHaveCount(3);
-      // Keep Mei's cursor in a paragraph that did not change between revisions.
+      // Mei keeps reading the first version while Leen changes names.
       await meiPage.getByText("Fix Safari pay click").first().click();
       await expect(meiEditor).toContainText("Second revision marker");
+      await meiPage.getByRole("button", { name: "More actions" }).click();
+      await meiPage.getByRole("menuitem", { name: "Earlier versions" }).click();
+      const otherPanel = meiPage.getByRole("complementary", { name: "Earlier versions" });
+      const otherFirst = otherPanel.getByRole("listitem").last();
+      await otherFirst.getByRole("button").first().click();
+      await expect(otherFirst.getByRole("button", { pressed: true })).toBeVisible();
+      await meiPage.setViewportSize({ width: 1440, height: 200 });
+      await otherFirst.scrollIntoViewIfNeeded();
+      const listScroll = () =>
+        otherPanel.getByRole("list").evaluate((el) => el.parentElement?.scrollTop);
+      await expect.poll(listScroll).toBeGreaterThan(0);
+      const beforeNaming = await listScroll();
+      const nameField = historyPanel.getByRole("textbox", { name: "Name of this version" });
+      const nowRow = revisionOptions.first();
+      await nowRow.getByRole("button", { name: /^Now/ }).focus();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Enter");
+      await expect(nameField).toBeFocused();
+      await nameField.fill("x".repeat(81));
+      await expect(historyPanel.getByRole("alert")).toContainText("80");
+      await nameField.fill("Before the new checkout");
+      await recordDesignShot(page, {
+        board: "DeskTaskDetail",
+        state: { platform: "web", state: "history-name-now", width: "wide" },
+        theme: "light",
+      });
+      await nameField.press("Escape");
+      await expect(nameField).toHaveCount(0);
+      await nowRow.getByRole("button", { name: "Name this version" }).click();
+      await nameField.fill("Before the new checkout");
+      await nameField.press("Enter");
+      await expect(otherPanel).toContainText("Before the new checkout");
+      await expect(otherPanel.getByRole("listitem")).toHaveCount(3);
+      const oldest = revisionOptions.last();
+      await oldest.getByRole("button").first().click();
+      await expect(page.getByRole("document", { name: "Version preview" })).toBeVisible();
+      await oldest.hover();
+      await oldest.getByRole("button", { name: "Name this version" }).click();
+      await recordDesignShot(page, {
+        board: "DeskTaskDetail",
+        state: { platform: "web", state: "history-name", width: "wide" },
+        theme: "light",
+      });
+      await nameField.fill("  Before   checkout ");
+      await page.route("**/revisions/*/name", (route) => route.fulfill({ status: 503 }), {
+        times: 1,
+      });
+      await nameField.press("Enter");
+      await expect(historyPanel.getByRole("alert")).toContainText("Not saved");
+      await expect(nameField).toHaveValue("  Before   checkout ");
+      await nameField.press("Enter");
+      await expect(otherFirst.getByRole("button", { pressed: true })).toContainText(
+        "Before checkout",
+      );
+      await oldest.hover();
+      await oldest.getByRole("button", { name: "Rename this version" }).click();
+      await nameField.fill("Safari release");
+      await nameField.press("Enter");
+      await expect(otherFirst.getByRole("button", { pressed: true })).toContainText(
+        "Safari release",
+      );
+      await oldest.getByRole("button", { name: "Rename this version" }).click();
+      await nameField.fill("");
+      await nameField.press("Enter");
+      await expect(otherFirst.getByRole("button", { pressed: true })).not.toContainText(
+        "Safari release",
+      );
+      expect(await listScroll()).toBe(beforeNaming);
+      await meiPage.setViewportSize({ width: 1440, height: 900 });
+      await otherPanel.getByRole("button", { name: "Close earlier versions" }).click();
+      // Keep Mei's cursor in a paragraph that did not change between revisions.
       await meiEditor.locator("p", { hasText: "The pay button fails on Safari 17." }).click();
       await meiPage.keyboard.press("End");
 
@@ -673,6 +744,7 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
         panel.getByRole("button", { name: /Before checkout Noor .Former member./ }),
       ).toBeVisible();
       await expect(panel.getByRole("listitem")).toHaveCount(51);
+      await expect(panel.getByRole("button", { name: /name this version/i })).toHaveCount(0);
       await panel.getByRole("listitem").last().scrollIntoViewIfNeeded();
 
       await panel.getByRole("button", { name: /^Versions start here/ }).click();

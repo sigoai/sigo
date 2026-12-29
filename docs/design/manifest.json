@@ -16931,17 +16931,7 @@
         "component": "apps/web/src/features/workspaces/versions/earlier-versions.tsx#EarlierVersions"
       },
       "status": "partial",
-      "fixture": "gallery:earlier-versions",
-      "exceptions": [
-        {
-          "state": {
-            "state": "name|rename|name-now|name-failed"
-          },
-          "what": "The inline naming controls are not present yet.",
-          "reason": "The room naming endpoint and editor ship together.",
-          "ticket": "SIGO-1440"
-        }
-      ]
+      "fixture": "gallery:earlier-versions"
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -16977,17 +16967,7 @@
         "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
       },
       "status": "partial",
-      "fixture": "manual:verify-desktop",
-      "exceptions": [
-        {
-          "state": {
-            "state": "history-name|history-name-now"
-          },
-          "what": "The list opens and restores versions. It does not yet name them.",
-          "reason": "The room naming endpoint and editor ship together.",
-          "ticket": "SIGO-1440"
-        }
-      ]
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskTaskDetail",
@@ -17050,17 +17030,7 @@
         "component": "apps/web/src/features/workspaces/versions/earlier-versions.tsx#EarlierVersions"
       },
       "status": "partial",
-      "fixture": "gallery:earlier-versions",
-      "exceptions": [
-        {
-          "state": {
-            "state": "name|rename|name-now|name-failed"
-          },
-          "what": "The inline naming controls are not present yet.",
-          "reason": "The room naming endpoint and editor ship together.",
-          "ticket": "SIGO-1440"
-        }
-      ]
+      "fixture": "gallery:earlier-versions"
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -17096,17 +17066,7 @@
         "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap",
-      "exceptions": [
-        {
-          "state": {
-            "state": "history-name|history-name-now"
-          },
-          "what": "The list opens and restores versions. It does not yet name them.",
-          "reason": "The room naming endpoint and editor ship together.",
-          "ticket": "SIGO-1440"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap"
     },
     {
       "board": "DeskTaskDetail",

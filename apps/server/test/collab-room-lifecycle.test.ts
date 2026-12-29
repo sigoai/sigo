@@ -8,6 +8,7 @@ import {
   clearAllCollabStorage,
   getCollabRevision,
   listCollabRevisions,
+  nameCollabRevision,
   openCollabDocument,
   restoreCollabRevision,
   type CollabSessionError,
@@ -219,6 +220,10 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
     };
     try {
       await Promise.all([writer.synced, reader.synced]);
+      let written = 0;
+      let read = 0;
+      writer.subscribeRevisions(() => written++);
+      reader.subscribeRevisions(() => read++);
       expect(await tick(0)).toEqual({ nextSweep: null });
       for (let i = 0; i < 30; i += 4) {
         await tick(i * minute);
@@ -229,6 +234,7 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
       expect(await history()).toHaveLength(0);
       const due = day + 30 * minute;
       expect(await tick(30 * minute)).toEqual({ nextSweep: start + due });
+      await expect.poll(() => [written, read]).toEqual([1, 1]);
       const [first] = await history();
       if (!first) throw new Error("Missing continuous edit revision.");
       const key = `workspaces/${workspace.id}/revisions/${first.id}.json`;
@@ -258,8 +264,35 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
       expect((await history()).map((r) => r.revisionNumber)).toEqual([36, 35, 34]);
       expect(await bucket.head(key)).toBeNull();
       expect(reader.getMarkdown()).toBe("Current");
+      const priorCount = read;
       await restoreCollabRevision({ ...revApiOpts, revisionId: recent.id });
       await expect.poll(() => reader.getMarkdown()).toBe("Recent");
+      await expect.poll(() => written > priorCount && read > priorCount).toBe(true);
+      const name = (revisionId: string | null, label: string) =>
+        nameCollabRevision({ ...revApiOpts, revisionId, name: label });
+      await expect(name(null, "x".repeat(81))).rejects.toMatchObject({ status: 400 });
+      await edit("Before release");
+      await name(null, "  Before   release ");
+      const [named] = await history();
+      expect(named).toMatchObject({ revisionNumber: 38, name: "Before release" });
+      if (!named) throw new Error("Missing named revision.");
+      await expect(
+        getCollabRevision({ ...revApiOpts, revisionId: named.id }),
+      ).resolves.toMatchObject({
+        body: {
+          content: [
+            expect.objectContaining({ content: [{ type: "text", text: "Before release" }] }),
+          ],
+        },
+      });
+      await name(null, "Release");
+      expect((await history())[0]).toMatchObject({ id: named.id, name: "Release" });
+      await name(named.id, "   ");
+      expect((await history())[0]?.name).toBeNull();
+      const beforeName = read;
+      await name(recent.id, "x".repeat(80));
+      await expect.poll(() => written > beforeName && read > beforeName).toBe(true);
+      expect((await history()).find((v) => v.id === recent.id)?.name).toBe("x".repeat(80));
     } finally {
       await writer.destroy();
       await reader.destroy();
@@ -786,6 +819,9 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
       const overflow = await bucket.get(key);
       expect(overflow?.httpMetadata?.contentType).toBe("application/json");
       expect(await overflow?.json()).toEqual(detail.body);
+      await expect(nameCollabRevision({ ...guestTarget, name: "Test" })).rejects.toMatchObject({
+        status: 403,
+      });
       await expect(restoreCollabRevision(guestTarget)).rejects.toMatchObject({ status: 403 });
 
       // Remove member: ONLY openRoomId receives disconnectMember; closedRoomId is STILL untouched (count stays 0).
@@ -803,6 +839,9 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
 
       await expect(listCollabRevisions(guest)).rejects.toMatchObject({ status: 404 });
       await expect(getCollabRevision(guestTarget)).rejects.toMatchObject({ status: 404 });
+      await expect(nameCollabRevision({ ...guestTarget, name: "Test" })).rejects.toMatchObject({
+        status: 404,
+      });
       await expect(restoreCollabRevision(guestTarget)).rejects.toMatchObject({ status: 404 });
 
       // Even after the member departed, the closed revision on closedRoomId still preserves their display name!

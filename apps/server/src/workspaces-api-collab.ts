@@ -6,6 +6,7 @@ import {
   COLLAB_ROOM_SYNC_MAX_REQUEST_BYTES,
   DOCUMENT_EDIT_REQUEST_MAX_BYTES,
   collabRoomSyncRequestSchema,
+  collabRevisionNameSchema,
   descriptionConversionRequestSchema,
   formatCollabRoomObjectName,
   parseCollabRoomId,
@@ -248,6 +249,7 @@ export async function handleCollabRoomApi(
     parsedRoom.entityType !== "task" ||
     (route.mode !== "list_revisions" &&
       route.mode !== "get_revision" &&
+      route.mode !== "name_revision" &&
       route.mode !== "restore_revision")
   ) {
     return cors.apply(request, new Response(null, { status: 405 }));
@@ -295,7 +297,10 @@ export async function handleCollabRoomApi(
     );
   }
 
-  if (route.mode === "restore_revision" && request.method === "POST") {
+  if (
+    (route.mode === "name_revision" || route.mode === "restore_revision") &&
+    request.method === "POST"
+  ) {
     if (admission.role === "guest") {
       return cors.apply(
         request,
@@ -303,6 +308,31 @@ export async function handleCollabRoomApi(
           { error: "guest_read_only", message: "Guests have read-only access." },
           { status: 403, headers: { "Cache-Control": "no-store" } },
         ),
+      );
+    }
+    if (route.mode === "name_revision") {
+      const parsed = z
+        .object({ name: collabRevisionNameSchema })
+        .safeParse(await readBoundedJsonBody(request, 4096));
+      if (!parsed.success)
+        return cors.apply(
+          request,
+          Response.json(
+            { error: "invalid_request", message: "Use up to 80 characters." },
+            { status: 400 },
+          ),
+        );
+      const revision = await collabRooms
+        .getByName(objectName)
+        .nameRevision(
+          route.revisionId === "now" ? null : route.revisionId,
+          parsed.data.name || null,
+        );
+      if (!revision)
+        return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Revision not found."));
+      return cors.apply(
+        request,
+        Response.json({ revision }, { headers: { "Cache-Control": "no-store" } }),
       );
     }
     const restored = await collabRooms.getByName(objectName).restoreRevision({

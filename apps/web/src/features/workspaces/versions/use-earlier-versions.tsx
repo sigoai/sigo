@@ -2,6 +2,7 @@ import {
   CollabRevisionError,
   getCollabRevision,
   listCollabRevisions,
+  nameCollabRevision,
   restoreCollabRevision,
   type CollabDocumentSession,
 } from "@sigo/collab/client";
@@ -96,6 +97,34 @@ export function useEarlierVersions(
     retry: false,
     staleTime: 0,
   });
+  const { refetch } = list;
+  useEffect(() => {
+    if (open && !isOffline) return room?.subscribeRevisions(() => void refetch());
+  }, [room, open, isOffline, refetch]);
+  const naming = useMutation({
+    mutationFn: ({ revisionId, name }: { revisionId: string | null; name: string }) =>
+      nameCollabRevision({ ...api, revisionId, name }),
+    networkMode: "always",
+    retry: false,
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: key, exact: true }),
+  });
+  async function nameVersion(revisionId: string | null, name: string) {
+    if (isOffline) return "You are offline. Reconnect and retry.";
+    if (revisionId === null && disabled) return "Wait for the text to sync, then retry.";
+    try {
+      await naming.mutateAsync({ revisionId, name });
+      return null;
+    } catch (error) {
+      if (error instanceof CollabRevisionError) {
+        if (error.status === 403) return "Not saved. Ask a member to name it.";
+        if (error.status === 404) return "No version found. Try another one.";
+        if (error.status === 426) return "Update Sigo and try again.";
+        if (error.status === 400) return "Use up to 80 characters.";
+        return "Not saved. \u21b5 tries again.";
+      }
+      return "Check your connection and retry.";
+    }
+  }
   const detail = useQuery({
     queryKey: [...key, selected],
     queryFn: ({ signal }) => getCollabRevision({ ...api, signal, revisionId: selected! }),
@@ -234,6 +263,7 @@ export function useEarlierVersions(
                         : "ready"
           }
           narrow={narrow}
+          onName={canMutate ? nameVersion : undefined}
           onSelect={choose}
           onClose={close}
           onRetry={() => {

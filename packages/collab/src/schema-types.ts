@@ -78,9 +78,14 @@ export type CollabRoomRouteMatch =
   | {
       readonly workspaceId: string;
       readonly roomId: string;
-      readonly mode: "restore_revision";
+      readonly mode: "restore_revision" | "name_revision";
       readonly revisionId: string;
     };
+
+export const collabRevisionNameSchema: z.ZodType<string> = z
+  .string()
+  .transform((value) => value.trim().replace(/\s+/gu, " "))
+  .refine((value) => Array.from(value).length <= 80);
 
 export const COLLAB_CONTRACT_HEADER = "Sigo-Collab-Contract";
 export const COLLAB_CONTRACT_VERSION = 1;
