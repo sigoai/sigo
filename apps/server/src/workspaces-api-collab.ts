@@ -69,6 +69,23 @@ async function readBoundedJsonBody(request: Request, maxBytes: number): Promise<
   }
 }
 
+// Legacy collaboration is admitted only on the proven original binding by withWorkspaceRequest.
+function checkContract(request: Request, socket: boolean, revision = false): Response | null {
+  const params = new URL(request.url).searchParams;
+  const versions = socket
+    ? params.getAll("collabContract")
+    : [request.headers.get(COLLAB_CONTRACT_HEADER)];
+  const current = versions.length === 1 && versions[0] === String(COLLAB_CONTRACT_VERSION);
+  const stamped =
+    params.has("recoveryGeneration") || request.headers.has("x-sigo-recovery-generation");
+  const legacy = !stamped && versions.length <= 1 && (versions[0] == null || versions[0] === "1");
+  if ((current && stamped) || (legacy && (!revision || versions[0] === "1"))) return null;
+  return Response.json(
+    { type: "upgrade_required", requiredVersion: COLLAB_CONTRACT_VERSION },
+    { status: 426, headers: { "Cache-Control": "no-store" } },
+  );
+}
+
 export async function handleCollabRoomApi(
   request: Request,
   route: CollabRoomRouteMatch,
@@ -113,6 +130,11 @@ export async function handleCollabRoomApi(
       return new Response(null, { status: 404 });
     }
 
+    const claimed = new URL(request.url).searchParams.getAll("accountId");
+    if (claimed.length > 1 || (claimed.length === 1 && claimed[0] !== accountId))
+      return new Response(null, { status: 403 });
+    const incompatible = checkContract(request, true);
+    if (incompatible) return incompatible;
     // ADR-0060: CollabRoom still verifies the Account session itself and asks WorkspaceStore for role & body state.
     return withWorkspaceRequest(deps.grants, request, cors, route.workspaceId, async (bindingId) =>
       collabRooms.getByName(formatCollabRoomObjectName(bindingId, route.roomId)).fetch(request),
@@ -141,6 +163,8 @@ export async function handleCollabRoomApi(
     return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Room not found."));
   }
 
+  const incompatible = checkContract(request, false, route.mode.includes("revision"));
+  if (incompatible) return cors.apply(request, incompatible);
   return withWorkspaceRequest(deps.grants, request, cors, route.workspaceId, async (bindingId) => {
     const objectName = formatCollabRoomObjectName(bindingId, route.roomId);
     const store = workspaceStore.getByName(bindingId);
@@ -258,16 +282,6 @@ export async function handleCollabRoomApi(
       route.mode !== "restore_revision"
     ) {
       return cors.apply(request, new Response(null, { status: 405 }));
-    }
-
-    if (request.headers.get(COLLAB_CONTRACT_HEADER) !== String(COLLAB_CONTRACT_VERSION)) {
-      return cors.apply(
-        request,
-        Response.json(
-          { type: "upgrade_required", requiredVersion: COLLAB_CONTRACT_VERSION },
-          { status: 426, headers: { "Cache-Control": "no-store" } },
-        ),
-      );
     }
 
     if (route.mode === "list_revisions" && request.method === "GET") {

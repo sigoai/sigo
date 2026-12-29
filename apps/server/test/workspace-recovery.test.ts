@@ -156,8 +156,8 @@ test("the replacement branch skips every Task number reserved before the switch"
     });
   for (const version of [4, 5]) expect((await pull(version)).status).toBe(200);
   const roomPath = collabRoomPath(id, formatTaskDescriptionRoomId("task"));
-  const connect = () =>
-    svc.dispatchApi(roomPath, {
+  const connect = (query = "") =>
+    svc.dispatchApi(roomPath + query, {
       headers: { Upgrade: "websocket", Authorization: "Bearer " + owner.sessionToken },
     });
   const { webSocket } = await connect();
@@ -177,6 +177,9 @@ test("the replacement branch skips every Task number reserved before the switch"
   const switched = { ...op, bindingId: candidate.bindingId, recoveryGeneration: 2 };
   await run({ ...switched, type: "open" });
   expect((await connect()).status).toBe(426);
+  expect((await connect("?collabContract=2&recoveryGeneration=1")).status).toBe(409);
+  expect((await connect("?collabContract=1&recoveryGeneration=2")).status).toBe(426);
+  expect((await connect("?collabContract=2")).status).toBe(426);
   for (const version of [4, 5]) {
     const refused = await pull(version, 2);
     expect(refused.status).toBe(426);
