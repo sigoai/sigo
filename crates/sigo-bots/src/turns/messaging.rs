@@ -169,7 +169,7 @@ impl TurnEngine {
             .filter(|q| !q.is_empty())
             .map(|q| scrub_webhook_tokens(q).0);
         let (tainted, taint_source) = if let Some(quote) = &quote {
-            let wrapped = wrap_untrusted_content(quote, Some("quoted message"));
+            let wrapped = wrap_untrusted_content(quote, Some(super::taint::QUOTED_MESSAGE));
             prompt_text.push('\n');
             prompt_text.push_str(&wrapped.wrapped);
             (true, Some(wrapped.source))
