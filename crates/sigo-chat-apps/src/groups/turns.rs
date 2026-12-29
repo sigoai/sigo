@@ -4,7 +4,7 @@
 use sigo_types::{error::ErrorKind, id::ConversationId};
 
 use super::{
-    Asked, Group, Refusal, TURNS_PER_HOUR,
+    Asked, FILES_PER_HOUR, Group, Refusal, TURNS_PER_HOUR,
     store::{Inflight, State},
 };
 use crate::{
@@ -64,6 +64,10 @@ impl Context {
         let attached = self
             .fetch(connection, Some(&opened.thread), &operation, brought)
             .await?;
+        let asked_for = attached.asked_for();
+        if asked_for > 0 {
+            self.store.count_files(group, event, asked_for, now).await?;
+        }
         let missing = attached
             .missing(connection.app, Reader::Group)
             .filter(|_| asked.mentioned);
@@ -139,7 +143,8 @@ impl Context {
             }
         };
         self.learn_name(connection, &mut group).await?;
-        if group.turns >= TURNS_PER_HOUR {
+        if group.turns >= TURNS_PER_HOUR || message.brings_files() && group.files >= FILES_PER_HOUR
+        {
             let refusal = (!Group::said_within_the_hour(group.limited_at, now))
                 .then_some(Refusal::HourlyLimit);
             self.turn_away(connection, &group, asked, refusal, now)

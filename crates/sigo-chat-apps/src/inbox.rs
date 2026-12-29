@@ -258,6 +258,12 @@ impl GroupMessage {
         !self.text.trim().is_empty() || self.files.iter().any(SentFile::is_taken)
     }
 
+    /// Whether files are asked for with it, or may be.
+    pub(crate) fn brings_files(&self) -> bool {
+        let mut files = self.files.iter().chain(&self.quoted_files);
+        self.quotes.is_some() || files.any(SentFile::is_taken)
+    }
+
     /// The words of a message that is not for the Bot, with the names of what came with it. They
     /// stand first, where a long text does not push them out.
     pub(crate) fn beside(&self) -> String {

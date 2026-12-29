@@ -388,6 +388,37 @@ async fn only_a_mention_reads_why_something_did_not_arrive() {
     team.end().await;
 }
 
+/// Lark does not say how large a file is, so one that is not kept was read all the same.
+#[tokio::test]
+async fn files_that_no_turn_comes_of_count_toward_the_hourly_limit() {
+    let team = Team::open(Brain::seeing().await).await;
+    let app = team.paired.lark();
+    let large = vec![0; sigo_bots::MAX_ATTACHMENT_BYTES + 1];
+    let said = mei("om_1", "@Ada");
+    app.send_in_group(said, "post", None, vec![large.clone(), large])
+        .await;
+    let too_large = "That one is over 20 MB. Send a smaller one.";
+    assert_eq!(team.heard(1).await[0].words(), too_large);
+    team.quiet().await;
+    let db = team.paired.database();
+    let counted = "SELECT SUM(files) FROM chatapp_group_files";
+    let counted: u32 = db.query_row(counted, [], |row| row.get(0)).unwrap();
+    assert_eq!(counted, 2);
+
+    db.execute("UPDATE chatapp_group_files SET files = 100", [])
+        .unwrap();
+    let said = mei("om_2", "@Ada look");
+    let paths = app.send_in_group(said, "post", None, vec![png(4, 4)]).await;
+    let limit = "This group has reached its hourly limit. Try again later.";
+    assert_eq!(team.heard(2).await[1].words(), limit);
+    team.quiet().await;
+    assert_eq!(app.asked_for(&paths[0]).await, 0);
+    // Words cost no download.
+    team.say(mei("om_3", "@Ada hello")).await;
+    assert_eq!(team.heard(3).await[2].words(), ANSWER);
+    team.end().await;
+}
+
 #[tokio::test]
 async fn a_restart_at_any_point_ends_in_one_turn_with_the_picture() {
     for boundary in [

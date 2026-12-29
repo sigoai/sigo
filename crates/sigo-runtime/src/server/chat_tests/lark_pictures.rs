@@ -114,7 +114,7 @@ impl Paired {
         }
     }
 
-    fn database(&self) -> rusqlite::Connection {
+    pub(super) fn database(&self) -> rusqlite::Connection {
         let db = rusqlite::Connection::open(self.setup.dir.join("bots.sqlite")).unwrap();
         db.busy_timeout(PATIENCE).unwrap();
         db

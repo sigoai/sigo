@@ -96,6 +96,17 @@ impl SkipReason {
 }
 
 impl Attached {
+    /// How many files the chat app was asked for, whatever came of it.
+    pub(crate) fn asked_for(&self) -> usize {
+        let never = |skipped: &&Skipped| {
+            matches!(
+                skipped.reason,
+                SkipReason::NotAccepted | SkipReason::TooMany
+            )
+        };
+        self.kept.len() + self.skipped.len() - self.skipped.iter().filter(never).count()
+    }
+
     /// What to tell the sender about the files that are missing, each reason once.
     pub(crate) fn missing(&self, app: App, reader: Reader) -> Option<String> {
         let mut lines = Vec::new();

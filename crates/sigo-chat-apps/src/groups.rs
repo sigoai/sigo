@@ -30,6 +30,9 @@ pub(super) struct AllowedGroup {
 
 /// Turns that end in silence count too.
 const TURNS_PER_HOUR: u32 = 60;
+/// How many files may be asked for, whatever becomes of them. Each can take 20 MiB before Sigo knows that
+/// it is too large.
+const FILES_PER_HOUR: u32 = 100;
 const HOUR: i64 = 3_600_000;
 
 /// Why somebody who spoke to the Bot in a group gets no answer. It is saved until it was said.

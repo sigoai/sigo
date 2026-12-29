@@ -40,7 +40,9 @@ pub(super) struct Group {
     pub paused_at: Option<i64>,
     pub limited_at: Option<i64>,
     pub model_blocked: bool,
+    /// Within the last hour, as `files`.
     pub turns: u32,
+    pub files: u32,
 }
 
 /// A thread in which somebody has spoken to the Bot.
@@ -111,14 +113,15 @@ impl Store {
         Ok(self.sqlite.read_async(move|db|Ok(db.query_row(
             "SELECT id,name,state,access,question,warned,paused_at,limited_at,model_blocked,
                 (SELECT COUNT(DISTINCT t.turn) FROM chatapp_group_turns t JOIN chatapp_threads s ON t.thread=s.id
-                 WHERE s.group_id=g.id AND t.created > ?2),chat
+                 WHERE s.group_id=g.id AND t.created > ?2),chat,
+                (SELECT COALESCE(SUM(files),0) FROM chatapp_group_files WHERE group_id=g.id AND created > ?2)
              FROM chatapp_groups g WHERE id=?1",
             params![id,now.saturating_sub(super::HOUR)], |row| Ok(Group{
                 id:row.get(0)?,name:row.get(1)?,
                 state:match row.get::<_,String>(2)?.as_str() {"allowed"=>State::Allowed,"pending"=>State::Pending,_=>State::Blocked},
                 access:if row.get::<_,String>(3)?=="read" {GroupAccess::Read}else{GroupAccess::AnswerOnly},
                 question:row.get::<_,Option<String>>(4)?.map(|s|s.parse().map_err(|_|rusqlite::Error::InvalidQuery)).transpose()?,
-                warned:row.get(5)?,paused_at:row.get(6)?,limited_at:row.get(7)?,model_blocked:row.get(8)?,turns:row.get(9)?,chat:row.get(10)?,
+                warned:row.get(5)?,paused_at:row.get(6)?,limited_at:row.get(7)?,model_blocked:row.get(8)?,turns:row.get(9)?,chat:row.get(10)?,files:row.get(11)?,
             })
         ).optional()?)).await?)
     }
@@ -412,6 +415,34 @@ impl Store {
                 )? == 1)
             })
             .await?)
+    }
+
+    /// Remembers how many files a message had the computer ask for.
+    pub(super) async fn count_files(
+        &self,
+        group: &str,
+        event: &EventId,
+        files: usize,
+        now: i64,
+    ) -> Result<()> {
+        let (group, event) = (group.to_owned(), event.clone());
+        let files = u32::try_from(files).unwrap_or(u32::MAX);
+        self.sqlite
+            .write_async(move |db| {
+                db.execute(
+                    "DELETE FROM chatapp_group_files WHERE created <= ?1",
+                    [now.saturating_sub(super::HOUR)],
+                )?;
+                // The owner may have removed the group meanwhile.
+                Ok(db.execute(
+                    "INSERT INTO chatapp_group_files(group_id,event,files,created)
+                     SELECT id,?2,?3,?4 FROM chatapp_groups WHERE id=?1
+                     ON CONFLICT(group_id,event) DO UPDATE SET files=files+excluded.files",
+                    params![group, event, files, now],
+                )?)
+            })
+            .await?;
+        Ok(())
     }
 
     pub(super) async fn accept_group(
