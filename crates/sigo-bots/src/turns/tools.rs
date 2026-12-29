@@ -179,6 +179,7 @@ pub(crate) fn tool_effect_for_name(name: &str) -> Option<ToolEffect> {
         | "bot_read_terminals"
         | "read_skill"
         | "routine_read_reports"
+        | super::conversation_tools::READ_CONVERSATIONS
         | "routine_nothing_to_report"
         | "list_routines"
         | SEARCH_TOOLS

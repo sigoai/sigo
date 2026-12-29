@@ -149,6 +149,14 @@ pub trait RoutinesPort: Send + Sync + 'static {
         name: Option<String>,
     ) -> BoxFuture<'a, Result<Vec<sigo_routines::RecentReport>, DomainError>>;
 
+    /// The conversations of the newest Routine hits of a Bot, newest first, each with the name
+    /// of its Routine.
+    fn hit_conversations<'a>(
+        &'a self,
+        bot: &'a BotId,
+        limit: u32,
+    ) -> BoxFuture<'a, Result<Vec<sigo_routines::HitConversation>, DomainError>>;
+
     fn list_routines_for_bot<'a>(
         &'a self,
         bot_id: &'a BotId,

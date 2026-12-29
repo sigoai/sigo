@@ -1,5 +1,9 @@
 //! The tools of a Bot about its conversations with its owner (ADR-0116): it names a Side
-//! conversation in the first turn that it answers there.
+//! conversation in the first turn that it answers there, and it lists those conversations by
+//! title and reads one.
+
+mod read;
+pub(super) use read::{READ_CONVERSATIONS, read_tool};
 
 use serde_json::Value;
 use sigo_types::id::{BotId, TurnId};
