@@ -12307,7 +12307,7 @@
     {
       "board": "DeskWorkspaceDocuments",
       "state": {
-        "state": "comments|history|suggestion|info",
+        "state": "comments|suggestion",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -12317,12 +12317,84 @@
     {
       "board": "DeskWorkspaceDocuments",
       "state": {
-        "state": "comments|history|suggestion|info",
+        "state": "history",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/documents/document-versions.tsx#DocumentVersions"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "info",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/documents/document-editor-header.tsx#DocumentEditorHeader"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "info",
+            "platform": "desktop"
+          },
+          "what": "The Document information popover omits Bot Read receipts.",
+          "reason": "Bot reads belong to phase three of ADR-0069. This phase shows the creator, last change and Earlier versions."
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "comments|suggestion",
         "platform": "web"
       },
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "history",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/documents/document-versions.tsx#DocumentVersions"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/workspace-documents-history.spec.ts#Document history, live restore and Undo"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "info",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/documents/document-editor-header.tsx#DocumentEditorHeader"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-documents-history.spec.ts#Document history, live restore and Undo",
+      "exceptions": [
+        {
+          "state": {
+            "state": "info",
+            "platform": "web"
+          },
+          "what": "The Document information popover omits Bot Read receipts.",
+          "reason": "Bot reads belong to phase three of ADR-0069. This phase shows the creator, last change and Earlier versions."
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -16951,8 +17023,11 @@
         "width": "wide"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/documents/document-versions.tsx#DocumentVersions"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -16962,8 +17037,11 @@
         "width": "narrow"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/documents/document-versions.tsx#DocumentVersions"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskTaskDetail",
@@ -17070,8 +17148,11 @@
         "width": "wide"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/documents/document-versions.tsx#DocumentVersions"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/workspace-documents-history.spec.ts#Document history, live restore and Undo"
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -17081,8 +17162,11 @@
         "width": "narrow"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/documents/document-versions.tsx#DocumentVersions"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/workspace-documents-history.spec.ts#Document history, live restore and Undo"
     },
     {
       "board": "DeskTaskDetail",

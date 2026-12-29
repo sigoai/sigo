@@ -38,15 +38,19 @@ Manifest records (`docs/design/manifest.json`):
 | state=mention, platform=web | web | partial | 1 |
 | state=backlinks, platform=desktop | desktop | partial | 1 |
 | state=backlinks, platform=web | web | partial | 1 |
-| state=comments / history / suggestion / info, platform=desktop | desktop | not-started | 0 |
-| state=comments / history / suggestion / info, platform=web | web | not-started | 0 |
+| state=comments / suggestion, platform=desktop | desktop | not-started | 0 |
+| state=history, platform=desktop | desktop | implemented | 0 |
+| state=info, platform=desktop | desktop | partial | 1 |
+| state=comments / suggestion, platform=web | web | not-started | 0 |
+| state=history, platform=web | web | implemented | 0 |
+| state=info, platform=web | web | partial | 1 |
 | state=loading, platform=desktop, width=wide | desktop | not-started | 0 |
 | state=loading, platform=web | web | not-started | 0 |
 | state=editing, width=narrow, platform=desktop | desktop | not-started | 0 |
-| state=history-open / history-name / history-name-now / history-loading / history-failed / history-offline / history-update / history-guest / history-unsynced / history-restored, platform=desktop, width=wide | desktop | not-started | 0 |
-| state=history / history-open, platform=desktop, width=narrow | desktop | not-started | 0 |
-| state=history-open / history-name / history-name-now / history-loading / history-failed / history-offline / history-update / history-guest / history-unsynced / history-restored, platform=web, width=wide | web | not-started | 0 |
-| state=history / history-open, platform=web, width=narrow | web | not-started | 0 |
+| state=history-open / history-name / history-name-now / history-loading / history-failed / history-offline / history-update / history-guest / history-unsynced / history-restored, platform=desktop, width=wide | desktop | implemented | 0 |
+| state=history / history-open, platform=desktop, width=narrow | desktop | implemented | 0 |
+| state=history-open / history-name / history-name-now / history-loading / history-failed / history-offline / history-update / history-guest / history-unsynced / history-restored, platform=web, width=wide | web | implemented | 0 |
+| state=history / history-open, platform=web, width=narrow | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/design/export/DeskWorkspaceDocuments/`, 2×, not committed):
 
@@ -94,18 +98,18 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 | platform=web, state=backlinks | light | `DeskWorkspaceDocuments/platform-web__state-backlinks.light.png` |
 | platform=desktop, state=comments | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments.dark.png` |
 | platform=desktop, state=comments | light | `DeskWorkspaceDocuments/platform-desktop__state-comments.light.png` |
-| platform=desktop, state=history | dark | `DeskWorkspaceDocuments/platform-desktop__state-history.dark.png` |
-| platform=desktop, state=history | light | `DeskWorkspaceDocuments/platform-desktop__state-history.light.png` |
 | platform=desktop, state=suggestion | dark | `DeskWorkspaceDocuments/platform-desktop__state-suggestion.dark.png` |
 | platform=desktop, state=suggestion | light | `DeskWorkspaceDocuments/platform-desktop__state-suggestion.light.png` |
+| platform=desktop, state=history | dark | `DeskWorkspaceDocuments/platform-desktop__state-history.dark.png` |
+| platform=desktop, state=history | light | `DeskWorkspaceDocuments/platform-desktop__state-history.light.png` |
 | platform=desktop, state=info | dark | `DeskWorkspaceDocuments/platform-desktop__state-info.dark.png` |
 | platform=desktop, state=info | light | `DeskWorkspaceDocuments/platform-desktop__state-info.light.png` |
 | platform=web, state=comments | dark | `DeskWorkspaceDocuments/platform-web__state-comments.dark.png` |
 | platform=web, state=comments | light | `DeskWorkspaceDocuments/platform-web__state-comments.light.png` |
-| platform=web, state=history | dark | `DeskWorkspaceDocuments/platform-web__state-history.dark.png` |
-| platform=web, state=history | light | `DeskWorkspaceDocuments/platform-web__state-history.light.png` |
 | platform=web, state=suggestion | dark | `DeskWorkspaceDocuments/platform-web__state-suggestion.dark.png` |
 | platform=web, state=suggestion | light | `DeskWorkspaceDocuments/platform-web__state-suggestion.light.png` |
+| platform=web, state=history | dark | `DeskWorkspaceDocuments/platform-web__state-history.dark.png` |
+| platform=web, state=history | light | `DeskWorkspaceDocuments/platform-web__state-history.light.png` |
 | platform=web, state=info | dark | `DeskWorkspaceDocuments/platform-web__state-info.dark.png` |
 | platform=web, state=info | light | `DeskWorkspaceDocuments/platform-web__state-info.light.png` |
 | platform=desktop, state=loading, width=wide | dark | `DeskWorkspaceDocuments/platform-desktop__state-loading__width-wide.dark.png` |

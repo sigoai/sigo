@@ -3,13 +3,16 @@ import type { WorkspaceMember } from "@sigo/workspaces/contract";
 import { Check, ChevronRight, Copy } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type CSSProperties } from "react";
 
-import { cn } from "../../ui/index.ts";
-import { copyTextToClipboard } from "../tasks/index.ts";
 import {
-  avatarInitial,
-  formatRelativeEditedTime,
-  type DocumentPresenceEntry,
-} from "./document-presence.ts";
+  cn,
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+  OVERLAY_ITEM_BASE_CLASS,
+} from "../../ui/index.ts";
+import { copyTextToClipboard } from "../tasks/index.ts";
+import { versionTime } from "../workspaces/versions/version-labels.ts";
+import type { DocumentPresenceEntry } from "./document-presence.ts";
 import { displayDocumentTitle } from "./document-tree-model.ts";
 
 // Document editor header matching DeskWorkspaceDocuments (Decision 0077, ADR-0069):
@@ -24,6 +27,8 @@ export interface DocumentEditorHeaderProps {
   readonly now: number;
   readonly onSelectDocument: (document: WorkspaceDocumentListItem) => void;
   readonly getMarkdown?: (() => string) | undefined;
+  readonly onOpenVersions?: (() => void) | undefined;
+  readonly showVersionsButton?: boolean;
   readonly clipboard?: { readonly writeText: (text: string) => Promise<void> } | undefined;
 }
 
@@ -44,7 +49,10 @@ export function DocumentEditorHeader({
   onSelectDocument,
   getMarkdown,
   clipboard,
+  onOpenVersions,
+  showVersionsButton,
 }: DocumentEditorHeaderProps) {
+  const [about, setAbout] = useState(false);
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -78,9 +86,12 @@ export function DocumentEditorHeader({
     ? members.find((member) => member.accountId === editorAccountId)
     : undefined;
   const editorName = editorMember?.name?.trim() || "Member";
-  const editorInitial = avatarInitial(editorName);
+  const creatorName =
+    members.find((member) => member.accountId === document.createdBy)?.name?.trim() || "Member";
   const editedAt = document.lastEditedAt ?? document.updatedAt;
-  const relativeTime = formatRelativeEditedTime(editedAt, now);
+  const relativeTime = versionTime(editedAt, now).short;
+  const quiet =
+    "h-7 min-w-0 cursor-pointer truncate rounded-capsule border-0 bg-transparent px-2.5 text-label text-fg-muted hover:bg-fill-regular hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:bg-fill-selected data-[state=open]:text-fg";
 
   return (
     <header
@@ -158,20 +169,57 @@ export function DocumentEditorHeader({
         </div>
       )}
 
-      <span
-        data-slot="document-edited-by"
-        aria-label={`Edited by ${editorName} ${relativeTime}`}
-        className="inline-flex h-7 flex-none items-center gap-1.5 rounded-capsule px-2.5 text-label text-fg-muted"
-      >
-        <span>Edited by</span>
-        <span
-          aria-hidden="true"
-          className="grid size-5 flex-none place-items-center rounded-capsule bg-fill-strong text-caption font-semibold text-fg"
-        >
-          {editorInitial}
-        </span>
-        <span>{relativeTime}</span>
-      </span>
+      {showVersionsButton && (
+        <button type="button" className={quiet} onClick={onOpenVersions}>
+          Earlier versions
+        </button>
+      )}
+      {onOpenVersions && (
+        <Popover open={about} onOpenChange={setAbout}>
+          <PopoverTrigger asChild>
+            <button type="button" data-slot="document-edited-by" className={quiet}>
+              {editorName} wrote, {relativeTime}
+            </button>
+          </PopoverTrigger>
+          <PopoverContent
+            align="end"
+            sideOffset={6}
+            className="w-64 text-body leading-4.5"
+            aria-label="About this Document"
+          >
+            <div className="flex h-7 items-center gap-2 px-2">
+              <span className="flex-1 whitespace-nowrap text-fg-muted">Created</span>
+              <span className="truncate">
+                {creatorName},{" "}
+                {new Date(document.createdAt).toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                })}
+              </span>
+            </div>
+            <div className="flex h-7 items-center gap-2 px-2">
+              <span className="flex-1 whitespace-nowrap text-fg-muted">Last change</span>
+              <span className="truncate">
+                {editorName}, {relativeTime}
+              </span>
+            </div>
+            <div className="-mx-1 my-1 h-px bg-line-overlay-divider" />
+            <button
+              type="button"
+              className={cn(
+                OVERLAY_ITEM_BASE_CLASS,
+                "w-full border-0 bg-transparent text-left hover:bg-fill-hover",
+              )}
+              onClick={() => {
+                setAbout(false);
+                onOpenVersions();
+              }}
+            >
+              Earlier versions
+            </button>
+          </PopoverContent>
+        </Popover>
+      )}
 
       {getMarkdown && (
         <button
@@ -187,7 +235,9 @@ export function DocumentEditorHeader({
           ) : (
             <Copy aria-hidden="true" className="size-3.5" strokeWidth={1.6} />
           )}
-          <span>{copiedMarkdown ? "Copied" : "Copy as Markdown"}</span>
+          <span className="@max-xl/doc:hidden">
+            {copiedMarkdown ? "Copied" : "Copy as Markdown"}
+          </span>
         </button>
       )}
     </header>
