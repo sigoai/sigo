@@ -12,7 +12,7 @@ import {
   type SubjectUpdate,
 } from "../contract/updates.ts";
 import { followSubject } from "./followers.ts";
-import { scheduleMention } from "./mention-alerts.ts";
+import { scheduleMention, stopMention } from "./mention-alerts.ts";
 import { markMentionSummary } from "./mention-outbox.ts";
 import type { CommentContext } from "./subject.ts";
 
@@ -183,6 +183,7 @@ function emitUpdates(
     if (JSON.stringify(update) === JSON.stringify(known)) continue;
     emitUpdate(ctx, accountId, key, update);
     if (isWaiting(known) || isWaiting(update)) markMentionSummary(ctx, accountId);
+    if (isWaiting(known) && !isWaiting(update)) stopMention(ctx, accountId, key);
   }
 }
 
@@ -368,6 +369,7 @@ export function emitUpdatesOf(
   ctx: Emitting,
   accountId: string,
   rawItems: readonly Record<string, unknown>[],
+  deviceId?: string,
 ): void {
   const touched = rawItems.map((raw) => touchedSchema.parse(raw));
   const keys = [...new Set(touched.map(({ subject_key }) => subject_key))];
@@ -377,7 +379,11 @@ export function emitUpdatesOf(
     JSON.stringify(keys),
   );
   const left = new Map(rowsOf(rows).map(({ update }) => [update.id, update]));
-  for (const key of keys) emitUpdate(ctx, accountId, key, left.get(key));
+  for (const key of keys) {
+    const update = left.get(key);
+    emitUpdate(ctx, accountId, key, update);
+    if (!isWaiting(update)) stopMention(ctx, accountId, key, deviceId);
+  }
   if (touched.some(({ is_mention }) => is_mention === 1)) markMentionSummary(ctx, accountId);
 }
 

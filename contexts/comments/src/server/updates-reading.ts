@@ -10,7 +10,7 @@ const READ_ITEMS_KEPT_MS = 24 * 60 * 60 * 1000;
 
 /** A person has seen what was new on these subjects, up to `through`. What came after stays unread. */
 export function handleMarkUpdatesRead(ctx: WorkspaceMutationContext, raw: unknown): null {
-  const { subjects, through } = parse(markUpdatesReadInputSchema, raw);
+  const { subjects, through, deviceId } = parse(markUpdatesReadInputSchema, raw);
   ctx.tx.run(
     "DELETE FROM comment_update_items WHERE account_id = ? AND read_at < ?",
     ctx.actorAccountId,
@@ -27,7 +27,7 @@ export function handleMarkUpdatesRead(ctx: WorkspaceMutationContext, raw: unknow
     through,
     JSON.stringify(subjects.map(subjectKey)),
   );
-  emitUpdatesOf(ctx, ctx.actorAccountId, read);
+  emitUpdatesOf(ctx, ctx.actorAccountId, read, deviceId);
   return null;
 }
 

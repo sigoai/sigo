@@ -171,9 +171,14 @@ export async function enablePush(service: URL, environmentId: string, signal: Ab
   return "enabled";
 }
 
-async function getOrCreateAccountPushDevice(): Promise<string> {
+export async function readAccountPushDevice(): Promise<string | undefined> {
   const existing = await getItemAsync(ACCOUNT_PUSH_DEVICE_SLOT);
   if (existing && z.uuid().safeParse(existing).success) return existing;
+}
+
+async function getOrCreateAccountPushDevice(): Promise<string> {
+  const existing = await readAccountPushDevice();
+  if (existing) return existing;
   const created = randomUUID();
   await setItemAsync(ACCOUNT_PUSH_DEVICE_SLOT, created, privateStorage);
   return created;
@@ -331,7 +336,7 @@ export async function decodePush(data: unknown) {
     if (!service) throw new Error("Invalid notification Service.");
     return {
       service,
-      task: { ...content.workspace, title: content.title, message: content.message ?? "" },
+      task: { ...content.workspace, title: content.title, message: pushAlertText(content).body },
       request: null,
       bot: null,
     };

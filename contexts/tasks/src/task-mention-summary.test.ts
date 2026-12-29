@@ -30,29 +30,31 @@ async function openWorkspace() {
   const alerts: unknown[] = [];
   let unavailable = false;
   let duringSend: (() => Promise<void>) | undefined;
-  const kernel = new WorkspaceStoreKernel({
-    verifyOutgoing: true,
-    store,
-    now: () => now,
-    modules: [
-      createTasksWorkspaceModule({
-        sendMention: (alert) => {
-          if (unavailable) return Promise.reject(new Error("Unavailable"));
-          alerts.push(alert);
-          return duringSend?.() ?? Promise.resolve();
-        },
-        publishMentions: (...input) => {
-          writes += 1;
-          return publish(...input);
-        },
-      }),
-    ],
-    alarmScheduler: {
-      setAlarm: (at) => Promise.resolve(void (alarm = at)),
-      deleteAlarm: () => Promise.resolve(void (alarm = null)),
-      getAlarm: () => Promise.resolve(alarm),
-    },
-  });
+  const start = () =>
+    new WorkspaceStoreKernel({
+      verifyOutgoing: true,
+      store,
+      now: () => now,
+      modules: [
+        createTasksWorkspaceModule({
+          sendMention: (alert) => {
+            if (unavailable) return Promise.reject(new Error("Unavailable"));
+            alerts.push(alert);
+            return duringSend?.() ?? Promise.resolve();
+          },
+          publishMentions: (...input) => {
+            writes += 1;
+            return publish(...input);
+          },
+        }),
+      ],
+      alarmScheduler: {
+        setAlarm: (at) => Promise.resolve(void (alarm = at)),
+        deleteAlarm: () => Promise.resolve(void (alarm = null)),
+        getAlarm: () => Promise.resolve(alarm),
+      },
+    });
+  let kernel = start();
   const roster = (
     deletedAt: number | null = null,
     accountIds: readonly string[] = ["ada", "bea"],
@@ -77,6 +79,9 @@ async function openWorkspace() {
   for (const id of ["task", "other"]) await send("ada", "tasks.create", { id, title: `Pay ${id}` });
   return {
     kernel,
+    restart: () => {
+      kernel = start();
+    },
     alerts,
     duringSend: (fn: () => Promise<void>) => {
       duringSend = fn;
@@ -308,7 +313,7 @@ it("waits ten seconds from the first mention, checks the latest, and retries onl
   await w.send("ada", "comments.markUpdatesRead", { subjects: [subject], through: 100 });
   w.outage(false);
   await w.ring(30_000);
-  expect(w.alerts).toHaveLength(1);
+  expect(w.alerts).toMatchObject([{ commentId: "latest" }, { state: "handled" }]);
 });
 
 it("does not repeat the accepted mention when a newer one is removed during delivery", async () => {
@@ -379,5 +384,60 @@ it("skips a mention after the person leaves and ends delivery attempts after 24 
   await w.ring(10_000);
   w.outage(false);
   await w.ring(24 * 60 * 60 * 1000);
+  expect(w.alerts).toEqual([]);
+});
+
+it("withdraws a delivered mention once, except on the phone that read it, and never rings again on Undo", async () => {
+  const w = await openWorkspace();
+  const subject = { kind: "task", id: "task" };
+  const deviceId = crypto.randomUUID();
+  await w.send("bea", "comments.post", { id: "first", subject, body: NAMES_ADA });
+  await w.ring(10_000);
+  const operationId = crypto.randomUUID();
+  await w.kernel.executeMutation({
+    accountId: "ada",
+    mutationId: operationId,
+    type: "comments.markUpdatesRead",
+    payload: { subjects: [subject], through: 100, deviceId },
+  });
+  await w.ring();
+  await w.send("ada", "comments.undoMarkUpdatesRead", { operationId });
+  await w.ring(10_000);
+  expect(w.alerts).toMatchObject([
+    { commentId: "first" },
+    { state: "handled", taskId: "task", deviceId },
+  ]);
+});
+
+it("withdraws when a Task is deleted and never rings on restoration", async () => {
+  const w = await openWorkspace();
+  const subject = { kind: "task", id: "task" };
+  await w.send("bea", "comments.post", { id: "first", subject, body: NAMES_ADA });
+  await w.ring(10_000);
+  await w.send("bea", "tasks.delete", { id: "task" });
+  await w.ring();
+  await w.send("bea", "tasks.restore", { id: "task" });
+  await w.ring(10_000);
+  expect(w.alerts).toMatchObject([{ commentId: "first" }, { state: "handled" }]);
+});
+
+it("does not replay an accepted mention across a Service restart", async () => {
+  const w = await openWorkspace();
+  const subject = { kind: "task", id: "task" };
+  await w.send("bea", "comments.post", { id: "first", subject, body: NAMES_ADA });
+  await w.ring(10_000);
+  w.restart();
+  await w.send("bea", "tasks.update", { id: "task", title: "Pay suppliers" });
+  await w.ring(24 * 60 * 60 * 1000);
+  expect(w.alerts).toMatchObject([{ commentId: "first" }]);
+});
+
+it("cancels an unread alert for a deleted Workspace and does not revive it on restoration", async () => {
+  const w = await openWorkspace();
+  const subject = { kind: "task", id: "task" };
+  await w.send("bea", "comments.post", { id: "first", subject, body: NAMES_ADA });
+  await w.roster(5_000);
+  await w.roster();
+  await w.ring(10_000);
   expect(w.alerts).toEqual([]);
 });

@@ -15,6 +15,7 @@ import { useEffect, useEffectEvent } from "react";
 import { Alert } from "react-native";
 
 import type { WorkspaceInboxHandlers } from "../inbox/inbox-workspace-rows.tsx";
+import { clearStaleWorkspacePresented } from "../workspace-notifications.ts";
 import type { MobileWorkspaceJoinTarget } from "./workspace-join-state.ts";
 import { mobileWorkspacesApi } from "./workspaces-api.ts";
 
@@ -40,6 +41,13 @@ export function useContainerInbox({
 }) {
   const api = mobileWorkspacesApi(service);
   const inbox = useWorkspaceInbox(api, { enabled: active });
+  const reconcile = useEffectEvent(() => {
+    if (!active || !inbox.isFetchedAfterMount || !inbox.isSuccess || inbox.isFetching) return;
+    void clearStaleWorkspacePresented(service, inbox.data).catch(() => undefined);
+  });
+  useEffect(() => {
+    reconcile();
+  }, [inbox.dataUpdatedAt]);
   const containers = useWorkspaces(api);
   const acceptInvitation = useAcceptInvitation(api);
   const declineInvitation = useDeclineInvitation(api);

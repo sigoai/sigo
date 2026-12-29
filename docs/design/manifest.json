@@ -3752,7 +3752,7 @@
     {
       "board": "IOSLockScreen",
       "state": {
-        "state": "mention",
+        "state": "mention|handled",
         "platform": "ios"
       },
       "platform": "ios",
@@ -3765,7 +3765,7 @@
     {
       "board": "IOSLockScreen",
       "state": {
-        "state": "mention",
+        "state": "mention|handled",
         "platform": "android"
       },
       "platform": "android",

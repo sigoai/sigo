@@ -21,6 +21,12 @@ export const waitingAlertMigrations: NamespaceMigrationSet = {
       sent_through INTEGER, PRIMARY KEY(account_id, subject_key)
     ) WITHOUT ROWID;`,
     },
+    {
+      version: 2,
+      name: "mention_withdrawals",
+      sql: `ALTER TABLE waiting_alerts ADD COLUMN announced TEXT;
+      ALTER TABLE waiting_alerts ADD COLUMN withdrawal_device TEXT;`,
+    },
   ],
 };
 
@@ -28,6 +34,9 @@ export interface MentionAlert {
   readonly workspaceId: string;
   readonly accountId: string;
   readonly taskId: string;
+  readonly through: number;
+  readonly state: "blocked" | "handled";
+  readonly deviceId?: string;
   readonly key: string;
   readonly commentId: string;
   readonly author: string;
@@ -52,9 +61,10 @@ export function scheduleMention(
     `INSERT INTO waiting_alerts(account_id,subject_key,through,due,expires)
      SELECT ?,?,max(seq),?,? FROM comment_update_items WHERE account_id=? AND subject_key=?
      ON CONFLICT(account_id,subject_key) DO UPDATE SET
-       through=excluded.through, due=coalesce(due,excluded.due),
-       expires=CASE WHEN due IS NULL THEN excluded.expires ELSE expires END,
-       attempts=CASE WHEN due IS NULL THEN 0 ELSE attempts END`,
+       through=excluded.through, withdrawal_device=NULL,
+       due=CASE WHEN withdrawal_device IS NULL THEN coalesce(due,excluded.due) ELSE excluded.due END,
+       expires=CASE WHEN due IS NULL OR withdrawal_device IS NOT NULL THEN excluded.expires ELSE expires END,
+       attempts=CASE WHEN due IS NULL OR withdrawal_device IS NOT NULL THEN 0 ELSE attempts END`,
     accountId,
     key,
     due,
@@ -65,6 +75,40 @@ export function scheduleMention(
   ctx.scheduleAlarm(ALARM, nextDue(ctx.tx) ?? due);
 }
 
+/** Cancel even an undelivered alert so Undo and restoration cannot revive it. */
+export function stopMention(
+  ctx: Pick<WorkspaceMutationContext, "tx" | "now" | "scheduleAlarm">,
+  accountId: string,
+  key: string,
+  deviceId?: string,
+): void {
+  const pending = ctx.tx.get(
+    `UPDATE waiting_alerts SET due=CASE WHEN announced IS NULL THEN NULL ELSE ? END,
+       withdrawal_device=CASE WHEN announced IS NULL THEN NULL ELSE ? END,
+       sent_through=through
+     WHERE account_id=? AND subject_key=? AND withdrawal_device IS NULL
+     RETURNING due`,
+    ctx.now,
+    deviceId ?? "",
+    accountId,
+    key,
+  );
+  if (pending?.due != null) ctx.scheduleAlarm(ALARM, ctx.now);
+}
+
+export async function stopWorkspaceMentions(ctx: WorkspaceHookContext): Promise<void> {
+  await ctx.runSystemTransaction((system) => {
+    const targets = system.tx.all("SELECT account_id, subject_key FROM waiting_alerts");
+    for (const raw of targets) {
+      const { account_id, subject_key } = pendingSchema
+        .pick({ account_id: true, subject_key: true })
+        .parse(raw);
+      stopMention(system, account_id, subject_key);
+    }
+  });
+}
+
+const announcementSchema = z.object({ key: z.string(), commentId: z.string(), author: z.string() });
 const pendingSchema = z.object({
   account_id: z.string(),
   subject_key: z.string(),
@@ -72,6 +116,8 @@ const pendingSchema = z.object({
   sent_through: z.number().nullable(),
   attempts: z.number(),
   expires: z.number(),
+  announced: z.string().nullable(),
+  withdrawal_device: z.string().nullable(),
 });
 
 function currentMention(tx: SqliteExecutor, pending: z.infer<typeof pendingSchema>) {
@@ -115,20 +161,63 @@ export async function sendDueMentions(
   for (const raw of pending) {
     const row = pendingSchema.parse(raw);
     const taskId = row.subject_key.slice("task:".length);
+    const target = {
+      workspaceId: ctx.workspaceId,
+      accountId: row.account_id,
+      taskId,
+      through: row.through,
+    };
+    if (row.withdrawal_device !== null) {
+      if (row.announced) {
+        const previous = announcementSchema.parse(JSON.parse(row.announced));
+        await send({
+          ...target,
+          ...previous,
+          state: "handled",
+          text: "",
+          ...(row.withdrawal_device && { deviceId: row.withdrawal_device }),
+        }).catch(() => undefined);
+      }
+      await ctx.runSystemTransaction(({ tx }) => {
+        tx.run(
+          `DELETE FROM waiting_alerts WHERE account_id=? AND subject_key=? AND withdrawal_device IS NOT NULL`,
+          row.account_id,
+          row.subject_key,
+        );
+      });
+      continue;
+    }
     const key = taskKey(taskId);
     const mention = currentMention(ctx.store, row);
     let retry = false;
     let sent = row.sent_through;
     if (key && mention && ctx.now < row.expires) {
       const name = mention.author_name ?? "Workspace member";
+      const announcement = {
+        key,
+        commentId: mention.id,
+        author: mention.via ? name + " via " + mention.via : name,
+      };
+      // Persist the target before crossing the network. A read during an in-flight
+      // send must also withdraw a partially delivered alert.
+      const current = await ctx.runSystemTransaction(({ tx }) =>
+        tx.get(
+          `UPDATE waiting_alerts SET announced=?
+         WHERE account_id=? AND subject_key=? AND through=? AND withdrawal_device IS NULL
+         RETURNING through`,
+          JSON.stringify(announcement),
+          row.account_id,
+          row.subject_key,
+          row.through,
+        ),
+      );
+      if (!current) continue;
       try {
         await send({
-          workspaceId: ctx.workspaceId,
-          accountId: row.account_id,
-          taskId,
-          key,
-          commentId: mention.id,
-          author: mention.via ? name + " via " + mention.via : name,
+          ...target,
+          ...announcement,
+          through: mention.seq,
+          state: "blocked",
           text: mention.body.split("\n").map(markdownExcerpt).join("\n"),
         });
         sent = mention.seq;
@@ -140,7 +229,7 @@ export async function sendDueMentions(
       const next = now + RETRY * 2 ** row.attempts;
       tx.run(
         `UPDATE waiting_alerts SET due=?, attempts=attempts+1
-         WHERE account_id=? AND subject_key=? AND through=?`,
+         WHERE account_id=? AND subject_key=? AND through=? AND withdrawal_device IS NULL`,
         retry && next < row.expires ? next : null,
         row.account_id,
         row.subject_key,

@@ -6,7 +6,13 @@ import { expect, it, vi } from "vitest";
 
 import { TaskDetail } from "./task-detail.tsx";
 
-vi.mock("../push-notifications.ts", () => ({ decodePush: vi.fn() }));
+const deviceId = crypto.randomUUID();
+const dismiss = vi.hoisted(() => vi.fn());
+vi.mock("../push-notifications.ts", () => ({
+  decodePush: vi.fn(),
+  readAccountPushDevice: () => Promise.resolve(deviceId),
+}));
+vi.mock("../workspace-notifications.ts", () => ({ dismissReadTask: dismiss }));
 vi.mock("expo-notifications", () => ({
   addNotificationReceivedListener: () => ({ remove: vi.fn() }),
 }));
@@ -176,9 +182,13 @@ it("opens at the mention, reads only the shown boundary and retries the same rep
     });
     await vi.waitFor(() =>
       expect(calls).toMatchObject([
-        { type: "comments.markUpdatesRead", payload: { subjects: [subject], through: 8 } },
+        {
+          type: "comments.markUpdatesRead",
+          payload: { subjects: [subject], through: 8, deviceId },
+        },
       ]),
     );
+    expect(dismiss).toHaveBeenCalledWith(new URL(target.service), "payments", "task", 8);
     act(() => byId("reply-input")?.props.onChangeText("可以"));
     await act(async () => byId("reply-send")?.props.onPress());
     await vi.waitFor(() => expect(text()).toContain("Could not send"));

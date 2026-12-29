@@ -22,8 +22,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { readBearer } from "../account/account-client.ts";
 import type { PushInbox } from "../app-signals.ts";
-import { decodePush } from "../push-notifications.ts";
+import { decodePush, readAccountPushDevice } from "../push-notifications.ts";
 import { Button, Input } from "../ui/index.ts";
+import { dismissReadTask } from "../workspace-notifications.ts";
 import { mobileWorkspacesApi } from "./workspaces-api.ts";
 
 type Target = NonNullable<PushInbox["task"]>;
@@ -98,14 +99,27 @@ function useTask(service: URL, target: Target, active: boolean, visible: Readonl
   useEffect(() => {
     if (!active || !through || !visible.size) return;
     const http = workspaceClient(service, workspaceId);
-    void http
-      .mutate({
-        type: MARK_UPDATES_READ_MUTATION,
-        mutationId: randomUUID(),
-        payload: { subjects: [{ kind: "task", id: taskId }], through },
+    let current = true;
+    void readAccountPushDevice()
+      .catch(() => undefined)
+      .then(async (deviceId) => {
+        if (!current) return;
+        await http.mutate({
+          type: MARK_UPDATES_READ_MUTATION,
+          mutationId: randomUUID(),
+          payload: {
+            subjects: [{ kind: "task", id: taskId }],
+            through,
+            ...(deviceId && { deviceId }),
+          },
+        });
+        void dismissReadTask(service, workspaceId, taskId, through).catch(() => undefined);
+        await cache.invalidateQueries({ queryKey: workspacesQueryKeys.inbox(service.origin) });
       })
-      .then(() => cache.invalidateQueries({ queryKey: workspacesQueryKeys.inbox(service.origin) }))
       .catch(() => undefined);
+    return () => {
+      current = false;
+    };
   }, [active, through, taskId, workspaceId, service, cache, visible.size]);
   return { query, client, members: members.data ?? [] };
 }
