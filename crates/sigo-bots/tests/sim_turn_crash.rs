@@ -1969,6 +1969,8 @@ async fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
         .expect("compaction mirror");
     assert_eq!(mirror.compaction_epoch, 1);
     assert!(mirror.constraints.iter().all(|entry| entry.verified));
+    // The first message is behind the cut, and its image has no other place left in the context.
+    assert!(mirror.summary.contains("id att_turn_sim_1\n"));
     assert!(
         driver
             .oracle

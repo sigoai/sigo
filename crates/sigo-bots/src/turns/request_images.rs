@@ -68,7 +68,7 @@ pub(super) async fn choose(
                 }
                 Ok(None) => {}
                 Err(error) => {
-                    tracing::warn!(%error, id = %one.id, "A model does not get a picture")
+                    tracing::warn!(%error, id = %one.id, "A model does not get a picture");
                 }
             }
         }
