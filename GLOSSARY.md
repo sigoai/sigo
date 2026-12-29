@@ -620,7 +620,7 @@ A persistent digital teammate owned by one account, with a name, avatar, soul (`
 _Avoid_: Local bot, cloud bot (as distinct bot types), robot, owner bot
 
 **Bot conversation**:
-A conversation between a bot and its owner. A Bot has one **Main conversation** and a **Routine conversation** for each **Routine hit** that starts. The proposed **Task conversation** belongs to one assigned Task. The proposed **Side conversations** let the owner start a separate conversation for each topic. Each keeps its own context and runs its own turns, and none waits for another. A Bot conversation need not belong to a Task, but work always does: in every one of them the Bot causes work only by creating, changing or assigning a Task. Other people talk to the bot in **Outside conversations** ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), Side and Task conversations are still proposed).
+A conversation between a bot and its owner. A Bot has one **Main conversation** and a **Routine conversation** for each **Routine hit** that starts. The proposed **Task conversation** belongs to one assigned Task. The proposed **Side conversations** let the owner start a separate conversation for each topic. Each keeps its own context. Main has a reserved turn slot. Routine and Outside conversations share three other slots. A Bot conversation need not belong to a Task, but work always does: in every one of them the Bot causes work only by creating, changing or assigning a Task. Other people talk to the bot in **Outside conversations** ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), Side and Task conversations are still proposed).
 _Avoid_: Thread (comments and chat apps have threads), bot session, chat room, home conversation (**Bot home** is the panel beside it)
 
 **Main conversation**:
@@ -739,7 +739,7 @@ The compact index of enabled skill names and descriptions included in a bot's pr
 _Avoid_: Skill list
 
 **Routine**:
-A standing instruction of a Bot's owner, paired with one **Trigger**: at each **Routine hit** the Bot reads it in a new **Routine conversation** and reports there. A Routine starts no agent by itself; work it leads to is a Task. User-facing settings group these under **`Triggers and automations`** ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md); [ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md)).
+A standing instruction of a Bot's owner, paired with one **Trigger**: when a **Routine hit** starts, the Bot reads it in a new **Routine conversation** and reports there if it has something to say. A Routine starts no agent by itself; work it leads to is a Task. User-facing settings group these under **`Triggers and automations`** ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md); [ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md)).
 _Avoid_: Cron job, strategy, background script, scheduled task
 
 **Trigger**:
@@ -755,7 +755,7 @@ The **Bot conversation** that one **Routine hit** starts, with a clean context a
 _Avoid_: Run log, run session, automation thread
 
 **Routine turn**:
-The **Bot turn** that a **Routine hit** starts, the first of its **Routine conversation**. It reads the owner's instructions and Sigo's trigger details. Its last reply is what the hit reported ([ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md)).
+The **Bot turn** that a **Routine hit** starts, the first of its **Routine conversation**. It reads the owner's instructions and Sigo's trigger details. Its last reply is the report. The Bot can instead call `routine_nothing_to_report` to finish quietly ([ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md)).
 _Avoid_: Run, wake (as the name of the turn), background run
 
 **Connector**:

@@ -24,6 +24,7 @@ async fn sigkill_three_times_fails_the_same_hit_and_stops() {
 
 async fn crash_routine(stage: &'static str, kills: usize) {
     let root = temp_dir("sigo-kill-hit");
+    let _cleanup = crate::isolated_hc::TempDirGuard(root.clone());
     let state = root.join("state");
     ensure_private_dir(&state).unwrap();
     install_fake_codex(
@@ -36,10 +37,18 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"One digest
 echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
 "#,
     );
+    let core = std::env::var_os("SIGO_TEST_HC")
+        .filter(|hc| !hc.is_empty())
+        .map(|hc| crate::isolated_hc::start_isolated_hc(Path::new(&hc), &root.join("core")));
+    let absent = root.join("absent.sock");
+    let socket = core.as_ref().map_or(&absent, |(_, socket)| {
+        assert!(socket.exists(), "Missing isolated core socket");
+        socket
+    });
     let daemon = SpawnedDaemon::start(
         &root,
         &state,
-        &root.join("absent.sock"),
+        socket,
         &[
             ("SIGO_RUNTIME_BARRIER_DIR", root.to_str().unwrap()),
             ("SIGO_RUNTIME_IDLE_MS", "600"),
@@ -48,7 +57,6 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
     let pid = daemon.pid;
     let result = tokio::spawn(exercise(state, pid, stage, kills)).await;
     daemon.stop();
-    let _ = fs::remove_dir_all(root);
     result.unwrap();
 }
 

@@ -466,9 +466,10 @@ test("run-now and local webhook/ingest each record exactly one run and all 11 Ro
 test("an overdue Schedule gets its own model turn while Main answers independently", async () => {
   test.setTimeout(60_000);
   const fixture = await reporter();
-  const { env, stateDirectory, model, requests, botId, bot, routine, root } = fixture;
+  const { env, stateDirectory, requests, botId, bot, routine } = fixture;
   let { owner, daemon } = fixture;
   try {
+    if (process.env.SIGO_TEST_HC) expect(existsSync(env.HC_SOCKET)).toBe(true);
     await daemon.stop();
     const due = Date.now() - 7_200_000;
     execFileSync("sqlite3", [
@@ -549,11 +550,7 @@ test("an overdue Schedule gets its own model turn while Main answers independent
     }
     await expect.poll(async () => (await hits())[0]?.pushSuppressedReason).toBe("bot_muted");
   } finally {
-    await cleanUp(
-      () => daemon.stop(),
-      () => model.close(),
-      () => rmSync(root, { recursive: true, force: true }),
-    );
+    await fixture.close(daemon);
   }
 });
 

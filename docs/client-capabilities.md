@@ -62,7 +62,7 @@ Known limits, the same on all three:
 
 ### Routines
 
-Open a Routine in Bot settings to see what starts it, its instructions and what happened, newest first. Each start has its own private conversation. The computer keeps the report, a quiet outcome, a failure with a next step, or the reason it is waiting or was superseded ([decision 0233](./design/decisions/0233-a-routine-has-a-page-and-each-time-a-conversation.md)).
+Open a Routine in Bot settings to see what starts it, its instructions and what happened, newest first. A hit that is still waiting has no conversation yet. Once it starts, it has its own private conversation. The computer keeps the report, a quiet outcome, a failure with a next step, or the reason it is waiting or was superseded ([decision 0233](./design/decisions/0233-a-routine-has-a-page-and-each-time-a-conversation.md)).
 
 | Capability                           | Web                                 | Mobile                                    | Desktop       |
 | ------------------------------------ | ----------------------------------- | ----------------------------------------- | ------------- |
@@ -73,6 +73,8 @@ Open a Routine in Bot settings to see what starts it, its instructions and what 
 | Create, edit or delete               | Yes                                 | Ask the Bot and confirm its Settings card | Same Web page |
 
 On a phone, open the Bot's Settings and choose Routines. A report notification opens the conversation for that start. A phone has no Routine editor. While the computer is offline, switching, starting and replying are unavailable. Nothing is queued.
+
+In a paired Telegram or Lark direct chat, quote the report to reply in its Routine conversation. If the app sends no quote information, the message goes to Main. A quiet hit stays in the history and sends no notification.
 
 Opening the conversation marks its report as read. A report link in Main stays out of the Bot's model context. A reply keeps the original permissions, so a Webhook without a verified signature can still only propose a Task. Conversations with an owner reply stay available beyond the latest 100 starts until the Routine is deleted.
 

@@ -241,13 +241,15 @@ Sections 2 to 4 describe what runs today. The Host identifies the calling agent 
 
 ### Routine hits and turns
 
+An owner reply retains the authority of the original hit. Both kinds of Webhook delivery taint the conversation. A verified signature permits Task creation. Without one the Bot may only propose a Task. Chat apps match a quoted report to the Routine conversation using the delivery receipt. An ordinary owner message goes to Main.
+
 Main reserves one Bot turn slot. Routine and Outside conversations share the other three. A hit waits for a ready Bot model (the owner can choose one in Models), a shared slot, or the previous Routine turn to finish. Only the latest waiting Schedule or Condition hit survives. Waiting does not count as a failure. Paused Bots do not start hits.
 
 A turn waiting for an owner decision releases its slot. Admission of a newer Schedule or Condition hit supersedes earlier unanswered cards for that Routine and ends the corresponding first turns. Webhook cards remain independent. Each Routine keeps its latest 100 hits and conversations plus those with a pending decision or an owner reply. Deleting the Routine removes the retained conversations too (P1, P2).
 
 The `routines` context owns each Routine hit, its operation ID, due time, instructions and report preview. It reserves the first turn and conversation IDs in the same transaction that advances the schedule. A repeated wake for the same scheduled time finds the existing operation. After downtime, Sigo advances from the current time and tells the Bot when the hit was originally due.
 
-The Runtime implements `RoutineTurnPort` by calling `bots`, which owns the private Routine conversation and its turns. The first turn uses the Bot model. The transaction that ends this turn stores the full report as the final assistant message, saves its first line (up to 160 characters) on the hit and evaluates push suppression. Main reads reports through the same port, keyed by Bot, conversation and first turn so owner replies cannot replace the report. A report marks the Bot unread without creating a decision. See [ADR-0122](./adr/0122-a-routine-hit-starts-its-own-conversation.md) (P2, P4).
+The Runtime implements `RoutineTurnPort` by calling `bots`, which owns the private Routine conversation and its turns. The first turn uses the Bot model. The transaction that ends this turn stores the full report as the final assistant message, saves its first line (up to 160 characters) on the hit and evaluates push suppression. Main reads reports through the same port, keyed by Bot, conversation and first turn so owner replies cannot replace the report. A report marks the Bot unread without creating a decision. Only the first turn can finish quietly with `routine_nothing_to_report`. This records the outcome without a report or alert. After either of the first two interruptions, startup queues the same turn again. A third interruption fails the hit. See [ADR-0122](./adr/0122-a-routine-hit-starts-its-own-conversation.md) (P2, P4).
 
 ## 4. Consistency boundaries
 

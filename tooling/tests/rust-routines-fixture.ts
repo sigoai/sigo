@@ -9,7 +9,7 @@ import {
   getRoutineResponseSchema,
   runRoutineNowResponseSchema,
 } from "../../contexts/routines/src/contract.ts";
-import { cleanUp } from "./core-fixture.ts";
+import { cleanUp, startCore } from "./core-fixture.ts";
 import { startFakeModelProvider, type AnthropicReply } from "./fake-model-provider.ts";
 import { runHostDaemon } from "./host-daemon-fixture.ts";
 import { localOwnerFetch, type LocalOwnerFetch } from "./local-environment.ts";
@@ -32,18 +32,28 @@ export async function reporter() {
       requests.push({ reply, body: JSON.stringify(body) });
     },
   });
+  const core = process.env.SIGO_TEST_HC
+    ? await startCore(join(root, "core"), "routine-reporter").catch(async (error: unknown) => {
+        await cleanUp(
+          () => model.close(),
+          () => rmSync(root, { recursive: true, force: true }),
+        );
+        throw error;
+      })
+    : undefined;
   const env = {
     ...process.env,
     HOME: root,
     SIGO_STATE_DIR: stateDirectory,
-    HC_SOCKET: join(root, "absent-core.sock"),
+    HC_SOCKET: core?.socketPath ?? join(root, "absent-core.sock"),
     SIGO_TEST_MODE: "1",
     SIGO_MODEL_PROVIDER_BASE_URLS: JSON.stringify({ anthropic: model.baseUrl }),
   };
   const daemon = runHostDaemon(env);
-  const close = () =>
+  const close = (activeDaemon = daemon) =>
     cleanUp(
-      () => daemon.stop(),
+      () => activeDaemon.stop(),
+      () => core?.stop(),
       () => model.close(),
       () => rmSync(root, { recursive: true, force: true }),
     );
