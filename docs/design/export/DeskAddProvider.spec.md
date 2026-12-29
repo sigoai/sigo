@@ -3,7 +3,7 @@
 # Desktop · Add provider (DeskAddProvider)
 
 - Source: [DeskAddProvider.dc.html](../DeskAddProvider.dc.html)
-- Source hash: `sha256:57142244867dcd2a`
+- Source hash: `sha256:fa665170176ca03d`
 - Page title: Desktop · Add provider
 - Group: Desktop / Web
 - Preview size: 1440 × 900

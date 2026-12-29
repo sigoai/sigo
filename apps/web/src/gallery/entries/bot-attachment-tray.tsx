@@ -20,14 +20,29 @@ type Sample = Partial<BotAttachmentTrayProps> & {
   readonly state: string;
   readonly title: string;
   readonly second?: State;
+  /** After the pictures. */
+  readonly file?: { readonly name: string; readonly size: number; readonly state?: State };
 };
 
 const SAMPLES: readonly Sample[] = [
   { state: "attached", title: "Ready to send" },
-  { state: "uploading", title: "One uploads", second: "uploading" },
+  {
+    state: "uploading",
+    title: "One uploads, beside a file",
+    second: "uploading",
+    file: { name: "receipts-december.csv", size: 1_258_291 },
+  },
   { state: "uploadingSent", title: "Send was pressed", second: "uploading", waiting: true },
   { state: "notAdded", title: "Not added", second: { problem: "Not added.", again: true } },
-  { state: "tooBig", title: "Too large", second: { problem: ATTACHMENT_OVER_SIZE, again: false } },
+  {
+    state: "tooBig",
+    title: "A file that is too large",
+    file: {
+      name: "safari-trace.zip",
+      size: 22_020_096,
+      state: { problem: ATTACHMENT_OVER_SIZE, again: false },
+    },
+  },
   {
     state: "noSpace",
     title: "No room on the computer",
@@ -46,6 +61,13 @@ function image(file: File, index: number, state: State = "saved"): ComposerImage
   if (state === "uploading") return { id, file, state };
   if (state === "saved") return { id, file, state, savedAs: id };
   return { id, file, state: "unsaved", ...state };
+}
+
+/** A file of that size without its bytes. */
+function sampleFile({ name, size, state }: NonNullable<Sample["file"]>): ComposerImage {
+  const file = new File([], name);
+  Object.defineProperty(file, "size", { value: size });
+  return image(file, 2, state);
 }
 
 function Tray({
@@ -75,11 +97,17 @@ function Trays() {
   );
   return (
     <>
-      {SAMPLES.map(({ state, title, second, ...rest }) => (
+      {SAMPLES.map(({ state, title, second, file, ...rest }) => (
         <GalleryState key={state} title={title} code={`state=${state}`}>
           <Tray
             {...rest}
-            images={two.map((file, index) => image(file, index, index === 1 ? second : "saved"))}
+            images={[
+              // The board has the file that is too large beside one picture.
+              ...(state === "tooBig" ? two.slice(0, 1) : two).map((chosen, index) =>
+                image(chosen, index, index === 1 ? second : "saved"),
+              ),
+              ...(file ? [sampleFile(file)] : []),
+            ]}
           />
         </GalleryState>
       ))}

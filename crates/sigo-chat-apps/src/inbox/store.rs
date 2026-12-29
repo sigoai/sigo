@@ -100,7 +100,7 @@ impl Store {
     }
 
     /// What the Bot has not begun or refused yet, in the order in which it came.
-    pub(super) async fn waiting(&self, account: &str) -> Result<Vec<(EventId, Work)>> {
+    pub(crate) async fn waiting(&self, account: &str) -> Result<Vec<(EventId, Work)>> {
         let account = account.to_owned();
         Ok(self
             .sqlite

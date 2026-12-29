@@ -13,6 +13,7 @@ import {
   outOfSpace,
   removePictureQuestion,
   skippedAttachmentLines,
+  uploadingAttachments,
   type BotAttachment,
   type BotConversationItem,
 } from "../contract.ts";
@@ -193,4 +194,12 @@ test("the last message of the owner that still has a picture says what the model
   const items = [said("a", [picture]), said("b", [file, picture]), said("c", [removed, file])];
   expect(lastPictureMessage([...items, answered, said("d", [])])).toBe("b");
   expect(lastPictureMessage([said("c", [removed]), answered])).toBeUndefined();
+});
+
+test("what uploads is named by what it is", () => {
+  expect(uploadingAttachments({ images: 1, files: 0 }, false)).toBe("Uploading 1 image");
+  expect(uploadingAttachments({ images: 0, files: 2 }, false)).toBe("Uploading 2 files");
+  expect(uploadingAttachments({ images: 1, files: 1 }, true)).toBe(
+    "Uploading 2 attachments. It is sent when that is done.",
+  );
 });

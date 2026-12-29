@@ -439,6 +439,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         })
         .await?;
 
+    let opened_chat_apps = Arc::new(std::sync::OnceLock::new());
     let bots_services = bots_store
         .try_map(async |store| {
             let mut bots_config = BotsConfig::new(
@@ -461,9 +462,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
             }));
             bots_config.workspace_work = Some(Arc::<HostClient>::clone(&host));
             if database.chat_apps.ready().is_some() {
-                bots_config.migration = Some(Arc::new(chat_apps::Migration(
-                    lifecycle.accounts_changed.clone(),
-                )));
+                bots_config.migration = Some(chat_apps::migration(&lifecycle, &opened_chat_apps));
             }
             if let Some(state) = model_access_state.ready() {
                 bots_config = bots_config
@@ -530,6 +529,9 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         })
         .await
         .map_err(|err| RuntimeHostError::Io(std::io::Error::other(err)))?;
+    if let Some(chat_apps) = chat_apps.ready() {
+        let _ = opened_chat_apps.set(chat_apps.downgrade());
+    }
     let router = rpc::router(
         &bots_services,
         &routines_state,

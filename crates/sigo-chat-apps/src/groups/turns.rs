@@ -9,6 +9,7 @@ use super::{
 };
 use crate::{
     Attached, Connection, Context, Error, GroupTurn, Result, SkipReason,
+    ids::{EventId, PersonId},
     inbox::{Brought, Reader, group_is_fresh, operation},
     platform::{Outbound, SendKey},
 };
@@ -22,6 +23,14 @@ struct Opened {
     /// Nothing of what was said before is in the conversation.
     begins: bool,
     pending: Inflight,
+}
+
+/// What an earlier try left of a message.
+pub(crate) enum Before {
+    Nothing,
+    /// Its conversation is there, and the turn is not.
+    Opened(ConversationId),
+    Begun,
 }
 
 impl Context {
@@ -71,6 +80,30 @@ impl Context {
             .await
     }
 
+    /// How far this message came before. A turn that it has is recorded then.
+    pub(crate) async fn find_group_turn(
+        &self,
+        connection: &Connection,
+        event: &EventId,
+        from: &PersonId,
+    ) -> Result<Before> {
+        let Some(pending) = self.store.inflight(&connection.id, event).await? else {
+            return Ok(Before::Nothing);
+        };
+        let operation = operation(connection, event)?;
+        let begun = self
+            .host
+            .recover_turn(&connection.bot, Some(&pending.thread), &operation)
+            .await?;
+        let Some(turn) = begun else {
+            return Ok(Before::Opened(pending.thread));
+        };
+        self.store
+            .accept_group(&connection.id, event, &turn, from, pending)
+            .await?;
+        Ok(Before::Begun)
+    }
+
     /// Finds or opens the conversation of a message that is to have a turn. `None` when it is dealt
     /// with: it has its turn already, it gets none, or somebody is told why.
     async fn open_turn(
@@ -88,22 +121,11 @@ impl Context {
         } = asked;
         let _guard = self.groups.lock().await;
         // A turn that began before a crash is found again, however old its message is by now.
-        let mut known = None;
-        if let Some(pending) = self.store.inflight(&connection.id, event).await? {
-            let op = operation(connection, event)?;
-            if let Some(turn) = self
-                .host
-                .recover_turn(&connection.bot, Some(&pending.thread), &op)
-                .await?
-            {
-                self.store
-                    .accept_group(&connection.id, event, &turn, from, pending)
-                    .await?;
-                return Ok(None);
-            }
-            self.store.abandon(&connection.id, event).await?;
-            known = Some(pending.thread);
-        }
+        let known = match self.find_group_turn(connection, event, from).await? {
+            Before::Begun => return Ok(None),
+            Before::Opened(thread) => Some(thread),
+            Before::Nothing => None,
+        };
         // The owner may have removed the group since the message was stored.
         let mut group = match self.store.group_by_id(group, now).await? {
             Some(group)
@@ -112,7 +134,7 @@ impl Context {
                 group
             }
             _ => {
-                self.store.finish(&connection.id, event).await?;
+                self.finish_with(connection, asked, None).await?;
                 return Ok(None);
             }
         };
@@ -304,6 +326,7 @@ impl Context {
             // Nothing is asked for that the Bot would not take.
             self.host.can_open(&connection.bot).await?;
         }
+        let _recording = connection.sending.read().await;
         let thread = if let Some(thread) = known {
             thread
         } else {
@@ -358,6 +381,7 @@ impl Context {
         let text = self.prompt(connection, message, opened.begins).await;
         let heard = self.overheard.take(&group.id, message.thread.as_ref());
         let overheard = self.overheard(connection, chat, &heard).await;
+        let _taking = connection.sending.read().await;
         let sent = self
             .host
             .send_group(GroupTurn {

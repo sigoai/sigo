@@ -24,6 +24,7 @@ import { reopenListedComputers } from "../security/reopen-listed-computers.ts";
 import { clearLastLocation } from "../shell/last-location.ts";
 import { eraseLegacyWorkspaceReplicas } from "../tasks/legacy-workspace-replicas.ts";
 import { forgetDeviceKeys } from "./forget-device-keys.ts";
+import { tokenKey } from "./official-site.ts";
 import { pageOrigin } from "./page-location.ts";
 
 export {
@@ -37,10 +38,6 @@ export {
 
 // Account routes: Web and Service are cross-origin and use Bearer sessions; tokens are stored in browser localStorage keyed by service origin.
 // Requests go through the shared AccountApi; when the service reports an expired session (AccountSessionExpired), drop the local token so the next account read returns to sign-in.
-
-function tokenKey(service: URL) {
-  return "sigo-account:" + service.origin;
-}
 
 function loadToken(service: URL) {
   if (hasDesktopHostTransport()) return undefined;

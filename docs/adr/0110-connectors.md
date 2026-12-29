@@ -6,6 +6,8 @@ status: accepted
 
 Date: 2026-12-26. Accepted by the owner on 2026-12-26, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Built by SIGO-1351. SIGO-1463 added notifications for a broken connection during a Routine turn. Amends [ADR-0031](./0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md) (what the `connectors` context holds) and [ADR-0046](./0046-feature-plans-own-models-and-one-billing-channel.md) (what the MCP server limit counts). Keeps [ADR-0030](./0030-container-unified-bot-runtime-and-zero-knowledge-cloud-environments.md): tokens live only on the computer.
 
+> Amended by [Design Decision 0241](../design/decisions/0241-a-bot-proposes-a-bot.md) (2026-12-30, not implemented yet): a Bot created from the card of another Bot starts with the grants that the card showed. The owner's `Create` is the press that gives them. A Bot made in New Bot still has none.
+
 A Bot can use GitHub, Linear, Sentry and Slack through tools written by hand in `sigo-connectors`, and remote MCP servers the owner adds by address. Read on 2026-12-26, the code has three faults:
 
 - **Signing in with OAuth cannot work.** The client id defaults to a made-up value (`sigo-linear`), the web client never sends a real one, and the token request carries no client secret. Only a pasted token connects.

@@ -7,7 +7,6 @@ const nothing = () => undefined;
 /** The field takes images, and there are none. */
 const noImages: BotMessageImages = {
   images: [],
-  accept: "image/png",
   some: false,
   waiting: false,
   problem: undefined,

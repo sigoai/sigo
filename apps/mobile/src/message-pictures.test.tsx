@@ -1,4 +1,5 @@
 import * as Clipboard from "expo-clipboard";
+import * as DocumentPicker from "expo-document-picker";
 import { ImageManipulator } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { act, useEffect, type ReactNode } from "react";
@@ -24,6 +25,7 @@ vi.mock("./ui/index.ts", () => ({
 const LIBRARY = 0;
 const CAMERA = 1;
 const PASTE = 2;
+const FILE = 3;
 
 let field: ReturnType<typeof useMessagePictures>;
 
@@ -160,6 +162,39 @@ test("a photo from the camera goes without the name that the system made up", as
   await vi.waitFor(() =>
     expect(uploaded).toEqual([{ name: "", mediaType: "image/jpeg", bytes: [255, 216] }]),
   );
+});
+
+test("a file goes as it is with its name, also a photo that the library would convert", async () => {
+  const uploaded = show("original", PER_BOT);
+  disk.set("content://downloads/31", new Uint8Array([104, 105]));
+  disk.set("content://downloads/32", new Uint8Array([0, 1]));
+  vi.mocked(DocumentPicker.getDocumentAsync).mockResolvedValueOnce({
+    canceled: false,
+    assets: [
+      { uri: "content://downloads/31", name: "app.log", size: 2, lastModified: 0 },
+      { uri: "content://downloads/32", name: "a.heic", mimeType: "image/heic", lastModified: 0 },
+    ],
+  });
+  await add(FILE);
+  await vi.waitFor(() =>
+    expect(uploaded).toEqual([
+      { name: "app.log", mediaType: "application/octet-stream", bytes: [104, 105] },
+      { name: "a.heic", mediaType: "image/heic", bytes: [0, 1] },
+    ]),
+  );
+  expect(ImageManipulator.manipulate).not.toHaveBeenCalled();
+});
+
+test("a chat with an agent offers no files, and a panel that fails says so", async () => {
+  show("jpeg", PER_CHAT);
+  await add(FILE);
+  const offered = () => vi.mocked(ActionSheetIOS.showActionSheetWithOptions).mock.lastCall?.[0];
+  expect(offered()?.options).toEqual(["Photo library", "Take a photo", "Paste picture", "Cancel"]);
+  show("original", PER_BOT);
+  vi.mocked(DocumentPicker.getDocumentAsync).mockRejectedValueOnce(new Error("No panel"));
+  await add(FILE);
+  expect(offered()?.options).toContain("Choose a file");
+  expect(field.problem).toBe("The file could not be added. Try again.");
 });
 
 test("a pasted picture is a PNG, unless only a JPEG of it fits", async () => {

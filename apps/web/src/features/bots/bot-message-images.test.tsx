@@ -31,13 +31,14 @@ const png = (name: string, size = 1, type = "image/png") => {
   file.arrayBuffer = () => Promise.resolve(new ArrayBuffer(1));
   return file;
 };
-const attachment = (id: string) => ({
+const log = (name = "app.log", size = 84 * 1024) => png(name, size, "text/plain");
+const attachment = (id: string, kind: "image" | "file" = "image") => ({
   attachment: {
     id,
     name: `${id}.png`,
     mediaType: "image/png",
     size: 1,
-    kind: { case: "image", value: { width: 1, height: 1 } },
+    kind: { case: kind, value: kind === "image" ? { width: 1, height: 1 } : {} },
     bytes: { case: "kept", value: {} },
   },
 });
@@ -217,17 +218,89 @@ test("one that is too large says so, and the eleventh is not taken", async () =>
   expect(screen.queryByText("A message takes up to 10 attachments.")).toBeNull();
 });
 
-test("a drop anywhere on the conversation adds pictures, and another file says that it is not taken", async () => {
+test("a drop anywhere on the conversation adds pictures and files", async () => {
   const { uploads } = show();
   const over = { dataTransfer: { types: ["Files"], files: [], dropEffect: "none" } };
   fireEvent.dragOver(field(), over);
   const notice = screen.getByText("Drop to add to your message");
-  expect(screen.getByText("Up to 10 images, 20 MB each")).toBeVisible();
+  expect(screen.getByText("Up to 10 images and files, 20 MB each")).toBeVisible();
   const files = [png("pay.png"), png("notes.pdf", 1, "application/pdf")];
   fireEvent.drop(notice, { dataTransfer: { types: ["Files"], files } });
   expect(screen.queryByText("Drop to add to your message")).toBeNull();
-  expect(screen.getByText("Iris does not take this type.")).toBeVisible();
-  await waitFor(() => expect(uploads.map(({ name }) => name)).toEqual(["pay.png"]));
+  await waitFor(() => expect(uploads.map(({ name }) => name)).toEqual(["pay.png", "notes.pdf"]));
+  expect(screen.getByRole("group", { name: "2 attachments" })).toBeVisible();
+});
+
+test("a folder is left out, and the files beside it are added", async () => {
+  const { uploads } = show();
+  const entry = (name: string, isDirectory: boolean) => ({
+    kind: "file",
+    webkitGetAsEntry: () => ({ name, isDirectory }),
+  });
+  const items = [entry("src", true), entry("app.log", false)];
+  fireEvent.drop(field(), {
+    dataTransfer: { types: ["Files"], files: [png("src", 96, ""), log()], items },
+  });
+  expect(screen.getByText("A folder cannot be added. Choose the files in it.")).toBeVisible();
+  await waitFor(() => expect(uploads.map(({ name }) => name)).toEqual(["app.log"]));
+});
+
+test("a file stands with its name and size, and goes without a word", async () => {
+  let arrive: (reply: unknown) => void = () => undefined;
+  const { uploads, said } = show({
+    put: () => new Promise((resolve) => (arrive = resolve)),
+    seesImages: false,
+  });
+  paste(log());
+  await waitFor(() => expect(uploads).toHaveLength(1));
+  expect(screen.getByText("app.log")).toBeVisible();
+  expect(screen.getByText("84 KB")).toBeVisible();
+  expect(screen.getByText("Uploading 1 file")).toBeVisible();
+  expect(screen.queryByRole("img")).toBeNull();
+  arrive(attachment("log", "file"));
+  await waitFor(() => expect(screen.queryByText("Uploading 1 file")).toBeNull());
+  // That a model cannot see says nothing about a file.
+  expect(screen.queryByText(/cannot see images/)).toBeNull();
+  fireEvent.click(send());
+  await waitFor(() => expect(said).toEqual([{ text: "", attachmentIds: ["log"] }]));
+});
+
+test("a file in trouble says why in its own place, with the same limits as a picture", async () => {
+  const answers = [refused("attachment_no_room"), () => attachment("log", "file")];
+  const { uploads } = show({ put: () => answers.shift()?.() });
+  paste(log("trace.zip", 20 * 1024 * 1024 + 1), log());
+  expect(screen.getByText("This is over 20 MB. Choose a smaller one.")).toBeVisible();
+  expect(await screen.findByText("Studio is out of space.")).toBeVisible();
+  press("Try again with app.log");
+  expect(await screen.findByText("84 KB")).toBeVisible();
+  expect(uploads.map(({ name }) => name)).toEqual(["app.log", "app.log"]);
+  paste(...Array.from({ length: 9 }, (_, n) => log(`${n}.log`)));
+  expect(screen.getByText("A message takes up to 10 attachments.")).toBeVisible();
+  expect(screen.getByRole("group", { name: "10 attachments" })).toBeVisible();
+  press("Remove trace.zip");
+  expect(screen.queryByText("This is over 20 MB. Choose a smaller one.")).toBeNull();
+});
+
+test("a file that is only called a picture stands as a file once the computer has read it", async () => {
+  show({ put: () => attachment("fake", "file"), seesImages: false });
+  paste(png("fake.png", 2048));
+  expect(await screen.findByText("2 KB")).toBeVisible();
+  expect(screen.getByText("fake.png")).toBeVisible();
+  expect(screen.queryByRole("img")).toBeNull();
+  expect(screen.queryByText(/cannot see images/)).toBeNull();
+});
+
+test("the menu offers pictures in one item and every file in the other", async () => {
+  const { uploads } = show();
+  const accepts = (input: Element | null) => input?.getAttribute("accept");
+  const [images, files] = document.querySelectorAll('input[type="file"]');
+  expect(accepts(images ?? null)).toBe("image/png,image/jpeg,image/gif,image/webp");
+  expect(accepts(files ?? null)).toBeNull();
+  fireEvent.change(files as Element, { target: { files: [log()] } });
+  await waitFor(() => expect(uploads).toHaveLength(1));
+  fireEvent.pointerDown(screen.getByRole("button", { name: "Message actions" }), { button: 0 });
+  expect(await screen.findByRole("menuitem", { name: "Add image\u2026" })).toBeVisible();
+  expect(screen.getByRole("menuitem", { name: "Add file\u2026" })).toBeVisible();
 });
 
 test("a model that cannot see is said before the picture is sent", async () => {
@@ -291,7 +364,7 @@ test("an answer goes without the pictures, which wait for the next message", asy
   const { said } = show({ asks: [ask] });
   paste(png("pay.png"));
   expect(
-    screen.getByText("Images do not go with an answer. They wait for your next message."),
+    screen.getByText("Attachments do not go with an answer. They wait for your next message."),
   ).toBeVisible();
   expect(send()).toBeDisabled();
   fireEvent.change(field(), { target: { value: "Blue" } });

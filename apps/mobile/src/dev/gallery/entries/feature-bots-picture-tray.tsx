@@ -32,6 +32,11 @@ function picture(art: keyof typeof ART, name: string, shape: Shape = "saved"): T
     : { ...added, ...shape, state: "unsaved" };
 }
 
+function file(name: string, size: number, shape?: Shape): TrayPicture {
+  const { picked, ...rest } = picture("page", name, shape);
+  return { ...rest, picked: { ...picked, uri: "", mediaType: "application/octet-stream", size } };
+}
+
 const pay = picture("page", "safari-pay.png");
 const log = (shape?: Shape) => picture("log", "safari-console.png", shape);
 const ten = (
@@ -44,11 +49,17 @@ type Sample = Pick<BotPictureTrayProps, "items"> &
 const PRESS = "Nothing happens when I press";
 const STATES: Readonly<Record<string, Sample>> = {
   attached: { items: [pay, log()] },
-  uploading: { items: [pay, log("uploading")], draft: PRESS },
+  uploading: {
+    items: [pay, log("uploading"), file("receipts-december.csv", 1_258_291)],
+    draft: PRESS,
+  },
   uploadingSent: { items: [pay, log("uploading")], draft: PRESS, waiting: true },
   notAdded: { items: [pay, log({ problem: "Not added.", again: true })], draft: PRESS },
   tooBig: {
-    items: [pay, log({ problem: ATTACHMENT_OVER_SIZE, again: false })],
+    items: [
+      pay,
+      file("safari-trace.zip", 22_020_096, { problem: ATTACHMENT_OVER_SIZE, again: false }),
+    ],
     draft: "Here is what Safari recorded",
   },
   tooMany: { items: ten, problem: TOO_MANY_ATTACHMENTS },
@@ -79,7 +90,7 @@ export const pictureTrayGalleryEntry: GalleryEntry = {
               canSend={live && !waiting}
               onSend={noop}
               locked={waiting}
-              leading={<ChatFieldAttach onPress={noop} />}
+              leading={<ChatFieldAttach label="Add a picture or file" onPress={noop} />}
               pictures={
                 <BotPictureTray
                   problem=""

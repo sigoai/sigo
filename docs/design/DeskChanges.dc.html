@@ -19,7 +19,7 @@ body{margin:0}
   <div style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); isolation: isolate">
     <dc-import name="DeskFiles" theme="{{theme}}" files="{{filesState}}" width="{{width}}" hint-size="100%,900px"></dc-import>
   </div>
-  <!-- The window behind is out of focus, as behind Settings (decision 0167): 8px blur and fill-scrim at 40%, only dimmed with Reduce transparency. The window controls stay sharp. A press on it closes the sheet. -->
+  <!-- The window behind is dimmed with fill-scrim at 40% (rule M19). The window controls stay sharp. A press on it closes the sheet. -->
   <div aria-hidden="true" style="{{veilStyle}}"></div>
   <div aria-hidden="true" style="position: absolute; z-index: 19; left: 18px; top: 24px; display: flex; gap: 8px"><span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line-control)"></span><span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line-control)"></span><span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line-control)"></span></div>
 
@@ -224,7 +224,7 @@ class Component extends DCLogic {
     const quietBtn = 'height: 28px; flex: none; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap;';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', width, filesState: clean ? 'clean' : state === 'many' ? 'long' : 'changed',
-      veilStyle: 'position: absolute; z-index: 19; top: 0; bottom: 0; left: 0; ' + (narrow ? 'width: 720px;' : 'right: 0;') + ' background: color-mix(in oklch, transparent, var(--fill-scrim) 40%); backdrop-filter: blur(8px);',
+      veilStyle: 'position: absolute; z-index: 19; top: 0; bottom: 0; left: 0; ' + (narrow ? 'width: 720px;' : 'right: 0;') + ' background: color-mix(in oklch, transparent, var(--fill-scrim) 40%);',
       sheetStyle: 'position: absolute; z-index: 20; box-sizing: border-box; display: flex; overflow: hidden; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-overlay); top: 56px; bottom: 44px; ' + (narrow ? 'left: 16px; width: 688px;' : 'left: 100px; right: 100px; max-width: 1240px; margin: 0 auto;'),
       iconBtn: 'flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted);',
       quietBtn, files, hasList: !narrow && !clean, hasPager: narrow && !clean, hasFile: !clean,

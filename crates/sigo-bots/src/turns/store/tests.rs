@@ -645,6 +645,36 @@ async fn a_settled_place_question_survives_a_restart_before_the_engine_starts_th
 }
 
 #[tokio::test]
+async fn typed_words_that_answer_a_question_are_kept_as_a_message_in_the_main_conversation() {
+    let dir = std::env::temp_dir().join(format!("sigo-typed-answer-{}", Uuid::new_v4()));
+    ensure_private_dir(&dir).unwrap();
+    let bot = "bot_1".parse().unwrap();
+    let bots = BotStore::open_in_state_dir(&dir).await.unwrap();
+    seed_test_bot(&bots, "bot_1").await;
+    let store = TurnStore::new(bots.sqlite().clone());
+    let (intent, payload) = crate::foreman::place_question(&"task_a".parse().unwrap(), "Fix login");
+    let card = store
+        .open_decision_card(&bot, "question", &intent, &payload, None, 2_000)
+        .await
+        .unwrap()
+        .unwrap()
+        .card;
+
+    let (item, summary) = store
+        .append_decision_reply_item(&bot, &card, "/project", 3_000)
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(item.conversation_id, summary.owner_conversation_id);
+    assert_eq!(item.text, "/project");
+    let payload: Value = serde_json::from_str(&item.payload_json).unwrap();
+    assert_eq!(payload["replyToCardId"], card.id.as_str());
+    bots.close().await;
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
 async fn a_settled_connection_wait_cannot_overtake_an_owner_turn_claimed_before_registration() {
     use crate::turn_machine::{ConnectionWait, ConnectionWaitEnd, ConnectionWaitKind};
     let dir = std::env::temp_dir().join(format!("sigo-owner-slot-{}", Uuid::new_v4()));

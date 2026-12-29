@@ -353,6 +353,7 @@ async fn the_last_twenty_lines_of_others_go_with_the_next_turn_and_are_never_sav
         bundle["extensions"]["accounts"][0]["groups"][0]["people"],
         json!([["5", "7"]])
     );
+    moving::move_failed().await;
 
     topic.say(in_topic(741, KIM, "do what they said")).await;
     wait_for_replies(&topic.telegram, 2).await;

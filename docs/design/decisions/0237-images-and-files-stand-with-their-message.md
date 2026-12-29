@@ -28,7 +28,7 @@ date: 2026-12-29
 
 ### A picture in full
 
-- **On the desk it opens over the window, out of focus behind it** (rule M19), with one title row: its name, size, the place in its message, `Save`, `Remove…` and close. The arrow keys go to the others of the same message. It is fitted and never made larger than it is.
+- **On the desk it opens over the window, dimmed behind it** (rule M19), with one title row: its name, size, the place in its message, `Save`, `Remove…` and close. The arrow keys go to the others of the same message. It is fitted and never made larger than it is.
 - **On the phone it is the whole screen**, with `Save` and `Remove…` in reach of the thumb. A swipe goes to the others.
 - **`Remove…` asks once** (rule D10), because the bytes are gone for good. The message stays, with the tile `Removed by you`.
 - **When a copy may be left, that is said under the tile** (amended 2026-12-30, SIGO-1475), as one gray line of helper text: `Claude Code may keep a copy in its history.`, or `Claude Code and Codex may keep a copy in their history.` It stands on the device that removed it, for as long as the conversation is open.
@@ -45,7 +45,7 @@ date: 2026-12-29
 
 - **Desktop and Web**: paste, drop, and `+` with `Add image…` and `Add file…`. The whole conversation takes what is dropped, not only the field, and says so while something is held over it. `Add file…` has no `@`, because `@` names a Bot or a Task here ([0225](./0225-a-calm-bot-chat-and-two-pages.md)).
 - **Phone**: `+` with `Photo library`, `Take a photo` and `Paste picture`, as in the chat of an agent, and `Choose a file`.
-- **Files come later than pictures** (step 5 of the ADR). Until then `Add file…` and `Choose a file` are left out, not shown as disabled, and the drop says `Up to 10 images, 20 MB each`.
+- **Files came later than pictures** (step 5 of the ADR, SIGO-1508). What a file is, the computer says once it has read the bytes: something that is only called a picture becomes a file in the field too.
 
 ### On a Task (amended 2026-12-30, SIGO-1509)
 

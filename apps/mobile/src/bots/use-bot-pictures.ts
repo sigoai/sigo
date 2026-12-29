@@ -1,7 +1,7 @@
 import { attachmentUploads } from "@sigo/bots/client";
 import {
   ATTACHMENT_OVER_SIZE,
-  IMAGES_NOT_WITH_AN_ANSWER,
+  ATTACHMENTS_NOT_WITH_AN_ANSWER,
   MAX_ATTACHMENT_BYTES,
   MAX_MESSAGE_ATTACHMENTS,
   TOO_MANY_ATTACHMENTS,
@@ -48,7 +48,7 @@ export interface BotPictures {
   readonly sheet: ReactNode;
 }
 
-/** The pictures of the next message in one conversation: Attachments that wait on the computer (ADR-0124). */
+/** The pictures and files of the next message in one conversation: Attachments that wait on the computer (ADR-0124). */
 export function useBotPictures({
   target: { rpc },
   place,
@@ -124,5 +124,5 @@ export function useBotPictures({
 
 /** What the tray says of all of its pictures while the words answer something. */
 export function picturesProblem({ some, problem }: BotPictures, answers: boolean): string {
-  return answers && some ? IMAGES_NOT_WITH_AN_ANSWER : problem;
+  return answers && some ? ATTACHMENTS_NOT_WITH_AN_ANSWER : problem;
 }

@@ -1,0 +1,190 @@
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+
+import { expect, test } from "@playwright/test";
+
+import { startAccountWebHost } from "./account-web-host.ts";
+
+const site = "https://sigo.sh/";
+test.describe.configure({ mode: "default" });
+let host: ReturnType<typeof startAccountWebHost>;
+test.beforeAll(async () => {
+  host = startAccountWebHost({ build: "dist-official" });
+  await host.ready;
+});
+test.afterAll(async () => host.dispose());
+test.beforeEach(async ({ page }) => {
+  const origin = await host.ready;
+  await page.route("https://api.sigo.sh/**", (route) => route.abort());
+  await page.route("https://sigo.sh/**", async (route) => {
+    const url = new URL(route.request().url());
+    const response = await route.fetch({ url: new URL(url.pathname + url.search, origin).href });
+    await route.fulfill({ response });
+  });
+});
+
+test.describe("Without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+  test("Official home has static copy", async ({ page }) => {
+    await page.goto(site);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.getByText("Hand it off")).toBeVisible();
+    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
+      "content",
+      site + "home/share.png",
+    );
+  });
+});
+
+for (const [visitor, userAgent, width, primary, secondary, note] of [
+  ["mac", "Macintosh", 1440, "Download for Mac", "Get the phone app", "For Mac with Apple Silicon"],
+  ["other", "Windows NT", 1440, "Get the phone app", "Add a Linux computer", "On Linux"],
+  ["ios", "iPhone", 390, "Get Sigo for iPhone", "See how it works", "Open sigo.sh on your Mac"],
+  [
+    "android",
+    "Android",
+    390,
+    "Get Sigo for Android",
+    "See how it works",
+    "Open sigo.sh on your Mac",
+  ],
+] as const) {
+  test.describe(visitor, () => {
+    test.use({ userAgent, viewport: { width, height: 900 }, deviceScaleFactor: 2 });
+    test("Official home by visitor", async ({ page }) => {
+      const scripts: string[] = [];
+      page.on("request", (request) => {
+        if (request.resourceType() === "script" || /\.wasm|\/assets\//.test(request.url()))
+          scripts.push(request.url());
+      });
+      await page.goto(site);
+      await expect(page.locator(".wh-btn-fill:visible")).toHaveText([primary, primary]);
+      await expect(page.locator(".wh-side .wh-btn:visible")).toHaveText([primary, secondary]);
+      await expect(page.locator(".wh-side .wh-note:visible")).toContainText(note);
+      expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+      const links = page.locator("a:visible");
+      for (const link of await links.all()) {
+        await page.keyboard.press("Tab");
+        await expect(link).toBeFocused();
+      }
+      expect(scripts).toEqual([site + "home/entry.js"]);
+      await page.locator(".wh-side .wh-btn-soft:visible").click();
+      const anchor = visitor === "mac" ? "#get" : visitor === "other" ? "#computers" : "#how";
+      await expect(page.locator(anchor)).toBeInViewport();
+      await page.addInitScript({
+        path: createRequire(import.meta.url).resolve("axe-core/axe.min.js"),
+      });
+      for (const colorScheme of ["dark", "light"] as const) {
+        await page.emulateMedia({ colorScheme });
+        await page.reload({ waitUntil: "networkidle" });
+        await page.evaluate(() => document.fonts.ready);
+        const out = process.env.SIGO_EVIDENCE_DIR;
+        if (out)
+          await page.screenshot({
+            path: join(out, visitor + "." + colorScheme + ".png"),
+            fullPage: true,
+          });
+        const violations = await page.evaluate(async () => {
+          const result = await (window as unknown as { axe: typeof import("axe-core") }).axe.run(
+            document,
+            { runOnly: ["wcag2a", "wcag2aa", "wcag21aa"] },
+          );
+          return result.violations.map((v) => [v.id, v.nodes.map((n) => n.target)]);
+        });
+        expect.soft(violations).toEqual([]);
+      }
+      for (const w of [320, 600, 768, 1024, 1200]) {
+        await page.setViewportSize({ width: w, height: 800 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(w);
+      }
+    });
+  });
+}
+test("The ordinary and Desktop builds exclude the official home", () => {
+  for (const dir of ["dist", "dist-desktop"]) {
+    const root = new URL("../../apps/web/" + dir + "/", import.meta.url);
+    if (dir === "dist-desktop" && !existsSync(root)) continue;
+    expect(existsSync(new URL("home", root))).toBe(false);
+    expect(readFileSync(new URL("index.html", root), "utf8")).not.toContain("home/entry.js");
+  }
+});
+for (const signedIn of [true, false]) {
+  test(
+    signedIn
+      ? "The account session opens My computers without a home flash"
+      : "Expired credentials return to sign-in once",
+    async ({ page }) => {
+      await page.addInitScript(() => {
+        localStorage.setItem("sigo-account:https://api.sigo.sh", "test-token");
+        function sample() {
+          if (document.querySelector(".wh")?.getClientRects().length)
+            sessionStorage.setItem("flashed", "yes");
+          requestAnimationFrame(sample);
+        }
+        sample();
+      });
+      let reads = 0;
+      await page.route("**/api/auth/get-session", async (route) => {
+        reads++;
+        await route.fulfill({
+          json: signedIn
+            ? {
+                user: { id: "a", name: "Ada", email: "ada@example.com" },
+                session: { expiresAt: "2099-01-01" },
+              }
+            : null,
+        });
+      });
+      await page.route("**/v1/account/environments", (route) =>
+        route.fulfill({ json: { quota: 3, environments: [] } }),
+      );
+      await page.goto(site);
+      if (signedIn)
+        await expect(page.getByText("My computers", { exact: true }).first()).toBeVisible();
+      else {
+        await expect(page).toHaveURL(/\/login/);
+        expect(
+          await page.evaluate(() => localStorage.getItem("sigo-account:https://api.sigo.sh")),
+        ).toBeNull();
+        await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
+        expect(reads).toBe(1);
+      }
+      expect(await page.evaluate(() => sessionStorage.getItem("flashed"))).toBeNull();
+    },
+  );
+}
+test("Deep links, account routes and Desktop keep the SPA shell", async ({ page }) => {
+  for (const path of [
+    "?workspaces=a",
+    "?explainers=a",
+    "?service=https%3A%2F%2Fapi.sigo.sh",
+    "login",
+    "device",
+    "join/example",
+    "oauth/callback",
+    "desktop/connected",
+    "computers/a",
+    "#handoff=example",
+    "",
+  ]) {
+    if (!path) {
+      await page.goto("about:blank");
+      await page.addInitScript(() => {
+        Reflect.set(window, "sigoDesktopBridge", {});
+      });
+    }
+    await page.goto(site + path);
+    await expect(page.locator("#root"), path).toBeAttached();
+    await expect(page.locator(".wh")).toHaveCount(0);
+    if (path.startsWith("?")) await expect(page).toHaveURL(/\/login/);
+  }
+});
+
+test("The sky drifts only with motion allowed", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto(site);
+  await expect(page.locator(".wh-field-hero")).toHaveCSS("animation-name", "drift");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(page.locator(".wh-field-hero")).toHaveCSS("animation-name", "none");
+});

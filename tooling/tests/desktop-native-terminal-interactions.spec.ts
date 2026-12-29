@@ -275,6 +275,26 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
     const badCol = linkGrid.lines[linkRow]!.indexOf("bad");
     expect((await ux.hoverLink("pane-0", badCol, linkRow)).link).toBeNull();
 
+    // A real click finds the row it is drawn on while the view rests between two rows.
+    await session.client.clearExternalUrls();
+    const between = await ux.scroll({
+      paneId: "pane-0",
+      action: "wheel",
+      deltaY: 13.5,
+      cellHeight: 18,
+    });
+    expect(between).toMatchObject({ rowsFromBottom: 0, subRow: 0.75 });
+    expect(
+      await session.client.call("test.window.clickTerminal", {
+        paneId: "probe-pane",
+        col: docsCol + 1,
+        row: linkRow,
+        command: true,
+      }),
+    ).toEqual({ clicked: true });
+    await expect.poll(() => session!.client.externalUrls()).toEqual(["https://sigo.ai/docs"]);
+    await ux.scroll({ paneId: "pane-0", action: "bottom" });
+
     const fileClick = await ux.clickLink("pane-0", srcCol + 2, linkRow);
     expect(fileClick.activated).toBe(true);
     expect(fileClick.outcome?.kind).toBe("filePeek");

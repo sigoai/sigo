@@ -6,6 +6,7 @@ use sigo_types::id::{
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -44,6 +45,10 @@ use sigo_routines::{
 /// with its hash and without its bytes (ADR-0124). Any other version is refused with the computer to
 /// update, because a part that nobody reads would be lost without a word.
 const BUNDLE_VERSION: u32 = 12;
+
+/// How long a move waits for the turns at work before it asks the owner.
+const TURN_WAIT: Duration = Duration::from_secs(5);
+const LOOK_AGAIN: Duration = Duration::from_millis(20);
 
 #[derive(Debug, Error)]
 pub(super) enum MigrationError {
@@ -464,6 +469,24 @@ pub(super) async fn build_migration_bundle(
     }))
 }
 
+/// Whether every turn of the Bot ended within a short wait. One that just began is stored before it
+/// runs, so the store has the last word.
+async fn wait_for_turns(bots: &BotsServiceState, bot: &BotId) -> Result<bool, StoreError> {
+    let ended = async {
+        loop {
+            bots.turns.wait_for_turn_idle(bot).await;
+            if !bots.turns.turn_store().has_unfinished_turns(bot).await? {
+                return Ok(());
+            }
+            tokio::time::sleep(LOOK_AGAIN).await;
+        }
+    };
+    match tokio::time::timeout(TURN_WAIT, ended).await {
+        Ok(ended) => ended.map(|()| true),
+        Err(_) => Ok(false),
+    }
+}
+
 pub(super) async fn export_bot_migration(
     bots: &Arc<BotsServiceState>,
     req: ExportMigration,
@@ -474,6 +497,13 @@ pub(super) async fn export_bot_migration(
     }
 
     let work = bots.local_tasks()?;
+    // Before anything is looked at, so that no message begins a turn after it.
+    let held = match &bots.migration {
+        Some(port) if !matches!(req.mode, ActiveTaskMode::CheckOnly) => {
+            Some(port.hold(&bot_id).await?)
+        }
+        _ => None,
+    };
     let mut waiting = work.under_way(&bot_id).await?;
     let mut interrupted_task_ids = Vec::new();
     let turns = bots.turns.turn_store();
@@ -484,9 +514,9 @@ pub(super) async fn export_bot_migration(
         match req.mode {
             ActiveTaskMode::CheckOnly => return Ok(ExportResult::ActiveTasks(waiting)),
             ActiveTaskMode::Wait => {
-                bots.turns.wait_for_turn_idle(&bot_id).await;
+                let ended = wait_for_turns(bots, &bot_id).await?;
                 waiting = work.under_way(&bot_id).await?;
-                if !waiting.active.is_empty() || turns.has_unfinished_turns(&bot_id).await? {
+                if !waiting.active.is_empty() || !ended {
                     return Ok(ExportResult::ActiveTasks(waiting));
                 }
             }
@@ -534,6 +564,9 @@ pub(super) async fn export_bot_migration(
     );
     let ciphertext = encrypt_e2e_json(key.expose_secret(), &aad, &bundle)?;
     let content_hash = sha256_hex_str(&ciphertext);
+    if let Some(held) = held {
+        held.until_moved();
+    }
 
     Ok(ExportResult::Ready {
         migration_id,

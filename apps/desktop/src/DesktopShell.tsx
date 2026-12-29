@@ -12,7 +12,7 @@ import {
   resolveRightRailSlot,
   resolveTabStrip,
 } from "./desktop-shell-slots.tsx";
-import { behindFile, type FilesView, FilesViewButtons, watchChangesSheet } from "./files/index.ts";
+import { type FilesView, FilesViewButtons, watchChangesSheet } from "./files/index.ts";
 import { anyoneWaits, inFront, nextWaiting } from "./inbox/needs-you.ts";
 import { openSettings } from "./settings/index.ts";
 import { filesWidth, setFilesWidth } from "./shell/files-width.ts";
@@ -305,7 +305,6 @@ export function DesktopShell(props: DesktopShellProps) {
 
   const resolvedRightRailSlot = resolveRightRailSlot(props);
   const changesSheet = watchChangesSheet(props.filesRail, props.filePeek);
-  const behind = behindFile(props.filePeek, changesSheet, webSurfaceActive);
 
   return (
     <View
@@ -316,7 +315,7 @@ export function DesktopShell(props: DesktopShellProps) {
         if (width > 0 && height > 0) shellSize.set({ width, height });
       }}
     >
-      <View class="flex-1 flex-col" style={{ filter: behind.window() ? "blur(8px)" : "none" }}>
+      <View class="flex-1 flex-col">
         <View testID="desk-shell-body" class="relative flex-1 flex-row overflow-hidden">
           <DeskSidebarDrawer
             context={chromeContext}
@@ -348,7 +347,6 @@ export function DesktopShell(props: DesktopShellProps) {
           </DeskSidebarDrawer>
 
           <DeskMainStage
-            blurred={behind.panes}
             mode={activeStageMode}
             dimWorkbench={dimWorkbench}
             slots={resolvedMainStageSlots}

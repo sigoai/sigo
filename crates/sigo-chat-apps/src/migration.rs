@@ -17,7 +17,8 @@ use crate::{
     inbox::Work,
 };
 
-/// The form of this part of the bundle. Version 11 has the files that a waiting message names.
+/// The form of this part of the bundle. Version 11 has the files that a waiting message
+/// names, and the conversation that was opened for it.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(try_from = "u32", into = "u32")]
 struct Version;
@@ -95,6 +96,17 @@ struct Event {
     turn: Option<TurnId>,
     /// What the Bot has not begun yet. The chat app does not send it again.
     work: Option<Work>,
+    /// The conversation that was opened for it, so that the other computer opens no second one.
+    opened: Option<Opened>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Opened {
+    thread: ConversationId,
+    chat: ChatId,
+    message: MessageId,
+    at_ms: i64,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -180,13 +192,25 @@ fn read_records(
 ) -> Result<(), StoreError> {
     account.events = conn
         .prepare(
-            "SELECT event, turn_id, work FROM chatapp_events WHERE account_id = ?1 ORDER BY rowid",
+            "SELECT e.event, e.turn_id, e.work, i.thread, i.chat, i.message, i.created
+             FROM chatapp_events e LEFT JOIN chatapp_group_inflight i
+               ON i.account_id = e.account_id AND i.event = e.event AND e.work IS NOT NULL
+             WHERE e.account_id = ?1 ORDER BY e.rowid",
         )?
         .query_map([&account.id], |row| {
             Ok(Event {
                 id: row.get(0)?,
                 turn: sigo_store::row_optional_id(row, 1)?,
                 work: row.get(2)?,
+                opened: match sigo_store::row_optional_id(row, 3)? {
+                    Some(thread) => Some(Opened {
+                        thread,
+                        chat: row.get(4)?,
+                        message: row.get(5)?,
+                        at_ms: row.get(6)?,
+                    }),
+                    None => None,
+                },
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -348,6 +372,20 @@ fn import_account(conn: &Connection, bot: &BotId, account: &Account) -> Result<(
                 event.work
             ],
         )?;
+        if let Some(opened) = &event.opened {
+            conn.execute(
+                "INSERT INTO chatapp_group_inflight (account_id, event, thread, chat, message, created)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    account.id,
+                    event.id,
+                    opened.thread.as_str(),
+                    opened.chat,
+                    opened.message,
+                    opened.at_ms
+                ],
+            )?;
+        }
     }
     for reply in &account.replies {
         conn.execute(

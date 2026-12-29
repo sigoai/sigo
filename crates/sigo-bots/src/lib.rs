@@ -57,7 +57,7 @@ pub use bots_rpc::{BotsRpc, TasksRpc};
 pub use bots_service::BotsServiceState;
 pub use cli_sessions::CliSessionFolders;
 pub use config::{
-    ActivityLease, ActivityPort, Config, ConnectorsPort, MigrationPort, ModelAccessPort,
+    ActivityLease, ActivityPort, Config, ConnectorsPort, Held, MigrationPort, ModelAccessPort,
     ProposalCardOpener, RoutinesPort, SavedCoreSelectionPort, SkillsPort,
 };
 pub use conversions::BOT_CONVERSATION_PROTOCOL_VERSION;

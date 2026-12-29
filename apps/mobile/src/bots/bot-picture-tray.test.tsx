@@ -3,6 +3,7 @@ import { DaemonRpcError, DOMAIN_CODES, StatusCode } from "@sigo/daemon-protocol"
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
+import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -73,13 +74,13 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-const attachment = (id: string) => ({
+const attachment = (id: string, kind: "image" | "file" = "image") => ({
   attachment: {
     id,
     name: `${id}.png`,
     mediaType: "image/png",
     size: 1,
-    kind: { case: "image", value: { width: 1, height: 1 } },
+    kind: { case: kind, value: kind === "image" ? { width: 1, height: 1 } : {} },
     bytes: { case: "kept", value: {} },
   },
 });
@@ -144,6 +145,14 @@ function open({
       root.container
         .queryAll(({ props }) => props.testID === "bot-picture-tile")
         .map((tile) => textOf(tile)),
+    /** The system places a tile this far from the start of the row. */
+    place: (label: string, x: number) =>
+      act(() => {
+        const tile = root.container
+          .queryAll(({ props }) => props.testID === "bot-picture-tile")
+          .find((each) => textOf(each).startsWith(label));
+        tile?.props.onLayout({ nativeEvent: { layout: { x } } });
+      }),
     text: () => textOf(root.container),
     press: (label: string) => press(root, label),
     type: (text: string) => act(() => void field().onChangeText(text)),
@@ -151,6 +160,22 @@ function open({
     leave: () => leave(),
     comeBack: () => (root = show()),
     home: () => root.container.queryAll(({ type }) => type === "BotHome")[0]?.props,
+    /** From the files of the phone; `size` is what the system says. */
+    async choose(...files: readonly { readonly name: string; readonly size: number }[]) {
+      const assets = files.map(({ name, size }) => {
+        disk.set(`file:///${name}`, new Uint8Array(1));
+        return { uri: `file:///${name}`, name, size, mimeType: "text/plain", lastModified: 0 };
+      });
+      vi.mocked(DocumentPicker.getDocumentAsync).mockResolvedValueOnce({
+        canceled: false,
+        assets,
+      });
+      native.ask.mockImplementationOnce(({ options }, chosen) =>
+        chosen(options.indexOf("Choose a file")),
+      );
+      await press(root, "Add a picture or file");
+      await settled();
+    },
     /** From the photo library; `size` is what the system says. */
     async add(...pictures: readonly (string | { readonly name: string; readonly size: number })[]) {
       const assets = pictures.map((each) => {
@@ -168,7 +193,7 @@ function open({
         assets,
       } as never);
       native.ask.mockImplementationOnce((_, chosen) => chosen(0));
-      await press(root, "Add a picture");
+      await press(root, "Add a picture or file");
       await settled();
     },
   };
@@ -223,6 +248,59 @@ test("one that was not added says so in its own place, and the words and the oth
   await chat.press("Remove log.png");
   expect(chat.tiles()).toEqual([]);
   expect(chat.canSend()).toBe(false);
+});
+
+test("a file stands with its name and size, and goes without words", async () => {
+  const log = slow();
+  const chat = open({ put: () => log.answer, sees: false });
+  await chat.choose({ name: "app.log", size: 84 * 1024 });
+  expect(chat.tiles()).toEqual(["app.log84 KB"]);
+  expect(chat.note()).toBe("Uploading 1 file");
+  await log.end(attachment("log", "file"));
+  expect(chat.note()).toBe("");
+  // That a model cannot see says nothing about a file.
+  expect(chat.text()).not.toContain("cannot see");
+  await chat.press("Send");
+  await settled();
+  expect(chat.said).toHaveBeenCalledExactlyOnceWith({ text: "", attachmentIds: ["log"] });
+});
+
+test("a file has the limits of a picture, and says why in its own place", async () => {
+  const chat = open({
+    put: (name) => (name === "app.log" ? Promise.reject(NOT_ADDED) : attachment(name, "file")),
+  });
+  await chat.choose(
+    { name: "trace.zip", size: 20 * 1024 * 1024 + 1 },
+    ...Array.from({ length: 9 }, (_, index) => ({ name: `${index}.txt`, size: 1 })),
+    { name: "eleventh.txt", size: 1 },
+  );
+  expect(chat.uploads).toHaveLength(9);
+  expect(chat.tiles()).toHaveLength(10);
+  expect(chat.tiles()[0]).toBe("This is over 20 MB. Choose a smaller one.");
+  expect(chat.note()).toBe("A message takes up to 10 attachments.");
+  await chat.press("Remove trace.zip");
+  await chat.choose({ name: "app.log", size: 1 });
+  expect(chat.tiles().at(-1)).toBe("Not added.Try again");
+  await chat.press("Try again with app.log");
+  await settled();
+  expect(chat.uploads.filter((name) => name === "app.log")).toHaveLength(2);
+});
+
+test("the row comes to rest on a file that was not added, although it is as wide as before", async () => {
+  const log = slow();
+  const chat = open({ put: (name) => (name === "a.txt" ? attachment(name, "file") : log.answer) });
+  await chat.choose({ name: "a.txt", size: 1 }, { name: "app.log", size: 1 });
+  chat.place("app.log", 272);
+  expect(native.scrollTo).not.toHaveBeenCalled();
+  await log.end(Promise.reject(NOT_ADDED));
+  expect(native.scrollTo).toHaveBeenLastCalledWith({ x: 258 });
+});
+
+test("a file that is only called a picture stands as a file once the computer has read it", async () => {
+  const chat = open({ put: (name) => attachment(name, "file"), sees: false });
+  await chat.add({ name: "fake", size: 2048 });
+  expect(chat.tiles()).toEqual(["fake.png2 KB"]);
+  expect(chat.text()).not.toContain("cannot see");
 });
 
 test("one that is taken out is deleted on the computer", async () => {
@@ -346,7 +424,9 @@ test("a message that was not sent comes back whole, and uploads again what the c
 test("an answer takes no pictures: they wait for the next message", async () => {
   const chat = open({ state: { decisionCards: [questionCard("q1")] } });
   await chat.add("pay");
-  expect(chat.note()).toBe("Images do not go with an answer. They wait for your next message.");
+  expect(chat.note()).toBe(
+    "Attachments do not go with an answer. They wait for your next message.",
+  );
   expect(chat.canSend()).toBe(false);
   chat.type("Only Safari");
   await chat.press("Send");

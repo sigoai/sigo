@@ -212,7 +212,7 @@ it("reads and replies in the original hit without sending a draft after reconnec
   } as never);
   disk.set("file:///log.png", new Uint8Array(1));
   native.ask.mockImplementationOnce((_, chosen) => chosen(0));
-  await press(again, "Add a picture");
+  await press(again, "Add a picture or file");
   await vi.waitFor(() =>
     expect(call).toHaveBeenCalledWith(
       expect.objectContaining({

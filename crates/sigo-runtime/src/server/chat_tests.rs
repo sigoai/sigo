@@ -15,6 +15,7 @@ mod lark_pictures;
 mod lark_recovery;
 mod log;
 mod moved_pictures;
+mod moving;
 mod notices;
 mod routines;
 mod telegram_pictures;

@@ -544,7 +544,8 @@ impl Store {
             pending.message.clone(),
         );
         self.sqlite.write_async(move|db|Ok(db.execute("INSERT INTO chatapp_group_inflight(account_id,event,thread,chat,message,created)
-            VALUES (?1,?2,?3,?4,?5,?6)",params![account,event,thread.as_str(),chat,message,now])?)).await?;
+            VALUES (?1,?2,?3,?4,?5,?6) ON CONFLICT (account_id,event) DO UPDATE SET thread=excluded.thread,
+            chat=excluded.chat,message=excluded.message,created=excluded.created",params![account,event,thread.as_str(),chat,message,now])?)).await?;
         Ok(pending)
     }
 

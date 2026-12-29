@@ -4,12 +4,16 @@ import { useBotSeesImages } from "@sigo/model-access/headless";
 import { useEffect, useRef, useState } from "react";
 
 import { toast } from "../../ui/index.ts";
-import { IMAGE_TYPES } from "../../ui/lib/image-types.ts";
-import { imageAnew, useComposerImages, type ComposerImage } from "../../ui/use-composer-images.ts";
+import {
+  imageAnew,
+  isImage,
+  useComposerImages,
+  type ComposerImage,
+} from "../../ui/use-composer-images.ts";
 import { createBotDrafts, readBotDraft, writeBotDraft, type BotReference } from "./bot-drafts.ts";
 import { botImageDestination } from "./bot-image-destination.ts";
 
-/** Images that wait in the field of a conversation, by its ID. In memory only, as in a chat with an agent. */
+/** Images and files that wait in the field of a conversation, by its ID. In memory only, as in a chat with an agent. */
 const imageDrafts = createBotDrafts<readonly ComposerImage[]>();
 
 function keepImages(bot: BotReference, conversationId: string, images: readonly ComposerImage[]) {
@@ -19,7 +23,7 @@ function keepImages(bot: BotReference, conversationId: string, images: readonly 
 /** `attachments_gone`: the computer no longer has what was uploaded, so another try uploads it again. */
 export type MessageOutcome = "sent" | "not_sent" | "attachments_gone";
 
-/** The images of the next message in one conversation: added, uploaded, kept while they cannot go, and sent. */
+/** The images and files of the next message in one conversation: added, uploaded, kept while they cannot go, and sent. */
 export function useMessageImages({
   place,
   environmentId,
@@ -54,19 +58,15 @@ export function useMessageImages({
       shown.current = false;
     };
   }, []);
-  const seesImages = useBotSeesImages(
-    target.environmentKey,
-    target.rpc,
-    botId,
-    online && images.length > 0,
-  );
+  const hasImage = images.some(isImage);
+  const seesImages = useBotSeesImages(target.environmentKey, target.rpc, botId, online && hasImage);
 
-  /** Pasted, picked or dropped; returns whether there was an image. */
-  function add(files: readonly File[]): boolean {
-    if (files.length === 0) return false;
-    const other = files.some(({ type }) => !IMAGE_TYPES.includes(type));
-    setProblem(other ? `${botName} does not take this type.` : undefined);
-    return tray.add(files);
+  /** Pasted, picked or dropped; returns whether there was anything. `folder`: one was left out. */
+  function add(files: readonly File[], folder = false): boolean {
+    if (files.length === 0 && !folder) return false;
+    setProblem(folder ? "A folder cannot be added. Choose the files in it." : undefined);
+    tray.add(files);
+    return true;
   }
 
   function remove(id: string) {
@@ -88,7 +88,7 @@ export function useMessageImages({
       toast.info(`Not sent yet. Your message to ${botName} is still in its field.`);
       return;
     }
-    // Its only image was not added, and says why.
+    // The only one was not added, and says why.
     if (!text && batch.length === 0) return;
     setProblem(undefined);
     clearWords();
@@ -108,12 +108,11 @@ export function useMessageImages({
 
   return {
     images,
-    accept: tray.accept,
     /** At least one can go with the message. */
     some: images.some(({ state }) => state !== "unsaved"),
     waiting,
     problem,
-    cannotSee: seesImages === false,
+    cannotSee: hasImage && seesImages === false,
     add,
     remove,
     retry: tray.retry,

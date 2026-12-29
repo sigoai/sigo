@@ -196,8 +196,17 @@ pub trait RoutinesPort: Send + Sync + 'static {
     fn refresh_next_wake(&self) -> BoxFuture<'_, ()>;
 }
 
+/// What the Runtime keeps still while a Bot moves. It goes on at once when this is dropped.
+pub trait Held: Send + Sync {
+    /// The bundle is on its way. It goes on only if the Bot is still here after a while.
+    fn until_moved(self: Box<Self>);
+}
+
 /// Runtime-owned data that must move in the same transaction as the Bot.
 pub trait MigrationPort: Send + Sync {
+    /// Stops what brings the Bot messages from elsewhere, so that the export has all of them and
+    /// nothing is answered here that the other computer answers too.
+    fn hold<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Result<Box<dyn Held>, DomainError>>;
     fn export(&self, conn: &Connection, bot: &BotId) -> Result<Option<Value>, StoreError>;
     fn import(&self, conn: &Connection, bot: &BotId, data: Option<Value>)
     -> Result<(), StoreError>;
