@@ -657,18 +657,18 @@ async fn the_hit_upgrade_keeps_tainted_reports_private_to_their_bot() {
             .await
             .is_err()
     );
-    assert!(
+    assert_eq!(
         service
             .recent_reports(&"bot_other".parse().unwrap(), None)
             .await
-            .unwrap()
-            .is_empty()
+            .unwrap(),
+        []
     );
-    assert!(
+    assert_eq!(
         service
             .recent_reports(&bot, Some("Evening".into()))
             .await
-            .unwrap()
-            .is_empty()
+            .unwrap(),
+        []
     );
 }

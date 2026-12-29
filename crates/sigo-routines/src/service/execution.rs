@@ -51,7 +51,11 @@ impl RoutinesServiceState {
                     continue;
                 };
                 let next_at = compute_next_schedule_at(sched, UnixMs(now_ms)).map(|t| t.0);
-                let scheduled_for = routine.next_run_at.unwrap_or(now_ms);
+                let scheduled_for = crate::schedule::latest_due_at(
+                    sched,
+                    routine.next_run_at.unwrap_or(now_ms),
+                    now_ms,
+                );
                 let summary = format!(
                     "Scheduled tick ({})",
                     format_trigger_summary(&routine.trigger)
@@ -72,7 +76,7 @@ impl RoutinesServiceState {
                         ),
                         operation_id,
                         None,
-                        now_ms,
+                        scheduled_for,
                         Patch::Set(next_at),
                         None,
                     )
@@ -93,10 +97,11 @@ impl RoutinesServiceState {
         trigger_input: String,
         operation_id: OperationId,
         webhook_verified: Option<bool>,
-        now_ms: i64,
+        scheduled_for: i64,
         next_run_at_after: Patch<Option<i64>>,
         delivery_id: Option<WebhookDeliveryId>,
     ) -> Result<RunResult, RoutineError> {
+        let now_ms = self.now_ms();
         let routine_id = &routine.id;
         if !self.is_bot_active(bot_id).await? {
             if let Patch::Set(next_at) = next_run_at_after {
@@ -108,12 +113,6 @@ impl RoutinesServiceState {
         }
 
         let manual = delivery_id.is_none() && matches!(next_run_at_after, Patch::Keep);
-        let schedule = matches!(routine.trigger, RoutineTrigger::Schedule(_));
-        let scheduled_for = if schedule && !manual {
-            routine.next_run_at.unwrap_or(now_ms)
-        } else {
-            now_ms
-        };
         let turn_id: sigo_types::id::TurnId = format!("turn_{}", short_hex_12()).parse()?;
         let mut hit = RoutineHit {
             id: format!("hit_{}", short_hex_12()).parse()?,

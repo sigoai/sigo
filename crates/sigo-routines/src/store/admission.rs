@@ -15,13 +15,14 @@ pub fn admit_turn_tx(
     let Some((routine, scheduled)) = tx
         .query_row(
             "SELECT routine_id, trigger_kind IN ('schedule','condition') FROM routine_hits
-         WHERE bot_id = ?1 AND turn_id = ?2 AND status IN ('waiting','capacity')",
+         WHERE bot_id = ?1 AND turn_id = ?2 AND status IN ('waiting','capacity')
+           AND (manual OR EXISTS (SELECT 1 FROM routine_routines WHERE id = routine_hits.routine_id AND enabled))",
             params![bot.as_str(), turn.as_str()],
             |row| Ok((row_id::<RoutineId>(row, 0)?, row.get::<_, bool>(1)?)),
         )
         .optional()?
     else {
-        // A newer hit replaced this one during model resolution.
+        // The hit was replaced or the Routine was disabled during model resolution.
         return Ok(false);
     };
     let mut stmt = tx.prepare(

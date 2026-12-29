@@ -21,6 +21,25 @@ pub(crate) struct PendingHit {
     pub turn: crate::RoutineTurn,
 }
 
+// Previously queued hits and manual replays can still contain unsigned metadata.
+// Only a signed body may accompany the authority to create Tasks.
+fn webhook_for_turn(payload: String, verified: bool) -> crate::WebhookCall {
+    #[derive(serde::Deserialize)]
+    struct SignedBody {
+        body: String,
+    }
+    if verified && let Ok(signed) = serde_json::from_str::<SignedBody>(&payload) {
+        return crate::WebhookCall {
+            payload: serde_json::json!({"body": signed.body}).to_string(),
+            verified: true,
+        };
+    }
+    crate::WebhookCall {
+        payload,
+        verified: false,
+    }
+}
+
 impl RoutineStore {
     pub(crate) async fn get_condition_state(
         &self,
@@ -439,7 +458,7 @@ impl RoutineStore {
                 "INSERT OR IGNORE INTO routine_execution_ledger (operation_id, routine_id, trigger_kind, created_at)
                  SELECT ?1, id, trigger_kind, ?2 FROM routine_routines WHERE id = ?3 AND version = ?4
                    AND (?5 OR (enabled AND (trigger_kind != 'schedule' OR next_run_at = ?6)))",
-                params![operation_id.as_str(), hit.created_at, hit.routine_id.as_str(), routine.version, hit.manual, hit.scheduled_for],
+                params![operation_id.as_str(), hit.created_at, hit.routine_id.as_str(), routine.version, hit.manual, routine.next_run_at],
             )?;
             if inserted == 0 {
                 return Ok(false);
@@ -510,6 +529,7 @@ impl RoutineStore {
                         operation_id, bot_id, turn_id, conversation_id, instructions, trigger_kind, trigger_input, webhook_verified
                  FROM routine_hits
                  WHERE status IN ('waiting','capacity')
+                   AND (manual OR EXISTS (SELECT 1 FROM routine_routines WHERE id = routine_hits.routine_id AND enabled))
                    AND (?1 IS NULL OR id = ?1) ORDER BY rowid",
                 )?;
                 let rows = stmt.query_map(
@@ -533,7 +553,7 @@ impl RoutineStore {
                                 instructions: row.get(10)?,
                                 context: String::new(),
                                 webhook: if kind == "webhook" {
-                                    Some(crate::WebhookCall { payload: row.get(12)?, verified: row.get(13)? })
+                                    Some(webhook_for_turn(row.get(12)?, row.get(13)?))
                                 } else { None },
                             },
                         })
@@ -599,7 +619,7 @@ impl RoutineStore {
     ) -> Result<Option<(i64, String)>, StoreError> {
         self.sqlite.read_async(move |conn| {
             Ok(conn.query_row(
-                "SELECT finished_at, report FROM routine_hits WHERE routine_id = ?1 AND status = 'reported' ORDER BY finished_at DESC, rowid DESC LIMIT 1",
+                "SELECT finished_at, report FROM routine_hits WHERE routine_id = ?1 AND status = 'reported' AND NOT tainted ORDER BY finished_at DESC, rowid DESC LIMIT 1",
                 [id.as_str()], |row| Ok((row.get(0)?, row.get(1)?)),
             ).optional()?)
         }).await

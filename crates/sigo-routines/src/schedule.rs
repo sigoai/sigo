@@ -295,6 +295,34 @@ fn dow_from_days(days: i64) -> u32 {
     (days + 4).rem_euclid(7) as u32
 }
 
+/// Coalesce downtime without walking every missed occurrence.
+pub(crate) fn latest_due_at(trigger: &ScheduleTrigger, first: i64, now: i64) -> i64 {
+    if let Some(interval) = trigger.interval_ms.filter(|&ms| ms > 0)
+        && trigger.schedule_kind == "interval"
+    {
+        return now - now.saturating_sub(first) % interval;
+    }
+    let Some(parsed) = parse_cron_expression(&trigger.cron) else {
+        return first;
+    };
+    let today = now.div_euclid(86_400_000);
+    for days in (first.div_euclid(86_400_000)..=today).rev() {
+        let (_, month, dom) = civil_from_days(days);
+        if !parsed.months.contains(&month) || !matches_day(&parsed, dom, dow_from_days(days)) {
+            continue;
+        }
+        for &hour in parsed.hours.iter().rev() {
+            for &minute in parsed.minutes.iter().rev() {
+                let at = days * 1_440 + i64::from(hour * 60 + minute);
+                if at <= now.div_euclid(60_000) {
+                    return first.max(at.saturating_mul(60_000));
+                }
+            }
+        }
+    }
+    first
+}
+
 /// Computes the next UTC epoch millisecond strictly after `after_ms` when `trigger` should fire.
 /// Returns `None` if a cron expression has no matching calendar date within 4 years.
 pub fn compute_next_schedule_at(trigger: &ScheduleTrigger, after_ms: UnixMs) -> Option<UnixMs> {

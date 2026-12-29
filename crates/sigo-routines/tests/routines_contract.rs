@@ -457,6 +457,31 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         .unwrap();
     assert_eq!(detail2.hits.len(), 1);
     assert_eq!(detail2.replayable_webhook_at, Some(clock.now().0));
+    let muted = client
+        .set_bot_routine_mute(
+            &SetBotRoutineMuteRequest {
+                bot_id: bot_id.clone(),
+                muted: true,
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(muted.notifications_muted);
+    {
+        let mut connection = rusqlite::Connection::open(state_dir.join("bots.sqlite")).unwrap();
+        let tx = connection.transaction().unwrap();
+        sigo_routines::report_turn_tx(
+            &tx,
+            &bot_id.parse().unwrap(),
+            &detail2.hits[0].turn_id.parse().unwrap(),
+            Some("Tainted preview"),
+            false,
+            clock.now().0,
+        )
+        .unwrap();
+        tx.commit().unwrap();
+    }
     let run_now = client
         .run_routine_now(
             &RunRoutineNowRequest {
@@ -473,10 +498,13 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         let calls = starts.0.lock().unwrap();
         assert_eq!(calls.len(), 2);
         assert_ne!(calls[0].conversation_id, calls[1].conversation_id);
+        assert!(!calls[1].context.contains("Tainted preview"));
         assert!(calls.iter().all(|turn| {
-            turn.webhook
-                .as_ref()
-                .is_some_and(|call| call.verified && call.payload.contains("v1.2.3"))
+            turn.webhook.as_ref().is_some_and(|call| {
+                call.verified
+                    && call.payload
+                        == serde_json::json!({"body": r#"{"deploy":"v1.2.3"}"#}).to_string()
+            })
         }));
     }
 
@@ -558,17 +586,6 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
     assert_eq!(message, "Routine changed concurrently.");
     assert_eq!(details, HashMap::new());
 
-    let muted = client
-        .set_bot_routine_mute(
-            &SetBotRoutineMuteRequest {
-                bot_id: bot_id.clone(),
-                muted: true,
-            },
-            RpcCallOptions::default(),
-        )
-        .await
-        .unwrap();
-    assert!(muted.notifications_muted);
     let listed = client
         .list_routines(
             &ListRoutinesRequest {
@@ -709,7 +726,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         .await
         .unwrap();
     assert_eq!(detail.hits.len(), 1);
-    assert_eq!(detail.hits[0].scheduled_for, due);
+    assert_eq!(detail.hits[0].scheduled_for, due + 3_600_000);
     assert!(detail.routine.unwrap().next_run_at > clock.now().0);
     {
         let calls = starts.0.lock().unwrap();
@@ -985,6 +1002,47 @@ async fn generated_routines_service_works_over_the_rpc_router() {
         .await
         .unwrap();
     assert_eq!(listed.routines.len(), 1);
+    let interval = &listed.routines[0];
+    clock.set(UnixMs(interval.next_run_at + 615_000));
+    state.resume_schedules().await;
+    let detail = client
+        .get_routine(
+            &GetRoutineRequest {
+                routine_id: interval.id.clone(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(detail.hits.len(), 1);
+    assert_eq!(detail.hits[0].scheduled_for, interval.next_run_at + 600_000);
+    assert_eq!(detail.routine.unwrap().next_run_at, clock.now().0 + 300_000);
+    client
+        .toggle_routine(
+            &ToggleRoutineRequest {
+                routine_id: interval.id.clone(),
+                enabled: false,
+                ..Default::default()
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    let starts = Arc::new(FakeStarter::default());
+    state.set_turn_starter(Arc::<FakeStarter>::clone(&starts));
+    state.retry_waiting().await;
+    assert!(starts.0.lock().unwrap().is_empty());
+    client
+        .run_routine_now(
+            &RunRoutineNowRequest {
+                routine_id: interval.id.clone(),
+                trigger_summary: String::new(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(starts.0.lock().unwrap().len(), 1);
     let invalid_schedule = client
         .create_routine(
             &CreateRoutineRequest {

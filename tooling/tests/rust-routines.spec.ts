@@ -471,10 +471,11 @@ test("an overdue Schedule gets its own model turn while Main answers independent
   try {
     if (process.env.SIGO_TEST_HC) expect(existsSync(env.HC_SOCKET)).toBe(true);
     await daemon.stop();
-    const due = Date.now() - 7_200_000;
+    const due = Date.now() - 900_000;
+    const firstMissed = due - 7_200_000;
     execFileSync("sqlite3", [
       join(stateDirectory, "bots.sqlite"),
-      `UPDATE routine_routines SET next_run_at = ${due};`,
+      `UPDATE routine_routines SET next_run_at = ${firstMissed};`,
     ]);
     daemon = runHostDaemon(env);
     owner = await localOwnerFetch(stateDirectory, await daemon.origin);

@@ -180,13 +180,17 @@ impl RoutinesServiceState {
                 Some(crate::crypto::sha256_hex(key.as_bytes()))
             })
             .unwrap_or_else(|| format!("delivery:{delivery_id}"));
-        let payload = serde_json::json!({
-            "method": plaintext.method,
-            "path": "/wh/redacted",
-            "headers": plaintext.headers,
-            "query": plaintext.query,
-            "body": raw_body_text,
-        })
+        let payload = if verified {
+            serde_json::json!({"body": raw_body_text})
+        } else {
+            serde_json::json!({
+                "method": plaintext.method,
+                "path": "/wh/redacted",
+                "headers": plaintext.headers,
+                "query": plaintext.query,
+                "body": raw_body_text,
+            })
+        }
         .to_string();
 
         // 5. Coalesce if the Bot is paused.
