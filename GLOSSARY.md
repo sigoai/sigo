@@ -668,7 +668,7 @@ Facts, preferences, and project conventions maintained per bot in `MEMORY.md`, s
 _Avoid_: Owner profile, shared profile
 
 **Bot model**:
-The model a Bot thinks with, chosen per Bot: a coding plan, or a model from a model provider connected on the Bot's environment. A new Bot starts with the best ready coding plan on its environment. A **Routine turn** uses it too ([ADR-0057](./docs/adr/0057-bots-answer-only-with-a-real-model.md), [ADR-0070](./docs/adr/0070-model-providers-and-verified-api-keys.md), [ADR-0121](./docs/adr/0121-a-routine-hit-starts-its-own-conversation.md)).
+The model a Bot thinks with, chosen per Bot: a coding plan, or a model from a model provider connected on the Bot's environment. A new Bot starts with the best ready coding plan on its environment. A **Routine turn** uses it too ([ADR-0057](./docs/adr/0057-bots-answer-only-with-a-real-model.md), [ADR-0070](./docs/adr/0070-model-providers-and-verified-api-keys.md), [ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md)).
 _Avoid_: Brain slot (in UI)
 
 **Model provider**:
@@ -743,7 +743,7 @@ The compact index of enabled skill names and descriptions included in a bot's pr
 _Avoid_: Skill list
 
 **Routine**:
-A standing instruction of a Bot's owner, paired with one **Trigger**: at each **Routine hit** the Bot reads it in a new **Routine conversation** and reports there. A Routine starts no agent by itself; work it leads to is a Task. User-facing settings group these under **`Triggers and automations`** ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md); [ADR-0121](./docs/adr/0121-a-routine-hit-starts-its-own-conversation.md), not implemented yet: today a hit is recorded and the Bot does nothing).
+A standing instruction of a Bot's owner, paired with one **Trigger**: at each **Routine hit** the Bot reads it in a new **Routine conversation** and reports there. A Routine starts no agent by itself; work it leads to is a Task. User-facing settings group these under **`Triggers and automations`** ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md); [ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md), not implemented yet: today a hit is recorded and the Bot does nothing).
 _Avoid_: Cron job, strategy, background script, scheduled task
 
 **Trigger**:
@@ -751,15 +751,15 @@ The event source that wakes a routine: a `Schedule`, a deterministic `Condition`
 _Avoid_: Watcher, listener
 
 **Routine hit**:
-One firing of a Routine's **Trigger**, counted once however often it is delivered. Until it can start it waits, and it ends in exactly one way: it reported, had nothing to report, failed, or was superseded by a newer hit ([ADR-0121](./docs/adr/0121-a-routine-hit-starts-its-own-conversation.md), not implemented yet).
+One firing of a Routine's **Trigger**, counted once however often it is delivered. Until it can start it waits, and it ends in exactly one way: it reported, had nothing to report, failed, or was superseded by a newer hit ([ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md), not implemented yet).
 _Avoid_: Run, execution, job, tick, fire (as a noun)
 
 **Routine conversation**:
-The **Bot conversation** that one **Routine hit** starts, with a clean context and seen by the Bot's owner only, who can answer in it. What the Bot may do there follows the Trigger: a `Webhook` call is always untrusted, and one without a signature check can only propose a Task ([ADR-0121](./docs/adr/0121-a-routine-hit-starts-its-own-conversation.md), not implemented yet).
+The **Bot conversation** that one **Routine hit** starts, with a clean context and seen by the Bot's owner only, who can answer in it. What the Bot may do there follows the Trigger: a `Webhook` call is always untrusted, and one without a signature check can only propose a Task ([ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md), not implemented yet).
 _Avoid_: Run log, run session, automation thread
 
 **Routine turn**:
-The **Bot turn** that a **Routine hit** starts, the first of its **Routine conversation**. Its last reply is what the hit reported ([ADR-0121](./docs/adr/0121-a-routine-hit-starts-its-own-conversation.md), not implemented yet).
+The **Bot turn** that a **Routine hit** starts, the first of its **Routine conversation**. Its last reply is what the hit reported ([ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md), not implemented yet).
 _Avoid_: Run, wake (as the name of the turn), background run
 
 **Connector**:

@@ -35,7 +35,7 @@ Everything a Bot does about any Task happens in its one conversation with its ow
 - **The events of a Task go to its Task conversation and nowhere else.** A conversation that created a Task gets nothing more of it in its context. Its card of the Task is drawn from the record, so it shows where the Task stands now and opens the Task page. When the owner asks there, the Bot reads the Task with its tools.
 - **Conversations do not wait for each other.** Each has one turn at a time, and a slot of the Bot stays kept for the main conversation, as ADR-0105 has it.
 - **The owner never has to choose.** The Bot page opens on the main conversation, and everything can be said there. `New conversation` is for a topic that should keep its own context.
-- **Routines left the main conversation** with [ADR-0121](./0121-a-routine-hit-starts-its-own-conversation.md): each Routine hit has a conversation of its own, and the table above still names them under the main one.
+- **Routines left the main conversation** with [ADR-0122](./0122-a-routine-hit-starts-its-own-conversation.md): each Routine hit has a conversation of its own, and the table above still names them under the main one.
 
 ### The Task page is the thread (P1)
 
