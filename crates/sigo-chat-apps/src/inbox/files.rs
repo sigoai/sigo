@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use sigo_types::{
     error::{DomainError, ErrorKind, codes},
-    id::{AttachmentId, ConversationId, OperationId},
+    id::{ConversationId, OperationId},
 };
 use tokio::time::Instant;
 
@@ -88,8 +88,12 @@ impl Attached {
 }
 
 /// Why the Bot did not keep a file. `None` when another try can go better.
-fn refusal(error: &DomainError) -> Option<SkipReason> {
+fn refusal(error: &DomainError, kind: SentFileKind) -> Option<SkipReason> {
     match &*error.code {
+        // Nobody called it a picture, and its bytes are none.
+        codes::ATTACHMENT_NOT_READABLE if kind == SentFileKind::File => {
+            Some(SkipReason::NotAccepted)
+        }
         codes::ATTACHMENT_TOO_LARGE => Some(SkipReason::TooLarge),
         codes::ATTACHMENT_NOT_READABLE => Some(SkipReason::NotReadable),
         codes::ATTACHMENT_NOT_SAVED => Some(SkipReason::NotSaved),
@@ -186,7 +190,12 @@ impl Context {
                         bytes,
                         quoted,
                     };
-                    self.keep(connection, conversation, arrived).await?
+                    match self.host.keep(&connection.bot, conversation, arrived).await {
+                        Ok(id) => Ok(id),
+                        Err(error) => {
+                            Err(refusal(&error, file.kind).ok_or(Error::Bot(error.kind))?)
+                        }
+                    }
                 }
             };
             match kept {
@@ -198,18 +207,6 @@ impl Context {
             }
         }
         Ok(attached)
-    }
-
-    async fn keep(
-        &self,
-        connection: &Connection,
-        conversation: Option<&ConversationId>,
-        file: ArrivedFile<'_>,
-    ) -> Result<std::result::Result<AttachmentId, SkipReason>> {
-        match self.host.keep(&connection.bot, conversation, file).await {
-            Ok(id) => Ok(Ok(id)),
-            Err(error) => refusal(&error).map(Err).ok_or(Error::Bot(error.kind)),
-        }
     }
 }
 

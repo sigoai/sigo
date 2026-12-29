@@ -5,8 +5,8 @@ use sigo_protocol::bots::v1::{BotSnapshotsServiceClient, GetOutsideConversationR
 
 const NOW: i64 = 1_800_000_000_000;
 
-struct Setup {
-    telegram: FakeTelegram,
+pub(super) struct Setup {
+    pub(super) telegram: FakeTelegram,
     dir: PathBuf,
     clock: Arc<FakeClock>,
     model: Arc<dyn ModelAccessPort>,
@@ -14,7 +14,7 @@ struct Setup {
 }
 
 impl Setup {
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         let (model, brain) = brain(None).await;
         Self {
             telegram: FakeTelegram::start().await,
@@ -25,7 +25,7 @@ impl Setup {
         }
     }
 
-    fn start(&self) -> Runtime {
+    pub(super) fn start(&self) -> Runtime {
         Runtime::start(
             self.dir.clone(),
             &self.telegram,
@@ -35,14 +35,17 @@ impl Setup {
     }
 
     /// Pushes the message and stops the Runtime at the boundary.
-    async fn crash_at(&self, runtime: Runtime, boundary: Boundary, update: Value) {
+    pub(super) async fn crash_at(&self, runtime: Runtime, boundary: Boundary, update: Value) {
         let reached = self.telegram.stop_at(boundary).await;
         self.telegram.push(update).await;
         tokio::time::timeout(PATIENCE, reached)
             .await
             .expect("missed the boundary")
             .unwrap();
-        if matches!(boundary, Boundary::BeforeTurn | Boundary::BotCommitted) {
+        if matches!(
+            boundary,
+            Boundary::BeforeDownload | Boundary::BeforeTurn | Boundary::BotCommitted
+        ) {
             // From here on only this computer has the message.
             self.telegram.wait_for_ack().await;
         }
@@ -50,7 +53,7 @@ impl Setup {
     }
 
     /// Whether the text is anywhere in the database, also in what is not yet checkpointed.
-    fn on_disk(&self, text: &str) -> bool {
+    pub(super) fn on_disk(&self, text: &str) -> bool {
         ["bots.sqlite", "bots.sqlite-wal"].iter().any(|name| {
             std::fs::read(self.dir.join(name)).is_ok_and(|bytes| {
                 bytes
@@ -60,7 +63,7 @@ impl Setup {
         })
     }
 
-    async fn end(self, runtime: Runtime) {
+    pub(super) async fn end(self, runtime: Runtime) {
         runtime.stop().await;
         self.brain.abort();
         std::fs::remove_dir_all(self.dir).unwrap();
