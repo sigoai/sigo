@@ -25,7 +25,7 @@ pub(crate) struct BotCore {
     pub bot_store: BotStore,
     pub turn_store: TurnStore,
     pub files: BotFileStore,
-    pub attachments: Attachments,
+    pub attachments: Arc<Attachments>,
     pub state_dir: PathBuf,
     pub clock: Arc<dyn Clock>,
     pub activity: Arc<dyn ActivityPort>,
@@ -47,7 +47,7 @@ impl BotCore {
         let bot_store = store.inner().clone();
         let turn_store = TurnStore::new(sqlite.clone());
         let files = BotFileStore::new(state_dir.join("bots"));
-        let attachments = Attachments::new(sqlite, files.clone(), pictures);
+        let attachments = Arc::new(Attachments::new(sqlite, files.clone(), pictures));
         let (events_tx, _) = broadcast::channel(512);
         Arc::new(Self {
             environment_id,

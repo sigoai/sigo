@@ -153,6 +153,12 @@ pub struct StageAttachment<'a> {
     pub quoted: bool,
 }
 
+/// An image as a model gets it.
+pub(crate) struct ModelPicture {
+    pub media_type: &'static str,
+    pub bytes: Vec<u8>,
+}
+
 struct Known {
     attachment: Attachment,
     sha256: String,
@@ -210,6 +216,7 @@ impl Attachments {
         let forms = [
             (AttachmentForm::Original, new.bytes.as_slice()),
             (AttachmentForm::Preview, picture.preview.0.as_slice()),
+            (AttachmentForm::Model, picture.for_model.0.as_slice()),
         ];
         for (form, bytes) in forms {
             self.files
@@ -354,7 +361,7 @@ impl Attachments {
         if attachment.bytes != AttachmentBytes::Kept {
             return Err(AttachmentError::NotKept);
         }
-        if form == AttachmentForm::Preview && attachment.kind == AttachmentKind::File {
+        if form != AttachmentForm::Original && attachment.kind == AttachmentKind::File {
             return Err(AttachmentError::NoPreview);
         }
         let bytes = self
@@ -365,13 +372,50 @@ impl Attachments {
             .ok_or(AttachmentError::NotKept)?;
         let media_type = match form {
             AttachmentForm::Original => attachment.media_type,
-            AttachmentForm::Preview => ImageHeader::read(&bytes)
+            AttachmentForm::Preview | AttachmentForm::Model => ImageHeader::read(&bytes)
                 .ok_or(PictureRefusal::CannotOpen)?
                 .format
                 .media_type()
                 .to_owned(),
         };
         Ok((bytes, media_type))
+    }
+
+    /// The only way a picture gets to a model. `None` when there is none to look at.
+    pub(crate) async fn load_for_model(
+        &self,
+        bot: &BotId,
+        attachment: &Attachment,
+    ) -> Result<Option<ModelPicture>, AttachmentError> {
+        if attachment.bytes != AttachmentBytes::Kept || attachment.kind == AttachmentKind::File {
+            return Ok(None);
+        }
+        let (files, id) = (&self.files, &attachment.id);
+        let stored = files.read_attachment(bot, id, AttachmentForm::Model).await;
+        let bytes = match stored.map_err(StoreError::Io)? {
+            Some(bytes) => bytes,
+            None => {
+                let original = files
+                    .read_attachment(bot, id, AttachmentForm::Original)
+                    .await;
+                let Some(original) = original.map_err(StoreError::Io)? else {
+                    return Ok(None);
+                };
+                let bytes = self.pictures.read(&original).await?.for_model.0;
+                files
+                    .write_attachment(bot, id, AttachmentForm::Model, &bytes)
+                    .await
+                    .map_err(AttachmentError::NotSaved)?;
+                bytes
+            }
+        };
+        let format = ImageHeader::read(&bytes)
+            .ok_or(PictureRefusal::CannotOpen)?
+            .format;
+        Ok(Some(ModelPicture {
+            media_type: format.media_type(),
+            bytes,
+        }))
     }
 
     /// Deletes what was uploaded a day ago and never sent.

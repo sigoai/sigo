@@ -481,6 +481,7 @@ impl ModelAccessPort for HttpModelAccess {
                 base_url: self.base_url.clone(),
                 api_key: SecretString::new("test-key".to_owned()),
                 model_id: "test-model".parse().unwrap(),
+                sees_images: false,
             })
         })
     }

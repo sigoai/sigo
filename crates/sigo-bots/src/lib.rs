@@ -32,10 +32,10 @@ mod turn_machine;
 mod turns;
 
 pub use attachments::{
-    Attachment, AttachmentBytes, AttachmentKind, MAX_ATTACHMENT_BYTES, MAX_MESSAGE_ATTACHMENTS,
-    MessageAttachments, PICTURE_WORKER_ARGUMENT, Picture, PicturePort, PictureRefusal, Preview,
-    RemovedReason, SkippedAttachment, SkippedReason, StageAttachment, prepare_picture,
-    run_picture_worker,
+    Attachment, AttachmentBytes, AttachmentKind, ForModel, MAX_ATTACHMENT_BYTES,
+    MAX_MESSAGE_ATTACHMENTS, MessageAttachments, PICTURE_WORKER_ARGUMENT, Picture, PicturePort,
+    PictureRefusal, Preview, RemovedReason, SkippedAttachment, SkippedReason, StageAttachment,
+    prepare_picture, run_picture_worker,
 };
 pub use attempt_machine::{
     AgentReply, AgentRequest, AnswerStatus, AskedOf, Attempt, AttemptEffect, AttemptEnd, AttemptId,

@@ -19,8 +19,8 @@ use tokio_util::task::TaskTracker;
 use super::catalog::{
     CLI_SUBSCRIPTION_KINDS, CODING_PLAN_DEFAULT_MODEL_ID, brain_adapter_for_cli_kind,
     coding_plan_model_id, get_coding_plan_setup, get_model_provider, get_provider_endpoint,
-    is_listed_provider, is_valid_protocol, pick_recommended_coding_cli, subscription_key_for_cli,
-    undiscovered_host_runtimes,
+    is_listed_provider, is_valid_protocol, listed_model_sees_images, pick_recommended_coding_cli,
+    subscription_key_for_cli, undiscovered_host_runtimes,
 };
 use super::choices::read_coding_plan_choices;
 use super::discovery::probe_host_runtimes;
@@ -70,6 +70,7 @@ pub enum ResolvedModelTarget {
         base_url: String,
         api_key: SecretString,
         model_id: ModelId,
+        sees_images: bool,
     },
 }
 
@@ -255,6 +256,7 @@ impl ModelAccessServiceState {
                     "openai-completions".to_owned()
                 };
                 Ok(ResolvedModelTarget::HttpApi {
+                    sees_images: listed_model_sees_images(&cred.provider, &brain.model_id),
                     credential_id: cred.id,
                     provider: cred.provider,
                     protocol,

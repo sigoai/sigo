@@ -395,6 +395,7 @@ impl TurnEngine {
                         cli_session_id: None,
                         mode_delta: false,
                         mcp_executor,
+                        attachments: Arc::clone(&self.core.attachments),
                     },
                     epoch,
                     (&initial_turn, kind),

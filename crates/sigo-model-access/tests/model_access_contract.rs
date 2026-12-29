@@ -468,6 +468,7 @@ fn exported_credentials_redact_secrets_and_errors_project_to_domain_error() {
         base_url: "http://127.0.0.1".to_owned(),
         api_key: sentinel.to_owned().into(),
         model_id: "m".parse().unwrap(),
+        sees_images: false,
     };
     let rendered = format!("{target:?} {target:#?}");
     assert!(!rendered.contains(sentinel), "{rendered}");

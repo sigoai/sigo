@@ -159,6 +159,7 @@ Quote complete rules verbatim only from new Owner messages, preserving punctuati
             cli_session_id: None,
             mode_delta: false,
             mcp_executor: None,
+            attachments: std::sync::Arc::clone(&self.core.attachments),
         };
         let slots = super::super::shared_lock(&self.model_slots, bot);
         let (events, _) = mpsc::channel(1);
