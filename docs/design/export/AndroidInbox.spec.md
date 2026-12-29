@@ -3,7 +3,7 @@
 # Android · Terminals (AndroidInbox)
 
 - Source: [AndroidInbox.dc.html](../AndroidInbox.dc.html)
-- Source hash: `sha256:db26a78ae1229141`
+- Source hash: `sha256:234b1b670671d48b`
 - Page title: Android · Terminals
 - Group: iPad / Android
 - Preview size: 412 × 915
@@ -16,14 +16,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | open / idleOpen / calm / people / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / long | "open" |
+| `state` | enum | open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / long | "open" |
 | `scroll` | enum | top / scrolled | "top" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=open / idleOpen / calm / people / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / long, scroll=top | android | not-started | 0 |
+| state=open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / long, scroll=top | android | not-started | 0 |
 | scroll=scrolled | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render AndroidInbox` into `docs/design/export/AndroidInbox/`, 2×, not committed):
@@ -38,6 +38,8 @@ State screenshots (run `pnpm design:render AndroidInbox` into `docs/design/expor
 | state=calm, scroll=top | light | `AndroidInbox/state-calm__scroll-top.light.png` |
 | state=people, scroll=top | dark | `AndroidInbox/state-people__scroll-top.dark.png` |
 | state=people, scroll=top | light | `AndroidInbox/state-people__scroll-top.light.png` |
+| state=mentions, scroll=top | dark | `AndroidInbox/state-mentions__scroll-top.dark.png` |
+| state=mentions, scroll=top | light | `AndroidInbox/state-mentions__scroll-top.light.png` |
 | state=space, scroll=top | dark | `AndroidInbox/state-space__scroll-top.dark.png` |
 | state=space, scroll=top | light | `AndroidInbox/state-space__scroll-top.light.png` |
 | state=spaceMenu, scroll=top | dark | `AndroidInbox/state-spaceMenu__scroll-top.dark.png` |

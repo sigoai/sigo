@@ -1,6 +1,6 @@
 import type { PublishMentionSummaries } from "@sigo/comments/server";
 import { openNodeSqliteStore } from "@sigo/sqlite-store";
-import type { WaitingMention } from "@sigo/workspaces/contract";
+import type { WaitingMention, WaitingSummary } from "@sigo/workspaces/contract";
 import { WorkspaceStoreKernel } from "@sigo/workspaces/server";
 import { expect, it, onTestFinished } from "vitest";
 
@@ -22,7 +22,8 @@ async function openWorkspace() {
   /** What the account Inbox has, as D1 keeps it. */
   const published = new Map<string, WaitingMention | null>();
   let publish: PublishMentionSummaries = (_workspaceId, summaries) => {
-    for (const { accountId, mention } of summaries) published.set(accountId, mention);
+    for (const { accountId, waiting } of summaries)
+      published.set(accountId, waiting?.items[0] ?? null);
     return Promise.resolve();
   };
   const publishAsNow = publish;
@@ -147,6 +148,36 @@ it("publishes what the coding agent of a person writes to them, and not what the
   });
   await w.ring();
   expect(w.published.get("ada")).toMatchObject({ actorId: "ada", via: "Codex" });
+});
+
+it("keeps the oldest fifty subjects and advances the list as they are read", async () => {
+  const w = await openWorkspace();
+  const inbox = new Map<string, WaitingSummary | null>();
+  w.publishWith((_workspaceId, summaries) => {
+    for (const { accountId, waiting } of summaries) inbox.set(accountId, waiting);
+    return Promise.resolve();
+  });
+  for (let i = 1; i <= 51; i++) {
+    const id = `task-${i}`;
+    await w.send("bea", "tasks.create", { id, title: id });
+    await w.send("bea", "comments.post", {
+      id: `comment-${i}`,
+      subject: { kind: "task", id },
+      body: NAMES_ADA,
+    });
+  }
+  await w.ring();
+  expect(inbox.get("ada")).toMatchObject({ total: 51 });
+  expect(inbox.get("ada")?.items.map(({ commentId }) => commentId)).toEqual(
+    Array.from({ length: 50 }, (_, i) => `comment-${i + 1}`),
+  );
+  await w.send("ada", "comments.markUpdatesRead", {
+    subjects: [{ kind: "task", id: "task-1" }],
+    through: 1_000,
+  });
+  await w.ring();
+  expect(inbox.get("ada")).toMatchObject({ total: 50 });
+  expect(inbox.get("ada")?.items.at(-1)?.commentId).toBe("comment-51");
 });
 
 it("publishes the Task that waits longest, and the next one when the first is read", async () => {

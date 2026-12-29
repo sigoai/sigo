@@ -200,6 +200,8 @@ export function useWorkspaceInbox(
           queryFn: (): Promise<WorkspaceInboxOutput> => Promise.resolve(EMPTY_WORKSPACE_INBOX),
         }),
     enabled,
+    // Mobile enables this query on foreground, after focus has already fired.
+    staleTime: 0,
     refetchOnWindowFocus: "always",
     refetchInterval: enabled ? WORKSPACE_INBOX_POLL_INTERVAL_MS : false,
     refetchIntervalInBackground: false,

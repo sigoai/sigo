@@ -15,6 +15,7 @@ import { useEffect, useEffectEvent } from "react";
 import { Alert } from "react-native";
 
 import type { WorkspaceInboxHandlers } from "../inbox/inbox-workspace-rows.tsx";
+import { taskMentions } from "./task-mentions.ts";
 import type { MobileWorkspaceJoinTarget } from "./workspace-join-state.ts";
 import { mobileWorkspacesApi } from "./workspaces-api.ts";
 
@@ -27,6 +28,7 @@ export function useContainerInbox({
   now,
   activeContainer,
   onJoined,
+  onOpenTask,
   onOpenJoin,
   onRemoved,
 }: {
@@ -35,6 +37,7 @@ export function useContainerInbox({
   readonly now: number;
   readonly activeContainer: { readonly id: string; readonly name: string } | undefined;
   readonly onJoined: ((container: Workspace) => void) | undefined;
+  readonly onOpenTask?: WorkspaceInboxHandlers["onOpenTask"];
   readonly onOpenJoin: ((target: MobileWorkspaceJoinTarget) => void) | undefined;
   readonly onRemoved: ((containerName: string) => void) | undefined;
 }) {
@@ -74,6 +77,7 @@ export function useContainerInbox({
   }, [activeContainer, notifications, containers.data, containers.isFetching]);
   const handlers: WorkspaceInboxHandlers = {
     now,
+    onOpenTask,
     onOpenInvitation: (item) =>
       onOpenJoin?.({
         kind: "invitationId",
@@ -131,6 +135,7 @@ export function useContainerInbox({
 
   return {
     items,
+    mentions: taskMentions(inbox.data?.waiting ?? []),
     notifications,
     handlers,
     refetch: () => void inbox.refetch(),
