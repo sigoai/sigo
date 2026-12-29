@@ -4,7 +4,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { useIsNarrowDetail } from "../tasks/use-task-detail-layout.ts";
 import { useEarlierVersions } from "../workspaces/versions/use-earlier-versions.tsx";
 import { useVersionsEscape } from "../workspaces/versions/use-versions-escape.ts";
-import { useOpenLinkedComment } from "./document-comment-navigation.ts";
+import { useOpenLinkedComment, useDocumentReading } from "./document-comment-navigation.ts";
 import {
   DocumentCommentsContext,
   useDocumentComments,
@@ -41,6 +41,11 @@ export function DocumentVersions({
       authorId: document.lastEditedBy ?? document.createdBy,
     },
     now,
+  );
+  useDocumentReading(
+    document.id,
+    commentScope.sync,
+    enabled && !!session && comments.known && !history.preview,
   );
   const { setRoom } = history;
   useEffect(() => setRoom(session), [session, setRoom]);

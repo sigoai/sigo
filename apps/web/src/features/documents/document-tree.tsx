@@ -20,6 +20,7 @@ import { DocumentTreeRow } from "./document-tree-row.tsx";
 const DRAG_MIME_TYPE = "application/x-sigo-document-id";
 
 export interface DocumentTreeProps {
+  readonly unread?: ReadonlySet<string>;
   readonly nodes: readonly DocumentTreeNode[];
   readonly activeDocuments: readonly WorkspaceDocumentListItem[];
   readonly selectedDocumentId: string | null;
@@ -51,6 +52,7 @@ interface MenuState {
 }
 
 export function DocumentTree({
+  unread,
   nodes,
   activeDocuments,
   selectedDocumentId,
@@ -233,6 +235,7 @@ export function DocumentTree({
           const isDropRow = dropTarget?.targetId === node.document.id;
           return (
             <DocumentTreeRow
+              unread={unread?.has(node.document.id) ?? false}
               key={node.document.id}
               node={node}
               selected={!trashOpen && node.document.id === selectedDocumentId}

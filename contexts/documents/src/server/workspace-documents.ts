@@ -1,4 +1,4 @@
-import { announceSubjectTitle } from "@sigo/comments/server";
+import { announceSubjectTitle, followSubject } from "@sigo/comments/server";
 import type { SqliteExecutor } from "@sigo/sqlite-store";
 import {
   readActiveProject,
@@ -76,6 +76,11 @@ function readDocumentWithContent(tx: SqliteExecutor, id: string): WorkspaceDocum
     id,
   );
   return raw ? workspaceDocumentSchema.parse(raw) : null;
+}
+
+// Documents also run independently of the discussion module.
+function hasDiscussions(tx: SqliteExecutor): boolean {
+  return !!tx.get("SELECT 1 FROM sqlite_master WHERE name='comment_followers'");
 }
 
 function assertActiveProject(tx: SqliteExecutor, projectId: string): void {
@@ -172,6 +177,8 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
           now: ctx.now,
         });
         emitDocument(ctx, document);
+        if (hasDiscussions(ctx.tx))
+          followSubject(ctx, { kind: "document", id }, ctx.actorAccountId);
         return { document };
       },
       [MOVE_DOCUMENT_MUTATION]: (ctx, payload) => handleMoveDocument(ctx, payload),
@@ -349,7 +356,7 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
             document.id,
           );
           emitDocument(ctx, document);
-          if (nextTitle !== current.title)
+          if (nextTitle !== current.title && hasDiscussions(ctx.tx))
             announceSubjectTitle(ctx, { kind: "document", id: document.id });
         },
       },

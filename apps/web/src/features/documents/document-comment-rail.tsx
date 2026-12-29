@@ -17,6 +17,7 @@ import { useTaskThreadResolution } from "../tasks/use-task-thread-resolution.ts"
 import { useWorkspaceTasksSession } from "../tasks/workspace-tasks-sync-context.tsx";
 import { useDocumentCommentNavigation } from "./document-comment-navigation.ts";
 import type { DocumentComments, DocumentCard } from "./document-comments.ts";
+import { DocumentFollowButton } from "./document-follow-button.tsx";
 
 interface RailProps {
   comments: DocumentComments;
@@ -217,6 +218,7 @@ export function DocumentCommentRail({ comments, editor, ranges }: RailProps) {
               {resolved ? "Resolved" : "Open"}
             </button>
           ))}
+          <DocumentFollowButton documentId={comments.documentId} />
         </div>
         {!comments.cards.length && (
           <div className="mt-3 text-body text-fg-muted">

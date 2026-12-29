@@ -12,8 +12,10 @@ import type { WorkspaceProject } from "@sigo/workspaces/contract";
 
 import type { TaskBoardColumn } from "./task-board-projection.ts";
 import type { TaskLabelSection } from "./task-label-grouping.ts";
+import type { UpdateRow } from "./use-task-update-list.ts";
 
-export type VirtualListItem =
+export type VirtualListItem = TaskListItem | Extract<UpdateRow, { kind: "document" }>;
+type TaskListItem =
   | {
       readonly kind: "open-header";
       readonly group: TaskCategoryGroup;
@@ -42,7 +44,7 @@ export type VirtualListItem =
   | {
       readonly kind: "updates-header";
       readonly name: string;
-      readonly taskIds: readonly string[];
+      readonly count: number;
     }
   | ({
       readonly kind: "task";
@@ -87,6 +89,7 @@ export function flattenPropertyColumns(
 }
 
 export function virtualItemKey(item: VirtualListItem, index: number): string {
+  if (item.kind === "document") return item.update.id;
   if (item.kind === "task") return "task-" + taskOccurrence(item);
   if (item.kind === "label-header") return "label-" + (item.section.label?.id ?? "");
   if (item.kind === "property-header") return "property-" + item.column.id;
@@ -99,8 +102,8 @@ export function virtualItemKey(item: VirtualListItem, index: number): string {
 export function flattenGroups(
   groups: readonly TaskCategoryGroup[],
   expandedClosed: ReadonlySet<string>,
-): VirtualListItem[] {
-  const items: VirtualListItem[] = [];
+): TaskListItem[] {
+  const items: TaskListItem[] = [];
   for (const group of groups) {
     const expanded = !group.isClosed || expandedClosed.has(group.statusId);
     if (group.isClosed) items.push({ kind: "closed-header", group, expanded });

@@ -107,7 +107,9 @@ it("reads everything at once and takes it back", async () => {
     }),
   );
   expect(screen.getByRole("heading", { name: "Nothing new" })).toBeVisible();
-  expect(screen.getByText("Comments and changes on Tasks you follow show up here.")).toBeVisible();
+  expect(
+    screen.getByText("What is new on Tasks and Documents you follow shows up here."),
+  ).toBeVisible();
   expect(screen.queryByRole("button", { name: "Mark all as read" })).toBeNull();
   expect(tab(/^Updates$/)).toBeVisible();
 

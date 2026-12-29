@@ -42,7 +42,7 @@ export function useDocumentComments(scope: DocumentCommentScope, documentId: str
     () => documentCommentDrafts({ accountId, workspaceId, serviceOrigin }, documentId),
     [accountId, workspaceId, serviceOrigin, documentId],
   );
-  const { threads } = useStore(discussion, (state) => state);
+  const { threads, known } = useStore(discussion, (state) => state);
   const rows = useStore(anchors, (state) => state);
   const local = useStore(store, (state) => state);
   const [resolved, setResolved] = useState(false);
@@ -85,6 +85,7 @@ export function useDocumentComments(scope: DocumentCommentScope, documentId: str
   }
   return {
     now,
+    known,
     resolved,
     setResolved,
     threads,

@@ -16,6 +16,7 @@ import {
   useWorkspaceTasksSession,
 } from "../tasks/index.ts";
 import { DocumentBacklinks } from "./document-backlinks.tsx";
+import { useUnreadDocuments } from "./document-comment-navigation.ts";
 import {
   clearDocumentAutoFocusTitle,
   shouldAutoFocusDocumentTitle,
@@ -99,6 +100,7 @@ function WorkspaceDocumentsLoaded({
     setCollabPendingCount,
   } = useWorkspaceTasksSession();
   const syncProblem = useWorkspaceSyncProblem();
+  const unread = useUnreadDocuments(session);
   const documentsQuery = useWorkspaceDocuments(session);
   const allDocuments = documentsQuery.items;
   const active = activeDocuments(allDocuments);
@@ -326,6 +328,7 @@ function WorkspaceDocumentsLoaded({
   return (
     <div data-slot="workspace-documents-view" className="relative flex min-h-0 flex-1">
       <DocumentTree
+        unread={unread}
         nodes={treeNodes}
         activeDocuments={visibleDocuments}
         selectedDocumentId={

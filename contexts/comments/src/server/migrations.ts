@@ -63,5 +63,17 @@ export const COMMENT_MIGRATIONS: NamespaceMigrationSet = {
       },
     },
     { version: 2, name: "move_notifications_to_subjects", sql: NOTIFICATION_MIGRATION },
+    {
+      version: 3,
+      name: "follow_existing_documents",
+      sql: (tx) => {
+        // The Documents module is optional. New Documents register the creator on insertion.
+        if (!tx.get("SELECT 1 FROM sqlite_master WHERE name='documents'")) return "";
+        return `INSERT INTO comment_followers(subject_key,account_id,following)
+          SELECT 'document:' || d.id, r.account_id, 1 FROM documents d
+          JOIN ws_roster r ON r.account_id = d.created_by
+          WHERE true ON CONFLICT DO NOTHING;`;
+      },
+    },
   ],
 };

@@ -101,3 +101,39 @@ export function useDocumentCommentNavigation(
   }, [sync, update, onScreen, rail, cards]);
   return lit;
 }
+
+/** Ordinary updates are read on the page, even when the reader closed the rail.
+ * Mentions still wait for the actual comment to come into view. */
+export function useDocumentReading(
+  documentId: string,
+  sync: WorkspaceSyncSession,
+  enabled: boolean,
+) {
+  const onScreen = usePageOnScreen();
+  const updates = sync.getCollection(subjectUpdatesCollectionDescriptor);
+  const key = subjectKey({ kind: "document", id: documentId });
+  const update = useStore(updates, () => updates.get(key));
+  const through = useRef(0);
+  useEffect(() => {
+    if (
+      !enabled ||
+      !onScreen ||
+      !update ||
+      update.mentionedAt !== null ||
+      update.through <= through.current
+    )
+      return;
+    through.current = update.through;
+    void markUpdatesReadOptimistically(sync, [update]).confirmed.catch(() => undefined);
+  }, [enabled, onScreen, update, sync]);
+}
+
+export function useUnreadDocuments(sync: WorkspaceSyncSession) {
+  const updates = useStore(
+    sync.getCollection(subjectUpdatesCollectionDescriptor),
+    (state) => state,
+  );
+  return new Set(
+    updates.flatMap(({ subject }) => (subject.kind === "document" ? [subject.id] : [])),
+  );
+}

@@ -24,11 +24,13 @@ export function otherFollowers(
 
 /** Says whether the reader hears about a Task and changes it, and who else does (decision 0215). */
 export function TaskFollowButton({
+  document = false,
   followers,
   accountId,
   roster,
   onChange,
 }: {
+  readonly document?: boolean;
   readonly followers: FollowersState["accountIds"];
   readonly accountId: string;
   readonly roster: TaskActivityRoster;
@@ -58,7 +60,13 @@ export function TaskFollowButton({
           className="max-w-72"
         >
           <p className="m-0">
-            {following ? "You hear about this Task. Press to stop" : "Hear about this Task"}
+            {document
+              ? following
+                ? "You hear about new comments here. Press to stop"
+                : "Hear about new comments here"
+              : following
+                ? "You hear about this Task. Press to stop"
+                : "Hear about this Task"}
           </p>
           {others !== undefined && (
             <p className="m-0 text-fg-muted">
