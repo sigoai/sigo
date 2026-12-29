@@ -183,6 +183,17 @@ export {
   type ConnectorDecisionPayload,
 } from "./contract/tasks.ts";
 export {
+  attachmentParts,
+  attachmentSize,
+  cutAttachmentName,
+  pictureFact,
+  pictureSize,
+  skippedAttachmentLines,
+  type BotPicture,
+  type PictureSize,
+  type SkippedAttachmentLine,
+} from "./contract/attachment-view.ts";
+export {
   MAX_ATTACHMENT_BYTES,
   MAX_MESSAGE_ATTACHMENTS,
   SKIPPED_ATTACHMENT_REASONS,
