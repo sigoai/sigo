@@ -1,4 +1,5 @@
 use super::*;
+use crate::PlacePages;
 
 #[test]
 fn each_place_leads_back_to_the_page_it_was_left_on() {
@@ -361,4 +362,94 @@ fn a_page_that_the_app_returned_to_and_that_is_gone_leads_to_bots() {
     state.open_tab(id, "/?workspaces=w-2", None);
     let request = state.tab_requests[&tab].clone();
     assert_eq!(home(&mut state, &request).opening, None);
+}
+
+fn sign_in(state: &mut State, id: Option<&'static str>) -> Snapshot {
+    state.apply(Command::Account {
+        service_origin: "https://api.sigo.sh".into(),
+        id: id.map(AccountId::from_static),
+    });
+    state.settle().0
+}
+
+fn signed_out() -> State {
+    let origin = "https://api.sigo.sh".into();
+    let snapshot = Snapshot {
+        service_origin: origin,
+        ..Snapshot::default()
+    };
+    State::new(snapshot, PlacePagesStore::default())
+}
+
+#[test]
+fn a_page_of_one_account_is_neither_shown_nor_remembered_for_the_next() {
+    const PAY: &str = "/?workspaces=pay";
+    const IRIS: &str = "/?bot=iris&env=vps";
+    for signs_out_first in [true, false] {
+        for (tab, route) in [("workspaces", PAY), ("bot:iris", IRIS)] {
+            let mut state = signed_out();
+            sign_in(&mut state, Some("zoe"));
+            state.open_tab(tab.parse().ok(), route, None);
+            state.settle();
+            if signs_out_first {
+                let out = sign_in(&mut state, None);
+                assert_eq!(out.place_pages, PlacePages::default());
+            }
+            let next = sign_in(&mut state, Some("max"));
+            assert_eq!(next.place_pages, PlacePages::default(), "{route}");
+            assert_eq!(next.presentation, Presentation::Workbench, "{route}");
+            assert_eq!(next.opening, Some(Place::Bots), "where max begins");
+            assert_eq!(next.open_tabs, []);
+            assert_eq!(next.active_route, "/");
+        }
+    }
+}
+
+#[test]
+fn a_page_behind_the_one_in_front_does_not_come_back_for_the_next_account() {
+    let mut state = signed_out();
+    sign_in(&mut state, Some("zoe"));
+    state.open_tab("workspaces".parse().ok(), "/?workspaces=pay", None);
+    state.open_explainer_peek("/?explainers=e1", None);
+    state.settle();
+    let next = sign_in(&mut state, Some("max"));
+    assert_eq!((next.open_tabs, next.peek_tab_id), (Vec::new(), None));
+    assert_eq!(next.presentation, Presentation::Workbench);
+}
+
+#[test]
+fn signing_in_takes_along_what_was_open_and_an_account_finds_its_own_page_again() {
+    const IRIS: &str = "/?bot=iris&env=mac";
+    let mut state = signed_out();
+    state.open_tab("bot:iris".parse().ok(), IRIS, None);
+    state.settle();
+    let zoe = sign_in(&mut state, Some("zoe"));
+    assert_eq!(zoe.active_route, IRIS);
+    assert_eq!(zoe.presentation, Presentation::Page);
+    assert_eq!(zoe.place_pages.bots.as_deref(), Some(IRIS));
+
+    // The session ran out, and the same person signs in again.
+    sign_in(&mut state, None);
+    let again = sign_in(&mut state, Some("zoe"));
+    assert_eq!(again.active_route, IRIS);
+    assert_eq!(again.place_pages.bots.as_deref(), Some(IRIS));
+
+    // It is hers by now, not of who comes next.
+    assert_eq!(sign_in(&mut state, Some("max")).open_tabs, []);
+}
+
+#[test]
+fn a_page_reports_for_its_own_account_until_it_is_replaced() {
+    let owner = |snapshot: Snapshot| snapshot.page_account.map(|it| it.account_id.to_string());
+    let mut state = signed_out();
+    sign_in(&mut state, Some("zoe"));
+    state.transition(None, WebHostEvent::Demanded);
+    state.transition(None, WebHostEvent::BridgeReady);
+    assert_eq!(owner(state.settle().0).as_deref(), Some("zoe"));
+    assert_eq!(
+        owner(sign_in(&mut state, Some("max"))).as_deref(),
+        Some("zoe")
+    );
+    state.transition(None, WebHostEvent::Replaced);
+    assert_eq!(owner(state.settle().0).as_deref(), Some("max"));
 }

@@ -1,5 +1,6 @@
 use crate::{
     PageZoom, PageZoomLevel, Presentation, Snapshot, Tab, WebHost, WebHostEffect, WebHostEvent,
+    WebHostPhase,
     place_pages::{Place, PlacePagesStore},
     routes::{
         bot_of_route, is_dialog_route, normalize_web_route, settings_section_of, title_for_route,
@@ -7,8 +8,8 @@ use crate::{
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STD};
 use sigo_account_client::{
-    BridgeDensityPreference, BridgeOutgoing, BridgeRightPanel, BridgeThemePreference,
-    encode_bridge_outgoing, encode_connector_sign_in_returned,
+    AccountIdentity, BridgeDensityPreference, BridgeOutgoing, BridgeRightPanel,
+    BridgeThemePreference, encode_bridge_outgoing, encode_connector_sign_in_returned,
 };
 use sigo_types::id::{AccountId, BotId, OperationId, TabId};
 use sigo_types::secret::SecretString;
@@ -130,8 +131,9 @@ pub(crate) struct State {
     pending_outgoing: VecDeque<String>,
     pending_palette_search: Option<String>,
     place_pages: PlacePagesStore,
-    /// The navigation that was in front when the account signed out: it is still a page of theirs.
-    signed_out_at: Option<u64>,
+    /// The account that each page was opened in, for those opened while signed in. A page stays
+    /// theirs after they signed out.
+    owners: HashMap<TabId, AccountIdentity>,
     /// The navigation after which the last Place is to be opened: the start, then nothing.
     opening_at: Option<u64>,
     /// The navigation that returned to a page of an earlier run, which may be gone.
@@ -163,7 +165,7 @@ impl State {
             pending_outgoing: VecDeque::new(),
             pending_palette_search: None,
             place_pages,
-            signed_out_at: None,
+            owners: HashMap::new(),
             opening_at: Some(0),
             returned_at: None,
             next_tab_seq: 1,
@@ -177,6 +179,11 @@ impl State {
         self.settle_right_panel();
         self.settle_place_pages();
         self.snapshot.host = self.host.phase();
+        if self.snapshot.host == WebHostPhase::Dormant
+            || self.snapshot.host_generation != self.host.generation()
+        {
+            self.snapshot.page_account = self.snapshot.account();
+        }
         self.snapshot.host_generation = self.host.generation();
         self.snapshot.focus_ready = self.focus_request == Some(WebFocusRequest::Ready);
         if self.host.is_ready() && self.snapshot.presentation.shows_web() {
@@ -252,6 +259,7 @@ impl State {
 
     fn forget_tab(&mut self, tab_id: TabId) {
         self.tab_requests.remove(&tab_id);
+        self.owners.remove(&tab_id);
         self.visits
             .retain(|visit| !matches!(visit, Destination::WebTab(id) if id == &tab_id));
         self.enqueue(&BridgeOutgoing::CloseWebTab {
@@ -271,6 +279,14 @@ impl State {
     fn visit(&mut self, destination: Destination) {
         self.visits.retain(|previous| previous != &destination);
         self.visits.push_back(destination);
+    }
+
+    /// The page of `tab_id` is opened now, by who uses the app now.
+    fn own(&mut self, tab_id: &TabId) {
+        match self.snapshot.account() {
+            Some(account) => self.owners.insert(tab_id.clone(), account),
+            None => self.owners.remove(tab_id),
+        };
     }
 
     fn select_page(&mut self, tab_id: &TabId, route: &str, title: &str) {
@@ -300,8 +316,42 @@ impl State {
         };
     }
 
+    /// Whether the page in front was opened by who uses the app now.
+    fn front_is_of_account(&self) -> bool {
+        let tab = self.snapshot.active_tab_id.as_ref();
+        tab.and_then(|tab| self.owners.get(tab)) == self.snapshot.account().as_ref()
+    }
+
+    /// Closes the pages that another account opened, and keeps those opened while signed out:
+    /// signing in loses nothing. What was in front gives way to where `account` was left.
+    fn adopt_pages(&mut self, account: &AccountIdentity) {
+        let other =
+            |state: &Self, tab: &TabId| state.owners.get(tab).is_some_and(|owner| owner != account);
+        let front = match self.snapshot.presentation {
+            Presentation::Workbench => None,
+            Presentation::Page => self.snapshot.active_tab_id.clone(),
+            Presentation::Peek => self.snapshot.peek_tab_id.clone(),
+        };
+        let leaves = front.is_some_and(|tab| other(self, &tab));
+        if leaves {
+            self.reveal_workbench();
+            self.opening_at = Some(self.snapshot.navigation_epoch);
+        }
+        for tab in self.snapshot.open_tabs.clone() {
+            if other(self, &tab.tab_id) {
+                self.close_tab(&tab.tab_id);
+            } else {
+                self.owners.insert(tab.tab_id, account.clone());
+            }
+        }
+        if let Some(peek) = self.snapshot.peek_tab_id.clone() {
+            self.owners.insert(peek, account.clone());
+        }
+    }
+
     /// Remembers the page in front for its Place.
     fn settle_place_pages(&mut self) {
+        let theirs = self.front_is_of_account();
         let snap = &mut self.snapshot;
         let account = snap.account_id.as_ref();
         let last = self.place_pages.last(&snap.service_origin, account);
@@ -311,11 +361,7 @@ impl State {
             self.opening_at = None;
         }
         let in_front = match snap.presentation {
-            Presentation::Page
-                if !snap.dialog && self.signed_out_at != Some(snap.navigation_epoch) =>
-            {
-                Some(Some(snap.active_route.as_str()))
-            }
+            Presentation::Page if !snap.dialog && theirs => Some(Some(snap.active_route.as_str())),
             Presentation::Workbench if !opening => Some(None),
             _ => None,
         };
@@ -341,7 +387,14 @@ impl State {
     }
 
     fn change_account(&mut self, service_origin: String, id: Option<AccountId>) {
-        if self.snapshot.account_id != id {
+        let next = id.clone().map(|account_id| AccountIdentity {
+            service_origin: service_origin.clone(),
+            account_id,
+        });
+        if self.snapshot.account() != next {
+            if let Some(account) = &next {
+                self.adopt_pages(account);
+            }
             self.pending_palette_search = None;
             self.pending_outgoing.clear();
             let forgot = self
@@ -352,7 +405,6 @@ impl State {
             let kept = id
                 .as_ref()
                 .is_some_and(|account| self.place_pages.sign_in(&service_origin, account));
-            self.signed_out_at = id.is_none().then_some(self.snapshot.navigation_epoch);
             if forgot || kept {
                 let saved = Effect::SavePlacePages(self.place_pages.clone());
                 self.effects.push(saved);
@@ -448,6 +500,7 @@ impl State {
             self.effects.push(Effect::PicturePage);
         }
         self.dismiss_peek();
+        self.own(&tid);
         self.select_page(&tid, &normalized_route, &title);
         self.returned_at = returned.then_some(self.snapshot.navigation_epoch);
         self.navigate(tid, normalized_route, false);
@@ -548,6 +601,7 @@ impl State {
         self.snapshot.peek_tab_id = Some(peek_tab_id.clone());
         self.snapshot.peek_route.clone_from(&normalized);
         self.snapshot.peek_title = peek_title;
+        self.own(&peek_tab_id);
         self.navigate(peek_tab_id, normalized, true);
     }
 

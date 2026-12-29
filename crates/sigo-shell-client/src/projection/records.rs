@@ -9,6 +9,7 @@ impl ComputerRecord {
     pub(super) fn new(meta: ComputerMetadataInput) -> Self {
         Self {
             meta,
+            listed: false,
             meta_before_offline: None,
             directory: None,
             machines: BTreeMap::new(),

@@ -572,7 +572,10 @@ mod tests {
             computers.clone(),
         );
         let state = projection.workbench();
-        state.set_shell_flags("connected", true, false);
+        state.set_account(Some(sigo_service_client::AccountIdentity {
+            service_origin: "https://api.sigo.sh".into(),
+            account_id: "zoe".parse().unwrap(),
+        }));
         state.upsert_computer(sigo_shell_client::ComputerMetadataInput {
             environment_id: "env".parse().unwrap(),
             is_self: true,

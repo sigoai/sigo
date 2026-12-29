@@ -53,7 +53,7 @@ fn new_bot_route(state: &ProjectionState) -> String {
 
 /// Bots need no account on this computer. An account adds those of the other ones.
 pub(super) const fn shows_bots(state: &ProjectionState, record: &ComputerRecord) -> bool {
-    state.signed_in || record.meta.is_self
+    state.account.is_some() || record.meta.is_self
 }
 
 /// Web surface route of the Bot that a Computer offers before it has one.
@@ -199,7 +199,7 @@ pub(super) fn project_sidebar_bots(
         }
     }
 
-    let workspaces = if state.signed_in {
+    let workspaces = if state.account.is_some() {
         state.workspaces.clone()
     } else {
         Vec::new()
@@ -215,7 +215,7 @@ pub(super) fn project_sidebar_bots(
         .collect();
 
     let slice = SidebarBotsSlice {
-        signed_in: state.signed_in,
+        signed_in: state.account.is_some(),
         problem: own_problem(state, Feature::Bots),
         first_bot: first_bot.filter(|_| bots.is_empty()),
         bots,
@@ -236,6 +236,13 @@ mod bots_projection_tests {
         WorkbenchProjection,
     };
     use super::*;
+
+    fn zoe() -> sigo_service_client::AccountIdentity {
+        sigo_service_client::AccountIdentity {
+            service_origin: "https://api.sigo.sh".into(),
+            account_id: "zoe".parse().unwrap(),
+        }
+    }
     use crate::BotAsks;
     use crate::slices::{ComputerFilter, InboxTarget};
     use sigo_environment_client::{
@@ -254,10 +261,7 @@ mod bots_projection_tests {
     #[test]
     fn signed_out_lists_the_bots_of_this_computer_alone() {
         let proj = WorkbenchProjection::new();
-        for (id, is_self, bot, name) in [
-            ("env-local", true, "bot-1", "Iris"),
-            ("env-remote", false, "bot-9", "Nova"),
-        ] {
+        let list = |id: &str, is_self, bot: &str, name: &str| {
             let environment_id: EnvironmentId = id.parse().unwrap();
             proj.upsert_computer(ComputerMetadataInput {
                 name: id.into(),
@@ -279,7 +283,9 @@ mod bots_projection_tests {
                     since: 0,
                 }],
             );
-        }
+        };
+        list("env-local", true, "bot-1", "Iris");
+        list("env-remote", false, "bot-9", "Nova");
         let sidebar = || {
             let bots = proj.sidebar_bots().bots;
             bots.into_iter().map(|bot| bot.name).collect::<Vec<_>>()
@@ -293,11 +299,13 @@ mod bots_projection_tests {
         assert_eq!(palette(), ["Iris"]);
         assert_eq!(proj.waiting().counts.bots, 1);
 
-        proj.set_shell_flags("connected", true, false);
+        // The account lists the other computers again.
+        proj.set_account(Some(zoe()));
+        list("env-remote", false, "bot-9", "Nova");
         assert_eq!(sidebar(), ["Iris", "Nova"]);
         assert_eq!(proj.waiting().counts.bots, 2);
 
-        proj.set_shell_flags("connected", false, false);
+        proj.set_account(None);
         assert_eq!(sidebar(), ["Iris"]);
         assert_eq!(palette(), ["Iris"]);
         assert_eq!(proj.waiting().counts.bots, 1);
@@ -335,13 +343,19 @@ mod bots_projection_tests {
                 since: 0,
             }],
         );
-        proj.set_workspaces(vec![SidebarWorkspaceItemSlice {
-            workspace_id: "ws-1".parse().unwrap(),
-            name: "Payments".into(),
-            tone: 1,
-            shared: true,
-            route: "/?workspaces=ws-1".into(),
-        }]);
+        let workspaces = || {
+            proj.set_workspaces(
+                &zoe(),
+                vec![SidebarWorkspaceItemSlice {
+                    workspace_id: "ws-1".parse().unwrap(),
+                    name: "Payments".into(),
+                    tone: 1,
+                    shared: true,
+                    route: "/?workspaces=ws-1".into(),
+                }],
+            );
+        };
+        workspaces();
 
         // Signed out: Workspaces and Explainers stay hidden.
         let out = proj.sidebar_bots();
@@ -350,7 +364,8 @@ mod bots_projection_tests {
         assert!(!out.explainers_available);
 
         // Sign in (before SPA is ready): Workspaces appear immediately; Explainers stays hidden.
-        proj.set_shell_flags("connected", true, false);
+        proj.set_account(Some(zoe()));
+        workspaces();
         let signed = proj.sidebar_bots();
         assert!(signed.signed_in);
         let lines: Vec<_> = signed
@@ -418,31 +433,34 @@ mod bots_projection_tests {
         assert_eq!(proj.palette_index().bots.len(), 3);
 
         // Bridge pushes Explainers summary and Web palette results.
-        proj.set_explainers_available(true);
+        proj.set_explainers_available(Some(&zoe()), true);
         assert!(proj.sidebar_bots().explainers_available);
 
-        proj.set_web_palette_results(vec![PaletteWebResultItem {
-            kind: "explainer".into(),
-            id: "exp-1".parse().unwrap(),
-            title: "How auth works".into(),
-            subtitle: "Explainer".into(),
-            route: "/?explainers=exp-1".into(),
-            workspace_id: None,
-            workspace_name: String::new(),
-            unread: true,
-        }]);
+        proj.set_web_palette_results(
+            Some(&zoe()),
+            vec![PaletteWebResultItem {
+                kind: "explainer".into(),
+                id: "exp-1".parse().unwrap(),
+                title: "How auth works".into(),
+                subtitle: "Explainer".into(),
+                route: "/?explainers=exp-1".into(),
+                workspace_id: None,
+                workspace_name: String::new(),
+                unread: true,
+            }],
+        );
         assert_eq!(proj.palette_index().web_results.len(), 1);
 
         // Zero-notification deduplication on identical update.
         let before = proj.sidebar_bots_notifications();
-        proj.set_explainers_available(true);
+        proj.set_explainers_available(Some(&zoe()), true);
         assert_eq!(proj.sidebar_bots_notifications(), before);
     }
 
     #[test]
     fn local_offline_bot_shows_offline_computer_and_queue_count() {
         let proj = WorkbenchProjection::new();
-        proj.set_shell_flags("connected", true, false);
+        proj.set_account(Some(zoe()));
         proj.upsert_computer(ComputerMetadataInput {
             environment_id: "env-local".parse().unwrap(),
             name: "MacBook Pro".into(),
@@ -484,7 +502,7 @@ mod bots_projection_tests {
                 ..ComputerMetadataInput::new(id.clone())
             });
         };
-        proj.set_shell_flags("connected", true, false);
+        proj.set_account(Some(zoe()));
         add(&local, true);
         assert_eq!(shown(), None, "one Computer needs no filter");
 
@@ -506,14 +524,14 @@ mod bots_projection_tests {
         proj.set_computer_filter(ComputerFilter::All);
         assert_eq!(shown(), None);
         proj.set_computer_filter(ComputerFilter::This);
-        proj.set_shell_flags("connected", false, false);
+        proj.set_account(None);
         assert_eq!(shown(), None, "signed out there is no filter");
     }
 
     #[test]
     fn bots_of_every_computer_are_listed_until_the_computer_leaves() {
         let proj = WorkbenchProjection::new();
-        proj.set_shell_flags("connected", true, false);
+        proj.set_account(Some(zoe()));
         for (id, is_self) in [("env-other", false), ("env-local", true)] {
             proj.upsert_computer(ComputerMetadataInput {
                 environment_id: id.parse().unwrap(),

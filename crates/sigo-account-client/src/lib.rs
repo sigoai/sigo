@@ -49,4 +49,4 @@ pub use crate::ports::{
 pub use crate::sensitive::{
     SensitiveAction, SensitiveActionResult, build_confirmation_prompt, validate_sensitive_action,
 };
-pub use sigo_service_client::WorkspaceInbox;
+pub use sigo_service_client::{AccountIdentity, WorkspaceInbox};

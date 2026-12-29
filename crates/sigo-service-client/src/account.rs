@@ -12,6 +12,13 @@ use crate::ServiceClient;
 use crate::error::{ServiceError, ServiceResult};
 use crate::origin::ServiceOrigin;
 
+/// Who is signed in, and on which Service. What one account lists never shows under another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountIdentity {
+    pub service_origin: String,
+    pub account_id: AccountId,
+}
+
 pub const SERVICE_METADATA_PATH: &str = "/.well-known/sigo";
 pub const SERVICE_METADATA_VERSION: u32 = 2;
 pub(crate) const ACCOUNT_AUTH_PATH: &str = "/api/auth";

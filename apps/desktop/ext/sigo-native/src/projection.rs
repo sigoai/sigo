@@ -4,27 +4,27 @@
 //! Adapts `sigo-shell-client`'s `PartialEq` slices into view models published via
 //! equality-checked NSH `signal<T: PartialEq>` (`set`, never `global::<T>()` or `update`).
 
-use crate::bindings::account::snapshot::AccountStatus;
 use crate::bindings::labels::{AgentLabel, DisplayDensity, PreferredScheme, ResolvedScheme};
 pub use crate::bindings::projection::snapshot::*;
 use nsh_core::prelude::PropEnum;
 
-use crate::bindings::account::snapshot::AccountSnapshot;
 use crate::state::{PaneSummarySnapshot, ShellConnectionSnapshot, ShellWindowSnapshot};
 use sigo_environment_client::PowerEventStream;
+use sigo_service_client::{AccountIdentity, ServiceOrigin};
 use sigo_shell_client::projection_driver::{
-    PaneInput, ProjectionDriver, ProjectionSources, ShellInput, ShellSource,
+    AccountSessions, PaneInput, ProjectionDriver, ProjectionSources, ShellInput, ShellSource,
 };
 use sigo_shell_client::{
     FeatureProblem, InboxTarget, LocalTaskTarget, PaneRuntimeInput, TerminalTarget,
     WorkbenchProjection,
 };
-use sigo_types::BoxFuture;
+use sigo_types::{BoxFuture, secret::SecretString};
+use std::sync::Arc;
 use tokio::sync::watch;
 
 use crate::account::AccountController;
 use crate::computer_watch::ComputerWatch;
-use crate::computers::ComputersManager;
+use crate::computers::{AccountUpdates, ComputersManager, account_view};
 use crate::explainer_ready::ExplainerReadyController;
 use crate::layout::{LayoutController, PaneSplitVm};
 use crate::runtime::ShellRuntime;
@@ -752,12 +752,12 @@ impl ShellProjectionController {
     ) {
         let sources = ProjectionSources {
             shell: Box::new(DesktopShell {
-                account: self.account.clone(),
-                account_rx: self.account.subscribe(),
                 window: self.store.subscribe_window(),
                 connection: self.store.subscribe_connection(),
                 panes: self.store.subscribe_panes(),
             }),
+            account: Box::new(AccountUpdates(self.account.subscribe())),
+            sessions: Arc::new(DesktopSessions(self.account.clone())),
             computers: self.computers.client.subscribe(),
             scene: self.layout.subscribe_scene(),
             front: self.workbench.subscribe_connected_core(),
@@ -798,8 +798,6 @@ impl ShellProjectionController {
 }
 
 struct DesktopShell {
-    account: AccountController,
-    account_rx: watch::Receiver<AccountSnapshot>,
     window: watch::Receiver<ShellWindowSnapshot>,
     connection: watch::Receiver<ShellConnectionSnapshot>,
     panes: watch::Receiver<Vec<PaneSummarySnapshot>>,
@@ -814,7 +812,6 @@ impl ShellSource for DesktopShell {
                 .connection_state
                 .js_name()
                 .to_owned(),
-            signed_in: self.account_rx.borrow_and_update().phase == AccountStatus::SignedIn,
             reduced_motion: self.window.borrow_and_update().reduced_motion,
             panes: self
                 .panes
@@ -845,24 +842,27 @@ impl ShellSource for DesktopShell {
                 res = self.window.changed() => res.is_ok(),
                 res = self.connection.changed() => res.is_ok(),
                 res = self.panes.changed() => res.is_ok(),
-                res = self.account_rx.changed() => res.is_ok(),
             }
         })
     }
+}
 
-    fn workspace_session(
-        &self,
-    ) -> BoxFuture<
-        '_,
-        Option<(
-            sigo_service_client::ServiceOrigin,
-            sigo_types::secret::SecretString,
-        )>,
-    > {
+struct DesktopSessions(AccountController);
+
+impl AccountSessions for DesktopSessions {
+    fn session<'a>(
+        &'a self,
+        account: &'a AccountIdentity,
+    ) -> BoxFuture<'a, Option<(ServiceOrigin, SecretString)>> {
         Box::pin(async move {
-            let origin = self.account.service_origin();
-            let bearer = self.account.session_bearer().await.ok()?;
-            Some((origin, bearer))
+            let signed_in =
+                || account_view(&self.0.snapshot()).identity().as_ref() == Some(account);
+            if !signed_in() {
+                return None;
+            }
+            let origin = self.0.service_origin();
+            let bearer = self.0.session_bearer().await.ok()?;
+            signed_in().then_some((origin, bearer))
         })
     }
 }

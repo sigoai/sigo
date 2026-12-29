@@ -28,6 +28,13 @@ use sigo_shell_client::{
 use sigo_types::BoxFuture;
 use tokio_util::sync::CancellationToken;
 
+fn zoe() -> sigo_service_client::AccountIdentity {
+    sigo_service_client::AccountIdentity {
+        service_origin: "https://api.sigo.sh".into(),
+        account_id: "zoe".parse().unwrap(),
+    }
+}
+
 fn empty_layout_scene(core_id: &str, spaces: Vec<SpaceModel>) -> LayoutSceneView {
     let active_space_id = spaces.first().map(|s| s.id.clone());
     let active_tab_id = spaces
@@ -2016,7 +2023,7 @@ fn conversation_target(bot_id: &str, task_id: &str) -> InboxTarget {
 /// Signed-in projection with one local Computer.
 fn local_projection() -> WorkbenchProjection {
     let projection = WorkbenchProjection::new();
-    projection.set_shell_flags("connected", true, false);
+    projection.set_account(Some(zoe()));
     projection.upsert_computer(online_computer("env-local", "MacBook Pro", true));
     projection
 }

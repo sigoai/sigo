@@ -118,6 +118,7 @@ impl ComputersManager {
                 return Ok(self.snapshot());
             }
             state.listing = ComputerListing::Listed;
+            state.account = account.identity();
             state.quota = listed.quota;
 
             let shows_development = state.shows_development;

@@ -325,9 +325,16 @@ fn workspace_inbox(workspaces: &[Workspace]) -> WorkspaceInbox {
     inbox
 }
 
+fn zoe() -> sigo_service_client::AccountIdentity {
+    sigo_service_client::AccountIdentity {
+        service_origin: "https://api.sigo.sh".into(),
+        account_id: "zoe".parse().unwrap(),
+    }
+}
+
 fn projection_of(scenario: &Scenario, now: u64) -> WorkbenchProjection {
     let projection = WorkbenchProjection::new();
-    projection.set_shell_flags("connected", true, false);
+    projection.set_account(Some(zoe()));
     for (index, computer) in scenario.computers.iter().enumerate() {
         let id: EnvironmentId = computer.id.parse().unwrap();
         projection.upsert_computer(ComputerMetadataInput {
@@ -365,7 +372,7 @@ fn projection_of(scenario: &Scenario, now: u64) -> WorkbenchProjection {
             .collect();
         projection.set_bot_asks(&id, asks);
     }
-    projection.set_workspace_inbox(workspace_inbox(&scenario.workspaces));
+    projection.set_workspace_inbox(&zoe(), workspace_inbox(&scenario.workspaces));
     projection.flush_coalesced(now);
     projection
 }
@@ -508,7 +515,7 @@ fn the_only_agent_that_waits_is_not_next_while_it_is_in_front() {
 fn signing_out_empties_workspaces_and_nothing_else() {
     let projection = every_kind();
     let before = projection.waiting().counts;
-    projection.set_shell_flags("connected", false, false);
+    projection.set_account(None);
     assert_eq!(
         projection.waiting().counts,
         PlaceCounts {
@@ -517,8 +524,8 @@ fn signing_out_empties_workspaces_and_nothing_else() {
         }
     );
     // A late answer or report reaches neither the signed-out window nor the next account.
-    projection.report_workspace_inbox(workspace_inbox(&table().scenarios[1].workspaces));
-    projection.set_shell_flags("connected", true, false);
+    projection.report_workspace_inbox(&zoe(), workspace_inbox(&table().scenarios[1].workspaces));
+    projection.set_account(Some(zoe()));
     assert_eq!(projection.waiting().counts.workspaces, 0);
     assert_eq!(projection.waiting().counts.bots, before.bots);
 }

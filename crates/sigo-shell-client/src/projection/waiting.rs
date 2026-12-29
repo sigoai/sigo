@@ -6,7 +6,7 @@ use sigo_environment_client::{
     BotCardAskInfo, BotSummaryInfo, BotWorkInfo, LocalTaskDecisionsInfo, LocalTaskInboxEntryInfo,
     LocalTaskWaitKind, OperationApprovalStateKind,
 };
-use sigo_service_client::WorkspaceInbox;
+use sigo_service_client::{AccountIdentity, WorkspaceInbox};
 use sigo_types::id::{BotId, DeviceId, EnvironmentId};
 
 use super::bots::shows_bots;
@@ -53,7 +53,7 @@ pub(super) fn project_waiting(state: &ProjectionState) -> WaitingSlice {
         let asks = asks_of_bots(state, environment_id, record);
         things.extend(asks.into_iter().map(|ask| ask.thing));
     }
-    if state.signed_in {
+    if state.account.is_some() {
         workspace_things(&state.workspace_inbox, &mut things);
     }
     let last = state
@@ -341,12 +341,12 @@ impl WorkbenchProjection {
         }
     }
 
-    /// What waits in the Workspaces of the account, all of it. Nothing does while signed out, so a
-    /// late answer cannot reach the next account. Returns whether an account takes it.
-    pub fn set_workspace_inbox(&self, inbox: WorkspaceInbox) -> bool {
+    /// What waits in the Workspaces of `account`, all of it. A late answer cannot reach the next
+    /// account. Returns whether it was taken.
+    pub fn set_workspace_inbox(&self, account: &AccountIdentity, inbox: WorkspaceInbox) -> bool {
         {
             let mut state = self.lock_state();
-            if !state.signed_in {
+            if state.account.as_ref() != Some(account) {
                 return false;
             }
             if state.workspace_inbox == inbox {
@@ -359,8 +359,8 @@ impl WorkbenchProjection {
     }
 
     /// The same from the Web surface, which knows the open Workspace before the Service sums it up.
-    pub fn report_workspace_inbox(&self, inbox: WorkspaceInbox) {
-        if self.set_workspace_inbox(inbox) {
+    pub fn report_workspace_inbox(&self, account: &AccountIdentity, inbox: WorkspaceInbox) {
+        if self.set_workspace_inbox(account, inbox) {
             self.inner.workspaces_reported.notify_one();
             self.workspaces_changed();
         }
