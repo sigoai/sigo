@@ -29,6 +29,7 @@ sigo-git.workspace = true
 sigo-inbox.workspace = true
 sigo-platform = { workspace = true, features = [
   "private-file",
+  "local-time",
   "worker",
   "digest",
   "host",

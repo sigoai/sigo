@@ -396,6 +396,12 @@ enum WorkspaceCommand {
         #[arg(long)]
         web: bool,
     },
+    /// Check live recovery progress and the entire affected time range.
+    Recovery {
+        workspace_arg: Option<String>,
+        #[arg(long)]
+        workspace: Option<String>,
+    },
     /// Review paused changes and uncertain outcomes in all your Workspaces.
     ///
     /// Check the current data and external effects before repeating any change.

@@ -624,13 +624,22 @@ impl ServiceClient {
         bearer: &str,
         workspace_id: &WorkspaceId,
     ) -> ServiceResult<i64> {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Status {
-            version: u32,
-            phase: String,
-            recovery_generation: i64,
+        let status = self.workspace_recovery(bearer, workspace_id).await?;
+        if status.phase != "open" {
+            return Err(ServiceError::Status {
+                status: 503,
+                code: Some("workspace_recovering".into()),
+                message: Some("Workspace recovery is in progress. Retry later.".into()),
+            });
         }
+        Ok(status.recovery_generation)
+    }
+
+    pub async fn workspace_recovery(
+        &self,
+        bearer: &str,
+        workspace_id: &WorkspaceId,
+    ) -> ServiceResult<WorkspaceRecoveryStatus> {
         let url = self.endpoint(&format!("{WORKSPACES_PATH}/{workspace_id}/recovery"))?;
         let response = self.http().get(url).bearer_auth(bearer).send().await?;
         match response.status().as_u16() {
@@ -656,21 +665,25 @@ impl ServiceClient {
             }
             _ => {}
         }
-        let status: Status = parse_rest_response(response).await?;
-        if status.version != 1 || !(1..=9_007_199_254_740_991).contains(&status.recovery_generation)
+        let status: WorkspaceRecoveryStatus = parse_rest_response(response).await?;
+        if status.version != 1
+            || !matches!(
+                status.phase.as_str(),
+                "freezing" | "frozen" | "smoke" | "open"
+            )
+            || status.timeline.as_ref().is_some_and(|t| {
+                t.point_at < 0
+                    || t.point_at > t.frozen_at
+                    || t.frozen_at > t.updated_at
+                    || t.updated_at > 8_640_000_000_000_000
+            })
+            || !(1..=9_007_199_254_740_991).contains(&status.recovery_generation)
         {
-            return Err(ServiceError::Protocol(
-                "Unknown Workspace recovery status. Update Sigo.".into(),
-            ));
-        }
-        if status.phase != "open" {
-            return Err(ServiceError::Status {
-                status: 503,
-                code: Some("workspace_recovering".into()),
-                message: Some("Workspace recovery is in progress. Retry later.".into()),
+            return Err(ServiceError::SyncContractMismatch {
+                required_version: None,
             });
         }
-        Ok(status.recovery_generation)
+        Ok(status)
     }
 
     /// Posts one sync RPC call with this build's contract version, and recognizes its refusal.
@@ -1127,4 +1140,22 @@ impl WorkspaceSyncStream {
         .await;
         Ok(())
     }
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceRecoveryStatus {
+    pub version: u32,
+    pub phase: String,
+    pub recovery_generation: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timeline: Option<RecoveryTimeline>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryTimeline {
+    pub point_at: i64,
+    pub frozen_at: i64,
+    pub updated_at: i64,
 }

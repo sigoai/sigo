@@ -14,7 +14,7 @@ import type {
   SyncStoragePort,
 } from "@sigo/sync-client";
 
-import type { WorkspaceRole } from "../contract.ts";
+import type { WorkspaceRole, WorkspaceRecoveryStatus } from "../contract.ts";
 import type {
   WorkspaceChangeRecord,
   WorkspaceMutateInput,
@@ -80,6 +80,7 @@ export interface WorkspaceSyncOutboxPort {
 }
 
 export interface OpenWorkspaceSyncSessionOptions {
+  readonly onRecoveryStatus?: (status: WorkspaceRecoveryStatus) => void;
   readonly onRecoveryGenerationChanged?: ((generation: number) => void) | undefined;
   readonly workspaceId: string;
   readonly serviceOrigin: string;

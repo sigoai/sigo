@@ -16,6 +16,7 @@ import {
 import { afterEach, expect, test } from "vitest";
 import { z } from "zod";
 
+import { writeRecoveryNotice } from "../src/workspace-recovery-notice.ts";
 import { createTestAccount } from "./accounts.ts";
 import { grantRpc } from "./grant-fixtures.ts";
 import { startService, type TestService } from "./service.ts";
@@ -267,4 +268,40 @@ test("an unresolved admission survives restart without automatic release", async
   } finally {
     rmSync(persistRoot, { recursive: true, force: true });
   }
+});
+
+test("only current members see the entire three-day incident window for this operation", async () => {
+  service = await startService();
+  const db = await service.d1();
+  const owner = await createTestAccount(db);
+  const other = await createTestAccount(db);
+  const workspaceId = String((await createWorkspace(service, owner)).id);
+  const site = service;
+  const request = (token: string) =>
+    site.fetch("/v1/workspaces/" + workspaceId + "/recovery", {
+      headers: { Authorization: "Bearer " + token },
+    });
+  const operationId = crypto.randomUUID();
+  await grantRpc(db, workspaceId, "recovery", {
+    subject: JSON.stringify({
+      type: "freeze",
+      operationId,
+      bindingId: workspaceId,
+      recoveryGeneration: 1,
+    }),
+  });
+  const pointAt = Date.UTC(2026, 11, 21, 11);
+  const frozenAt = Date.UTC(2026, 11, 24, 11);
+  const timeline = { pointAt, frozenAt, updatedAt: frozenAt };
+  await writeRecoveryNotice(db, { workspaceId, operationId, recoveryGeneration: 2, ...timeline });
+  expect((await request(other.sessionToken)).status).toBe(404);
+  expect(await (await request(owner.sessionToken)).json()).toEqual({
+    version: 1,
+    phase: "freezing",
+    recoveryGeneration: 1,
+    timeline,
+  });
+  const earlier = { ...timeline, pointAt: pointAt - 60_000 };
+  await writeRecoveryNotice(db, { workspaceId, operationId, recoveryGeneration: 3, ...earlier });
+  expect(await (await request(owner.sessionToken)).json()).toMatchObject({ timeline: earlier });
 });

@@ -14,6 +14,7 @@ import {
   clearWorkspaceTaskCommentDrafts,
 } from "./task-comment-drafts.ts";
 import { clearDescriptionConversionIntents } from "./task-description-conversion-storage.ts";
+import { recoveryPrefix } from "./workspace-recovery-floor.ts";
 
 // Per-Workspace New Task draft & Workspace summary metadata persistence on this device (Decision 0124, SIGO-653, SIGO-656).
 // Stored in browser `localStorage` under `sigo:new-task-draft:v1:*`, `sigo:workspace-sync-index:v1:*`, and
@@ -134,6 +135,7 @@ export function clearNewTaskDraft(
 }
 
 export function clearWorkspaceTaskDrafts(serviceOrigin: string, workspaceId: string): void {
+  clearTaskDraftsByPrefix(recoveryPrefix(serviceOrigin, workspaceId));
   clearDescriptionConversionIntents(serviceOrigin, workspaceId);
   clearWorkspaceTaskCommentDrafts(serviceOrigin, workspaceId);
   clearNewTaskDraft(serviceOrigin, workspaceId);
@@ -142,6 +144,7 @@ export function clearWorkspaceTaskDrafts(serviceOrigin: string, workspaceId: str
 }
 
 export function clearAllTaskDrafts(serviceOrigin: string): void {
+  clearTaskDraftsByPrefix(recoveryPrefix(serviceOrigin));
   clearDescriptionConversionIntents(serviceOrigin);
   clearAllTaskCommentDrafts(serviceOrigin);
   clearTaskDraftsByPrefix(`${NEW_TASK_DRAFT_STORAGE_PREFIX}${encodeURIComponent(serviceOrigin)}:`);

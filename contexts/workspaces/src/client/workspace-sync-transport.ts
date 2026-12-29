@@ -115,6 +115,7 @@ export function createWorkspaceSyncTransport(
       if (response.status === 404) return "revoked";
       if (!response.ok) throw new Error("Could not confirm Workspace access. Reconnect to retry.");
       const status = workspaceRecoveryStatusSchema.parse(await response.json());
+      options.onRecoveryStatus?.(status);
       if (status.phase !== "open") throw new Error("Workspace is recovering. Retry later.");
       return status.recoveryGeneration;
     },

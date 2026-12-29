@@ -24,6 +24,7 @@ import { handleWorkspacesRequest, type WorkspaceEntitlement } from "@sigo/worksp
 import type { CollabRoom } from "./collab-room.ts";
 import { openDatabase, type Database } from "./database.ts";
 import { activeStore } from "./workspace-admission.ts";
+import { readRecoveryNotice } from "./workspace-recovery-notice.ts";
 import { createWorkspaceStorePort, type WorkspaceStore } from "./workspace-store.ts";
 import { handleWorkspaceAttachmentApi } from "./workspaces-api-attachments.ts";
 import { handleCollabRoomApi } from "./workspaces-api-collab.ts";
@@ -139,7 +140,12 @@ export async function handleWorkspacesApi(
       request,
       Response.json(
         route
-          ? { version: 1, phase: route.phase, recoveryGeneration: route.recoveryGeneration }
+          ? {
+              version: 1,
+              phase: route.phase,
+              recoveryGeneration: route.recoveryGeneration,
+              timeline: await readRecoveryNotice(db.$client, route),
+            }
           : { error: "workspace_recovering" },
         { status: route ? 200 : 503, headers: { "Cache-Control": "no-store" } },
       ),

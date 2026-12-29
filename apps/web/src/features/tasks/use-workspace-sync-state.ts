@@ -46,6 +46,7 @@ import {
   isTaskStatusMoveMutationType,
   taskStatusMoveReplayNotice,
 } from "./task-status-move-notice.ts";
+import { observeRecovery } from "./workspace-recovery-floor.ts";
 import { WORKSPACE_SYNC_COLLECTIONS } from "./workspace-sync-collections.ts";
 import {
   TOAST_AUTO_DISMISS_MS,
@@ -299,6 +300,9 @@ export function useWorkspaceSyncState({
       void ensureDocumentOfflineReasonsHydrated(workspaceId);
     };
     const nextSession = openWorkspaceSyncSession({
+      onRecoveryStatus: (status) => {
+        if (!cancelled) observeRecovery(serviceOrigin, workspaceId, status);
+      },
       onRecoveryGenerationChanged: bindRooms,
       workspaceId,
       serviceOrigin,
