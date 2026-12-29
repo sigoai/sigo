@@ -188,7 +188,7 @@ test("Document soft delete, live read-only and seamless Undo, Trash permissions,
     await expect(meiBody).toHaveAttribute("contenteditable", "false");
 
     await expect(rail).toHaveCount(0);
-    await expect(meiBody.getByRole("mark")).toHaveCount(0);
+    await expect(meiBody.locator('[role="mark"]')).toHaveCount(0);
 
     // 4. Leen clicks Undo -> subtree restores AND Mei seamlessly resumes editing WITHOUT reloading!
     await undoToast.getByRole("button", { name: /Undo/ }).click();
@@ -202,7 +202,7 @@ test("Document soft delete, live read-only and seamless Undo, Trash permissions,
 
     await meiBody.click();
     await expect(rail).toContainText("Confirm drill date");
-    await expect(meiBody.getByRole("mark")).toHaveText("Initial");
+    await expect(meiBody.locator('[role="mark"]')).toHaveText("Initial");
     await meiPage.keyboard.press("End");
     await meiPage.keyboard.type(" Resumed seamlessly after undo.");
     await expect(meiBody).toContainText("Resumed seamlessly after undo.");
