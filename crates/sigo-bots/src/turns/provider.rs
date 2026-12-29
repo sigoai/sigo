@@ -677,7 +677,9 @@ mod tests {
             ("claude-agent-sdk", Some([2, 1, 0]), true),
             ("claude-agent-sdk", Some([2, 0, 99]), false),
             ("claude-agent-sdk", None, false),
-            ("codex-app-server", Some([0, 180, 0]), false),
+            ("codex-app-server", Some([0, 180, 0]), true),
+            ("codex-app-server", Some([0, 170, 0]), false),
+            ("codex-app-server", None, false),
             ("antigravity-acp", Some([1, 6, 5]), false),
         ] {
             assert_eq!(
