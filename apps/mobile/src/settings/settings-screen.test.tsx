@@ -1,16 +1,34 @@
-import { act, type ReactElement } from "react";
+import { act, type ComponentProps } from "react";
 import { createRoot } from "test-renderer";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { handlers, platform } = vi.hoisted(() => ({
-  handlers: [] as { handler: () => boolean; active: boolean }[],
-  platform: { current: "ios" } as { current: "ios" | "android" },
-}));
+const { handlers, platform, system, sheet, cloud } = vi.hoisted(() => {
+  const handlers: { handler: () => boolean; active: boolean }[] = [];
+  const platform: { current: "ios" | "android" } = { current: "ios" };
+  const permission: { current: "allowed" | "denied" | "unasked" } = { current: "allowed" };
+  const sheet: {
+    open: boolean;
+    settle?: (outcome: { status: string; value?: () => void }) => void;
+  } = { open: false };
+  const deletion: { pending: boolean; failure?: string | undefined; confirm: () => void } = {
+    pending: false,
+    confirm: vi.fn(),
+  };
+  const cloud: { usage: object | undefined; isError: boolean; refetch: () => Promise<void> } = {
+    usage: undefined,
+    isError: false,
+    refetch: vi.fn(async () => undefined),
+  };
+  const system = {
+    alert: vi.fn(),
+    openNotificationSettings: vi.fn(async () => undefined),
+    permission,
+    dictation: true,
+    deletion,
+  };
+  return { handlers, platform, system, sheet, cloud };
+});
 
-const system = vi.hoisted(() => ({
-  alert: vi.fn(),
-  openNotificationSettings: vi.fn(async () => undefined),
-}));
 vi.mock("react-native", () => ({
   Alert: { alert: system.alert },
   BackHandler: {
@@ -26,37 +44,27 @@ vi.mock("react-native", () => ({
     }),
   },
   Modal: "Modal",
-  Platform: { OS: "ios", Version: "26.0" },
+  Platform: { OS: "ios", Version: "26.0", isPad: true },
   Pressable: "Pressable",
   StyleSheet: { create: (styles: object) => styles, hairlineWidth: 1, absoluteFill: {} },
   Text: "Text",
   View: "View",
+  useWindowDimensions: () => ({ width: 1024, height: 768 }),
 }));
-
+vi.mock("react-native-svg", () => ({ default: "Svg", Path: "Path" }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 47, right: 0, bottom: 34, left: 0 }),
 }));
 vi.mock("../platform/theme/themeState.ts", () => ({
   useMobilePlatform: () => platform.current,
 }));
-vi.mock("../platform/theme/useThemeColors.ts", () => ({
-  useThemeColors: () => ({
-    fillRegular: "#000",
-    fillSwitchThumb: "#fff",
-    fg: "#000",
-    accent: "#55f",
-    accentDim: "#224",
-    statusDone: "#0f0",
-    labelOrange: "#f90",
-    labelViolet: "#95f",
-    danger: "#f33",
-    fgSubtle: "#888",
-    surfaceCanvas: "#fff",
-    surfaceCard: "#f2f2f7",
-  }),
+vi.mock("../platform/theme/useThemeColors.ts", () => ({ useThemeColors: () => ({}) }));
+vi.mock("../platform/theme/useTerminalPalette.ts", () => ({
+  useTerminalPalette: () => ({ ansi: [] }),
 }));
+vi.mock("../platform/theme/elevation.ts", () => ({ useElevations: () => ({}) }));
 vi.mock("./notification-status.ts", () => ({
-  useNotificationStatus: () => "Notifications enabled",
+  useNotificationPermission: () => system.permission.current,
   openNotificationSettings: system.openNotificationSettings,
 }));
 vi.mock("./preferences.ts", () => ({
@@ -68,360 +76,319 @@ vi.mock("./push-preference-sync.ts", () => ({
   markPreferencePending: async () => undefined,
 }));
 vi.mock("../push-notifications.ts", () => ({ syncPushPreference: async () => undefined }));
-vi.mock("../account/service-choice.ts", () => ({ isOfficial: () => true }));
+vi.mock("../account/service-choice.ts", () => ({
+  isOfficial: (service: URL) => service.host === "sigo.test",
+}));
 vi.mock("../account/device-confirm.tsx", () => ({ DeviceConfirmScreen: "DeviceConfirmScreen" }));
-vi.mock("../account/account-deletion.tsx", () => ({ DeleteAccountGroup: "DeleteAccountGroup" }));
-vi.mock("./use-mobile-cloud-usage.ts", () => ({
-  useMobileCloudUsage: () => ({
-    usage: { plan: "free" },
-    planLabel: "Free",
-    isPending: false,
-    isError: false,
-    refetch: async () => undefined,
-  }),
-  formatPlanName: (plan: string | undefined) =>
-    plan === "max" ? "Max" : plan === "pro" ? "Pro" : "Free",
-}));
-vi.mock("./models-screen.tsx", () => ({
-  ModelsScreen: "ModelsScreen",
-  useAccountModelsSummary: () => "Anthropic",
-}));
-const dictation = vi.hoisted(() => ({ available: true }));
-vi.mock("../dictation/voice-dictation.ts", () => ({
-  systemDictationAvailable: () => dictation.available,
-}));
-vi.mock("./paywall-screen.tsx", () => ({
-  PaywallScreen: "PaywallScreen",
-}));
-vi.mock("./key-bar-settings-screen.tsx", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./key-bar-settings-screen.tsx")>();
-  return {
-    ...actual,
-    KeyBarSettingsScreen: "KeyBarSettingsScreen",
-  };
+vi.mock("../account/account-deletion.tsx", () => ({ useAccountDeletion: () => system.deletion }));
+vi.mock("../account/spaces-scroll.tsx", async () => {
+  const { createContext } = await import("react");
+  return { SpacesScrollContext: createContext({}) };
 });
+vi.mock("../account/account-client.ts", () => ({ readBearer: async () => undefined }));
+vi.mock("./use-mobile-cloud-usage.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./use-mobile-cloud-usage.ts")>()),
+  useMobileCloudUsage: () => cloud,
+}));
+vi.mock("./models-screen.tsx", () => ({ ModelsScreen: "ModelsScreen" }));
+vi.mock("./paywall-screen.tsx", () => ({ PaywallScreen: "PaywallScreen" }));
+vi.mock("../dictation/voice-dictation.ts", () => ({
+  systemDictationAvailable: () => system.dictation,
+}));
 vi.mock("../ui/index.ts", () => ({
   Button: "Button",
   Callout: "Callout",
   FormScrollView: "FormScrollView",
   Icon: "Icon",
-  SettingsGroup: "SettingsGroup",
-  SettingsRow: "SettingsRow",
+  Menu: "Menu",
+  PersonMark: "PersonMark",
+  Sheet: "Sheet",
+  SheetScrollView: "SheetScrollView",
+  Skeleton: "Skeleton",
+  Slider: "Slider",
+  Toggle: "Toggle",
   TERMINAL_KEY_PAGES: [
     {
       id: "common",
-      keys: [{ id: "1" }, { id: "2" }, { id: "3" }, { id: "4" }, { id: "5" }, { id: "6" }],
+      keys: [
+        { id: "escape", glyph: "esc" },
+        { id: "arrows", glyph: "", arrows: true },
+      ],
     },
-    {
-      id: "control",
-      keys: [{ id: "1" }, { id: "2" }, { id: "3" }, { id: "4" }, { id: "5" }, { id: "6" }],
-    },
-    {
-      id: "symbols",
-      keys: [{ id: "1" }, { id: "2" }, { id: "3" }, { id: "4" }, { id: "5" }, { id: "6" }],
-    },
+    { id: "control", keys: [{ id: "ctrl-c", glyph: "^C" }] },
+    { id: "symbols", keys: [{ id: "slash", glyph: "/" }] },
   ],
-  Toggle: "Toggle",
+  // The native sheet: it answers `present` only once it has left the screen.
+  useSheet: () => SHEET,
 }));
 
-import { barItem, headerSubviews, stackItemHeader } from "../page-header/testing.ts";
+const SHEET = {
+  present: () => {
+    sheet.open = true;
+    return new Promise((resolve) => {
+      sheet.settle = (outcome) => {
+        sheet.open = false;
+        resolve(outcome);
+      };
+    });
+  },
+  confirm: (value: () => void) => sheet.settle?.({ status: "confirmed", value }),
+  cancel: () => sheet.settle?.({ status: "cancelled" }),
+};
+
 import {
   appearancePreferenceStore,
   dictationModeStore,
-  lastSignInProviderStore,
   terminalFontSizeStore,
   terminalKeyBarPagesStore,
   terminalSchemeStore,
 } from "../storage/preferences-storage.ts";
 import { SettingsScreen } from "./settings-screen.tsx";
 
-function screen(onDone: () => void) {
+const onDone = vi.fn();
+
+function screen(props: Partial<ComponentProps<typeof SettingsScreen>> = {}) {
   return (
     <SettingsScreen
       service={new URL("https://sigo.test")}
       account={{ name: "ziyi", email: "ziyi@example.test" }}
       computers={undefined}
-      readAt={0}
       inboxes={[]}
       onDone={onDone}
-      onOpenAccount={() => undefined}
-      onOpenComputer={() => undefined}
+      onSignOut={() => undefined}
+      onDeleteAccount={async () => undefined}
+      {...props}
     />
   );
 }
 
-afterEach(() => {
-  handlers.length = 0;
+function render(props?: Partial<ComponentProps<typeof SettingsScreen>>) {
+  const renderer = createRoot({ textComponentTypes: ["Text", "Button", "Callout"] });
+  act(() => renderer.render(screen(props)));
+  const all = (id: string) => renderer.container.queryAll((node) => node.props.testID === id);
+  const get = (id: string) => {
+    const [node] = all(id);
+    if (!node) throw new Error(`${id} is not on the screen`);
+    return node;
+  };
+  return {
+    renderer,
+    all,
+    get,
+    // As React Native does, with the event: a handler with an optional argument would take it for one.
+    press: (id: string) => act(async () => get(id).props.onPress({ nativeEvent: {} })),
+    text: () => JSON.stringify(renderer.container.toJSON()),
+    again: (next: Partial<ComponentProps<typeof SettingsScreen>>) =>
+      act(() => renderer.render(screen(next))),
+  };
+}
+
+beforeEach(() => {
+  onDone.mockReset();
+  system.alert.mockReset();
+  system.permission.current = "allowed";
+  system.dictation = true;
+  system.deletion.failure = undefined;
+  cloud.usage = { plan: "pro", usedSeconds: 1440, limitSeconds: 3600 };
+  cloud.isError = false;
   platform.current = "ios";
 });
-
-function render(onDone: () => void) {
-  const renderer = createRoot({ textComponentTypes: ["Text", "Button"] });
-  act(() => renderer.render(screen(onDone)));
-  return renderer;
-}
-
-function modalScreen(renderer: ReturnType<typeof createRoot>) {
-  const node = renderer.container.queryAll(
-    ({ type, props }) => type === "ScreenStackItem" && props.screenId === "settings-modal",
-  )[0];
-  if (!node) throw new Error("Settings modal ScreenStackItem not rendered");
-  return node;
-}
+afterEach(() => {
+  handlers.length = 0;
+});
 
 function dispatchBack(): boolean {
-  for (const entry of handlers.toReversed()) {
-    if (entry.active && entry.handler()) return true;
-  }
+  for (const entry of handlers.toReversed()) if (entry.active && entry.handler()) return true;
   return false;
 }
 
-describe("SettingsScreen sheet (decision 0126)", () => {
-  it("presents as a native ScreenStack pageSheet (never inside RN Modal) whose swipe-down closes Settings", () => {
-    const onDone = vi.fn();
-    const renderer = render(onDone);
-    expect(renderer.container.queryAll(({ type }) => type === "Modal")).toHaveLength(0);
-    expect(modalScreen(renderer).props.stackPresentation).toBe("pageSheet");
-    expect(modalScreen(renderer).props.gestureEnabled).toBe(true);
-    act(() => modalScreen(renderer).props.onDismissed());
+describe("on iPhone: one sheet (decision 0236)", () => {
+  it("opens a page in place of the first one, goes back page by page and closes once", async () => {
+    const { get, all, press, renderer } = render();
+    expect(sheet.open).toBe(true);
+    expect(get("settings-page-open")).toBeDefined();
+    expect(all("settings-back")).toHaveLength(0);
+
+    await press("settings-account");
+    await press("settings-plan");
+    await press("settings-compare-plans");
+    expect(renderer.container.queryAll(({ type }) => type === "PaywallScreen")).toHaveLength(1);
+    for (const page of ["plan", "account", "open"]) {
+      await press("settings-back");
+      expect(get(`settings-page-${page}`)).toBeDefined();
+    }
+
+    expect(onDone).not.toHaveBeenCalled();
+    await press("settings-close");
     expect(onDone).toHaveBeenCalledTimes(1);
-    act(() => renderer.unmount());
   });
 
-  it("declares a native large Settings title with a trailing Done bar item", () => {
-    const onDone = vi.fn();
-    const renderer = render(onDone);
-    const header = stackItemHeader(renderer.container);
-    expect(header).toMatchObject({ hidden: false, title: "Settings", largeTitle: true });
-    const done = barItem(header, "Done");
-    // iOS 26: the native plain glass capsule with the accent label (board IOSSettings).
-    expect(done).toMatchObject({
-      type: "button",
-      title: "Done",
-      variant: "plain",
-      tintColor: "#55f",
-    });
-    expect(header.headerRightBarButtonItems).toHaveLength(1);
-    if (done?.type !== "button") throw new Error("Done is not a button");
-    act(() => done.onPress());
-    expect(onDone).toHaveBeenCalledTimes(1);
-    // No self-drawn Done bar or in-content title remains.
-    expect(
-      renderer.container.queryAll(({ props }) => props.testID === "settings-done"),
-    ).toHaveLength(0);
-    expect(
-      renderer.container.queryAll(({ props }) => props.accessibilityRole === "header"),
-    ).toHaveLength(0);
-    act(() => renderer.unmount());
+  it("starts with the page that was asked for, and Back leads to its parent", async () => {
+    const { get, press } = render({ initialPage: "appearance" });
+    expect(get("settings-page-appearance")).toBeDefined();
+    await press("settings-back");
+    expect(get("settings-page-open")).toBeDefined();
   });
 
-  it("presents full screen on Android with Done in the top app bar", () => {
-    platform.current = "android";
-    const onDone = vi.fn();
-    const renderer = render(onDone);
-    expect(modalScreen(renderer).props.stackPresentation).toBe("fullScreenModal");
-    const header = stackItemHeader(renderer.container);
-    expect(header).toMatchObject({ hidden: false, title: "Settings" });
-    const [right] = headerSubviews(header, "ScreenStackHeaderRightView");
-    if (!right) throw new Error("Android Done not rendered");
-    const bar = createRoot({ textComponentTypes: ["Text"] });
-    act(() => bar.render((right.props as { children: ReactElement }).children));
-    const done = bar.container.queryAll(({ props }) => props.testID === "settings-done")[0];
-    expect(done?.props.accessibilityRole).toBe("button");
-    act(() => done?.props.onPress());
+  it("signs out only after the sheet has left the screen", async () => {
+    const onSignOut = vi.fn(() => expect(sheet.open).toBe(false));
+    const { press } = render({ onSignOut });
+    await press("settings-account");
+    await press("settings-sign-out");
     expect(onDone).toHaveBeenCalledTimes(1);
-    act(() => bar.unmount());
-    act(() => renderer.unmount());
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("becomes the window when there is room for one, on the same page and without closing", async () => {
+    const { get, press, again, renderer } = render();
+    await press("settings-keyboard");
+    const settle = sheet.settle;
+    again({ split: true });
+    await act(async () => settle?.({ status: "cancelled" }));
+    expect(get("settings-page-keyboard")).toBeDefined();
+    expect(renderer.container.queryAll(({ type }) => type === "Modal")).toHaveLength(1);
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("opens the account elsewhere when it cannot be left from here", async () => {
+    const onOpenAccount = vi.fn();
+    const { press } = render({ onSignOut: undefined, onDeleteAccount: undefined, onOpenAccount });
+    await press("settings-account");
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onOpenAccount).toHaveBeenCalledTimes(1);
   });
 });
 
-describe("SettingsScreen hardware back", () => {
-  // ScreenModal registers an Android BackHandler ahead of the underlying shell stack (LIFO), so hardware back
-  // pops open Settings subpages first and closes Settings without letting the shell pop underneath.
-  it("intercepts Android hardware back ahead of the shell's BackHandler", () => {
-    platform.current = "android";
-    const parentBack = vi.fn(() => true);
-    const parent = { handler: parentBack, active: true };
-    handlers.push(parent);
-    const onDone = vi.fn();
-    const renderer = render(onDone);
-
-    let handled = false;
-    act(() => {
-      handled = dispatchBack();
-    });
-    expect(handled).toBe(true);
-    expect(onDone).toHaveBeenCalledTimes(1);
-    expect(parentBack).not.toHaveBeenCalled();
-    act(() => renderer.unmount());
-  });
+it("on a wide screen the list stays beside the page, and only a page inside a page has Back", async () => {
+  const { get, all, press } = render({ split: true });
+  expect(get("settings-page-appearance")).toBeDefined();
+  expect(all("settings-back")).toHaveLength(0);
+  await press("settings-account");
+  expect(all("settings-back")).toHaveLength(0);
+  await press("settings-confirm-device");
+  expect(get("settings-list")).toBeDefined();
+  expect(get("settings-account").props.accessibilityState).toEqual({ selected: true });
+  await press("settings-back");
+  expect(get("settings-page-account")).toBeDefined();
+  await press("settings-close");
+  expect(onDone).toHaveBeenCalledTimes(1);
 });
 
-it("shows and updates Appearance, Terminal theme, and Font in Look", () => {
-  appearancePreferenceStore.setState("system");
-  terminalSchemeStore.setState("theme");
-  terminalFontSizeStore.setState(26);
-  const renderer = createRoot({ textComponentTypes: ["Text", "Button"] });
-  act(() => renderer.render(screen(vi.fn())));
-
-  const row = (label: string) =>
-    renderer.container.queryAll(({ props }) => props.label === label)[0];
-
-  expect(row("Appearance")?.props.menu.value).toBe("system");
-  act(() => row("Appearance")?.props.menu.onSelect("light"));
-  expect(row("Appearance")?.props.menu.value).toBe("light");
-  expect(appearancePreferenceStore.getState()).toBe("light");
-
-  expect(row("Terminal theme")?.props.menu.value).toBe("theme");
-  act(() => row("Terminal theme")?.props.menu.onSelect("contrast"));
-  expect(row("Terminal theme")?.props.menu.value).toBe("contrast");
-  expect(terminalSchemeStore.getState()).toBe("contrast");
-
-  expect(row("Font")?.props.menu.value).toBe("26");
-  expect(row("Font")?.props.menu.displayValue).toBe("JetBrains Mono · 26 pt");
-  expect(row("Font")?.props.menu.options).toContainEqual({ label: "26 pt", value: "26" });
-
-  act(() => row("Font")?.props.menu.onSelect("16"));
-  expect(row("Font")?.props.menu.value).toBe("16");
-  expect(row("Font")?.props.menu.displayValue).toBe("JetBrains Mono · 16 pt");
-  expect(terminalFontSizeStore.getState()).toBe(16);
-
-  act(() => renderer.unmount());
-  appearancePreferenceStore.clear();
-  terminalSchemeStore.clear();
-  terminalFontSizeStore.clear();
-});
-
-it("displays Account sign-in provider, Plan, Models, Key bar, and Dictation and pushes subpages", () => {
-  lastSignInProviderStore.setState({ "https://sigo.test": "github" });
-  terminalKeyBarPagesStore.setState(["common", "control", "symbols"]);
-  dictationModeStore.setState("on_device");
-  const onDone = vi.fn();
-  const renderer = render(onDone);
-
-  const row = (label: string) =>
-    renderer.container.queryAll(({ props }) => props.label === label)[0];
-
-  expect(row("ziyi")?.props.sub).toBe("GitHub sign-in · official server");
-  expect(row("Plan")?.props.value).toBe("Free");
-  expect(row("Models")?.props.value).toBe("Anthropic");
-  expect(row("Key bar")?.props.value).toBe("3 pages · 18 keys");
-  expect(row("Dictation")?.props.menu.value).toBe("on_device");
-
-  // Switching dictation persists to dictationModeStore.
-  act(() => row("Dictation")?.props.menu.onSelect("keyboard"));
-  expect(dictationModeStore.getState()).toBe("keyboard");
-
-  // Tapping Plan pushes PaywallScreen; native swipe-back pops the subpage without closing Settings.
-  act(() => row("Plan")?.props.onPress());
-  expect(renderer.container.queryAll(({ type }) => type === "PaywallScreen")).toHaveLength(1);
-  const planItem = renderer.container.queryAll(
-    ({ type, props }) => type === "ScreenStackItem" && props.screenId === "settings-plan",
-  )[0];
-  expect(planItem?.props.stackPresentation).toBe("push");
-  act(() => planItem?.props.onDismissed());
-  expect(renderer.container.queryAll(({ type }) => type === "PaywallScreen")).toHaveLength(0);
-  expect(onDone).not.toHaveBeenCalled();
-
-  // Tapping Models and Key bar pushes their respective screens; Android hardware back pops each subpage first.
+it("on Android every page is a page of its own, and Back leaves them one by one before the shell hears it", async () => {
   platform.current = "android";
-  act(() => renderer.render(screen(onDone)));
-
-  act(() => row("Models")?.props.onPress());
-  expect(renderer.container.queryAll(({ type }) => type === "ModelsScreen")).toHaveLength(1);
-  act(() => dispatchBack());
-  expect(renderer.container.queryAll(({ type }) => type === "ModelsScreen")).toHaveLength(0);
-
-  act(() => row("Key bar")?.props.onPress());
-  expect(renderer.container.queryAll(({ type }) => type === "KeyBarSettingsScreen")).toHaveLength(
-    1,
-  );
-  act(() => dispatchBack());
-  expect(renderer.container.queryAll(({ type }) => type === "KeyBarSettingsScreen")).toHaveLength(
-    0,
-  );
-
-  // On root, Android back closes Settings.
-  act(() => dispatchBack());
-  expect(onDone).toHaveBeenCalledTimes(1);
-
-  act(() => renderer.unmount());
-  lastSignInProviderStore.clear();
-  terminalKeyBarPagesStore.clear();
-  dictationModeStore.clear();
-});
-
-it("says when the system notification settings could not be opened", async () => {
-  const renderer = render(vi.fn());
-  const row = renderer.container.queryAll(
-    ({ props }) => props.testID === "settings-notification-status",
+  const shellBack = vi.fn(() => true);
+  handlers.push({ handler: shellBack, active: true });
+  const { all, get, renderer, press } = render();
+  const modal = renderer.container.queryAll(
+    ({ type, props }) => type === "ScreenStackItem" && props.screenId === "settings-modal",
   )[0];
-  await act(async () => row?.props.onPress());
-  expect(system.alert).not.toHaveBeenCalled();
-  system.openNotificationSettings.mockRejectedValueOnce(new Error("No settings"));
-  await act(async () => row?.props.onPress());
-  expect(system.alert).toHaveBeenCalledWith(
-    "Could not open notification settings",
-    "Open the system settings and allow notifications for Sigo.",
-  );
-  act(() => renderer.unmount());
-});
-
-it("hides the Dictation setting when this build has no system dictation", () => {
-  dictation.available = false;
-  const renderer = render(vi.fn());
-  const rows = (label: string) => renderer.container.queryAll(({ props }) => props.label === label);
-
-  expect(rows("Key bar")).toHaveLength(1);
-  expect(rows("Dictation")).toHaveLength(0);
-
-  act(() => renderer.unmount());
-  dictation.available = true;
-});
-
-it("pushes Account -> Confirm computer sign-in as a nested stack and triggers Sign out", () => {
-  const onDone = vi.fn();
-  const onSignOut = vi.fn();
-  const renderer = createRoot({ textComponentTypes: ["Text", "Button"] });
-  act(() =>
-    renderer.render(
-      <SettingsScreen
-        service={new URL("https://sigo.test")}
-        account={{ name: "ziyi", email: "ziyi@example.test" }}
-        computers={undefined}
-        readAt={0}
-        inboxes={[]}
-        onDone={onDone}
-        onOpenComputer={() => undefined}
-        onSignOut={onSignOut}
-      />,
-    ),
-  );
-
-  const byTestID = (id: string) =>
-    renderer.container.queryAll(({ props }) => props.testID === id)[0];
-
-  act(() => byTestID("settings-account")?.props.onPress());
-  expect(byTestID("settings-account-screen")).toBeDefined();
-
-  // Pushing Confirm computer sign-in keeps Account mounted underneath so swipe-back returns to Account.
-  act(() => byTestID("confirm-device-code")?.props.onPress());
-  expect(
-    renderer.container.queryAll(
-      ({ type, props }) =>
-        type === "ScreenStackItem" &&
-        (props.screenId === "settings-account" || props.screenId === "settings-device-confirm"),
-    ),
-  ).toHaveLength(2);
-
-  const confirmItem = renderer.container.queryAll(
-    ({ type, props }) => type === "ScreenStackItem" && props.screenId === "settings-device-confirm",
-  )[0];
-  act(() => confirmItem?.props.onDismissed());
-  expect(byTestID("settings-account-screen")).toBeDefined();
-
-  act(() => byTestID("settings-sign-out")?.props.onPress());
+  expect(modal?.props.stackPresentation).toBe("fullScreenModal");
+  await press("settings-account");
+  await press("settings-plan");
+  expect(all("settings-back")).toHaveLength(3);
+  act(() => void dispatchBack());
+  expect(all("settings-page-plan")).toHaveLength(0);
+  expect(get("settings-page-account")).toBeDefined();
+  act(() => void dispatchBack());
+  expect(onDone).not.toHaveBeenCalled();
+  act(() => void dispatchBack());
   expect(onDone).toHaveBeenCalledTimes(1);
-  expect(onSignOut).toHaveBeenCalledTimes(1);
-  act(() => renderer.unmount());
+  expect(shellBack).not.toHaveBeenCalled();
+});
+
+describe("Account and Plan", () => {
+  it("names a server of one's own, and says when the account could not be deleted", async () => {
+    system.deletion.failure = "Could not delete the account.";
+    const { get, all, press, again } = render();
+    await press("settings-account");
+    expect(all("settings-server")).toHaveLength(0);
+    again({ service: new URL("https://sigo.example.com") });
+    expect(JSON.stringify(get("settings-server").toJSON())).toContain("sigo.example.com");
+    await press("settings-delete-account");
+    expect(system.deletion.confirm).toHaveBeenCalledTimes(1);
+    expect(get("settings-delete-account").props.accessibilityLabel).toContain(
+      "Could not delete the account.",
+    );
+  });
+
+  it("shows today's cloud time, nothing before it is known, and a way to ask again", async () => {
+    const { text, press, again, all } = render({ initialPage: "plan" });
+    expect(text()).toContain("24 min of 1 h");
+    cloud.usage = undefined;
+    again({});
+    expect(all("settings-plan-name")).toHaveLength(0);
+    expect(text()).not.toContain("Free");
+    cloud.isError = true;
+    again({});
+    await press("settings-plan-error-action");
+    expect(cloud.refetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Notifications", () => {
+  it("offers the choices only while the phone lets Sigo notify", () => {
+    const { all, text, again } = render({ initialPage: "notifications" });
+    expect(all("settings-done-only-when-away")).toHaveLength(1);
+    system.permission.current = "denied";
+    again({});
+    expect(all("settings-done-only-when-away")).toHaveLength(0);
+    expect(text()).toContain("keeps Sigo quiet");
+    system.permission.current = "unasked";
+    again({});
+    expect(text()).toContain("Allow notifications");
+  });
+
+  it("says when the phone's settings could not be opened", async () => {
+    system.permission.current = "denied";
+    system.openNotificationSettings.mockRejectedValueOnce(new Error("No settings"));
+    const { press } = render({ initialPage: "notifications" });
+    await press("settings-notifications-off-action");
+    expect(system.alert).toHaveBeenCalledWith(
+      "Could not open notification settings",
+      "Open the system settings and allow notifications for Sigo.",
+    );
+  });
+});
+
+describe("Appearance and Keyboard", () => {
+  it("keeps the theme, the terminal's colors and its text size", async () => {
+    terminalFontSizeStore.setState(26);
+    const { get, press } = render({ initialPage: "appearance" });
+    await press("settings-theme-dark");
+    expect(appearancePreferenceStore.getState()).toBe("dark");
+    expect(get("settings-theme-dark").props.accessibilityState).toEqual({ checked: true });
+    act(() => get("settings-terminal-theme").props.onSelect("contrast"));
+    expect(terminalSchemeStore.getState()).toBe("contrast");
+    // A size that was pinched past the slider's end is its end until a smaller one is chosen.
+    expect(get("settings-terminal-size-slider").props).toMatchObject({ value: 26, max: 26 });
+    act(() => get("settings-terminal-size-slider").props.onChange(16));
+    expect(terminalFontSizeStore.getState()).toBe(16);
+    expect(get("settings-terminal-size-slider").props.max).toBe(20);
+    appearancePreferenceStore.clear();
+    terminalSchemeStore.clear();
+    terminalFontSizeStore.clear();
+  });
+
+  it("turns pages of keys off, but never the last one", () => {
+    const { get } = render({ initialPage: "keyboard" });
+    const page = (id: string) => get(`settings-key-bar-page-${id}`).props;
+    act(() => page("control").onChange(false));
+    act(() => page("symbols").onChange(false));
+    expect(terminalKeyBarPagesStore.getState()).toEqual(["common"]);
+    expect(page("common").disabled).toBe(true);
+    act(() => page("common").onChange(false));
+    expect(terminalKeyBarPagesStore.getState()).toEqual(["common"]);
+    act(() => page("control").onChange(true));
+    expect(terminalKeyBarPagesStore.getState()).toEqual(["common", "control"]);
+    terminalKeyBarPagesStore.clear();
+  });
+
+  it("offers dictation only in a build that has it", () => {
+    const { get } = render({ initialPage: "keyboard" });
+    act(() => get("settings-dictation").props.onSelect("keyboard"));
+    expect(dictationModeStore.getState()).toBe("keyboard");
+    dictationModeStore.clear();
+    system.dictation = false;
+    expect(render({ initialPage: "keyboard" }).all("settings-dictation")).toHaveLength(0);
+  });
 });

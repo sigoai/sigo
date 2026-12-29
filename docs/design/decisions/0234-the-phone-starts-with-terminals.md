@@ -7,7 +7,7 @@ date: 2026-12-29
 
 # 0234 The phone starts with Terminals: every agent by what it waits for, and answers only inside the agent
 
-> 2026-12-29, decided by the owner after four rounds of questions and seven drafts. The phone was thought through again from how it is used, not from what was drawn before. Replaces [0177](./0177-the-phone-follows-the-same-line.md) for the phone and [0202](./0202-the-phone-spaces-page.md). No app code yet. Boards: [`PhoneTabs`](../PhoneTabs.dc.html), [`PhoneTerminals`](../PhoneTerminals.dc.html) with [`IOSInbox`](../IOSInbox.dc.html) and [`AndroidInbox`](../AndroidInbox.dc.html), [`IOSSpaces`](../IOSSpaces.dc.html), [`IOSCompose`](../IOSCompose.dc.html), [`IOSSearch`](../IOSSearch.dc.html), [`IOSChat`](../IOSChat.dc.html), [`IOSTerminal`](../IOSTerminal.dc.html), [`IOSBotsList`](../IOSBotsList.dc.html), [`IOSBotChat`](../IOSBotChat.dc.html), [`IOSLockScreen`](../IOSLockScreen.dc.html), [`IOSSettings`](../IOSSettings.dc.html).
+> 2026-12-29, decided by the owner after four rounds of questions and seven drafts. The phone was thought through again from how it is used, not from what was drawn before. Replaces [0177](./0177-the-phone-follows-the-same-line.md) for the phone and [0202](./0202-the-phone-spaces-page.md). Built for the phones on 2026-12-29; `As built` says where the app differs. Boards: [`PhoneTabs`](../PhoneTabs.dc.html), [`PhoneTerminals`](../PhoneTerminals.dc.html) with [`IOSInbox`](../IOSInbox.dc.html) and [`AndroidInbox`](../AndroidInbox.dc.html), [`IOSSpaces`](../IOSSpaces.dc.html), [`IOSCompose`](../IOSCompose.dc.html), [`IOSSearch`](../IOSSearch.dc.html), [`IOSChat`](../IOSChat.dc.html), [`IOSTerminal`](../IOSTerminal.dc.html), [`IOSBotsList`](../IOSBotsList.dc.html), [`IOSBotChat`](../IOSBotChat.dc.html), [`IOSLockScreen`](../IOSLockScreen.dc.html), [`IOSSettings`](../IOSSettings.dc.html).
 
 ## Background
 
@@ -69,6 +69,17 @@ date: 2026-12-29
 - **Several that finish one after the other are one notification**: `2 agents are done`.
 - **The live activity stays**: how many wait and the first of them, without buttons. A tap opens the list.
 
+## As built
+
+- **Back is the system's button**, which iOS 26 draws as a circle of glass. An app cannot take the glass away and keep the swipe and the long press of the system's own button.
+- **The `…` of a Space has no `Files`.** The phone has no page with the files of a Space.
+- **Search finds agents, Spaces, Bots and Settings, not plain shells**, and `Recent` is what was opened on this phone. The computers send neither.
+- **The message box moves the last lines of the terminal up**, so the question it answers stays in sight. The terminal keeps its size.
+- **A long press on the terminal opens the text of its screen**, of which a part can be selected and copied. The view that draws a terminal cannot do that itself.
+- **On iOS a drag scrolls a full-screen program too**, and `Go to the end` leads back. Android has neither yet.
+- **The result card starts with its files.** The computer sends neither a sentence nor a picture for a finished turn.
+- **Android was written with the iPhone and has not been seen on a device.**
+
 ## Rationale
 
 The phone is taken out for a minute, because something asks. So the question is one tap from the notification and in reach of the thumb. Every agent has one row in one list, whatever it does, and nothing has to be looked for on a second page. Groups, words, marks and the order are those of the desktop, so whoever knows one knows the other.
@@ -89,7 +100,6 @@ The phone is taken out for a minute, because something asks. So the question is 
 - **Whether the Mac is in use** has to be told by the computer. Until then the switch cannot be offered.
 - **iPad and iPhone Duo** are in [0235](./0235-wide-screens-put-the-list-beside-what-is-open.md).
 - **Pages of rows** (a Routine, Changes, Explainers) keep the gray ground with white cards. `Explainers`, `Connectors` and the pages of the first run still have glass circles in their bar.
-- **Android** is drawn in the same change; the iPhone is built first.
 
 ## Superseded old decisions
 
@@ -97,7 +107,7 @@ The phone is taken out for a minute, because something asks. So the question is 
 - [0202](./0202-the-phone-spaces-page.md): the tab `Spaces`, its filter by computer and the page of a Space.
 - [0201](./0201-the-phone-computers-page.md): the page itself. Worktrees indented under their Space, Remote machines with a list of their own, the order of the rows and the gray line for a lost connection hold in the sheet.
 - [0126](./0126-mobile-native-pinned-navigation-bars.md): large titles on root screens and the name in the middle of the bar. Bars stay pinned and are the system's.
-- [0200](./0200-terminal-input-like-herdr.md): only the 12pt between the key bar and the edges; it is 16pt, like the cards.
+- [0200](./0200-terminal-input-like-herdr.md): the 12pt between the key bar and the edges, which is 16pt, like the cards; and that the message box covers the end of the terminal, whose last lines now move up.
 - [0013](./0013-quick-reply.md), [0053](./0053-mobile-bots.md), [0057](./0057-mobile-inbox-cards-match-desktop.md): answering from the lock screen.
 - [0169](./0169-one-main-line-and-home.md): a finished turn on the phone offers `Looks good` and `Change something…` instead of the next steps of the desktop.
 

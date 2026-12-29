@@ -7,7 +7,7 @@ vi.mock("./ui/index.ts", () => ({
   Callout: "Callout",
   FormScrollView: "FormScrollView",
 }));
-vi.mock("./account/computer-screen.tsx", () => ({
+vi.mock("./account/refusal-messages.ts", () => ({
   refusalMessages: { device_revoked: "This phone was removed." },
 }));
 

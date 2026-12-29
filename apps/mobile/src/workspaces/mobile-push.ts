@@ -4,7 +4,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import type { PushInbox } from "../app-signals.ts";
 import { prewarmMobileNotification } from "../environment/relay.ts";
-import type { InboxVerification } from "../inbox/inbox-screen.tsx";
+import type { InboxVerification } from "../inbox/use-inbox-verification.ts";
 import { openBotFromPush, type MobileNavigationState } from "../mobile-navigation.ts";
 import type { MobileWorkspaceJoinTarget } from "./workspace-join-state.ts";
 

@@ -24,11 +24,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=question / terminalOnly | ios | partial | 0 |
-| platform=ios, state=longOptions / running | ios | not-started | 0 |
-| platform=android, state=question | android | not-started | 0 |
-| platform=android, state=terminalOnly | android | not-started | 0 |
-| platform=android, state=longOptions / running | android | not-started | 0 |
+| platform=ios, state=question / longOptions / terminalOnly / running | ios | partial | 2 |
+| platform=android, state=question | android | partial | 2 |
+| platform=android, state=terminalOnly | android | partial | 2 |
+| platform=android, state=longOptions / running | android | partial | 2 |
 
 State screenshots (run `pnpm design:render IOSQuickReply` into `docs/design/export/IOSQuickReply/`, 2×, not committed):
 
@@ -36,10 +35,10 @@ State screenshots (run `pnpm design:render IOSQuickReply` into `docs/design/expo
 | --- | --- | --- |
 | platform=ios, state=question | dark | `IOSQuickReply/platform-ios__state-question.dark.png` |
 | platform=ios, state=question | light | `IOSQuickReply/platform-ios__state-question.light.png` |
-| platform=ios, state=terminalOnly | dark | `IOSQuickReply/platform-ios__state-terminalOnly.dark.png` |
-| platform=ios, state=terminalOnly | light | `IOSQuickReply/platform-ios__state-terminalOnly.light.png` |
 | platform=ios, state=longOptions | dark | `IOSQuickReply/platform-ios__state-longOptions.dark.png` |
 | platform=ios, state=longOptions | light | `IOSQuickReply/platform-ios__state-longOptions.light.png` |
+| platform=ios, state=terminalOnly | dark | `IOSQuickReply/platform-ios__state-terminalOnly.dark.png` |
+| platform=ios, state=terminalOnly | light | `IOSQuickReply/platform-ios__state-terminalOnly.light.png` |
 | platform=ios, state=running | dark | `IOSQuickReply/platform-ios__state-running.dark.png` |
 | platform=ios, state=running | light | `IOSQuickReply/platform-ios__state-running.light.png` |
 | platform=android, state=question | dark | `IOSQuickReply/platform-android__state-question.dark.png` |

@@ -6,6 +6,8 @@ board: PhoneTerminals
 
 The first page of the phone: every agent on every computer, by what it waits for. Board [PhoneTerminals](../../design/PhoneTerminals.dc.html), shown in [IOSInbox](../../design/IOSInbox.dc.html) and [AndroidInbox](../../design/AndroidInbox.dc.html), and behind the sheets of [IOSSpaces](../../design/IOSSpaces.dc.html) and [IOSCompose](../../design/IOSCompose.dc.html). [Design decision 0234](../../design/decisions/0234-the-phone-starts-with-terminals.md). Rules: [phone](../../design/rules/phone.md).
 
+Built for the iPhone only, as `TerminalsScreen` in `apps/mobile/src/inbox/terminals-screen.tsx`; Android and iPad still show `InboxScreen`. What the iPhone leaves out is listed as exceptions in the [manifest](../../design/manifest.json).
+
 ## Structure
 
 - The bar: the switcher (`All Spaces` or the chosen Space) at the left, `+` at the right. With a Space chosen `…` stands before it; Android also has Search there.
@@ -20,22 +22,22 @@ The first page of the phone: every agent on every computer, by what it waits for
 ## States
 
 - `platform`: ios / android
-- `state`: open / idleOpen / calm / people / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / long
+- `state`: open / idleOpen / calm / people / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long
 - `scroll`: top / scrolled
 
-`people` has rows of persons under `Needs you`; `invitation`, `accessRequest` and `explainerRequest` are the sheet that such a row opens. `space`, `spaceMenu`, `spaceEmpty`, `outside` and `spaceOffline` show one chosen Space. `offline` is one computer that cannot be reached, `noConnection` the phone itself: it says how old the page is, and nothing moves. `loading` shows after 300 ms, `waitingLong` after 10 seconds. `answered` is an answer from the long press ([IOSQuickReply](../../design/IOSQuickReply.dc.html)) that can still be taken back.
+`people` has rows of persons under `Needs you`; `invitation`, `accessRequest` and `explainerRequest` are the sheet that such a row opens. `space`, `spaceMenu`, `spaceEmpty`, `outside` and `spaceOffline` show one chosen Space. `askNotify` is the row at the end of the list that asks once for notifications (`inbox/notify-offer.tsx`). `offline` is one computer that cannot be reached, `noConnection` the phone itself: it says how old the page is, and nothing moves. `loading` shows after 300 ms, `waitingLong` after 10 seconds. `answered` is an answer from the long press ([IOSQuickReply](../../design/IOSQuickReply.dc.html)) that can still be taken back.
 
 ## Props mapping
 
 | Board      | Code | Notes                                                                                           |
 | ---------- | ---- | ----------------------------------------------------------------------------------------------- |
 | `platform` | -    | Follows the OS                                                                                  |
-| `state`    | -    | Pending: the agents, the chosen Space and the connection                                        |
-| `scroll`   | -    | Pending: the scroll position; content fades under the bar                                       |
+| `state`    | -    | iPhone: the agents, the chosen Space (`terminalsSpaceStore`) and the connection                 |
+| `scroll`   | -    | iPhone: the scroll position; content fades under the bar                                        |
 | `lent`     | -    | Pending (decision 0209): the line of an agent whose terminal is lent to a Bot, under `Working`  |
 | `h`        | -    | Drawing only: the height of the column and the space for the system above it                    |
 | `top`      | -    | Drawing only: the height of the column and the space for the system above it                    |
-| `open`     | -    | Pending (decision 0235): the row whose page is beside the list, on `fill-selected`              |
+| `open`     | -    | The row whose page is beside the list, on `fill-selected`                                       |
 | `tabs`     | -    | False on iPhone Duo, where the system has them in its column ([DuoColumn](./DuoColumn.spec.md)) |
 | `plus`     | -    | False on iPhone Duo, where the system has them in its column ([DuoColumn](./DuoColumn.spec.md)) |
 
@@ -54,6 +56,7 @@ The newest sentence: the question is in the Inbox entry; what runs or was said l
 - A row reads its name, its state, its Space, its sentence and its time.
 - The heading of a group that folds is a button with `aria-expanded`.
 - The switcher says when something waits in another Space.
+- From the first accessibility text size on, the Space stands on a line of its own, the name may take two lines and the sentence five.
 
 ## Do not
 

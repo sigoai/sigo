@@ -32,6 +32,7 @@ body{margin:0}
           <sc-if value="{{c.menu}}" hint-placeholder-val="{{ false }}"><div role="menu" aria-label="{{c.name}}" style="{{s.menu}}"><button type="button" role="menuitem" style="{{s.menuItem}}">Remove…</button></div></sc-if>
           <sc-if value="{{c.lost}}" hint-placeholder-val="{{ false }}"><div role="status" style="display: flex; align-items: center; gap: 12px; padding: 4px 4px 6px; font-size: 14px; line-height: 19px; color: var(--fg-muted)"><span style="flex: 1">This is what was here last. Sigo keeps trying.</span><button type="button" style="{{s.small}}">Try again</button></div></sc-if>
           <sc-if value="{{c.none}}" hint-placeholder-val="{{ false }}"><p style="{{s.note}}">No Space yet</p></sc-if>
+          <sc-if value="{{c.shut}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="{{c.shut}}" style="{{s.row}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin: 0 1px; color: var(--fg-muted)"><path d="M7 11h10a1.500 1.500 0 0 1 1.500 1.500v6A1.500 1.500 0 0 1 17 20H7a1.500 1.500 0 0 1-1.500-1.500v-6A1.500 1.500 0 0 1 7 11zM8 11V8a4 4 0 0 1 8 0v3"></path></svg><span style="{{s.name}}">Open {{c.name}}</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin: 0 1px; color: var(--fg-muted)"><path d="m9.500 6 6 6-6 6"></path></svg></button></sc-if>
           <sc-for list="{{c.spaces}}" as="p" hint-placeholder-count="3">
             <button type="button" aria-label="{{p.label}}" aria-pressed="{{p.on}}" style="{{p.style}}">
               <sc-if value="{{p.space}}" hint-placeholder-val="{{ true }}"><dc-import name="SpaceMark" theme="{{theme}}" platform="{{platform}}" space="{{p.space}}" quiet="{{p.off}}" size="22" hint-size="22px,22px"></dc-import></sc-if>
@@ -64,7 +65,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","chosen","oneComputer","worktrees","offline","offlineMenu","remove","removeFailed","reconnecting","noConnection","noSpace","loading","waitingLong","long"],"default":"open"},"popover":{"editor":null},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","chosen","oneComputer","worktrees","offline","offlineMenu","remove","removeFailed","reconnecting","noConnection","noSpace","access","loading","waitingLong","long"],"default":"open"},"popover":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'ios', ios = platform === 'ios';
@@ -72,6 +73,7 @@ class Component extends DCLogic {
     // worktrees = indented under their Space, a Remote machine under a heading of its own, and what no Space shows at the end (decision 0201)
     // offline, offlineMenu, remove, removeFailed = a computer cannot be reached, and taking it out of the account; reconnecting = one has not answered for 30 seconds
     // noConnection = the phone itself has none; noSpace = the first computer was just added; waitingLong = after 10 seconds
+    // access = a computer has to let this phone in before its Spaces can be read; the row opens how
     const asked = this.props.state ?? 'open', state = ['offlineMenu', 'remove', 'removeFailed'].includes(asked) ? 'offline' : asked;
     // popover: on a wide screen it hangs from the switcher, over the list only
     const popover = this.props.popover === 'true';
@@ -84,11 +86,11 @@ class Component extends DCLogic {
     const mac = ['MacBook Pro', ['sigo', 'edgex-web', 'acme-app']];
     const all = state === 'worktrees' ? [['MacBook Pro', ['edgex-web', 'airdrop-pack', 'mysterybox', 'acme-app', 'Not in a Space']], ['vps-tokyo', ['service-api']]]
       : state === 'noSpace' ? [['MacBook Pro', []]] : ['loading', 'waitingLong'].includes(state) ? [] : state === 'oneComputer' ? [mac]
-      : [state === 'long' ? ['MacBook Pro', ['sigo', longSpace, 'acme-app', 'edgex-workspace', 'design-tokens', 'relay-bench', 'docs-site']] : mac, ['Mac mini', ['explainers', 'media']], ['vps-tokyo', ['service-api', 'relay']]];
+      : [state === 'long' ? ['MacBook Pro', ['sigo', longSpace, 'acme-app', 'edgex-workspace', 'design-tokens', 'relay-bench', 'docs-site']] : mac, ['Mac mini', state === 'access' ? [] : ['explainers', 'media']], ['vps-tokyo', ['service-api', 'relay']]];
     const front = state === 'chosen' ? 'edgex-web' : '';
     const computers = all.map(([name, spaces]) => {
-      const off = state === 'offline' && name === 'vps-tokyo', lost = state === 'reconnecting' && name === 'MacBook Pro';
-      return { name, head: all.length > 1 || !spaces.length, off, lost, none: !spaces.length, menu: off && asked === 'offlineMenu', note: off ? 'Offline 12 min' : lost ? 'Reconnecting…' : '',
+      const off = state === 'offline' && name === 'vps-tokyo', lost = state === 'reconnecting' && name === 'MacBook Pro', shut = !spaces.length && state === 'access';
+      return { name, head: all.length > 1 || !spaces.length, off, lost, none: !spaces.length && !shut, shut: shut && 'This computer has to approve this phone first., ' + name, menu: off && asked === 'offlineMenu', note: off ? 'Offline 12 min' : lost ? 'Reconnecting…' : '',
         spaces: spaces.map((space) => {
           const linked = worktrees[space] !== undefined, outside = space === 'Not in a Space', needs = !off && waits.includes(space), runs = !off && !still && !needs && works.includes(space), on = space === front;
           return { name: space, off, needs, runs, on: String(on), tick: on, behind: linked ? '↓' + worktrees[space] : '', space: linked || outside ? '' : space,

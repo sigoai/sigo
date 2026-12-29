@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { arrowPadLeft, TerminalArrowPad } from "./TerminalArrowPad.tsx";
 import { TerminalKeyBar, type TerminalKeyBarProps } from "./TerminalKeyBar.tsx";
+import { TERMINAL_KEY_PAGES } from "./terminalKeys.ts";
 
 const { appStateHandlers, scrollTo } = vi.hoisted(() => ({
   scrollTo: vi.fn(),
@@ -121,6 +122,24 @@ describe("TerminalKeyBar", () => {
       }),
     );
     expect(scrollTo).toHaveBeenLastCalledWith({ x: 560, animated: false });
+  });
+
+  it("shows all keys in one row once the bar is 760 wide, and pages again below that", () => {
+    const { renderer, onArrows } = renderBar();
+    const label = () => byTestID(renderer, "terminal-key-bar-keys").props.accessibilityLabel;
+    const layout = (id: string, width: number) =>
+      act(() => byTestID(renderer, id).props.onLayout({ nativeEvent: { layout: { width } } }));
+    void layout("terminal-key-bar", 759);
+    expect(label()).toBe("Terminal keys, page 1 of 3");
+    void layout("terminal-key-bar", 760);
+    void layout("terminal-key-bar-keys", 630);
+    expect(label()).toBe("Terminal keys");
+    press(renderer, "terminal-key-bar-arrows");
+    // The sixth of all the keys, not of its page.
+    const count = TERMINAL_KEY_PAGES.flatMap(({ keys }) => keys).length;
+    expect(onArrows).toHaveBeenCalledExactlyOnceWith(6 + (618 * 5.5) / count);
+    void layout("terminal-key-bar", 700);
+    expect(label()).toBe("Terminal keys, page 1 of 3");
   });
 
   it("does not close the keyboard when a key is pressed", () => {

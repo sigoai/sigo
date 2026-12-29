@@ -3135,12 +3135,37 @@
     {
       "board": "IOSInbox",
       "state": {
-        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
+        "state": "open|idleOpen|calm|people|space|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|askNotify|long",
         "scroll": "top"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/inbox/terminals-screen.tsx#TerminalsScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "IOSInbox",
+      "state": {
+        "state": "spaceMenu|spaceEmpty|outside",
+        "scroll": "top"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/inbox/terminals-screen.tsx#TerminalsScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "spaceMenu"
+          },
+          "what": "The menu has no Files",
+          "reason": "The phone has no page with the files of a Space; the files of an agent open from its chat."
+        }
+      ]
     },
     {
       "board": "IOSInbox",
@@ -3148,31 +3173,40 @@
         "scroll": "scrolled"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/inbox/terminals-screen.tsx#TerminalsScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSQuickReply",
       "state": {
         "platform": "ios",
-        "state": "question|terminalOnly"
+        "state": "question|longOptions|terminalOnly|running"
       },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/inbox/quick-reply.tsx#QuickReply"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial"
-    },
-    {
-      "board": "IOSQuickReply",
-      "state": {
-        "platform": "ios",
-        "state": "longOptions|running"
-      },
-      "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "question|longOptions|terminalOnly|running"
+          },
+          "what": "The page behind the menu is darkened, not blurred",
+          "reason": "The app has no blur for a whole page."
+        },
+        {
+          "state": {
+            "state": "question|longOptions|terminalOnly|running"
+          },
+          "what": "The menu also has Show its Space, which shows the Space of the agent on the first page",
+          "reason": "It is the shortest way from an agent to its Space (decision 0234)."
+        }
+      ]
     },
     {
       "board": "IOSQuickReply",
@@ -3184,7 +3218,24 @@
       "target": {
         "component": "apps/mobile/src/inbox/quick-reply.tsx#QuickReply"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "question"
+          },
+          "what": "The page behind the menu is darkened, not blurred",
+          "reason": "The app has no blur for a whole page."
+        },
+        {
+          "state": {
+            "state": "question"
+          },
+          "what": "The menu also has Show its Space, which shows the Space of the agent on the first page",
+          "reason": "It is the shortest way from an agent to its Space (decision 0234)."
+        }
+      ]
     },
     {
       "board": "IOSQuickReply",
@@ -3196,7 +3247,24 @@
       "target": {
         "component": "apps/mobile/src/inbox/quick-reply.tsx#QuickReply"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "terminalOnly"
+          },
+          "what": "The page behind the menu is darkened, not blurred",
+          "reason": "The app has no blur for a whole page."
+        },
+        {
+          "state": {
+            "state": "terminalOnly"
+          },
+          "what": "The menu also has Show its Space, which shows the Space of the agent on the first page",
+          "reason": "It is the shortest way from an agent to its Space (decision 0234)."
+        }
+      ]
     },
     {
       "board": "IOSQuickReply",
@@ -3205,8 +3273,27 @@
         "state": "longOptions|running"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/inbox/quick-reply.tsx#QuickReply"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "longOptions|running"
+          },
+          "what": "The page behind the menu is darkened, not blurred",
+          "reason": "The app has no blur for a whole page."
+        },
+        {
+          "state": {
+            "state": "longOptions|running"
+          },
+          "what": "The menu also has Show its Space, which shows the Space of the agent on the first page",
+          "reason": "It is the shortest way from an agent to its Space (decision 0234)."
+        }
+      ]
     },
     {
       "board": "LendDialog",
@@ -3759,14 +3846,37 @@
       "board": "IOSTerminal",
       "state": {
         "platform": "ios",
-        "state": "question|working|typing|ctrl|arrows|page2|page3|message|writing|draft|attach|picture|sendMenu|dictating|pinch|scrolledUp|otherDevice"
+        "state": "question|next|working|typing|ctrl|arrows|page2|page3|message|writing|draft|attach|picture|sendMenu|dictating|shell|pinch|scrolledUp|select|otherDevice|opening"
       },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "question"
+          },
+          "what": "A question with several answers, or one without options, has no answers over the keys",
+          "reason": "The terminal itself or the chat takes them (rule A4)."
+        },
+        {
+          "state": {
+            "state": "next"
+          },
+          "what": "Next leaves out what a Bot asks",
+          "reason": "A Bot is answered in its chat, which this page cannot open."
+        },
+        {
+          "state": {
+            "state": "shell"
+          },
+          "what": "A shell has no way to its previous command",
+          "reason": "The computer does not send where a command begins."
+        }
+      ]
     },
     {
       "board": "IOSTerminal",
@@ -3785,7 +3895,7 @@
       "board": "IOSTerminal",
       "state": {
         "platform": "ios",
-        "state": "reconnecting|noConnection"
+        "state": "reconnecting|noConnection|offline"
       },
       "platform": "ios",
       "target": {
@@ -3798,11 +3908,20 @@
       "board": "IOSTerminal",
       "state": {
         "platform": "ios",
-        "state": "next|shell|offline|restarted|restartedShell|opening"
+        "state": "restarted|restartedShell"
       },
       "platform": "ios",
       "target": {},
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "state": "restarted|restartedShell"
+          },
+          "what": "Not built: a terminal that ended with its computer says that it is not available",
+          "reason": "The computer does not say that it restarted, when the program stopped, or that an agent can go on where it was."
+        }
+      ]
     },
     {
       "board": "IOSTerminal",
@@ -3814,41 +3933,85 @@
       "target": {
         "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "question"
+          },
+          "what": "A question with several answers, or one without options, has no answers over the keys",
+          "reason": "The terminal itself or the chat takes them (rule A4)."
+        }
+      ]
     },
     {
       "board": "IOSTerminal",
       "state": {
         "platform": "android",
-        "state": "working|ctrl|arrows|page2|page3|message|draft|attach|picture|sendMenu|dictating|pinch|scrolledUp"
+        "state": "next|working|ctrl|arrows|page2|page3|message|draft|attach|picture|sendMenu|dictating|shell|pinch|scrolledUp|select|opening"
       },
       "platform": "android",
       "target": {
         "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "next"
+          },
+          "what": "Next leaves out what a Bot asks",
+          "reason": "A Bot is answered in its chat, which this page cannot open."
+        },
+        {
+          "state": {
+            "state": "shell"
+          },
+          "what": "A shell has no way to its previous command",
+          "reason": "The computer does not send where a command begins."
+        },
+        {
+          "state": {
+            "state": "scrolledUp"
+          },
+          "what": "No button to go to the end",
+          "reason": "The terminal view of Android does not say yet that it is scrolled up."
+        }
+      ]
     },
     {
       "board": "IOSTerminal",
       "state": {
         "platform": "android",
-        "state": "noConnection"
+        "state": "noConnection|offline"
       },
       "platform": "android",
       "target": {
         "component": "apps/mobile/src/terminal-connection-banner.tsx#TerminalConnectionBanner"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSTerminal",
       "state": {
         "platform": "android",
-        "state": "next|shell|offline|restarted|restartedShell|opening"
+        "state": "restarted|restartedShell"
       },
       "platform": "android",
       "target": {},
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "state": "restarted|restartedShell"
+          },
+          "what": "Not built: a terminal that ended with its computer says that it is not available",
+          "reason": "The computer does not say that it restarted, when the program stopped, or that an agent can go on where it was."
+        }
+      ]
     },
     {
       "board": "IOSChat",
@@ -3874,13 +4037,22 @@
         "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
       },
       "fixture": "mobile-gallery:ChatThread",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "result"
+          },
+          "what": "The result starts with its files; the sentence and the picture of the board are left out, and the last message says what was done",
+          "reason": "The computer sends neither a sentence nor a picture for a finished turn."
+        }
+      ]
     },
     {
       "board": "IOSChat",
       "state": {
         "platform": "ios",
-        "state": "loading|notStarted|unavailable|error|offline"
+        "state": "loading|loadingLong|notStarted|unavailable|error|offline"
       },
       "platform": "ios",
       "target": {
@@ -3945,11 +4117,23 @@
       "board": "IOSChat",
       "state": {
         "platform": "ios",
-        "state": "next|loadingLong|largeText"
+        "state": "next|largeText"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "next"
+          },
+          "what": "Next leaves out what a Bot asks",
+          "reason": "A Bot is answered in its chat, which this page cannot open."
+        }
+      ]
     },
     {
       "board": "IOSChat",
@@ -3974,7 +4158,8 @@
       "target": {
         "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSChat",
@@ -3983,8 +4168,27 @@
         "state": "result|next|notSent|largeText"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "result"
+          },
+          "what": "The result starts with its files; the sentence and the picture of the board are left out, and the last message says what was done",
+          "reason": "The computer sends neither a sentence nor a picture for a finished turn."
+        },
+        {
+          "state": {
+            "state": "next"
+          },
+          "what": "Next leaves out what a Bot asks",
+          "reason": "A Bot is answered in its chat, which this page cannot open."
+        }
+      ]
     },
     {
       "board": "IOSChat",
@@ -3993,8 +4197,11 @@
         "state": "many|several|longList|permission|panel|page|signIn|unsent|stopFailed|settings|settingsModel|password"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSChat",
@@ -4006,7 +4213,8 @@
       "target": {
         "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSChat",
@@ -4018,7 +4226,8 @@
       "target": {
         "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSChat",
@@ -4030,7 +4239,8 @@
       "target": {
         "component": "apps/mobile/src/terminal-chat-pictures.tsx#useChatPictures"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSChat",
@@ -4039,8 +4249,11 @@
         "state": "loadingLong"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSChanges",
@@ -4053,7 +4266,16 @@
         "component": "apps/mobile/src/terminal-changes.tsx#TerminalChangesScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "many"
+          },
+          "what": "The buttons are Looks good and Change something…, also with many files",
+          "reason": "The page opens for an agent only; what a Bot delivers is accepted in its chat."
+        }
+      ]
     },
     {
       "board": "IOSChanges",
@@ -4075,8 +4297,11 @@
         "state": "loading"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-changes.tsx#TerminalChangesScreen"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ChangeBones"
     },
     {
       "board": "IOSChanges",
@@ -4088,7 +4313,8 @@
       "target": {
         "component": "apps/mobile/src/terminal-changes.tsx#TerminalChangesScreen"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSChanges",
@@ -4100,7 +4326,17 @@
       "target": {
         "component": "apps/mobile/src/terminal-changes.tsx#TerminalChangesScreen"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "many"
+          },
+          "what": "The buttons are Looks good and Change something…, also with many files",
+          "reason": "The page opens for an agent only; what a Bot delivers is accepted in its chat."
+        }
+      ]
     },
     {
       "board": "IOSChanges",
@@ -4109,8 +4345,11 @@
         "state": "loading"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-changes.tsx#TerminalChangesScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSPaneMap",
@@ -4130,8 +4369,20 @@
         "state": "empty|written|agents|spaces|noAgent|dictating|starting|offline|noConnection|notSent"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/compose/compose-sheet.tsx#ComposeSheet"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "agents|spaces"
+          },
+          "what": "The list of agents or Spaces takes the place of the message inside the sheet, with Back over it",
+          "reason": "A menu of the system closes the keyboard, and a second sheet would cover the message."
+        }
+      ]
     },
     {
       "board": "IOSCompose",
@@ -4140,28 +4391,46 @@
         "state": "empty|written|agents|spaces|noAgent|dictating|starting|offline|noConnection|notSent"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/compose/compose-sheet.tsx#ComposeSheet"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "agents|spaces"
+          },
+          "what": "The list of agents or Spaces takes the place of the message inside the sheet, with Back over it",
+          "reason": "A menu of the system closes the keyboard, and a second sheet would cover the message."
+        }
+      ]
     },
     {
       "board": "IOSSpaces",
       "state": {
         "platform": "ios",
-        "state": "open|chosen|oneComputer|worktrees|offline|offlineMenu|remove|removeFailed|reconnecting|noConnection|noSpace|loading|waitingLong|long"
+        "state": "open|chosen|oneComputer|worktrees|offline|offlineMenu|remove|removeFailed|reconnecting|noConnection|noSpace|access|loading|waitingLong|long"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/inbox/spaces-sheet.tsx#SpacesSheetBody"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:SpacesSheet"
     },
     {
       "board": "IOSSpaces",
       "state": {
         "platform": "android",
-        "state": "open|chosen|oneComputer|worktrees|offline|offlineMenu|remove|removeFailed|reconnecting|noConnection|noSpace|loading|waitingLong|long"
+        "state": "open|chosen|oneComputer|worktrees|offline|offlineMenu|remove|removeFailed|reconnecting|noConnection|noSpace|access|loading|waitingLong|long"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/inbox/spaces-sheet.tsx#SpacesSheetBody"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:SpacesSheet"
     },
     {
       "board": "IOSSearch",
@@ -4170,8 +4439,27 @@
         "state": "recent|results|noMatch"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/search/search-page.tsx#SearchPage"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "recent"
+          },
+          "what": "Recent lists what was opened on this phone",
+          "reason": "The computers do not send what was opened on another device."
+        },
+        {
+          "state": {
+            "state": "results"
+          },
+          "what": "Terminals without an agent are not found, and Explainers have a row of their own",
+          "reason": "The account list has agents only. The phone reaches the Explainers of the account here."
+        }
+      ]
     },
     {
       "board": "IOSSearch",
@@ -4180,17 +4468,37 @@
         "state": "recent|results|noMatch|offline"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/search/search-page.tsx#SearchPage"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "recent"
+          },
+          "what": "Recent lists what was opened on this phone",
+          "reason": "The computers do not send what was opened on another device."
+        },
+        {
+          "state": {
+            "state": "results"
+          },
+          "what": "Terminals without an agent are not found, and Explainers have a row of their own",
+          "reason": "The account list has agents only. The phone reaches the Explainers of the account here."
+        }
+      ]
     },
     {
       "board": "IOSSearch",
       "state": {},
       "platform": "ipad",
       "target": {
-        "component": "apps/mobile/src/split/sidebar-search-results.tsx#SidebarSearchResults"
+        "component": "apps/mobile/src/search/search-page.tsx#SearchView"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSSearch",
@@ -4199,20 +4507,24 @@
         "state": "offline"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/search/search-page.tsx#SearchPage"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSSettings",
       "state": {
         "platform": "ios",
-        "state": "open|account|plan|devices|notifications|notificationsOff|appearance|keyboard|models"
+        "state": "open|account|plan|notifications|notificationsOff|appearance|keyboard|models"
       },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/settings/settings-screen.tsx#SettingsScreen"
       },
-      "status": "not-started",
+      "fixture": "mobile-gallery:SettingsScreen",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -4222,20 +4534,79 @@
           "what": "After a sign-out that could not reach every Computer, one system alert names those Computers",
           "reason": "ADR-0098: the stale device stays in their device lists until the user removes it",
           "ticket": "SIGO-1272"
+        },
+        {
+          "state": {
+            "platform": "ios",
+            "state": "account"
+          },
+          "what": "No `Devices` row. Its place has `Confirm computer sign-in`, and `Server` when the account is not on Sigo's own service",
+          "reason": "The phone cannot read the trusted devices of a computer; the other two are functions that the app already had and the board does not draw"
+        },
+        {
+          "state": {
+            "platform": "ios",
+            "state": "plan"
+          },
+          "what": "Only the plan's name, `Compare plans` and the cloud computer's time of today: no price, no renewal day, no `Manage with Apple` or `Manage with Google`, and no Bots, Routines, MCP servers or Files",
+          "reason": "The service tells the app only the plan and today's cloud time, and this build has no store purchase to manage"
+        },
+        {
+          "state": {
+            "platform": "ios",
+            "state": "notifications"
+          },
+          "what": "No `An agent is done` switch",
+          "reason": "No preference turns it off; `Stay quiet while I use my Mac` is the only one that the computers know"
+        },
+        {
+          "state": {
+            "platform": "ios",
+            "state": "notificationsOff"
+          },
+          "what": "Before the system was ever asked, the same card says `Hear when an agent needs you` and its button asks",
+          "reason": "The board draws only the refused state"
+        },
+        {
+          "state": {
+            "platform": "ios",
+            "state": "appearance"
+          },
+          "what": "The preview is as tall as its largest text",
+          "reason": "The slider would move under the finger while the text grows"
+        },
+        {
+          "state": {
+            "platform": "ios",
+            "state": "models"
+          },
+          "what": "A plan that works has no chevron",
+          "reason": "There is nothing to open behind it: its agent keeps the plan"
         }
       ]
     },
     {
       "board": "IOSSettings",
       "state": {
+        "platform": "ios",
+        "state": "devices"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSSettings",
+      "state": {
         "platform": "android",
-        "state": "open|account|plan|devices|notifications|notificationsOff|appearance|keyboard|models"
+        "state": "open|account|plan|notifications|notificationsOff|appearance|keyboard|models"
       },
       "platform": "android",
       "target": {
         "component": "apps/mobile/src/settings/settings-screen.tsx#SettingsScreen"
       },
-      "status": "not-started",
+      "fixture": "mobile-gallery:SettingsScreen",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -4245,8 +4616,66 @@
           "what": "After a sign-out that could not reach every Computer, one system alert names those Computers",
           "reason": "ADR-0098: the stale device stays in their device lists until the user removes it",
           "ticket": "SIGO-1272"
+        },
+        {
+          "state": {
+            "platform": "android",
+            "state": "account"
+          },
+          "what": "No `Devices` row. Its place has `Confirm computer sign-in`, and `Server` when the account is not on Sigo's own service",
+          "reason": "The phone cannot read the trusted devices of a computer; the other two are functions that the app already had and the board does not draw"
+        },
+        {
+          "state": {
+            "platform": "android",
+            "state": "plan"
+          },
+          "what": "Only the plan's name, `Compare plans` and the cloud computer's time of today: no price, no renewal day, no `Manage with Apple` or `Manage with Google`, and no Bots, Routines, MCP servers or Files",
+          "reason": "The service tells the app only the plan and today's cloud time, and this build has no store purchase to manage"
+        },
+        {
+          "state": {
+            "platform": "android",
+            "state": "notifications"
+          },
+          "what": "No `An agent is done` switch",
+          "reason": "No preference turns it off; `Stay quiet while I use my Mac` is the only one that the computers know"
+        },
+        {
+          "state": {
+            "platform": "android",
+            "state": "notificationsOff"
+          },
+          "what": "Before the system was ever asked, the same card says `Hear when an agent needs you` and its button asks",
+          "reason": "The board draws only the refused state"
+        },
+        {
+          "state": {
+            "platform": "android",
+            "state": "appearance"
+          },
+          "what": "The preview is as tall as its largest text",
+          "reason": "The slider would move under the finger while the text grows"
+        },
+        {
+          "state": {
+            "platform": "android",
+            "state": "models"
+          },
+          "what": "A plan that works has no chevron",
+          "reason": "There is nothing to open behind it: its agent keeps the plan"
         }
       ]
+    },
+    {
+      "board": "IOSSettings",
+      "state": {
+        "platform": "android",
+        "state": "devices"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "IOSPair",
@@ -4365,12 +4794,24 @@
     {
       "board": "AndroidInbox",
       "state": {
-        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
+        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|askNotify|long",
         "scroll": "top"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/inbox/terminals-screen.tsx#TerminalsScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "spaceMenu"
+          },
+          "what": "The menu has no Files",
+          "reason": "The phone has no page with the files of a Space; the files of an agent open from its chat."
+        }
+      ]
     },
     {
       "board": "AndroidInbox",
@@ -4378,8 +4819,11 @@
         "scroll": "scrolled"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/inbox/terminals-screen.tsx#TerminalsScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "TerminalViewport",
@@ -6797,19 +7241,26 @@
       },
       "platform": "ios",
       "target": {
-        "component": "apps/mobile/src/bots/bots-list-screen.tsx#BotsListScreen"
+        "component": "apps/mobile/src/bots/bots-list.tsx#BotsList"
       },
-      "status": "not-started",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
-            "platform": "ios",
-            "state": "populated|empty|localOffline|quotaExhausted|noConnection|loading|long"
+            "state": "empty"
           },
-          "what": "Without known Bots, the list shows Could not load your Bots with Try again when a computer did not answer, and Open a computer to see its Bots when this device cannot open what the computer saved",
+          "what": "Without known Bots, the page can also say Could not load your Bots with Try again when a computer did not answer, and Open a computer to see its Bots when this phone cannot open what the computer saved",
           "reason": "The board has no failed state. An empty list must mean that there are no Bots, not that they did not load."
+        },
+        {
+          "state": {
+            "state": "localOffline"
+          },
+          "what": "The row counts events that wait, not errors",
+          "reason": "The service knows how many events wait for a computer, not what they are"
         }
-      ]
+      ],
+      "fixture": "mobile-gallery:BotsList"
     },
     {
       "board": "IOSBotsList",
@@ -6819,19 +7270,19 @@
       },
       "platform": "android",
       "target": {
-        "component": "apps/mobile/src/bots/bots-list-screen.tsx#BotsListScreen"
+        "component": "apps/mobile/src/bots/bots-list.tsx#BotsList"
       },
-      "status": "not-started",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
-            "platform": "android",
-            "state": "populated|empty"
+            "state": "empty"
           },
-          "what": "Without known Bots, the list shows Could not load your Bots with Try again when a computer did not answer, and Open a computer to see its Bots when this device cannot open what the computer saved",
+          "what": "Without known Bots, the page can also say Could not load your Bots with Try again when a computer did not answer, and Open a computer to see its Bots when this phone cannot open what the computer saved",
           "reason": "The board has no failed state. An empty list must mean that there are no Bots, not that they did not load."
         }
-      ]
+      ],
+      "fixture": "mobile-gallery:BotsList"
     },
     {
       "board": "IOSBotsList",
@@ -6841,9 +7292,19 @@
       },
       "platform": "android",
       "target": {
-        "component": "apps/mobile/src/bots/bots-list-screen.tsx#BotsListScreen"
+        "component": "apps/mobile/src/bots/bots-list.tsx#BotsList"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "mobile-gallery:BotsList",
+      "exceptions": [
+        {
+          "state": {
+            "state": "localOffline"
+          },
+          "what": "The row counts events that wait, not errors",
+          "reason": "The service knows how many events wait for a computer, not what they are"
+        }
+      ]
     },
     {
       "board": "IOSTasks",
@@ -6851,8 +7312,11 @@
         "platform": "ios"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/tasks/tasks-screen.tsx#TasksScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSTasks",
@@ -6860,8 +7324,11 @@
         "platform": "android"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/tasks/tasks-screen.tsx#TasksScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",
@@ -6874,7 +7341,16 @@
         "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "guardrail"
+          },
+          "what": "The message field has no plus for a picture, and the microphone is held while the person speaks",
+          "reason": "A Bot takes no pictures yet. Hold to talk is design decision 0053, and 0234 only moves the microphone."
+        }
+      ]
     },
     {
       "board": "IOSBotChat",
@@ -6926,7 +7402,16 @@
         "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
       },
       "status": "partial",
-      "fixture": "manual:verify-mobile"
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "question|notSent|working|typing|modelError|interrupted|first"
+          },
+          "what": "The message field has no plus for a picture, and the microphone is held while the person speaks",
+          "reason": "A Bot takes no pictures yet. Hold to talk is design decision 0053, and 0234 only moves the microphone."
+        }
+      ]
     },
     {
       "board": "IOSBotChat",
@@ -13783,7 +14268,7 @@
     {
       "board": "IOSModels",
       "state": {
-        "view": "empty|connected|attention"
+        "view": "empty|connected|attention|loading|slow|error"
       },
       "platform": "ios",
       "target": {
@@ -13791,15 +14276,6 @@
       },
       "fixture": "mobile-gallery:ModelsScreen",
       "status": "partial"
-    },
-    {
-      "board": "IOSModels",
-      "state": {
-        "view": "loading|slow|error"
-      },
-      "platform": "ios",
-      "target": {},
-      "status": "not-started"
     },
     {
       "board": "IOSAddProvider",
@@ -15052,8 +15528,11 @@
         "side": "false"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/home-tab-bar/HomeTabBar.tsx#HomeTabBar"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:HomeTabBar"
     },
     {
       "board": "PhoneTabs",
@@ -15063,8 +15542,11 @@
         "side": "false"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/home-tab-bar/HomeTabBar.tsx#HomeTabBar"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:HomeTabBar"
     },
     {
       "board": "ConnectorMark",
@@ -17502,23 +17984,61 @@
       "board": "PhoneTerminals",
       "state": {
         "platform": "ios",
-        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
+        "state": "open|idleOpen|calm|people|space|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|askNotify|long",
         "scroll": "top|scrolled"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/inbox/terminals-screen.tsx#TerminalsScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "PhoneTerminals",
+      "state": {
+        "platform": "ios",
+        "state": "spaceMenu|spaceEmpty|outside",
+        "scroll": "top|scrolled"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/inbox/terminals-screen.tsx#TerminalsScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "spaceMenu"
+          },
+          "what": "The menu has no Files",
+          "reason": "The phone has no page with the files of a Space; the files of an agent open from its chat."
+        }
+      ]
     },
     {
       "board": "PhoneTerminals",
       "state": {
         "platform": "android",
-        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
+        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|askNotify|long",
         "scroll": "top|scrolled"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/inbox/terminals-screen.tsx#TerminalsScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "spaceMenu"
+          },
+          "what": "The menu has no Files",
+          "reason": "The phone has no page with the files of a Space; the files of an agent open from its chat."
+        }
+      ]
     },
     {
       "board": "SpaceMark",
@@ -17528,8 +18048,11 @@
         "quiet": "true|false"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/primitives/space-mark/SpaceMark.tsx#SpaceMark"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:SpaceMark"
     },
     {
       "board": "SpaceMark",
@@ -17551,7 +18074,7 @@
       "target": {
         "component": "apps/mobile/src/split/split-shell.tsx#SplitShell"
       },
-      "status": "not-started",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -17559,8 +18082,16 @@
           },
           "what": "Without known Bots, the list shows Could not load your Bots with Try again when a computer did not answer, and Open a computer to see its Bots when this device cannot open what the computer saved",
           "reason": "The board has no failed state. An empty list must mean that there are no Bots, not that they did not load."
+        },
+        {
+          "state": {
+            "state": "compose"
+          },
+          "what": "The sheet stands on the keyboard, not in the middle",
+          "reason": "A sheet of the system follows the keyboard, so the message never lies under it."
         }
-      ]
+      ],
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IPadPortrait",
@@ -17571,7 +18102,17 @@
       "target": {
         "component": "apps/mobile/src/split/split-shell.tsx#SplitShell"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "compose"
+          },
+          "what": "The sheet stands on the keyboard, not in the middle",
+          "reason": "A sheet of the system follows the keyboard, so the message never lies under it."
+        }
+      ]
     },
     {
       "board": "DuoClosed",
@@ -17579,8 +18120,11 @@
         "state": "terminals|question|terminal|bots|tasks|compose|settings"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/sigo-shell.tsx#MobileAppShell"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "DuoOpen",
@@ -17588,13 +18132,37 @@
         "state": "question|book|terminal|whole|bots|tasks|calm|spaces|compose|settings"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/sigo-shell.tsx#MobileAppShell"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "book"
+          },
+          "what": "Half open like a book is the same as open",
+          "reason": "The two columns already meet at the fold."
+        }
+      ]
     },
     {
       "board": "DuoUpright",
       "state": {
-        "state": "terminals|question|laptop|laptopTerminal"
+        "state": "terminals|question"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/sigo-shell.tsx#MobileAppShell"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "DuoUpright",
+      "state": {
+        "state": "laptop|laptopTerminal"
       },
       "platform": "ios",
       "target": {},

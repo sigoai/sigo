@@ -26,7 +26,7 @@ const WAYS: readonly ChoiceOption<Way>[] = [
   { value: "paste", label: "Paste picture", icon: "clipboard-outline" },
 ];
 
-interface Source {
+export interface PictureSource {
   readonly uri: string;
   readonly base64: string;
   readonly mediaType: "image/png" | "image/jpeg";
@@ -44,10 +44,14 @@ export function useChatPictures({
 }): { readonly pictures: ChatPictureDraft | undefined; readonly sheet: ReactNode } {
   const [items, set] = useState<readonly ChatPicture[]>([]);
   const [problem, setProblem] = useState("");
-  const sheet = useSheet<Way>();
   const lifecycle = useRef<AbortController | undefined>(undefined);
   const uploads = useRef(new Map<string, AbortController>());
-  const picking = useRef(false);
+  const { add, sheet } = usePicturePicker({
+    taken: items.length,
+    signal: () => lifecycle.current?.signal,
+    onPick: (source) => void upload(source),
+    onProblem: setProblem,
+  });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -77,7 +81,7 @@ export function useChatPictures({
     set((current) => current.filter((picture) => picture.id !== id));
   }
 
-  async function upload({ uri, base64, mediaType }: Source) {
+  async function upload({ uri, base64, mediaType }: PictureSource) {
     const id = crypto.randomUUID();
     const controller = new AbortController();
     uploads.current.set(id, controller);
@@ -96,31 +100,54 @@ export function useChatPictures({
     );
   }
 
+  return {
+    pictures: enabled ? { items, set, remove, add, problem } : undefined,
+    sheet,
+  };
+}
+
+/** Asks where a picture comes from, and gives what was picked. */
+export function usePicturePicker({
+  taken,
+  signal: current,
+  onPick,
+  onProblem,
+}: {
+  /** How many the message has already. */
+  readonly taken: number;
+  /** Ends what was asked for; undefined while nothing can be added. */
+  readonly signal: () => AbortSignal | undefined;
+  readonly onPick: (source: PictureSource) => void;
+  readonly onProblem: (problem: string) => void;
+}): { readonly add: () => void; readonly sheet: ReactNode } {
+  const sheet = useSheet<Way>();
+  const picking = useRef(false);
+
   async function pick(way: Way, signal: AbortSignal) {
     try {
-      const sources = await SOURCES[way](MAX_PICTURES - items.length);
+      const sources = await SOURCES[way](MAX_PICTURES - taken);
       if (signal.aborted || !sources) return;
-      if (sources.length === 0) setProblem(NOTHING[way]);
-      for (const source of sources.slice(0, MAX_PICTURES - items.length)) {
-        if (source.base64.length <= MAX_BASE64_LENGTH) void upload(source);
-        else setProblem(terminalImageNotice.tooLarge);
+      if (sources.length === 0) onProblem(NOTHING[way]);
+      for (const source of sources.slice(0, MAX_PICTURES - taken)) {
+        if (source.base64.length <= MAX_BASE64_LENGTH) onPick(source);
+        else onProblem(terminalImageNotice.tooLarge);
       }
     } catch {
-      if (!signal.aborted) setProblem("The picture could not be added. Try again.");
+      if (!signal.aborted) onProblem("The picture could not be added. Try again.");
     } finally {
       picking.current = false;
     }
   }
 
   function add() {
-    const signal = lifecycle.current?.signal;
+    const signal = current();
     if (!signal || signal.aborted || picking.current) return;
-    if (items.length >= MAX_PICTURES) {
-      setProblem("A message takes up to four pictures.");
+    if (taken >= MAX_PICTURES) {
+      onProblem("A message takes up to four pictures.");
       return;
     }
     picking.current = true;
-    setProblem("");
+    onProblem("");
     const choose = (way: Way | undefined) => {
       if (way === undefined || signal.aborted) picking.current = false;
       else void pick(way, signal);
@@ -138,7 +165,7 @@ export function useChatPictures({
   }
 
   return {
-    pictures: enabled ? { items, set, remove, add, problem } : undefined,
+    add,
     sheet: (
       <Sheet controller={sheet} testID="chat-attach-sheet">
         <ChoiceSheet
@@ -159,7 +186,9 @@ const NOTHING: Readonly<Record<Way, string>> = {
 };
 
 /** The pictures a way brings; undefined when the person went back without one. */
-const SOURCES: Readonly<Record<Way, (limit: number) => Promise<readonly Source[] | undefined>>> = {
+const SOURCES: Readonly<
+  Record<Way, (limit: number) => Promise<readonly PictureSource[] | undefined>>
+> = {
   async library(limit) {
     return pickedSources(
       await ImagePicker.launchImageLibraryAsync({
@@ -190,7 +219,7 @@ const SOURCES: Readonly<Record<Way, (limit: number) => Promise<readonly Source[]
 function pickedSources({
   canceled,
   assets,
-}: ImagePicker.ImagePickerResult): readonly Source[] | undefined {
+}: ImagePicker.ImagePickerResult): readonly PictureSource[] | undefined {
   if (canceled) return undefined;
   return assets.flatMap(({ uri, base64 }) =>
     base64 ? [{ uri, base64, mediaType: "image/jpeg" }] : [],

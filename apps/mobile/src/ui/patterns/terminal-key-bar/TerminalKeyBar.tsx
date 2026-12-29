@@ -1,5 +1,5 @@
 // Mobile terminal key bar (IOSTerminal board, decision 0200): a glass capsule with three pages of keys that swipe
-// sideways, and a second capsule with Enter, the keyboard button and the message box button.
+// sideways, or all keys in one row where there is room, and a second capsule with Enter, the keyboard button and the message box button.
 //
 // Pure presentation: it reports which key was pressed. The caller encodes it, owns the modifier locks (they also apply
 // to the system keyboard and the arrow pad) and decides about control and connection.
@@ -28,6 +28,8 @@ import {
 } from "./terminalKeys.ts";
 import { useKeyRepeat } from "./useKeyRepeat.ts";
 
+/** From this width of the bar, all keys stand in one row (rule T12). */
+const ONE_ROW_WIDTH = 760;
 /** Space between the capsule's edge and its first and last key. */
 const PAGE_INSET = 6;
 
@@ -65,7 +67,9 @@ export function TerminalKeyBar({
   testID = "terminal-key-bar",
 }: TerminalKeyBarProps) {
   const colors = useThemeColors();
-  const shown = pages && pages.length > 0 ? pages : TERMINAL_KEY_PAGES;
+  const [oneRow, setOneRow] = useState(false);
+  const given = pages && pages.length > 0 ? pages : TERMINAL_KEY_PAGES;
+  const shown = oneRow ? [{ id: "all", keys: given.flatMap(({ keys }) => keys) }] : given;
   const [width, setWidth] = useState(0);
   const [scrolledPage, setPage] = useState(0);
   const page = Math.min(scrolledPage, shown.length - 1);
@@ -107,16 +111,29 @@ export function TerminalKeyBar({
   ];
 
   return (
-    <View testID={testID} className="flex-row items-center gap-[8px]">
+    <View
+      testID={testID}
+      className="flex-row items-center gap-[8px]"
+      onLayout={({ nativeEvent }) => {
+        const next = nativeEvent.layout.width >= ONE_ROW_WIDTH;
+        if (next === oneRow) return;
+        setOneRow(next);
+        setPage(0);
+      }}
+    >
       <View
         accessibilityRole="toolbar"
-        accessibilityLabel={`Terminal keys, page ${page + 1} of ${shown.length}`}
+        accessibilityLabel={
+          shown.length > 1 ? `Terminal keys, page ${page + 1} of ${shown.length}` : "Terminal keys"
+        }
         onLayout={resize}
         testID={`${testID}-keys`}
         className="h-[48px] min-w-0 flex-1 overflow-hidden rounded-full border-[0.5px] border-line-glass"
       >
         <GlassBackdrop shape="capsule" />
         <ScrollView
+          // Another set of pages starts at its first one.
+          key={oneRow ? "row" : "pages"}
           ref={pager as never}
           testID={`${testID}-pager`}
           horizontal

@@ -90,7 +90,10 @@ export function insideWords({ mark, count }: Inside): string {
   return count === 1 ? "1 needs you" : `${count} need you`;
 }
 
-export function spaceKeyOf(environmentId: string, space: ComputerSpace): string {
+export function spaceKeyOf(
+  environmentId: string,
+  space: Pick<ComputerSpace, "coreId" | "spaceId">,
+): string {
   return JSON.stringify([environmentId, space.coreId, space.spaceId]);
 }
 

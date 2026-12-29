@@ -8,7 +8,7 @@ import {
 import { useStore } from "@sigo/state/react";
 import { tabLabel, type TerminalDirectory, type TerminalReference } from "@sigo/terminals/contract";
 import { useState } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 
 import { buildPaneStatusLookup } from "./account/pane-geometry.ts";
 import { LivePaneMap, TabMiniMap } from "./account/pane-map.tsx";
@@ -45,8 +45,7 @@ export function useTerminalPanes({
   const { terminalId: address, coreId, environmentId } = reference;
   const [visible, setVisible] = useState(false);
   const sheet = useSheet<string>();
-  const core =
-    Platform.OS === "ios" ? directory?.cores.find((core) => core.coreId === coreId) : undefined;
+  const core = directory?.cores.find((core) => core.coreId === coreId);
   const layouts = useComputerLayouts(
     environment,
     core ? [core] : [],
@@ -64,7 +63,6 @@ export function useTerminalPanes({
   const leaves = tab ? paneLeaves(tab.root) : [];
   const count = leaves.length;
   const otherTabs = space?.tabs.filter((other) => other.id !== tab?.id) ?? [];
-  const currentIndex = addresses.indexOf(address);
   const live = new Set(
     terminals
       .filter((terminal) => terminal.state === "live")
@@ -101,26 +99,6 @@ export function useTerminalPanes({
   const open = () => void present();
   const menu: TerminalDestinations["panes"] =
     count > 1 || otherTabs.length > 0 ? { count, open } : undefined;
-  const dots =
-    count > 1
-      ? {
-          dots: leaves.map((leaf) => {
-            const terminal = isTerminalPane(leaf) ? leaf.content?.terminal : undefined;
-            return {
-              id: leaf.id,
-              current: terminal === address,
-              attention:
-                terminal !== undefined &&
-                lookup.statusOf(environmentId, coreId, terminal) === "attention",
-            };
-          }),
-          open,
-          swipe: (direction: number) => {
-            const next = addresses[currentIndex + direction];
-            if (next !== undefined) select(next);
-          },
-        }
-      : undefined;
   const content =
     tab && space ? (
       <Sheet controller={sheet} testID="terminal-pane-map">
@@ -146,10 +124,7 @@ export function useTerminalPanes({
             now={now}
             onOpenTerminal={(target) => sheet.confirm(target.terminalId)}
           />
-          <Text className="text-label text-fg-subtle">
-            Thumbnails update live.
-            {dots && " Swipe left or right on the title of the terminal page to switch panes too."}
-          </Text>
+          <Text className="text-label text-fg-subtle">Thumbnails update live.</Text>
           {otherTabs.length > 0 && (
             <View className="gap-2">
               <Text className="text-title font-semibold text-fg">Other tabs in the same Space</Text>
@@ -186,5 +161,5 @@ export function useTerminalPanes({
         </SheetScrollView>
       </Sheet>
     ) : null;
-  return { menu, dots, content };
+  return { menu, content };
 }

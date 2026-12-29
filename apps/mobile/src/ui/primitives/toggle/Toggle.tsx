@@ -1,6 +1,6 @@
 // Toggle switch for boolean preference / setting items (Android and tests).
 // iOS resolves to `Toggle.ios.tsx`, which renders the native UIKit UISwitch (Liquid Glass 63x28 capsule on iOS 26+, haptics, drag-to-toggle).
-// On state = fillSwitchOn track + fillSwitchThumb thumb; Off state = fillSwitchOff track + fillSwitchThumb thumb.
+// Drawn as Material 3 does (decision 0236): a track of 52 by 32, a check on the thumb when on, a small thumb when off.
 // Tap-triggered state A->B uses Reanimated 4 CSS transitions; colors go in style rather than className.
 //
 // Accessibility: purely graphical control with no child text, so it uses role `switch` + `accessibilityState.checked`,
@@ -11,15 +11,17 @@ import Animated from "react-native-reanimated";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { motionDurations, motionEasings } from "../../foundation/motionTokens.ts";
+import { Icon } from "../icon/Icon.tsx";
 
 // All geometry uses numeric style values instead of className scales: NativeWind defaults 1rem = 14px, so `w-10` is 35 rather than 40,
-// which would push the thumb past the track if offsets used constants. Thumb offset = inner track width - current thumb width.
-const TRACK_WIDTH = 40;
-const TRACK_HEIGHT = 24;
-const TRACK_PADDING = 2;
-const THUMB_SIZE = 20;
-/** Thumb width while pressed (switch thumb stretches by roughly 1/3 on press). */
-const THUMB_PRESSED_WIDTH = 26;
+// which would push the thumb past the track if offsets used constants.
+const TRACK_WIDTH = 52;
+const TRACK_HEIGHT = 32;
+const THUMB_ON = 24;
+const THUMB_OFF = 16;
+/** Thumb size while pressed. */
+const THUMB_PRESSED = 28;
+const CHECK_SIZE = 16;
 
 export interface ToggleProps {
   on: boolean;
@@ -34,10 +36,10 @@ export interface ToggleProps {
 export function Toggle({ on, onChange, accessibilityLabel, disabled, testID }: ToggleProps) {
   const colors = useThemeColors();
   const [pressed, setPressed] = useState(false);
-  // If disabled becomes true mid-press, onPressOut may not fire, so gate the stretched state on !disabled as well.
-  const thumbWidth = pressed && disabled !== true ? THUMB_PRESSED_WIDTH : THUMB_SIZE;
-  // When on, anchored right: stretching expands leftward toward track center; when off, anchored left and expands right.
-  const thumbOffset = on ? TRACK_WIDTH - TRACK_PADDING * 2 - thumbWidth : 0;
+  // If disabled becomes true mid-press, onPressOut may not fire, so gate the grown state on !disabled as well.
+  const thumbSize = pressed && disabled !== true ? THUMB_PRESSED : on ? THUMB_ON : THUMB_OFF;
+  // The thumb's center is half a track height from the end it stands at, whatever its size.
+  const thumbCenter = on ? TRACK_WIDTH - TRACK_HEIGHT / 2 : TRACK_HEIGHT / 2;
   const transition = {
     transitionDuration: motionDurations.toggle,
     transitionTimingFunction: motionEasings.toggle,
@@ -50,8 +52,8 @@ export function Toggle({ on, onChange, accessibilityLabel, disabled, testID }: T
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ checked: on, disabled: disabled === true }}
       disabled={disabled}
-      // Track is 40x24, below the 44pt touch target minimum; pad hitSlop around it without changing visual size.
-      hitSlop={10}
+      // The track is 32 high; hitSlop makes the target 48 without changing what is drawn.
+      hitSlop={8}
       onPressIn={() => setPressed(true)}
       onPressOut={() => setPressed(false)}
       onPress={() => onChange(!on)}
@@ -62,8 +64,7 @@ export function Toggle({ on, onChange, accessibilityLabel, disabled, testID }: T
         style={{
           width: TRACK_WIDTH,
           height: TRACK_HEIGHT,
-          padding: TRACK_PADDING,
-          backgroundColor: on ? colors.fillSwitchOn : colors.fillSwitchOff,
+          backgroundColor: on ? colors.fillSwitchOn : colors.fillKeyActive,
           transitionProperty: "backgroundColor",
           ...transition,
         }}
@@ -71,16 +72,20 @@ export function Toggle({ on, onChange, accessibilityLabel, disabled, testID }: T
         {/* Thumb testID includes on/off suffix: purely graphical control has no text to assert on. */}
         <Animated.View
           {...(testID === undefined ? {} : { testID: `${testID}-${on ? "on" : "off"}` })}
-          className="rounded-full"
+          className="items-center justify-center rounded-full"
           style={{
-            height: THUMB_SIZE,
-            width: thumbWidth,
-            backgroundColor: colors.fillSwitchThumb,
-            transform: [{ translateX: thumbOffset }],
-            transitionProperty: ["width", "transform", "backgroundColor"],
+            height: thumbSize,
+            width: thumbSize,
+            backgroundColor: on ? colors.fgOnAccent : colors.fgMuted,
+            transform: [{ translateX: thumbCenter - thumbSize / 2 }],
+            transitionProperty: ["width", "height", "transform", "backgroundColor"],
             ...transition,
           }}
-        />
+        >
+          {on && (
+            <Icon accessible={false} name="checkmark" size={CHECK_SIZE} color={colors.accent} />
+          )}
+        </Animated.View>
       </Animated.View>
     </Pressable>
   );

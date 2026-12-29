@@ -14,7 +14,15 @@ import { useStore } from "@sigo/state/react";
 //
 // No grabber: all sheets in this repo are single-detent (auto or full height).
 // TrueSheet imports are allowed only in this file (single base adapter).
-import { Component, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  Component,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { Platform, View, type ColorValue } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -48,9 +56,34 @@ const CONTENT_DETENTS = ["auto" as const];
 const LARGE_DETENTS = [1];
 const TWO_DETENTS = [0.55, 1];
 const LARGE_CONTENT_STYLE = { flex: 1 } as const;
+/** On a wide screen a sheet stands in the middle (rule T12). A phone gives it the whole width. */
+const MAX_WIDTH = 560;
 const HEADER_OPTIONS = { position: "absolute" } as const;
 const FOOTER_OPTIONS = { position: "absolute", avoidKeyboard: true } as const;
 const SCROLLABLE_OPTIONS = { topScrollEdgeEffect: "soft" } as const;
+
+const PRESENT_TRIES = 20;
+const PRESENT_RETRY_MS = 100;
+
+/**
+ * iOS refuses a sheet while a full page still covers the screen that the sheet belongs to. Once that page starts to
+ * close, the native sheet waits for the end by itself, so the tries only have to last until then.
+ * shortcut: gives up after 2 s, listen for the end of the page's transition if a page ever takes longer to start.
+ */
+async function presentNative(
+  ref: RefObject<TrueSheet | null>,
+  tries: number = PRESENT_TRIES,
+): Promise<void> {
+  const sheet = ref.current;
+  if (sheet === null) throw new Error("Sheet native view is not mounted");
+  try {
+    await sheet.present();
+  } catch (error) {
+    if (tries <= 1) throw error;
+    await new Promise((resolve) => setTimeout(resolve, PRESENT_RETRY_MS));
+    await presentNative(ref, tries - 1);
+  }
+}
 
 export function Sheet<T>({
   controller,
@@ -83,11 +116,7 @@ export function Sheet<T>({
         presence,
         host,
         driver: {
-          present: async () => {
-            const sheet = sheetRef.current;
-            if (sheet === null) throw new Error("Sheet native view is not mounted");
-            await sheet.present();
-          },
+          present: () => presentNative(sheetRef),
           dismiss: async () => {
             await sheetRef.current?.dismiss();
           },
@@ -116,7 +145,10 @@ export function Sheet<T>({
     publishHeader: headerSlot.publish,
     publishFooter: footerSlot.publish,
   };
-  const headerBackground = supportsLiquidGlass(Platform) ? "transparent" : colors.surfaceCanvas;
+  // The ground of rule T9: over a dimmed dark page the ground of the page would not be seen to end. A sheet that fills the
+  // screen is a page itself.
+  const ground = size === "content" ? colors.surfaceModal : colors.surfaceCanvas;
+  const headerBackground = supportsLiquidGlass(Platform) ? "transparent" : ground;
 
   const detents =
     size === "two-detent" ? TWO_DETENTS : size === "large" ? LARGE_DETENTS : CONTENT_DETENTS;
@@ -128,6 +160,7 @@ export function Sheet<T>({
       testID={testID}
       dismissible={dismissible}
       detents={detents}
+      maxContentWidth={MAX_WIDTH}
       style={fullHeight ? LARGE_CONTENT_STYLE : undefined}
       scrollableRef={scrollableRef as NonNullable<TrueSheetProps["scrollableRef"]>}
       scrollableOptions={SCROLLABLE_OPTIONS}
@@ -147,11 +180,11 @@ export function Sheet<T>({
         ),
         footerOptions: FOOTER_OPTIONS,
         // The footer reaches under the home indicator, where the content would show through.
-        footerStyle: { backgroundColor: colors.surfaceCanvas },
+        footerStyle: { backgroundColor: ground },
       })}
       grabber={size === "two-detent"}
-      {...(Platform.OS === "android" && { backgroundColor: colors.surfaceCanvas })}
-      backgroundStyle={{ backgroundColor: colors.surfaceCanvas }}
+      {...(Platform.OS === "android" && { backgroundColor: ground })}
+      backgroundStyle={{ backgroundColor: ground }}
       onDidPresent={() => session.nativeDidPresent(host)}
       onWillDismiss={() => session.nativeWillDismiss(host)}
       onDidDismiss={() => session.nativeDidDismiss(host)}
@@ -160,8 +193,10 @@ export function Sheet<T>({
       <SheetScopeContext value={scope}>
         <SheetBodyBoundary key={presentation} onCaught={handleBoundaryError}>
           <View
-            className={fullHeight ? "flex-1 bg-surface-canvas" : "bg-surface-canvas"}
-            style={fullHeight ? undefined : { paddingBottom: SHEET_CONTENT_BOTTOM_PX }}
+            style={[
+              { backgroundColor: ground },
+              fullHeight ? LARGE_CONTENT_STYLE : { paddingBottom: SHEET_CONTENT_BOTTOM_PX },
+            ]}
           >
             {children}
           </View>

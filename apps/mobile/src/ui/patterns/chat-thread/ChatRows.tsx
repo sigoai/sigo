@@ -4,7 +4,7 @@ import { elapsed, type ChatSent } from "@sigo/conversations/client";
 import { useElapsed } from "@sigo/conversations/headless";
 import type { ChatFileChange, ChatRow, ChatWorking } from "@sigo/daemon-protocol";
 import { useEffect, useEffectEvent, useState } from "react";
-import { Image, Pressable, Text, View } from "react-native";
+import { Image, Pressable, Text, useWindowDimensions, View } from "react-native";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
@@ -20,8 +20,16 @@ interface ChatRowContext extends ChatOpening {
   readonly readPicture?: ReadChatPicture | undefined;
 }
 
-export function ChatRowView({ row, ...context }: ChatRowContext & { readonly row: ChatRow }) {
-  const files = row.end?.files ?? [];
+export function ChatRowView({
+  row,
+  filesBelow = false,
+  ...context
+}: ChatRowContext & {
+  readonly row: ChatRow;
+  /** The card at the bottom shows what this turn changed. */
+  readonly filesBelow?: boolean;
+}) {
+  const files = filesBelow ? [] : (row.end?.files ?? []);
   return (
     <View className="gap-[14px]" testID={`chat-row-${row.id}`}>
       <RowContent row={row} {...context} />
@@ -116,12 +124,19 @@ function Picture({
 }
 
 /** What a finished turn changed; it opens the changes. */
-function ChangedFiles({
+export function ChangedFiles({
   files,
+  lead = false,
   onOpenChanges,
-}: Pick<ChatRowContext, "onOpenChanges"> & { readonly files: readonly ChatFileChange[] }) {
+}: Pick<ChatRowContext, "onOpenChanges"> & {
+  readonly files: readonly ChatFileChange[];
+  /** The first line of the result card, which has a ground of its own. */
+  readonly lead?: boolean;
+}) {
   const colors = useThemeColors();
   const { radius, tap, strong } = useChatLook();
+  // With text this large the counts go under the title, which would otherwise break inside its words.
+  const large = useWindowDimensions().fontScale > 1.5;
   const added = files.reduce((sum, file) => sum + file.added, 0);
   const removed = files.reduce((sum, file) => sum + file.removed, 0);
   const title = files.length === 1 ? "1 file changed" : `${files.length} files changed`;
@@ -134,9 +149,13 @@ function ChangedFiles({
       accessibilityLabel={onOpenChanges ? `${label}. Show changes` : label}
       disabled={!onOpenChanges}
       onPress={() => onOpenChanges?.(only)}
-      className={`flex-row items-center gap-[10px] bg-surface-card py-[12px] pl-[18px] pr-[16px] active:opacity-70 ${tap} ${radius}`}
+      className={`flex-row items-center gap-[10px] active:opacity-70 ${large ? "flex-wrap" : ""} ${tap} ${lead ? "" : `bg-surface-card-plain py-[12px] pl-[18px] pr-[16px] ${radius}`}`}
     >
-      <Text className={`flex-1 text-callout text-fg ${strong}`}>{title}</Text>
+      <Text
+        className={`${large ? "w-full" : "flex-1"} text-fg ${strong} ${lead ? "text-title-lg" : "text-callout"}`}
+      >
+        {title}
+      </Text>
       <Text className="text-callout tabular-nums">
         <Text className="text-fg-diff-added">{`+${added}`}</Text>{" "}
         <Text className="text-fg-diff-removed">{`\u2212${removed}`}</Text>

@@ -62,6 +62,7 @@ function track<T>(promise: Promise<SheetOutcome<T>>) {
 }
 
 beforeEach(() => {
+  vi.useRealTimers();
   controllers = {};
   nativeSheetFake.autoSettle = false;
   nativeSheetFake.reset();
@@ -105,6 +106,46 @@ describe("Sheet", () => {
     await act(async () => stale.emitDidDismiss());
     expect(first).toEqual({ outcome: { status: "cancelled" }, settlements: 1 });
     expect(waiting).toEqual({ outcome: { status: "cancelled" }, settlements: 1 });
+  });
+
+  it("presents again while a full page still covers the screen of the sheet", async () => {
+    vi.useFakeTimers();
+    const renderer = render(<Owned name="list" />);
+    const native = nativeSheetFake.sheet("list");
+    const result = track(controllers.list!.present());
+    await flush();
+    await act(async () => native.failPresent(new Error("No presenting view controller found")));
+    expect(native.presentCalls).toBe(1);
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(native.presentCalls).toBe(2);
+    await act(async () => native.completePresent());
+    expect(byTestID(renderer.container, "list-body")).toBeDefined();
+    expect(result.settlements).toBe(0);
+    await act(async () => renderer.unmount());
+  });
+
+  it("stops trying when it is taken away, and gives up in the end", async () => {
+    vi.useFakeTimers();
+    const refused = new Error("No presenting view controller found");
+    const renderer = render(<Owned name="list" />);
+    const native = nativeSheetFake.sheet("list");
+    const refuse = async () => {
+      await act(async () => native.failPresent(refused));
+      await act(() => vi.advanceTimersByTimeAsync(100));
+    };
+    const first = track(controllers.list!.present());
+    await flush();
+    for (let tries = 0; tries < 20; tries += 1) await refuse();
+    expect(first).toEqual({ outcome: { status: "failed", error: refused }, settlements: 1 });
+
+    const calls = native.presentCalls;
+    const second = track(controllers.list!.present());
+    await flush();
+    await act(async () => native.failPresent(refused));
+    await act(async () => renderer.unmount());
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(native.presentCalls).toBe(calls + 1);
+    expect(second).toEqual({ outcome: { status: "cancelled" }, settlements: 1 });
   });
 
   it("present 才挂 body；确认后等原生关闭完成才结算 confirmed", async () => {

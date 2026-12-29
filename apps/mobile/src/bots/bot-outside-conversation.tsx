@@ -85,7 +85,7 @@ function LiveOutside({
     );
   if (!transcript)
     return (
-      <View className="flex-1 justify-end gap-3 bg-surface-grouped p-5">
+      <View className="flex-1 justify-end gap-3 bg-surface-canvas p-5">
         <Text className="text-title-lg font-bold text-fg">This conversation did not load</Text>
         {!offline && (
           <Button variant="primary" onPress={retry}>
@@ -147,7 +147,7 @@ export function BotOutsideConversation({
   const last = transcript.items.at(-1);
   const justReset = last?.kind === "system_notice" && last.code === "context_reset";
   return (
-    <View className="flex-1 bg-surface-grouped" testID="bot-outside-conversation">
+    <View className="flex-1 bg-surface-canvas" testID="bot-outside-conversation">
       <FlashList
         data={outsideMessages(transcript, bot.name)}
         keyExtractor={(item) => item.id}

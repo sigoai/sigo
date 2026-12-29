@@ -81,6 +81,7 @@ vi.mock("react-native", () => ({
   useWindowDimensions: () => ({ width: mocks.splitLayout.split ? 1024 : 390, height: 844 }),
 }));
 
+vi.mock("react-native-svg", async () => (await import("./test/bot-chat.tsx")).svgMock());
 vi.mock("react-native-gesture-handler", () => ({
   GestureHandlerRootView: "GestureHandlerRootView",
 }));
@@ -144,7 +145,6 @@ vi.mock("./lending/lending-host.tsx", () => ({
   LendingHost: ({ children }: { children: unknown }) => children,
 }));
 vi.mock("./inbox/use-now.ts", () => ({ useNow: () => 1_000 }));
-vi.mock("./inbox/inbox-screen.tsx", () => ({}));
 
 vi.mock("./inbox/quick-reply.tsx", () => ({
   QuickReply: "QuickReply",
@@ -152,10 +152,6 @@ vi.mock("./inbox/quick-reply.tsx", () => ({
 
 vi.mock("./account/add-device.ts", () => ({
   addThisPhone: vi.fn(),
-}));
-
-vi.mock("./account/computer-screen.tsx", () => ({
-  refusalMessages: {},
 }));
 
 vi.mock("./account/service-choice.ts", () => ({
@@ -169,7 +165,11 @@ vi.mock("./security/access-scopes.ts", () => ({
   restoreMobileAccessFences: vi.fn(),
 }));
 
-vi.mock("./ui/index.ts", () => ({
+vi.mock("./ui/index.ts", async () => ({
+  ...(await import("./ui/foundation/columnWidth.ts")),
+  AgentMark: "AgentMark",
+  EmptyArt: "EmptyArt",
+  PageTitle: "PageTitle",
   Button: "Button",
   Callout: "Callout",
   Card: "Card",
@@ -319,7 +319,7 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     // Opened from an Inbox Bot row: the hidden root header carries `Inbox` as the system back title.
     openBot();
     let [rootItem, botItem] = screenStackItems(renderer);
-    expect(rootItem?.props.headerConfig).toEqual({ hidden: true, title: "Inbox" });
+    expect(rootItem?.props.headerConfig).toEqual({ hidden: true, title: "Terminals" });
     expect(botItem?.props.headerConfig).toMatchObject({ hidden: false, largeTitle: false });
     act(() => botItem?.props.onDismissed());
 
@@ -340,8 +340,8 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     expect(rootItem.props.screenId).toBe("root");
     expect(rootItem.props.activityState).toBe(2);
     // Root header stays hidden (each tab hosts its own native bar) but carries the active tab title so
-    // the first pushed detail gets the system back title "Inbox" / "Bots" / "Spaces".
-    expect(rootItem.props.headerConfig).toEqual({ hidden: true, title: "Inbox" });
+    // the first pushed detail gets the system back title "Terminals" or "Bots".
+    expect(rootItem.props.headerConfig).toEqual({ hidden: true, title: "Terminals" });
     expect(rootItem.props.gestureEnabled).toBe(false);
     expect(rootItem.props.fullScreenSwipeEnabled).toBe(false);
 
@@ -377,7 +377,7 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     });
     expect(botItem.props.headerConfig.hideBackButton).toBeUndefined();
     // Terminal declares a visible standard native bar from its first frame (SIGO-661).
-    expect(terminalItem.props.headerConfig).toMatchObject({ hidden: false, title: "Wide Term" });
+    expect(terminalItem.props.headerConfig).toMatchObject({ hidden: false });
     for (const detailItem of [botItem, terminalItem]) {
       expect(detailItem.props.activityState).toBe(2);
       expect(detailItem.props.stackPresentation).toBe("push");
@@ -461,7 +461,6 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
       ),
     );
     expect(screenStacks(renderer)).toHaveLength(1);
-    expect(botChat(renderer)?.props.tablet).toBe(false);
     const botDraftTarget = {
       serviceOrigin: SERVICE.origin,
       environmentId: botRef.environmentId,
@@ -471,8 +470,7 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
 
     mocks.splitLayout = { split: true, sidebarWidth: 340 };
     rerender();
-    expect(screenStacks(renderer)).toHaveLength(3);
-    expect(botChat(renderer)?.props.tablet).toBe(true);
+    expect(screenStacks(renderer)).toHaveLength(2);
     expect(botChat(renderer)?.props.botId).toBe("bot-42");
     expect(accountHome(renderer).props.selectedBot).toEqual(botRef);
     expect(botDrafts.get(botDraftTarget)).toBe("keep bot draft across resize");
@@ -481,7 +479,6 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     rerender();
     expect(screenStacks(renderer)).toHaveLength(1);
     expect(screenStackItems(renderer)).toHaveLength(2);
-    expect(botChat(renderer)?.props.tablet).toBe(false);
     expect(botChat(renderer)?.props.botId).toBe("bot-42");
     expect(botDrafts.get(botDraftTarget)).toBe("keep bot draft across resize");
     act(() => renderer.unmount());

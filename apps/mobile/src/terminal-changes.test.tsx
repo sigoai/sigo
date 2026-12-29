@@ -5,7 +5,9 @@ import {
   FilesRootKind,
   FilesService,
 } from "@sigo/daemon-protocol";
+import type { FilesFileDiffReply } from "@sigo/files/client";
 import { createTestQueryClient } from "@sigo/state/testing";
+import type { InboxEntry } from "@sigo/terminals/contract";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "test-renderer";
@@ -13,7 +15,10 @@ import { expect, test, vi } from "vitest";
 
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import type { MobileChangesDetail } from "./mobile-navigation.ts";
-import { TerminalChangesScreen } from "./terminal-changes.tsx";
+import { PageHeaderSlotProvider, type PageHeaderPatch } from "./page-header/page-header-slot.tsx";
+import type { PageHeader } from "./page-header/page-header.ts";
+import { publishInto } from "./page-header/testing.ts";
+import { fileRows, TerminalChangesScreen } from "./terminal-changes.tsx";
 import { terminalLink } from "./terminal-link.ts";
 import { serveEnvironment } from "./test/environment-connection.ts";
 
@@ -21,11 +26,15 @@ const fake = vi.hoisted(() => ({
   environment: undefined as EnvironmentConnection | undefined,
   disconnectedAt: undefined as number | undefined,
   retry: vi.fn(),
+  agent: undefined as InboxEntry | undefined,
 }));
 
 vi.mock("react-native", async () => {
   const { createElement, Fragment } = await import("react");
   return {
+    Platform: { OS: "ios" },
+    StyleSheet: { create: <T,>(styles: T) => styles },
+    useWindowDimensions: () => ({ width: 390, height: 844 }),
     // Draws every row, which the real list does for a short one.
     FlatList: ({ data, renderItem, ListHeaderComponent, ListFooterComponent }: any) =>
       createElement(
@@ -43,13 +52,19 @@ vi.mock("react-native", async () => {
     View: "View",
   };
 });
-vi.mock("./ui/index.ts", () => ({
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 34, left: 0 }),
+}));
+vi.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
+vi.mock("./ui/index.ts", async () => ({
+  ...(await import("./ui/patterns/change-card/ChangeCard.tsx")),
+  ...(await import("./ui/foundation/readingColumn.ts")),
+  AgentMark: "AgentMark",
   Button: "Button",
   EmptyState: "EmptyState",
-  Icon: "Icon",
-  Spinner: "Spinner",
-  Tag: "Tag",
+  PageTitle: "PageTitle",
 }));
+vi.mock("./lending/lending-context.ts", () => ({ useTerminalEntry: () => fake.agent }));
 vi.mock("./platform/theme/useThemeColors.ts", () => ({ useThemeColors: () => ({}) }));
 vi.mock("./security/access-scopes.ts", () => ({ clearMobileEnvironment: vi.fn() }));
 vi.mock("./environment/relay.ts", () => ({ relayConnectionFor: () => fake.environment }));
@@ -167,41 +182,127 @@ const entry = (path?: string): MobileChangesDetail => ({
 });
 
 const queries = createTestQueryClient();
-const page = (path: string | undefined, onFile: (path: string) => void): ReactElement => (
+const page = (path?: string, onBack?: () => void): ReactElement => (
   <QueryClientProvider client={queries}>
-    <TerminalChangesScreen entry={entry(path)} active onFile={onFile} />
+    <TerminalChangesScreen entry={entry(path)} active onBack={onBack} />
   </QueryClientProvider>
 );
 const textOf = (renderer: Root) => JSON.stringify(renderer.container.toJSON());
 
-test("lists the changed files of the terminal's repository and shows the diff of one", async () => {
+async function open(node: ReactElement) {
+  const renderer = createRoot({ textComponentTypes: ["Text", "Button"] });
+  await act(async () => renderer.render(node));
+  return renderer;
+}
+const headOf = (renderer: Root, file: string) =>
+  renderer.container.queryAll(({ props }) => props["testID"] === `change-${file}`)[0];
+
+test("shows the lines of every changed file under its name, and closes one with a tap", async () => {
   fake.environment = await repository();
-  const onFile = vi.fn();
-  const renderer = createRoot({ textComponentTypes: ["Text", "Button", "Tag"] });
-  await act(async () => renderer.render(page(undefined, onFile)));
-  await vi.waitFor(() => expect(textOf(renderer)).toContain("app.rs"));
-  expect(textOf(renderer)).toContain("README.md");
-
-  const row = renderer.container.queryAll(
-    ({ props }) => props["accessibilityLabel"] === "src/app.rs",
-  )[0];
-  await act(async () => row?.props["onPress"]());
-  expect(onFile).toHaveBeenCalledWith("src/app.rs");
-
-  await act(async () => renderer.render(page("src/app.rs", onFile)));
+  const renderer = await open(page());
   await vi.waitFor(() => expect(textOf(renderer)).toContain("added to src/app.rs"));
+  expect(textOf(renderer)).toContain("2 files changed");
+  expect(textOf(renderer)).toContain("added to README.md");
+
+  await act(async () => headOf(renderer, "README.md")?.props["onPress"]());
+  expect(textOf(renderer)).not.toContain("added to README.md");
+  expect(headOf(renderer, "README.md")?.props["accessibilityState"]).toEqual({ expanded: false });
+  expect(textOf(renderer)).toContain("added to src/app.rs");
   await act(async () => renderer.unmount());
 });
 
-test("says that the computer is offline and offers Retry", async () => {
+test("names the agent in the bar, or only the Space that opened the page", async () => {
+  fake.environment = await repository();
+  const published: (PageHeaderPatch | undefined)[] = [];
+  const bar = async (onBack?: () => void) => {
+    const renderer = await open(
+      <PageHeaderSlotProvider slots={publishInto(published)}>
+        {page(undefined, onBack)}
+      </PageHeaderSlotProvider>,
+    );
+    const place = (published.at(-1) as PageHeader).leadingView as ReactElement<{
+      mark: ReactElement<{ reference?: unknown }>;
+    }>;
+    await act(async () => renderer.unmount());
+    return place.props.mark.props.reference;
+  };
+  expect(await bar(vi.fn())).toEqual(entry().link.reference);
+  expect(await bar()).toBeUndefined();
+});
+
+test("opens at the file that was tapped in the chat", async () => {
+  fake.environment = await repository();
+  const renderer = await open(page("src/app.rs"));
+  await vi.waitFor(() => expect(textOf(renderer)).toContain("added to src/app.rs"));
+  expect(textOf(renderer)).not.toContain("added to README.md");
+  expect(textOf(renderer).indexOf("app.rs")).toBeLessThan(textOf(renderer).indexOf("README.md"));
+  await act(async () => renderer.unmount());
+});
+
+test("offers to go on only once the agent has finished", async () => {
+  fake.environment = await repository();
+  const onBack = vi.fn();
+  const agent = { reference: entry().link.reference, turn: 3, state: "in_progress" };
+  fake.agent = agent as InboxEntry;
+  const renderer = await open(page(undefined, onBack));
+  await vi.waitFor(() => expect(textOf(renderer)).toContain("2 files changed"));
+  expect(textOf(renderer)).not.toContain("Looks good");
+  fake.agent = { ...agent, state: "done" } as InboxEntry;
+  await act(async () => renderer.render(page(undefined, onBack)));
+  const good = renderer.container.queryAll(({ props }) => props["children"] === "Looks good")[0];
+  await act(async () => good?.props["onPress"]());
+  expect(onBack).toHaveBeenCalledOnce();
+  fake.agent = undefined;
+  await act(async () => renderer.unmount());
+});
+
+test("says that the computer is offline and offers to try again", async () => {
   fake.environment = await repository();
   fake.disconnectedAt = 1;
-  const renderer = createRoot({ textComponentTypes: ["Text", "Button", "Tag"] });
-  await act(async () => renderer.render(page(undefined, vi.fn())));
-  expect(textOf(renderer)).toContain("Computer offline");
+  const renderer = await open(page());
+  expect(textOf(renderer)).toContain("The changes did not load");
+  expect(textOf(renderer)).toContain("is offline. The files are not affected.");
   const button = renderer.container.queryAll(({ type }) => type === "Button")[0];
   await act(async () => button?.props["onPress"]());
   expect(fake.retry).toHaveBeenCalledOnce();
   fake.disconnectedAt = undefined;
   await act(async () => renderer.unmount());
+});
+
+test("cuts long files into pieces, and says why a file has no lines", () => {
+  const file = (path: string, binary = false) =>
+    ({ path, status: "modified", added: 1, removed: 0, binary }) as Parameters<typeof fileRows>[0];
+  const kinds = (rows: ReturnType<typeof fileRows>) =>
+    rows.map((row) => (row.kind === "text" ? (row.text ?? "loading") : row.kind));
+  const diff = (count: number, meta = {}) =>
+    ({
+      meta: { binary: false, oversized: false, sensitive: false, ...meta },
+      hunks: [
+        {
+          newStart: 95,
+          newLines: count,
+          lines: Array.from({ length: count }, (_, at) => ({
+            kind: "add",
+            text: "x",
+            newLine: 95 + at,
+          })),
+        },
+      ],
+    }) as unknown as FilesFileDiffReply;
+
+  expect(kinds(fileRows(file("a.ts"), false, diff(1), false))).toEqual(["head"]);
+  expect(kinds(fileRows(file("a.ts"), true, undefined, false))).toEqual(["head", "loading"]);
+  const long = fileRows(file("a.ts"), true, diff(81), false);
+  expect(kinds(long)).toEqual(["head", "lines", "lines", "lines"]);
+  expect(
+    long.map((row) => row.kind === "lines" && [row.lines.length, row.digits, row.last]),
+  ).toEqual([false, [40, 3, false], [40, 3, false], [1, 3, true]]);
+  expect(kinds(fileRows(file("menu.png", true), true, undefined, false))[1]).toContain("Pictures");
+  expect(kinds(fileRows(file("a.ts"), true, diff(1, { oversized: true }), false))[1]).toContain(
+    "too long",
+  );
+  expect(kinds(fileRows(file(".env"), true, diff(1, { sensitive: true }), false))[1]).toContain(
+    "secrets",
+  );
+  expect(kinds(fileRows(file("a.ts"), true, undefined, true))[1]).toContain("did not load");
 });

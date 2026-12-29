@@ -1,0 +1,44 @@
+---
+component: apps/mobile/src/ui/patterns/page-title/PageTitle.tsx#PageTitle
+---
+
+# PageTitle
+
+Who and where, at the left of the bar of a detail screen: an agent or a Bot. Rule T7, [design decision 0234](../../../../../../docs/design/decisions/0234-the-phone-starts-with-terminals.md), boards [IOSChat](../../../../../../docs/design/IOSChat.dc.html), [IOSTerminal](../../../../../../docs/design/IOSTerminal.dc.html) and [IOSBotChat](../../../../../../docs/design/IOSBotChat.dc.html).
+
+## Structure
+
+- The mark, 28 px, then the name, 17/22 semibold (Android 18/24 medium), with its place under it, 13/17. 10 px between them, 12 on Android, in a line of 44 px.
+- It stands beside the system's back button, without glass behind it.
+
+## Variants
+
+None.
+
+## States
+
+- A long name or place is cut at the end. The room is the column of the page (`COLUMN_WIDTH`), or the window where nothing stands beside it.
+- With `onPress` it is a button. Pressed: 60%.
+
+## Props mapping
+
+| Board        | Code       | Notes                             |
+| ------------ | ---------- | --------------------------------- |
+| `who`        | `mark`     | `AgentMark` or `BotAvatar`, 28 px |
+| `name`       | `title`    |                                   |
+| `place`      | `subtitle` | The Space, or the computer        |
+| tap the name | `onPress`  | The other terminals beside this   |
+
+## Tokens
+
+- `fg`: the name
+- `fg-muted`: the place
+
+## Accessibility
+
+- One element: the name and the place, as a header, or as a button when it opens something.
+- The text does not grow with the system text size, like the title of the system bar.
+
+## Do not
+
+- Do not put it on a first page: that has a `TitleSwitcher`.

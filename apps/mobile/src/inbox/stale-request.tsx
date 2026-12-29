@@ -38,7 +38,11 @@ export function StaleRequestPanel({
   return (
     <View style={[styles.root, { backgroundColor: colors.surfaceCanvas }]} testID="stale-request">
       <View style={styles.bar}>
-        <GlassIconButton name="chevron-back" accessibilityLabel="Back to Inbox" onPress={onBack} />
+        <GlassIconButton
+          name="chevron-back"
+          accessibilityLabel="Back to Terminals"
+          onPress={onBack}
+        />
       </View>
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.hero}>
@@ -90,7 +94,7 @@ export function StaleRequestPanel({
           </Button>
         )}
         <Button full variant="secondary" onPress={onBack} testID="stale-back">
-          Back to Inbox
+          Back to Terminals
         </Button>
       </View>
     </View>

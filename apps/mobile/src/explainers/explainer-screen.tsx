@@ -17,7 +17,7 @@ import {
 import { useNow } from "../inbox/use-now.ts";
 import type { MobileExplainerTarget } from "../mobile-launch.ts";
 import { PageHeaderDeclaration } from "../page-header/page-header-slot.tsx";
-import { backItem, type PageHeaderItem } from "../page-header/page-header.ts";
+import type { PageHeaderItem } from "../page-header/page-header.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, EmptyState, LoadingPanel, Segmented } from "../ui/index.ts";
 import { MobileExplainerContext } from "./explainer-context.ts";
@@ -87,7 +87,7 @@ function ExplainerCard({
   );
 }
 
-function List({ service, onBack }: { service: URL; onBack: (() => void) | undefined }) {
+function List({ service }: { service: URL }) {
   const context = use(MobileExplainerContext);
   const { accountId } = useExplainerAccount(service);
   const [audience, setAudience] = useState<"mine" | "shared">("mine");
@@ -131,7 +131,6 @@ function List({ service, onBack }: { service: URL; onBack: (() => void) | undefi
           title: "Explainers",
           titleMode: "large",
           contentBehindBar: false,
-          ...(onBack && { left: [backItem({ title: "Back", onPress: onBack })] }),
           search: {
             placeholder: "Search Explainers",
             onChangeText: setQuery,
@@ -145,7 +144,7 @@ function List({ service, onBack }: { service: URL; onBack: (() => void) | undefi
         keyboardShouldPersistTaps="handled"
       >
         {query.trim() ? (
-          <ExplainerSearchResults query={query} onChoose={() => setQuery("")} showAll={false} />
+          <ExplainerSearchResults query={query} onChoose={() => setQuery("")} />
         ) : (
           <>
             <Segmented
@@ -202,12 +201,10 @@ function List({ service, onBack }: { service: URL; onBack: (() => void) | undefi
 function Reader({
   service,
   target,
-  onBack,
   openTerminal,
 }: {
   service: URL;
   target: MobileExplainerTarget;
-  onBack: (() => void) | undefined;
   openTerminal?: ((reference: TerminalReference) => void) | undefined;
 }) {
   const {
@@ -252,7 +249,6 @@ function Reader({
       <PageHeaderDeclaration
         header={{
           title: body?.version.title ?? "Explainer",
-          ...(onBack && { left: [backItem({ title: "Back", onPress: onBack })] }),
           right: menu,
         }}
       />
@@ -336,12 +332,10 @@ function Reader({
 function ReviewDestination({
   service,
   id,
-  onBack,
   onClose,
 }: {
   service: URL;
   id: string;
-  onBack: (() => void) | undefined;
   onClose: () => void;
 }) {
   const account = useExplainerReaderAccount(service);
@@ -359,7 +353,6 @@ function ReviewDestination({
       key={`${service.origin}:${account.accountId}:${account.bearerHash}:${id}`}
       access={{ service, accountId: account.accountId, bearerHash: account.bearerHash }}
       id={id}
-      onBack={onBack}
       onDone={onClose}
     />
   );
@@ -368,24 +361,20 @@ function ReviewDestination({
 export function MobileExplainerScreen({
   service,
   target,
-  onBack,
   onCloseReview,
   openTerminal,
 }: {
   service: URL;
   target: MobileExplainerTarget | undefined;
-  onBack: (() => void) | undefined;
   onCloseReview: () => void;
   openTerminal?: ((reference: TerminalReference) => void) | undefined;
 }) {
   if (target?.review)
-    return (
-      <ReviewDestination service={service} id={target.id} onBack={onBack} onClose={onCloseReview} />
-    );
+    return <ReviewDestination service={service} id={target.id} onClose={onCloseReview} />;
   return target ? (
-    <Reader service={service} target={target} onBack={onBack} openTerminal={openTerminal} />
+    <Reader service={service} target={target} openTerminal={openTerminal} />
   ) : (
-    <List service={service} onBack={onBack} />
+    <List service={service} />
   );
 }
 

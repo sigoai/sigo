@@ -49,6 +49,10 @@ body{margin:0}
         </sc-for>
       </section>
     </sc-for>
+    <sc-if value="{{notify}}" hint-placeholder-val="{{ false }}">
+      <!-- Only until the phone was asked once. After that Sigo registers by itself, and the rest is in Settings, Notifications -->
+      <div style="{{s.notify}}"><span style="flex: 1; min-width: 0; text-wrap: pretty">Know when an agent needs you</span><button type="button" style="{{s.allow}}">Turn on</button></div>
+    </sc-if>
   </main>
   <sc-if value="{{blank}}" hint-placeholder-val="{{ false }}">
     <div style="{{s.blank}}">
@@ -95,12 +99,13 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","idleOpen","calm","people","space","spaceMenu","spaceEmpty","outside","offline","spaceOffline","noConnection","loading","waitingLong","empty","menu","swiped","answered","invitation","accessRequest","explainerRequest","long"],"default":"open"},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"lent":{"editor":null},"h":{"editor":null},"top":{"editor":null},"open":{"editor":null},"tabs":{"editor":null},"plus":{"editor":null},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","idleOpen","calm","people","space","spaceMenu","spaceEmpty","outside","offline","spaceOffline","noConnection","loading","waitingLong","empty","menu","swiped","answered","invitation","accessRequest","explainerRequest","askNotify","long"],"default":"open"},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"lent":{"editor":null},"h":{"editor":null},"top":{"editor":null},"open":{"editor":null},"tabs":{"editor":null},"plus":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'ios', ios = platform === 'ios';
     // people = what somebody else asks, with their letter; space = one chosen, so its rows leave the Space out and its other terminals are listed; outside = what no Space shows
     // spaceMenu, spaceEmpty, spaceOffline = the same for one Space; offline = one computer cannot be reached; noConnection = the phone itself has none, so the page says how old it is; waitingLong = after 10 seconds
+    // askNotify = this phone was never asked whether Sigo may send notifications; the line is gone after the answer, whatever it was
     // menu = long press on a finished agent; swiped = harmless actions of a row; answered = an answer from the menu of a row can be taken back; invitation, accessRequest, explainerRequest = the row of a person was opened
     const state = this.props.state ?? 'open', is = (...names) => names.includes(state);
     const scrolled = (this.props.scroll ?? 'top') === 'scrolled', still = is('noConnection');
@@ -158,7 +163,7 @@ class Component extends DCLogic {
     const button = 'height: ' + (ios ? 50 : 48) + 'px; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-size: ' + body + 'px; font-weight: ' + med + ';';
     const text = 'font-size: ' + small + 'px; line-height: 20px;', strong = 'font-size: ' + body + 'px; line-height: 22px; font-weight: ' + med + ';';
     return {
-      theme, platform, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), groups, answered: is('answered'),
+      theme, platform, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), groups, notify: is('askNotify'), answered: is('answered'),
       count: String(is('spaceOffline') ? 0 : chosen ? 2 : waiting), bots: none || calm || is('spaceOffline') ? '0' : '1',
       place: { name: chosen || 'All Spaces', waits: elsewhere, label: (chosen || 'All Spaces') + (elsewhere ? ', something needs you in another Space' : '') + ', choose a Space' },
       tabs: this.props.tabs !== 'false', buttons: this.props.plus === 'false' ? [] : [...(ios ? [] : [find]), ...(chosen && !is('outside') ? [dots] : []), plus],
@@ -185,6 +190,8 @@ class Component extends DCLogic {
         space: 'flex: none; max-width: 118px; display: flex; align-items: center; gap: 4px; ' + text + ' color: var(--fg-muted);',
         time: 'flex: none; margin-left: auto; font-size: 14px; line-height: 20px; color: var(--fg-muted); font-variant-numeric: tabular-nums;',
         dot: 'position: absolute; right: -4px; top: -3px; width: 11px; height: 11px; border-radius: 999px; background: var(--status-attention); box-shadow: 0 0 0 2px var(--surface-canvas);',
+        notify: 'display: flex; align-items: center; gap: 12px; margin: 22px 20px 0; padding: 8px 8px 8px 18px; border-radius: 26px; background: var(--fill-faint); ' + text,
+        allow: 'height: ' + tap + 'px; flex: none; padding: 0 18px; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg); font: inherit; font-weight: ' + med + ';',
         swipe: 'width: 88px; padding: 0 8px; border: 0; color: var(--fg); font: inherit; font-size: 13px; line-height: 17px; font-weight: 500;',
         note: 'margin: 0; padding: 4px 20px 6px; ' + text + ' color: var(--fg-muted);',
         blank: 'position: absolute; left: 20px; right: 20px; top: ' + (top + bar) + 'px; bottom: 124px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;',

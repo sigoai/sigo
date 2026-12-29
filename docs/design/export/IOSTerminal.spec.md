@@ -3,7 +3,7 @@
 # iOS · Terminal (IOSTerminal)
 
 - Source: [IOSTerminal.dc.html](../IOSTerminal.dc.html)
-- Source hash: `sha256:790e2c34a8ebb500`
+- Source hash: `sha256:a644c1cd0f7860d1`
 - Page title: Sigo iOS Terminal
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | question / next / working / typing / ctrl / arrows / page2 / page3 / message / writing / draft / attach / picture / sendMenu / dictating / shell / scrolledUp / pinch / menu / otherDevice / reconnecting / noConnection / offline / restarted / restartedShell / opening | "question" |
+| `state` | enum | question / next / working / typing / ctrl / arrows / page2 / page3 / message / writing / draft / attach / picture / sendMenu / dictating / shell / scrolledUp / select / pinch / menu / otherDevice / reconnecting / noConnection / offline / restarted / restartedShell / opening | "question" |
 | `lendItem` | data | — | — |
 | `lentTo` | data | — | — |
 | `w` | data | — | — |
@@ -30,14 +30,14 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=question / working / typing / ctrl / arrows / page2 / page3 / message / writing / draft / attach / picture / sendMenu / dictating / pinch / scrolledUp / otherDevice | ios | partial | 0 |
+| platform=ios, state=question / next / working / typing / ctrl / arrows / page2 / page3 / message / writing / draft / attach / picture / sendMenu / dictating / shell / pinch / scrolledUp / select / otherDevice / opening | ios | partial | 3 |
 | platform=ios, state=menu | ios | partial | 0 |
-| platform=ios, state=reconnecting / noConnection | ios | partial | 0 |
-| platform=ios, state=next / shell / offline / restarted / restartedShell / opening | ios | not-started | 0 |
-| platform=android, state=question / typing / writing / menu / reconnecting / otherDevice | android | not-started | 0 |
-| platform=android, state=working / ctrl / arrows / page2 / page3 / message / draft / attach / picture / sendMenu / dictating / pinch / scrolledUp | android | not-started | 0 |
-| platform=android, state=noConnection | android | not-started | 0 |
-| platform=android, state=next / shell / offline / restarted / restartedShell / opening | android | not-started | 0 |
+| platform=ios, state=reconnecting / noConnection / offline | ios | partial | 0 |
+| platform=ios, state=restarted / restartedShell | ios | not-started | 1 |
+| platform=android, state=question / typing / writing / menu / reconnecting / otherDevice | android | partial | 1 |
+| platform=android, state=next / working / ctrl / arrows / page2 / page3 / message / draft / attach / picture / sendMenu / dictating / shell / pinch / scrolledUp / select / opening | android | partial | 3 |
+| platform=android, state=noConnection / offline | android | partial | 0 |
+| platform=android, state=restarted / restartedShell | android | not-started | 1 |
 
 State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export/IOSTerminal/`, 2×, not committed):
 
@@ -45,6 +45,8 @@ State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export
 | --- | --- | --- |
 | platform=ios, state=question | dark | `IOSTerminal/platform-ios__state-question.dark.png` |
 | platform=ios, state=question | light | `IOSTerminal/platform-ios__state-question.light.png` |
+| platform=ios, state=next | dark | `IOSTerminal/platform-ios__state-next.dark.png` |
+| platform=ios, state=next | light | `IOSTerminal/platform-ios__state-next.light.png` |
 | platform=ios, state=working | dark | `IOSTerminal/platform-ios__state-working.dark.png` |
 | platform=ios, state=working | light | `IOSTerminal/platform-ios__state-working.light.png` |
 | platform=ios, state=typing | dark | `IOSTerminal/platform-ios__state-typing.dark.png` |
@@ -71,30 +73,30 @@ State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export
 | platform=ios, state=sendMenu | light | `IOSTerminal/platform-ios__state-sendMenu.light.png` |
 | platform=ios, state=dictating | dark | `IOSTerminal/platform-ios__state-dictating.dark.png` |
 | platform=ios, state=dictating | light | `IOSTerminal/platform-ios__state-dictating.light.png` |
+| platform=ios, state=shell | dark | `IOSTerminal/platform-ios__state-shell.dark.png` |
+| platform=ios, state=shell | light | `IOSTerminal/platform-ios__state-shell.light.png` |
 | platform=ios, state=pinch | dark | `IOSTerminal/platform-ios__state-pinch.dark.png` |
 | platform=ios, state=pinch | light | `IOSTerminal/platform-ios__state-pinch.light.png` |
 | platform=ios, state=scrolledUp | dark | `IOSTerminal/platform-ios__state-scrolledUp.dark.png` |
 | platform=ios, state=scrolledUp | light | `IOSTerminal/platform-ios__state-scrolledUp.light.png` |
+| platform=ios, state=select | dark | `IOSTerminal/platform-ios__state-select.dark.png` |
+| platform=ios, state=select | light | `IOSTerminal/platform-ios__state-select.light.png` |
 | platform=ios, state=otherDevice | dark | `IOSTerminal/platform-ios__state-otherDevice.dark.png` |
 | platform=ios, state=otherDevice | light | `IOSTerminal/platform-ios__state-otherDevice.light.png` |
+| platform=ios, state=opening | dark | `IOSTerminal/platform-ios__state-opening.dark.png` |
+| platform=ios, state=opening | light | `IOSTerminal/platform-ios__state-opening.light.png` |
 | platform=ios, state=menu | dark | `IOSTerminal/platform-ios__state-menu.dark.png` |
 | platform=ios, state=menu | light | `IOSTerminal/platform-ios__state-menu.light.png` |
 | platform=ios, state=reconnecting | dark | `IOSTerminal/platform-ios__state-reconnecting.dark.png` |
 | platform=ios, state=reconnecting | light | `IOSTerminal/platform-ios__state-reconnecting.light.png` |
 | platform=ios, state=noConnection | dark | `IOSTerminal/platform-ios__state-noConnection.dark.png` |
 | platform=ios, state=noConnection | light | `IOSTerminal/platform-ios__state-noConnection.light.png` |
-| platform=ios, state=next | dark | `IOSTerminal/platform-ios__state-next.dark.png` |
-| platform=ios, state=next | light | `IOSTerminal/platform-ios__state-next.light.png` |
-| platform=ios, state=shell | dark | `IOSTerminal/platform-ios__state-shell.dark.png` |
-| platform=ios, state=shell | light | `IOSTerminal/platform-ios__state-shell.light.png` |
 | platform=ios, state=offline | dark | `IOSTerminal/platform-ios__state-offline.dark.png` |
 | platform=ios, state=offline | light | `IOSTerminal/platform-ios__state-offline.light.png` |
 | platform=ios, state=restarted | dark | `IOSTerminal/platform-ios__state-restarted.dark.png` |
 | platform=ios, state=restarted | light | `IOSTerminal/platform-ios__state-restarted.light.png` |
 | platform=ios, state=restartedShell | dark | `IOSTerminal/platform-ios__state-restartedShell.dark.png` |
 | platform=ios, state=restartedShell | light | `IOSTerminal/platform-ios__state-restartedShell.light.png` |
-| platform=ios, state=opening | dark | `IOSTerminal/platform-ios__state-opening.dark.png` |
-| platform=ios, state=opening | light | `IOSTerminal/platform-ios__state-opening.light.png` |
 | platform=android, state=question | dark | `IOSTerminal/platform-android__state-question.dark.png` |
 | platform=android, state=question | light | `IOSTerminal/platform-android__state-question.light.png` |
 | platform=android, state=typing | dark | `IOSTerminal/platform-android__state-typing.dark.png` |
@@ -107,6 +109,8 @@ State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export
 | platform=android, state=reconnecting | light | `IOSTerminal/platform-android__state-reconnecting.light.png` |
 | platform=android, state=otherDevice | dark | `IOSTerminal/platform-android__state-otherDevice.dark.png` |
 | platform=android, state=otherDevice | light | `IOSTerminal/platform-android__state-otherDevice.light.png` |
+| platform=android, state=next | dark | `IOSTerminal/platform-android__state-next.dark.png` |
+| platform=android, state=next | light | `IOSTerminal/platform-android__state-next.light.png` |
 | platform=android, state=working | dark | `IOSTerminal/platform-android__state-working.dark.png` |
 | platform=android, state=working | light | `IOSTerminal/platform-android__state-working.light.png` |
 | platform=android, state=ctrl | dark | `IOSTerminal/platform-android__state-ctrl.dark.png` |
@@ -129,24 +133,24 @@ State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export
 | platform=android, state=sendMenu | light | `IOSTerminal/platform-android__state-sendMenu.light.png` |
 | platform=android, state=dictating | dark | `IOSTerminal/platform-android__state-dictating.dark.png` |
 | platform=android, state=dictating | light | `IOSTerminal/platform-android__state-dictating.light.png` |
+| platform=android, state=shell | dark | `IOSTerminal/platform-android__state-shell.dark.png` |
+| platform=android, state=shell | light | `IOSTerminal/platform-android__state-shell.light.png` |
 | platform=android, state=pinch | dark | `IOSTerminal/platform-android__state-pinch.dark.png` |
 | platform=android, state=pinch | light | `IOSTerminal/platform-android__state-pinch.light.png` |
 | platform=android, state=scrolledUp | dark | `IOSTerminal/platform-android__state-scrolledUp.dark.png` |
 | platform=android, state=scrolledUp | light | `IOSTerminal/platform-android__state-scrolledUp.light.png` |
+| platform=android, state=select | dark | `IOSTerminal/platform-android__state-select.dark.png` |
+| platform=android, state=select | light | `IOSTerminal/platform-android__state-select.light.png` |
+| platform=android, state=opening | dark | `IOSTerminal/platform-android__state-opening.dark.png` |
+| platform=android, state=opening | light | `IOSTerminal/platform-android__state-opening.light.png` |
 | platform=android, state=noConnection | dark | `IOSTerminal/platform-android__state-noConnection.dark.png` |
 | platform=android, state=noConnection | light | `IOSTerminal/platform-android__state-noConnection.light.png` |
-| platform=android, state=next | dark | `IOSTerminal/platform-android__state-next.dark.png` |
-| platform=android, state=next | light | `IOSTerminal/platform-android__state-next.light.png` |
-| platform=android, state=shell | dark | `IOSTerminal/platform-android__state-shell.dark.png` |
-| platform=android, state=shell | light | `IOSTerminal/platform-android__state-shell.light.png` |
 | platform=android, state=offline | dark | `IOSTerminal/platform-android__state-offline.dark.png` |
 | platform=android, state=offline | light | `IOSTerminal/platform-android__state-offline.light.png` |
 | platform=android, state=restarted | dark | `IOSTerminal/platform-android__state-restarted.dark.png` |
 | platform=android, state=restarted | light | `IOSTerminal/platform-android__state-restarted.light.png` |
 | platform=android, state=restartedShell | dark | `IOSTerminal/platform-android__state-restartedShell.dark.png` |
 | platform=android, state=restartedShell | light | `IOSTerminal/platform-android__state-restartedShell.light.png` |
-| platform=android, state=opening | dark | `IOSTerminal/platform-android__state-opening.dark.png` |
-| platform=android, state=opening | light | `IOSTerminal/platform-android__state-opening.light.png` |
 
 ## Shared components
 
@@ -242,6 +246,8 @@ Only semantic elements, control flow (if / each) and component references are ke
     - svg
 - if `{{home}}`
   - a → IOSInbox “Back to Terminals”
+- if `{{select}}`
+  - button type=“button” “Back to terminal”
 - if `{{chips}}`
   - component **TabLight**
   - div role=“group” aria-label=“Options”
@@ -341,6 +347,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Next, 2 left. Iris: Add an index to the orders table?”
 - “Next, 2 left”
 - “Add an index to the orders table?”
+- “Back to terminal”
 - “Options”
 - “Message box”
 - “Pictures”

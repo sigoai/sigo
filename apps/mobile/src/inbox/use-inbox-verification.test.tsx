@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useVerification } from "./use-inbox-verification.ts";
 
-vi.mock("../account/computer-screen.tsx", () => ({
+vi.mock("../account/refusal-messages.ts", () => ({
   refusalMessages: { device_revoked: "This phone was revoked on the computer." },
 }));
 vi.mock("../environment/relay.ts", () => ({ relayConnectionFor: vi.fn(() => ({ rpc: {} })) }));

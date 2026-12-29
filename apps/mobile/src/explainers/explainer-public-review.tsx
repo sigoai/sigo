@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 
 import { PageHeaderDeclaration } from "../page-header/page-header-slot.tsx";
-import { backItem } from "../page-header/page-header.ts";
 import { Button, LoadingPanel, Toggle } from "../ui/index.ts";
 import type { MobileExplainerAccess } from "./explainer-request.ts";
 import { MobileReviewFindings } from "./explainer-review-findings.tsx";
@@ -13,12 +12,10 @@ import { NativeExplainerReader } from "./native-explainer-reader.tsx";
 export function MobileExplainerPublicReview({
   access,
   id,
-  onBack,
   onDone,
 }: {
   access: MobileExplainerAccess;
   id: string;
-  onBack: (() => void) | undefined;
   onDone: () => void;
 }) {
   const { status, review, change } = useMobilePublicLink(access, id, true);
@@ -93,7 +90,6 @@ export function MobileExplainerPublicReview({
       <PageHeaderDeclaration
         header={{
           title: "What readers will see",
-          ...(onBack && { left: [backItem({ title: "Back", onPress: onBack })] }),
         }}
       />
       {document && !unavailable ? (

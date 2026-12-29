@@ -22,7 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=terminals / question / laptop / laptopTerminal | ios | not-started | 0 |
+| state=terminals / question | ios | partial | 0 |
+| state=laptop / laptopTerminal | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render DuoUpright` into `docs/design/export/DuoUpright/`, 2×, not committed):
 
