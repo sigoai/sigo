@@ -25,8 +25,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | platform=ios, state=idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed / confirm / starting / answering / unconfirmed | ios | partial | 0 |
 | platform=android, state=idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed / confirm / starting / answering / unconfirmed | android | partial | 0 |
-| platform=ios, state=pictures | ios | not-started | 0 |
-| platform=android, state=pictures | android | not-started | 0 |
+| platform=ios, state=pictures | ios | partial | 0 |
+| platform=android, state=pictures | android | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSOutsideConversation` into `docs/design/export/IOSOutsideConversation/`, 2×, not committed):
 

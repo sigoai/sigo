@@ -4,6 +4,7 @@
 import type { GalleryEntry } from "../gallery-types.ts";
 import { addProviderGalleryEntry } from "./feature-bots-add-provider.tsx";
 import { botAnsweringGalleryEntry } from "./feature-bots-answering.tsx";
+import { attachmentGalleryEntries } from "./feature-bots-attachments.tsx";
 import { botModelSectionGalleryEntry } from "./feature-bots-bot-model.tsx";
 import { chatAppsGalleryEntry } from "./feature-bots-chat-apps.tsx";
 import {
@@ -26,6 +27,7 @@ export const botFeatureEntries: readonly GalleryEntry[] = [
   chatAppsGalleryEntry,
   ...lendingGalleryEntries,
   ...outsideGalleryEntries,
+  ...attachmentGalleryEntries,
   routineGalleryEntry,
   botAnsweringGalleryEntry,
 ];

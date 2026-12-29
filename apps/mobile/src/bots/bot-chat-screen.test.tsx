@@ -564,7 +564,7 @@ it("opens the matching Routine report from a push even when Main is empty", asyn
     state: { kind: "reported", report: "Hello" },
   } as const;
   conversation.current = botConversation({
-    outsideTarget: target,
+    target,
     routineReports: [
       { name: "Wrong", hit: { ...hit, botId: "other", conversationId: "wrong" } },
       { name: "Daily", hit },

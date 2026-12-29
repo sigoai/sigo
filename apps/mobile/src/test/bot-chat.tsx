@@ -279,6 +279,7 @@ export function botConversation({
     stopping: false,
     stopTurn: vi.fn(async () => undefined),
     localTasks: noLocalTasks(),
+    target: noLocalTasks().target,
     answeringCardId: null,
     previewBusy: false,
     sendMessage: vi.fn(async () => undefined),

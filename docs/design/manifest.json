@@ -16793,7 +16793,20 @@
       "board": "BotAttachments",
       "state": {
         "platform": "ios",
-        "state": "picture|pictures|picturesTen|file|skipped|viaLark|cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|away|outside|outsideFile|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+        "state": "picture|pictures|picturesTen|file|skipped|viaLark|outside|outsideFile"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-attachments.tsx#BotAttachments"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotAttachments"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "ios",
+        "state": "cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|away|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
       },
       "platform": "ios",
       "target": {},
@@ -16803,7 +16816,20 @@
       "board": "BotAttachments",
       "state": {
         "platform": "android",
-        "state": "picture|pictures|picturesTen|file|skipped|viaLark|cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|away|outside|outsideFile|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+        "state": "picture|pictures|picturesTen|file|skipped|viaLark|outside|outsideFile"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-attachments.tsx#BotAttachments"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "android",
+        "state": "cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|away|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
       },
       "platform": "android",
       "target": {},
@@ -16865,7 +16891,30 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "picture|pictures|picturesTen|pictureOpen|pictureRemove|file|skipped|viaLark|cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|awayPictures"
+        "state": "picture|pictures|picturesTen|pictureOpen|file|skipped|viaLark"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-timeline.tsx#BotChatTimeline"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "pictureOpen"
+          },
+          "what": "Remove… is not there yet",
+          "reason": "The computer refuses to remove an Attachment until SIGO-1503.",
+          "ticket": "SIGO-1503"
+        }
+      ]
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "pictureRemove|cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|awayPictures"
       },
       "platform": "ios",
       "target": {},
@@ -16888,14 +16937,40 @@
         "state": "pictures"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-outside-conversation.tsx#BotOutsidePage"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",
       "state": {
         "platform": "android",
-        "state": "picture|pictures|picturesTen|pictureOpen|pictureRemove|file|skipped|viaLark|cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|awayPictures"
+        "state": "picture|pictures|picturesTen|pictureOpen|file|skipped|viaLark"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-timeline.tsx#BotChatTimeline"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "pictureOpen"
+          },
+          "what": "Remove… is not there yet",
+          "reason": "The computer refuses to remove an Attachment until SIGO-1503.",
+          "ticket": "SIGO-1503"
+        }
+      ]
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "pictureRemove|cannotSee|onItsWay|removedByYou|removedForRoom|notMoved|awayPictures"
       },
       "platform": "android",
       "target": {},
@@ -16918,8 +16993,11 @@
         "state": "pictures"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-outside-conversation.tsx#BotOutsidePage"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "OutsideConversation",
@@ -16938,8 +17016,11 @@
         "state": "pictures"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-outside-conversation.tsx#BotOutsideConversation"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotOutsideConversation"
     },
     {
       "board": "OutsideConversation",
@@ -16948,8 +17029,11 @@
         "state": "pictures"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-outside-conversation.tsx#BotOutsideConversation"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "BotBlocks",

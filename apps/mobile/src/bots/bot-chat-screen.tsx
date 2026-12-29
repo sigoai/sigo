@@ -350,7 +350,7 @@ export function BotChatScreen({
           documents={state.documents}
           outsideConversations={state.outsideConversations}
           onOpenRoutine={routines.openDetail}
-          outsideTarget={conv.outsideTarget}
+          outsideTarget={conv.target}
           onOpenOutside={(id) => home.leave(() => setOutsideId(id))}
           onTryAgain={conv.retry}
           modelReadiness={state.modelReadiness}
@@ -392,11 +392,11 @@ export function BotChatScreen({
         onClose={livePreview.close}
       />
       {connectorCards.sheet}
-      {bot && outsideId !== undefined && conv.outsideTarget && (
+      {bot && outsideId !== undefined && (
         <BotOutsidePage
           key={outsideId}
           bot={bot}
-          target={conv.outsideTarget}
+          target={conv.target}
           conversations={state.outsideConversations}
           saved={conv.savedOutside}
           id={outsideId}

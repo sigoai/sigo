@@ -1,0 +1,273 @@
+import type { BotAttachment, BotConversationItem, SkippedAttachment } from "@sigo/bots/contract";
+import type { BotActionTarget } from "@sigo/bots/headless";
+import { DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
+import * as MediaLibrary from "expo-media-library";
+import { shareAsync } from "expo-sharing";
+import { act } from "react";
+import type { Root } from "test-renderer";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import { press, render, textOf } from "../test/chat-harness.ts";
+import { disk } from "../test/expo-files.ts";
+import { noLocalTasks } from "../test/no-local-tasks.ts";
+import { fileName } from "./attachment-files.ts";
+import { BotAttachmentsProvider } from "./bot-attachments.tsx";
+import { BotOwnerMessage } from "./bot-chat-timeline.tsx";
+
+vi.mock("react-native", async () => ({
+  ...(await import("../test/bot-chat.tsx")).reactNativeMock(),
+  BackHandler: { addEventListener: () => ({ remove() {} }) },
+}));
+vi.mock("react-native-reanimated", async () =>
+  (await import("../test/reanimated.ts")).createReanimatedMock(),
+);
+vi.mock("react-native-svg", async () => (await import("../test/bot-chat.tsx")).svgMock());
+vi.mock("react-native-safe-area-context", async () =>
+  (await import("../test/bot-chat.tsx")).safeAreaMock(),
+);
+vi.mock("react-native-screens", () => ({ ScreenStackItem: "ScreenStackItem" }));
+vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
+vi.mock("../environment/device-label.ts", () => ({
+  mobileDeviceLabel: () => ({ name: "iPhone", kind: "phone" }),
+}));
+vi.mock("../ui/infra/flash-list/FlashList.ts", async () =>
+  (await import("../test/bot-chat.tsx")).flashListMock(),
+);
+vi.mock("../ui/index.ts", async () => ({
+  ...(await (await import("../test/bot-chat.tsx")).uiMock()),
+  IconButton: "IconButton",
+  Spinner: "Spinner",
+  SwipePager: "SwipePager",
+  useSwipeTabsPager: (
+    values: readonly string[],
+    value: string,
+    onChange: (id: string) => void,
+  ) => ({
+    selectedIndex: values.indexOf(value),
+    onChange,
+  }),
+}));
+vi.mock("expo-crypto", () => ({ randomUUID: () => "folder" }));
+
+const BYTES = new Uint8Array([137, 80, 78, 71]);
+const read = vi.fn<(input: unknown) => unknown>(() => ({ data: BYTES, mediaType: "image/png" }));
+
+function picture(id: string, more: Partial<BotAttachment> = {}): BotAttachment {
+  return {
+    id,
+    name: `${id}.png`,
+    mediaType: "image/png",
+    size: 421_888,
+    kind: { type: "image", width: 1440, height: 900 },
+    bytes: { state: "kept" },
+    quoted: false,
+    ...more,
+  };
+}
+const csv = picture("receipts", {
+  name: "receipts-that-support-heard-about.csv",
+  mediaType: "text/csv",
+  kind: { type: "file" },
+});
+
+async function show(
+  attachments: readonly BotAttachment[],
+  {
+    text = "Can you look?",
+    live = true,
+    skipped,
+  }: {
+    readonly text?: string;
+    readonly live?: boolean;
+    readonly skipped?: readonly SkippedAttachment[];
+  } = {},
+): Promise<Root> {
+  const item: Extract<BotConversationItem, { kind: "user_message" }> = {
+    id: "m1",
+    kind: "user_message",
+    botId: "iris",
+    conversationId: "iris",
+    turnId: "t1",
+    seq: 1,
+    createdAt: 1,
+    text,
+    source: { kind: "chat_account", label: "Lark" },
+    attachments,
+    skippedAttachments: skipped,
+  };
+  const target: BotActionTarget = {
+    ...noLocalTasks().target,
+    rpc: createFakeRpcClient(({ input }) => read(input)),
+  };
+  const root = render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <BotAttachmentsProvider target={target} live={live}>
+        <BotOwnerMessage item={item} botName="Iris" />
+      </BotAttachmentsProvider>
+    </QueryClientProvider>,
+  );
+  await settle();
+  return root;
+}
+
+const settle = () => act(() => new Promise<void>((done) => setTimeout(done, 5)));
+const all = (root: Root, type: string) => root.container.queryAll((one) => one.type === type);
+const labels = (root: Root) =>
+  root.container
+    .queryAll((one) => typeof one.props.accessibilityLabel === "string")
+    .map((one) => one.props.accessibilityLabel);
+const labeled = (root: Root, label: string) => {
+  const [found] = root.container.queryAll((one) => one.props.accessibilityLabel === label);
+  if (!found) throw new Error(`Nothing is labeled "${label}".`);
+  return found;
+};
+
+beforeEach(() => disk.clear());
+afterEach(() => void vi.clearAllMocks());
+
+test("one picture has its place before it is read, and keeps it", async () => {
+  const answer = Promise.withResolvers<unknown>();
+  read.mockReturnValueOnce(answer.promise);
+  const root = await show([picture("pay")]);
+  const place = { width: 272, height: 170 };
+  expect(labeled(root, "Open pay.png").props.style).toEqual(place);
+  expect(all(root, "Image")).toEqual([]);
+  answer.resolve({ data: BYTES, mediaType: "image/png" });
+  await settle();
+  expect(labeled(root, "Open pay.png").props.style).toEqual(place);
+  expect(all(root, "Image")[0]?.props).toMatchObject({
+    source: { uri: "data:image/png;base64,iVBORw==" },
+    style: { top: 0, left: 0, width: 272, height: 170 },
+  });
+});
+
+test("several pictures are squares, cut from the top", async () => {
+  const tall = picture("phone", { kind: { type: "image", width: 1000, height: 2000 } });
+  const root = await show([picture("pay"), tall, picture("log")], { text: "" });
+  expect(root.container.queryAll((one) => one.props["aria-label"] === "3 pictures")).toHaveLength(
+    1,
+  );
+  expect(labeled(root, "Open phone.png").props.style).toEqual({ width: 94, height: 94 });
+  expect(all(root, "Image")[1]?.props.style).toMatchObject({
+    top: 0,
+    left: 0,
+    width: 94,
+    height: 188,
+  });
+  // A message without words has no bubble.
+  expect(root.container.queryAll((one) => one.props.testID === "bot-msg-user-1")).toEqual([]);
+});
+
+test("a picture that did not load says so in its place and is read again on a press", async () => {
+  read.mockImplementationOnce(() => {
+    throw new DaemonRpcError(StatusCode.UNAVAILABLE, "", "gone");
+  });
+  const root = await show([picture("pay")]);
+  await press(root, "pay.png. Not loaded. Try again");
+  await settle();
+  expect(labels(root)).toContain("Open pay.png");
+  expect(all(root, "Image")).toHaveLength(1);
+});
+
+test("without its bytes or its computer a picture keeps its place and cannot be opened", async () => {
+  const removed = picture("pay", { bytes: { state: "removed", reason: "by_owner" } });
+  for (const root of [await show([removed]), await show([picture("pay")], { live: false })]) {
+    const place = labeled(root, "pay.png").props;
+    expect(place).toMatchObject({ accessibilityRole: "image", style: { width: 272, height: 170 } });
+    expect(place.onPress).toBeUndefined();
+  }
+  expect(read).not.toHaveBeenCalled();
+});
+
+test("an opened picture is the original, says its place, and is saved to the photos", async () => {
+  const root = await show([picture("pay"), picture("log")]);
+  await press(root, "Open log.png");
+  await settle();
+  const viewer = labeled(root, "Close").parent?.parent;
+  expect(viewer && textOf(viewer)).toContain("log.png2 of 2");
+  expect(read).toHaveBeenLastCalledWith(
+    expect.objectContaining({ attachment: expect.objectContaining({ attachmentId: "log" }) }),
+  );
+  await press(root, "Save");
+  await settle();
+  expect(MediaLibrary.requestPermissionsAsync).toHaveBeenCalledWith(true);
+  expect(MediaLibrary.Asset.create).toHaveBeenCalledWith(
+    "file:///cache/attachments/folder/log.png",
+  );
+  expect(all(root, "Pressable").map(textOf)).toContain("Saved");
+  await press(root, "Close");
+  expect(labels(root)).not.toContain("Close");
+});
+
+test("a picture that may not be added to the photos says how to allow it", async () => {
+  vi.mocked(MediaLibrary.requestPermissionsAsync).mockResolvedValueOnce({
+    granted: false,
+  } as never);
+  const root = await show([picture("pay")]);
+  await press(root, "Open pay.png");
+  await settle();
+  await press(root, "Save");
+  await settle();
+  expect(textOf(root.container)).toContain(
+    "Sigo may not add to your photos. You can allow it in the system settings.",
+  );
+  expect(MediaLibrary.Asset.create).not.toHaveBeenCalled();
+});
+
+test("a file is a row that hands its bytes to the system and is never drawn", async () => {
+  const svg = picture("logo", {
+    name: "logo.svg",
+    mediaType: "image/svg+xml",
+    kind: { type: "file" },
+  });
+  const root = await show([csv, svg]);
+  expect(all(root, "Image")).toEqual([]);
+  expect(read).not.toHaveBeenCalled();
+  expect(textOf(root.container)).toContain("receipts-th\u2026rd-about.csv412 KB");
+  await press(root, "Save receipts-that-support-heard-about.csv, 412 KB");
+  await settle();
+  const uri = "file:///cache/attachments/folder/receipts-that-support-heard-about.csv";
+  expect(shareAsync).toHaveBeenCalledWith(uri, {});
+  expect(disk.get(uri)).toEqual(BYTES);
+});
+
+test("a file that was not saved says so in the place of its size", async () => {
+  read.mockImplementationOnce(() => {
+    throw new DaemonRpcError(StatusCode.UNAVAILABLE, "", "gone");
+  });
+  const root = await show([csv]);
+  await press(root, `Save ${csv.name}, 412 KB`);
+  await settle();
+  await press(root, `Save ${csv.name}, Not saved. Try again.`);
+  await settle();
+  expect(shareAsync).toHaveBeenCalledTimes(1);
+  expect(labels(root)).toContain(`Save ${csv.name}, 412 KB`);
+});
+
+test("where it came from and what was not added are lines under the words", async () => {
+  const root = await show([], {
+    skipped: [
+      { name: "pay-click.mov", reason: "not_accepted" },
+      { name: "trace.zip", reason: "not_downloaded" },
+    ],
+  });
+  expect(all(root, "Text").map(textOf)).toEqual([
+    "Can you look?",
+    "via \u2068Lark\u2069",
+    "\u2068pay-click.mov\u2069 was not added. Iris does not take videos.",
+    "\u2068trace.zip\u2069 was not added. Lark did not send it.",
+  ]);
+});
+
+test("the name of a file from outside stays one name in its own directory", () => {
+  expect(fileName("receipts.csv")).toBe("receipts.csv");
+  expect(fileName("../../etc/passwd")).toBe("_.._etc_passwd");
+  expect(fileName("a\u202Egnp.exe")).toBe("a_gnp.exe");
+  expect(fileName(" .. ")).toBe("attachment");
+  const long = fileName(`${"\u{1f600}".repeat(200)}.csv`);
+  expect(new TextEncoder().encode(long).length).toBeLessThan(255);
+  expect(long.endsWith(".csv")).toBe(true);
+});

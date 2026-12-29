@@ -59,6 +59,13 @@
       "expo-web-browser",
       "expo-apple-authentication",
       [
+        "expo-media-library",
+        {
+          "savePhotosPermission": "Save pictures from your conversations to your photos.",
+          "granularPermissions": []
+        }
+      ],
+      [
         "expo-image-picker",
         {
           "cameraPermission": "Scan the Add phone QR code on your computer, and take pictures for your messages.",

@@ -1,0 +1,54 @@
+---
+board: BotAttachments
+component: apps/mobile/src/bots/bot-attachments.tsx#BotAttachments
+---
+
+# BotAttachments (phone and tablet)
+
+The images and files of one message with a Bot, in a Bot conversation, the conversation of a Routine and an Outside conversation. Boards [BotAttachments](../../../../docs/design/BotAttachments.dc.html) and `pictureOpen` of [IOSBotChat](../../../../docs/design/IOSBotChat.dc.html), [decision 0237](../../../../docs/design/decisions/0237-images-and-files-stand-with-their-message.md), [ADR-0123](../../../../docs/adr/0123-a-bot-conversation-takes-images-and-files.md).
+
+## Structure
+
+- `BotAttachments`: pictures, then files, above the words. `BotSkippedAttachments`: what was not added, one quiet line each, below `via <chat app>`.
+- One picture keeps its shape, at most 272 wide and 340 high. Several are squares of 94, three in a row, cut from the top. The place comes from the record, so nothing moves when the picture is there.
+- A file is a row of 60: its name, cut in the middle, its size, and the sign for saving. A press reads it and opens the share sheet of the system.
+- `BotPictureViewer`: the whole screen with the name, the place in the message and `Save`, which adds the original to the photos. A swipe goes to the others. On iOS a pinch makes it larger.
+- `BotAttachmentsProvider` stands once around a conversation. It has the computer to read from and the opened picture, because a row of the list is reused while it scrolls.
+
+## Variants
+
+`side`: `end` for what the owner wrote, `start` for a Bot and for an Outside conversation.
+
+## States
+
+- `platform`: desk / ios / android
+- `state`: picture / pictures / picturesTen / file / skipped / viaLark / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / away / outside / outsideFile / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee
+
+- Built: picture, pictures, picturesTen, file, skipped, viaLark, outside, outsideFile.
+- Not built yet: cannotSee (SIGO-1497), the states above the field (SIGO-1500), removedByYou / removedForRoom (SIGO-1503), onItsWay / notMoved / away (SIGO-1504 and later). Until then a picture without its bytes has its place and its name.
+- Not on the board: a picture that did not load shows its name and `Try again`, and a press reads it again. A file that was not saved says so in the place of its size.
+
+## Props mapping
+
+| Board      | Code                     | Notes                                         |
+| ---------- | ------------------------ | --------------------------------------------- |
+| `platform` | -                        | Sizes are the same; type follows the platform |
+| `state`    | `attachments`, `skipped` | From the records of the message               |
+| `computer` | -                        | Named in reasons that later tickets build     |
+| `bare`     | -                        | Board only                                    |
+
+## Tokens
+
+- `fill-regular`: a place without its picture. `surface-ground`: behind a picture. `line`: its edge
+- `fill-strong`: a file. `fg`, `fg-muted`: text and signs
+- `surface-canvas`: the opened picture
+
+## Accessibility
+
+- The pictures are a group with their number. Each is a button `Open <name>`; one without its bytes is an image with its name.
+- A file is a button `Save <name>, <size>`.
+
+## Do not
+
+- Do not draw or open a file, also not an SVG or a web page.
+- Do not write a name from outside into a path as it is; `attachment-files.ts` cleans it.

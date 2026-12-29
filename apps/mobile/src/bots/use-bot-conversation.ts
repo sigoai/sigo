@@ -31,7 +31,8 @@ import { useBotLocalTasks, type BotLocalTasks } from "./use-bot-local-tasks.ts";
 export interface BotConversationActions {
   readonly state: BotConversationViewState;
   readonly routineReports?: readonly RoutineSelection[];
-  readonly outsideTarget?: BotActionTarget | undefined;
+  /** The computer of the Bot, for what is read beside the conversation. */
+  readonly target: BotActionTarget;
   readonly savedOutside?: readonly OutsideWindow[] | undefined;
   /** The Bot as the list shows it, for the page before the conversation is there. */
   readonly listedBot?: BotSummary | undefined;
@@ -130,7 +131,7 @@ export function useBotConversation({
   return {
     state: conversation.view,
     routineReports: reports.conversations,
-    outsideTarget: target,
+    target,
     savedOutside: snapshot?.snapshot.outsideConversations,
     listedBot,
     liveConversation: conversation.conversation,

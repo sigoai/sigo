@@ -18,6 +18,11 @@ import { PageStack } from "../page-header/page-stack.tsx";
 import { ScreenModal } from "../page-header/screen-modal.tsx";
 import { BotAvatar, Button, WorkingText, useSheet } from "../ui/index.ts";
 import { FlashList } from "../ui/infra/flash-list/FlashList.ts";
+import {
+  BotAttachments,
+  BotAttachmentsProvider,
+  BotSkippedAttachments,
+} from "./bot-attachments.tsx";
 import { BotFreshStartSheet } from "./bot-fresh-start-sheet.tsx";
 
 interface OutsidePageProps {
@@ -95,7 +100,7 @@ function LiveOutside({
       </View>
     );
   return (
-    <>
+    <BotAttachmentsProvider target={target} live={!offline}>
       <BotOutsideConversation
         bot={bot}
         outside={outside}
@@ -117,7 +122,7 @@ function LiveOutside({
         freshStart={freshStart}
         onDone={fresh.cancel}
       />
-    </>
+    </BotAttachmentsProvider>
   );
 }
 
@@ -133,7 +138,7 @@ export function BotOutsideConversation({
   onFresh,
   animateActivity = true,
 }: {
-  readonly bot: Pick<BotSummary, "name" | "avatar">;
+  readonly bot: Pick<BotSummary, "id" | "name" | "avatar">;
   readonly outside: OutsideConversation;
   readonly transcript: OutsideTranscript;
   readonly offline: boolean;
@@ -189,7 +194,18 @@ export function BotOutsideConversation({
                     {line}
                   </Text>
                 ))}
+                <BotAttachments
+                  attachments={item.attachments}
+                  botId={bot.id}
+                  conversationId={outside.id}
+                  side="start"
+                />
                 {item.text !== "" && <Text className="text-title text-fg">{item.text}</Text>}
+                <BotSkippedAttachments
+                  skipped={item.skippedAttachments}
+                  botName={bot.name}
+                  side="start"
+                />
                 {item.working && (
                   <View className="flex-row items-center gap-1">
                     {animateActivity ? (

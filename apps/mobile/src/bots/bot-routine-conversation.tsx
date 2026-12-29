@@ -16,6 +16,11 @@ import { BotDecisionCard, Button, WorkingText } from "../ui/index.ts";
 import { ChatBottomCard } from "../ui/patterns/chat-thread/ChatBottomCard.tsx";
 import { ChatField } from "../ui/patterns/chat-thread/ChatField.tsx";
 import { BotMarkdown } from "../ui/patterns/chat-thread/ChatMarkdown.tsx";
+import {
+  BotAttachments,
+  BotAttachmentsProvider,
+  BotSkippedAttachments,
+} from "./bot-attachments.tsx";
 import { BotOwnerMessage } from "./bot-chat-timeline.tsx";
 import { HomeText } from "./bot-home-parts.tsx";
 import { routineTime } from "./bot-routine-list.tsx";
@@ -90,86 +95,104 @@ export function BotRoutineConversation({
     );
   }
   return (
-    <View className="flex-1 bg-surface-grouped">
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        contentContainerClassName="gap-4 p-4"
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={"Open " + name}
-          onPress={onShow}
-          className="min-h-12 justify-center"
+    <BotAttachmentsProvider target={target} live={online}>
+      <View className="flex-1 bg-surface-grouped">
+        <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
+          keyboardShouldPersistTaps="handled"
+          contentContainerClassName="gap-4 p-4"
         >
-          <Text className="text-center text-label text-fg-muted">
-            {routineTime(hit.createdAt, now)}
-            {"  "}
-            <Text className="font-semibold">{name}</Text>
-            {"  "}
-            {reason}
-          </Text>
-        </Pressable>
-        {online && transcript.isPending && <WorkingText>Loading the conversation</WorkingText>}
-        {online && transcript.isError && (
-          <Button onPress={() => void transcript.refetch()}>
-            Try loading the conversation again
-          </Button>
-        )}
-        {items.map((item) => {
-          if (item.kind === "user_message")
-            return item.turnId === hit.turnId && !item.steered && !item.replyToCardId ? null : (
-              <BotOwnerMessage key={item.id} item={item} />
-            );
-          if (item.kind === "assistant_message")
-            return <BotMarkdown key={item.id} text={botReplyText(item.parts)} />;
-          if (item.kind === "system_notice") return <HomeText key={item.id}>{item.text}</HomeText>;
-          if (item.kind === "decision_card") {
-            const card = thread.find((c) => c.id === item.cardId);
-            return card ? cardView(card) : null;
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={"Open " + name}
+            onPress={onShow}
+            className="min-h-12 justify-center"
+          >
+            <Text className="text-center text-label text-fg-muted">
+              {routineTime(hit.createdAt, now)}
+              {"  "}
+              <Text className="font-semibold">{name}</Text>
+              {"  "}
+              {reason}
+            </Text>
+          </Pressable>
+          {online && transcript.isPending && <WorkingText>Loading the conversation</WorkingText>}
+          {online && transcript.isError && (
+            <Button onPress={() => void transcript.refetch()}>
+              Try loading the conversation again
+            </Button>
+          )}
+          {items.map((item) => {
+            if (item.kind === "user_message")
+              return item.turnId === hit.turnId && !item.steered && !item.replyToCardId ? null : (
+                <BotOwnerMessage key={item.id} item={item} botName={bot.name} />
+              );
+            if (item.kind === "assistant_message")
+              return (
+                <View key={item.id} className="gap-1.5">
+                  <BotAttachments
+                    attachments={item.attachments}
+                    botId={item.botId}
+                    conversationId={item.conversationId}
+                    side="start"
+                  />
+                  <BotMarkdown text={botReplyText(item.parts)} />
+                  <BotSkippedAttachments
+                    skipped={item.skippedAttachments}
+                    botName={bot.name}
+                    side="start"
+                  />
+                </View>
+              );
+            if (item.kind === "system_notice")
+              return <HomeText key={item.id}>{item.text}</HomeText>;
+            if (item.kind === "decision_card") {
+              const card = thread.find((c) => c.id === item.cardId);
+              return card ? cardView(card) : null;
+            }
+            return null;
+          })}
+          {thread
+            .filter(
+              (card) =>
+                !items.some((item) => item.kind === "decision_card" && item.cardId === card.id),
+            )
+            .map(cardView)}
+          {active && <WorkingText>{bot.name + " is working on it"}</WorkingText>}
+        </ScrollView>
+        <ChatBottomCard
+          upper={null}
+          problem={
+            !online
+              ? "Computer offline"
+              : (blocked ??
+                problem ??
+                (send.isError
+                  ? "Not sent. Check your connection and try again."
+                  : stop.isError
+                    ? "Not stopped. Try again."
+                    : undefined))
           }
-          return null;
-        })}
-        {thread
-          .filter(
-            (card) =>
-              !items.some((item) => item.kind === "decision_card" && item.cardId === card.id),
-          )
-          .map(cardView)}
-        {active && <WorkingText>{bot.name + " is working on it"}</WorkingText>}
-      </ScrollView>
-      <ChatBottomCard
-        upper={null}
-        problem={
-          !online
-            ? "Computer offline"
-            : (blocked ??
-              problem ??
-              (send.isError
-                ? "Not sent. Check your connection and try again."
-                : stop.isError
-                  ? "Not stopped. Try again."
-                  : undefined))
-        }
-      >
-        <ChatField
-          value={draft}
-          onChangeText={setDraft}
-          placeholder={"Reply to " + bot.name + " about this"}
-          canSend={canSend}
-          onSend={() => {
-            if (canSend)
-              send.mutate(words, {
-                onSuccess: () => setDraft((current) => (current === draft ? "" : current)),
-              });
-          }}
-          onStop={
-            online && active && !words && !stop.isPending
-              ? () => stop.mutate(active.turnId)
-              : undefined
-          }
-        />
-      </ChatBottomCard>
-    </View>
+        >
+          <ChatField
+            value={draft}
+            onChangeText={setDraft}
+            placeholder={"Reply to " + bot.name + " about this"}
+            canSend={canSend}
+            onSend={() => {
+              if (canSend)
+                send.mutate(words, {
+                  onSuccess: () => setDraft((current) => (current === draft ? "" : current)),
+                });
+            }}
+            onStop={
+              online && active && !words && !stop.isPending
+                ? () => stop.mutate(active.turnId)
+                : undefined
+            }
+          />
+        </ChatBottomCard>
+      </View>
+    </BotAttachmentsProvider>
   );
 }

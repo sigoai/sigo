@@ -17,6 +17,11 @@ import { BotDecisionCard, Button } from "../ui/index.ts";
 import { FlashList, type FlashListRef } from "../ui/infra/flash-list/FlashList.ts";
 import { BotMarkdown } from "../ui/patterns/chat-thread/ChatMarkdown.tsx";
 import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
+import {
+  BotAttachments,
+  BotAttachmentsProvider,
+  BotSkippedAttachments,
+} from "./bot-attachments.tsx";
 import { BotLiveActivity, ActivitySummaryBlock } from "./bot-chat-activity.tsx";
 import { botChatStyles as styles } from "./bot-chat-styles.ts";
 import { BotLiveReply } from "./bot-live-reply.tsx";
@@ -83,149 +88,187 @@ export function BotChatTimeline({
   const botName = state.bot?.name ?? "The Bot";
 
   return (
-    <FlashList
-      ref={list}
-      data={items}
-      keyExtractor={(item) => item.id}
-      getItemType={(item) => item.kind}
-      maintainVisibleContentPosition={timeline.maintainVisibleContentPosition}
-      {...scrollProps}
-      onScroll={(event) => {
-        scrollProps.onScroll(event);
-        timeline.onScroll(event);
-      }}
-      onScrollBeginDrag={timeline.onUserScrollBegin}
-      onScrollEndDrag={timeline.onUserScrollEnd}
-      onMomentumScrollBegin={timeline.onUserScrollBegin}
-      onMomentumScrollEnd={timeline.onUserScrollEnd}
-      onContentSizeChange={timeline.onContentSizeChange}
-      keyboardShouldPersistTaps="handled"
-      contentContainerClassName="px-4 pb-6 pt-2"
-      testID="bot-chat-timeline"
-      ItemSeparatorComponent={BotTimelineGap}
-      ListHeaderComponent={
-        hasEarlierMessages && loadEarlierMessages ? (
-          <View className="items-center pb-4">
-            <Button
-              size="small"
-              variant="secondary"
-              testID="bot-load-earlier"
-              disabled={Boolean(loadingEarlier)}
-              onPress={() => {
-                void loadEarlierMessages().catch(() =>
-                  onProblem("Earlier messages did not load. Try again when the computer is back."),
-                );
-              }}
-            >
-              {loadingEarlier ? "Loading earlier messages\u2026" : "Load earlier messages"}
-            </Button>
-          </View>
-        ) : null
-      }
-      ListFooterComponent={<>{taskCards}</>}
-      renderItem={({ item }) => {
-        if (item.kind === "report")
-          return (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => onOpenRoutine(item.selection)}
-              className="min-h-12 justify-center"
-            >
-              <Text numberOfLines={1} className="text-label text-fg-muted">
-                {routineTime(item.createdAt, now)}
-                {"  "}
-                <Text className="font-semibold">{item.selection.name}</Text>
-                {"  "}
-                {item.preview}
+    <BotAttachmentsProvider
+      target={conversation.target}
+      live={conversation.readOnlySource !== "snapshot"}
+    >
+      <FlashList
+        ref={list}
+        data={items}
+        keyExtractor={(item) => item.id}
+        getItemType={(item) => item.kind}
+        maintainVisibleContentPosition={timeline.maintainVisibleContentPosition}
+        {...scrollProps}
+        onScroll={(event) => {
+          scrollProps.onScroll(event);
+          timeline.onScroll(event);
+        }}
+        onScrollBeginDrag={timeline.onUserScrollBegin}
+        onScrollEndDrag={timeline.onUserScrollEnd}
+        onMomentumScrollBegin={timeline.onUserScrollBegin}
+        onMomentumScrollEnd={timeline.onUserScrollEnd}
+        onContentSizeChange={timeline.onContentSizeChange}
+        keyboardShouldPersistTaps="handled"
+        contentContainerClassName="px-4 pb-6 pt-2"
+        testID="bot-chat-timeline"
+        ItemSeparatorComponent={BotTimelineGap}
+        ListHeaderComponent={
+          hasEarlierMessages && loadEarlierMessages ? (
+            <View className="items-center pb-4">
+              <Button
+                size="small"
+                variant="secondary"
+                testID="bot-load-earlier"
+                disabled={Boolean(loadingEarlier)}
+                onPress={() => {
+                  void loadEarlierMessages().catch(() =>
+                    onProblem(
+                      "Earlier messages did not load. Try again when the computer is back.",
+                    ),
+                  );
+                }}
+              >
+                {loadingEarlier ? "Loading earlier messages\u2026" : "Load earlier messages"}
+              </Button>
+            </View>
+          ) : null
+        }
+        ListFooterComponent={<>{taskCards}</>}
+        renderItem={({ item }) => {
+          if (item.kind === "report")
+            return (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => onOpenRoutine(item.selection)}
+                className="min-h-12 justify-center"
+              >
+                <Text numberOfLines={1} className="text-label text-fg-muted">
+                  {routineTime(item.createdAt, now)}
+                  {"  "}
+                  <Text className="font-semibold">{item.selection.name}</Text>
+                  {"  "}
+                  {item.preview}
+                </Text>
+              </Pressable>
+            );
+          if (item.kind === "live_reply") {
+            const live = { turnId: item.turnId, conversation: conversation.liveConversation };
+            return (
+              <View key={item.turnId} className="gap-3">
+                <BotLiveActivity {...live} />
+                <BotLiveReply {...live} active={active} />
+              </View>
+            );
+          }
+          if (item.kind === "user_message")
+            return <BotOwnerMessage item={item} botName={botName} />;
+          if (item.kind === "assistant_message")
+            return (
+              <View testID={`bot-msg-assistant-${item.seq}`} className="gap-1.5">
+                <BotAttachments
+                  attachments={item.attachments}
+                  botId={item.botId}
+                  conversationId={item.conversationId}
+                  side="start"
+                />
+                <View className="gap-1 px-1">
+                  {item.parts.map(
+                    (part) =>
+                      part.kind === "text" &&
+                      part.text && <BotMarkdown key={part.id} text={part.text} />,
+                  )}
+                </View>
+                <BotSkippedAttachments
+                  skipped={item.skippedAttachments}
+                  botName={botName}
+                  side="start"
+                />
+              </View>
+            );
+          if (item.kind === "activity_summary")
+            return (
+              <ActivitySummaryBlock
+                key={item.id}
+                id={item.id}
+                label={formatWorkedDuration(item.durationMs)}
+                entries={item.entries}
+              />
+            );
+          if (item.kind === "decision_card") {
+            const card = cardsById.get(item.cardId);
+            return card ? (
+              <BotDecisionCard
+                key={card.id}
+                card={card}
+                currentDeviceLabel={mobileDeviceLabel().name}
+                when={formatBotRelativeTime(card.settledAt ?? card.createdAt, now)}
+                botName={botName}
+                onAnswer={NO_ANSWER}
+                onOpenOutside={onOpenOutside}
+              />
+            ) : null;
+          }
+          if (item.code === "stopped")
+            return (
+              <Text testID="bot-turn-stopped" className="px-1 text-body text-fg-muted">
+                {item.text}
               </Text>
-            </Pressable>
-          );
-        if (item.kind === "live_reply") {
-          const live = { turnId: item.turnId, conversation: conversation.liveConversation };
+            );
           return (
-            <View key={item.turnId} className="gap-3">
-              <BotLiveActivity {...live} />
-              <BotLiveReply {...live} active={active} />
+            <View
+              accessibilityLabel={item.code === "created" ? "New" : "Notice"}
+              className="flex-row items-center gap-2.5"
+            >
+              <View style={[styles.separatorLine, { backgroundColor: colors.lineHair }]} />
+              <Text className="text-center text-label text-fg-muted">{item.text}</Text>
+              <View style={[styles.separatorLine, { backgroundColor: colors.lineHair }]} />
             </View>
           );
-        }
-        if (item.kind === "user_message") return <BotOwnerMessage item={item} />;
-        if (item.kind === "assistant_message")
-          return (
-            <View testID={`bot-msg-assistant-${item.seq}`} className="gap-1 px-1">
-              {item.parts.map(
-                (part) =>
-                  part.kind === "text" &&
-                  part.text && <BotMarkdown key={part.id} text={part.text} />,
-              )}
-            </View>
-          );
-        if (item.kind === "activity_summary")
-          return (
-            <ActivitySummaryBlock
-              key={item.id}
-              id={item.id}
-              label={formatWorkedDuration(item.durationMs)}
-              entries={item.entries}
-            />
-          );
-        if (item.kind === "decision_card") {
-          const card = cardsById.get(item.cardId);
-          return card ? (
-            <BotDecisionCard
-              key={card.id}
-              card={card}
-              currentDeviceLabel={mobileDeviceLabel().name}
-              when={formatBotRelativeTime(card.settledAt ?? card.createdAt, now)}
-              botName={botName}
-              onAnswer={NO_ANSWER}
-              onOpenOutside={onOpenOutside}
-            />
-          ) : null;
-        }
-        if (item.code === "stopped")
-          return (
-            <Text testID="bot-turn-stopped" className="px-1 text-body text-fg-muted">
-              {item.text}
-            </Text>
-          );
-        return (
-          <View
-            accessibilityLabel={item.code === "created" ? "New" : "Notice"}
-            className="flex-row items-center gap-2.5"
-          >
-            <View style={[styles.separatorLine, { backgroundColor: colors.lineHair }]} />
-            <Text className="text-center text-label text-fg-muted">{item.text}</Text>
-            <View style={[styles.separatorLine, { backgroundColor: colors.lineHair }]} />
-          </View>
-        );
-      }}
-    />
+        }}
+      />
+    </BotAttachmentsProvider>
   );
 }
 
 /** What the owner wrote, and the chat app if that is where: a message somebody else sent from it is noticed (0219). */
 export function BotOwnerMessage({
-  item: { seq, source, text },
+  item: { seq, source, text, botId, conversationId, attachments, skippedAttachments },
+  botName,
 }: {
   readonly item: Extract<BotConversationItem, { kind: "user_message" }>;
+  readonly botName: string;
 }) {
   const { reading } = useChatLook();
+  const chatApp = source.kind === "chat_account" ? source.label : undefined;
   return (
-    <View className="max-w-[82%] gap-1 self-end">
-      <View
-        testID={`bot-msg-user-${seq}`}
-        className="self-end rounded-[22px] bg-fill-strong px-4 py-2.5"
-      >
-        <Text selectable className={`text-fg ${reading}`}>
-          {text}
-        </Text>
-      </View>
-      {source.kind === "chat_account" && (
-        <Text className="self-end pr-4 text-label text-fg-muted">
-          {`via \u2068${source.label}\u2069`}
+    <View className="items-end gap-1.5">
+      <BotAttachments
+        attachments={attachments}
+        botId={botId}
+        conversationId={conversationId}
+        side="end"
+      />
+      {text !== "" && (
+        <View
+          testID={`bot-msg-user-${seq}`}
+          className="max-w-[82%] rounded-[22px] bg-fill-strong px-4 py-2.5"
+        >
+          <Text selectable className={`text-fg ${reading}`}>
+            {text}
+          </Text>
+        </View>
+      )}
+      {chatApp !== undefined && (
+        <Text className="mx-4 max-w-[82%] text-label text-fg-muted">
+          {`via \u2068${chatApp}\u2069`}
         </Text>
       )}
+      <BotSkippedAttachments
+        skipped={skippedAttachments}
+        botName={botName}
+        chatApp={chatApp}
+        side="end"
+      />
     </View>
   );
 }
