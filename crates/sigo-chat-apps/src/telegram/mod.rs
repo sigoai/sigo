@@ -19,7 +19,7 @@ use sigo_types::secret::SecretString;
 use crate::{
     Error, Result,
     account::{Identity, Profile},
-    ids::{AppAccountId, ChatId, MessageId},
+    ids::{AppAccountId, ChatId, MessageId, ThreadId},
     platform::{Outbound, PairingCode, PairingOffer, Part},
     store::Store,
 };
@@ -51,6 +51,11 @@ impl Conflict {
 /// Every Telegram id is a number, and is text outside this module.
 fn number(id: &impl AsRef<str>) -> Result<i64> {
     id.as_ref().parse().map_err(|_| Error::Storage)
+}
+
+/// A private chat has the id of the person in it, and a group one below zero.
+fn is_private(chat: i64) -> bool {
+    chat > 0
 }
 
 pub(crate) fn is_identity(id: &AppAccountId, username: &str) -> bool {
@@ -108,8 +113,10 @@ impl Session {
         })
     }
 
-    pub(crate) async fn typing(&self, chat: &ChatId) -> Result<()> {
-        Ok(self.api.typing(&self.token, number(chat)?).await?)
+    /// Shows that the Bot works: in a topic of the chat, or in the chat itself.
+    pub(crate) async fn typing(&self, chat: &ChatId, thread: Option<&ThreadId>) -> Result<()> {
+        let topic = thread.map(number).transpose()?;
+        Ok(self.api.typing(&self.token, number(chat)?, topic).await?)
     }
 
     pub(crate) async fn send(
@@ -119,10 +126,14 @@ impl Session {
         message: Outbound<'_>,
     ) -> Result<MessageId> {
         let part: format::Part = message.part.decode()?;
+        let chat = number(message.chat)?;
+        // In a private chat the topic alone says where a message goes. It follows what it answers
+        // and shows no quote of it, in a topic as outside of one.
+        let reply = message.reply.filter(|_| !is_private(chat));
         let mut target = Message {
-            chat: number(message.chat)?,
+            chat,
             topic: message.thread.map(number).transpose()?,
-            reply: message.reply.map(number).transpose()?,
+            reply: reply.map(number).transpose()?,
             text: &part.text,
             entities: &part.entities,
         };
