@@ -111,10 +111,16 @@ export function isSubjectUpdate(raw: unknown): raw is SubjectUpdate {
 }
 
 export const markUpdatesReadInputSchema: z.ZodObject<
-  { subjects: z.ZodArray<typeof commentSubjectSchema>; through: z.ZodNumber },
+  {
+    subjects: z.ZodArray<typeof commentSubjectInputSchema>;
+    through: z.ZodNumber;
+    deviceId: z.ZodOptional<z.ZodUUID>;
+  },
   z.core.$strict
 > = z.strictObject({
   subjects: z.array(commentSubjectInputSchema).min(1).max(MAX_UPDATES_READ_AT_ONCE),
+  /** The phone that dismissed its own notification. */
+  deviceId: z.uuid().optional(),
   /** The highest `through` that the person was shown. */
   through: z.number().int().positive(),
 });

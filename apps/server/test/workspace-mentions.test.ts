@@ -94,13 +94,32 @@ test("tells a person on every device who waits in each Workspace, and nobody els
   await s.send(bea, crit.id, "tasks.create", { id: "task", title: "Pick a color" });
   await s.mention(ada, crit.id, "second", { via: "Codex" });
 
+  await s.send(bea, payments.id, "tasks.create", { id: "other", title: "Check invoice" });
+  await s.mention(ada, payments.id, "third", { subject: { kind: "task", id: "other" } });
+
   const phone = await createTestSession(s.d1, ada.accountId);
   await expect.poll(async () => (await s.inbox(phone)).waitingMentions?.length).toBe(2);
+  await expect.poll(async () => (await s.inbox(phone)).waiting?.[0]?.total).toBe(2);
   const said = await s.inbox(phone);
+  expect(said.waiting).toMatchObject([
+    {
+      workspace: { id: payments.id },
+      total: 2,
+      items: [
+        { reason: "mention", commentId: "first", actorName: "Bea", subject: { key: "PAY-1" } },
+        {
+          reason: "mention",
+          commentId: "third",
+          subject: { key: "PAY-2", title: "Check invoice" },
+        },
+      ],
+    },
+    { workspace: { id: crit.id }, total: 1, items: [{ commentId: "second" }] },
+  ]);
   expect(said).not.toHaveProperty("mentions");
   const { items, waitingMentions } = said;
   // An installed app that does not know them still reads the rest.
-  const installed = workspaceInboxOutputSchema.omit({ waitingMentions: true });
+  const installed = workspaceInboxOutputSchema.omit({ waitingMentions: true, waiting: true });
   expect(installed.parse(said)).toEqual({ items: [], notifications: [] });
   expect(items).toEqual([]);
   expect(waitingMentions).toMatchObject([
@@ -115,7 +134,11 @@ test("tells a person on every device who waits in each Workspace, and nobody els
     { workspace: { name: "Design Crit" }, subject: { key: "CRIT-1" }, via: "Codex" },
   ]);
   for (const other of [bea, cem])
-    expect(await s.inbox(other.sessionToken)).toEqual({ items: [], notifications: [] });
+    expect(await s.inbox(other.sessionToken)).toEqual({
+      items: [],
+      notifications: [],
+      waiting: [],
+    });
 
   // Reading on one device settles it on all.
   await s.send(ada, payments.id, "comments.markUpdatesRead", {
@@ -128,7 +151,8 @@ test("tells a person on every device who waits in each Workspace, and nobody els
         subject.kind === "task" ? subject.key : null,
       ),
     )
-    .toEqual(["CRIT-1"]);
+    .toEqual(["CRIT-1", "PAY-2"]);
+  await s.send(ada, payments.id, "comments.post", { id: "answer", threadId: "third", body: "Yes" });
   await s.send(ada, crit.id, "comments.post", { id: "reply", threadId: "second", body: "Red" });
   await expect.poll(async () => (await s.inbox(phone)).waitingMentions).toBeUndefined();
   expect(await s.stored()).not.toContain(SECRET);
@@ -143,7 +167,7 @@ test("republishes an unreadable Inbox summary without opening its Workspace", as
     .prepare("UPDATE workspace_mention_summaries SET mention = '{}' WHERE account_id = ?")
     .bind(ada.accountId)
     .run();
-  expect(await waiting()).toBeUndefined();
+  expect((await inbox(ada.sessionToken)).waiting).toBeUndefined();
   await expect.poll(waiting).toBe("first");
 });
 
@@ -284,13 +308,7 @@ test("seals a Task mention for a keyed iPhone and skips older registrations", as
     data: { registration: device },
   });
   expect(JSON.stringify(message)).not.toMatch(/Bea|Pay suppliers|launch code|PAY-1/);
-  const envelope = pushEnvelopeSchema.parse(Reflect.get(Object(message), "data"));
-  const bytes = Buffer.from(envelope.sealed, "base64");
-  const cipher = createDecipheriv("aes-256-gcm", key, bytes.subarray(0, 12));
-  cipher.setAAD(Buffer.from(pushAssociatedData(device)));
-  cipher.setAuthTag(bytes.subarray(-16));
-  const plaintext = Buffer.concat([cipher.update(bytes.subarray(12, -16)), cipher.final()]);
-  expect(pushContentSchema.parse(JSON.parse(plaintext.toString()))).toMatchObject({
+  expect(openNotification(message, key)).toMatchObject({
     title: "Bea in PAY-1",
     message: "@You " + SECRET,
     workspace: {
@@ -301,3 +319,101 @@ test("seals a Task mention for a keyed iPhone and skips older registrations", as
     },
   });
 }, 30_000);
+
+function openNotification(message: unknown, key: Buffer) {
+  const envelope = pushEnvelopeSchema.parse(Reflect.get(Object(message), "data"));
+  const bytes = Buffer.from(envelope.sealed, "base64");
+  const cipher = createDecipheriv("aes-256-gcm", key, bytes.subarray(0, 12));
+  cipher.setAAD(Buffer.from(pushAssociatedData(envelope.registration)));
+  cipher.setAuthTag(bytes.subarray(-16));
+  const plaintext = Buffer.concat([cipher.update(bytes.subarray(12, -16)), cipher.final()]);
+  return pushContentSchema.parse(JSON.parse(plaintext.toString()));
+}
+
+test("retries only the failed phone, replaces each Task alert and skips the phone that read it", async () => {
+  const first = randomUUID();
+  const second = randomUUID();
+  const key = randomBytes(32);
+  const messages: { to: string; collapseId: string; sound?: string; interruptionLevel: string }[] =
+    [];
+  const receipts: string[][] = [];
+  const expired = new Set<string>();
+  const s = await setup(async (request) => {
+    if (request.url.endsWith("/getReceipts")) {
+      const { ids } = (await request.json()) as { ids: string[] };
+      receipts.push(ids);
+      return Response.json({
+        data: Object.fromEntries(
+          ids.map((id) => [
+            id,
+            expired.has(id)
+              ? { status: "error", details: { error: "DeviceNotRegistered" } }
+              : { status: "ok" },
+          ]),
+        ),
+      });
+    }
+    const message = (await request.json()) as (typeof messages)[number];
+    messages.push(message);
+    if (message.to.includes(second) && messages.length <= 2)
+      return new Response(null, { status: 503 });
+    const id = randomUUID();
+    if (message.to.includes(second)) expired.add(id);
+    return Response.json({ data: { status: "ok", id } });
+  });
+  for (const id of [first, second]) {
+    const registration = await s.request(s.ada, "PUT", accountPushDevicePath(id), {
+      token: "ExpoPushToken[" + id + "]",
+      platform: "ios",
+      encryptionKey: key.toString("base64"),
+    });
+    expect(registration.status).toBe(200);
+  }
+  const post = (id: string) => s.mention(s.ada, s.payments.id, id);
+  const read = (deviceId?: string) =>
+    s.send(s.ada, s.payments.id, "comments.markUpdatesRead", {
+      subjects: [{ kind: "task", id: "task" }],
+      through: 100,
+      deviceId,
+    });
+  await post("first");
+  await expect.poll(() => messages.length, { timeout: 48_000 }).toBe(3);
+  expect(
+    messages
+      .slice(0, 2)
+      .map((m) => m.to)
+      .sort(),
+  ).toEqual([first, second].map((id) => "ExpoPushToken[" + id + "]").sort());
+  expect(messages[2]?.to).toContain(second);
+  await post("newer");
+  await expect.poll(() => messages.length, { timeout: 15_000 }).toBe(5);
+  expect(
+    messages.slice(3).map((message) => openNotification(message, key).workspace?.commentId),
+  ).toEqual(["newer", "newer"]);
+  await read(first);
+  await expect.poll(() => messages.length).toBe(6);
+  expect(messages[5]).toMatchObject({
+    to: "ExpoPushToken[" + second + "]",
+    interruptionLevel: "passive",
+  });
+  expect(messages[5]?.sound).toBeUndefined();
+  expect(openNotification(messages[5], key)).toMatchObject({ state: "handled", message: null });
+  expect(new Set(messages.map((m) => m.collapseId)).size).toBe(1);
+  expect(messages.slice(0, 5).every((m) => m.sound === "default")).toBe(true);
+
+  const worker = await s.service.miniflare.getWorker();
+  const sweep = (time: number) =>
+    worker.scheduled({ cron: "*/5 * * * *", scheduledTime: new Date(time) });
+  await sweep(Date.now());
+  expect(receipts).toEqual([]);
+  await sweep(Date.now() + 16 * 60_000);
+  await sweep(Date.now() + 17 * 60_000);
+  expect(receipts).toHaveLength(1);
+  expect(receipts[0]).toHaveLength(5);
+  await post("after");
+  await expect.poll(() => messages.length, { timeout: 15_000 }).toBe(7);
+  expect(messages[6]?.to).toContain(first);
+  await read();
+  await expect.poll(() => messages.length).toBe(8);
+  expect(openNotification(messages[7], key).state).toBe("handled");
+}, 100_000);

@@ -10,6 +10,7 @@ import { accountInboxesStore } from "../inbox/account-inboxes-store.ts";
 import type { InboxVerification, InlineQuickReply } from "../inbox/inbox-screen.tsx";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { Callout, FormScrollView, LoadingPanel } from "../ui/index.ts";
+import type { TaskTarget } from "../workspaces/task-mentions.ts";
 import type {
   MobileJoinViewerSummary,
   MobileWorkspaceJoinTarget,
@@ -57,6 +58,7 @@ export function AccountHome({
   onViewerChange,
   activeWorkspace,
   onWorkspaceJoined,
+  onOpenTask,
   onOpenWorkspaceJoin,
   onActiveWorkspaceRemoved,
 }: {
@@ -113,6 +115,7 @@ export function AccountHome({
     | undefined;
   activeWorkspace?: { readonly id: string; readonly name: string } | undefined;
   onWorkspaceJoined?: ((space: Workspace) => void) | undefined;
+  onOpenTask?: ((target: TaskTarget) => void) | undefined;
   onOpenWorkspaceJoin?: ((target: MobileWorkspaceJoinTarget) => void) | undefined;
   onActiveWorkspaceRemoved?: ((workspaceName: string) => void) | undefined;
 }) {
@@ -252,6 +255,7 @@ export function AccountHome({
       onExpired={account.reload}
       activeWorkspace={activeWorkspace}
       onWorkspaceJoined={onWorkspaceJoined}
+      onOpenTask={onOpenTask}
       onOpenWorkspaceJoin={onOpenWorkspaceJoin}
       onActiveWorkspaceRemoved={onActiveWorkspaceRemoved}
       indexedSpaces={indexedSpaces}

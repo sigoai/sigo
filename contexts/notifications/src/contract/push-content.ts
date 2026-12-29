@@ -147,12 +147,14 @@ const workspaceTargetSchema: z.ZodObject<{
   taskId: z.ZodString;
   commentId: z.ZodString;
   reason: z.ZodString;
+  through: z.ZodOptional<z.ZodNumber>;
 }> = z.object({
   service: z.string().min(1),
   workspaceId: z.string().min(1),
   taskId: z.string().min(1),
   commentId: z.string().min(1),
   reason: z.string().min(1),
+  through: z.number().int().positive().optional(),
 });
 
 export type WorkspacePushTarget = z.infer<typeof workspaceTargetSchema>;

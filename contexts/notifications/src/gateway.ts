@@ -4,6 +4,7 @@ export {
   handleAccountPushDevice,
   sendAccountPush,
   sendTaskMention,
+  sweepAccountPushReceipts,
   type AccountPushInput,
   type AccountPushOptions,
   type AccountPushRegistrationActor,

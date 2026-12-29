@@ -102,6 +102,36 @@ export const accountPushTokens: Table<
   ],
 );
 
+/** Accepted Workspace alerts, keyed by the original alert and phone. No message content. */
+export const accountPushDeliveries: Table<
+  "account_push_deliveries",
+  {
+    accountId: NotNull<Text<"account_id">>;
+    device: NotNull<Text<"device">>;
+    alertId: NotNull<Text<"alert_id">>;
+    collapseId: NotNull<Text<"collapse_id">>;
+    token: NotNull<Text<"token">>;
+    acceptedAt: NotNull<Timestamp<"accepted_at">>;
+    ticket: Text<"ticket">;
+  }
+> = sqliteTable(
+  "account_push_deliveries",
+  {
+    accountId: text("account_id").notNull(),
+    device: text("device").notNull(),
+    alertId: text("alert_id").notNull(),
+    collapseId: text("collapse_id").notNull(),
+    token: text("token").notNull(),
+    acceptedAt: timestamp("accepted_at").notNull(),
+    ticket: text("ticket"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.alertId, table.device] }),
+    index("account_push_deliveries_subject_idx").on(table.accountId, table.collapseId),
+    index("account_push_deliveries_due_idx").on(table.acceptedAt),
+  ],
+);
+
 /**
  * Forward records: which forward (environment-supplied ID) went to which device/token and its Expo ticket. Replaying the same ID is rejected;
  * receipt queries only return tickets forwarded by this environment, and invalid-token receipts delete the registration only if it still holds that token.

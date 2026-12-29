@@ -27,6 +27,7 @@ import {
   useHomeTabBottomInset,
   useSheetWith,
 } from "../ui/index.ts";
+import type { TaskMentions } from "../workspaces/task-mentions.ts";
 import type { AccountInboxFeed, ComputerInbox } from "./account-inbox-feed.ts";
 import { ComputerUnreachable } from "./computer-unreachable.tsx";
 import { EntryMenu, type EntryMenuChoice } from "./entry-menu.tsx";
@@ -95,6 +96,7 @@ export function InboxScreen({
   workspaceItems = EMPTY_WORKSPACE_ITEMS,
   workspaceNotifications = EMPTY_WORKSPACE_NOTIFICATIONS,
   workspaceHandlers,
+  workspaceMentions,
 }: {
   service: URL;
   inboxes: readonly ComputerInbox[];
@@ -127,6 +129,7 @@ export function InboxScreen({
   /** Account-level Workspace invitations, Access requests, and ownership transfers (ADR-0052, IOSInbox workspaceItems=true). */
   workspaceItems?: readonly WorkspaceInboxItem[] | undefined;
   workspaceNotifications?: readonly AccountNotification[] | undefined;
+  workspaceMentions?: TaskMentions | undefined;
   workspaceHandlers?: WorkspaceInboxHandlers | undefined;
 }) {
   const tabInset = useHomeTabBottomInset();
@@ -156,6 +159,7 @@ export function InboxScreen({
   const isShown = (environmentId: string) =>
     filter.kind !== "computer" || environmentId === filter.id;
   const filteredLocalTasks = localTasks.filter(({ task }) => isShown(task.environmentId));
+  const visibleMentions = filter.kind === "all" ? workspaceMentions : undefined;
   const visibleWorkspaceItems = filter.kind === "all" ? workspaceItems : EMPTY_WORKSPACE_ITEMS;
   const visibleWorkspaceNotifications =
     filter.kind === "all" ? workspaceNotifications : EMPTY_WORKSPACE_NOTIFICATIONS;
@@ -168,6 +172,7 @@ export function InboxScreen({
     view.sections.reduce((count, { rows }) => count + rows.length, 0) +
     view.snoozed.length +
     filteredLocalTasks.length +
+    (visibleMentions?.count ?? 0) +
     visibleWorkspaceItems.length +
     visibleWorkspaceNotifications.length +
     approvals.length;
@@ -356,6 +361,7 @@ export function InboxScreen({
           approvals={approvals}
           onApprovalDecision={decide}
           workspaceItems={visibleWorkspaceItems}
+          workspaceMentions={visibleMentions}
           workspaceNotifications={visibleWorkspaceNotifications}
           workspaceHandlers={workspaceHandlers}
         />

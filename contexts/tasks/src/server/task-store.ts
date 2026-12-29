@@ -3,6 +3,7 @@ import {
   COMMENT_MIGRATIONS,
   waitingAlertMigrations,
   sendDueMentions,
+  stopWorkspaceMentions,
   type SendMention,
   forgetDeletedComments,
   readUpdates,
@@ -375,6 +376,7 @@ export function createTasksWorkspaceModule({
           await ctx.runSystemTransaction((txCtx) => clearAssignments(txCtx, event, true));
         }
       },
+      onWorkspaceDeleted: stopWorkspaceMentions,
       onWorkspaceRestored: markAllMentionSummaries,
     },
     onClearProjectReferences: (ctx, projectId) => {

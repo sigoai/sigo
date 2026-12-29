@@ -34,6 +34,7 @@ date: 2026-12-29
 - **Rows stand on the page, without a card and without lines between them**, 20pt from both edges.
 - **A Space has its mark of 3 by 3 dots** in its own color, the one of the desktop sidebar (`SpaceMark`). These dots, the light over a question and the faces of the Bots are what makes the app look like Sigo. The logo itself is not on the page.
 - **What people ask stands under `Needs you` too**, with their letter: an invitation, or somebody who wants to come in. Its row opens a sheet with one decision.
+- **Task mentions stand beside invitations** ([0241](./0241-answer-a-task-mention-on-the-phone.md)). The oldest wait comes first across Workspaces. Each row gives the author, Task key, title and the start of the comment. It opens that comment. When a Workspace has more than 50, the list shows its total and the next Task appears when one is read.
 - **A tap opens the agent. Nothing is answered in the list**, except by a long press ([0014](./0014-swipe-harmless-actions-only.md) still holds for a swipe).
 
 ### Choosing a Space

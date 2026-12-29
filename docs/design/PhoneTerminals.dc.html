@@ -42,6 +42,7 @@ body{margin:0}
                   <sc-if value="{{r.right}}" hint-placeholder-val="{{ true }}"><span style="{{s.time}}">{{r.right}}</span></sc-if>
                   <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 9.14px; height: 16px; margin-left: auto"><dc-import name="StateMark" theme="{{theme}}" platform="{{platform}}" size="16" state="working" hint-size="9px,16px"></dc-import></span></sc-if>
                 </span>
+                <sc-if value="{{r.task}}" hint-placeholder-val="{{ false }}"><span style="{{s.task}}">{{r.task}}</span></sc-if>
                 <span style="{{r.lineStyle}}">{{r.line}}</span>
               </span>
             </button>
@@ -95,7 +96,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","idleOpen","calm","people","space","spaceMenu","spaceEmpty","outside","offline","spaceOffline","noConnection","loading","waitingLong","empty","menu","swiped","answered","invitation","accessRequest","explainerRequest","long"],"default":"open"},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"lent":{"editor":null},"h":{"editor":null},"top":{"editor":null},"open":{"editor":null},"tabs":{"editor":null},"plus":{"editor":null},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","idleOpen","calm","people","mentions","space","spaceMenu","spaceEmpty","outside","offline","spaceOffline","noConnection","loading","waitingLong","empty","menu","swiped","answered","invitation","accessRequest","explainerRequest","long"],"default":"open"},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"lent":{"editor":null},"h":{"editor":null},"top":{"editor":null},"open":{"editor":null},"tabs":{"editor":null},"plus":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'ios', ios = platform === 'ios';
@@ -120,6 +121,10 @@ class Component extends DCLogic {
       { who: 'person', letter: 'L', name: 'Leen', line: 'Join Payments?', needs: true, right: '2m' },
       { who: 'person', letter: 'K', name: 'Ken', line: 'Let Ken into Design Crit?', needs: true, right: '9m' },
       { who: 'person', letter: 'L', name: 'Leen', line: 'Let Leen read “How a terminal reaches your phone”?', needs: true, right: '6m' }];
+    const mentions = [
+      { who: 'person', letter: 'B', name: 'Bea in PAY-12', task: 'Pay suppliers', line: '@You Can you check the bank details?', needs: true, right: '1h' },
+      { who: 'person', letter: 'K', name: 'Ken in CRIT-4', task: 'Pick a color', line: '@You Does the new palette work in dark mode?', needs: true, right: '22m' },
+      { who: 'person', letter: 'B', name: 'Bea via Codex in PAY-15', task: 'Check invoice', line: '@You The two totals differ by $20.', needs: true, right: '6m' }];
     const asks = {
       invitation: { letter: 'L', from: 'Leen · 2m', title: 'Join Payments?', text: 'Leen invited you as a Member. You will see its Tasks, Projects and Documents.', yes: 'Join' },
       accessRequest: { letter: 'K', from: 'Ken · 9m', title: 'Let Ken into Design Crit?', text: 'Ken opened a link to a Task and asked to join as a Member.', yes: 'Approve' },
@@ -130,17 +135,17 @@ class Component extends DCLogic {
       done: [{ who: 'codex', name: 'Remove unused icons', space: 'acme-app', line: '41 icons removed, nothing looks different', right: '3h' }],
       runs: [{ who: 'claude', name: 'Move the pairing page to the new design system without changing the protocol', space: 'sigo', line: 'Writing the second half of the tests', runs: true }]
     };
-    const long = is('long'), calm = is('calm', 'offline'), who = is('people') || asks[state] ? people : [];
+    const long = is('long'), calm = is('calm', 'offline'), who = is('mentions') ? [...mentions, people[0]] : is('people') || asks[state] ? people : [];
     // lent: what a Bot does with the first agent, whose terminal it looks after (decision 0209). It needs nobody meanwhile
     const lent = this.props.lent ? { ...sigo, needs: false, right: '', line: this.props.lent, runs: true } : is('answered') ? { ...sigo, needs: false, right: '', line: 'Updating the ticket', runs: true } : null;
-    const waits = this.props.lent ? [] : [...(lent ? [slow] : calm ? [] : [sigo, slow]), ...who, ...(long ? more.needs : [])];
+    const waits = this.props.lent ? [] : is('mentions') ? who : [...(lent ? [slow] : calm ? [] : [sigo, slow]), ...who, ...(long ? more.needs : [])];
     const all = [
       ['Needs you', waits], ['Done', [audit, ...(long ? more.done : [])]], ['Working', [...(lent ? [lent] : []), review, api, ...(long ? more.runs : [])]], ['Idle', [runner]]];
     const shell = (name, line) => ({ who: 'shell', name, line, right: '' });
     const inside = { space: [['Working', [review]], ['Other terminals', [shell('pnpm dev', 'Local: http://localhost:5173'), shell('zsh', '~/repos/edgex-web')]]], spaceMenu: [['Needs you', [sigo, slow]], ['Done', [audit]], ['Other terminals', [shell('pnpm dev:web', 'Local: http://localhost:5173')]]], spaceEmpty: [], outside: [['Other terminals', [shell('pnpm test --watch', '~/repos/acme-app'), shell('zsh', '~')]]], spaceOffline: [['Working', [api]]] };
     const none = is('loading', 'waitingLong', 'empty');
-    const row = (r) => ({ letter: '', needs: false, off: false, swiped: false, right: '', ...r, runs: !!r.runs && !still, space: chosen ? '' : r.space,
-      current: r.name === at ? 'page' : 'false', label: [r.name, r.needs ? 'needs you' : r.off ? 'offline' : r.runs ? 'working' : '', r.space, r.line, r.right && r.right !== 'Offline' ? r.right + ' ago' : ''].filter(Boolean).join(', '),
+    const row = (r) => ({ task: '', letter: '', needs: false, off: false, swiped: false, right: '', ...r, runs: !!r.runs && !still, space: chosen ? '' : r.space,
+      current: r.name === at ? 'page' : 'false', label: [r.name, r.needs ? 'needs you' : r.off ? 'offline' : r.runs ? 'working' : '', r.space, r.task, r.line, r.right && r.right !== 'Offline' ? r.right + ' ago' : ''].filter(Boolean).join(', '),
       style: 'position: relative; width: 100%; box-sizing: border-box; display: flex; gap: 14px; padding: 10px 20px; border: 0; background: var(--surface-canvas); color: var(--fg); font: inherit; text-align: left;' + (r.swiped ? ' transform: translateX(-176px);' : '') + (r.name === at ? ' width: calc(100% - 16px); margin: 0 8px; padding: 10px 12px; border-radius: 16px; background: var(--fill-selected);' : ''),
       nameStyle: one + ' font-size: ' + body + 'px; line-height: 22px; letter-spacing: -.01em; font-weight: ' + (r.who === 'shell' || r === runner ? 500 : med) + ';' + (r.off ? ' color: var(--fg-muted);' : ''),
       lineStyle: 'margin-top: 2px; font-size: ' + small + 'px; line-height: 20px; color: ' + (r.needs ? 'var(--fg)' : 'var(--fg-muted)') + '; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;' });
@@ -183,6 +188,7 @@ class Component extends DCLogic {
         // The whole line folds the group: the button lies over it
         fold: 'position: absolute; inset: 0 0 -10px; display: flex; align-items: center; justify-content: flex-end; padding: 4px 20px 0; border: 0; background: transparent; color: inherit;',
         space: 'flex: none; max-width: 118px; display: flex; align-items: center; gap: 4px; ' + text + ' color: var(--fg-muted);',
+        task: one + ' display: block; ' + text + ' color: var(--fg-muted);',
         time: 'flex: none; margin-left: auto; font-size: 14px; line-height: 20px; color: var(--fg-muted); font-variant-numeric: tabular-nums;',
         dot: 'position: absolute; right: -4px; top: -3px; width: 11px; height: 11px; border-radius: 999px; background: var(--status-attention); box-shadow: 0 0 0 2px var(--surface-canvas);',
         swipe: 'width: 88px; padding: 0 8px; border: 0; color: var(--fg); font: inherit; font-size: 13px; line-height: 17px; font-weight: 500;',

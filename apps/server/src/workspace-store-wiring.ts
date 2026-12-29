@@ -91,7 +91,18 @@ export function defaultWorkspaceContentModules(
   return [
     createTasksWorkspaceModule({
       documentComments,
-      sendMention: async ({ accountId, workspaceId, taskId, commentId, author, key, text }) => {
+      sendMention: async ({
+        accountId,
+        workspaceId,
+        taskId,
+        commentId,
+        author,
+        key,
+        text,
+        through,
+        state,
+        deviceId,
+      }) => {
         if (!env.SIGO_SERVICE_ORIGIN) return;
         await sendTaskMention(
           { db: openDatabase(env.DB), expoAccessToken: env.EXPO_ACCESS_TOKEN },
@@ -104,6 +115,9 @@ export function defaultWorkspaceContentModules(
               commentId,
               reason: "mention",
             },
+            through,
+            state,
+            ...(deviceId && { deviceId }),
             title: author + " in " + key,
             text,
           },

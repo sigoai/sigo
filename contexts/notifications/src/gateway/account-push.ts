@@ -1,5 +1,5 @@
 import { environmentLinks } from "@sigo/relay/schema";
-import { and, eq, ne, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNotNull, lt, lte, ne, sql, type SQL } from "drizzle-orm";
 
 import {
   accountPushRegistrationSchema,
@@ -10,9 +10,9 @@ import {
   type WorkspacePushPayload,
   type WorkspacePushTarget,
 } from "../contract.ts";
-import { expo, failure, json, parse, sendResponseSchema } from "./expo.ts";
+import { expo, failure, json, parse, receiptsResponseSchema, sendResponseSchema } from "./expo.ts";
 import type { PushGatewayDatabase } from "./handler.ts";
-import { accountPushTokens, pushRegistrations } from "./schema.ts";
+import { accountPushDeliveries, accountPushTokens, pushRegistrations } from "./schema.ts";
 
 // Account-level push delivery through the existing push gateway channel (ADR-0052, SIGO-593).
 // Looks up registered Expo push tokens from both direct account device registrations (`account_push_tokens`,
@@ -113,7 +113,10 @@ export async function forgetAccountPushTokens(
   db: PushGatewayDatabase,
   accountId: string,
 ): Promise<void> {
-  await db.delete(accountPushTokens).where(eq(accountPushTokens.accountId, accountId));
+  await db.batch([
+    db.delete(accountPushTokens).where(eq(accountPushTokens.accountId, accountId)),
+    db.delete(accountPushDeliveries).where(eq(accountPushDeliveries.accountId, accountId)),
+  ]);
 }
 
 interface TokenTarget {
@@ -274,62 +277,156 @@ async function seal(device: string, key: string, content: PushContent) {
   }
 }
 
+async function removeInvalidPhone(
+  db: PushGatewayDatabase,
+  { accountId, device, token }: { accountId: string; device: string; token: string },
+) {
+  await db
+    .delete(accountPushTokens)
+    .where(
+      and(
+        eq(accountPushTokens.accountId, accountId),
+        eq(accountPushTokens.device, device),
+        eq(accountPushTokens.token, token),
+      ),
+    );
+}
+
 /** Only direct keyed registrations can receive a Task mention. */
 export async function sendTaskMention(
   options: AccountPushOptions,
-  input: { accountId: string; workspace: WorkspacePushTarget; title: string; text: string },
+  input: {
+    accountId: string;
+    workspace: WorkspacePushTarget;
+    title: string;
+    text: string;
+    through: number;
+    state: "blocked" | "handled";
+    deviceId?: string;
+  },
 ): Promise<void> {
   const { db } = options;
-  const { workspace } = input;
-  const registrations = await db
-    .select()
-    .from(accountPushTokens)
-    .where(
-      and(eq(accountPushTokens.accountId, input.accountId), eq(accountPushTokens.platform, "ios")),
-    );
+  const { workspace, accountId, state } = input;
   const subject = JSON.stringify([workspace.service, workspace.workspaceId, workspace.taskId]);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(subject));
   const collapse = btoa(String.fromCharCode(...new Uint8Array(digest)));
+  const alertId = JSON.stringify([collapse, input.through, state]);
+  const registrations = await db
+    .select()
+    .from(accountPushTokens)
+    .where(and(eq(accountPushTokens.accountId, accountId), eq(accountPushTokens.platform, "ios")));
+  const deliveries = await db
+    .select()
+    .from(accountPushDeliveries)
+    .where(
+      and(
+        eq(accountPushDeliveries.accountId, accountId),
+        eq(accountPushDeliveries.collapseId, collapse),
+      ),
+    );
   const content: PushContent = {
     deliveryId: crypto.randomUUID(),
-    state: "blocked",
+    state,
     title: input.title,
-    message: input.text,
+    message: state === "handled" ? null : input.text,
     tail: [],
     thread: collapse,
     collapse,
     request: null,
-    workspace,
+    workspace: { ...workspace, through: input.through },
   };
-  for (const { device, encryptionKey, token } of registrations) {
-    if (!encryptionKey) continue;
-    const sealed = await seal(device, encryptionKey, content);
-    const { data } = sendResponseSchema.parse(
-      await expo(
-        "send",
-        {
-          to: token,
-          ...PUSH_PLACEHOLDER,
-          data: { registration: device, sealed },
-          ttl: ACCOUNT_PUSH_TTL_SECONDS,
-          priority: "high",
-          mutableContent: true,
-          interruptionLevel: "active",
-          collapseId: collapse,
-        },
-        options.expoAccessToken,
+  let retry = false;
+  for (const registration of registrations) {
+    const { device, encryptionKey, token } = registration;
+    if (!encryptionKey || device === input.deviceId) continue;
+    const accepted = deliveries.filter((row) => row.device === device);
+    if (accepted.some((row) => row.alertId === alertId)) continue;
+    if (state === "handled" && !accepted.some((row) => row.token === token)) continue;
+    try {
+      const sealed = await seal(device, encryptionKey, content);
+      const { data } = sendResponseSchema.parse(
+        await expo(
+          "send",
+          {
+            to: token,
+            ...PUSH_PLACEHOLDER,
+            data: { registration: device, sealed },
+            ttl: ACCOUNT_PUSH_TTL_SECONDS,
+            priority: "high",
+            mutableContent: true,
+            ...(state === "handled"
+              ? { interruptionLevel: "passive" }
+              : { interruptionLevel: "active", sound: "default" }),
+            collapseId: collapse,
+          },
+          options.expoAccessToken,
+        ),
+      );
+      if (data.details?.error === "DeviceNotRegistered") {
+        await removeInvalidPhone(db, registration);
+      } else if (data.status === "ok") {
+        await db
+          .insert(accountPushDeliveries)
+          .values({
+            accountId,
+            device,
+            alertId,
+            collapseId: collapse,
+            token,
+            acceptedAt: new Date(options.now?.() ?? Date.now()),
+            ticket: data.id ?? null,
+          })
+          .onConflictDoNothing();
+      } else retry = true;
+    } catch {
+      retry = true;
+    }
+  }
+  if (retry) throw new Error("Expo did not accept the Task alert on every phone.");
+}
+
+const deliveryKey = (row: { accountId: string; alertId: string; device: string }) =>
+  JSON.stringify([row.accountId, row.alertId, row.device]);
+
+/** Claim each ticket once after Expo has had 15 minutes to process it. */
+export async function sweepAccountPushReceipts(options: AccountPushOptions): Promise<void> {
+  const { db } = options;
+  const now = options.now?.() ?? Date.now();
+  await db
+    .delete(accountPushDeliveries)
+    .where(lt(accountPushDeliveries.acceptedAt, new Date(now - 7 * 24 * 60 * 60 * 1000)));
+  const due = await db
+    .select()
+    .from(accountPushDeliveries)
+    .where(
+      and(
+        isNotNull(accountPushDeliveries.ticket),
+        lte(accountPushDeliveries.acceptedAt, new Date(now - 15 * 60 * 1000)),
       ),
-    );
-    if (data.details?.error === "DeviceNotRegistered") {
-      await db
-        .delete(accountPushTokens)
-        .where(
-          and(
-            eq(accountPushTokens.accountId, input.accountId),
-            eq(accountPushTokens.device, device),
-            eq(accountPushTokens.token, token),
-          ),
-        );
-    } else if (data.status !== "ok") throw new Error("Expo did not accept the Task mention.");
+    )
+    .limit(1000);
+  const ids = due.flatMap((row) => (row.ticket ? [row.ticket] : []));
+  if (!ids.length) return;
+  const claimed = await db
+    .update(accountPushDeliveries)
+    .set({ ticket: null })
+    // D1 limits bound parameters per statement. Send the batch as one JSON value.
+    .where(
+      sql`${accountPushDeliveries.ticket} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`,
+    )
+    .returning({
+      accountId: accountPushDeliveries.accountId,
+      device: accountPushDeliveries.device,
+      alertId: accountPushDeliveries.alertId,
+    });
+  if (!claimed.length) return;
+  const claimedKeys = new Set(claimed.map(deliveryKey));
+  const tickets = due.filter((row) => claimedKeys.has(deliveryKey(row)));
+  const { data } = receiptsResponseSchema.parse(
+    await expo("getReceipts", { ids: tickets.map((row) => row.ticket) }, options.expoAccessToken),
+  );
+  for (const row of tickets) {
+    if (row.ticket && data[row.ticket]?.details?.error === "DeviceNotRegistered")
+      await removeInvalidPhone(db, row);
   }
 }

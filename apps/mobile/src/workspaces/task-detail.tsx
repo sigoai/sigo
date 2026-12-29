@@ -1,9 +1,7 @@
-import { MARK_UPDATES_READ_MUTATION } from "@sigo/comments/contract";
 import { useStore } from "@sigo/state/react";
 import { GET_TASK_CONTEXT_QUERY, taskContextSchema } from "@sigo/tasks/task-context";
 import { workspaceErrorCode, workspacesQueryKeys } from "@sigo/workspaces/headless";
 import { useQuery, useQueryClient, onlineManager } from "@tanstack/react-query";
-import { randomUUID } from "expo-crypto";
 import { addNotificationReceivedListener } from "expo-notifications";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -23,6 +21,7 @@ import { TaskOpenError } from "./task-open-error.tsx";
 import { needsUpdate, workspaceClient, type TaskOutbox } from "./task-outbox.ts";
 import { Reply } from "./task-reply.tsx";
 import { readTask, restore, saveTask } from "./task-storage.ts";
+import { markTaskRead } from "./task-read.ts";
 import { mobileWorkspacesApi } from "./workspaces-api.ts";
 
 type Target = NonNullable<PushInbox["task"]>;
@@ -128,16 +127,13 @@ function useTask(
   useEffect(() => {
     if (!scope || !active || updateRequired || !through || !visible.size) return;
     const http = workspaceClient(service, workspaceId, scope.session);
-    void http
-      .mutate({
-        type: MARK_UPDATES_READ_MUTATION,
-        mutationId: randomUUID(),
-        payload: { subjects: [{ kind: "task", id: taskId }], through },
-      })
+    const controller = new AbortController();
+    void markTaskRead(http, service, workspaceId, taskId, through, controller.signal)
       .then(() => cache.invalidateQueries({ queryKey: workspacesQueryKeys.inbox(service.origin) }))
       .catch((error: unknown) => {
         if (needsUpdate(error)) setRefused(true);
       });
+    return () => controller.abort();
   }, [active, through, taskId, workspaceId, service, cache, visible.size, updateRequired, scope]);
   return {
     query,

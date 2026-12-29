@@ -5,6 +5,7 @@ import { handleSetFollowing } from "./server/following.ts";
 import { handleMarkUpdatesRead, handleUndoMarkUpdatesRead } from "./server/updates-reading.ts";
 export {
   sendDueMentions,
+  stopWorkspaceMentions,
   waitingAlertMigrations,
   type SendMention,
 } from "./server/mention-alerts.ts";

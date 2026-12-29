@@ -23,7 +23,7 @@ async function discussion() {
       createTasksWorkspaceModule({
         documentComments,
         publishMentions: async (_, summaries) => {
-          for (const row of summaries) published.set(row.accountId, row.mention);
+          for (const row of summaries) published.set(row.accountId, row.waiting?.items[0] ?? null);
         },
       }),
       createWorkspaceDocumentsModule(),

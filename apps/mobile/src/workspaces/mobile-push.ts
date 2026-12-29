@@ -88,5 +88,5 @@ export function useTaskPush(service: URL | undefined, active: boolean, signedIn?
       }),
     );
   }
-  return { open, page };
+  return { open, openTask: setTarget, page };
 }

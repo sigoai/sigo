@@ -1,5 +1,5 @@
 import { pruneDesktopSignInRequests } from "@sigo/accounts/server";
-import { sweepLiveActivities } from "@sigo/notifications/gateway";
+import { sweepAccountPushReceipts, sweepLiveActivities } from "@sigo/notifications/gateway";
 import { purgeExpiredWorkspaces } from "@sigo/workspaces/server";
 
 import type { ApiEnv } from "./api.ts";
@@ -22,11 +22,19 @@ async function logFailure(job: string, run: Promise<void>): Promise<void> {
  * Periodic sweep: zeroed Live Activities ending after 30 minutes, 8-hour expirations, and stale reports do not generate
  * requests on their own, and Workspaces past their 7-day restore window are purged for good (ADR-0045).
  */
-export async function sweepApi(env: ApiEnv): Promise<void> {
+export async function sweepApi(env: ApiEnv, scheduledTime = Date.now()): Promise<void> {
   const db = openDatabase(env.DB);
   // Each job runs to completion even when the other fails; failures are logged per job and fail the cron run together.
   const results = await Promise.allSettled([
     logFailure("Desktop sign-in sweep", pruneDesktopSignInRequests(db)),
+    logFailure(
+      "Account push receipts",
+      sweepAccountPushReceipts({
+        db,
+        expoAccessToken: env.EXPO_ACCESS_TOKEN,
+        now: () => scheduledTime,
+      }),
+    ),
     logFailure("Live Activity sweep", sweepLiveActivities({ db, apns: readApns(env) })),
     logFailure("Explainer departure sweep", sweepExplainerDepartures(env.DB, env.EXPLAINER_STORE)),
     logFailure(
