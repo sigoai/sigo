@@ -3188,7 +3188,57 @@
     {
       "board": "IOSInbox",
       "state": {
-        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
+        "state": "open|idleOpen|calm|people|space|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
+        "scroll": "top"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/inbox/terminals-screen.tsx#TerminalsScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "open|idleOpen|calm|people|space|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long"
+          },
+          "what": "The bar has Settings in the place of the plus, and the switcher opens a short list with the Spaces that have an agent",
+          "reason": "The phone cannot start an agent from this page yet. Settings moves to the foot of the sheet of Spaces (IOSSpaces) when that is built"
+        },
+        {
+          "state": {
+            "state": "space|spaceOffline"
+          },
+          "what": "A chosen Space has no More button and lists its agents only, without Other terminals",
+          "reason": "The Inbox has no plain terminals. They need the directory of the computer, which the sheet of Spaces reads too; until then they are under the Spaces tab"
+        },
+        {
+          "state": {
+            "state": "empty"
+          },
+          "what": "The text says to start an agent on the computer",
+          "reason": "The phone cannot start an agent from this page yet"
+        },
+        {
+          "state": {
+            "state": "menu|answered"
+          },
+          "what": "A long press opens the sheets that the app has for an answer and for the actions of a terminal",
+          "reason": "IOSQuickReply is not built yet"
+        },
+        {
+          "state": {
+            "state": "open|idleOpen|calm|people|space|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long"
+          },
+          "what": "A button at the end of the list turns on notifications until the phone has them",
+          "reason": "It is the only place that registers this phone with a computer"
+        }
+      ]
+    },
+    {
+      "board": "IOSInbox",
+      "state": {
+        "state": "spaceMenu|spaceEmpty|outside",
         "scroll": "top"
       },
       "platform": "ios",
@@ -3201,8 +3251,11 @@
         "scroll": "scrolled"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/inbox/terminals-screen.tsx#TerminalsScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSQuickReply",
@@ -14931,8 +14984,20 @@
         "side": "false"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/home-tab-bar/HomeTabBar.tsx#HomeTabBar"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:HomeTabBar",
+      "exceptions": [
+        {
+          "state": {
+            "tab": "terminals|bots|tasks"
+          },
+          "what": "Spaces stands in the place of Tasks, and there is no Search button",
+          "reason": "The phone still needs its Spaces page until the sheet of Spaces is built, and it has neither Tasks nor Search yet"
+        }
+      ]
     },
     {
       "board": "PhoneTabs",
@@ -17261,7 +17326,58 @@
       "board": "PhoneTerminals",
       "state": {
         "platform": "ios",
-        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
+        "state": "open|idleOpen|calm|people|space|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
+        "scroll": "top|scrolled"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/inbox/terminals-screen.tsx#TerminalsScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "open|idleOpen|calm|people|space|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long"
+          },
+          "what": "The bar has Settings in the place of the plus, and the switcher opens a short list with the Spaces that have an agent",
+          "reason": "The phone cannot start an agent from this page yet. Settings moves to the foot of the sheet of Spaces (IOSSpaces) when that is built"
+        },
+        {
+          "state": {
+            "state": "space|spaceOffline"
+          },
+          "what": "A chosen Space has no More button and lists its agents only, without Other terminals",
+          "reason": "The Inbox has no plain terminals. They need the directory of the computer, which the sheet of Spaces reads too; until then they are under the Spaces tab"
+        },
+        {
+          "state": {
+            "state": "empty"
+          },
+          "what": "The text says to start an agent on the computer",
+          "reason": "The phone cannot start an agent from this page yet"
+        },
+        {
+          "state": {
+            "state": "menu|answered"
+          },
+          "what": "A long press opens the sheets that the app has for an answer and for the actions of a terminal",
+          "reason": "IOSQuickReply is not built yet"
+        },
+        {
+          "state": {
+            "state": "open|idleOpen|calm|people|space|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long"
+          },
+          "what": "A button at the end of the list turns on notifications until the phone has them",
+          "reason": "It is the only place that registers this phone with a computer"
+        }
+      ]
+    },
+    {
+      "board": "PhoneTerminals",
+      "state": {
+        "platform": "ios",
+        "state": "spaceMenu|spaceEmpty|outside",
         "scroll": "top|scrolled"
       },
       "platform": "ios",
@@ -17287,8 +17403,11 @@
         "quiet": "true|false"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/primitives/space-mark/SpaceMark.tsx#SpaceMark"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:SpaceMark"
     },
     {
       "board": "SpaceMark",

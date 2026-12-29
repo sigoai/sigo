@@ -17,6 +17,7 @@ import {
   SwipeTabs,
   TERMINAL_KEY_PAGES,
   TextareaField,
+  TitleSwitcher,
 } from "../../../ui/index.ts";
 import {
   FILTER_OPTIONS,
@@ -281,6 +282,21 @@ export const patternNavigationEntries: readonly GalleryEntry[] = [
   {
     component: "SwipeTabs",
     states: [{ label: "Four swipeable pages", render: () => <SwipeTabsDemo /> }],
+  },
+  {
+    component: "TitleSwitcher",
+    states: [false, true].map((waits) => ({
+      label: `waits=${waits}`,
+      render: () => (
+        <TitleSwitcher
+          title="All Spaces"
+          accessibilityLabel="All Spaces, choose a Space"
+          waits={waits}
+          onPress={noop}
+          testID={`gallery-title-switcher-${waits}`}
+        />
+      ),
+    })),
   },
   {
     component: "TerminalKeyBar",

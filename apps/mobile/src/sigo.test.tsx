@@ -729,7 +729,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
       for (const listener of mocks.urlListeners) listener({ url: incoming.href });
     });
     expect((terminalObserver(renderer)?.props.pageHeader as { title: string }).title).toBe("t-new");
-    expect(screenStackItems(renderer)[0]?.props.headerConfig).toMatchObject({ title: "Inbox" });
+    expect(screenStackItems(renderer)[0]?.props.headerConfig).toMatchObject({ title: "Terminals" });
 
     // The verified notification requests a channel before changing the navigation.
     vi.mocked(mocks.notificationPrewarm).mockImplementationOnce((service, environmentId) => {

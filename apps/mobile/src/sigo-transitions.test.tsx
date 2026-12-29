@@ -319,7 +319,7 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     // Opened from an Inbox Bot row: the hidden root header carries `Inbox` as the system back title.
     openBot();
     let [rootItem, botItem] = screenStackItems(renderer);
-    expect(rootItem?.props.headerConfig).toEqual({ hidden: true, title: "Inbox" });
+    expect(rootItem?.props.headerConfig).toEqual({ hidden: true, title: "Terminals" });
     expect(botItem?.props.headerConfig).toMatchObject({ hidden: false, largeTitle: false });
     act(() => botItem?.props.onDismissed());
 
@@ -340,8 +340,8 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     expect(rootItem.props.screenId).toBe("root");
     expect(rootItem.props.activityState).toBe(2);
     // Root header stays hidden (each tab hosts its own native bar) but carries the active tab title so
-    // the first pushed detail gets the system back title "Inbox" / "Bots" / "Spaces".
-    expect(rootItem.props.headerConfig).toEqual({ hidden: true, title: "Inbox" });
+    // the first pushed detail gets the system back title "Terminals" / "Bots" / "Spaces".
+    expect(rootItem.props.headerConfig).toEqual({ hidden: true, title: "Terminals" });
     expect(rootItem.props.gestureEnabled).toBe(false);
     expect(rootItem.props.fullScreenSwipeEnabled).toBe(false);
 

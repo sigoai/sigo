@@ -419,7 +419,8 @@ export function clearMobileNavigationEnvironment(
 }
 
 const ROOT_TITLE: Record<HomeTab, string> = {
-  inbox: "Inbox",
+  // Only iOS shows a back title, and there the first tab is `Terminals` (decision 0234).
+  inbox: "Terminals",
   bots: "Bots",
   spaces: "Spaces",
 };

@@ -3,6 +3,10 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import type { ComponentProps, ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
+import botsFilled from "../assets/tab-bots-filled.png";
+import bots from "../assets/tab-bots.png";
+import terminalsFilled from "../assets/tab-terminals-filled.png";
+import terminals from "../assets/tab-terminals.png";
 import type { OpenedSpaceTarget } from "./account/space-target.ts";
 import type { IndexedSpace } from "./account/spaces-home.tsx";
 import type { BackAction } from "./page-header/page-header.ts";
@@ -13,21 +17,35 @@ import { HomeTabBar, type TabBarItem } from "./ui/index.ts";
 
 export type HomeTabKey = "inbox" | "bots" | "spaces";
 
-function tabItems(attention: number): TabBarItem<HomeTabKey>[] {
+// Drawn from the paths of docs/design/PhoneTabs.dc.html at 27 pt: thin lines, and filled when chosen.
+const TERMINALS_ICON = { default: terminals, selected: terminalsFilled };
+const BOTS_ICON = { default: bots, selected: botsFilled };
+
+/** `firstPage`: the iPhone, which starts with its terminals (decision 0234). */
+function tabItems(attention: number, firstPage: boolean): TabBarItem<HomeTabKey>[] {
   return [
     {
       key: "inbox",
-      label: "Inbox",
-      icon: { sf: "tray.fill", md: "inbox" },
       badge: attention,
       badgeLabel: `${attention} needs you`,
+      ...(firstPage
+        ? { label: "Terminals", icon: { src: TERMINALS_ICON, renderingMode: "template" } }
+        : { label: "Inbox", icon: { sf: "tray.fill", md: "inbox" } }),
     },
     {
       key: "bots",
       label: "Bots",
-      icon: { sf: "circle.hexagongrid.fill", md: "hub" },
+      icon: firstPage
+        ? { src: BOTS_ICON, renderingMode: "template" }
+        : { sf: "circle.hexagongrid.fill", md: "hub" },
     },
-    { key: "spaces", label: "Spaces", icon: { sf: "square.stack.fill", md: "view_agenda" } },
+    {
+      key: "spaces",
+      label: "Spaces",
+      icon: firstPage
+        ? { sf: { default: "square.stack", selected: "square.stack.fill" } }
+        : { sf: "square.stack.fill", md: "view_agenda" },
+    },
   ];
 }
 
@@ -43,6 +61,8 @@ export interface HomeTabsShellProps {
   readonly onSignOut: ComponentProps<typeof SettingsScreen>["onSignOut"];
   readonly onDeleteAccount: ComponentProps<typeof SettingsScreen>["onDeleteAccount"];
   readonly split: boolean;
+  /** The first tab is the iPhone's `Terminals`. */
+  readonly firstPage: boolean;
   readonly tab: HomeTabKey;
   readonly attention: number;
   readonly onTab: (tab: HomeTabKey) => void;
@@ -88,7 +108,7 @@ export function HomeTabsShell(props: HomeTabsShellProps) {
       <View style={styles.root}>
         {!props.split ? (
           <HomeTabBar
-            items={tabItems(props.attention)}
+            items={tabItems(props.attention, props.firstPage)}
             selected={props.tab}
             onSelect={props.onTab}
             inbox={props.inbox}

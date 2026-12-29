@@ -31,6 +31,8 @@ export interface PageHeaderButton extends PageHeaderItemBase {
   readonly onPress: () => void;
   /** `done` renders the bold confirm style (e.g. Settings sheet `Done`). Defaults to `plain`. */
   readonly variant?: "plain" | "done";
+  /** iOS 26+: false leaves out the glass behind the button, for a bar that is one line of text (PhoneTerminals). */
+  readonly glass?: boolean;
 }
 
 /** One row of a header menu. */
@@ -82,6 +84,8 @@ export interface PageHeader {
   readonly titleMode?: "large" | "standard";
   /** Leading items (after the system back button on pushed pages). */
   readonly left?: readonly PageHeaderItem[];
+  /** iOS: the page's own view in the place of `left`, without glass (PhoneTerminals: what the list shows). */
+  readonly leadingView?: ReactNode;
   /** Trailing items, in visual order from the leading edge. */
   readonly right?: readonly PageHeaderItem[];
   /** Overrides the system back title; defaults to the previous page's title. */

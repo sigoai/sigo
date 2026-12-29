@@ -59,6 +59,9 @@ export {
   unreadTitleClassName,
 } from "./primitives/unread-title/UnreadTitle.tsx";
 export { AgentMark } from "./primitives/agent-mark/AgentMark.tsx";
+export { EmptyArt } from "./primitives/empty-art/EmptyArt.tsx";
+export { PersonMark } from "./primitives/person-mark/PersonMark.tsx";
+export { SpaceMark } from "./primitives/space-mark/SpaceMark.tsx";
 export {
   ConnectorMark,
   type ConnectorMarkProps,
@@ -114,6 +117,7 @@ export {
   type ContextMenuAction,
   type ContextMenuProps,
 } from "./patterns/context-menu/ContextMenu.tsx";
+export { TitleSwitcher } from "./patterns/title-switcher/TitleSwitcher.tsx";
 export { ChoiceSheet, type ChoiceOption } from "./patterns/choice-sheet/ChoiceSheet.tsx";
 export { InfoSheet, type InfoSheetProps } from "./patterns/info-sheet/InfoSheet.tsx";
 export {

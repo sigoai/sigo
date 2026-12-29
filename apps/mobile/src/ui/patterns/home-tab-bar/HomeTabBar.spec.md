@@ -4,7 +4,7 @@ component: apps/mobile/src/ui/patterns/home-tab-bar/HomeTabBar.tsx#HomeTabBar
 
 # HomeTabBar
 
-Home screen container and native bottom tab bar for `Inbox`, `Bots`, and `Spaces`, built on native `NativeTabs` per [design decision 0018](../../../../../../docs/design/decisions/0018-platform-visual-style.md) and [design decision 0053](../../../../../../docs/design/decisions/0053-mobile-bots.md).
+Home screen container and native bottom tab bar for `Inbox` (`Terminals` on iPhone), `Bots`, and `Spaces`, built on native `NativeTabs` per [design decision 0018](../../../../../../docs/design/decisions/0018-platform-visual-style.md) and [design decision 0053](../../../../../../docs/design/decisions/0053-mobile-bots.md).
 
 ## Structure
 
@@ -12,7 +12,7 @@ A local `ExpoRoot` hosts the `index` (`Inbox`), `bots` (`Bots`), and `spaces` (`
 
 ## Variants
 
-iOS renders native Liquid Glass and SF Symbols (or the system native tab bar on older OS versions). Android renders Material 3 navigation and Material icons.
+iOS renders native Liquid Glass and SF Symbols (or the system native tab bar on older OS versions). On iPhone `Terminals` and `Bots` have the icons of the board [PhoneTabs](../../../../../../docs/design/PhoneTabs.dc.html) instead ([design decision 0234](../../../../../../docs/design/decisions/0234-the-phone-starts-with-terminals.md)): template pictures in `apps/mobile/assets/tab-*.png`, a thin line and filled when chosen. Android renders Material 3 navigation and Material icons.
 
 ## States
 

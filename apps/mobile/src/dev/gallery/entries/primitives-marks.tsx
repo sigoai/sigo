@@ -1,7 +1,14 @@
-// Gallery: who does the work and what they are doing (boards MarkIcon and StateMark).
+// Gallery: who does the work and what they are doing (boards MarkIcon, SpaceMark and StateMark).
 import { View } from "react-native";
 
-import { AgentMark, ConnectorMark, StateMark } from "../../../ui/index.ts";
+import {
+  AgentMark,
+  ConnectorMark,
+  EmptyArt,
+  PersonMark,
+  SpaceMark,
+  StateMark,
+} from "../../../ui/index.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
 
 const AGENTS = [
@@ -25,6 +32,17 @@ const SERVICES = [
   ["vercel", "vercel"],
   ["cloudflare", "cloudflare"],
   ["url", undefined],
+] as const;
+
+/** The Spaces of the board, in the order of its sidebar. */
+const SPACES = [
+  "sigo",
+  "edgex-web",
+  "acme-app",
+  "explainers",
+  "media",
+  "service-api",
+  "relay",
 ] as const;
 
 export const primitiveMarkEntries: readonly GalleryEntry[] = [
@@ -57,6 +75,24 @@ export const primitiveMarkEntries: readonly GalleryEntry[] = [
     states: SERVICES.flatMap(([of, mark]) => [
       { label: `of=${of}`, render: () => <ConnectorMark mark={mark} /> },
       { label: `of=${of} quiet=true`, render: () => <ConnectorMark mark={mark} quiet /> },
+    ]),
+  },
+  {
+    component: "EmptyArt",
+    states: [{ label: "shape=mark", render: () => <EmptyArt shape="mark" size={330} /> }],
+  },
+  {
+    component: "PersonMark",
+    states: [{ label: "letter", render: () => <PersonMark name="Leen" /> }],
+  },
+  {
+    component: "SpaceMark",
+    states: SPACES.flatMap((space, index) => [
+      { label: `space=${space}`, render: () => <SpaceMark index={index} size={24} /> },
+      {
+        label: `space=${space} quiet=true`,
+        render: () => <SpaceMark index={index} quiet size={24} />,
+      },
     ]),
   },
   {

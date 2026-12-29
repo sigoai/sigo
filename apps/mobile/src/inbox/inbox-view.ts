@@ -214,6 +214,16 @@ export function kindLabel(entry: InboxEntry): string | undefined {
   return entry.kind ? (KINDS[entry.kind] ?? entry.kind) : "Waiting for reply";
 }
 
+/** What an entry that needs you asks, with the command it wants to run. */
+export function askSummary(entry: InboxEntry): string | null {
+  if (entry.permission) {
+    return entry.permission.command
+      ? `${entry.permission.question} · ${entry.permission.command}`
+      : entry.permission.question;
+  }
+  return entry.message;
+}
+
 /** Last path segment of the foreground process cwd: core lacks terminal-to-Space mapping, so mobile mirrors Web/desktop sidebar by using folder name. */
 export function folderName(cwd: string | null): string {
   return cwd?.split("/").findLast(Boolean) ?? "";

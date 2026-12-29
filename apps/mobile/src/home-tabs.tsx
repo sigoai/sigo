@@ -32,10 +32,12 @@ import {
   type InlineQuickReply,
 } from "./inbox/inbox-screen.tsx";
 import { accountInboxView, inboxEntryForReference } from "./inbox/inbox-view.ts";
+import { TerminalsScreen } from "./inbox/terminals-screen.tsx";
 import { useAccountInbox } from "./inbox/use-account-inbox.ts";
 import { useNow } from "./inbox/use-now.ts";
 import { useLiveActivitySync } from "./live-activity.ts";
 import type { BackAction } from "./page-header/page-header.ts";
+import { useMobilePlatform } from "./platform/theme/themeState.ts";
 import { useAccountPushSync } from "./push-notifications.ts";
 import { usePushPreferenceSync } from "./settings/use-push-preference-sync.ts";
 import type { TerminalPlace } from "./terminal-link.ts";
@@ -200,6 +202,8 @@ export function HomeTabs({
     workspaceItems.length;
   /** Settings sheet is open (presented over the mounted tabs). */
   const [settings, setSettings] = useState(false);
+  /** The iPhone starts with its terminals (decision 0234); Android and the iPad follow later. */
+  const firstPage = useMobilePlatform() === "ios" && !split;
   const [newBotOpen, setNewBotOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const seen = useRef<string>(undefined);
@@ -234,27 +238,41 @@ export function HomeTabs({
     item.connected && item.inbox ? item.inbox.entries : [],
   );
 
-  const inbox = (
+  const inboxProps = {
+    service,
+    inboxes,
+    feed,
+    live: inboxActive && !queueOpen,
+    computersState: {
+      loaded: computers !== undefined,
+      failed: computersFailed,
+      onRetry: refreshComputers,
+      accountName: account.name,
+      onConfirmDevice,
+    },
+    onRetry: (id: string) => {
+      refreshComputers();
+      retry(id);
+      accountBots.refresh();
+      refetchContainers();
+    },
+    initialVerification: verification,
+    openTerminal,
+    showInSpaces,
+    onSettings: () => setSettings(true),
+    localTasks: accountBots.localTasks,
+    onOpenBot: openBot,
+    workspaceItems,
+    workspaceNotifications,
+    workspaceHandlers,
+  };
+  const inboxKey = JSON.stringify(verification ?? null);
+  const inbox = firstPage ? (
+    <TerminalsScreen key={inboxKey} {...inboxProps} readAt={readAt} />
+  ) : (
     <InboxScreen
-      key={JSON.stringify(verification ?? null)}
-      service={service}
-      inboxes={inboxes}
-      feed={feed}
-      live={inboxActive && !queueOpen}
-      computersState={{
-        loaded: computers !== undefined,
-        failed: computersFailed,
-        onRetry: refreshComputers,
-        accountName: account.name,
-        onConfirmDevice,
-      }}
-      onRetry={(id) => {
-        refreshComputers();
-        retry(id);
-        accountBots.refresh();
-        refetchContainers();
-      }}
-      initialVerification={verification}
+      key={inboxKey}
+      {...inboxProps}
       selected={selected}
       sidebar={split}
       // The Bots section scrolls inside the sidebar Inbox so the Inbox list stays the column bar's tracked scroll view.
@@ -273,15 +291,7 @@ export function HomeTabs({
         )
       }
       onInlineReply={onInlineReply}
-      openTerminal={openTerminal}
-      showInSpaces={showInSpaces}
-      onSettings={() => setSettings(true)}
-      localTasks={accountBots.localTasks}
-      onOpenBot={openBot}
       onOpenQueue={() => setQueueOpen(true)}
-      workspaceItems={workspaceItems}
-      workspaceNotifications={workspaceNotifications}
-      workspaceHandlers={workspaceHandlers}
     />
   );
 
@@ -323,6 +333,7 @@ export function HomeTabs({
         onSignOut={onSignOut}
         onDeleteAccount={onDeleteAccount}
         split={split}
+        firstPage={firstPage}
         tab={tab}
         attention={attention}
         onTab={onTab}

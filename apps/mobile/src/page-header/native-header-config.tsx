@@ -76,6 +76,7 @@ function iosBarItem(item: PageHeaderItem, env: NativeHeaderEnvironment): HeaderB
         variant: env.liquidGlass ? ("plain" as const) : ("done" as const),
         tintColor: env.colors.accent,
       }),
+      ...(item.glass === false && { hidesSharedBackground: true }),
     };
   }
   const selection = item.actions.some((action) => action.checked !== undefined);
@@ -216,6 +217,11 @@ function headerChildren(header: PageHeader, env: NativeHeaderEnvironment) {
           <AndroidBarItems items={header.left} />
         </ScreenStackHeaderLeftView>
       )}
+      {!android && header.leadingView !== undefined && (
+        <ScreenStackHeaderLeftView hidesSharedBackground>
+          {header.leadingView}
+        </ScreenStackHeaderLeftView>
+      )}
       {header.titleView !== undefined && (
         <ScreenStackHeaderCenterView>{header.titleView}</ScreenStackHeaderCenterView>
       )}
@@ -247,6 +253,7 @@ function headerChildren(header: PageHeader, env: NativeHeaderEnvironment) {
 function hasChildren(header: PageHeader, env: NativeHeaderEnvironment): boolean {
   return (
     header.titleView !== undefined ||
+    (env.platform === "ios" && header.leadingView !== undefined) ||
     header.search !== undefined ||
     (env.platform === "android" &&
       ((header.left?.length ?? 0) > 0 || (header.right?.length ?? 0) > 0))

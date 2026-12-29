@@ -74,28 +74,7 @@ import { useNow } from "./use-now.ts";
 
 export type { InboxComputersState } from "./inbox-visibility.ts";
 
-export function InboxScreen({
-  service,
-  inboxes,
-  feed,
-  live,
-  computersState,
-  onRetry,
-  initialVerification,
-  selected,
-  sidebar = false,
-  sidebarLeading,
-  onInlineReply,
-  openTerminal,
-  showInSpaces,
-  onSettings,
-  localTasks = EMPTY_LOCAL_TASKS,
-  onOpenBot,
-  onOpenQueue,
-  workspaceItems = EMPTY_WORKSPACE_ITEMS,
-  workspaceNotifications = EMPTY_WORKSPACE_NOTIFICATIONS,
-  workspaceHandlers,
-}: {
+export interface InboxScreenProps {
   service: URL;
   inboxes: readonly ComputerInbox[];
   feed: AccountInboxFeed;
@@ -128,7 +107,30 @@ export function InboxScreen({
   workspaceItems?: readonly WorkspaceInboxItem[] | undefined;
   workspaceNotifications?: readonly AccountNotification[] | undefined;
   workspaceHandlers?: WorkspaceInboxHandlers | undefined;
-}) {
+}
+
+export function InboxScreen({
+  service,
+  inboxes,
+  feed,
+  live,
+  computersState,
+  onRetry,
+  initialVerification,
+  selected,
+  sidebar = false,
+  sidebarLeading,
+  onInlineReply,
+  openTerminal,
+  showInSpaces,
+  onSettings,
+  localTasks = EMPTY_LOCAL_TASKS,
+  onOpenBot,
+  onOpenQueue,
+  workspaceItems = EMPTY_WORKSPACE_ITEMS,
+  workspaceNotifications = EMPTY_WORKSPACE_NOTIFICATIONS,
+  workspaceHandlers,
+}: InboxScreenProps) {
   const tabInset = useHomeTabBottomInset();
   const platform = useMobilePlatform();
   const { scrolled, scrollProps } = usePageScrolled();

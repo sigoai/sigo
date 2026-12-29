@@ -24,9 +24,9 @@ const ROLE_OPTIONS: readonly MenuOption<WorkspaceInviteRole>[] = [
 ];
 
 /** Over the join limit, the button opens the invitation, which offers the upgrade or explains the limit. */
-const overLimitLabel = planPurchase ? "Upgrade to join" : "View invitation";
+export const overLimitLabel = planPurchase ? "Upgrade to join" : "View invitation";
 
-const OWN_LIMIT_COPY =
+export const OWN_LIMIT_COPY =
   "You already own a Workspace, and Free includes one. You can't buy a plan yet, so you can't accept this one.";
 
 function WorkspaceActionPill({

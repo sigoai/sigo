@@ -414,7 +414,7 @@ describe("Terminal native pinned bar (SIGO-661)", () => {
     expect(header.backTitleVisible).toBe(false);
     expect(screenStackItems(renderer)[0]?.props.headerConfig).toEqual({
       hidden: true,
-      title: "Inbox",
+      title: "Terminals",
     });
     expect(centerText(renderer)).toBe("clauderepo · MacBook");
     // The observer gets the shared description and has no Chat option for a shell.

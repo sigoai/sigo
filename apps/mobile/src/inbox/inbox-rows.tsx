@@ -26,6 +26,7 @@ import {
   type SwipeAction,
 } from "../ui/index.ts";
 import {
+  askSummary,
   elapsed,
   entryMeta,
   kindLabel,
@@ -83,17 +84,8 @@ function markActions(entry: InboxEntry, context: RowContext): SwipeAction<InboxM
   return actions;
 }
 
-function entryTestId(entry: InboxEntry) {
+export function entryTestId(entry: InboxEntry) {
   return `inbox-entry-${entry.reference.environmentId}-${entry.reference.terminalId}`;
-}
-
-function rowAskSummary(entry: InboxEntry): string | null {
-  if (entry.permission) {
-    return entry.permission.command
-      ? `${entry.permission.question} · ${entry.permission.command}`
-      : entry.permission.question;
-  }
-  return entry.message;
 }
 
 function EntryRow({
@@ -109,7 +101,7 @@ function EntryRow({
   const offline = computer?.offline === true;
   const unread = !offline && !entry.mark.read;
   const kind = offline ? undefined : kindLabel(entry);
-  const ask = !offline && entry.group === "attention" ? rowAskSummary(entry) : null;
+  const ask = !offline && entry.group === "attention" ? askSummary(entry) : null;
   const meta = offline
     ? offlineEntryMeta(entry, helpers, computer?.name, STATUS_LABEL[entry.group])
     : [entry.loan && loanLabel(entry.loan), entryMeta(entry, helpers, computer)]
@@ -243,7 +235,7 @@ function pingKey({ environmentId, coreId, terminalId: address }: TerminalReferen
   return JSON.stringify([environmentId, coreId, address]);
 }
 
-function entryKey(entry: InboxEntry): string {
+export function entryKey(entry: InboxEntry): string {
   return `${JSON.stringify(entry.reference)}:${entry.turn}:${entry.request?.blockedAt ?? ""}`;
 }
 
