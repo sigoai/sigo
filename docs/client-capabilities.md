@@ -42,6 +42,10 @@ A Bot's Tasks are Local Tasks, kept on one computer. Web and Mobile read them th
 
 While the computer cannot be reached, all three say `Computer offline` and take no answer. Nothing is kept to be sent later.
 
+### Images and files in a Bot conversation
+
+The computer takes a PNG, JPEG, GIF or WebP for a message of the owner, with or without words, and keeps it with the message ([ADR-0123](./adr/0123-a-bot-conversation-takes-images-and-files.md)). No client offers it yet: Web and Desktop show them with SIGO-1493 and send them with SIGO-1499, Mobile with SIGO-1494 and SIGO-1500. Until a model path is given images (SIGO-1492), the Bot is told that an image came which it cannot see. It needs Environment protocol 10, so an older client or computer shows `Update needed`.
+
 ### Lending a terminal to a Bot
 
 The computer decides whether a terminal can be lent and holds the loan; every client asks it and shows the same words ([decision 0209](./design/decisions/0209-lent-terminals-stay-with-agents.md), [ADR-0104](./adr/0104-bot-as-foreman-attempts-on-the-computer.md)).

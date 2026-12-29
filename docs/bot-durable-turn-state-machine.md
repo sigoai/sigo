@@ -108,8 +108,19 @@ Atomic compaction checkpoint per conversation. `bot_conversation_items` is **nev
 
 ### 2.5 `bot_turn_messages` and `bot_cli_cursors`
 
-- `bot_turn_messages(id, bot_id, conversation_id, turn_id, seq, role, tool_name, tool_call_id, content, tainted, created_at)` persists intermediate model/tool exchanges within an in-flight or parked turn so resumption after a parked Decision card reconstructs the exact transcript including approved/rejected tool results.
+- `bot_turn_messages(id, bot_id, conversation_id, turn_id, seq, role, tool_name, tool_call_id, content, attachment_ids, skipped_attachments, tainted, created_at)` persists intermediate model/tool exchanges within an in-flight or parked turn so resumption after a parked Decision card reconstructs the exact transcript including approved/rejected tool results.
+  `content` stays the words of the sender. `attachment_ids` and `skipped_attachments` are JSON arrays, and the line that announces each Attachment to the model is written from the records when the model is asked, so it says what is true then.
 - `bot_cli_cursors(bot_id, conversation_id, adapter, compaction_epoch, cli_session_id, synced_message_count, prefix_hash, updated_at)` persists Coding plan session cursors in SQLite (ADR-0072) so a restarted Runtime resumes incremental sessions and keeps provider prompt caches warm. Any `compaction_epoch` advance or transcript prefix divergence deletes stale cursor rows atomically and forces a clean re-seed.
+
+### 2.6 `bot_attachments`
+
+Migration 32 adds the records of Attachments ([ADR-0123](./adr/0123-a-bot-conversation-takes-images-and-files.md)). The bytes are files under `<state_dir>/bots/<botId>/attachments/`, named by the id, and never in SQLite.
+
+- **The id is derived** from the conversation, the operation and the position. The same upload again finds its record and stores nothing new. The same operation with other bytes is refused.
+- **Staged** means that `item_id` and `position` are `NULL`: the bytes are stored and no message has them yet. A staged Attachment is deleted 24 hours after it was stored, with the next one that arrives or with the next start.
+- **Order of writing.** The files are written first, each to a temporary name and then renamed, and the staged record after them. The transaction that inserts the `user_message` and its turn (or steers the active one) also sets `item_id` and `position` of every Attachment that the message names, and the ids on its `bot_turn_messages` row. An id that is not a staged one of the same conversation rolls all of it back.
+- **What a client reads is the record as it is now.** The conversation item holds no copy of it, since the state of the bytes (`kept`, `awaited`, `removed`) changes after the item was written. What was skipped has no record and stays in the payload of the item as `skippedAttachments`.
+- `bot_task_attachments(task_id, position, attachment_id)` holds what a Task names for its agents. Nothing writes it yet (SIGO-1507).
 
 ---
 
@@ -309,6 +320,8 @@ Whenever `sigo-runtime` boots and opens `bots.sqlite`, `reconcile_on_startup()` 
    - **Do NOT interrupt** the turn; keep `bot_turns.status = 'parked_decision'`, `bot_turns.tainted` intact, `bot_tool_idempotency.status = 'parked'`, and the card status and answer intact.
    - Recompute `bot_bots.needs_you_count`.
 
+Before that, the Runtime deletes staged Attachments older than 24 hours, then every file of an Attachment without a record whose bytes are `kept`, and what a cut-off write left under a temporary name.
+
 ---
 
 ## 8. Mandatory `SIGKILL` Crash-Injection Verification Matrix
@@ -325,3 +338,6 @@ All boundaries below MUST be verified (boundaries 1 and 2 for a built-in tool an
 | 3a  | **Between answer and admission**                              | After the guardrail card settles, before `GoOn` claims the owner slot                                                               | The turn stays parked with its exact call and the owner's decision. Startup resumes it once the slot is free and the Bot is active. A rejection records its result once without executing the call.                                                                                                                                                                                                                                                                             |
 | 4   | **During context compaction**                                 | Inside compaction before/around the atomic checkpoint transaction                                                                   | Zero lost or corrupted `bot_conversation_items`. Either prior checkpoint or new atomic checkpoint is cleanly visible (never half-written). `compaction_epoch` is monotonic. `tainted = 1` persists across compaction and restart so post-compaction turns still enforce taint guardrails.                                                                                                                                                                                       |
 | 5   | **While waiting for a connection**                            | After the turn is parked on a `connector` card, while the owner has not signed in yet                                               | The card and the turn survive. The sign-in starts the Runtime again, which settles the card as `done` and runs the parked call **exactly once**.                                                                                                                                                                                                                                                                                                                                |
+| 6   | **While an Attachment is stored and sent**                    | Between the first file and the record, between the record and the message, and before the answer reaches the client                 | A file without a record is gone after the start, and every record has its files. The client repeats both calls with the same operation IDs and gets the same Attachment and the same message, with exactly one set of Attachments and one turn.                                                                                                                                                                                                                                 |
+
+Boundary 6 is cut in the simulator (`a_message_with_an_image_survives_a_crash_at_every_point` in `sim_turn_crash.rs`), which drops the two calls after every poll, because the files are outside of SQLite and no single barrier covers them.
