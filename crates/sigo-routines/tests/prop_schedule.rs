@@ -143,6 +143,16 @@ proptest! {
     }
 
     #[test]
+    fn prop_hourly_minute_pairs_have_five_minutes_on_both_sides(
+        first in 0u32..60, second in 0u32..60,
+    ) {
+        let trigger = cron_trigger(&format!("{first},{second} * * * *"));
+        let distance = first.abs_diff(second);
+        prop_assert_eq!(sigo_routines::validate_schedule_trigger(&trigger).is_ok(),
+                        distance == 0 || (5..=55).contains(&distance));
+    }
+
+    #[test]
     fn prop_interval_schedule_never_overflows(
         interval in any::<i64>(),
         after in any::<i64>(),
@@ -226,4 +236,30 @@ fn prop_cron_leap_day_and_vixie_or_contract() {
         cursor = next;
     }
     assert!(saw_dom_only && saw_dow_only);
+}
+
+#[test]
+fn schedule_floor_includes_hour_and_calendar_boundaries() {
+    for invalid in [
+        "*/4 * * * *",
+        "1,58 9-10 * * 1",
+        "0,59 0,23 28,29 2 *",
+        "*/7 * * * *",
+    ] {
+        assert!(
+            sigo_routines::validate_schedule_trigger(&cron_trigger(invalid)).is_err(),
+            "{invalid}"
+        );
+    }
+    for valid in [
+        "*/5 * * * *",
+        "1,58 9 * * *",
+        "0,59 0,23 * * 1",
+        "0,59 0,23 1 * *",
+    ] {
+        assert!(
+            sigo_routines::validate_schedule_trigger(&cron_trigger(valid)).is_ok(),
+            "{valid}"
+        );
+    }
 }

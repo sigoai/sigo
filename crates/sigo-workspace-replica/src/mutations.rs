@@ -1,6 +1,6 @@
 use crate::comments::{
-    POST_TASK_COMMENT_MUTATION, TASK_COMMENT_THREADS_COLLECTION, TASK_COMMENTS_COLLECTION,
-    TaskComment, TaskCommentThread, validate_post_comment,
+    COMMENT_THREADS_COLLECTION, COMMENTS_COLLECTION, POST_COMMENT_MUTATION, TaskComment,
+    TaskCommentThread, validate_post_comment,
 };
 use crate::project_validation::{is_strict_uuid, validate_project_mutation};
 use crate::projects::{
@@ -258,7 +258,7 @@ pub fn parse_replica_entity(
                 data_json,
             }))
         }
-        TASK_COMMENT_THREADS_COLLECTION => {
+        COMMENT_THREADS_COLLECTION => {
             let thread = TaskCommentThread::deserialize(&value).map_err(|source| {
                 ReplicaValidationError::Row {
                     what: "task comment thread",
@@ -267,7 +267,7 @@ pub fn parse_replica_entity(
             })?;
             Ok(Some(comment_entity(collection, thread.id, &value)))
         }
-        TASK_COMMENTS_COLLECTION => {
+        COMMENTS_COLLECTION => {
             let comment =
                 TaskComment::deserialize(&value).map_err(|source| ReplicaValidationError::Row {
                     what: "task comment",
@@ -346,7 +346,7 @@ pub fn parse_replica_entity(
     }
 }
 
-/// Validates a Task mutation (`tasks.create`, `tasks.update`, `tasks.postComment`) before enqueueing.
+/// Validates a Task mutation (`tasks.create`, `tasks.update`, `comments.post`) before enqueueing.
 pub fn validate_replica_mutation(mutation: &ReplicaMutation) -> Result<(), ReplicaValidationError> {
     if uuid::Uuid::parse_str(mutation.mutation_id.as_str()).is_err() {
         return Err(ReplicaValidationError::Rule("mutationId must be a UUID"));
@@ -364,7 +364,7 @@ pub fn validate_replica_mutation(mutation: &ReplicaMutation) -> Result<(), Repli
             validate_work_payload(obj, mutation.mutation_type == "tasks.startWork")
         }
         MOVE_TASK_MUTATION => validate_move_task_payload(obj),
-        POST_TASK_COMMENT_MUTATION => validate_post_comment(obj),
+        POST_COMMENT_MUTATION => validate_post_comment(obj),
         CREATE_DOCUMENT_MUTATION => {
             validate_uuid_field(obj, "id", true)?;
             let title = obj

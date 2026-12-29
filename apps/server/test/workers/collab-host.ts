@@ -224,6 +224,28 @@ function createCollabTestTaskModule(): WorkspaceContentModule {
 }
 
 export class WorkspaceStore extends BaseServerWorkspaceStore {
+  private failAnchorWrite = false;
+  private anchorWriteAttempts = 0;
+
+  failNextAnchorWrite(): void {
+    this.failAnchorWrite = true;
+  }
+
+  anchorWrites(): number {
+    return this.anchorWriteAttempts;
+  }
+
+  override async writeDocumentCommentAnchors(
+    ...args: Parameters<BaseServerWorkspaceStore["writeDocumentCommentAnchors"]>
+  ): Promise<void> {
+    this.anchorWriteAttempts++;
+    if (this.failAnchorWrite) {
+      this.failAnchorWrite = false;
+      throw new Error("Planned anchor write failure.");
+    }
+    await super.writeDocumentCommentAnchors(...args);
+  }
+
   private clockOffsetMs = 0;
   private fixedTime?: number;
 
@@ -251,6 +273,7 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
   protected override contentModules(
     env: WorkspaceStoreBindings,
   ): readonly WorkspaceContentModule[] {
+    if ("TEST_DOCUMENT_COMMENTS" in env) return super.contentModules(env);
     return [
       createCollabTestTaskModule(),
       createWorkspaceDocumentsModule(),
@@ -285,6 +308,11 @@ export class CollabRoom extends BaseServerCollabRoom {
   private releaseSnapshotPause: (() => void) | undefined;
   private readonly recordedMetrics: CollabRoomMetricEvent[] = [];
 
+  private settledCount = 0;
+  settles(): number {
+    return this.settledCount;
+  }
+
   pauseNextSnapshot(): void {
     this.snapshotPause = new Promise<void>((resolve) => {
       this.releaseSnapshotPause = resolve;
@@ -303,6 +331,7 @@ export class CollabRoom extends BaseServerCollabRoom {
     const pause = this.snapshotPause;
     await super.writeMarkdownSnapshot(...args);
     await pause;
+    this.settledCount++;
   }
 
   failNextPurge(): void {
@@ -323,6 +352,11 @@ export class CollabRoom extends BaseServerCollabRoom {
 
   protected override revisionIdleMs(): number {
     return this.fixedTime === undefined ? 800 : super.revisionIdleMs();
+  }
+
+  async forceCompaction(): Promise<boolean> {
+    await this.__unsafe_ensureInitialized();
+    return this.compactGenerationIfNeeded(Date.now(), true);
   }
 
   protected override compactionIdleMs(): number {

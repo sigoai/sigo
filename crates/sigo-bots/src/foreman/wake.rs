@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use rusqlite::Connection;
 use sigo_types::BoxFuture;
-use sigo_types::id::{BotId, ConversationId, TaskId};
+use sigo_types::id::{BotId, TaskId};
 
 use super::agent_status::AgentRecord;
 use super::requests::{self, Records};
@@ -289,8 +289,12 @@ impl SupervisorWaker {
                 let made = if turn > 1 {
                     // The earlier ones were cut off too.
                     let first = wake_operation(id, 1)?;
-                    let began = query_turn_by_op(conn, &ConversationId::owner(&turn_bot), &first)?
-                        .map(|turn| turn.started_at);
+                    let began = query_turn_by_op(
+                        conn,
+                        &crate::store::main_conversation(conn, &turn_bot)?,
+                        &first,
+                    )?
+                    .map(|turn| turn.started_at);
                     Some(match began {
                         Some(began) => describe_since(&work, conn, &turn_bot, began)?,
                         None => String::new(),

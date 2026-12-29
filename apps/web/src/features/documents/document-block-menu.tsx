@@ -1,4 +1,4 @@
-import { Check, ChevronRight, Copy, Repeat2, Trash2 } from "lucide-react";
+import { Check, MessageSquare, ChevronRight, Copy, Repeat2, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 
@@ -21,6 +21,7 @@ export interface DocumentBlockMenuProps {
   readonly canTurnInto: boolean;
   readonly activeTurnIntoId: DocumentTurnIntoBlockId | null;
   readonly onTurnInto: (targetId: DocumentTurnIntoBlockId) => void;
+  readonly onComment?: (() => void) | undefined;
   readonly onDuplicate: () => void;
   readonly onDelete: () => void;
   readonly onClose: () => void;
@@ -63,6 +64,7 @@ export function DocumentBlockMenu({
   activeTurnIntoId,
   onTurnInto,
   onDuplicate,
+  onComment,
   onDelete,
   onClose,
 }: DocumentBlockMenuProps) {
@@ -184,6 +186,20 @@ export function DocumentBlockMenu({
           </button>
         )}
 
+        {onComment && (
+          <button
+            type="button"
+            role="menuitem"
+            className={itemClass}
+            onClick={() => {
+              onClose();
+              onComment();
+            }}
+          >
+            <MessageSquare aria-hidden className="size-3.5" />
+            Comment
+          </button>
+        )}
         <button
           type="button"
           role="menuitem"

@@ -20,6 +20,7 @@ export function TaskCommentField({
   onPost,
   autoFocus,
   onLeaveEmpty,
+  onCancel,
 }: {
   readonly drafts: TaskCommentDraftStore;
   readonly target: TaskCommentDraftTarget;
@@ -32,6 +33,7 @@ export function TaskCommentField({
   readonly onPost: (markdown: string) => void;
   readonly autoFocus?: boolean | undefined;
   /** The focus went elsewhere and there is nothing to keep. */
+  readonly onCancel?: (() => void) | undefined;
   readonly onLeaveEmpty?: (() => void) | undefined;
 }) {
   const afterPress = useAfterPress();
@@ -63,6 +65,7 @@ export function TaskCommentField({
         }
         attachments={attachments}
         autoFocus={autoFocus}
+        onCancel={onCancel}
       />
     </div>
   );

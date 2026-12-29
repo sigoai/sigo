@@ -5,6 +5,7 @@ import {
   createBot,
   deleteBot,
   getBot,
+  getRoutineConversation,
   getBotDocument,
   listBotInbox,
   listBots,
@@ -52,6 +53,11 @@ import { registerTypedRoutes, typedRoute } from "./typed-routes.ts";
 const anyBody = z.unknown();
 
 const BOT_ROUTES = {
+  "/api/bots/routine-conversation": typedRoute(
+    z.object({ botId: z.string(), conversationId: z.string() }),
+    (rpc, { botId, conversationId }, signal) =>
+      getRoutineConversation(rpc, botId, conversationId, signal),
+  ),
   [BOT_API_PATHS.list]: typedRoute(anyBody, (rpc, _body, signal) => listBots(rpc, signal)),
   [BOT_API_PATHS.create]: typedRoute(createBotRequestSchema, createBot),
   // The product always asks for its own version, so a spec that probes another one calls the RPC.

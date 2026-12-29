@@ -22,7 +22,7 @@ The bottom of every root screen on the phone: Terminals, Bots and Tasks, and Sea
 - `tab`: terminals / bots / tasks
 - `side`: true / false
 
-Tasks opens a placeholder ([IOSTasks](../../design/IOSTasks.dc.html)) until the phone can read Tasks, and has no number. `side` is the column of iPhone Duo, where the system stacks the tabs, with Search under them ([DuoColumn](./DuoColumn.spec.md)).
+Tasks opens a placeholder ([IOSTasks](../../design/IOSTasks.dc.html)) until the phone can read Tasks, and has no number. `side` is the column of iPhone Duo, where the system stacks the tabs, with Search under them. It is narrow, so the tabs there are icons without words; the names stay for VoiceOver ([DuoColumn](./DuoColumn.spec.md)).
 
 ## Props mapping
 

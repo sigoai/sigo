@@ -135,7 +135,7 @@ const CHOICES: CodingPlanChoices[] = [
 
 /** The Bot's saved model: `brain`, which Routines follow. */
 function botModel(brain: ModelSlotTarget): ModelSlotConfig {
-  return { botId: "bot_1", brain, routineCheap: brain, updatedAt: 1 };
+  return { botId: "bot_1", brain, updatedAt: 1 };
 }
 
 const ANTHROPIC_KEY: ModelSlotTarget = {

@@ -38,3 +38,7 @@ export function withTaskWriteAttribution(
     return handler(taskContext, input);
   };
 }
+
+export function taskWriteVia(ctx: TaskEventContext): string | null {
+  return ctx.taskWriteAttribution?.via ?? null;
+}

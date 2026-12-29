@@ -93,7 +93,7 @@ export function useAccountWorkspaceInbox(enabled = true): AccountWorkspaceInboxS
     api,
     items: query.data?.items ?? EMPTY_WORKSPACE_INBOX_ITEMS,
     notifications: query.data?.notifications ?? EMPTY_ACCOUNT_NOTIFICATIONS,
-    mentions: query.data && (query.data.mentions ?? NO_MENTIONS),
+    mentions: query.data && (query.data.waitingMentions ?? NO_MENTIONS),
   };
 }
 

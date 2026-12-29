@@ -3,7 +3,7 @@
 # Component · DuoColumn edge of iPhone Duo (DuoColumn)
 
 - Source: [DuoColumn.dc.html](../DuoColumn.dc.html)
-- Source hash: `sha256:cc139a91b4889883`
+- Source hash: `sha256:4d77a02ab3a7128b`
 - Page title: iPad · Home and an agent
 - Group: Shared components
 - Preview size: 84 × 678

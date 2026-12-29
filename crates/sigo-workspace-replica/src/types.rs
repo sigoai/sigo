@@ -1,7 +1,7 @@
 //! Canonical Workspace replica domain types matching `@sigo/tasks/contract` and
 //! `@sigo/workspaces/contract`.
 
-use crate::comments::{TASK_COMMENT_THREADS_COLLECTION, TASK_COMMENTS_COLLECTION};
+use crate::comments::{COMMENT_THREADS_COLLECTION, COMMENTS_COLLECTION};
 use crate::short_id::DocumentShortId;
 use crate::sort_key::{document_short_id_from_id, generate_trailing_sort_key};
 use serde::{Deserialize, Serialize};
@@ -63,8 +63,8 @@ pub fn is_replica_collection(collection: &str) -> bool {
         TASKS_COLLECTION
             | TASK_LABELS_COLLECTION
             | TASK_STATUSES_COLLECTION
-            | TASK_COMMENT_THREADS_COLLECTION
-            | TASK_COMMENTS_COLLECTION
+            | COMMENT_THREADS_COLLECTION
+            | COMMENTS_COLLECTION
             | DOCUMENTS_COLLECTION
             | PROJECTS_COLLECTION
             | PROJECT_EVENTS_COLLECTION

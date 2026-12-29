@@ -26,6 +26,7 @@ export function asBotResponse(view: BotConversationViewState): GetBotResponse | 
   const { bot, items, documents, decisionCards, activeTurn, modelReadiness } = view;
   return {
     bot,
+    ...(view.routineConversations && { routineConversations: view.routineConversations }),
     outsideConversations: view.outsideConversations,
     items,
     documents,

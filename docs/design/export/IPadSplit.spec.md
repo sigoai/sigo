@@ -3,7 +3,7 @@
 # iPad · Split view (IPadSplit)
 
 - Source: [IPadSplit.dc.html](../IPadSplit.dc.html)
-- Source hash: `sha256:e2514c7c0492b177`
+- Source hash: `sha256:da463211c4f7f0e1`
 - Page title: iPad · Home and an agent
 - Group: iPad / Android
 - Preview size: 1180 × 820
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | agent / keyboard / terminal / whole / changes / bots / tasks / calm / offline / spaces / compose / search | "agent" |
+| `state` | enum | agent / keyboard / terminal / whole / changes / bots / tasks / calm / offline / spaces / compose / search / settings / settingsAccount / settingsPlan / settingsModels | "agent" |
 | `w` | data | — | — |
 | `h` | data | — | — |
 
@@ -24,7 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=agent / keyboard / terminal / whole / changes / bots / tasks / calm / offline / spaces / compose / search | ipad | not-started | 1 |
+| state=agent / keyboard / terminal / whole / changes / bots / tasks / calm / offline / spaces / compose / search / settings / settingsAccount / settingsPlan / settingsModels | ipad | not-started | 1 |
 
 State screenshots (run `pnpm design:render IPadSplit` into `docs/design/export/IPadSplit/`, 2×, not committed):
 
@@ -54,6 +54,14 @@ State screenshots (run `pnpm design:render IPadSplit` into `docs/design/export/I
 | state=compose | light | `IPadSplit/state-compose.light.png` |
 | state=search | dark | `IPadSplit/state-search.dark.png` |
 | state=search | light | `IPadSplit/state-search.light.png` |
+| state=settings | dark | `IPadSplit/state-settings.dark.png` |
+| state=settings | light | `IPadSplit/state-settings.light.png` |
+| state=settingsAccount | dark | `IPadSplit/state-settingsAccount.dark.png` |
+| state=settingsAccount | light | `IPadSplit/state-settingsAccount.light.png` |
+| state=settingsPlan | dark | `IPadSplit/state-settingsPlan.dark.png` |
+| state=settingsPlan | light | `IPadSplit/state-settingsPlan.light.png` |
+| state=settingsModels | dark | `IPadSplit/state-settingsModels.dark.png` |
+| state=settingsModels | light | `IPadSplit/state-settingsModels.light.png` |
 
 ## Shared components
 
@@ -68,6 +76,7 @@ State screenshots (run `pnpm design:render IPadSplit` into `docs/design/export/I
 - **EmptyArt** (theme={{theme}}, shape=mark)
 - **IOSSpaces** (theme={{theme}}, platform=ios, state=open, popover=true)
 - **IOSCompose** (theme={{theme}}, platform=ios, state=written, w={{w}}, h={{h}})
+- **IOSSettings** (theme={{theme}}, platform=ios, state={{settings}}, w={{w}}, h={{h}})
 
 ## Token
 
@@ -104,6 +113,8 @@ Only semantic elements, control flow (if / each) and component references are ke
   - component **IOSSpaces**
 - if `{{compose}}`
   - component **IOSCompose**
+- if `{{settings}}`
+  - component **IOSSettings**
 
 ## Copy
 

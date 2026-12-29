@@ -103,11 +103,7 @@ impl ModelAccessServiceState {
                 cli_kind: None,
                 effort: None,
             };
-            let routine = self.store.get_routine_model_override(bot_id).await?;
-            let upserted = self
-                .store
-                .upsert_bot_model(bot_id, &brain, routine.as_ref(), now)
-                .await?;
+            let upserted = self.store.upsert_bot_model(bot_id, &brain, now).await?;
             let r = self.readiness_of(bot_id).await?;
             (Some(upserted), Some(r))
         } else {
@@ -218,11 +214,7 @@ impl ModelAccessServiceState {
                 cli_kind: None,
                 effort: None,
             };
-            let routine = self.store.get_routine_model_override(bot_id).await?;
-            let upserted = self
-                .store
-                .upsert_bot_model(bot_id, &brain, routine.as_ref(), now)
-                .await?;
+            let upserted = self.store.upsert_bot_model(bot_id, &brain, now).await?;
             let r = self.readiness_of(bot_id).await?;
             (Some(upserted), Some(r))
         } else {

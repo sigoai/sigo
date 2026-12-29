@@ -9,9 +9,9 @@ use sigo_types::id::{AccountId, TaskCommentId, TaskId};
 
 use crate::mutations::{OutboxEntry, ReplicaValidationError};
 
-pub const TASK_COMMENT_THREADS_COLLECTION: &str = "task_comment_threads";
-pub const TASK_COMMENTS_COLLECTION: &str = "task_comments";
-pub const POST_TASK_COMMENT_MUTATION: &str = "tasks.postComment";
+pub const COMMENT_THREADS_COLLECTION: &str = "comment_threads";
+pub const COMMENTS_COLLECTION: &str = "comments";
+pub const POST_COMMENT_MUTATION: &str = "comments.post";
 
 /// The longest comment the Service keeps, in UTF-16 code units as `@sigo/tasks` counts them.
 pub const MAX_TASK_COMMENT_LENGTH: usize = 65_536;
@@ -19,11 +19,24 @@ pub const MAX_TASK_COMMENT_LENGTH: usize = 65_536;
 /// Tells people about [`MAX_TASK_COMMENT_LENGTH`].
 pub const TASK_COMMENT_LENGTH_RULE: &str = "A comment must contain 1 to 65,536 characters.";
 
+// Sync v5 names the subject. CLI JSON continues to present the Task id.
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+enum CommentSubject {
+    Task { id: TaskId },
+}
+
+fn task_subject<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<TaskId, D::Error> {
+    let CommentSubject::Task { id } = CommentSubject::deserialize(deserializer)?;
+    Ok(id)
+}
+
 /// Its id is the id of the comment that opens it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskCommentThread {
     pub id: TaskCommentId,
+    #[serde(rename(deserialize = "subject"), deserialize_with = "task_subject")]
     pub task_id: TaskId,
     /// `None` while the thread is open.
     pub resolution: Option<TaskCommentThreadResolution>,
@@ -44,6 +57,7 @@ pub struct TaskCommentThreadResolution {
 pub struct TaskComment {
     pub id: TaskCommentId,
     /// The Task of its thread.
+    #[serde(rename(deserialize = "subject"), deserialize_with = "task_subject")]
     pub task_id: TaskId,
     pub thread_id: TaskCommentId,
     /// Markdown. `None` when the comment is deleted.
@@ -146,7 +160,7 @@ pub fn optimistic_task_comment_threads(
 ) -> Vec<TaskCommentThreadView> {
     let mut changed = false;
     for entry in entries {
-        if entry.mutation.mutation_type != POST_TASK_COMMENT_MUTATION {
+        if entry.mutation.mutation_type != POST_COMMENT_MUTATION {
             continue;
         }
         let Some(comment) = posted_comment(entry, task_id, account_id) else {
@@ -162,7 +176,14 @@ pub fn optimistic_task_comment_threads(
                 view.thread.resolution = None;
             }
             view.insert(comment);
-        } else if starts && text(&entry.mutation.payload, "taskId") == Some(task_id.as_str()) {
+        } else if starts
+            && entry
+                .mutation
+                .payload
+                .get("subject")
+                .and_then(|subject| text(subject, "id"))
+                == Some(task_id.as_str())
+        {
             threads.push(TaskCommentThreadView::started_by(comment));
         } else {
             continue;
@@ -226,7 +247,7 @@ pub(crate) fn is_agent_name(name: &str) -> bool {
             .any(|char| char.is_control() || matches!(char, '\u{2028}' | '\u{2029}'))
 }
 
-/// Checks a `tasks.postComment` payload as the Service does, so a queued one is never refused for
+/// Checks a `comments.post` payload as the Service does, so a queued one is never refused for
 /// its shape.
 pub(crate) fn validate_post_comment(
     payload: &Map<String, Value>,
@@ -238,14 +259,21 @@ pub(crate) fn validate_post_comment(
     };
     if let Some(unexpected) = payload
         .keys()
-        .find(|key| !matches!(key.as_str(), "id" | "taskId" | "threadId" | "body" | "via"))
+        .find(|key| !matches!(key.as_str(), "id" | "subject" | "threadId" | "body" | "via"))
     {
         return Err(ReplicaValidationError::UnexpectedField(unexpected.clone()));
     }
     if !id("id")? {
         return Err(ReplicaValidationError::Missing("id"));
     }
-    if id("taskId")? == id("threadId")? {
+    if let Some(subject) = payload.get("subject") {
+        let task_id =
+            task_subject(subject).map_err(|_| ReplicaValidationError::Invalid("subject"))?;
+        if !(1..=64).contains(&task_id.as_str().len()) {
+            return Err(ReplicaValidationError::Invalid("subject"));
+        }
+    }
+    if payload.contains_key("subject") == id("threadId")? {
         return Err(ReplicaValidationError::Rule(
             "a comment starts a thread on a Task or replies to one",
         ));
@@ -272,19 +300,25 @@ mod tests {
 
     #[test]
     fn a_comment_has_exactly_one_place_and_a_bounded_text() {
-        assert!(valid(&json!({ "id": "c", "taskId": "t", "body": "Hi" })));
+        assert!(valid(
+            &json!({ "id": "c", "subject":{"kind":"task","id":"t"}, "body": "Hi" })
+        ));
         assert!(valid(&json!({ "id": "c", "threadId": "a", "body": "Hi" })));
         assert!(!valid(&json!({ "id": "c", "body": "Hi" })));
         assert!(!valid(
-            &json!({ "id": "c", "taskId": "t", "threadId": "a", "body": "Hi" })
+            &json!({ "id": "c", "subject":{"kind":"task","id":"t"}, "threadId": "a", "body": "Hi" })
         ));
-        assert!(!valid(&json!({ "id": "c", "taskId": "t", "body": " \n" })));
+        assert!(!valid(
+            &json!({ "id": "c", "subject":{"kind":"task","id":"t"}, "body": " \n" })
+        ));
         // The Service counts an emoji as two characters.
         let at_limit = "\u{1f600}".repeat(MAX_TASK_COMMENT_LENGTH / 2);
         assert!(valid(
-            &json!({ "id": "c", "taskId": "t", "body": at_limit })
+            &json!({ "id": "c", "subject":{"kind":"task","id":"t"}, "body": at_limit })
         ));
         let over = format!("{at_limit}x");
-        assert!(!valid(&json!({ "id": "c", "taskId": "t", "body": over })));
+        assert!(!valid(
+            &json!({ "id": "c", "subject":{"kind":"task","id":"t"}, "body": over })
+        ));
     }
 }

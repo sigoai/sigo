@@ -75,7 +75,6 @@ export function BotChatComposer({
     top.answerPending ||
     (!answers &&
       (block === "paused" || (modelReadiness !== undefined && modelReadiness.state !== "ready")));
-  const enabledSkills = filterSlashSkills(skills, "");
   const shown = { ...top, ask };
 
   return (
@@ -110,31 +109,7 @@ export function BotChatComposer({
           }
         }
         ticked={ticked}
-        actions={
-          <>
-            <DropdownMenuLabel>Skills</DropdownMenuLabel>
-            {enabledSkills.length === 0 && (
-              <DropdownMenuItem disabled>No skills enabled</DropdownMenuItem>
-            )}
-            {enabledSkills.map((skill) => (
-              <DropdownMenuItem
-                key={skill.id}
-                onSelect={() =>
-                  onDraftChange(
-                    parseSlashSkillInvocation(draft)
-                      ? applySlashSkillSelection(skill.slug, draft)
-                      : `/${skill.slug} ${draft.trimStart()}`,
-                  )
-                }
-              >
-                <span className="font-mono">/{skill.slug}</span>
-                {skill.tainted && (
-                  <span className="text-label text-status-attention">Untrusted</span>
-                )}
-              </DropdownMenuItem>
-            ))}
-          </>
-        }
+        actions={<BotSkillActions skills={skills} draft={draft} onDraftChange={onDraftChange} />}
         // What was written stays while it cannot be sent.
         sendDisabled={held}
         value={draft}
@@ -145,5 +120,36 @@ export function BotChatComposer({
         stopping={stopping}
       />
     </div>
+  );
+}
+
+export function BotSkillActions({
+  skills,
+  draft,
+  onDraftChange,
+}: Pick<BotChatComposerProps, "skills" | "draft" | "onDraftChange">) {
+  const enabledSkills = filterSlashSkills(skills, "");
+  return (
+    <>
+      <DropdownMenuLabel>Skills</DropdownMenuLabel>
+      {enabledSkills.length === 0 && (
+        <DropdownMenuItem disabled>No skills enabled</DropdownMenuItem>
+      )}
+      {enabledSkills.map((skill) => (
+        <DropdownMenuItem
+          key={skill.id}
+          onSelect={() =>
+            onDraftChange(
+              parseSlashSkillInvocation(draft)
+                ? applySlashSkillSelection(skill.slug, draft)
+                : `/${skill.slug} ${draft.trimStart()}`,
+            )
+          }
+        >
+          <span className="font-mono">/{skill.slug}</span>
+          {skill.tainted && <span className="text-label text-status-attention">Untrusted</span>}
+        </DropdownMenuItem>
+      ))}
+    </>
   );
 }

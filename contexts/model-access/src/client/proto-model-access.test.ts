@@ -69,7 +69,7 @@ describe("model access RPC client", () => {
     server.handleUnary(ModelAccessService.method.getOverview, (req) => ({
       environmentId: "env-1",
       credentials: [{ ...CREDENTIAL, hasCheckedAt: false }],
-      botModel: { botId: req.botId, brain: SLOT, routineCheap: SLOT, updatedAt: 7 },
+      botModel: { botId: req.botId, brain: SLOT, updatedAt: 7 },
       readiness: { state: "no_model", hasCheckedAt: false },
     }));
     const overview = await getModelAccessOverview(rpc, { botId: "bot_iris" });
@@ -116,13 +116,13 @@ describe("model access RPC client", () => {
     server.handleUnary(ModelAccessService.method.updateSlots, (req) => ({
       slots: {
         botId: req.botId,
-        ...(req.brain && { brain: req.brain, routineCheap: req.brain }),
+        ...(req.brain && { brain: req.brain }),
         updatedAt: 9,
       },
       readiness: { state: "ready", hasCheckedAt: true, checkedAt: 9 },
     }));
     await expect(updateModelSlots(rpc, { botId: "bot_iris", brain: SLOT })).resolves.toMatchObject({
-      slots: { botId: "bot_iris", brain: SLOT, routineCheap: SLOT },
+      slots: { botId: "bot_iris", brain: SLOT },
       readiness: { state: "ready", checkedAt: 9 },
     });
   });

@@ -13,13 +13,14 @@ import {
 import type { Editor } from "@tiptap/core";
 import { Placeholder } from "@tiptap/extensions";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { use, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useTiptapEditorFocusRestore } from "../desktop-host/use-tiptap-editor-focus-restore.ts";
 import {
   TaskAttachmentUploadCard,
   type PendingAttachmentUpload,
 } from "../tasks/task-collab-image.tsx";
+import { StrandedTaskComments } from "../tasks/unsent-task-comments.tsx";
 import {
   DocumentSurfaceAlerts,
   TableControlsToolbar,
@@ -38,6 +39,12 @@ import {
   renderDocumentPresenceSelection,
   uploadDocumentImages,
 } from "./document-collab-helpers.ts";
+import {
+  documentCommentHighlights,
+  useDocumentCommentMarks,
+} from "./document-comment-highlights.ts";
+import { DocumentCommentRail } from "./document-comment-rail.tsx";
+import { DocumentCommentsContext } from "./document-comments.ts";
 import { DocumentIconTileControl } from "./document-icons.tsx";
 import {
   WorkspaceMentionPickerBridge,
@@ -220,6 +227,7 @@ export function DocumentCollabSurface({
     editable: !effectiveReadOnly,
     immediatelyRender: false,
     extensions: [
+      documentCommentHighlights,
       ...withCollabBlockViews(createCollabExtensions(), { serviceOrigin, getToken }),
       ...createCollabBindingExtensions({
         session,
@@ -254,6 +262,14 @@ export function DocumentCollabSurface({
     bodyEditorRef.current = bodyEditor;
   }, [bodyEditor]);
 
+  const comments = use(DocumentCommentsContext);
+  const { begin, offer, ranges } = useDocumentCommentMarks(
+    bodyEditor,
+    session,
+    comments,
+    bodyContainerRef,
+  );
+  const visible = comments?.open && bodyEditor;
   const editorKey = `${workspaceId}:${documentId ?? "draft"}`;
   useTiptapEditorFocusRestore(titleEditor, `${editorKey}:title`);
   useTiptapEditorFocusRestore(bodyEditor, `${editorKey}:body`);
@@ -273,81 +289,111 @@ export function DocumentCollabSurface({
       aria-label={title}
       className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pt-5 pb-12"
     >
-      <div className="mx-auto flex w-full max-w-185 flex-col pl-11">
-        {bannerSlot}
+      <div
+        className={
+          visible
+            ? comments.narrow
+              ? "mx-auto flex w-full max-w-194 items-start gap-2"
+              : "mx-auto flex w-full max-w-261 items-start gap-12"
+            : "contents"
+        }
+      >
+        <div className="mx-auto flex w-full max-w-185 min-w-0 flex-col pl-11">
+          {bannerSlot}
+          {comments?.known && (
+            <StrandedTaskComments
+              threads={comments.threads}
+              drafts={comments.commentDrafts}
+              taskId={comments.documentId}
+            />
+          )}
 
-        <DocumentSurfaceAlerts
-          sizeLimitWarning={null}
-          uploadError={uploadError}
-          onDismissUploadError={() => setUploadError(null)}
-        />
-
-        <div
-          data-slot="document-editor-content"
-          data-paused={paused ? "true" : undefined}
-          className={paused ? "opacity-60" : undefined}
-        >
-          <DocumentIconTileControl
-            icon={icon}
-            readOnly={effectiveReadOnly}
-            onOpenIconPicker={onOpenIconPicker}
+          <DocumentSurfaceAlerts
+            sizeLimitWarning={null}
+            uploadError={uploadError}
+            onDismissUploadError={() => setUploadError(null)}
           />
 
           <div
-            className="sigo-doc-title-editor mb-3.5"
-            data-readonly={effectiveReadOnly ? "true" : undefined}
+            data-slot="document-editor-content"
+            data-paused={paused ? "true" : undefined}
+            className={paused ? "opacity-60" : undefined}
           >
-            <EditorContent editor={titleEditor} />
-          </div>
-
-          <div ref={bodyContainerRef} className="relative -ml-11 flex flex-col gap-2.5 pl-11">
-            <DocumentBlockHandle
-              editor={bodyEditor}
-              containerRef={bodyContainerRef}
+            <DocumentIconTileControl
+              icon={icon}
               readOnly={effectiveReadOnly}
+              onOpenIconPicker={onOpenIconPicker}
             />
-
-            {inTable && <TableControlsToolbar editor={bodyEditor} readOnly={effectiveReadOnly} />}
 
             <div
-              className="sigo-collab-editor sigo-doc-body-editor"
+              className="sigo-doc-title-editor mb-3.5"
               data-readonly={effectiveReadOnly ? "true" : undefined}
             >
-              <EditorContent editor={bodyEditor} />
+              <EditorContent editor={titleEditor} />
             </div>
 
-            {uploads.map((upload) => (
-              <TaskAttachmentUploadCard key={upload.id} upload={upload} />
-            ))}
+            <div ref={bodyContainerRef} className="relative -ml-11 flex flex-col gap-2.5 pl-11">
+              {offer && (
+                <button
+                  type="button"
+                  style={{ left: offer.left, top: offer.top }}
+                  className="absolute z-20 flex h-8.5 cursor-pointer items-center rounded-capsule border border-line-overlay bg-surface-popover px-3 text-body font-medium text-fg-on-popover shadow-composer"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => begin?.(offer.from, offer.to)}
+                >
+                  Comment
+                </button>
+              )}
+              <DocumentBlockHandle
+                onComment={begin}
+                editor={bodyEditor}
+                containerRef={bodyContainerRef}
+                readOnly={effectiveReadOnly}
+              />
 
-            {slash.menuProps && <DocumentSlashMenu {...slash.menuProps} />}
+              {inTable && <TableControlsToolbar editor={bodyEditor} readOnly={effectiveReadOnly} />}
 
-            <WorkspaceMentionPickerBridge
-              includeExplainers
-              editor={bodyEditor}
-              containerRef={bodyContainerRef}
-              readOnly={effectiveReadOnly}
-              currentDocumentId={documentId}
-              handleRef={mentionHandleRef}
-            />
+              <div
+                className="sigo-collab-editor sigo-doc-body-editor"
+                data-readonly={effectiveReadOnly ? "true" : undefined}
+              >
+                <EditorContent editor={bodyEditor} />
+              </div>
+
+              {uploads.map((upload) => (
+                <TaskAttachmentUploadCard key={upload.id} upload={upload} />
+              ))}
+
+              {slash.menuProps && <DocumentSlashMenu {...slash.menuProps} />}
+
+              <WorkspaceMentionPickerBridge
+                includeExplainers
+                editor={bodyEditor}
+                containerRef={bodyContainerRef}
+                readOnly={effectiveReadOnly}
+                currentDocumentId={documentId}
+                handleRef={mentionHandleRef}
+              />
+            </div>
           </div>
+
+          {afterBodySlot}
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/gif,image/webp,image/avif"
+            aria-hidden="true"
+            tabIndex={-1}
+            className="hidden"
+            onChange={(event) => {
+              const files = event.target.files ? Array.from(event.target.files) : [];
+              event.target.value = "";
+              if (files.length > 0) startImageUploads(files);
+            }}
+          />
         </div>
-
-        {afterBodySlot}
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/png,image/jpeg,image/gif,image/webp,image/avif"
-          aria-hidden="true"
-          tabIndex={-1}
-          className="hidden"
-          onChange={(event) => {
-            const files = event.target.files ? Array.from(event.target.files) : [];
-            event.target.value = "";
-            if (files.length > 0) startImageUploads(files);
-          }}
-        />
+        {visible && <DocumentCommentRail editor={visible} comments={comments} ranges={ranges} />}
       </div>
     </article>
   );

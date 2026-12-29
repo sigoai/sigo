@@ -162,11 +162,15 @@ export function buildWorkspaceResourceShareUrl(
   workspaceId: string,
   resource: WorkspaceBrowserResource,
   options?: {
+    readonly documentComment?: string;
     readonly serviceOrigin?: string | undefined;
     readonly webOrigin?: string | undefined;
   },
 ): string {
-  return workspaceShareUrl(currentHref, workspaceBrowserSearch(workspaceId, resource), options);
+  const search = workspaceBrowserSearch(workspaceId, resource);
+  if (resource.kind === "document" && options?.documentComment)
+    search.documentComment = options.documentComment;
+  return workspaceShareUrl(currentHref, search, options);
 }
 
 function workspaceShareUrl(
@@ -203,6 +207,7 @@ function workspaceShareUrl(
     "taskLabel",
     "taskStatus",
     "document",
+    "documentComment",
     "project",
     "design",
   ]) {

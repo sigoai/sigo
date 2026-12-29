@@ -42,15 +42,18 @@ body{margin:0}
     <div style="position: absolute; z-index: 6; left: 12px; top: 74px; width: 352px"><dc-import name="IOSSpaces" theme="{{theme}}" platform="ios" state="open" popover="true" hint-size="100%,100%"></dc-import></div></sc-if>
   <sc-if value="{{compose}}" hint-placeholder-val="{{ false }}"><!-- The sheet of the phone in the middle of the window, above the keyboard on the screen -->
     <div style="position: absolute; inset: 0; z-index: 6"><dc-import name="IOSCompose" theme="{{theme}}" platform="ios" state="written" w="{{w}}" h="{{h}}" hint-size="100%,100%"></dc-import></div></sc-if>
+  <!-- Settings is the window of Desktop: the pages at the left, the open one beside them -->
+  <sc-if value="{{settings}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; inset: 0; z-index: 6"><dc-import name="IOSSettings" theme="{{theme}}" platform="ios" state="{{settings}}" w="{{w}}" h="{{h}}" hint-size="100%,100%"></dc-import></div></sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["agent","keyboard","terminal","whole","changes","bots","tasks","calm","offline","spaces","compose","search"],"default":"agent"},"w":{"editor":null},"h":{"editor":null},"$preview":{"width":1180,"height":820}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["agent","keyboard","terminal","whole","changes","bots","tasks","calm","offline","spaces","compose","search","settings","settingsAccount","settingsPlan","settingsModels"],"default":"agent"},"w":{"editor":null},"h":{"editor":null},"$preview":{"width":1180,"height":820}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     // agent = the first that needs you is open beside the list. keyboard = the same with a keyboard attached, so the options show their numbers (rule T11). terminal, changes = the other pages of an agent
     // whole = the list is hidden and the page has the whole width. bots, tasks = the other tabs; tasks is a placeholder, and what is open stays beside it. calm = nothing waits. offline = the open agent's computer cannot be reached
     // spaces, compose, search = what the switcher, the plus and the round button open
+    // settings = Settings on Appearance; settingsAccount, settingsModels = its other pages; settingsPlan = a page inside Account, so it has Back
     const state = this.props.state ?? 'agent', is = (...names) => names.includes(state);
     // w, h: IPadPortrait is the same page upright
     const w = Number(this.props.w ?? 1180), h = Number(this.props.h ?? 820);
@@ -61,7 +64,7 @@ class Component extends DCLogic {
       terminals: !is('bots', 'tasks', 'search'), bots: is('bots'), tasks: is('tasks'), search: is('search'), listName: is('bots') ? 'Bots' : is('tasks') ? 'Tasks' : is('search') ? 'Search' : 'Terminals',
       listState: is('calm') ? 'calm' : is('offline') ? 'offline' : 'open', open: is('calm') ? '' : is('offline') ? 'Metrics API' : is('changes') ? 'Audit terminal shortcuts' : 'SIGO-13 wrap-up',
       page: is('bots') ? 'Iris' : is('calm') ? 'Nothing open' : is('offline') ? 'Metrics API' : is('changes') ? 'Audit terminal shortcuts' : 'SIGO-13 wrap-up',
-      chat, terminal: is('terminal', 'whole') ? 'question' : '', pane: is('whole') ? 'whole' : 'beside', changes: is('changes'), calm: is('calm'), keys: String(is('keyboard')), spaces: is('spaces'), compose: is('compose')
+      chat, terminal: is('terminal', 'whole') ? 'question' : '', pane: is('whole') ? 'whole' : 'beside', changes: is('changes'), calm: is('calm'), keys: String(is('keyboard')), spaces: is('spaces'), compose: is('compose'), settings: { settings: 'appearance', settingsAccount: 'account', settingsPlan: 'plan', settingsModels: 'models' }[state] ?? ''
     };
   }
 }

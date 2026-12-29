@@ -6,7 +6,7 @@ status: proposed
 
 Date: 2026-12-29. Decided by the agent on delegation from the owner, who asked on 2026-12-29 for every decision here to be made for them under the brief "the best possible user experience, no regard for history, no technical debt, large changes are fine, sound architecture, no over-design, Rust and nsh best practice"; the owner has not reviewed it yet. Amends [ADR-0116](./0116-work-on-a-task-is-answered-on-the-task.md) (Routines are no longer a matter of the main conversation), [ADR-0057](./0057-bots-answer-only-with-a-real-model.md) ("Routines follow the Bot model unless the owner picks another"), [ADR-0105](./0105-outside-conversations.md) (who shares the slots beside the owner's conversation) and [Design Decision 0225](../design/decisions/0225-a-calm-bot-chat-and-two-pages.md) (what the line of a Routine opens). Answers the first `Open` point of [ADR-0110](./0110-connectors.md).
 
-A Routine does nothing today. Read on 2026-12-29:
+Before this change, a Routine did no work. The following observations describe the baseline on 2026-12-29:
 
 - **A hit starts no turn.** `execute_routine_hit` in `sigo-routines` drops the trigger input, invents a turn ID, writes `Routine "X" ran: ...` to `routine_outputs`, and that line goes out as a push. The instructions never reach a model.
 - **Everything before the hit is built:** schedules, repository conditions with hysteresis, sealed webhook calls through the Relay with an optional signature check, one record for each operation ID, and the settings card a Bot opens to propose a Routine.
@@ -20,7 +20,7 @@ Read for this, not tested: the source of Orca at `da9be680`, and on 2026-12-29 t
 
 ### A hit starts a conversation of its own (P1, P2)
 
-- **A Routine hit** is one firing of a Routine's trigger, counted once however often it is delivered.
+- **A Routine hit** is one firing of a Routine's trigger or one request to `Start now`, counted once however often it is delivered.
 - **Each hit that starts gets a Routine conversation:** a Bot conversation with a clean context, seen by the Bot's owner only. Its first turn is the **Routine turn**, which reads the instructions and what the trigger brought.
 - **It is not the main conversation,** for three reasons. A message of the owner would steer a Routine turn that happens to run. The text of a webhook would taint the main conversation until the owner empties it, so the owner's own word would wait on a card. And every hit would stay in the context of every later message.
 - **The owner answers where the result is.** A Routine conversation takes the owner's messages like any Bot conversation, so "merge the second one" is said under the digest, to a Bot that still has what it read.
@@ -43,7 +43,7 @@ Read for this, not tested: the source of Orca at `da9be680`, and on 2026-12-29 t
 
 - **The last reply of the Routine turn is what the hit reported.**
 - **Nothing to report is a tool call,** `routine_nothing_to_report`, and never a word in the reply. Such a hit sends no push and puts no line in the main conversation. It stays in the list of the Routine.
-- **A report goes where a decision goes:** a push, within the cooldown and the mute that exist, an unread mark on the Bot, and the owner's direct chat in a chat app (ADR-0109). A quoted reply there is a message in that Routine conversation. A report alone is never `Needs you`.
+- **A report goes where a decision goes:** a push, within the cooldown and the mute that exist, an unread mark on the Bot, and the owner's direct chat in a chat app (ADR-0109). A reply that quotes the report by its message ID goes to that Routine conversation. A message without quote metadata goes to Main. A report alone is never `Needs you`.
 - **A failed hit is always in the list,** with what failed and the next step. The owner is told once for each Routine in 24 hours. This is the push that ADR-0110 left open for a connection that broke with nobody there.
 
 ### One model (P3)
@@ -58,7 +58,7 @@ Read for this, not tested: the source of Orca at `da9be680`, and on 2026-12-29 t
 - **A Routine works one turn at a time.** A turn that waits for its owner does not hold the next hit. A newer hit of a `Schedule` or `Condition` Routine supersedes what the earlier one still asks. A webhook call is its own work and waits until it is answered.
 - **A schedule fires at most once in five minutes.** A condition may be checked more often.
 - **No time limit is added.** A turn already ends after 32 tool steps, and a model that says nothing is given up.
-- **A restart starts the turn again,** three times as for a wake-up, then the hit has failed.
+- **A restart requeues the same turn** after the first two interruptions. The third interruption fails the hit.
 - **Five failed hits in a row switch the Routine off** and say why. A hit that waits has not failed.
 - **Routine conversations share the three slots** beside the main conversation with Outside conversations.
 
@@ -91,12 +91,38 @@ Read for this, not tested: the source of Orca at `da9be680`, and on 2026-12-29 t
 
 - **Contracts change with a migration (P4).** In `bots.sqlite`: an owner's conversation gains a scope and need not have the ID of its Bot; Routine hits replace `routine_outputs`, whose rows record no work and are deleted; `model_slot` and `routine_cheap_json` go; a schedule under five minutes is switched off and says why. `sigo.routines.v1` gains hits and loses `RoutineOutputRecord` and `model_slot`.
 - **The scope of an owner's conversation is the first part of ADR-0116 to be built.** Side conversations and Task conversations add theirs to it.
-- **Changed with the code:** `docs/domain-model.md`, `docs/bot-durable-turn-state-machine.md` with its crash matrix, `docs/agents/storage-dictionary.md` and `docs/client-capabilities.md`. The glossary has the terms already, marked as not implemented.
+- **Changed with the code:** `docs/domain-model.md`, `docs/bot-durable-turn-state-machine.md` with its crash matrix, `docs/agents/storage-dictionary.md` and `docs/client-capabilities.md`. The glossary describes the implemented Routine terms.
 - **Design:** the Routine page is new, and the boards `BotBlocks`, `DeskBotChat` and `IOSBotChat` draw the line of a Routine and its conversation. Design Decision 0225 keeps the line and changes what it opens.
 - **It is accepted when:** (1) a schedule that came due while the computer was off starts one conversation once it is on, and its prompt names the planned time; (2) a restart in the middle of a Routine turn leaves one conversation and one report; (3) an unsigned webhook call that asks for work ends in a proposal and a signed one in a Task; (4) a hit with nothing to report sends no push and adds no line; (5) a message in the main conversation during a Routine turn steers nothing.
 
+## Acceptance evidence (P5)
+
+On 2026-12-29, the compiled CLI ran with an isolated `herdr-core` and scripted model responses. The tests below cover the five criteria in order. The Web assertion checks rendering separately.
+
+| Criterion            | Passing observation                                                                                                                                                 | Test                                                      |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| 1. Catch-up          | After a daemon stop with an hourly Schedule two hours overdue, one hit started. Its model request included the planned time in UTC.                                 | `an overdue Schedule`                                     |
+| 2. Restart           | Killing Runtime before the report committed left one conversation, one first turn and one assistant message after recovery.                                         | `sigkill_during_a_routine_recovers_one_report_then_idles` |
+| 3. Webhook authority | Unsigned requests produced proposals. A bad signature produced no hit. A valid signature allowed a Task.                                                            | `Webhook signatures`                                      |
+| 4. Quiet result      | The tool left the notification timestamp unset and the unread flag off. Main omitted the quiet row. Plain text saying "Nothing to report." still produced a report. | `stay quiet` and `routine-reports.test.tsx`               |
+| 5. Main isolation    | Main returned `steered: false` and answered before the Routine finished. Neither conversation contained the other's input.                                          | `an overdue Schedule`                                     |
+
+Reproduce from the repository root with dependencies installed and `hc` on PATH:
+
+```sh
+export SIGO_TEST_HC="$(command -v hc)"
+cargo build --locked -p sigo
+export SIGO_TEST_CLI="${CARGO_TARGET_DIR:-$PWD/target}/debug/sigo"
+VITE_SIGO_TEST_HOOKS=1 pnpm exec turbo run build --filter=@sigo/web --filter=@sigo/server --filter=@sigo/relay-worker
+pnpm test:e2e --project=web --workers=1 tooling/tests/rust-routines.spec.ts -g 'overdue Schedule|stay quiet|Webhook signatures'
+cargo test --locked -p sigo --test integration bot_durable_turns_sigkill::routine::
+pnpm --filter @sigo/web exec vitest run src/features/routines/routine-reports.test.tsx
+cargo test --locked -p sigo-runtime --lib -- chat_tests::routines lark_quotes_reach
+```
+
 ## Open
 
-- **The limits of a plan** on the number of Routines (ADR-0046) are checked nowhere. Not decided here.
-- **A start right after a wake.** Orca waits two minutes after a wake before a scheduled start, because macOS wakes for seconds and sleeps again. Whether a turn that a sleep cut off and that starts again is enough has to be measured.
-- **Not tried:** how reliably each kind of model calls `routine_nothing_to_report`, and whether every chat app passes a quoted reply on.
+- **Plan limits.** Enforcement of the Routine count in ADR-0046 is outside this decision.
+- **Model choice of silence is unverified.** A scripted Anthropic response and a scripted OpenAI-compatible response both reached `routine_nothing_to_report`. Those scripts supply the tool call. There were zero live provider or coding plan trials because acceptance used no real credentials. No reliability rate can be inferred for any model.
+- **Live quote forwarding is unverified.** The Telegram and Lark test doubles each returned a quoted report ID in one routing scenario. Both replies reached the matching conversation and both ordinary messages reached Main. No live account was used, so the tests measure routing once the metadata arrives.
+- **Physical sleep and wake are unverified.** One forced interruption before report commit recovered a single report. Three interruptions failed the hit without a report. Killing Runtime does not simulate a brief macOS wake or measure network readiness. No physical sleep cycle was performed on the shared computer. These results do not establish whether a two-minute delay like Orca's would help.

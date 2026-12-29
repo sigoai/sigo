@@ -86,6 +86,13 @@ export function BotHomeSettings({
         <ConnectorsRow {...place} bot={bot} />
         <ChatAppsRow place={place} bot={bot} onOpen={() => onOpen({ page: "chatApps" })} />
         <SettingsRow
+          testID="bot-routines-open"
+          accessibilityRole="button"
+          label="Routines"
+          chevron
+          onPress={() => onOpen({ page: "routines" })}
+        />
+        <SettingsRow
           testID="bot-knowledge-open"
           accessibilityRole="button"
           label="Knowledge"
@@ -129,7 +136,7 @@ export function BotHomeSettings({
       {failure !== undefined && (
         <HomeProblem>{`${failure} Check the connection to ${name} and try again.`}</HomeProblem>
       )}
-      <HomeText>Computer, routines and skills are set on your computer.</HomeText>
+      <HomeText>Computer and skills are set on your computer.</HomeText>
       <BotFreshStartSheet
         controller={freshSheet}
         botName={name}

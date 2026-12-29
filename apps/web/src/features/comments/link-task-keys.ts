@@ -1,8 +1,8 @@
-import type { TaskRow } from "@sigo/tasks/contract";
 import type { Editor } from "@tiptap/core";
 import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
 
+import type { LinkableTask } from "./comment-references.ts";
 import type { CommentTasks } from "./comment-references.ts";
 import { taskMentionAttrs } from "./comment-suggestions.ts";
 
@@ -63,7 +63,7 @@ function link(
   const code = schema.marks["code"];
   const anchor = schema.marks["link"];
   if (!type || !code || !anchor) return;
-  const found: (Range & { readonly task: TaskRow })[] = [];
+  const found: (Range & { readonly task: LinkableTask })[] = [];
   state.doc.nodesBetween(from, to, (node, pos) => {
     if (!node.isTextblock) return true;
     if (node.type.spec.code) return false;

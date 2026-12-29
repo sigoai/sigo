@@ -1,5 +1,5 @@
-import type { TaskDiscussionThread } from "@sigo/tasks/client";
-import type { TaskComment } from "@sigo/tasks/contract";
+import type { DiscussionThread } from "@sigo/comments/client";
+import type { CommentRow } from "@sigo/comments/contract";
 import { Fragment, useEffect, useRef, useState } from "react";
 
 import { commentAuthor, type TaskActivityRoster } from "./task-activity-people.tsx";
@@ -28,7 +28,7 @@ export interface TaskCommentReader {
   readonly now: number;
   readonly actionsFor: TaskCommentActionsFor;
   /** Adds this person's reaction to a comment, or takes it back. */
-  readonly onReact: (comment: TaskComment, emoji: string, reacted: boolean) => void;
+  readonly onReact: (comment: CommentRow, emoji: string, reacted: boolean) => void;
   readonly editing: TaskCommentEditing;
 }
 
@@ -44,7 +44,7 @@ export interface PointedComment {
  * unfolds for `soughtId`, a comment that the page leads to and that the fold would hide.
  */
 function useThreadFold(
-  { resolution }: TaskDiscussionThread,
+  { resolution }: DiscussionThread,
   accountId: string | null,
   soughtId: string | undefined,
 ) {
@@ -89,7 +89,7 @@ export function TaskCommentThread({
   reader,
   onReply,
 }: {
-  readonly thread: TaskDiscussionThread;
+  readonly thread: DiscussionThread;
   /** The comments to draw while the page fills. All of them without it. */
   readonly drawn: LineRange | undefined;
   readonly pointed: PointedComment | undefined;
@@ -109,7 +109,7 @@ export function TaskCommentThread({
     reader.accountId,
     sought && !folded.includes(sought) ? sought.id : undefined,
   );
-  const nameOf = (person: Pick<TaskComment, "authorId" | "authorName">) =>
+  const nameOf = (person: Pick<CommentRow, "authorId" | "authorName">) =>
     commentAuthor(person, reader.roster, reader.accountId).name;
   const resolver =
     resolution &&
@@ -119,7 +119,7 @@ export function TaskCommentThread({
   const first = shown.find(({ id }) => id === thread.id);
   const replies = shown.filter((comment) => comment !== first);
 
-  function article(comment: TaskComment) {
+  function article(comment: CommentRow) {
     return (
       <Fragment key={comment.id}>
         {comment.id === firstNewId && comment.id !== thread.id && <NewLine />}
@@ -178,7 +178,7 @@ function ReplyPlace({
   offered,
   onReply,
 }: {
-  readonly thread: TaskDiscussionThread;
+  readonly thread: DiscussionThread;
   readonly reader: TaskCommentReader;
   readonly offered: boolean;
   readonly onReply: (threadId: string, markdown: string) => void;
@@ -195,7 +195,7 @@ function ReplyPlace({
         <TaskCommentField
           drafts={reader.drafts}
           target={target}
-          taskId={thread.taskId}
+          taskId={thread.subject.id}
           label={REPLY_LABEL}
           submitLabel="Reply"
           canPost={reader.canPost}

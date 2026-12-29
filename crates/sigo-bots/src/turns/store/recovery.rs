@@ -135,6 +135,7 @@ impl TurnStore {
                         continue;
                     };
                     let bot_id = state.bot_id.clone();
+                    let outside = state.conversation_kind.is_outside();
                     let effects = reconcile_machine(state, UnixMs(now_ms));
                     for effect in effects {
                         match &effect {
@@ -157,7 +158,7 @@ impl TurnStore {
                         }
                         apply_effect_tx(&tx, &effect)?;
                     }
-                    if conversation_id != ConversationId::owner(&bot_id) {
+                    if outside {
                         super::outside::expire_idle_tx(&tx, &bot_id, &conversation_id, now_ms)?;
                     }
                 }

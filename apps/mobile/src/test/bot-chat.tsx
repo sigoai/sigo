@@ -91,6 +91,7 @@ export async function uiMock() {
     import("../ui/primitives/agent-mark/AgentMark.tsx"),
     import("../ui/primitives/bot-avatar/BotAvatar.tsx"),
     import("../ui/primitives/button/Button.tsx"),
+    import("../ui/primitives/toggle/Toggle.tsx"),
     import("../ui/primitives/connector-mark/ConnectorMark.tsx"),
     import("../ui/primitives/icon/Icon.tsx"),
     import("../ui/primitives/input/Input.tsx"),
@@ -132,6 +133,7 @@ export function sampleBot(overrides: Partial<BotSummary> = {}): BotSummary {
   return {
     id: "iris",
     ownerConversationId: "iris",
+    ownerConversationScope: "main" as const,
     environmentId: "env-mac",
     name: "Iris",
     preset: "issue-to-pr",

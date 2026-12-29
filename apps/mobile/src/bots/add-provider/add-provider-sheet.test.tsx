@@ -243,12 +243,6 @@ describe("mobile AddProviderSheet (IOSAddProvider, SIGO-808)", () => {
             modelId: "claude-sonnet-4-6",
             credentialId: "cred_anth_1",
           },
-          routineCheap: {
-            mode: "byok_api",
-            provider: "anthropic",
-            modelId: "claude-sonnet-4-6",
-            credentialId: "cred_anth_1",
-          },
           updatedAt: 1,
         },
         readiness: { state: "ready", credentialId: "cred_anth_1", fix: null, checkedAt: 1 },

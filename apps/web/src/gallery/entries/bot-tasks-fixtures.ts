@@ -12,6 +12,7 @@ const DAY = 24 * HOUR;
 export const IRIS: BotSummary = {
   id: "bot_iris",
   ownerConversationId: "bot_iris",
+  ownerConversationScope: "main" as const,
   environmentId: "env_local",
   name: "Iris",
   preset: "issue-to-pr",

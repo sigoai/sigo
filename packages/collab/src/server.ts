@@ -11,6 +11,7 @@ import {
 } from "./room-description-conversion-storage.ts";
 import { COLLAB_MAX_STATE_BYTES, COLLAB_XML_FRAGMENT_NAME, markdownToYjsState } from "./schema.ts";
 import {
+  CommentRebindStorage,
   commitGenerationCompactionTx,
   readGenerationMeta,
   readRoomStatsTx,
@@ -54,6 +55,7 @@ export type {
  * - `seedOnceFromMarkdown()` seeds from markdown at most once when empty.
  */
 export class CollabRoomStorage {
+  readonly commentRebinds: CommentRebindStorage;
   readonly taskEdits: TaskEditStorage;
   readonly descriptionConversions: DescriptionConversionStorage;
   private readonly store: SqliteStore;
@@ -61,6 +63,7 @@ export class CollabRoomStorage {
 
   constructor(store: SqliteStore) {
     this.store = store;
+    this.commentRebinds = new CommentRebindStorage(store);
     this.taskEdits = new TaskEditStorage(store);
     this.descriptionConversions = new DescriptionConversionStorage(store);
   }

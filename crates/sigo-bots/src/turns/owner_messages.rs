@@ -6,8 +6,8 @@ use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 use sigo_types::id::{BotId, ConversationId, DecisionCardId, OperationId, TurnId};
 use tokio::sync::broadcast;
 
-use super::TurnCommandError;
 use super::{Overheard, TurnEngine};
+use super::{TurnCommandError, messaging::MessageTarget};
 use crate::OutsideAccess;
 
 #[derive(Debug, thiserror::Error)]
@@ -277,10 +277,10 @@ impl OwnerMessages {
         Ok(())
     }
 
-    pub async fn recover_outside(
+    pub async fn recover_turn(
         &self,
         bot: &BotId,
-        conversation: &ConversationId,
+        thread: Option<&ConversationId>,
         operation: &OperationId,
     ) -> Result<Option<TurnId>, DomainError> {
         let Some(summary) = self
@@ -294,9 +294,10 @@ impl OwnerMessages {
         else {
             return Ok(None);
         };
+        let conversation = thread.unwrap_or(&summary.owner_conversation_id).clone();
         self.0
             .turn_store()
-            .replay_message(summary, conversation, operation)
+            .replay_message(summary, &conversation, operation)
             .await
             .map(|outcome| outcome.map(|o| o.turn.id))
             .map_err(TurnCommandError::from)
@@ -331,8 +332,7 @@ impl OwnerMessages {
                 operation_id,
                 text,
                 MessageSource::Untrusted { label },
-                None,
-                Some((conversation_id, &message)),
+                MessageTarget::Outside(conversation_id, &message),
             )
             .await
             .map(|sent| sent.turn_id)
@@ -385,6 +385,31 @@ impl OwnerMessages {
             .map_err(IntoDomainError::into_domain_error)
     }
 
+    /// The owner quoted a report sent to their direct chat. This is an owner
+    /// message with chat provenance, never another Routine turn.
+    pub async fn reply_to_report(
+        &self,
+        bot: BotId,
+        conversation: &ConversationId,
+        operation: OperationId,
+        label: &str,
+        text: &str,
+    ) -> Result<TurnId, DomainError> {
+        let text = text.trim();
+        let source = chat_source(label.trim(), text, None, 32_000)?;
+        self.0
+            .submit_message(
+                bot,
+                operation,
+                text,
+                source,
+                MessageTarget::Owner(conversation.as_str()),
+            )
+            .await
+            .map(|sent| sent.turn_id)
+            .map_err(IntoDomainError::into_domain_error)
+    }
+
     pub async fn send(
         &self,
         bot_id: BotId,
@@ -396,7 +421,13 @@ impl OwnerMessages {
         let text = text.trim();
         let source = chat_source(label.trim(), text, quote, 32_000)?;
         self.0
-            .submit_message(bot_id, operation_id, text, source, quote, None)
+            .submit_message(
+                bot_id,
+                operation_id,
+                text,
+                source,
+                MessageTarget::Direct { quote },
+            )
             .await
             .map(|sent| sent.turn_id)
             .map_err(IntoDomainError::into_domain_error)

@@ -174,8 +174,8 @@ fn task_writes_reject_unknown_fields_and_invalid_values_before_queueing() {
         ),
         (UPDATE_TASK_MUTATION, json!({"id":"a"}), "field"),
         (
-            POST_TASK_COMMENT_MUTATION,
-            json!({"id":"a","taskId":"b","body":"test","title":"bad"}),
+            POST_COMMENT_MUTATION,
+            json!({"id":"a","subject":{"kind":"task","id":"b"},"body":"test","title":"bad"}),
             "title",
         ),
     ] {
@@ -346,8 +346,8 @@ async fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parit
                 &"ws-pay".parse().unwrap(),
                 ReplicaMutation {
                     mutation_id: m3.parse().unwrap(),
-                    mutation_type: POST_TASK_COMMENT_MUTATION.to_owned(),
-                    payload: json!({ "id": c1, "taskId": "task-1", "body": "Offline comment" }),
+                    mutation_type: POST_COMMENT_MUTATION.to_owned(),
+                    payload: json!({ "id": c1, "subject":{"kind":"task","id":"task-1"}, "body": "Offline comment" }),
                 }
             )
             .await
@@ -1025,7 +1025,7 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
              DROP TABLE replica_contract;
              DROP TABLE replica_rejected_starts;
              DROP TABLE IF EXISTS replica_snapshot_staging;
-             DROP INDEX replica_comment_threads_by_task;
+             DROP INDEX replica_comment_threads_by_subject;
              DROP INDEX replica_comments_by_thread;
              DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 4;",
         )
@@ -1624,8 +1624,8 @@ async fn workspace_heads_survive_restart_and_rejection_is_visible_before_the_fir
 
 fn synced_thread(id: &str, task_id: &str) -> ReplicaEntity {
     parse_replica_entity(
-        TASK_COMMENT_THREADS_COLLECTION,
-        json!({ "id": id, "taskId": task_id, "resolution": null }),
+        COMMENT_THREADS_COLLECTION,
+        json!({ "id": id, "subject":{"kind":"task","id":task_id}, "resolution": null }),
     )
     .unwrap()
     .unwrap()
@@ -1633,9 +1633,9 @@ fn synced_thread(id: &str, task_id: &str) -> ReplicaEntity {
 
 fn synced_comment(id: &str, thread_id: &str, created_at: i64) -> ReplicaEntity {
     parse_replica_entity(
-        TASK_COMMENTS_COLLECTION,
+        COMMENTS_COLLECTION,
         json!({
-            "id": id, "taskId": "task-1", "threadId": thread_id, "body": format!("Text of {id}"),
+            "id": id, "subject":{"kind":"task","id":"task-1"}, "threadId": thread_id, "body": format!("Text of {id}"),
             "authorId": "acct-bea", "authorName": "Bea", "via": "Codex",
             "createdAt": created_at, "editedAt": null, "deletedAt": null
         }),
@@ -1646,9 +1646,9 @@ fn synced_comment(id: &str, thread_id: &str, created_at: i64) -> ReplicaEntity {
 
 fn resolved_thread(id: &str, task_id: &str) -> ReplicaEntity {
     parse_replica_entity(
-        TASK_COMMENT_THREADS_COLLECTION,
+        COMMENT_THREADS_COLLECTION,
         json!({
-            "id": id, "taskId": task_id,
+            "id": id, "subject":{"kind":"task","id":task_id},
             "resolution": {
                 "resolvedBy": "acct-bea", "resolvedByName": "Bea", "resolvedAt": 30,
                 "conclusionId": null
@@ -1707,11 +1707,11 @@ async fn a_guest_comments_offline_in_threads() {
     };
     for payload in [
         json!({ "id": "reply", "threadId": "first", "body": "Mine" }),
-        json!({ "id": "question", "taskId": "task-1", "body": "When?" }),
+        json!({ "id": "question", "subject":{"kind":"task","id":"task-1"}, "body": "When?" }),
         json!({ "id": "follow-up", "threadId": "question", "body": "Anyone?" }),
     ] {
         assert_eq!(
-            enqueue(POST_TASK_COMMENT_MUTATION, payload).await,
+            enqueue(POST_COMMENT_MUTATION, payload).await,
             EnqueueResult::Ok
         );
     }
@@ -1886,14 +1886,14 @@ async fn comment_snapshot(
 
 fn comment_row(id: &str, body: Option<&str>) -> serde_json::Value {
     json!({
-        "id": id, "taskId": "task-1", "threadId": id, "body": body, "authorId": "acct-bea",
+        "id": id, "subject":{"kind":"task","id":"task-1"}, "threadId": id, "body": body, "authorId": "acct-bea",
         "authorName": "Bea", "via": null, "createdAt": 5, "editedAt": null,
         "deletedAt": if body.is_none() { json!(9) } else { json!(null) }
     })
 }
 
 fn comment_change(id: &str, body: Option<&str>) -> Option<ReplicaChange> {
-    parse_replica_entity(TASK_COMMENTS_COLLECTION, comment_row(id, body))
+    parse_replica_entity(COMMENTS_COLLECTION, comment_row(id, body))
         .unwrap()
         .map(ReplicaChange::Upsert)
 }
@@ -1901,8 +1901,8 @@ fn comment_change(id: &str, body: Option<&str>) -> Option<ReplicaChange> {
 fn posting(id: &str, body: &str) -> ReplicaMutation {
     ReplicaMutation {
         mutation_id: format!("m-{id}").parse().unwrap(),
-        mutation_type: POST_TASK_COMMENT_MUTATION.to_owned(),
-        payload: json!({ "id": id, "taskId": "task-1", "body": body }),
+        mutation_type: POST_COMMENT_MUTATION.to_owned(),
+        payload: json!({ "id": id, "subject":{"kind":"task","id":"task-1"}, "body": body }),
     }
 }
 
@@ -1953,7 +1953,7 @@ async fn the_text_of_a_posted_comment_goes_when_the_comment_is_deleted_or_edited
     assert!(outbox_text(&dir).contains("first secret"));
 
     let deleted = ReplicaChange::Delete {
-        collection: TASK_COMMENTS_COLLECTION.to_owned(),
+        collection: COMMENTS_COLLECTION.to_owned(),
         id: "gone".to_owned(),
     };
     let edited = "a new wording";
@@ -2022,7 +2022,7 @@ async fn the_text_of_a_posted_comment_goes_in_any_order_of_events() {
         (
             3,
             Some(ReplicaChange::Delete {
-                collection: TASK_COMMENTS_COLLECTION.to_owned(),
+                collection: COMMENTS_COLLECTION.to_owned(),
                 id: "late".to_owned(),
             }),
         ),

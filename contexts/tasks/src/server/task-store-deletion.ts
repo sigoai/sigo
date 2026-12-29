@@ -1,3 +1,4 @@
+import { setUpdatesHidden } from "@sigo/comments/server";
 import { WorkspaceStoreError, type WorkspaceMutationContext } from "@sigo/workspaces/server";
 import { z } from "zod";
 
@@ -30,7 +31,6 @@ import {
   taskPurgeAlarmOwner,
   toTaskRow,
 } from "./task-store-schema.ts";
-import { emitTaskUpdates, watchTaskUpdates } from "./task-updates.ts";
 
 function recordDeletionLifecycle(
   ctx: WorkspaceMutationContext,
@@ -110,7 +110,6 @@ export function handleDeleteTask(
   );
 
   for (const { id, work_json } of subtree) {
-    const announceUpdates = watchTaskUpdates(ctx, id);
     cancelTaskWork(ctx, id, work_json);
     ctx.tx.run(
       `UPDATE tasks SET deleted_at = ?, delete_root_id = ?, position_operation_id = NULL, work_json = NULL,
@@ -125,7 +124,7 @@ export function handleDeleteTask(
     invalidateTaskLabelWrites(ctx, id);
     recordDeletionLifecycle(ctx, id, "deleted");
     ctx.emitChange({ collection: TASKS_COLLECTION, op: "delete", entityId: id, payload: null });
-    announceUpdates();
+    setUpdatesHidden(ctx, { kind: "task", id }, true);
   }
 
   const restoreDeadline = taskRestoreDeadline(ctx.now);
@@ -231,7 +230,7 @@ export function handleRestoreTask(
     projectId,
   );
   emitTask(ctx, restoredRoot);
-  emitTaskUpdates(ctx, root.id);
+  setUpdatesHidden(ctx, { kind: "task", id: root.id }, false);
   recordDeletionLifecycle(ctx, root.id, "restored");
   if (recovery && root.parent_task_id !== null && restoredRoot.identifier !== null) {
     recordTaskParentRecovery(
@@ -247,7 +246,7 @@ export function handleRestoreTask(
     const row = parseStoredTaskRowFast(raw);
     if (row.id === root.id) continue;
     emitTask(ctx, toTaskRow(row, ctx.workspaceKey, projectId));
-    emitTaskUpdates(ctx, row.id);
+    setUpdatesHidden(ctx, { kind: "task", id: row.id }, false);
     recordDeletionLifecycle(ctx, row.id, "restored");
   }
 

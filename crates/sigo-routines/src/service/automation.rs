@@ -1,6 +1,6 @@
 mod arguments;
 
-use arguments::{Create, Delete, ModelSlot, Update, validate_fields};
+use arguments::{Create, Delete, Update, validate_fields};
 use sigo_types::id::{BotId, DecisionCardId, RoutineProposalId};
 use sigo_types::tool_args::ToolArgumentError;
 
@@ -39,7 +39,6 @@ impl RoutinesServiceState {
         let name = input.name.trim();
         let instructions = input.instructions.trim();
         let (trigger_kind, trigger_summary, _) = input.trigger.into_input()?;
-        let model_slot = input.model_slot.unwrap_or(ModelSlot::RoutineCheap).as_str();
         let cooldown_ms = input.cooldown_ms.unwrap_or(DEFAULT_ROUTINE_COOLDOWN_MS);
         let enabled = input.enabled.unwrap_or(true);
 
@@ -81,7 +80,6 @@ impl RoutinesServiceState {
             trigger_kind,
             &trigger_summary,
             instructions,
-            model_slot,
             cooldown_ms,
             Some(enabled),
         );
@@ -135,9 +133,6 @@ impl RoutinesServiceState {
             let summary = format_trigger_summary(&existing.trigger);
             (kind.to_owned(), summary)
         };
-        let model_slot = input
-            .model_slot
-            .map_or(existing.model_slot.as_str(), |slot| slot.as_str());
         let cooldown_ms = input.cooldown_ms.unwrap_or(existing.cooldown_ms);
         let enabled = input.enabled.unwrap_or(existing.enabled);
 
@@ -179,7 +174,6 @@ impl RoutinesServiceState {
             &trigger_kind,
             &trigger_summary,
             instructions,
-            model_slot,
             cooldown_ms,
             Some(enabled),
         );
@@ -247,7 +241,6 @@ impl RoutinesServiceState {
             kind,
             &trigger_summary,
             &existing.instructions,
-            &existing.model_slot,
             existing.cooldown_ms,
             Some(existing.enabled),
         );
@@ -368,7 +361,6 @@ fn build_automation_setting_payload(
     trigger_kind: &str,
     trigger_summary: &str,
     instructions: &str,
-    model_slot: &str,
     cooldown_ms: i64,
     enabled: Option<bool>,
 ) -> serde_json::Value {
@@ -439,10 +431,6 @@ fn build_automation_setting_payload(
         serde_json::Value::String(instructions.to_owned()),
     );
     details.insert(
-        "modelSlot".to_owned(),
-        serde_json::Value::String(model_slot.to_owned()),
-    );
-    details.insert(
         "cooldownMs".to_owned(),
         serde_json::Value::from(cooldown_ms),
     );
@@ -496,11 +484,6 @@ impl Create {
             name: self.name,
             instructions: self.instructions,
             trigger: self.trigger.into_input()?.2,
-            model_slot: self
-                .model_slot
-                .unwrap_or(ModelSlot::RoutineCheap)
-                .as_str()
-                .to_owned(),
             cooldown_ms: self.cooldown_ms.unwrap_or(DEFAULT_ROUTINE_COOLDOWN_MS),
             enabled: self.enabled.unwrap_or(true),
         })
@@ -519,7 +502,6 @@ impl Update {
                 .trigger
                 .map(|trigger| trigger.into_input().map(|(_, _, input)| input))
                 .transpose()?,
-            model_slot: self.model_slot.map(|slot| slot.as_str().to_owned()),
             cooldown_ms: self.cooldown_ms,
             enabled: self.enabled,
             rotate_webhook_token: self.rotate_webhook_token.unwrap_or_default(),

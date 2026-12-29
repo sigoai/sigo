@@ -12,6 +12,7 @@ import type {
 /** Pure reducer state for a Bot conversation subscribed to `BotsService/StreamBots`. */
 export interface BotConversationViewState {
   readonly bot: BotSummary | undefined;
+  readonly routineConversations?: GetBotResponse["routineConversations"];
   readonly outsideConversations: GetBotResponse["outsideConversations"];
   readonly items: readonly BotConversationItem[];
   readonly documents: readonly BotDocument[];
@@ -38,6 +39,7 @@ export function initialBotConversationViewState(
   }
   return {
     bot: initial.bot,
+    ...(initial.routineConversations && { routineConversations: initial.routineConversations }),
     outsideConversations: initial.outsideConversations,
     items: initial.items,
     documents: initial.documents,
@@ -66,7 +68,7 @@ export function applyBotConversationEvent(
   if (
     "conversationId" in event &&
     event.kind !== "decision_card_updated" &&
-    event.conversationId !== (state.bot?.ownerConversationId ?? botId)
+    event.conversationId !== state.bot?.ownerConversationId
   )
     return state;
   switch (event.kind) {

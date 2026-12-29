@@ -468,9 +468,9 @@ async fn a_comment_carries_the_agent_that_this_computer_saw_and_not_the_one_it_c
                 credential: Some(credential.clone()),
                 workspace_id: "ws-sim".to_owned(),
                 mutation_id: Uuid::new_v4().to_string(),
-                mutation_type: "tasks.postComment".to_owned(),
+                mutation_type: "comments.post".to_owned(),
                 payload_json: serde_json::json!({
-                    "id": id, "taskId": task.id, "body": "Fixed", "via": "Claimed"
+                    "id": id, "subject":{"kind":"task","id":task.id}, "body": "Fixed", "via": "Claimed"
                 })
                 .to_string(),
                 wait: false,

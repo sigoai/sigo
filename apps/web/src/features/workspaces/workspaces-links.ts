@@ -27,6 +27,7 @@ function withoutWorkspaceContent(previous: Record<string, unknown>): Record<stri
     taskStatus: _taskStatus,
     taskView: _taskView,
     document: _document,
+    documentComment: _documentComment,
     design: _design,
     project: _project,
     tab: _tab,
@@ -55,6 +56,7 @@ export const workspaceBrowserSearchSchema = z.object({
   taskStatus: z.string().min(1).max(64).optional().catch(undefined),
   taskView: z.string().min(1).max(64).optional().catch(undefined),
   document: workspaceSearchId,
+  documentComment: workspaceSearchId,
   project: workspaceSearchId,
   sharedExplainer: z.uuid().optional().catch(undefined),
   tab: z.enum(["projects", "documents", "explainers"]).optional().catch(undefined),
@@ -63,7 +65,7 @@ export const workspaceBrowserSearchSchema = z.object({
 
 /** What an address shows of a Workspace. */
 export type LinkedWorkspaceResource = WorkspaceBrowserResource & {
-  /** The comment to go to, of a Task. */
+  /** The comment to go to on a Task or Document. */
   readonly commentId?: string | undefined;
 };
 
@@ -73,7 +75,12 @@ export function linkedWorkspaceResource(
   const entry = (["task", "document", "project", "design"] as const).find((kind) => search[kind]);
   const id = entry && search[entry];
   if (!entry || !id) return undefined;
-  const commentId = entry === "task" ? search.taskComment : undefined;
+  const commentId =
+    entry === "task"
+      ? search.taskComment
+      : entry === "document"
+        ? search.documentComment
+        : undefined;
   return { kind: entry, id, ...(commentId && { commentId }) };
 }
 
@@ -243,9 +250,17 @@ export function workspaceTabLink(
 export function documentLink(
   workspaceId: string,
   document: string | Parameters<typeof documentLinkReference>[0],
+  commentId?: string,
 ) {
   const id = typeof document === "string" ? document : documentLinkReference(document);
-  return workspaceResourceLink(workspaceId, { kind: "document", id });
+  const link = workspaceResourceLink(workspaceId, { kind: "document", id });
+  return {
+    ...link,
+    search: (previous: Record<string, unknown>) => ({
+      ...link.search(previous),
+      ...(commentId && { documentComment: commentId }),
+    }),
+  };
 }
 
 export function projectLink(

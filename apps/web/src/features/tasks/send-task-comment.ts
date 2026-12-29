@@ -1,9 +1,9 @@
-import { SyncMutationNotQueuedError, SyncUpgradeRequiredError } from "@sigo/sync-client";
 import {
-  editTaskCommentOptimistically,
-  postTaskCommentOptimistically,
-  taskCommentsCollectionDescriptor,
-} from "@sigo/tasks/client";
+  editCommentOptimistically,
+  postCommentOptimistically,
+  commentsCollectionDescriptor,
+} from "@sigo/comments/client";
+import { SyncMutationNotQueuedError, SyncUpgradeRequiredError } from "@sigo/sync-client";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
 import { useEffect, useEffectEvent } from "react";
 
@@ -33,22 +33,28 @@ export function sendTaskComment(
   session: WorkspaceSyncSession,
   drafts: TaskCommentDraftStore,
   author: TaskCommentAuthor,
-  { id, target, taskId, text }: SendingTaskComment,
+  { id, target, taskId, text, document, anchor }: SendingTaskComment,
   { resume = false } = {},
 ): void {
   const { kind, id: about } = readDraftTarget(target);
   const queueing = { resume, onQueued: () => drafts.sent(id) };
   const { confirmed } =
     kind === "comment"
-      ? editTaskCommentOptimistically(
+      ? editCommentOptimistically(
           session,
           { id: about, body: text },
           { mutationId: id, ...queueing },
         )
-      : postTaskCommentOptimistically(session, {
+      : postCommentOptimistically(session, {
           id,
-          taskId,
-          threadId: kind === "thread" ? about : undefined,
+          ...(kind === "thread"
+            ? {
+                subject: { kind: document ? ("document" as const) : ("task" as const), id: taskId },
+                threadId: about,
+              }
+            : anchor
+              ? { subject: { kind: "document" as const, id: taskId }, anchor }
+              : { subject: { kind: "task" as const, id: taskId } }),
           body: text,
           authorId: author.id,
           authorName: author.name,
@@ -61,6 +67,7 @@ export function sendTaskComment(
     if (["closed", "revoked"].includes(session.getStatus())) return;
     drafts.giveBack({
       mutationId: id,
+      anchor,
       target,
       taskId,
       text,
@@ -84,7 +91,7 @@ export function useUnfinishedTaskComments(
   // was posted can still be there. It goes when the comment of its name is known.
   const forgetPosted = useEffectEvent(async (from: WorkspaceSyncSession) => {
     for (const [target, { id }] of Object.entries(drafts.getState())) {
-      const isPosted = await from.findPartition(taskCommentsCollectionDescriptor, id);
+      const isPosted = await from.findPartition(commentsCollectionDescriptor, id);
       if (isPosted && drafts.getState()[target]?.id === id) drafts.discard(target);
     }
   });

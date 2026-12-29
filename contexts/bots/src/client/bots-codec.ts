@@ -61,6 +61,7 @@ export function decodeBotSummary(proto: ProtoBotSummary): BotSummary {
   return botSummarySchema.parse({
     id: proto.id,
     ownerConversationId: proto.ownerConversationId,
+    ownerConversationScope: proto.ownerConversationScope,
     environmentId: proto.environmentId,
     name: proto.name,
     preset: proto.preset,

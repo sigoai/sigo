@@ -39,7 +39,7 @@ date: 2026-12-29
 ### Choosing a Space
 
 - **The switcher opens a sheet**: `All Spaces`, then every Space under its computer. A tap narrows the list to it. The sheet says where something waits.
-- **What belongs to places is at the foot of the sheet**: `New Space`, `Computer`, and a gear for Settings.
+- **What belongs to places is at the foot of the sheet**: `New Space`, `Computer`, and a gear for Settings ([0236](./0236-settings-on-the-phone-have-the-pages-of-desktop.md)).
 - **With a Space chosen, the rows leave its name out, plain shells are listed too** under `Other terminals`, and `…` beside `+` holds what belongs to the Space: `Changes`, `Files`, `Rename…`, `Close Space…`. There is no page of a Space any more; `IOSSpaceDetail` is gone.
 
 ### Starting something
@@ -88,7 +88,7 @@ The phone is taken out for a minute, because something asks. So the question is 
 - **The newest sentence of an agent in the list** is not read by the phone today, but the computer can already give it: the question is in the Inbox entry, and what runs or was said last comes from the chat's `Watch` with one row, while the list is open ([ADR-0102](../../adr/0102-one-chat-state-computed-by-the-host.md)). Where it does not come, on a Remote machine or from an older computer, a row has only its first line. There is no placeholder.
 - **Whether the Mac is in use** has to be told by the computer. Until then the switch cannot be offered.
 - **iPad and iPhone Duo** are in [0235](./0235-wide-screens-put-the-list-beside-what-is-open.md).
-- **Pages of rows and settings** (Settings, a Routine, Changes, Models, Explainers) keep the gray ground with white cards. `Models`, `Explainers`, `Connectors` and the pages of the first run still have glass circles in their bar.
+- **Pages of rows** (a Routine, Changes, Explainers) keep the gray ground with white cards. `Explainers`, `Connectors` and the pages of the first run still have glass circles in their bar.
 - **Android** is drawn in the same change; the iPhone is built first.
 
 ## Superseded old decisions

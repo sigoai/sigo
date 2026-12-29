@@ -207,7 +207,6 @@ impl AlertSource {
             AlertSource::Decision(card) => card.to_string(),
             AlertSource::Task(task, name) => format!("task:{task}:{name}"),
             AlertSource::RoutineTurn(routine, turn) => format!("routine:{routine}:{turn}"),
-            AlertSource::RoutineOutput(routine, output) => format!("routine:{routine}:{output}"),
         }
     }
 }
@@ -334,6 +333,7 @@ mod tests {
                 next_run_at_ms: Some(42),
             }],
             push_alerts: Vec::new(),
+            reports: Vec::new(),
             live_activity: build_live_activity(&HashMap::new(), &[], &[]),
             degraded_connectors: Vec::new(),
             bot_turn_running: false,
@@ -368,6 +368,57 @@ mod tests {
         let alerts = build_alerts(&"env".parse().unwrap(), &bots, &[card], &[], &[]);
         let alert = RuntimeBotPushAlert::from(&alerts[0]);
         assert_eq!(alert.encode_to_vec(), b"\x0a\x12bot:env:bot1:card1\x12\x08question\x1a\x03env\x22\x04bot1\x2a\x04Iris\x32\x05card1\x38\x01\x42\x05task1\x48\x03\x52\x04Iris\x5a\x12#3 Why \xc2\xb7 question\x62\x05Check\x70\x2a");
+    }
+
+    #[test]
+    fn a_routine_delivery_shows_the_name_and_only_the_first_report_line() {
+        let bot = Bot {
+            id: "bot1".parse().unwrap(),
+            name: "Iris".to_owned(),
+            status: "active".to_owned(),
+            notifications_muted: false,
+        };
+        let bots = HashMap::from([(&bot.id, &bot)]);
+        let report = sigo_routines::PushableRoutineReport {
+            conversation_id: "conv_1".parse().unwrap(),
+            routine_id: "rtn_1".parse().unwrap(),
+            bot_id: bot.id.clone(),
+            turn_id: "turn_1".parse().unwrap(),
+            routine_name: "Morning brief".to_owned(),
+            report: "Three changes.\nDetails follow.".to_owned(),
+            is_failure: false,
+            created_at: 42,
+        };
+        let alerts = build_alerts(&"env".parse().unwrap(), &bots, &[], &[], &[report]);
+        let alert = RuntimeBotPushAlert::from(&alerts[0]);
+        assert_eq!(alert.card_id, "routine:rtn_1:turn_1");
+        assert_eq!(alert.message, "Morning brief");
+        assert_eq!(alert.tail, ["Three changes."]);
+    }
+
+    #[test]
+    fn a_routine_failure_reaches_the_owner_even_when_reports_are_muted() {
+        let bot = Bot {
+            id: "bot1".parse().unwrap(),
+            name: "Iris".to_owned(),
+            status: "active".to_owned(),
+            notifications_muted: true,
+        };
+        let bots = HashMap::from([(&bot.id, &bot)]);
+        let failure = sigo_routines::PushableRoutineReport {
+            conversation_id: "conv_1".parse().unwrap(),
+            routine_id: "rtn_1".parse().unwrap(),
+            bot_id: bot.id.clone(),
+            turn_id: "turn_2".parse().unwrap(),
+            routine_name: "Morning brief".to_owned(),
+            report: "Linear is unavailable. Open Connectors.".to_owned(),
+            is_failure: true,
+            created_at: 42,
+        };
+        let alerts = build_alerts(&"env".parse().unwrap(), &bots, &[], &[], &[failure]);
+        let alert = RuntimeBotPushAlert::from(&alerts[0]);
+        assert!(!alert.resolved);
+        assert_eq!(alert.tail, ["Linear is unavailable. Open Connectors."]);
     }
 
     struct Outside;

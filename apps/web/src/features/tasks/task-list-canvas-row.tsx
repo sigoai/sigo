@@ -1,3 +1,4 @@
+import type { SubjectUpdate } from "@sigo/comments/contract";
 import {
   resolveTaskStatus,
   type ManualOrderEdge,
@@ -7,11 +8,15 @@ import {
   type TaskPriority,
   type TaskRow,
   type TaskStatusRow,
-  type TaskUpdate,
 } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
+import { Link } from "@tanstack/react-router";
 import { memo } from "react";
 
+import { cn } from "../../ui/index.ts";
+import { DocumentIcon } from "../documents/document-icons.tsx";
+import { displayDocumentTitle } from "../documents/document-tree-model.ts";
+import { documentLink } from "../workspaces/workspaces-links.ts";
 import { TaskMoveMenuItems } from "./task-board-card-move-menu.tsx";
 import { ListDragRow, ListGroupDragNote, ListRowPlace } from "./task-list-drag-feedback.tsx";
 import { TaskListGroupHeader } from "./task-list-group-header.tsx";
@@ -23,10 +28,12 @@ import {
   type TaskListRowState,
 } from "./task-list-row-state.ts";
 import { TaskListRow, type TaskListRowProps } from "./task-list-row.tsx";
-import { taskNewsText } from "./task-news.tsx";
+import { taskNewsText, TaskNewsTime, TaskRowEnd, TaskRowTitle } from "./task-news.tsx";
 import type { TaskListMoveConfig, useTaskListMoves } from "./use-task-list-moves.ts";
 import type { useTaskListSelection } from "./use-task-list-selection.ts";
+import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
+type DocumentItem = Extract<VirtualListItem, { kind: "document" }>;
 type TaskItem = Extract<VirtualListItem, { kind: "task" }>;
 
 /** What every row of one list render shares. */
@@ -38,7 +45,7 @@ export interface TaskListRowView {
     readonly progressByParent: ReadonlyMap<string, SubTaskProgress>;
     readonly statusById: ReadonlyMap<string, TaskStatusRow>;
     readonly isProjectList: boolean;
-    readonly updates: ReadonlyMap<string, TaskUpdate>;
+    readonly updates: ReadonlyMap<string, SubjectUpdate>;
     readonly resolveActive: (selected: string | null) => ActiveTaskRow | null;
   };
   readonly actions: {
@@ -192,7 +199,7 @@ function TaskListHeaderRow({
   sortedSource,
   view,
 }: {
-  readonly item: Exclude<VirtualListItem, TaskItem>;
+  readonly item: Exclude<VirtualListItem, TaskItem | DocumentItem>;
   readonly columnId: string | undefined;
   readonly sortedSource: boolean;
   readonly view: TaskListRowView;
@@ -206,10 +213,9 @@ function TaskListHeaderRow({
         statuses={shared.statuses}
         onToggleClosed={actions.toggleClosedGroup}
         selection={
-          selection.enabled
+          selection.enabled && item.kind !== "updates-header"
             ? selection.groupToggle(
                 item.kind === "project-header" ||
-                  item.kind === "updates-header" ||
                   item.kind === "label-header" ||
                   item.kind === "property-header"
                   ? item.taskIds
@@ -274,13 +280,15 @@ export const TaskListCanvasRow = memo(function TaskListCanvasRow({
       }
       top={top}
       dimmed={refused}
-      {...(item.kind === "task" && {
+      {...((item.kind === "task" || item.kind === "document") && {
         onPointerMove: () => rowState.pointerMoved(id),
         onMouseEnter: () => rowState.pointerEntered(id),
       })}
     >
       {item.kind === "task" ? (
         <TaskListItemRow item={item} view={view} />
+      ) : item.kind === "document" ? (
+        <DocumentUpdate item={item} view={view} />
       ) : (
         <TaskListHeaderRow
           item={item}
@@ -292,3 +300,51 @@ export const TaskListCanvasRow = memo(function TaskListCanvasRow({
     </Place>
   );
 });
+
+function DocumentUpdate({
+  item,
+  view,
+}: {
+  readonly item: DocumentItem;
+  readonly view: TaskListRowView;
+}) {
+  const { document, update } = item;
+  const { shared, rowState, display } = view;
+  const { workspace } = useWorkspaceTasksSession();
+  const active = useIsActiveTaskRow(rowState, display.resolveActive, update.id);
+  const title = displayDocumentTitle(document.title);
+  const news = {
+    at: update.at,
+    text: taskNewsText(update.news, shared.memberNameById, undefined),
+    mentionsYou: update.mentionedAt !== null,
+  };
+  return (
+    <Link
+      {...documentLink(workspace.id, document.id, update.firstCommentId ?? undefined)}
+      aria-label={title + ", Document, " + news.text + (news.mentionsYou ? ", needs you" : "")}
+      data-slot="document-update"
+      onFocus={() => rowState.select(update.id)}
+      className={cn(
+        "flex h-9 items-center gap-2.5 rounded-row pr-3 pl-7 text-body text-fg no-underline outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
+        active ? "bg-fill-selected" : "hover:bg-fill-hover",
+      )}
+    >
+      <span aria-hidden="true" className={shared.canMutate ? "w-7 flex-none" : "w-4 flex-none"} />
+      <span aria-hidden="true" className="w-13 flex-none" />
+      <span
+        className={cn(
+          "grid flex-none place-items-center",
+          shared.canMutate ? "size-7" : "size-3.5",
+        )}
+      >
+        <DocumentIcon icon={document.icon} className="size-3.5 text-fg-muted" strokeWidth={1.5} />
+      </span>
+      <span className="flex min-w-6 flex-1 items-center gap-1.5 overflow-hidden text-body-lg">
+        <TaskRowTitle title={title} hasNews news={news} />
+      </span>
+      <TaskNewsTime news={news} now={shared.now} />
+      <span aria-hidden="true" className={shared.canMutate ? "w-6 flex-none" : "w-5 flex-none"} />
+      <TaskRowEnd news={news} now={shared.now} updatedAt={document.updatedAt} />
+    </Link>
+  );
+}
