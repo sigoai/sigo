@@ -139,7 +139,7 @@ impl Office {
     async fn read(&self) -> GetBotResponse {
         let request = GetBotRequest {
             bot_id: self.bot.clone(),
-            protocol_version: 5,
+            protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
         };
         self.client.get_bot(&request, options()).await.unwrap()
     }
