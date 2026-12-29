@@ -38,11 +38,11 @@ Manifest records (`docs/design/manifest.json`):
 | state=mention, platform=web | web | partial | 1 |
 | state=backlinks, platform=desktop | desktop | partial | 1 |
 | state=backlinks, platform=web | web | partial | 1 |
-| state=comments / suggestion, platform=desktop | desktop | not-started | 1 |
-| state=history, platform=desktop | desktop | implemented | 0 |
+| state=comments / suggestion, platform=desktop | desktop | not-started | 0 |
+| state=history, platform=desktop | desktop | implemented | 1 |
 | state=info, platform=desktop | desktop | partial | 1 |
-| state=comments / suggestion, platform=web | web | not-started | 1 |
-| state=history, platform=web | web | implemented | 0 |
+| state=comments / suggestion, platform=web | web | not-started | 0 |
+| state=history, platform=web | web | implemented | 1 |
 | state=info, platform=web | web | partial | 1 |
 | state=loading, platform=desktop, width=wide | desktop | not-started | 0 |
 | state=loading, platform=web | web | not-started | 0 |
