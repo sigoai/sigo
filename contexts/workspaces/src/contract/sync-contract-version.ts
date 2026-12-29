@@ -12,4 +12,4 @@ export const WORKSPACE_SYNC_CONTRACT_VERSION = 5;
  * The oldest version the Service still serves. Every version from here to the current one has a step in
  * `apps/server/src/workspace-sync-steps.ts`. It may rise once the published Desktop speaks a newer one.
  */
-export const WORKSPACE_SYNC_CONTRACT_OLDEST_VERSION = 5;
+export const WORKSPACE_SYNC_CONTRACT_OLDEST_VERSION = 4;
