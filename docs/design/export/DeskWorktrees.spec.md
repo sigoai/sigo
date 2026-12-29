@@ -3,7 +3,7 @@
 # Desktop · Worktree dialogs (DeskWorktrees)
 
 - Source: [DeskWorktrees.dc.html](../DeskWorktrees.dc.html)
-- Source hash: `sha256:d57e3e4143b7ed0a`
+- Source hash: `sha256:3197e4d4eb4bf7f9`
 - Page title: Desktop · Worktrees
 - Group: Desktop / Web
 - Preview size: 1440 × 900

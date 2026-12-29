@@ -28,7 +28,7 @@ date: 2026-12-29
 
 ### A picture in full
 
-- **On the desk it opens over the window, out of focus behind it** (rule M19), with one title row: its name, size, the place in its message, `Save`, `Remove…` and close. The arrow keys go to the others of the same message. It is fitted and never made larger than it is.
+- **On the desk it opens over the window, dimmed behind it** (rule M19), with one title row: its name, size, the place in its message, `Save`, `Remove…` and close. The arrow keys go to the others of the same message. It is fitted and never made larger than it is.
 - **On the phone it is the whole screen**, with `Save` and `Remove…` in reach of the thumb. A swipe goes to the others.
 - **`Remove…` asks once** (rule D10), because the bytes are gone for good. The message stays, with the tile `Removed by you`.
 

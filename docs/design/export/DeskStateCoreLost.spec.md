@@ -3,7 +3,7 @@
 # Desktop · Can't reach core (DeskStateCoreLost)
 
 - Source: [DeskStateCoreLost.dc.html](../DeskStateCoreLost.dc.html)
-- Source hash: `sha256:95412a587da8c1fd`
+- Source hash: `sha256:9a1879e71a208129`
 - Page title: Sigo workbench connection
 - Group: Desktop / Web
 - Preview size: 1440 × 900

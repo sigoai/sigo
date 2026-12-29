@@ -3,7 +3,7 @@
 # Desktop · New terminal (DeskNewTerminal)
 
 - Source: [DeskNewTerminal.dc.html](../DeskNewTerminal.dc.html)
-- Source hash: `sha256:ee4dec511b296d94`
+- Source hash: `sha256:e2e497220b829405`
 - Page title: Desktop · New terminal
 - Group: Desktop / Web
 - Preview size: 1440 × 900

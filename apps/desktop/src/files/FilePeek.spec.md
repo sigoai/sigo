@@ -9,7 +9,7 @@ Native macOS floating `FilePeek` viewer and pinned `PaneContent::File` pane ([Fi
 
 ## Structure
 
-- Transient floating dialog in the middle of the panes (`stage`), at most 832px wide with 32px around it (`bg-surface-popover`, `shadow-xl`, `rounded-(--radius-panel)`). The panes behind it are blurred by `DeskMainStage` (`behindFile`) and dimmed by `file-peek-scrim`; the tabs, the sidebar and the Files rail stay sharp and usable. The `sigo.pane` terminals never resize or unmount. A press outside closes it.
+- Transient floating dialog in the middle of the panes (`stage`), at most 832px wide with 32px around it (`bg-surface-popover`, `shadow-xl`, `rounded-(--radius-panel)`). The panes behind it are dimmed by `file-peek-scrim`; the tabs, the sidebar and the Files rail stay sharp and usable. The `sigo.pane` terminals never resize or unmount. A press outside closes it.
 - 56px header (`FilePeekHeader`) with the name and `+N −M` counts over the folder, segmented `File | Changes` (or `Preview | Source` for Markdown) tablist, `Open as pane` button, native `NSMenu` More actions, and `Close peek` (`Esc`).
 - Optional 28px status strip (`FileStatusStrip`) in the peek and in file panes for a deleted file, an offline computer, live agent writes, oversized truncation notice, or terminal link origin (`Opened from ... · Line N`).
 - Body (`FileBody`), shared by the peek and file panes, renders one of the views below, or a loading skeleton.

@@ -157,7 +157,7 @@ export function ChangesSheet({ target, close }: { target: ChangesTarget; close: 
         data-slot="changes-sheet"
         close={false}
         aria-describedby={undefined}
-        overlayClassName="bg-fill-scrim/40 backdrop-blur-sm [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none"
+        overlayClassName="bg-fill-scrim/40"
         className={cn(
           "top-14 bottom-11 mx-auto flex w-auto max-w-310 gap-0 overflow-hidden rounded-panel bg-surface-popover p-0",
           "max-sm:inset-x-4 max-sm:top-14 max-sm:bottom-11 max-sm:rounded-panel",

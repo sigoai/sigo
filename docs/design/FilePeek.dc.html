@@ -29,7 +29,7 @@ body{margin:0}
   </sc-if>
 
   <sc-if value="{{hasPeek}}" hint-placeholder-val="{{ true }}">
-  <!-- The panes behind the peek are out of focus (decision 0187): 8px blur and fill-scrim at 40%, only dimmed with Reduce transparency. The Files rail, the tabs and the sidebar stay sharp and in use. -->
+  <!-- The panes behind the peek are dimmed with fill-scrim at 40% (rule M19). The Files rail, the tabs and the sidebar stay sharp and in use. -->
   <div aria-hidden="true" style="{{veilStyle}}"></div>
   <!-- Peek: a transient sheet over the pane grid (decisions 0081, 0187). It never resizes a terminal. It holds keyboard focus while open: Esc, Space or a click outside closes it and focus returns to the terminal. One peek at a time. -->
   <section role="dialog" aria-modal="false" aria-label="{{file.name}} peek" style="{{peekStyle}}">
@@ -362,7 +362,7 @@ class Component extends DCLogic {
       // The agent that writes the file is working, so its row says so too
       paneProps: state === 'file' ? { claude: { status: 'active' } } : null,
       hasPeek: !isPane, hasFilePane: isPane,
-      veilStyle: 'position: absolute; z-index: 1; left: 264px; top: 52px; bottom: 8px; right: ' + stageRight + 'px; border-radius: var(--radius-card); background: color-mix(in oklch, transparent, var(--fill-scrim) 40%); backdrop-filter: blur(8px);',
+      veilStyle: 'position: absolute; z-index: 1; left: 264px; top: 52px; bottom: 8px; right: ' + stageRight + 'px; border-radius: var(--radius-card); background: color-mix(in oklch, transparent, var(--fill-scrim) 40%);',
       peekStyle: 'position: absolute; z-index: 3; top: 84px; bottom: 40px; left: ' + (264 + side) + 'px; right: ' + (stageRight + side) + 'px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-overlay); overflow: hidden;',
       hasTarget: wide && state === 'selection',
       file: { ...file, nameStyle: 'margin: 0; flex: none; font-size: 13px; line-height: 20px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (gone ? 'var(--fg-muted)' : 'var(--fg)') + ';' + (gone ? ' text-decoration: line-through;' : '') },
