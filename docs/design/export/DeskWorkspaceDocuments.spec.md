@@ -38,8 +38,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=mention, platform=web | web | partial | 1 |
 | state=backlinks, platform=desktop | desktop | partial | 1 |
 | state=backlinks, platform=web | web | partial | 1 |
-| state=comments / history / suggestion / info, platform=desktop | desktop | not-started | 0 |
-| state=comments / history / suggestion / info, platform=web | web | not-started | 0 |
+| state=comments / history / suggestion / info, platform=desktop | desktop | not-started | 1 |
+| state=comments / history / suggestion / info, platform=web | web | not-started | 1 |
 | state=loading, platform=desktop, width=wide | desktop | not-started | 0 |
 | state=loading, platform=web | web | not-started | 0 |
 | state=editing, width=narrow, platform=desktop | desktop | not-started | 0 |

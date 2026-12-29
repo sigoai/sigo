@@ -4,6 +4,7 @@ import { EditorContent, useEditor } from "@tiptap/react";
 
 import { Button, NoticeButton, NoticeCard } from "../../../ui/index.ts";
 import { withCollabBlockViews } from "../../documents/collab-block-views.tsx";
+import { previewContent, previewDecorations } from "./version-decorations.ts";
 import { versionAuthors, versionTime } from "./version-labels.ts";
 
 interface Access {
@@ -13,32 +14,47 @@ interface Access {
 
 function Snapshot({
   revision,
+  previous,
   serviceOrigin,
   getToken,
-}: Access & { readonly revision: CollabRevisionDetail }) {
+}: Access & {
+  readonly revision: CollabRevisionDetail;
+  readonly previous: CollabRevisionDetail | undefined;
+}) {
   const editor = useEditor({
     immediatelyRender: false,
     editable: false,
-    content: revision.body,
+    content: previewContent(revision),
     extensions: withCollabBlockViews(createCollabExtensions(), { serviceOrigin, getToken }),
-    editorProps: { attributes: { role: "document", "aria-label": "Version preview" } },
+    editorProps: {
+      decorations: previewDecorations(previous),
+      attributes: { role: "document", "aria-label": "Version preview" },
+    },
   });
-  return <EditorContent className="sigo-collab-editor pb-32" editor={editor} />;
+  return (
+    <EditorContent
+      className="sigo-collab-editor pb-32 [&_.ProseMirror>p]:[contain-intrinsic-height:auto_--spacing(6)] [&_.ProseMirror>p]:[content-visibility:auto]"
+      editor={editor}
+    />
+  );
 }
 
 export function VersionPreview({
   revision,
+  previous,
   failed,
   retry,
   back,
   ...access
 }: Access & {
   readonly revision: CollabRevisionDetail | undefined;
+  readonly previous: CollabRevisionDetail | undefined;
   readonly failed: boolean;
   readonly retry: () => void;
   readonly back: () => void;
 }) {
-  if (revision) return <Snapshot {...access} revision={revision} />;
+  if (revision)
+    return <Snapshot key={previous?.id} {...access} revision={revision} previous={previous} />;
   if (!failed) return <p role="status">Loading version...</p>;
   return (
     <div role="alert">

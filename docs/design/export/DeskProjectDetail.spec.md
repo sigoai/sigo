@@ -36,9 +36,9 @@ Manifest records (`docs/design/manifest.json`):
 | state=empty / document-menu, platform=web, width=wide | web | not-started | 0 |
 | state=overview, platform=desktop, width=small | desktop | not-started | 0 |
 | state=overview, platform=web, width=small | web | not-started | 0 |
-| state=menu / history-open / history, platform=desktop, width=wide | desktop | not-started | 0 |
+| state=menu / history-open / history, platform=desktop, width=wide | desktop | not-started | 1 |
 | state=history / history-open, platform=desktop, width=small | desktop | not-started | 0 |
-| state=menu / history-open / history, platform=web, width=wide | web | not-started | 0 |
+| state=menu / history-open / history, platform=web, width=wide | web | not-started | 1 |
 | state=history / history-open, platform=web, width=small | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskProjectDetail` into `docs/design/export/DeskProjectDetail/`, 2×, not committed):

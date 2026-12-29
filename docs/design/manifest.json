@@ -7628,7 +7628,17 @@
         "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
       },
       "fixture": "manual:verify-desktop",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "state": "history"
+          },
+          "what": "Shared version previews use the diff fills at 70% opacity at every width.",
+          "reason": "With the original fills, light text contrast falls below AA at 4.47:1 for additions and 4.38:1 for deletions. The diff foreground tokens stay unchanged.",
+          "ticket": "SIGO-1439"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -7694,7 +7704,17 @@
         "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
       },
       "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "state": "history"
+          },
+          "what": "Shared version previews use the diff fills at 70% opacity at every width.",
+          "reason": "With the original fills, light text contrast falls below AA at 4.47:1 for additions and 4.38:1 for deletions. The diff foreground tokens stay unchanged.",
+          "ticket": "SIGO-1439"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -12312,7 +12332,17 @@
       },
       "platform": "desktop",
       "target": {},
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "state": "history"
+          },
+          "what": "Shared version previews use the diff fills at 70% opacity at every width.",
+          "reason": "With the original fills, light text contrast falls below AA at 4.47:1 for additions and 4.38:1 for deletions. The diff foreground tokens stay unchanged.",
+          "ticket": "SIGO-1439"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -12322,7 +12352,17 @@
       },
       "platform": "web",
       "target": {},
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "state": "history"
+          },
+          "what": "Shared version previews use the diff fills at 70% opacity at every width.",
+          "reason": "With the original fills, light text contrast falls below AA at 4.47:1 for additions and 4.38:1 for deletions. The diff foreground tokens stay unchanged.",
+          "ticket": "SIGO-1439"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -17026,7 +17066,17 @@
       },
       "platform": "desktop",
       "target": {},
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "state": "history"
+          },
+          "what": "Shared version previews use the diff fills at 70% opacity at every width.",
+          "reason": "With the original fills, light text contrast falls below AA at 4.47:1 for additions and 4.38:1 for deletions. The diff foreground tokens stay unchanged.",
+          "ticket": "SIGO-1439"
+        }
+      ]
     },
     {
       "board": "DeskProjectDetail",
@@ -17145,7 +17195,17 @@
       },
       "platform": "web",
       "target": {},
-      "status": "not-started"
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "state": "history"
+          },
+          "what": "Shared version previews use the diff fills at 70% opacity at every width.",
+          "reason": "With the original fills, light text contrast falls below AA at 4.47:1 for additions and 4.38:1 for deletions. The diff foreground tokens stay unchanged.",
+          "ticket": "SIGO-1439"
+        }
+      ]
     },
     {
       "board": "DeskProjectDetail",

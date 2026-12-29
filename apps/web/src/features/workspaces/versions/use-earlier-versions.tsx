@@ -96,6 +96,21 @@ export function useEarlierVersions(
     retry: false,
     staleTime: 0,
   });
+  const versions = list.data?.pages.flatMap((p) => p.revisions) ?? [];
+  const index = versions.findIndex((v) => v.id === selected);
+  const previousId = index < 0 ? undefined : versions[index + 1]?.id;
+  const atBoundary = index >= 0 && !previousId && list.hasNextPage;
+  const { fetchNextPage, isFetching, isFetchNextPageError } = list;
+  useEffect(() => {
+    if (open && !isOffline && atBoundary && !isFetching && !isFetchNextPageError)
+      void fetchNextPage();
+  }, [open, isOffline, atBoundary, isFetching, isFetchNextPageError, fetchNextPage]);
+  const previous = useQuery({
+    queryKey: [...key, previousId],
+    queryFn: ({ signal }) => getCollabRevision({ ...api, signal, revisionId: previousId! }),
+    enabled: open && !isOffline && !!previousId,
+    retry: false,
+  });
   const detail = useQuery({
     queryKey: [...key, selected],
     queryFn: ({ signal }) => getCollabRevision({ ...api, signal, revisionId: selected! }),
@@ -148,21 +163,33 @@ export function useEarlierVersions(
   }
   const update =
     syncStatus === "upgrade-required" ||
-    [list.error, detail.error, restore.error].some(
+    [list.error, detail.error, previous.error, restore.error].some(
       (error) => error instanceof CollabRevisionError && error.status === 426,
     );
-  const versions = list.data?.pages.flatMap((p) => p.revisions) ?? [];
-  const version = detail.data;
+
+  const version = atBoundary || (previousId && !previous.data) ? undefined : detail.data;
   const error = !update && restore.error ? failure(restore.error, restore.variables.undo) : null;
   const preview =
     open && selected && !update ? (
       <VersionPreview
         key={selected}
         revision={version}
+        previous={previous.data}
         serviceOrigin={serviceOrigin}
         getToken={getAuthToken}
-        failed={detail.isError || isOffline}
-        retry={() => void detail.refetch()}
+        failed={
+          detail.isError ||
+          isOffline ||
+          (atBoundary && list.isFetchNextPageError) ||
+          previous.isError
+        }
+        retry={() => {
+          if (detail.isError) void detail.refetch();
+          if (atBoundary) void list.fetchNextPage();
+          if (previous.error instanceof CollabRevisionError && previous.error.status === 404)
+            void list.refetch();
+          else if (previous.isError) void previous.refetch();
+        }}
         back={() => choose(null)}
       />
     ) : null;
