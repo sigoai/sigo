@@ -80,7 +80,7 @@ pub(crate) use workspace_replica_wiring::new_workspace_replica_manager;
 mod tests {
     /// A new terminal record revision also raises the Environment protocol version (ADR-0095).
     /// Other incompatible changes can raise the protocol alone (ADR-0108). Version 10 changes the
-    /// Routine contract (ADR-0122) and version 11 adds Attachments (ADR-0123). Terminal records stay
+    /// Routine contract (ADR-0122) and version 11 adds Attachments (ADR-0124). Terminal records stay
     /// at revision 10.
     #[test]
     fn terminal_records_revision_moves_with_the_environment_protocol() {

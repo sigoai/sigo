@@ -179,7 +179,7 @@ pub enum ResolvedBrainTarget {
 }
 
 impl ResolvedBrainTarget {
-    /// The one place that says whether the model of a Bot sees images (ADR-0123).
+    /// The one place that says whether the model of a Bot sees images (ADR-0124).
     pub(crate) fn sees_images(&self) -> bool {
         match self {
             Self::HttpApi { sees_images, .. } => *sees_images,

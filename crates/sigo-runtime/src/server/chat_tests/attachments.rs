@@ -1,5 +1,5 @@
 //! An image goes from a client of `sigo.bots.v1` to the conversation, the disk and the model
-//! (SIGO-1490, ADR-0123).
+//! (SIGO-1490, ADR-0124).
 
 use std::os::unix::fs::PermissionsExt;
 

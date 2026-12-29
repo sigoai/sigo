@@ -1,7 +1,7 @@
 //! What the first bytes of an image say. Nothing here decodes one.
 //!
 //! The Chat view and the Bots context both take these four formats and nothing else (ADR-0027,
-//! ADR-0123).
+//! ADR-0124).
 
 /// The image formats that Sigo takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

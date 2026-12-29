@@ -20,7 +20,7 @@ Sigo Bots treat model access as orthogonal to the runtime environment: users can
 
 Each launch starts in a new private empty directory and keeps the login home. Claude Code keeps another sign-in for each value of `CLAUDE_CONFIG_DIR`, so Sigo passes the variable only when the owner set it. Sigo consumes a resume cursor before the CLI can change the session and saves the next cursor only after a successful step. The new cursor hash invalidates sessions created before these restrictions. CLI text stays private until the turn finishes. An unexpected tool event ends the turn, stops the process group and discards the answer and stderr. The Bot conversation continues to support all three adapters.
 
-Sigo writes the prompt of a turn as one text, on a fresh session and on a resume alike, and hands it over in the form each CLI reads (amended by SIGO-1488, [ADR-0123](./0123-a-bot-conversation-takes-images-and-files.md)):
+Sigo writes the prompt of a turn as one text, on a fresh session and on a resume alike, and hands it over in the form each CLI reads (amended by SIGO-1488, [ADR-0124](./0124-a-bot-conversation-takes-images-and-files.md)):
 
 | CLI         | How it gets the prompt                                                                                   |
 | ----------- | -------------------------------------------------------------------------------------------------------- |

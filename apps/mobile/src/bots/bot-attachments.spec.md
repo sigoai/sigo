@@ -5,7 +5,7 @@ component: apps/mobile/src/bots/bot-attachments.tsx#BotAttachments
 
 # BotAttachments (phone and tablet)
 
-The images and files of one message with a Bot, in a Bot conversation, the conversation of a Routine and an Outside conversation. Boards [BotAttachments](../../../../docs/design/BotAttachments.dc.html) and `pictureOpen` of [IOSBotChat](../../../../docs/design/IOSBotChat.dc.html), [decision 0237](../../../../docs/design/decisions/0237-images-and-files-stand-with-their-message.md), [ADR-0123](../../../../docs/adr/0123-a-bot-conversation-takes-images-and-files.md).
+The images and files of one message with a Bot, in a Bot conversation, the conversation of a Routine and an Outside conversation. Boards [BotAttachments](../../../../docs/design/BotAttachments.dc.html) and `pictureOpen` of [IOSBotChat](../../../../docs/design/IOSBotChat.dc.html), [decision 0237](../../../../docs/design/decisions/0237-images-and-files-stand-with-their-message.md), [ADR-0124](../../../../docs/adr/0124-a-bot-conversation-takes-images-and-files.md).
 
 ## Structure
 

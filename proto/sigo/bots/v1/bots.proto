@@ -28,7 +28,7 @@ service BotsService {
     option (sigo.rpc.v1.person_only) = true;
     option (sigo.rpc.v1.requires_remote_write) = true;
   }
-  // Stores the bytes of one Attachment (ADR-0123). A new one is staged until `SendBotMessage` names it.
+  // Stores the bytes of one Attachment (ADR-0124). A new one is staged until `SendBotMessage` names it.
   rpc PutBotAttachment(PutBotAttachmentRequest) returns (PutBotAttachmentResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
     option (sigo.rpc.v1.person_only) = true;

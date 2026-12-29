@@ -3,7 +3,7 @@
 # Component · BotAttachments the images and files of a message (BotAttachments)
 
 - Source: [BotAttachments.dc.html](../BotAttachments.dc.html)
-- Source hash: `sha256:1e90d66cc97d6767`
+- Source hash: `sha256:0fe42f801de2da8b`
 - Page title: Component · Attachments of a message
 - Group: Shared components
 - Preview size: 680 × 640

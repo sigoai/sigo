@@ -71,23 +71,38 @@ test("sidebar rendered: a new Space opens the folded computer it is made on", as
   expect(app.shows("label:Last action: createSpace local")).toBe(true);
 });
 
-test("sidebar rendered: a device that waits has the red dot on the account", async () => {
+test("sidebar rendered: a device that waits has the red dot on Settings", async () => {
   const app = await openSidebar();
-  expect(app.shows("id:sidebar-account-notice")).toBe(false);
+  expect(app.shows("id:sidebar-settings-notice")).toBe(false);
   await app.press("id:fixture-device");
-  await app.waitFor("id:sidebar-account-notice");
+  await app.waitFor("id:sidebar-settings-notice");
   expect(app.shows("label:A device waits for approval")).toBe(true);
+  await app.press("id:sidebar-settings");
+  await app.waitFor("label:Last action: openSettings devices");
 });
 
-test("sidebar rendered: Workspaces has the red dot while somebody who mentioned you waits", async () => {
+test("sidebar rendered: Tasks has the red dot while somebody who mentioned you waits", async () => {
   const app = await openSidebar();
-  expect(app.shows("id:sidebar-workspaces-dot")).toBe(false);
+  expect(app.shows("id:sidebar-tasks-dot")).toBe(false);
   await app.press("id:fixture-mention");
-  await app.waitFor("id:sidebar-workspaces-dot");
-  expect(app.shows("label:Workspaces, someone waits for you")).toBe(true);
-  expect(app.shows("id:sidebar-explainers-dot")).toBe(false);
+  await app.waitFor("id:sidebar-tasks-dot");
+  expect(app.shows("label:Tasks, someone waits for you")).toBe(true);
   await app.press("id:fixture-mention");
-  await app.waitUntil(() => !app.shows("id:sidebar-workspaces-dot"));
+  await app.waitUntil(() => !app.shows("id:sidebar-tasks-dot"));
+});
+
+test("sidebar rendered: the foot has Tasks and Settings and says nothing about the person", async () => {
+  const app = await openSidebar();
+  expect(app.shows("id:sidebar-sign-in")).toBe(false);
+  await app.press("id:sidebar-tasks");
+  await app.waitFor("label:Last action: openPage workspaces /?workspaces=ws-personal Workspaces");
+  await app.press("id:sidebar-settings");
+  await app.waitFor("label:Last action: openSettings undefined");
+  const foot = app.layout("id:sidebar-footer");
+  const tasks = app.layout("id:sidebar-tasks");
+  const settings = app.layout("id:sidebar-settings");
+  if (!foot || !tasks || !settings) throw new Error("The foot is not laid out.");
+  expect(tasks.x - foot.x).toBe(foot.x + foot.width - settings.x - settings.width);
 });
 
 const lastAction = (what: string) => `label:Last action: ${what}`;

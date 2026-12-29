@@ -315,13 +315,13 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
     });
     await expect.poll(unread).toEqual([]);
 
-    // An agent that mentions its person lights Workspaces, and a card on its page leads there.
+    // An agent that mentions its person lights Tasks, and a card on its page leads there.
     const pulled = await service.pull({ sinceSeq: 0 });
     if (pulled.mode !== "snapshot") throw new Error("Expected a snapshot.");
     const written = pulled.collections.find(({ collection }) => collection === "comments");
     const { authorId } = z.object({ authorId: z.string() }).parse(written?.items[0]);
     const you = `[@You](sigo://member/${authorId})`;
-    const dot = "sidebar-workspaces-dot";
+    const dot = "sidebar-tasks-dot";
     const dotIsGone = () =>
       expect
         .poll(() => client.call("test.ui.visibleIds", {}).then((ids) => JSON.stringify(ids)))

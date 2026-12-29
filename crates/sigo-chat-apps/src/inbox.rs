@@ -96,7 +96,7 @@ pub(crate) struct Words {
 }
 
 /// A picture or a file of a message, as the chat app keeps it. The bytes are never stored here: this
-/// is what it takes to ask for them, also after a restart (ADR-0123).
+/// is what it takes to ask for them, also after a restart (ADR-0124).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct SentFile {

@@ -1,4 +1,4 @@
-//! Images and files that come with the messages of a Bot's conversations (ADR-0123).
+//! Images and files that come with the messages of a Bot's conversations (ADR-0124).
 
 mod error;
 mod picture;

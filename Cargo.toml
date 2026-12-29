@@ -92,7 +92,7 @@ hex = "0.4"
 html5ever = "0.40"
 http = "1"
 js-sys = "0.3"
-# Decodes what people send a Bot: these four formats and nothing else (ADR-0123).
+# Decodes what people send a Bot: these four formats and nothing else (ADR-0124).
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 imara-diff = { version = "0.2", default-features = false }
 libc = "0.2"

@@ -57,7 +57,7 @@ export interface CuratedModelDefinition {
   readonly displayName: string;
   readonly contextWindow: number;
   readonly maxTokens: number;
-  /** As the vendor documents it. A model with no word about images does not see them (ADR-0123). */
+  /** As the vendor documents it. A model with no word about images does not see them (ADR-0124). */
   readonly seesImages: boolean;
   readonly recommended: boolean;
   readonly priceSummary?: string | undefined;

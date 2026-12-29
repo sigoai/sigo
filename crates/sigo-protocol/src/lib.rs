@@ -278,7 +278,7 @@ pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminals.v1.TerminalService/Re
 /// - 8: Tasks and Attempts have their own service, and terminals carry the Task Assignee (ADR-0114).
 /// - 9: a Bot has a chat account on each chat app, connected with that app's credential (ADR-0119).
 /// - 10: Routines share their Bot model and have no model selection of their own (ADR-0122).
-/// - 11: messages in Bot conversations carry Attachments (ADR-0123).
+/// - 11: messages in Bot conversations carry Attachments (ADR-0124).
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[11];
 
 /// Live Bot conversations and sealed read snapshots (contexts/bots/src/contract/core-schemas.ts).

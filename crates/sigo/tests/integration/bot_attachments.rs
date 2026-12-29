@@ -1,4 +1,4 @@
-//! The real `sigo` reads pictures in a program of its own (SIGO-1490, ADR-0123).
+//! The real `sigo` reads pictures in a program of its own (SIGO-1490, ADR-0124).
 
 use std::time::Duration;
 

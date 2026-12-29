@@ -114,7 +114,7 @@ Atomic compaction checkpoint per conversation. `bot_conversation_items` is **nev
 
 ### 2.6 `bot_attachments`
 
-Migration 36 adds the records of Attachments ([ADR-0123](./adr/0123-a-bot-conversation-takes-images-and-files.md)). The bytes are files under `<state_dir>/bots/<botId>/attachments/`, named by the id, and never in SQLite.
+Migration 36 adds the records of Attachments ([ADR-0124](./adr/0124-a-bot-conversation-takes-images-and-files.md)). The bytes are files under `<state_dir>/bots/<botId>/attachments/`, named by the id, and never in SQLite.
 
 - **The id is derived** from the conversation, the operation and the position. The same upload again finds its record and stores nothing new. The same operation with other bytes is refused.
 - **Staged** means that `item_id` and `position` are `NULL`: the bytes are stored and no message has them yet. A staged Attachment is deleted 24 hours after it was stored, with the next one that arrives or with the next start.
