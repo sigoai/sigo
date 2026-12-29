@@ -11,7 +11,7 @@ const PERMISSIONS: [(&str, &[&str]); 11] = [
     ),
     (WHOLE_GROUP, &["im:message.group_msg:readonly"]),
     (
-        "im:message:readonly",
+        READ_MESSAGES,
         &["im:message", "im:message.history:readonly"],
     ),
     ("im:message:send_as_bot", &["im:message", "im:message:send"]),
@@ -34,6 +34,9 @@ const PERMISSIONS: [(&str, &[&str]); 11] = [
 
 /// Without it the Bot works, and every message in a group needs a mention.
 const WHOLE_GROUP: &str = "im:message.group_msg";
+
+/// Without it the Bot reads no message that somebody quotes.
+pub(super) const READ_MESSAGES: &str = "im:message:readonly";
 
 /// Without it the Bot gets no picture and no file.
 pub(super) const FILES: &str = "im:resource";

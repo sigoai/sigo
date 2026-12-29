@@ -123,6 +123,7 @@ pub enum SkippedReason {
     NotDownloaded,
     NotPermitted,
     NotSaved,
+    NoRoom,
 }
 
 /// What the model of one request gets of the images of a message.
@@ -219,6 +220,7 @@ impl SkippedAttachment {
             SkippedReason::NotDownloaded => "it could not be downloaded",
             SkippedReason::NotPermitted => "the chat app does not let you read it",
             SkippedReason::NotSaved => "it could not be saved",
+            SkippedReason::NoRoom => "the computer is out of space",
         };
         let name = spoken(&self.name);
         format!("[Sigo: an attachment \"{name}\" of this message did not arrive: {why}.]")

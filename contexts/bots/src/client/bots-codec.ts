@@ -130,6 +130,7 @@ const SKIPPED_REASONS: Record<SkippedBotAttachmentReason, string | undefined> = 
   [SkippedBotAttachmentReason.NOT_DOWNLOADED]: "not_downloaded",
   [SkippedBotAttachmentReason.NOT_PERMITTED]: "not_permitted",
   [SkippedBotAttachmentReason.NOT_SAVED]: "not_saved",
+  [SkippedBotAttachmentReason.NO_ROOM]: "no_room",
   [SkippedBotAttachmentReason.UNSPECIFIED]: undefined,
 };
 

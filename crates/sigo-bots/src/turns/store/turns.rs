@@ -46,6 +46,18 @@ pub(super) fn shared_slots(conn: &Connection, bot: &BotId) -> Result<u32, StoreE
 
 /// A steered operation owns an item but no second turn. Keep operation IDs private and
 /// distinguish equal operations in different conversations, including after restart.
+/// See [`TurnStore::insert_unanswered_message`].
+pub(crate) struct UnansweredMessage {
+    pub bot: BotId,
+    pub conversation: ConversationId,
+    pub operation: OperationId,
+    pub turn: TurnId,
+    pub source: crate::MessageSource,
+    pub speaker: Option<String>,
+    pub skipped: Vec<crate::SkippedAttachment>,
+    pub now_ms: i64,
+}
+
 fn message_id(
     conversation: &ConversationId,
     op: &OperationId,
@@ -366,6 +378,77 @@ impl TurnStore {
                 )
                 .optional()
                 .map_err(StoreError::from)
+            })
+            .await
+    }
+
+    /// Adds a message that no model is asked about: nothing of it arrived, and the owner has to see why.
+    /// Its turn is over from the start. `None` when it is there already, or the conversation is not.
+    pub(crate) async fn insert_unanswered_message(
+        &self,
+        message: UnansweredMessage,
+    ) -> Result<Option<BotConversationItem>, StoreError> {
+        self.sqlite
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                let UnansweredMessage {
+                    bot,
+                    conversation,
+                    operation,
+                    turn,
+                    source,
+                    speaker,
+                    skipped,
+                    now_ms,
+                } = message;
+                let is_open: bool = tx.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM bot_conversations
+                         WHERE id = ?1 AND bot_id = ?2 AND ended = 0)
+                     AND NOT EXISTS (SELECT 1 FROM bot_turns
+                         WHERE conversation_id = ?1 AND operation_id = ?3)",
+                    [conversation.as_str(), bot.as_str(), operation.as_str()],
+                    |row| row.get(0),
+                )?;
+                if !is_open {
+                    return Ok(None);
+                }
+                tx.execute(
+                    "INSERT INTO bot_turns (id, bot_id, conversation_id, operation_id, kind, status,
+                         tainted, started_at, finished_at, steering_count, prompt_text, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, 'user', 'done', 0, ?5, ?5, 0, '', ?5)",
+                    params![
+                        turn.as_str(),
+                        bot.as_str(),
+                        conversation.as_str(),
+                        operation.as_str(),
+                        now_ms,
+                    ],
+                )?;
+                let names: Vec<_> = skipped.iter().map(|one| one.name.as_str()).collect();
+                let preview = truncate_preview(&names.join(", "), 160);
+                let mut payload = serde_json::json!({
+                    "kind": "user_message",
+                    "turnId": turn,
+                    "text": "",
+                    "source": source,
+                    "skippedAttachments": skipped,
+                });
+                if let (Some(speaker), Some(fields)) = (speaker, payload.as_object_mut()) {
+                    fields.insert("speaker".to_owned(), Value::String(speaker));
+                }
+                let (item, _) = append_item_with_id_tx(
+                    &tx,
+                    &bot,
+                    "user_message",
+                    Some(&turn),
+                    &payload,
+                    now_ms,
+                    Some(&preview),
+                    true,
+                    &message_id(&conversation, &operation)?,
+                )?;
+                tx.commit()?;
+                Ok(Some(item))
             })
             .await
     }

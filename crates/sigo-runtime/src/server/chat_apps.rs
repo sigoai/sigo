@@ -10,7 +10,8 @@ use sigo_bots::{
 use sigo_chat_apps::{
     Admission, Answer, App, ArrivedFile, Attached, ChatApps, Clients, DirectReply, DirectSource,
     Error, FailureCause, GroupAccess, GroupHost, GroupReply, GroupRequest, GroupTurn, Host, Lark,
-    Proposal, Question, QuestionKind, QuestionState, SkipReason, Telegram, TurnFailure, Withdrawn,
+    NothingArrived, Proposal, Question, QuestionKind, QuestionState, SkipReason, Skipped, Telegram,
+    TurnFailure, Withdrawn,
 };
 use sigo_service_client::RuntimeRelay;
 use sigo_types::id::ConversationId;
@@ -69,8 +70,14 @@ fn outside_error(error: OutsideError) -> Error {
 }
 
 fn message_attachments(attached: Attached) -> MessageAttachments {
-    let skipped = attached
-        .skipped
+    MessageAttachments {
+        ids: attached.kept,
+        skipped: skipped_attachments(attached.skipped),
+    }
+}
+
+fn skipped_attachments(skipped: Vec<Skipped>) -> Vec<SkippedAttachment> {
+    skipped
         .into_iter()
         .map(|skipped| SkippedAttachment {
             name: skipped.name,
@@ -78,15 +85,15 @@ fn message_attachments(attached: Attached) -> MessageAttachments {
                 SkipReason::NotAccepted => SkippedReason::NotAccepted,
                 SkipReason::TooLarge => SkippedReason::TooLarge,
                 SkipReason::TooMany => SkippedReason::TooMany,
-                SkipReason::NotPermitted { .. } => SkippedReason::NotPermitted,
+                SkipReason::NotPermitted { .. } | SkipReason::QuoteNotPermitted { .. } => {
+                    SkippedReason::NotPermitted
+                }
                 SkipReason::NotDownloaded => SkippedReason::NotDownloaded,
                 SkipReason::NotSaved => SkippedReason::NotSaved,
+                SkipReason::NoRoom => SkippedReason::NoRoom,
             },
-        });
-    MessageAttachments {
-        ids: attached.kept,
-        skipped: skipped.collect(),
-    }
+        })
+        .collect()
 }
 
 fn group_reply(reply: OutsideReply) -> GroupReply {
@@ -364,6 +371,26 @@ impl Host for Ports {
 
     fn acquire_lease(&self) -> Box<dyn Send + Sync> {
         Box::new(self.activity.acquire_lease())
+    }
+
+    fn show_nothing_arrived<'a>(
+        &'a self,
+        message: NothingArrived<'a>,
+    ) -> BoxFuture<'a, Result<(), DomainError>> {
+        Box::pin(async move {
+            let bots = self.bots.as_ref().ok_or_else(missing_bots)?;
+            let messages = bots.turns.owner_messages();
+            messages
+                .show_nothing_arrived(
+                    message.bot,
+                    message.conversation,
+                    &message.operation,
+                    message.app.label(),
+                    message.speaker,
+                    skipped_attachments(message.skipped),
+                )
+                .await
+        })
     }
 
     fn routine_report(

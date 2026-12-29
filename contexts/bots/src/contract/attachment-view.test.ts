@@ -113,7 +113,8 @@ test("each skipped attachment says why, and those over the limit are counted onc
       { name: "", reason: "not_downloaded" },
       { name: "b.png", reason: "too_many" },
       { name: "c.png", reason: "not_permitted" },
-      { name: "e.png", reason: "not_saved" },
+      { name: "d.png", reason: "not_saved" },
+      { name: "e.png", reason: "no_room" },
     ],
     { botName: "Iris", computerName: "Mac mini", chatApp: "Lark" },
   );
@@ -124,6 +125,7 @@ test("each skipped attachment says why, and those over the limit are counted onc
     { name: "safari-trace.zip", text: "was not added. It is over 20 MB." },
     { name: "One attachment", text: "was not added. Lark did not send it." },
     { name: "c.png", text: "was not added. Lark does not let Iris read it." },
+    { name: "d.png", text: "was not added. It could not be saved on Mac mini. Send it again." },
     { name: "e.png", text: "was not added. Mac mini is out of space." },
     { name: "2 more", text: "were not added. A message takes up to 10 attachments." },
   ]);

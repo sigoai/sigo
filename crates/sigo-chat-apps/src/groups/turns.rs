@@ -48,10 +48,10 @@ impl Context {
             return Ok(());
         };
         // In a thread Lark names its first message as the quoted one of every other. The Bot knows
-        // that one, unless the conversation begins now.
+        // that one, unless the conversation begins now. Any other was quoted on purpose.
         let quotes = message.quotes.as_ref().filter(|quotes| {
             let top = message.thread.as_ref().map(AsRef::as_ref);
-            opened.begins || asked.mentioned && top != Some(quotes.as_ref())
+            opened.begins || top != Some(quotes.as_ref())
         });
         let brought = Brought {
             chat: &message.chat,
@@ -79,6 +79,15 @@ impl Context {
                 Some(missing) => self.tell_group(connection, group, asked, &missing).await,
                 None => Ok(()),
             };
+        }
+        if missing.is_some() {
+            let said = message.speaker.as_deref();
+            let speaker = self
+                .speaker(connection, &message.chat, asked.from, said)
+                .await;
+            let thread = Some(&opened.thread);
+            self.show_in_sigo(connection, thread, &operation, Some(&speaker), attached)
+                .await;
         }
         self.end_without_turn(connection, group, asked, missing, now)
             .await

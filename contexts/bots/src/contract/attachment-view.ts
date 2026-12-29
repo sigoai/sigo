@@ -123,10 +123,7 @@ const COMPUTERS: Readonly<Record<string, string>> = {
 };
 const inSentence = (computer: string): string => COMPUTERS[computer] ?? computer;
 
-/**
- * For `attachment_no_room`, and for the note of a chat app about what was not saved, which does not say more: a full
- * disk is the one cause that the owner can end.
- */
+/** A full disk is the one cause that the owner can end, so nothing else is called that. */
 export function outOfSpace(computerName: string): string {
   const name = computerName === "Cloud computer" ? "The Cloud computer" : computerName;
   return `${name} is out of space.`;
@@ -205,6 +202,8 @@ function skippedReason(
     case "not_permitted":
       return `${chatApp} does not let ${botName} read it.`;
     case "not_saved":
+      return `It could not be saved on ${inSentence(computerName)}. Send it again.`;
+    case "no_room":
       return outOfSpace(computerName);
   }
 }

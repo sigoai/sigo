@@ -182,6 +182,7 @@ impl From<SkippedAttachment> for wire::SkippedBotAttachment {
             SkippedReason::NotDownloaded => Reason::NotDownloaded,
             SkippedReason::NotPermitted => Reason::NotPermitted,
             SkippedReason::NotSaved => Reason::NotSaved,
+            SkippedReason::NoRoom => Reason::NoRoom,
         };
         Self {
             name: value.name,

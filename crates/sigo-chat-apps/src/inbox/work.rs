@@ -307,6 +307,14 @@ impl Context {
             && words.text.trim().is_empty()
         {
             // Nothing is left that a turn could answer.
+            self.show_in_sigo(
+                connection,
+                conversation.as_ref(),
+                &operation,
+                None,
+                attached,
+            )
+            .await;
             return self
                 .answer_line(connection, event, &owner.chat, missing)
                 .await;

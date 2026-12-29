@@ -67,6 +67,7 @@ fn with_earlier_tables(dir: &std::path::Path) -> Connection {
     let path = dir.join("bots.sqlite");
     let mut db = open_writer(&path, &StoreConfig::default()).unwrap();
     for table in [
+        "group_files",
         "routine_reports",
         "pairing_guesses",
         "working_cards",

@@ -67,6 +67,7 @@ export const SKIPPED_ATTACHMENT_REASONS = [
   "not_downloaded",
   "not_permitted",
   "not_saved",
+  "no_room",
 ] as const;
 
 /** What came with a message and was not taken. It has no id and no bytes. */

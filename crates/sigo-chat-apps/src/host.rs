@@ -33,6 +33,18 @@ pub struct Attached {
     pub skipped: Vec<Skipped>,
 }
 
+/// A message of which nothing reached the Bot, and that has no words either.
+pub struct NothingArrived<'a> {
+    pub bot: &'a BotId,
+    pub app: App,
+    /// The Main one when it is absent.
+    pub conversation: Option<&'a ConversationId>,
+    pub operation: OperationId,
+    /// Who sent it, in a group.
+    pub speaker: Option<&'a str>,
+    pub skipped: Vec<Skipped>,
+}
+
 /// A picture or a file that did not reach the Bot.
 #[derive(Debug)]
 pub struct Skipped {
@@ -51,13 +63,24 @@ pub enum SkipReason {
     NotPermitted {
         permission: &'static str,
     },
+    /// The same for a message that this one quotes.
+    QuoteNotPermitted {
+        permission: &'static str,
+    },
     NotSaved,
+    /// The disk is full.
+    NoRoom,
 }
 
 pub trait Host: GroupHost + Send + Sync {
     /// An error says nothing about the Bot. Only `false` means that it is gone.
     fn bot_exists<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Result<bool>>;
     fn acquire_lease(&self) -> Box<dyn Send + Sync>;
+    /// Shows the owner in Sigo what did not arrive and why. The Bot is not asked anything.
+    fn show_nothing_arrived<'a>(
+        &'a self,
+        message: NothingArrived<'a>,
+    ) -> BoxFuture<'a, std::result::Result<(), DomainError>>;
     fn changed(&self);
     fn answer<'a>(
         &'a self,

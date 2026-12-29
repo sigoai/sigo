@@ -7,10 +7,11 @@ use sigo_types::id::{BotId, ConversationId, DecisionCardId, OperationId, TurnId}
 use tokio::sync::broadcast;
 
 use super::messaging::Said;
+use super::store::UnansweredMessage;
 use super::{Overheard, TurnEngine};
 use super::{TurnCommandError, messaging::MessageTarget};
 use crate::OutsideAccess;
-use crate::attachments::{Attachment, MessageAttachments, StageAttachment};
+use crate::attachments::{Attachment, MessageAttachments, SkippedAttachment, StageAttachment};
 
 #[derive(Debug, thiserror::Error)]
 pub enum OutsideError {
@@ -410,6 +411,55 @@ impl OwnerMessages {
             .stage_attachment(bot, conversation, new)
             .await
             .map_err(IntoDomainError::into_domain_error)
+    }
+
+    /// Shows the owner a message of which nothing arrived, with the reasons. The Bot is not asked
+    /// anything, and reads of it with the next message. Without `conversation` it is the Main one.
+    /// `speaker` is who sent it to an Outside conversation, and `app` the name of the chat app.
+    pub async fn show_nothing_arrived(
+        &self,
+        bot: &BotId,
+        conversation: Option<&ConversationId>,
+        operation: &OperationId,
+        app: &str,
+        speaker: Option<&str>,
+        skipped: Vec<SkippedAttachment>,
+    ) -> Result<(), DomainError> {
+        let shown = async {
+            let core = &self.0.core;
+            let summary = core.bot_store.get_bot(bot).await?;
+            let summary = summary.ok_or(TurnCommandError::BotNotFound)?;
+            let conversation = conversation.unwrap_or(&summary.owner_conversation_id);
+            let label = match speaker {
+                Some(_) => core.turn_store.outside_source(bot, conversation).await?,
+                None => None,
+            };
+            let source = match label {
+                Some(label) => MessageSource::Untrusted { label },
+                None => MessageSource::ChatAccount {
+                    label: app.to_owned(),
+                },
+            };
+            let message = UnansweredMessage {
+                bot: bot.clone(),
+                conversation: conversation.clone(),
+                // The operation itself stays free: a turn that is found by it owes a reply.
+                operation: format!("{operation}:nothing-arrived").parse()?,
+                turn: format!("turn_{}", super::short_hex_12()).parse()?,
+                source,
+                speaker: speaker.map(ToOwned::to_owned),
+                skipped,
+                now_ms: core.now_ms(),
+            };
+            let item = core.turn_store.insert_unanswered_message(message).await?;
+            if let Some(item) = item {
+                core.emit_changed_items(&[item]).await;
+            }
+            Ok(())
+        };
+        shown
+            .await
+            .map_err(|error: TurnCommandError| error.into_domain_error())
     }
 
     /// The owner quoted a report sent to their direct chat. This is an owner

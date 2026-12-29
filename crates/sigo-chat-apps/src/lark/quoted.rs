@@ -9,12 +9,13 @@ use super::{
     Session,
     api::{self, Failure},
     inbound,
-    message::MESSAGES,
+    message::{MESSAGES, is_gone},
+    setup::READ_MESSAGES,
 };
 use crate::{
-    Error, Result,
+    Error, Result, SkipReason,
     ids::{ChatId, MessageId},
-    inbox::SentFile,
+    platform::QuotedFiles,
 };
 
 /// How long the message may take before the turn begins without it.
@@ -27,15 +28,16 @@ impl Session {
     }
 
     /// The pictures and files of a message of this chat.
-    pub(crate) async fn files_of(
-        &self,
-        chat: &ChatId,
-        message: &MessageId,
-    ) -> Result<Vec<SentFile>> {
+    pub(crate) async fn files_of(&self, chat: &ChatId, message: &MessageId) -> Result<QuotedFiles> {
         match self.message(message).await {
-            Ok(Some(message)) => Ok(inbound::read_files(message, chat)),
-            // It was taken back, or this app may not read messages at all.
-            Ok(None) | Err(Failure::NotPermitted | Failure::Refused(_)) => Ok(Vec::new()),
+            Ok(Some(message)) => Ok(Ok(inbound::read_files(message, chat))),
+            // It was taken back, as everybody there can see.
+            Ok(None) => Ok(Ok(Vec::new())),
+            Err(failure) if is_gone(&failure) => Ok(Ok(Vec::new())),
+            Err(Failure::NotPermitted) => Ok(Err(SkipReason::QuoteNotPermitted {
+                permission: READ_MESSAGES,
+            })),
+            Err(Failure::Refused(_)) => Ok(Err(SkipReason::NotDownloaded)),
             Err(failure) => Err(failure.into()),
         }
     }

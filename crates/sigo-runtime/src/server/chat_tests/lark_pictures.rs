@@ -398,6 +398,57 @@ async fn words_arrive_when_the_computer_cannot_save_their_picture() {
     paired.end().await;
 }
 
+/// The sender reads that Sigo says why, so it does, also when nothing is left for the Bot.
+#[tokio::test]
+async fn a_lone_picture_that_was_not_saved_shows_in_sigo_and_starts_no_turn() {
+    let (paired, mut asked, _) = seeing(Hold::For(Duration::ZERO)).await;
+    let app = paired.lark();
+    let folder = paired.setup.dir.join("bots").join(&paired.bot);
+    let folder = folder.join("attachments");
+    std::fs::write(&folder, "").unwrap();
+    app.send_picture("om_1", OWNER, png(4, 4)).await;
+    let not_saved = "I could not save that. My owner can see why in Sigo.";
+    assert_eq!(paired.said_in_lark(1).await, [not_saved]);
+    paired.settled().await;
+    let shown = paired.owner_messages().await;
+    assert_eq!((shown.len(), &*shown[0].text), (1, ""));
+    let reason = sigo_protocol::bots::v1::SkippedBotAttachmentReason::NotSaved;
+    assert_eq!(shown[0].skipped_attachments[0].reason(), reason);
+    assert!(asked.try_recv().is_err(), "the model was asked");
+
+    // The Bot goes on, and knows that something did not come.
+    std::fs::remove_file(&folder).unwrap();
+    app.say("om_2", OWNER, "Did you get it?").await;
+    assert_eq!(paired.said_in_lark(2).await, [ANSWER, not_saved]);
+    let request = asked.recv().await.unwrap()["messages"].to_string();
+    assert!(
+        request.contains("did not arrive: it could not be saved"),
+        "{request}"
+    );
+    paired.end().await;
+}
+
+#[tokio::test]
+async fn a_quoted_message_that_lark_does_not_let_the_bot_read_is_said() {
+    let paired = Setup::paired(None).await;
+    let app = paired.lark();
+    app.keep_picture("om_1", OWNER, png(4, 4)).await;
+    app.deny_next("/open-apis/im/v1/messages/om_1", "im:message:readonly")
+        .await;
+    app.push(MESSAGE, quoting("om_2", "What is this?", "om_1"))
+        .await;
+    let why = "Lark does not let me read the message you quote. Allow im:message:readonly for this \
+               app, then send it again.";
+    assert_eq!(paired.said_in_lark(2).await, [ANSWER, why]);
+    let skipped = &paired.owner_messages().await[0].skipped_attachments[0];
+    let reason = sigo_protocol::bots::v1::SkippedBotAttachmentReason::NotPermitted;
+    assert_eq!(
+        (&*skipped.name, skipped.reason()),
+        ("Quoted message", reason)
+    );
+    paired.end().await;
+}
+
 #[tokio::test]
 async fn the_pictures_of_a_formatted_message_arrive_in_their_order_with_its_words() {
     let paired = Setup::paired(None).await;
@@ -448,7 +499,7 @@ async fn what_fails_holds_back_neither_the_words_nor_the_other_pictures() {
     assert_eq!(pictures, 1);
     assert!(words.starts_with("Compare\n"), "{words}");
     for told in [
-        "this message came with a file: \"file\", 90 bytes",
+        "this message came with a file: \"file\", 90 B",
         "\"talk.mp4\" of this message did not arrive: you do not take this type.",
     ] {
         assert!(words.contains(told), "{words}");

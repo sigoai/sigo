@@ -292,7 +292,7 @@ async fn a_mention_under_a_picture_brings_it_as_a_quoted_one() {
     team.heard(2).await;
     assert_eq!(app.asked_for(&paths[0]).await, 1);
 
-    // Another message of the thread is brought by whoever quotes it for the Bot, and only then.
+    // Another message of the thread is brought by whoever quotes it, also without a mention.
     let shown = under("om_top", by(BOB, mei("om_3", "")));
     app.send_in_group(shown, "image", None, vec![png(5, 5)])
         .await;
@@ -302,16 +302,17 @@ async fn a_mention_under_a_picture_brings_it_as_a_quoted_one() {
     };
     team.say(quoting("om_4", "not like this")).await;
     team.heard(3).await;
-    assert_eq!(app.downloads().await, 1);
-    team.say(quoting("om_5", "@Ada and this one?")).await;
+    assert_eq!(app.downloads().await, 2);
+    // What names only the first message brings nothing.
+    team.say(under("om_top", mei("om_5", "go on"))).await;
     team.heard(4).await;
     assert_eq!(app.downloads().await, 2);
     let (runtime, bot) = (&team.paired.runtime, &team.paired.bot);
     let (_, messages) = runtime.said_outside(bot).await;
     let counts: Vec<_> = messages.iter().map(|one| one.attachments.len()).collect();
-    assert_eq!(counts, [1, 0, 0, 1]);
+    assert_eq!(counts, [1, 0, 1, 0]);
     assert!(messages[0].attachments[0].quoted);
-    assert!(messages[3].attachments[0].quoted);
+    assert!(messages[2].attachments[0].quoted);
     team.end().await;
 }
 
@@ -385,6 +386,27 @@ async fn only_a_mention_reads_why_something_did_not_arrive() {
     assert_eq!(team.heard(6).await[5].words(), NOT_DOWNLOADED);
     team.quiet().await;
     assert_eq!(team.brain.requests().len(), 2);
+    team.end().await;
+}
+
+#[tokio::test]
+async fn a_lone_picture_that_the_group_did_not_get_through_shows_the_owner_why() {
+    let team = Team::open(Brain::seeing().await).await;
+    let app = team.paired.lark();
+    let path = "/open-apis/im/v1/messages/om_1/resources/img_0";
+    app.deny_next(path, "im:resource").await;
+    app.send_in_group(mei("om_1", "@Ada"), "post", None, vec![png(4, 4)])
+        .await;
+    assert_eq!(team.heard(1).await[0].words(), NOT_PERMITTED);
+    team.quiet().await;
+    assert_eq!(team.brain.requests().len(), 0);
+    let (runtime, bot) = (&team.paired.runtime, &team.paired.bot);
+    let (_, messages) = runtime.said_outside(bot).await;
+    assert_eq!(messages.len(), 1);
+    let payload: Value = serde_json::from_str(&messages[0].payload_json).unwrap();
+    assert_eq!(payload["speaker"], "Mei");
+    let reason = messages[0].skipped_attachments[0].reason();
+    assert_eq!(reason, SkippedBotAttachmentReason::NotPermitted);
     team.end().await;
 }
 

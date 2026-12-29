@@ -125,6 +125,9 @@ pub(crate) const LARGEST_FILE: usize = 20 * 1024 * 1024;
 /// How many files a Bot takes with one message.
 pub(crate) const MOST_FILES: usize = 10;
 
+/// What a quoted message holds, or why the chat app will never say.
+pub(crate) type QuotedFiles = std::result::Result<Vec<SentFile>, SkipReason>;
+
 /// What became of asking for a file. An error is worth another try.
 pub(crate) enum Download {
     Bytes(Vec<u8>),
@@ -435,13 +438,9 @@ impl Platform {
 
     /// The files of a message of this chat that somebody quotes, where the event does not bring them.
     /// An error is worth another try.
-    pub(crate) async fn files_of(
-        &self,
-        chat: &ChatId,
-        message: &MessageId,
-    ) -> Result<Vec<SentFile>> {
+    pub(crate) async fn files_of(&self, chat: &ChatId, message: &MessageId) -> Result<QuotedFiles> {
         match self {
-            Self::Telegram(_) => Ok(Vec::new()),
+            Self::Telegram(_) => Ok(Ok(Vec::new())),
             Self::Lark(session) => session.files_of(chat, message).await,
         }
     }

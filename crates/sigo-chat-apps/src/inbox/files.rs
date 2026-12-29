@@ -17,7 +17,8 @@ use super::{SentFile, SentFileKind};
 #[cfg(feature = "test-support")]
 use crate::test_support::Boundary;
 use crate::{
-    App, ArrivedFile, Attached, Connection, Context, Error, Result, SkipReason, Skipped,
+    App, ArrivedFile, Attached, Connection, Context, Error, NothingArrived, Result, SkipReason,
+    Skipped,
     backoff::Backoff,
     ids::{ChatId, MessageId},
     platform::{DOWNLOAD_TIME, Download, MOST_FILES},
@@ -86,22 +87,44 @@ impl SkipReason {
                     app.label()
                 );
             }
+            Self::QuoteNotPermitted { .. } if reader == Reader::Group => {
+                "I cannot read quoted messages here yet. My owner can see why in Sigo."
+            }
+            Self::QuoteNotPermitted { permission } => {
+                return format!(
+                    "{} does not let me read the message you quote. Allow {permission} for this app, then send it again.",
+                    app.label()
+                );
+            }
             Self::NotDownloaded => {
                 return format!("I could not get that from {}. Send it again.", app.label());
             }
-            Self::NotSaved => "I could not save that. My owner can see why in Sigo.",
+            Self::NotSaved | Self::NoRoom => "I could not save that. My owner can see why in Sigo.",
         }
         .to_owned()
     }
 }
 
 impl Attached {
+    /// Whether the sender is told that Sigo says why.
+    fn is_explained_in_sigo(&self, reader: Reader) -> bool {
+        self.skipped.iter().any(|skipped| match skipped.reason {
+            SkipReason::NotSaved | SkipReason::NoRoom => true,
+            SkipReason::NotPermitted { .. } | SkipReason::QuoteNotPermitted { .. } => {
+                reader == Reader::Group
+            }
+            _ => false,
+        })
+    }
+
     /// How many files the chat app was asked for, whatever came of it.
     pub(crate) fn asked_for(&self) -> usize {
         let never = |skipped: &&Skipped| {
             matches!(
                 skipped.reason,
-                SkipReason::NotAccepted | SkipReason::TooMany
+                SkipReason::NotAccepted
+                    | SkipReason::TooMany
+                    | SkipReason::QuoteNotPermitted { .. }
             )
         };
         self.kept.len() + self.skipped.len() - self.skipped.iter().filter(never).count()
@@ -124,7 +147,8 @@ impl Attached {
 fn refusal(error: &DomainError) -> Option<SkipReason> {
     match &*error.code {
         codes::ATTACHMENT_TOO_LARGE => Some(SkipReason::TooLarge),
-        codes::ATTACHMENT_NO_ROOM | codes::ATTACHMENT_NOT_SAVED => Some(SkipReason::NotSaved),
+        codes::ATTACHMENT_NO_ROOM => Some(SkipReason::NoRoom),
+        codes::ATTACHMENT_NOT_SAVED => Some(SkipReason::NotSaved),
         // The Bot will never take it, and it must not hold up what is said next.
         _ if matches!(error.kind, ErrorKind::InvalidArgument | ErrorKind::NotFound) => {
             Some(SkipReason::NotSaved)
@@ -153,8 +177,9 @@ impl Context {
                     Ok(files) => files?,
                     Err(_) => None,
                 }
+                .unwrap_or(Err(SkipReason::NotDownloaded))
             }
-            None => Some(Vec::new()),
+            None => Ok(Vec::new()),
         };
         let own = brought.own.iter().map(|file| Wanted {
             file,
@@ -169,14 +194,41 @@ impl Context {
             self.download(connection, conversation, operation, files)
                 .await?
         };
-        if asked_for.is_none() {
+        if let Err(reason) = asked_for {
             // Nobody knows whether it had any.
             attached.skipped.push(Skipped {
                 name: "Quoted message".to_owned(),
-                reason: SkipReason::NotDownloaded,
+                reason,
             });
         }
         Ok(attached)
+    }
+
+    /// Nothing of a message is left that a turn could answer. When the sender is told that Sigo says
+    /// why, it does. This is given up when it does not work: the disk may be full.
+    pub(crate) async fn show_in_sigo(
+        &self,
+        connection: &Connection,
+        conversation: Option<&ConversationId>,
+        operation: &OperationId,
+        speaker: Option<&str>,
+        attached: Attached,
+    ) {
+        let reader = speaker.map_or(Reader::Owner, |_| Reader::Group);
+        if !attached.is_explained_in_sigo(reader) {
+            return;
+        }
+        let message = NothingArrived {
+            bot: &connection.bot,
+            app: connection.app,
+            conversation,
+            operation: operation.clone(),
+            speaker,
+            skipped: attached.skipped,
+        };
+        if let Err(error) = self.host.show_nothing_arrived(message).await {
+            tracing::warn!(kind = ?error.kind, "Sigo cannot show why a file did not arrive");
+        }
     }
 
     async fn download(

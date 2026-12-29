@@ -293,7 +293,7 @@ async fn an_image_without_words_reaches_the_conversation_the_disk_and_the_model(
     assert_eq!((item.text.as_str(), sent.steered), ("", false));
     assert_eq!(item.attachments, std::slice::from_ref(&attachment));
     assert_eq!(sent.bot.unwrap().last_message_preview, "error][shot.png");
-    let size = original.len() / 1000;
+    let size = (original.len() + 512) / 1_024;
     assert_eq!(
         setup.asked().await,
         format!(
