@@ -38,6 +38,8 @@ pub struct RoutineTurn {
 }
 
 pub trait RoutineTurnPort: Send + Sync {
+    /// Called on the SQLite writer before committing a new hit.
+    fn require_recovery(&self) -> std::io::Result<()>;
     fn start(&self, turn: RoutineTurn) -> sigo_types::BoxFuture<'_, Result<(), DomainError>>;
 }
 

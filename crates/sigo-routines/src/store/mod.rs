@@ -390,6 +390,16 @@ pub(crate) struct InsertRoutineParams {
     pub now_ms: i64,
 }
 
+pub(crate) struct RecordHit {
+    pub operation_id: sigo_types::id::OperationId,
+    pub hit: RoutineHit,
+    pub routine: RoutineSummary,
+    pub starter: Option<std::sync::Arc<dyn crate::RoutineTurnPort>>,
+    pub trigger_input: String,
+    pub next_run_at: Patch<Option<i64>>,
+    pub delivery_id: Option<WebhookDeliveryId>,
+}
+
 /// Parameters for updating an existing Routine with CAS version guard.
 #[derive(Debug, Clone)]
 pub(crate) struct UpdateRoutineParams {

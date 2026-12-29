@@ -24,7 +24,11 @@ fn json_string<T: serde::Serialize>(value: &T) -> Result<String, StoreError> {
     serde_json::to_string(value).map_err(|err| StoreError::Io(std::io::Error::other(err)))
 }
 
-fn turn_state_from_record(record: TurnRecord, model_retry: Option<bool>) -> TurnState {
+fn turn_state_from_record(
+    record: TurnRecord,
+    model_retry: Option<bool>,
+    routine_interruptions: u8,
+) -> TurnState {
     TurnState {
         origin: Arc::new(TurnOrigin {
             operation_id: record.operation_id,
@@ -41,6 +45,7 @@ fn turn_state_from_record(record: TurnRecord, model_retry: Option<bool>) -> Turn
             finished_at: record.finished_at,
             steering_count: record.steering_count,
             model_retry,
+            routine_interruptions,
             parked_card_id: record.parked_card_id,
             parked_call_id: record.parked_call_id,
             updated_at: record.updated_at,
@@ -292,11 +297,15 @@ pub(crate) fn load_conversation_state_conn(
     let mut stmt = conn.prepare(
         "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                 started_at, finished_at, steering_count, parked_card_id,
-                parked_call_id, prompt_text, updated_at, conversation_id, reply, model_retry
+                parked_call_id, prompt_text, updated_at, conversation_id, reply, model_retry, routine_interruptions
          FROM bot_turns WHERE conversation_id = ?1 ORDER BY started_at ASC, id ASC",
     )?;
     let rows = stmt.query_map(params![conversation_id.as_str()], |row| {
-        Ok(turn_state_from_record(map_turn_row(row)?, row.get(16)?))
+        Ok(turn_state_from_record(
+            map_turn_row(row)?,
+            row.get(16)?,
+            row.get(17)?,
+        ))
     })?;
     let mut turns = Vec::new();
     for row in rows {
@@ -447,7 +456,7 @@ fn update_turn_row_tx(conn: &Connection, turn: &TurnProgress) -> Result<(), Stor
              parked_card_id = ?6,
              parked_call_id = ?7,
              updated_at = ?8,
-             model_retry = ?10
+             model_retry = ?10, routine_interruptions = ?11
          WHERE id = ?9",
         params![
             turn.status.as_str(),
@@ -460,6 +469,7 @@ fn update_turn_row_tx(conn: &Connection, turn: &TurnProgress) -> Result<(), Stor
             turn.updated_at,
             turn.id.as_str(),
             turn.model_retry,
+            turn.routine_interruptions,
         ],
     )?;
     Ok(())
@@ -819,6 +829,16 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
             now,
         } => {
             update_turn_row_tx(conn, turn)?;
+            if turn.status == TurnStatus::Failed {
+                sigo_routines::fail_turn_tx(
+                    conn,
+                    &turn.bot_id,
+                    &turn.id,
+                    "The Routine was interrupted three times.",
+                    "Check whether any actions completed, then choose Start now.",
+                    *now,
+                )?;
+            }
             for call in uncertain_tool_calls {
                 upsert_tool_call_tx(conn, call)?;
             }

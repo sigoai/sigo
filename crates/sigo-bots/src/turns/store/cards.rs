@@ -242,7 +242,16 @@ impl TurnStore {
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                if query_bot_by_id(&tx, &bot_id)?.is_none() {
+                // Claim completion before appending any items. A late response must not
+                // publish another report or overwrite an exhausted Routine turn.
+                if tx.execute(
+                    "UPDATE bot_turns
+                     SET status = 'done', finished_at = ?1, parked_card_id = NULL,
+                         parked_call_id = NULL, updated_at = ?1
+                     WHERE id = ?2 AND bot_id = ?3 AND status = 'running'",
+                    params![finished_at, turn_id.as_str(), bot_id.as_str()],
+                )? == 0
+                {
                     return Ok(None);
                 }
 
@@ -303,14 +312,6 @@ impl TurnStore {
                     )?;
                     appended.push(msg_item);
                 }
-
-                tx.execute(
-                    "UPDATE bot_turns
-                 SET status = 'done', finished_at = ?1, parked_card_id = NULL,
-                     parked_call_id = NULL, updated_at = ?1
-                 WHERE id = ?2",
-                    params![finished_at, turn_id.as_str()],
-                )?;
 
                 // Expire stale pending turn Error cards from earlier turns.
                 let expired_cards = if main {

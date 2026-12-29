@@ -33,6 +33,7 @@ impl TurnEngine {
         turn: sigo_routines::RoutineTurn,
     ) -> Result<(), sigo_types::error::DomainError> {
         use sigo_types::error::IntoDomainError;
+        super::wait_at_barrier("routine_before_admission").await;
         self.submit_message(
             turn.bot_id.clone(),
             turn.operation_id.clone(),

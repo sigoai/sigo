@@ -446,6 +446,7 @@ impl RuntimeSupervisorActor {
     /// Whether the last Runtime left work that must go on without anybody asking for it.
     fn has_unfinished_work(&self) -> bool {
         sigo_host_state::has_unfinished_attempts(&self.config.state_dir)
+            || sigo_host_state::routine_recovery_needed(&self.config.state_dir)
             || self.state_tx.borrow().as_ref().is_some_and(State::wake_now)
     }
 

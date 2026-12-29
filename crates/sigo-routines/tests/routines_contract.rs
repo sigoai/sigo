@@ -1192,10 +1192,55 @@ async fn a_moved_webhook_routine_rejects_deliveries_until_its_secret_is_entered_
 struct FakeStarter(Mutex<Vec<sigo_routines::RoutineTurn>>);
 
 impl sigo_routines::RoutineTurnPort for FakeStarter {
+    fn require_recovery(&self) -> std::io::Result<()> {
+        Ok(())
+    }
+
     fn start(&self, turn: sigo_routines::RoutineTurn) -> BoxFuture<'_, Result<(), DomainError>> {
         Box::pin(async move {
             self.0.lock().unwrap().push(turn);
             Ok(())
         })
     }
+}
+
+#[tokio::test]
+async fn startup_replays_the_recorded_schedule_hit_with_its_original_due_time_once() {
+    let root = std::env::temp_dir().join(format!("sigo-replay-{}", Uuid::new_v4()));
+    sigo_store::ensure_private_dir(&root).unwrap();
+    let clock = Arc::new(FakeClock::new(base_time()));
+    let state = open_state(&root, &clock, true).await;
+    let bot: BotId = "bot_replay".parse().unwrap();
+    let create = serde_json::json!({"name":"Digest","instructions":"Check inbox","trigger":{"kind":"schedule","cron":"0 9 * * *"},"enabled":true});
+    state
+        .propose_create_from_tool(&bot, &create, |_, _| {
+            Box::pin(std::future::ready(Ok("create-card".parse().unwrap())))
+        })
+        .await
+        .unwrap();
+    state
+        .apply_proposal_by_card_id(&"create-card".parse().unwrap())
+        .await
+        .unwrap();
+    let routine = state.list_routines_for_bot(&bot).await.unwrap().remove(0);
+    let due = routine.next_run_at.unwrap();
+    clock.set(UnixMs(due));
+    state.tick_due_work().await;
+    drop(state);
+    clock.set(UnixMs(due + 60_000));
+    let restarted = open_state(&root, &clock, true).await;
+    let starts = Arc::new(FakeStarter::default());
+    restarted.set_turn_starter(Arc::<FakeStarter>::clone(&starts));
+    restarted.resume_schedules().await;
+    restarted.resume_schedules().await;
+    let calls = starts.0.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(
+        calls[0].operation_id.as_str(),
+        format!("rtn_sched_{}_{due}", routine.id)
+    );
+    assert_eq!(calls[0].instructions, "Check inbox");
+    drop(calls);
+    drop(restarted);
+    std::fs::remove_dir_all(root).unwrap();
 }
