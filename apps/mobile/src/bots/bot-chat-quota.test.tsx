@@ -432,8 +432,13 @@ describe("BotChatScreen (IOSBotChat), a Bot proposal", () => {
 });
 
 describe("BotChatScreen (IOSBotChat), a Bot proposal in the conversation", () => {
+  beforeEach(() => {
+    const clock = vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(-480);
+    return () => clock.mockRestore();
+  });
+
   it.each([
-    ["iPhone", undefined, "Starts Weekdays at 9:00"],
+    ["iPhone", undefined, "Starts Weekdays at 17:00"],
     ["MacBook Pro", undefined, "on MacBook Pro"],
     ["iPhone", "GitHub", "Needs you to sign in to GitHub"],
   ] as const)(
@@ -467,6 +472,11 @@ describe("BotChatScreen (IOSBotChat), a Bot proposal in the conversation", () =>
 });
 
 describe("BotChatScreen (IOSBotChat), choices on a Bot proposal", () => {
+  beforeEach(() => {
+    const clock = vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(-480);
+    return () => clock.mockRestore();
+  });
+
   it("keeps the named plan on Create when that plan is no longer ready", async () => {
     computer.plans = [
       {
@@ -533,7 +543,7 @@ describe("BotChatScreen (IOSBotChat), choices on a Bot proposal", () => {
         .queryAll((node) => node.props.accessible === true)
         .map((node) => node.props.accessibilityLabel),
     ).toEqual([
-      "Starts: Weekdays at 9:00",
+      "Starts: Weekdays at 17:00",
       "Uses: GitHub Read only",
       "Uses: Linear Payments Read and write · Sign in after creating",
       "Skills: PR acceptance",

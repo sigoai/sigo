@@ -6,6 +6,8 @@
 mod common;
 #[path = "connector_drivers/concurrency.rs"]
 mod concurrency;
+#[path = "connector_drivers/proposal_starts.rs"]
+mod proposal_starts;
 mod test_bench;
 
 use std::collections::VecDeque;
@@ -56,6 +58,28 @@ struct FakeConnectors {
 }
 
 impl ConnectorsPort for FakeConnectors {
+    fn describe_proposal_connections(&self) -> BoxFuture<'_, Result<String, ConnectorsError>> {
+        Box::pin(async { Ok(String::new()) })
+    }
+    fn resolve_proposal_grants<'a>(
+        &'a self,
+        _requests: &'a [sigo_connectors::ProposalRequest],
+    ) -> BoxFuture<'a, Result<Vec<sigo_connectors::ProposalGrant>, ConnectorsError>> {
+        Box::pin(async {
+            Err(ConnectorsError::InvalidRequest(
+                "No signed-in services.".to_owned(),
+            ))
+        })
+    }
+    fn grant_proposal_tx(
+        &self,
+        _tx: &rusqlite::Transaction<'_>,
+        _bot: &BotId,
+        _grant: &sigo_connectors::ProposalGrant,
+        _now_ms: i64,
+    ) -> Result<bool, sigo_store::StoreError> {
+        Ok(false)
+    }
     fn describe_connections<'a>(
         &'a self,
         _bot_id: &'a BotId,
@@ -837,7 +861,7 @@ async fn a_bot_proposal_creates_once_even_after_restart() {
         replies(protocol,"Ready for review."),
     ]).await;
     let brain = Arc::new(HttpModelAccess { protocol, base_url });
-    let bench = Bench::start(&root.0, brain.clone()).await;
+    let bench = Bench::start(&root.0, Arc::<HttpModelAccess>::clone(&brain)).await;
     bench.says("Ready for review.").await;
     let details = bench.bot().await;
     assert_eq!(details.decision_cards_json.len(), 1);
@@ -889,7 +913,7 @@ async fn a_bot_proposal_creates_once_even_after_restart() {
         .unwrap();
     let failed = create(&bench.state, "Mac").await;
     assert!(!failed.ok);
-    assert!(!failed.detail.is_empty());
+    assert_ne!(failed.detail, "");
     assert_eq!(
         serde_json::from_str::<Value>(&failed.card_json).unwrap()["status"],
         "pending"

@@ -9,6 +9,7 @@ import {
   type NewBotDecisionPayload,
 } from "@sigo/bots/contract";
 import { autoPickedCodingPlan, type CodingPlanReadiness } from "@sigo/model-access/contract";
+import { formatRoutineTrigger } from "@sigo/routines/headless";
 import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 
@@ -90,13 +91,13 @@ export function BotProposalCard({
         </View>
       </View>
       <View className="mt-3.5">
-        <Row first label="Starts" value={newBotStartLabel(start)} />
-        {uses.map(({ connectorId, service, account, level, signIn }) => {
+        <Row first label="Starts" value={newBotStartLabel(start, formatRoutineTrigger)} />
+        {uses.map(({ connectorId, connectionId, service, account, level, signIn }) => {
           const permission = level === "read" ? "Read only" : "Read and write";
           const identity = account ? service + " " + account : service;
           const access = permission + (signIn ? " \u00b7 Sign in after creating" : "");
           return (
-            <Row key={connectorId} label="Uses" value={identity + " " + access}>
+            <Row key={connectionId ?? connectorId} label="Uses" value={identity + " " + access}>
               <ConnectorMark mark={connectorId} size={18} />
               <Text className="min-w-0 flex-1 text-body text-fg">
                 {identity} <Text className="text-fg-muted">{access}</Text>
@@ -266,7 +267,7 @@ export function BotProposalLine({
   readonly onOpenBot: ((id: string) => void) | undefined;
 }) {
   const colors = useThemeColors();
-  const line = newBotLine(card, device);
+  const line = newBotLine(card, device, formatRoutineTrigger);
   if (!line) return null;
   const { answer } = card;
   if (answer?.decision !== "created" || !onOpenBot)

@@ -973,11 +973,11 @@ pub(crate) use credentials::{
 };
 use rows::{
     SECRET_COLUMNS, count_added_servers, decrypt_secret_row, find_added_server, grant_sign_in_tx,
-    load_all_manifests, map_connection_row, map_grant_row, query_connection_by_id,
-    query_manifest_by_id, read_secret_columns, require_connection, save_connection_tx,
-    save_manifest_check_tx, save_mcp_manifest_tx, save_tool_list_tx,
+    load_all_manifests, map_connection_row, map_grant_row, query_manifest_by_id,
+    read_secret_columns, require_connection, save_connection_tx, save_manifest_check_tx,
+    save_mcp_manifest_tx, save_tool_list_tx,
 };
-pub(crate) use rows::{new_connection_id, row_account_id, upsert_grant_tx};
+pub(crate) use rows::{new_connection_id, query_connection_by_id, row_account_id, upsert_grant_tx};
 pub(crate) use sign_in::{
     DeviceSignInState, PendingDeviceSignIn, PendingSignIn, ServerToAdd, SignInRequest, SignInTarget,
 };

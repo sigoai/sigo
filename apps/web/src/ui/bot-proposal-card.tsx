@@ -10,6 +10,7 @@ import {
   autoPickedCodingPlan,
   type CodingPlanReadiness,
 } from "@sigo/model-access/contract";
+import { formatRoutineTrigger } from "@sigo/routines/headless";
 import { ChevronsUpDown } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
@@ -116,9 +117,9 @@ export function BotProposalCard({
         </div>
       </div>
       <dl className="m-0 mt-3">
-        <Row label="Starts">{newBotStartLabel(start)}</Row>
-        {uses.map(({ connectorId, service, account, level, signIn }, index) => (
-          <Row key={connectorId} label={index === 0 ? "Uses" : ""}>
+        <Row label="Starts">{newBotStartLabel(start, formatRoutineTrigger)}</Row>
+        {uses.map(({ connectorId, connectionId, service, account, level, signIn }, index) => (
+          <Row key={connectionId ?? connectorId} label={index === 0 ? "Uses" : ""}>
             <ConnectorMark mark={connectorId} />
             <span>
               {service}

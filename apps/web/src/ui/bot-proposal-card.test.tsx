@@ -31,11 +31,12 @@ const props = {
 };
 
 test("an owner can see every proposed grant, the start and the whole job", () => {
+  vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(-480);
   const onAnswer = vi.fn();
   render(<BotProposalCard {...props} onAnswer={onAnswer} />);
   const card = screen.getByRole("region", { name: "Create Nova?" });
   for (const text of [
-    "Weekdays at 9:00",
+    "Weekdays at 17:00",
     "GitHub",
     "Read only",
     "PR acceptance",
@@ -46,6 +47,7 @@ test("an owner can see every proposed grant, the start and the whole job", () =>
   ]) {
     expect(card.textContent).toContain(text);
   }
+  vi.restoreAllMocks();
   fireEvent.click(screen.getByRole("button", { name: "Not now" }));
   expect(onAnswer).toHaveBeenCalledWith({ decision: "not_now" });
 });

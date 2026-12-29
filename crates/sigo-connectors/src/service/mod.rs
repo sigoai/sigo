@@ -173,6 +173,8 @@ mod credentials;
 mod device_sign_in;
 mod execute;
 mod mcp;
+mod proposal;
+pub use proposal::{ProposalGrant, ProposalRequest};
 mod rpc;
 mod server_address;
 mod sign_in;

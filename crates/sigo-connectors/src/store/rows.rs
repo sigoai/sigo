@@ -415,7 +415,7 @@ pub(super) fn save_mcp_manifest_tx(
     Ok(())
 }
 
-pub(super) fn query_connection_by_id(
+pub(crate) fn query_connection_by_id(
     conn: &Connection,
     environment_id: &EnvironmentId,
     connection_id: &ConnectionId,

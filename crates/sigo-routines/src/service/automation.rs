@@ -16,6 +16,56 @@ fn proposal_bytes(mut value: serde_json::Value) -> String {
     value.to_string()
 }
 
+impl super::RoutineTrigger {
+    /// Use the same validation and defaults as a standalone Routine proposal.
+    pub fn from_bot_proposal(value: &serde_json::Value) -> Result<Self, ToolArgumentError> {
+        use super::{RoutineTriggerInput, validate_and_normalize_condition};
+        let trigger: arguments::Trigger = ToolArgumentError::decode(value)?;
+        if matches!(trigger, arguments::Trigger::Webhook { .. }) {
+            return Err(ToolArgumentError::new(
+                "start.trigger",
+                "propose a Webhook in the new Bot's conversation",
+            ));
+        }
+        match trigger.into_input()?.2 {
+            RoutineTriggerInput::Schedule(mut schedule) => {
+                if schedule.schedule_kind == "interval" {
+                    if !schedule.cron.is_empty() {
+                        return Err(ToolArgumentError::new(
+                            "trigger.cron",
+                            "choose one schedule",
+                        ));
+                    }
+                    schedule.timezone.clear();
+                } else {
+                    if schedule.interval_ms.is_some() || schedule.timezone != "UTC" {
+                        return Err(ToolArgumentError::new(
+                            "trigger",
+                            "use a UTC cron without an interval",
+                        ));
+                    }
+                    schedule.cron = schedule.cron.trim().to_owned();
+                    if super::compute_next_schedule_at(&schedule, super::UnixMs(0)).is_none() {
+                        return Err(ToolArgumentError::new(
+                            "trigger.cron",
+                            "choose a date that occurs",
+                        ));
+                    }
+                }
+                Ok(Self::Schedule(schedule))
+            }
+            RoutineTriggerInput::Condition(condition) => {
+                validate_and_normalize_condition(condition)
+                    .map(Self::Condition)
+                    .map_err(|_| ToolArgumentError::new("trigger", "check the condition settings"))
+            }
+            RoutineTriggerInput::Webhook(_) | RoutineTriggerInput::Missing => Err(
+                ToolArgumentError::new("start.trigger", "choose a Schedule or Condition"),
+            ),
+        }
+    }
+}
+
 impl RoutinesServiceState {
     pub async fn propose_create_from_tool<F>(
         &self,

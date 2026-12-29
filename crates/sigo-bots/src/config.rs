@@ -10,7 +10,8 @@ use std::sync::Arc;
 use rusqlite::Connection;
 use serde_json::Value;
 use sigo_connectors::{
-    AccessStanding, ConnectorsError, ConversationKind, MissingAccess, ToolSearch, WantedAccess,
+    AccessStanding, ConnectorsError, ConversationKind, MissingAccess, ProposalGrant,
+    ProposalRequest, ToolSearch, WantedAccess,
 };
 use sigo_connectors::{ConnectorToolInput, ConnectorToolResult};
 use sigo_model_access::ModelReadiness;
@@ -144,6 +145,18 @@ pub trait ConnectorsPort: Send + Sync + 'static {
         &'a self,
         bot_id: &'a BotId,
     ) -> BoxFuture<'a, Result<String, ConnectorsError>>;
+    fn describe_proposal_connections(&self) -> BoxFuture<'_, Result<String, ConnectorsError>>;
+    fn resolve_proposal_grants<'a>(
+        &'a self,
+        requests: &'a [ProposalRequest],
+    ) -> BoxFuture<'a, Result<Vec<ProposalGrant>, ConnectorsError>>;
+    fn grant_proposal_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot: &BotId,
+        grant: &ProposalGrant,
+        now_ms: i64,
+    ) -> Result<bool, StoreError>;
     /// The tools that fit a search, as text for the model.
     fn search_tools(&self, search: ToolSearch) -> BoxFuture<'_, Result<String, ConnectorsError>>;
     fn execute_tool(
@@ -215,6 +228,15 @@ pub trait RoutinesPort: Send + Sync + 'static {
         args: &'a Value,
         open_card: &'a ProposalCardOpener<'_>,
     ) -> BoxFuture<'a, Result<(RoutineProposalId, Option<DecisionCardId>), AutomationError>>;
+    fn insert_bot_proposal_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot_id: &BotId,
+        trigger: sigo_routines::RoutineTrigger,
+        name: &str,
+        instructions: &str,
+        now_ms: i64,
+    ) -> Result<(), StoreError>;
     fn import_migration_routines_tx(
         &self,
         tx: &Connection,

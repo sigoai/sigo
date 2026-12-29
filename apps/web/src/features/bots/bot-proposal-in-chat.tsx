@@ -1,4 +1,5 @@
 import { newBotLine, type NewBotCard, type NewBotDecisionAnswer } from "@sigo/bots/contract";
+import { formatRoutineTrigger } from "@sigo/routines/headless";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 
@@ -21,7 +22,7 @@ interface Props {
 
 export function BotProposalInChat(props: Props) {
   const { card, environmentId, device } = props;
-  const line = newBotLine(card, device);
+  const line = newBotLine(card, device, formatRoutineTrigger);
   if (!line) return <OpenProposal {...props} />;
   if (card.answer?.decision !== "created")
     return (

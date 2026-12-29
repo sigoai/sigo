@@ -11,7 +11,8 @@ use sigo_bots::{
 };
 use sigo_connectors::{
     AccessStanding, ConnectorToolInput, ConnectorToolResult, ConnectorsError,
-    ConnectorsServiceState, ConversationKind, MissingAccess, ToolSearch, WantedAccess,
+    ConnectorsServiceState, ConversationKind, MissingAccess, ProposalGrant, ProposalRequest,
+    ToolSearch, WantedAccess,
 };
 use sigo_model_access::ModelReadiness;
 use sigo_model_access::{ModelAccessServiceState, ModelTargetError, ResolvedModelTarget};
@@ -245,6 +246,24 @@ impl ConnectorsPort for ConnectorsAdapter {
         Box::pin(self.state.describe_connections(bot_id))
     }
 
+    fn describe_proposal_connections(&self) -> BoxFuture<'_, Result<String, ConnectorsError>> {
+        Box::pin(self.state.describe_proposal_connections())
+    }
+    fn resolve_proposal_grants<'a>(
+        &'a self,
+        requests: &'a [ProposalRequest],
+    ) -> BoxFuture<'a, Result<Vec<ProposalGrant>, ConnectorsError>> {
+        Box::pin(self.state.resolve_proposal_grants(requests))
+    }
+    fn grant_proposal_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot: &BotId,
+        grant: &ProposalGrant,
+        now_ms: i64,
+    ) -> Result<bool, StoreError> {
+        self.state.grant_proposal_tx(tx, bot, grant, now_ms)
+    }
     fn search_tools(&self, search: ToolSearch) -> BoxFuture<'_, Result<String, ConnectorsError>> {
         Box::pin(self.state.search_tools(search))
     }
@@ -401,6 +420,19 @@ impl RoutinesPort for RoutinesAdapter {
         Box::pin(self.state.propose_delete_from_tool(args, open_card))
     }
 
+    fn insert_bot_proposal_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot_id: &BotId,
+        trigger: sigo_routines::RoutineTrigger,
+        name: &str,
+        instructions: &str,
+        now_ms: i64,
+    ) -> Result<(), StoreError> {
+        self.state
+            .insert_bot_proposal_tx(tx, bot_id, trigger, name, instructions, now_ms)
+    }
+
     fn import_migration_routines_tx(
         &self,
         tx: &rusqlite::Connection,
@@ -422,7 +454,7 @@ impl RoutinesPort for RoutinesAdapter {
 
     fn refresh_next_wake(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
-            let _ = self.state.refresh_next_wake().await;
+            self.state.routine_created().await;
         })
     }
 }
