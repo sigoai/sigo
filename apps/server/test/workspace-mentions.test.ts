@@ -413,6 +413,34 @@ test("delivers a sealed Document mention and clears it when the phone reads the 
     .poll(async () => (await s.inbox(s.ada.sessionToken)).waitingMentions)
     .toBeUndefined();
   expect(messages).toHaveLength(1);
+  await s.send(s.ada, s.payments.id, "comments.post", {
+    id: "answer",
+    threadId: "first",
+    body: "Confirmed",
+  });
+  const readBack = await s.request(
+    s.bea,
+    "POST",
+    workspaceSyncRpcBasePath(s.payments.id) + "/query",
+    {
+      json: {
+        type: "comments.getDocumentThread",
+        payload: { documentId: subject.id, commentId: "first" },
+      },
+    },
+  );
+  expect(await readBack.json()).toMatchObject({
+    json: {
+      result: {
+        commentThreads: [
+          {
+            id: "first",
+            comments: [{ id: "first" }, { id: "answer", body: "Confirmed" }],
+          },
+        ],
+      },
+    },
+  });
 }, 30_000);
 
 async function encryptedMention(platform: "ios" | "android") {

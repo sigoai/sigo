@@ -472,6 +472,37 @@ const documentResult = {
   },
 };
 
+function DocumentNotification() {
+  const service = new URL(documentTarget.service);
+  const route = useTaskPush(service, true);
+  const content = pushContentSchema.parse({
+    title: documentTarget.title,
+    message: documentTarget.message,
+    workspace: documentTarget,
+    deliveryId: crypto.randomUUID(),
+    state: "blocked",
+    thread: "thread",
+    tail: [],
+  });
+  return (
+    <>
+      {createElement("Button", {
+        testID: "tap-document",
+        onPress: () =>
+          route.open(
+            {
+              service,
+              task: { ...documentTarget, ...content.workspace },
+            },
+            service,
+            () => false,
+          ),
+      })}
+      {route.page()}
+    </>
+  );
+}
+
 function taskPage(commentId: string | null = target.commentId, document = false) {
   const root = createRoot();
   const client = createTestQueryClient();
@@ -488,19 +519,11 @@ function taskPage(commentId: string | null = target.commentId, document = false)
       await act(async () =>
         root.render(
           <QueryClientProvider client={client}>
-            {document ? (
-              <TaskSession
-                service={new URL(target.service)}
-                target={documentTarget}
-                active
-                onClose={() => undefined}
-              />
-            ) : (
-              <Page commentId={commentId} />
-            )}
+            {document ? <DocumentNotification /> : <Page commentId={commentId} />}
           </QueryClientProvider>,
         ),
       );
+      if (document) await act(async () => byId("tap-document")?.props.onPress());
     },
     close() {
       act(() => root.unmount());

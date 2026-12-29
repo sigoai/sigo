@@ -110,7 +110,9 @@ beforeEach(async () => {
       workspace: {
         service: origin,
         workspaceId,
-        taskId: identifier === "bundle" ? null : identifier,
+        ...(identifier === "document"
+          ? { taskId: null, documentId: "live" }
+          : { taskId: identifier === "bundle" ? null : identifier }),
         commentId: identifier === "bundle" ? null : "comment",
         reason: identifier === "bundle" ? "assignment" : "mention",
         through: 8,
@@ -131,6 +133,7 @@ beforeEach(async () => {
       notification("stale", "pay"),
       notification("bundle", "pay"),
       notification("live", "pay"),
+      notification("document", "pay"),
       notification("truncated", "limited"),
       notification("other", "pay", "https://other.example"),
     ]),
@@ -162,8 +165,17 @@ it("clears only absent Tasks from a fresh complete Inbox and leaves everything o
   });
   expect(os.dismiss.mock.calls.flat().sort((a, b) => a.localeCompare(b))).toEqual([
     "bundle",
+    "document",
     "stale",
   ]);
+});
+
+it("dismisses only the displayed Document mention, even when a Task shares its ID", async () => {
+  const subject = { kind: "document" as const, id: "live" };
+  await dismissReadTask(service, "pay", subject, 8, ["other"]);
+  expect(os.dismiss).not.toHaveBeenCalled();
+  await dismissReadTask(service, "pay", subject, 8, ["comment"]);
+  expect(os.dismiss.mock.calls).toEqual([["document"]]);
 });
 
 it("leaves a newer alert in place until the phone has shown its comment", async () => {
