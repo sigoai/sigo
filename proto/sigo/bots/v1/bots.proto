@@ -296,6 +296,9 @@ message RemoveBotAttachmentRequest {
 message RemoveBotAttachmentResponse {
   // The records that stay, as they are now. Empty for a staged one.
   repeated BotAttachment attachments = 1;
+  // The CLIs, as a person knows them, whose session files may still have a copy: Sigo did not find a file of a session
+  // that may hold it, or could not delete one.
+  repeated string copies_may_remain_in = 2;
 }
 
 message BotImports {

@@ -151,7 +151,6 @@ Quote complete rules verbatim only from new Owner messages, preserving punctuati
             "history":transcript,"focus":focus
         });
         let request = ProviderInvokeRequest {
-            ephemeral: true,
             bot_id: bot.clone(),
             target: target.clone(),
             system_prompt: prompt.to_owned(),
@@ -162,6 +161,7 @@ Quote complete rules verbatim only from new Owner messages, preserving punctuati
             mcp_executor: None,
             attachments: std::sync::Arc::clone(&self.core.attachments),
             state_dir: self.core.state_dir.clone(),
+            sessions: None,
         };
         let slots = super::super::shared_lock(&self.model_slots, bot);
         let (events, _) = mpsc::channel(1);

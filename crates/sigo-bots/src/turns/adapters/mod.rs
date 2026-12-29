@@ -29,6 +29,7 @@ use self::codex::build_codex_args;
 use self::launch::{TurnDirectory, provider_command};
 use self::mcp_bridge::{CliMcpBridge, MCP_SERVER_NAME};
 use self::prompt::Prompt;
+use crate::cli_sessions::UsedSessions;
 use crate::turns::provider::{
     ModelToolCall, ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent,
 };
@@ -668,7 +669,7 @@ pub(crate) async fn invoke_coding_plan_cli(
         return start_failed(err);
     }
 
-    if req.ephemeral {
+    if req.sessions.is_none() {
         match adapter {
             "codex-app-server" => args.insert(1, "--ephemeral".to_owned()),
             "claude-agent-sdk" => args.push("--no-session-persistence".to_owned()),
@@ -689,6 +690,10 @@ pub(crate) async fn invoke_coding_plan_cli(
     };
 
     let child_pid = child.id();
+    let mut sessions = UsedSessions::new(req.sessions.as_ref(), adapter);
+    if let Some(resumed) = &req.cli_session_id {
+        sessions.note(resumed).await;
+    }
 
     let input = match adapter {
         "claude-agent-sdk" => claude::user_message(&prompt),
@@ -799,6 +804,9 @@ pub(crate) async fn invoke_coding_plan_cli(
                 && !sid.is_empty()
             {
                 output.captured_session_id = sid.parse().ok();
+                if let Some(session) = &output.captured_session_id {
+                    sessions.note(session).await;
+                }
             }
             if unexpected_tool(adapter, &obj, &allowed_tool_names) {
                 output.terminal_error = Some((
@@ -856,6 +864,7 @@ pub(crate) async fn invoke_coding_plan_cli(
     if let Some(b) = mcp_bridge {
         b.close();
     }
+    sessions.end().await;
 
     output.finish(
         req,

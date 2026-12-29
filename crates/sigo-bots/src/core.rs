@@ -1,7 +1,8 @@
 //! Shared constructor-wired Bot aggregate state: stores, material files, clock, activity leases,
 //! and the revisioned live stream event bus (ADR-0082).
-use sigo_types::id::{BotId, ConversationId, EnvironmentId};
+use sigo_types::id::{AttachmentId, BotId, ConversationId, EnvironmentId};
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -14,6 +15,7 @@ use tokio::sync::broadcast;
 use crate::attachments::{
     Attachment, AttachmentBytes, AttachmentError, Attachments, PicturePort, StageAttachment,
 };
+use crate::cli_sessions::{CliSessionFolders, CliSessions, Left};
 use crate::config::ActivityPort;
 use crate::files::BotFileStore;
 use crate::store::{BotStore, BotsStore};
@@ -30,6 +32,7 @@ pub(crate) struct BotCore {
     pub turn_store: TurnStore,
     pub files: BotFileStore,
     pub attachments: Arc<Attachments>,
+    pub cli_sessions: Arc<CliSessions>,
     pub state_dir: PathBuf,
     pub clock: Arc<dyn Clock>,
     pub activity: Arc<dyn ActivityPort>,
@@ -38,6 +41,10 @@ pub(crate) struct BotCore {
 }
 
 impl BotCore {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub(crate) fn new(
         environment_id: EnvironmentId,
         environment_name: Option<String>,
@@ -46,11 +53,14 @@ impl BotCore {
         clock: Arc<dyn Clock>,
         activity: Arc<dyn ActivityPort>,
         pictures: Arc<dyn PicturePort>,
+        cli_session_folders: CliSessionFolders,
     ) -> Arc<Self> {
         let sqlite = store.sqlite().clone();
         let bot_store = store.inner().clone();
         let turn_store = TurnStore::new(sqlite.clone());
         let files = BotFileStore::new(state_dir.join("bots"));
+        let cli_sessions =
+            CliSessions::new(sqlite.clone(), cli_session_folders, Arc::clone(&clock));
         let attachments = Arc::new(Attachments::new(sqlite, files.clone(), pictures));
         let (events_tx, _) = broadcast::channel(512);
         Arc::new(Self {
@@ -61,6 +71,7 @@ impl BotCore {
             turn_store,
             files,
             attachments,
+            cli_sessions: Arc::new(cli_sessions),
             state_dir: state_dir.to_owned(),
             clock,
             activity,
@@ -141,6 +152,22 @@ impl BotCore {
             self.emit_changed_items(&changed).await;
         }
         Ok(attachment)
+    }
+
+    /// The owner removes an Attachment, see [`Attachments::remove`]. Also returns the CLIs that may
+    /// keep a copy of it in the files of their sessions.
+    pub(crate) async fn remove_attachment(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        id: &AttachmentId,
+    ) -> Result<(Option<BotConversationItem>, BTreeSet<&'static str>), AttachmentError> {
+        // From before the removal, or another sweep could find first what this one has to report.
+        let sweeper = self.cli_sessions.sweeper().await;
+        let item = self.attachments.remove(bot, conversation, id).await?;
+        let left = sweeper.sweep().await?.into_iter();
+        let left = left.filter(|left| left.conversation == *conversation);
+        Ok((item, left.map(|Left { agent, .. }| agent).collect()))
     }
 
     pub(crate) fn emit_card_updated(

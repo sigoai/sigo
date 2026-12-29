@@ -124,7 +124,7 @@ fn chosen_config_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-fn config_dir() -> Option<PathBuf> {
+pub(crate) fn config_dir() -> Option<PathBuf> {
     chosen_config_dir()
         .or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".claude")))
 }

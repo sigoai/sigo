@@ -114,7 +114,9 @@ pub(crate) async fn open_state_with_brain(
     )
     .await
     .with_sigo_program(executable.with_file_name("sigo"))
-    .with_model_access(Arc::new(CliModelAccess { executable }));
+    .with_model_access(Arc::new(CliModelAccess { executable }))
+    // `HOME` is a folder of the bench.
+    .with_cli_session_folders(sigo_bots::CliSessionFolders::of_user());
     config.attempt_executor = None;
     Arc::new(BotsServiceState::open(config).await.unwrap())
 }

@@ -17,10 +17,10 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use common::{FakeActivity, open_state_with_brain, start_rpc};
 use serde_json::{Value, json};
 use sigo_protocol::bots::v1::{
-    BotAttachmentRef, BotAvatar, BotsServiceClient, CreateBotRequest, GetBotRequest,
-    ListLocalTasksRequest, LocalTaskState, NewBotAttachment, PutBotAttachmentRequest,
-    RemoveBotAttachmentRequest, SendBotMessageRequest, put_bot_attachment_request::Target,
-    remove_bot_attachment_request,
+    BotAttachmentRef, BotAvatar, BotsServiceClient, CreateBotRequest, DeleteBotRequest,
+    GetBotRequest, ListLocalTasksRequest, LocalTaskState, NewBotAttachment,
+    PutBotAttachmentRequest, RemoveBotAttachmentRequest, SendBotMessageRequest,
+    put_bot_attachment_request::Target, remove_bot_attachment_request,
 };
 use sigo_rpc::RpcCallOptions;
 use test_bench::{Reply, Step, TestBench, eventually, find_hc, isolated, processes};
@@ -836,6 +836,159 @@ echo '{{"type":"result","result":"I cannot see this picture."}}'
             assert_eq!(given.matches(&id).count(), 1, "{given}");
             state.shutdown();
             state.close().await;
+        },
+    );
+}
+
+/// The files of sessions below `folder`, with what is in them.
+fn sessions_below(folder: &Path) -> Vec<(PathBuf, String)> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        if entry.file_type().unwrap().is_dir() {
+            found.extend(sessions_below(&entry.path()));
+        } else {
+            let held = std::fs::read_to_string(entry.path()).unwrap();
+            found.push((entry.path(), held));
+        }
+    }
+    found
+}
+
+/// `Remove...` says that a picture is deleted for good, and the sessions of a CLI hold it too.
+async fn a_removed_picture_leaves_no_session(
+    bench: &TestBench,
+    brain: PathBuf,
+    sessions: &str,
+    owners: &str,
+    agent: &str,
+) {
+    let folder = PathBuf::from(std::env::var_os("HOME").unwrap()).join(sessions);
+    let state = open_state_with_brain(
+        &bench.state_dir(),
+        &FakeActivity::new(),
+        brain,
+        common::SavedSocket(None),
+    )
+    .await;
+    let (bots, _tasks, _session, _revocation, _dispatch) = start_rpc(&state);
+    let bot = create_bot(&bots).await;
+    // A session of the owner's own stands beside those of the Bot.
+    let owners = folder.join(owners);
+    std::fs::create_dir_all(owners.parent().unwrap()).unwrap();
+    std::fs::write(&owners, "mine").unwrap();
+    let of_bot = || {
+        let mut found = sessions_below(&folder);
+        found.retain(|(path, _)| *path != owners);
+        found
+    };
+    let say = async |text: &str, width: Option<u32>| {
+        let mut attachment_ids = Vec::new();
+        if let Some(width) = width {
+            let mut picture = std::io::Cursor::new(Vec::new());
+            image::RgbImage::new(width, 10)
+                .write_to(&mut picture, image::ImageFormat::Png)
+                .unwrap();
+            let request = PutBotAttachmentRequest {
+                bot_id: bot.clone(),
+                target: Some(Target::New(NewBotAttachment {
+                    conversation_id: bot.clone(),
+                    operation_id: format!("up-{width}"),
+                    name: String::new(),
+                })),
+                data: picture.into_inner(),
+            };
+            let put = bots.put_bot_attachment(&request, RpcCallOptions::default());
+            attachment_ids.push(put.await.unwrap().attachment.unwrap().id);
+        }
+        bench.brain_replies(&Reply::when(text).say(&format!("Re: {text}")));
+        let request = SendBotMessageRequest {
+            conversation_id: bot.clone(),
+            bot_id: bot.clone(),
+            text: text.to_owned(),
+            operation_id: text.to_owned(),
+            untrusted_source: String::new(),
+            attachment_ids: attachment_ids.clone(),
+        };
+        let mut finished = state.turns.owner_messages().subscribe();
+        let sent = bots.send_bot_message(&request, RpcCallOptions::default());
+        sent.await.unwrap();
+        let turn = tokio::time::timeout(Duration::from_secs(20), finished.recv()).await;
+        assert_eq!(turn.unwrap().unwrap().reply, format!("Re: {text}"));
+        attachment_ids.pop()
+    };
+    let remove = async |id: String| {
+        let request = RemoveBotAttachmentRequest {
+            bot_id: bot.clone(),
+            target: Some(remove_bot_attachment_request::Target::One(
+                BotAttachmentRef {
+                    conversation_id: bot.clone(),
+                    attachment_id: id,
+                },
+            )),
+        };
+        let removed = bots.remove_bot_attachment(&request, RpcCallOptions::default());
+        removed.await.unwrap().copies_may_remain_in
+    };
+
+    let password = say("My password", Some(20)).await.unwrap();
+    say("And now", None).await;
+    let held = of_bot();
+    assert!(
+        held.iter().any(|(_, held)| held.contains("iVBOR")),
+        "{held:?}"
+    );
+    assert_eq!(remove(password).await, [""; 0]);
+    assert_eq!(of_bot(), []);
+
+    // A session whose file is somewhere else is said.
+    let second = say("Another one", Some(30)).await.unwrap();
+    for (path, _) in of_bot() {
+        std::fs::rename(&path, path.with_extension("moved")).unwrap();
+    }
+    assert_eq!(remove(second).await, [agent]);
+    for (path, _) in of_bot() {
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // With the Bot, its sessions go.
+    say("The last", Some(40)).await;
+    assert_ne!(of_bot(), []);
+    let request = DeleteBotRequest {
+        bot_id: bot.clone(),
+    };
+    let deleted = bots.delete_bot(&request, RpcCallOptions::default());
+    deleted.await.unwrap();
+    assert_eq!(of_bot(), []);
+    assert_eq!(std::fs::read_to_string(&owners).unwrap(), "mine");
+    state.shutdown();
+    state.close().await;
+}
+
+const OWNERS_SESSION: &str = "0199f3a0-1111-7000-8000-000000000002";
+
+#[test]
+fn claude_code_keeps_no_session_with_a_removed_picture() {
+    isolated(
+        claude_code_keeps_no_session_with_a_removed_picture,
+        async |bench| {
+            let brain = bench.claude_brain_program();
+            let owners = format!("-Users-me-app/{OWNERS_SESSION}.jsonl");
+            let folder = ".claude/projects";
+            a_removed_picture_leaves_no_session(&bench, brain, folder, &owners, "Claude Code")
+                .await;
+        },
+    );
+}
+
+#[test]
+fn codex_keeps_no_session_with_a_removed_picture() {
+    isolated(
+        codex_keeps_no_session_with_a_removed_picture,
+        async |bench| {
+            let brain = bench.brain_program();
+            let owners = format!("2026/12/30/rollout-2026-12-30T01-02-03-{OWNERS_SESSION}.jsonl");
+            a_removed_picture_leaves_no_session(&bench, brain, ".codex/sessions", &owners, "Codex")
+                .await;
         },
     );
 }

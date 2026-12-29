@@ -703,6 +703,7 @@ impl Attachments {
                             Left::Nothing
                         }
                         Some(false) => {
+                            crate::cli_sessions::discard_tx(&tx, &conversation, &id)?;
                             let by_owner = RemovedReason::ByOwner;
                             Left::Message(Box::new(let_go_tx(&tx, &conversation, &id, by_owner)?))
                         }

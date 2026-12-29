@@ -110,8 +110,9 @@ impl BotsServiceState {
         };
         let (bot, id): (BotId, AttachmentId) = (id(&request.bot_id)?, id(&one.attachment_id)?);
         let conversation = self::id(&one.conversation_id)?;
-        let removed = self.core.attachments.remove(&bot, &conversation, &id).await;
-        let Some(item) = removed.map_err(trailer)? else {
+        let removed = self.core.remove_attachment(&bot, &conversation, &id).await;
+        let (item, copies) = removed.map_err(trailer)?;
+        let Some(item) = item else {
             return Ok(wire::RemoveBotAttachmentResponse::default());
         };
         self.core
@@ -124,6 +125,7 @@ impl BotsServiceState {
         let record = item.attachments.into_iter().find(|one| one.id == id);
         Ok(wire::RemoveBotAttachmentResponse {
             attachments: record.into_iter().map(Into::into).collect(),
+            copies_may_remain_in: copies.into_iter().map(ToOwned::to_owned).collect(),
         })
     }
 }

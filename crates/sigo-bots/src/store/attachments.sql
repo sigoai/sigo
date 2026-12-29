@@ -52,3 +52,19 @@ CREATE INDEX bot_task_attachments_attachment_idx ON bot_task_attachments (attach
 -- JSON arrays beside the text, which stays text.
 ALTER TABLE bot_turn_messages ADD COLUMN attachment_ids TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE bot_turn_messages ADD COLUMN skipped_attachments TEXT NOT NULL DEFAULT '[]';
+
+-- The CLI sessions that the turns of a Bot began (ADR-0124). Their files hold what the turns read, and
+-- Sigo deletes them with it. A row outlives its conversation until its file is gone.
+CREATE TABLE bot_cli_sessions (
+    adapter TEXT NOT NULL,
+    cli_session_id TEXT NOT NULL,
+    conversation_id TEXT NOT NULL,
+    used_at INTEGER NOT NULL,
+    -- The owner removed what may be in it.
+    discarded INTEGER NOT NULL DEFAULT 0 CHECK (discarded IN (0, 1)),
+    PRIMARY KEY (adapter, cli_session_id)
+);
+CREATE INDEX bot_cli_sessions_conversation_idx ON bot_cli_sessions (conversation_id);
+INSERT OR IGNORE INTO bot_cli_sessions (adapter, cli_session_id, conversation_id, used_at)
+SELECT adapter, cli_session_id, conversation_id, updated_at FROM bot_cli_cursors
+WHERE adapter IN ('claude-agent-sdk', 'codex-app-server');

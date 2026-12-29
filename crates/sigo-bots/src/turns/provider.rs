@@ -15,6 +15,7 @@ use sigo_types::secret::SecretString;
 use tokio::sync::{mpsc, watch};
 
 use crate::attachments::{Attachment, Attachments, ModelPicture, Sight, SkippedAttachment};
+use crate::cli_sessions::SessionsOfTurn;
 
 use super::adapters::mcp_bridge::McpToolExecutor;
 use super::adapters::{invoke_coding_plan_cli, is_quota_text};
@@ -208,7 +209,6 @@ impl ResolvedBrainTarget {
 /// Request for a single model generation step.
 #[derive(Clone)]
 pub(crate) struct ProviderInvokeRequest {
-    pub ephemeral: bool,
     pub bot_id: BotId,
     pub target: ResolvedBrainTarget,
     pub system_prompt: String,
@@ -219,6 +219,8 @@ pub(crate) struct ProviderInvokeRequest {
     pub mcp_executor: Option<Arc<dyn McpToolExecutor>>,
     pub attachments: Arc<Attachments>,
     pub state_dir: PathBuf,
+    /// `None` when the CLI must keep no session.
+    pub sessions: Option<SessionsOfTurn>,
 }
 
 impl ProviderInvokeRequest {

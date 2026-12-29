@@ -55,7 +55,10 @@ pub(super) fn in_a_test(
     config: sigo_bots::Config,
     model: Option<&Arc<dyn ModelAccessPort>>,
 ) -> sigo_bots::Config {
-    let config = config.with_pictures(Arc::new(PicturesHere));
+    let config = config
+        .with_pictures(Arc::new(PicturesHere))
+        // Never those of whoever runs the tests.
+        .with_cli_session_folders(sigo_bots::CliSessionFolders::default());
     match model {
         Some(model) => config.with_model_access(Arc::clone(model)),
         None => config,

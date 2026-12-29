@@ -30,6 +30,7 @@ use tokio_util::task::TaskTracker;
 
 use crate::attachments::PicturePort;
 use crate::attempts::AttemptExecutor;
+use crate::cli_sessions::CliSessionFolders;
 use crate::foreman::{AttemptTerminalsPort, Patience};
 use crate::store::BotsStore;
 
@@ -226,6 +227,8 @@ pub struct Config {
     pub sigo_program: Option<PathBuf>,
     /// Reads the pictures that people send. `None` for a program of its own for each one.
     pub pictures: Option<Arc<dyn PicturePort>>,
+    /// Where Sigo deletes the session files that the turns of its Bots left. None are known without it.
+    pub cli_session_folders: CliSessionFolders,
     /// Carries out the effects of Attempts. `None` for real terminals in the local `herdr-core`.
     pub attempt_executor: Option<Arc<dyn AttemptExecutor>>,
     /// Reads and types in the terminals of Attempts. Without it a Bot does not see what they show.
@@ -269,6 +272,7 @@ impl Config {
             migration: None,
             sigo_program: None,
             pictures: None,
+            cli_session_folders: CliSessionFolders::default(),
             attempt_executor: None,
             attempt_terminals: None,
             workspace_work: None,
@@ -318,6 +322,12 @@ impl Config {
     #[must_use]
     pub fn with_pictures(mut self, pictures: Arc<dyn PicturePort>) -> Self {
         self.pictures = Some(pictures);
+        self
+    }
+
+    #[must_use]
+    pub fn with_cli_session_folders(mut self, folders: CliSessionFolders) -> Self {
+        self.cli_session_folders = folders;
         self
     }
 

@@ -11,6 +11,7 @@ use sigo_attempts::attempt_machine;
 use sigo_attempts::attempts;
 mod bots_rpc;
 mod bots_service;
+mod cli_sessions;
 mod config;
 mod conversions;
 mod core;
@@ -54,6 +55,7 @@ pub use attempts::{
 };
 pub use bots_rpc::{BotsRpc, TasksRpc};
 pub use bots_service::BotsServiceState;
+pub use cli_sessions::CliSessionFolders;
 pub use config::{
     ActivityLease, ActivityPort, Config, ConnectorsPort, MigrationPort, ModelAccessPort,
     ProposalCardOpener, RoutinesPort, SavedCoreSelectionPort, SkillsPort,

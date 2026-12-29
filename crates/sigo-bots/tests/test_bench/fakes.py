@@ -412,6 +412,14 @@ def emit(**event):
     print(json.dumps(event), flush=True)
 
 
+def keep_session(path, given):
+    """Both CLIs keep what a turn was given, with its pictures, and go on in the same file."""
+    path = os.path.expanduser(path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a") as file:
+        file.write(json.dumps(given) + "\n")
+
+
 class CodexBrain:
     """`codex exec`. It learns of a server by `-c mcp_servers.<name>.<key>=<TOML>`."""
 
@@ -441,7 +449,10 @@ class CodexBrain:
         return text
 
     def starts(self):
-        emit(type="thread.started", thread_id=self.resumes or str(uuid.uuid4()))
+        session = self.resumes or str(uuid.uuid4())
+        if "--ephemeral" not in sys.argv:
+            keep_session(f"~/.codex/sessions/2026/12/30/rollout-2026-12-30T01-02-03-{session}.jsonl", self.given)
+        emit(type="thread.started", thread_id=session)
 
     def call(self, name, arguments):
         if "url" not in self.server:
@@ -519,6 +530,9 @@ class ClaudeBrain:
     def starts(self):
         servers = [{"name": "sigo", "status": "connected"}] if self.server else []
         facts = {"mcp_servers": servers, "tools": self.tools, "permissionMode": "default"}
+        # A folder for each directory it was started in, so a session that goes on has more than one file.
+        folder = re.sub("[^A-Za-z0-9]", "-", os.getcwd())
+        keep_session(f"~/.claude/projects/{folder}/{self.session}.jsonl", self.given)
         emit(type="system", subtype="init", session_id=self.session, **facts)
 
     def call(self, name, arguments):

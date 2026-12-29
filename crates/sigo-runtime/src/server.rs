@@ -453,6 +453,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
                 Arc::<HostClient>::clone(&host),
             )
             .with_migration_blocked(migration_blocked)
+            .with_cli_session_folders(sigo_bots::CliSessionFolders::of_user())
             .with_attempt_terminals(Arc::new(DaemonAttemptTerminals {
                 state_dir: config.state_dir.clone(),
                 tracker: lifecycle.tracker.clone(),

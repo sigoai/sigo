@@ -96,11 +96,13 @@ impl BotsServiceState {
                 .pictures
                 .clone()
                 .unwrap_or_else(|| Arc::new(ProgramPictures::new(config.sigo_program.clone()))),
+            config.cli_session_folders.clone(),
         );
         if let Err(error) = core.attachments.clean_up(core.now_ms()).await {
             // They only take room until the next start.
             tracing::warn!(%error, "Files of attachments without a record could not be deleted");
         }
+        core.cli_sessions.sweep().await;
         if let Err(error) = delete_left_directories(&core.state_dir) {
             tracing::warn!(%error, "The directories of earlier turns could not be deleted");
         }
@@ -162,6 +164,7 @@ impl BotsServiceState {
         if let Err(error) = self.core.attachments.delete_unrecorded().await {
             tracing::warn!(%error, "Files of deleted conversations could not be deleted");
         }
+        self.core.cli_sessions.sweep().await;
     }
 
     pub async fn close(&self) {
@@ -492,6 +495,7 @@ impl BotsServiceState {
             port.committed();
         }
         let _ = self.core.files.delete_bot_files(bot_id).await;
+        self.core.cli_sessions.sweep().await;
         if let Some(skills) = self.skills.as_ref() {
             skills.delete_bot_bindings(bot_id).await;
         }

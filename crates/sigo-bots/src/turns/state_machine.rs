@@ -1,6 +1,7 @@
 mod parked;
 mod summary;
 use crate::attachments::PicturesSeen;
+use crate::cli_sessions::SessionsOfTurn;
 use sigo_types::sync::MutexExt;
 
 use super::http_tools::{name_calls, reason_not_to_run};
@@ -378,7 +379,6 @@ impl TurnEngine {
             let step_outcome = self
                 .invoke_step(
                     ProviderInvokeRequest {
-                        ephemeral: false,
                         bot_id: bot_id.clone(),
                         target: target.clone(),
                         system_prompt: system_prompt.clone(),
@@ -389,6 +389,11 @@ impl TurnEngine {
                         mcp_executor,
                         attachments: Arc::clone(&self.core.attachments),
                         state_dir: self.core.state_dir.clone(),
+                        sessions: Some(SessionsOfTurn {
+                            sessions: Arc::clone(&self.core.cli_sessions),
+                            conversation: conversation.clone(),
+                            pictures: pictures.clone(),
+                        }),
                     },
                     epoch,
                     (&initial_turn, kind),
