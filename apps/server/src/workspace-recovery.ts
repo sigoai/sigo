@@ -1,3 +1,4 @@
+import { MAX_CREATE_TASK_BATCH_SIZE } from "@sigo/tasks/contract";
 import { z } from "zod";
 
 import type { CollabRoom } from "./collab-room.ts";
@@ -39,6 +40,7 @@ interface Ledger {
   grantHash?: string;
   candidate?: string;
   taskNumberLimit: number;
+  taskNumberReservation?: { bindingId: string; floor: number };
 }
 const KEY = "workspace-route-v1";
 
@@ -134,7 +136,16 @@ export async function recoverWorkspace(
   if (command.type === "reserve") {
     if (ledger.pending || current.phase !== "open" || current.bindingId !== command.bindingId)
       return null;
-    const floor = Math.max(ledger.taskNumberLimit, command.minimum);
+    // Only the same physical store can resume from its durable SQLite counter.
+    // A replacement must skip every number the previous store could have issued.
+    const previous = ledger.taskNumberReservation;
+    const floor = Math.max(
+      previous?.bindingId === current.bindingId ? previous.floor : ledger.taskNumberLimit,
+      command.minimum,
+    );
+    if (floor + MAX_CREATE_TASK_BATCH_SIZE <= ledger.taskNumberLimit)
+      return { ...current, floor, taskNumberLimit: ledger.taskNumberLimit };
+    ledger.taskNumberReservation = { bindingId: current.bindingId, floor };
     ledger.taskNumberLimit = z
       .int()
       .positive()

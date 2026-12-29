@@ -21,8 +21,7 @@ export class TaskNumbers {
     return n;
   }
 
-  // Reserve before entering the synchronous SQLite transaction. A cold start
-  // skips the remainder of the previous reservation, including on a new branch.
+  // Reserve before entering the synchronous SQLite transaction.
   async reserveTasks() {
     if (this.taskNumber() + MAX_CREATE_TASK_BATCH_SIZE <= this.taskNumberLimit) return;
     await this.ctx.blockConcurrencyWhile(async () => {
