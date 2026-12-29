@@ -94,7 +94,7 @@ impl TurnEngine {
             .conversation_for_turn(bot_id, turn_id)
             .await
             .map_err(not_run)?;
-        if snapshot.conversation_kind != crate::ConversationKind::MAIN {
+        if !snapshot.conversation_kind.owner_talks() {
             return Err(not_run(
                 io::Error::other("Outside turns cannot resume an approved call").into(),
             ));

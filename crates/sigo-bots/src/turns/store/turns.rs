@@ -94,6 +94,7 @@ pub(super) fn insert_quiet_turn_tx(
 ) -> Result<TurnRecord, StoreError> {
     let InsertQuietTurnInput {
         bot_id,
+        side,
         turn_id,
         operation_id,
         kind,
@@ -102,13 +103,19 @@ pub(super) fn insert_quiet_turn_tx(
         now_ms,
         ..
     } = input;
-    let effective_tainted = tainted || context_tainted_conn(tx, &bot_id)?;
+    let conversation = match side {
+        Some(side) => side,
+        None => crate::store::main_conversation(tx, &bot_id)?,
+    };
+    let effective_tainted = tainted
+        || super::machine::load_conversation_state_conn(tx, &conversation, "")?
+            .is_some_and(|state| state.context_tainted());
     tx.execute(
         "INSERT INTO bot_turns (
             id, bot_id, conversation_id, operation_id, kind, status, tainted, taint_source,
             started_at, finished_at, steering_count, parked_card_id, parked_call_id,
             prompt_text, updated_at
-         ) VALUES (?1, ?2, (SELECT id FROM bot_conversations WHERE bot_id = ?2 AND scope = 'main'), ?3, ?4, ?8, ?5, NULL, ?6, NULL, 0, NULL, NULL, ?7, ?6)",
+         ) VALUES (?1, ?2, ?9, ?3, ?4, ?8, ?5, NULL, ?6, NULL, 0, NULL, NULL, ?7, ?6)",
         params![
             turn_id.as_str(),
             bot_id.as_str(),
@@ -118,6 +125,7 @@ pub(super) fn insert_quiet_turn_tx(
             now_ms,
             prompt_text,
             status.as_str(),
+            conversation.as_str(),
         ],
     )?;
     append_turn_message_tx(
@@ -350,7 +358,7 @@ impl TurnStore {
                 conn.query_row(
                     "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
                  FROM bot_conversation_items
-                 WHERE conversation_id = (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND scope = 'main') AND id = ?2
+                 WHERE conversation_id IN (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND scope IN ('main', 'side')) AND id = ?2
                  LIMIT 1",
                     params![bot.as_str(), item_id.as_str()],
                     map_item_row,
@@ -374,7 +382,12 @@ impl TurnStore {
                     return Ok(super::UserTurnAdmission::Unavailable);
                 };
 
-                let conversation = input.conversation_id;
+                let opens_side = matches!(input.opens, Some(super::OpenedConversation::Side));
+                // A first message that is sent again belongs to the conversation it created.
+                let conversation = match super::side::opened_by(&tx, &input.bot_id, &input.operation_id)? {
+                    Some(earlier) if opens_side => earlier,
+                    _ => input.conversation_id,
+                };
                 if let Some(outcome) = replay(&tx, bot.clone(), &conversation, &input.operation_id)? {
                     return Ok(super::UserTurnAdmission::Accepted(Box::new(outcome)));
                 }
@@ -382,10 +395,21 @@ impl TurnStore {
                 if bot.status != "active" {
                     return Ok(super::UserTurnAdmission::Paused(bot.name));
                 }
-                if let Some(context) = &input.routine_context {
+                let routine = input.opens.as_ref().and_then(super::OpenedConversation::routine);
+                if let Some(context) = routine {
                     tx.execute("INSERT INTO bot_conversations(id,bot_id,kind,scope,routine_context,webhook_verified) VALUES (?1,?2,'owner','routine',?3,?4)",
                        params![conversation.as_str(), input.bot_id.as_str(),context.text,context.webhook_verified])?;
                 }
+                if opens_side && super::side::open_tx(
+                    &tx, &input.bot_id, &conversation, &input.operation_id, &input.display_text, input.now_ms,
+                )?.is_none() {
+                    return Ok(super::UserTurnAdmission::WrongConversation);
+                }
+                // A new message brings an archived conversation back into the list.
+                tx.execute(
+                    "UPDATE bot_conversations SET archived_at = NULL WHERE id = ?1 AND bot_id = ?2 AND archived_at IS NOT NULL",
+                    [conversation.as_str(), input.bot_id.as_str()],
+                )?;
                 let Some(kind) = tx.query_row(
                     "SELECT kind, access_level, scope, webhook_verified FROM bot_conversations
                      WHERE id = ?1 AND bot_id = ?2 AND ended = 0",
@@ -424,7 +448,7 @@ impl TurnStore {
                         "SELECT EXISTS (SELECT 1 FROM bot_turns t JOIN bot_conversations c ON c.id = t.conversation_id WHERE t.bot_id = ?1 AND c.scope IS NOT 'main' AND status = 'queued')",
                         [input.bot_id.as_str()], |row| row.get::<_, bool>(0)
                     )?);
-                    if input.routine_context.is_some() && (queued || !sigo_routines::admit_turn_tx(
+                    if routine.is_some() && (queued || !sigo_routines::admit_turn_tx(
                         &tx, &input.bot_id, &turn_id, input.now_ms,
                         |previous, replace| super::routine::parked_decision(&tx, &input.bot_id, previous, replace, input.now_ms),
                     )?) {
@@ -447,7 +471,7 @@ impl TurnStore {
                         conversation.as_str(),
                         if queued { "queued" } else { "running" },
                         input.reply,
-                        if input.routine_context.is_some() { "routine" } else { "user" },
+                        if routine.is_some() { "routine" } else { "user" },
                     ],
                 )?;
 
@@ -563,7 +587,23 @@ impl TurnStore {
             if only_when_idle && bot.status != "active" {
                 return Ok(QuietTurnOutcome::Busy);
             }
-            let conversation = bot.owner_conversation_id;
+            // Only a Side conversation of this Bot takes the place of Main.
+            let side = match &input.side {
+                Some(side) => {
+                    let exists: bool = tx.query_row(
+                        "SELECT EXISTS (SELECT 1 FROM bot_conversations
+                             WHERE bot_id = ?1 AND id = ?2 AND scope = 'side')",
+                        [bot_id.as_str(), side.as_str()],
+                        |row| row.get(0),
+                    )?;
+                    if !exists {
+                        return Ok(QuietTurnOutcome::NoBot);
+                    }
+                    true
+                }
+                None => false,
+            };
+            let conversation = input.side.clone().unwrap_or(bot.owner_conversation_id);
             if let Some(turn) = query_turn_by_op(&tx, &conversation, &input.operation_id)? {
                 return Ok(QuietTurnOutcome::InsertedBefore(
                     match turn.status.as_str() {
@@ -582,7 +622,9 @@ impl TurnStore {
             if only_when_idle && busy {
                 return Ok(QuietTurnOutcome::Busy);
             }
-            let status = if busy || bot.status != "active" {
+            // A Side conversation shares the three slots beside the one of Main.
+            let no_slot = side && shared_slots(&tx, bot_id)? == 0;
+            let status = if busy || no_slot || bot.status != "active" {
                 crate::turn_machine::TurnStatus::Queued
             } else {
                 crate::turn_machine::TurnStatus::Running

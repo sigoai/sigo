@@ -1079,6 +1079,7 @@ async fn restart_during_a_mixed_turn_preserves_the_telegram_steer() {
                 text: "First message".into(),
                 operation_id: "op-device".into(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
             },
             RpcCallOptions::default(),
         )
@@ -1136,6 +1137,7 @@ async fn a_telegram_steer_replayed_before_its_receipt_routes_one_reply() {
                 text: "Hello from Sigo".into(),
                 operation_id: "op-device".into(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
             },
             RpcCallOptions::default(),
         )

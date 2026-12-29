@@ -9,6 +9,7 @@ mod machine;
 mod outside;
 mod recovery;
 mod routine;
+mod side;
 mod tools;
 mod turns;
 mod types;

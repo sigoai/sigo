@@ -506,7 +506,7 @@ impl TurnEngine {
         routine_turn: bool,
     ) -> Vec<BrainToolSpec> {
         let mut specs = self.conversation_tools(kind);
-        if kind == ConversationKind::MAIN {
+        if kind.owner_talks() {
             specs.push(BrainToolSpec {
                 name: "routine_read_reports".to_owned(),
                 description: "Read this Bot's ten most recent Routine reports, up to 8192 characters each. Optionally filter by exact Routine name.".to_owned(),
@@ -666,7 +666,12 @@ impl TurnEngine {
                 ))
             }
             Ok(ToolCallFlow::Continue) => {
-                match self.core.turn_store.get_tool_call(bot_id, &call_id).await {
+                match self
+                    .core
+                    .turn_store
+                    .get_tool_call(bot_id, turn_id, &call_id)
+                    .await
+                {
                     Ok(Some(ToolIdempotencyRecord {
                         result: Some(result),
                         ..

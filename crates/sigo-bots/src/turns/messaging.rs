@@ -8,8 +8,13 @@ use super::{
 
 pub(super) enum MessageTarget<'a> {
     Owner(&'a str),
+    /// The first message of a Side conversation, which names the ID that the client made. It
+    /// creates the conversation unless it did so earlier.
+    NewSide(&'a str),
     Routine(&'a sigo_routines::RoutineTurn),
-    Direct { quote: Option<&'a str> },
+    Direct {
+        quote: Option<&'a str>,
+    },
     Outside(&'a ConversationId, &'a OutsideMessage<'a>),
 }
 
@@ -58,10 +63,24 @@ impl TurnEngine {
             return Err(TurnCommandError::BotNotFound);
         };
         let mut routine = None;
+        let mut opens_side = false;
         let (conversation, quote, outside) = match target {
             MessageTarget::Routine(turn) => {
                 routine = Some(turn);
                 (turn.conversation_id.clone(), None, None)
+            }
+            MessageTarget::NewSide(id) => {
+                opens_side = true;
+                let named: ConversationId = id
+                    .parse()
+                    .map_err(|_| TurnCommandError::WrongConversation)?;
+                let store = &self.core.turn_store;
+                // Sent again, the message belongs to the conversation that it created.
+                let id = match store.side_opened_by(&bot_id, &op_id).await? {
+                    Some(earlier) => earlier,
+                    None => named,
+                };
+                (id, None, None)
             }
             MessageTarget::Owner(id) if id != bot.owner_conversation_id.as_str() => {
                 let id = id
@@ -72,7 +91,7 @@ impl TurnEngine {
                     .turn_store
                     .conversation_kind(&bot_id, &id)
                     .await?
-                    .is_some_and(crate::ConversationKind::is_routine)
+                    .is_some_and(|kind| kind.is_routine() || kind == crate::ConversationKind::SIDE)
                 {
                     return Err(TurnCommandError::WrongConversation);
                 }
@@ -158,23 +177,25 @@ impl TurnEngine {
 
         let turn_store = &self.core.turn_store;
         let input = InsertUserTurnInput {
-            routine_context: routine.map(|turn| {
-                let mut text = scrub_webhook_tokens(&turn.context).0;
-                if let Some(call) = &turn.webhook {
-                    text.push('\n');
-                    text.push_str(
-                        &wrap_untrusted_content(
-                            &scrub_webhook_tokens(&call.payload).0,
-                            Some("webhook"),
-                        )
-                        .wrapped,
-                    );
-                }
-                super::store::RoutineContext {
-                    text,
-                    webhook_verified: turn.webhook.as_ref().map(|call| call.verified),
-                }
-            }),
+            opens: routine
+                .map(|turn| {
+                    let mut text = scrub_webhook_tokens(&turn.context).0;
+                    if let Some(call) = &turn.webhook {
+                        text.push('\n');
+                        text.push_str(
+                            &wrap_untrusted_content(
+                                &scrub_webhook_tokens(&call.payload).0,
+                                Some("webhook"),
+                            )
+                            .wrapped,
+                        );
+                    }
+                    super::store::OpenedConversation::Routine(super::store::RoutineContext {
+                        text,
+                        webhook_verified: turn.webhook.as_ref().map(|call| call.verified),
+                    })
+                })
+                .or(opens_side.then_some(super::store::OpenedConversation::Side)),
             conversation_id: conversation,
             speaker: outside.map(|said| said.speaker.to_owned()),
             bot_id: bot_id.clone(),
@@ -226,6 +247,8 @@ impl TurnEngine {
             }),
         );
         self.emit_bots_updated().await;
+        self.emit_conversation_updated(&bot_id, &outcome.user_item.conversation_id)
+            .await;
 
         if outcome.steered {
             // Record steer activity on the active turn.
@@ -348,6 +371,8 @@ impl TurnEngine {
                     }),
                 );
                 self.emit_bots_updated().await;
+                self.emit_conversation_updated(&bot_id, &turn.conversation_id)
+                    .await;
                 self.overheard.forget(&turn_id);
                 drop(admission);
                 self.release_slot(&bot_id, &turn.conversation_id).await;
@@ -373,6 +398,8 @@ impl TurnEngine {
             return Err(TurnCommandError::BotNotFound);
         };
         self.emit_bots_updated().await;
+        self.emit_conversation_updated(&bot_id, conversation_id)
+            .await;
         Ok(bot)
     }
 }

@@ -356,6 +356,9 @@ impl TurnEngine {
                 "bot": bot_summary_to_json(&bot),
                 "documents": documents.iter().map(bot_document_to_json).collect::<Vec<_>>(),
                 "outsideConversations": self.core.bot_store.outside_conversations(target_id).await?,
+                // Main and the Side conversations as a list shows them. `conversation_updated`
+                // follows whenever one of them changes.
+                "conversations": self.core.turn_store.owner_conversations(target_id).await?,
                 "decisionCards": cards,
                 // The content of a conversation is read with `GetBotConversation`. The turns
                 // are here so that the part events that follow have a turn to change.
@@ -676,6 +679,8 @@ impl TurnEngine {
                 }),
             );
             self.emit_bots_updated().await;
+            self.emit_conversation_updated(bot_id, &conversation_id)
+                .await;
         }
         if let Some(done) = done {
             done.cancel();
@@ -781,6 +786,8 @@ impl TurnEngine {
                 }),
             );
             self.emit_bots_updated().await;
+            self.emit_conversation_updated(bot_id, &conversation_id)
+                .await;
         }
         if let Some(done) = done {
             done.cancel();
@@ -939,6 +946,8 @@ impl TurnEngine {
                 }),
             );
             self.emit_bots_updated().await;
+            self.emit_conversation_updated(bot_id, &conversation_id)
+                .await;
         }
         if let Some(done) = done {
             done.cancel();

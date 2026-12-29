@@ -267,7 +267,7 @@ impl Computer {
         let turns = &self.bots.core.turn_store;
         let admission = turns
             .insert_user_turn_and_message(InsertUserTurnInput {
-                routine_context: None,
+                opens: None,
                 conversation_id: sigo_types::id::ConversationId::owner(bot_id),
                 speaker: None,
                 bot_id: bot_id.clone(),
@@ -1126,6 +1126,7 @@ async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
             operation_id: "op_attempt".to_owned(),
             text: "Try to write here".to_owned(),
             untrusted_source: String::new(),
+            opens_conversation: false,
         })
         .await
         .unwrap_err();

@@ -718,7 +718,7 @@ impl TurnEngine {
             _ = cancelled.wait_for(|stop| *stop) => return ProviderStepOutcome::Aborted { partial_text: String::new() },
         };
         if turn.kind == "user"
-            && kind == crate::ConversationKind::MAIN
+            && kind.owner_talks()
             && let Err(error) = self
                 .core
                 .turn_store

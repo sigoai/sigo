@@ -79,6 +79,7 @@ fn an_agent_starts_asks_is_answered_and_stops() {
             text: "Resize the button".to_owned(),
             operation_id: "op".to_owned(),
             untrusted_source: String::new(),
+            opens_conversation: false,
         };
         bots.send_bot_message(&request, RpcCallOptions::default())
             .await
@@ -195,6 +196,7 @@ async fn asks_for_a_task(bench: &TestBench, brain: PathBuf) -> (Value, usize, Op
         text: "Resize the button".to_owned(),
         operation_id: format!("op-{bot_id}"),
         untrusted_source: String::new(),
+        opens_conversation: false,
     };
     let sent = bots.send_bot_message(&request, RpcCallOptions::default());
     sent.await.unwrap();
@@ -328,6 +330,7 @@ echo '{{"type":"result","result":"discard this answer"}}'
                         text: "Check the fixture".to_owned(),
                         operation_id: format!("op-{bot_id}"),
                         untrusted_source: String::new(),
+                        opens_conversation: false,
                     },
                     RpcCallOptions::default(),
                 )
@@ -418,6 +421,7 @@ fn the_brain_replies_as_scripted() {
                     text: text.to_owned(),
                     operation_id: format!("op-{reply}"),
                     untrusted_source: String::new(),
+                    opens_conversation: false,
                 },
                 RpcCallOptions::default(),
             )

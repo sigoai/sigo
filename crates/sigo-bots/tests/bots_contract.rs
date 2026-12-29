@@ -123,6 +123,7 @@ async fn bots_facade_crud_materials_protocol_and_fake_clock_work_without_runtime
                 text: "Wrong conversation".to_owned(),
                 operation_id: "op_wrong_conversation".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
             })
             .await
             .unwrap_err();
@@ -223,6 +224,7 @@ async fn turn_error_without_model_access_opens_error_decision_card() {
             text: "Hello".to_owned(),
             operation_id: "op_contract_turn_error".to_owned(),
             untrusted_source: String::new(),
+            opens_conversation: false,
         })
         .await
         .unwrap();
@@ -310,6 +312,7 @@ async fn active_turns_token_cancels_in_flight_turn_at_durable_checkpoint() {
             text: "Start a slow turn".to_owned(),
             operation_id: "op_contract_drain".to_owned(),
             untrusted_source: String::new(),
+            opens_conversation: false,
         })
         .await
         .unwrap();

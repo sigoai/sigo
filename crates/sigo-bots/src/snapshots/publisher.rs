@@ -843,10 +843,10 @@ mod tests {
         assert_eq!(res.hot_items[0]["seq"], 6);
         assert_eq!(res.hot_items[1]["seq"], 7);
         assert_eq!(res.archive_chunks.len(), 3);
-        assert_eq!(res.archive_chunks[0].page_id.as_str(), "v7-page-1-2");
+        assert_eq!(res.archive_chunks[0].page_id.as_str(), "v8-page-1-2");
         assert_eq!(res.archive_chunks[0].from_seq, 1);
         assert_eq!(res.archive_chunks[0].to_seq, 2);
-        assert_eq!(res.archive_chunks[1].page_id.as_str(), "v7-page-3-4");
-        assert_eq!(res.archive_chunks[2].page_id.as_str(), "v7-page-5-5");
+        assert_eq!(res.archive_chunks[1].page_id.as_str(), "v8-page-3-4");
+        assert_eq!(res.archive_chunks[2].page_id.as_str(), "v8-page-5-5");
     }
 }

@@ -14,6 +14,7 @@ pub(crate) mod adapters;
 pub(crate) mod compaction;
 mod connection_waits;
 mod connector_calls;
+mod conversations;
 mod decisions;
 mod direct_reply;
 pub use direct_reply::{DirectReply, FailureCause, TurnFailure};
@@ -173,6 +174,7 @@ impl store::UserTurnAdmission {
             Self::AtCapacity => Err(TurnCommandError::AtCapacity),
             Self::Paused(name) => Err(TurnCommandError::BotPaused(name)),
             Self::Unavailable => Err(TurnCommandError::BotNotFound),
+            Self::WrongConversation => Err(TurnCommandError::WrongConversation),
         }
     }
 }

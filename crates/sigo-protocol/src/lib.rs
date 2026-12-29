@@ -262,7 +262,10 @@ pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[10];
 /// Live Bot conversations and sealed read snapshots (contexts/bots/src/contract/core-schemas.ts).
 /// - 7: `GetBotConversation` is the one read of a conversation of any kind. `GetBot` and the
 ///   stream snapshot hold no items, and the snapshot names every running turn (ADR-0116).
-pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 7;
+/// - 8: Side conversations. A message may open the conversation it names, `ListBotConversations`
+///   lists the owner's conversations, the stream tells each of them apart with
+///   `conversation_updated`, and unread is told for each conversation (ADR-0116).
+pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 8;
 
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.
 pub fn negotiate_hello(

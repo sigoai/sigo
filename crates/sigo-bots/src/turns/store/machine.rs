@@ -239,6 +239,7 @@ pub(super) fn conversation_kind(
             None => ConversationKind::ROUTINE,
         }),
         ("owner", None, Some("main")) => Ok(ConversationKind::MAIN),
+        ("owner", None, Some("side")) => Ok(ConversationKind::SIDE),
         ("outside", Some("answer_only"), None) => {
             Ok(ConversationKind::Outside(OutsideAccess::AnswerOnly))
         }

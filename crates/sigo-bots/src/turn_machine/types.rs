@@ -317,11 +317,20 @@ pub enum ConversationKind {
 pub enum OwnerScope {
     Main,
     Routine,
+    /// A topic that the owner opened. Its first message creates it (ADR-0116).
+    Side,
 }
 
 impl ConversationKind {
     pub const ROUTINE: Self = Self::Owner(OwnerScope::Routine);
     pub const MAIN: Self = Self::Owner(OwnerScope::Main);
+    pub const SIDE: Self = Self::Owner(OwnerScope::Side);
+
+    /// The owner talks to the Bot here: Main or a Side conversation. Both have the prompt and
+    /// the tools of Main, and neither is a Routine hit.
+    pub fn owner_talks(self) -> bool {
+        matches!(self, Self::MAIN | Self::SIDE)
+    }
 
     pub fn is_routine(self) -> bool {
         matches!(self, Self::ROUTINE | Self::Webhook { .. })

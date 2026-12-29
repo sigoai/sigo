@@ -42,6 +42,7 @@ fn queue_answer_tx(
     );
     let input = super::InsertQuietTurnInput {
         bot_id: card.bot_id.clone(),
+        side: None,
         turn_id: super::new_turn_id()?,
         operation_id: format!("answer:{}", card.id)
             .parse()
@@ -67,9 +68,10 @@ fn others_wait_for_card(
     Ok(conn.query_row(
         "SELECT EXISTS (
             SELECT 1 FROM bot_turns
-            WHERE conversation_id = ?1 AND id != ?2 AND status = 'parked_decision' AND parked_card_id = ?3
+            WHERE bot_id = ?1 AND id != ?2 AND status = 'parked_decision' AND parked_card_id = ?3
+              AND conversation_id = (SELECT conversation_id FROM bot_decision_cards WHERE id = ?3)
          )",
-        params![crate::store::main_conversation(conn, bot_id)?.as_str(), turn_id.as_str(), card_id.as_str()],
+        params![bot_id.as_str(), turn_id.as_str(), card_id.as_str()],
         |row| row.get(0),
     )?)
 }
@@ -274,7 +276,7 @@ impl TurnStore {
                     false,
                 )?;
                 let kind = super::machine::kind_for(&tx, &bot_id, &act_item.conversation_id)?;
-                let main = kind == crate::ConversationKind::MAIN;
+                let main = kind.owner_talks();
                 if kind.is_routine()
                     && let Some(turn) = query_turn_by_id(&tx, &turn_id)?
                     && turn.kind == "routine"
@@ -400,7 +402,7 @@ impl TurnStore {
                     false,
                 )?;
                 let main = super::machine::kind_for(&tx, &bot_id, &act_item.conversation_id)?
-                    == crate::ConversationKind::MAIN;
+                    .owner_talks();
                 appended.push(act_item);
 
                 if !partial_text.is_empty() {
@@ -498,8 +500,8 @@ impl TurnStore {
                     None,
                     false,
                 )?;
-                let main = super::machine::kind_for(&tx, &bot_id, &act_item.conversation_id)?
-                    == crate::ConversationKind::MAIN;
+                let conversation = act_item.conversation_id.clone();
+                let main = super::machine::kind_for(&tx, &bot_id, &conversation)?.owner_talks();
                 appended.push(act_item);
 
                 tx.execute(
@@ -529,7 +531,7 @@ impl TurnStore {
                     let (created, card) = create_or_dedupe_card_tx(
                         &tx,
                         &bot_id,
-                        &crate::store::main_conversation(&tx, &bot_id)?,
+                        &conversation,
                         "error",
                         &intent_hash,
                         &payload,

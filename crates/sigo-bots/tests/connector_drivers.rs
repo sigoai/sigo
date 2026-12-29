@@ -235,6 +235,7 @@ impl Bench {
                 text: "File the bug".to_owned(),
                 operation_id: "op".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
             })
             .await
             .unwrap();
@@ -818,6 +819,7 @@ async fn quoted_words_stay_untrusted_even_in_later_turns() {
             operation_id: "op-followup".to_owned(),
             text: "And now?".to_owned(),
             untrusted_source: String::new(),
+            opens_conversation: false,
         })
         .await
         .unwrap();
@@ -2023,6 +2025,7 @@ async fn long_conversation_keeps_an_early_owner_rule_and_recent_turn() {
                 },
                 operation_id: format!("op-{i}"),
                 untrusted_source: String::new(),
+                opens_conversation: false,
             })
             .await
             .unwrap();
@@ -2080,6 +2083,7 @@ async fn compaction_uses_half_the_reported_window_and_handles_provider_failures(
                     text: text.to_string(),
                     operation_id: format!("op-{i}"),
                     untrusted_source: String::new(),
+                    opens_conversation: false,
                 })
                 .await
                 .unwrap();

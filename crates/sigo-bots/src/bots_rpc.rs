@@ -161,6 +161,15 @@ where
         self.state.get_bot_conversation(&request).await
     }
 
+    async fn list_bot_conversations(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: sigo_protocol::bots::v1::ListBotConversationsRequest,
+    ) -> Result<sigo_protocol::bots::v1::ListBotConversationsResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.list_bot_conversations(&request).await
+    }
+
     async fn update_bot(
         &self,
         _caller: A::WorkbenchCtx,
