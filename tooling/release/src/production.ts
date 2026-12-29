@@ -9,9 +9,9 @@ import {
   type VerifiedVersions,
 } from "./baseline.ts";
 import { accountId, readDeployments, waitForDeployments, type Deployments } from "./cloudflare.ts";
-import { requireDeployments, workerReleaseSha } from "./deployments.ts";
+import { observeShas, requireDeployments } from "./deployments.ts";
 import { summary } from "./output.ts";
-import { ORIGINS, TARGETS, type ReleaseEnvironment } from "./plan.ts";
+import { describeShas, ORIGINS, TARGETS, type ReleaseEnvironment } from "./plan.ts";
 import { confirmEmpty, probesMatch, verifyPublic, waitForSha } from "./probes.ts";
 import { smoke } from "./smoke.ts";
 
@@ -29,18 +29,17 @@ export async function productionSnapshot(
       throw new Error("Production Workers are absent but a baseline record exists");
     }
     await confirmEmpty("production");
-    snapshot = { status: "empty", sha: null, token: identity };
+    snapshot = { status: "empty", shas: null, token: identity };
   } else if (
     baseline.status === "verified" &&
     sameDeployments(baseline.record.deployments, deployments) &&
-    (await probesMatch("production", baseline.record.sha))
+    (await probesMatch("production", baseline.record.shas))
   ) {
-    snapshot = { status: "verified", sha: baseline.record.sha, token: identity };
+    snapshot = { status: "verified", shas: baseline.record.shas, token: identity };
   } else {
-    const sha = await workerReleaseSha("production", versionsOf(deployments), token);
-    await verifyPublic("production", sha);
+    const shas = await observeShas("production", versionsOf(deployments), token);
     await smoke(ORIGINS.production);
-    snapshot = { status: "reconcile", sha, token: identity };
+    snapshot = { status: "reconcile", shas, token: identity };
   }
 
   const [recordAfter, deploymentsAfter] = await Promise.all([
@@ -58,12 +57,12 @@ export async function productionSnapshot(
 
 export async function verifyRelease(
   env: ReleaseEnvironment,
-  { sha, versions }: VerifiedVersions,
+  { shas, versions }: VerifiedVersions,
   token?: string,
 ): Promise<Baseline> {
   const deployments = await waitForDeployments(env, versions, token);
   const origins = ORIGINS[env];
-  await Promise.all(TARGETS.map((target) => waitForSha(target.probe(origins), sha)));
+  await Promise.all(TARGETS.map((target) => waitForSha(target.probe(origins), shas[target.unit])));
   await smoke(origins);
   const observed = await requireDeployments(env, token);
   const changes = TARGETS.flatMap(({ name }) => {
@@ -81,7 +80,7 @@ export async function verifyRelease(
     );
   }
   summary(`- ${env} smoke passed`);
-  return { schema: 2, sha, deployments };
+  return { schema: 3, shas, deployments };
 }
 
 export async function verifyPromotion(
@@ -94,7 +93,8 @@ export async function verifyPromotion(
     throw new Error("A read-only Cloudflare release token is required to recheck production");
   if (env === "production") {
     const initial = await requireDeployments("staging", token);
-    await verifyPublic("staging", authorization.plan.candidate);
+    const { candidate, units } = authorization.plan;
+    await verifyPublic("staging", Object.fromEntries(units.map((unit) => [unit, candidate])));
     if (
       stagedToken !== fingerprint({ authorization, deployments: initial }) ||
       !sameDeployments(initial, await requireDeployments("staging", token))
@@ -106,12 +106,14 @@ export async function verifyPromotion(
   if (fingerprint(snapshot) !== fingerprint(authorization.plan.baseline)) {
     throw new Error("The production baseline changed. Run a fresh release plan.");
   }
-  summary(`- Production baseline confirmed: ${snapshot.status} at ${snapshot.sha ?? "empty"}`);
+  summary(
+    `- Production baseline confirmed: ${snapshot.status} at ${snapshot.shas ? describeShas(snapshot.shas) : "empty"}`,
+  );
   return { snapshot, deployments };
 }
 
 export async function recordProduction(env: ReleaseEnvironment, verified: Baseline) {
   if (env !== "production") return;
   await writeBaseline(verified);
-  summary(`- Recorded production baseline ${verified.sha}`);
+  summary(`- Recorded production baseline ${describeShas(verified.shas)}`);
 }

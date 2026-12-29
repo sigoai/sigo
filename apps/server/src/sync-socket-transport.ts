@@ -5,6 +5,14 @@ interface SyncSocketAttachment {
   readonly syncStreamId: string | null;
 }
 
+function closeQuietly(socket: WebSocket): void {
+  try {
+    socket.close(1011, "delivery_failed");
+  } catch {
+    // It was already closing.
+  }
+}
+
 /** Delivers events using hibernated socket attachments. Callers own admission and authorization. */
 export class SyncSocketTransport<Attachment extends SyncSocketAttachment> {
   private readonly state: DurableObjectState;
@@ -52,7 +60,8 @@ export class SyncSocketTransport<Attachment extends SyncSocketAttachment> {
           socket.send(encodeHibernationRPCEvent(attachment.syncStreamId, event));
         }
       } catch {
-        // Best-effort broadcast: a socket closing concurrently will clean up in webSocketClose.
+        // The client missed a change. Closing makes it connect again and catch up from its sequence.
+        closeQuietly(socket);
       }
     }
   }

@@ -44,8 +44,13 @@ on:
         type: string
         required: false
         default: ""
+      scope:
+        description: What to release. The Service is the API and Relay.
+        type: choice
+        options: [all, service, web]
+        default: all
       ahead-of-desktop:
-        description: Release although no published Desktop has this commit's Environment protocol or Workspace sync contract (urgent fixes)
+        description: Release Web although no published Desktop has this commit's Environment protocol (urgent fixes)
         type: boolean
         default: false
 permissions:
@@ -59,7 +64,7 @@ jobs:
     outputs:
       sha: ${{ steps.candidate.outputs.sha }}
       plan: ${{ steps.plan.outputs.plan }}
-      held: ${{ steps.hold.outputs.held }}
+      units: ${{ steps.units.outputs.units }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -112,31 +117,34 @@ jobs:
         run: |
           snapshot=$(node tooling/release/src/cli.ts baseline --env production)
           echo "snapshot=$snapshot" >> "$GITHUB_OUTPUT"
+      - id: units
+        name: Choose what to release, holding Web until a published Desktop speaks its Environment protocol
+        env:
+          RELEASE_BASELINE: ${{ steps.baseline.outputs.snapshot }}
+          RELEASE_SHA: ${{ steps.candidate.outputs.sha }}
+          RELEASE_SCOPE: ${{ github.event_name == 'workflow_dispatch' && inputs.scope || 'all' }}
+          AHEAD_OF_DESKTOP: ${{ github.event_name == 'workflow_dispatch' && inputs.ahead-of-desktop }}
+        run: node tooling/check/official-release-units.mjs
       - id: plan
         name: Plan release from production to the candidate
+        if: steps.units.outputs.units != ''
         env:
           RELEASE_BASELINE: ${{ steps.baseline.outputs.snapshot }}
           RELEASE_SHA: ${{ steps.candidate.outputs.sha }}
+          RELEASE_UNITS: ${{ steps.units.outputs.units }}
           RELEASE_REBASELINE_FROM: ${{ github.event_name == 'workflow_dispatch' && inputs.rebaseline-from || '' }}
         run: node tooling/check/plan-official-release.mjs
-      - id: hold
-        name: Wait for a Desktop release with the same Environment protocol and Workspace sync contract
-        if: ${{ !inputs.ahead-of-desktop }}
-        env:
-          RELEASE_BASELINE: ${{ steps.baseline.outputs.snapshot }}
-          RELEASE_SHA: ${{ steps.candidate.outputs.sha }}
-        run: node tooling/check/web-release-hold.mjs
   build:
     needs: plan
     # Authorization accepts only an artifact of the current run attempt.
-    if: ${{ needs.plan.outputs.held != 'true' && inputs.build-attempt != github.run_attempt }}
+    if: ${{ needs.plan.outputs.units != '' && inputs.build-attempt != github.run_attempt }}
     uses: ./.github/workflows/build-official-service.yml
     with:
       sha: ${{ needs.plan.outputs.sha }}
   authorize:
     needs: [plan, build]
     if: >-
-      ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.held != 'true' &&
+      ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.units != '' &&
       (needs.build.result == 'success' ||
       (needs.build.result == 'skipped' && inputs.build-attempt == github.run_attempt)) }}
     runs-on: ubuntu-latest

@@ -13,16 +13,18 @@ import {
   type Versions,
 } from "./baseline.ts";
 import { readDeployments, workerName, type Deployments } from "./cloudflare.ts";
-import { workerReleaseSha } from "./deployments.ts";
+import { observeShas } from "./deployments.ts";
 import { summary, setOutput } from "./output.ts";
 import {
+  describeShas,
   MIGRATIONS_DIRECTORY,
   ORIGINS,
   TARGETS,
   type ReleaseEnvironment,
+  type Shas,
   type Target,
 } from "./plan.ts";
-import { confirmEmpty, verifyPublic, waitForSha } from "./probes.ts";
+import { confirmEmpty, waitForSha } from "./probes.ts";
 import { recordProduction, verifyPromotion, verifyRelease } from "./production.ts";
 import { smoke } from "./smoke.ts";
 import { deployWorker, wrangler } from "./wrangler.ts";
@@ -67,7 +69,7 @@ export async function restoreWorkers(
   }
   try {
     const verified = await verifyRelease(env, previous);
-    summary(`- ${env} restoration verified at ${previous.sha}`);
+    summary(`- ${env} restoration verified at ${describeShas(previous.shas)}`);
     await recordProduction(env, verified);
     return true;
   } catch (error) {
@@ -105,12 +107,11 @@ async function prepareRollbackRecord(
     if (deployments) {
       // Legacy records identify only the active release. Verify all three Workers before capturing it.
       const versions = versionsOf(deployments);
-      const sha = await workerReleaseSha(env, versions, token);
-      await verifyPublic(env, sha);
+      const shas = await observeShas(env, versions, token);
       if (env === "staging") await smoke(ORIGINS[env]);
-      active = { sha, versions };
+      active = { shas, versions };
     }
-    const empty = { schema: 1 as const, active: null, previous: null, restoring: null };
+    const empty = { schema: 2 as const, active: null, previous: null, restoring: null };
     prepared = active ? { ...empty, active } : empty;
     if (!sameDeployments(deployments, await readDeployments(env, token))) {
       throw new Error(`Active Worker deployments changed while preparing ${env} rollback`);
@@ -136,41 +137,52 @@ export async function deploy(
   const identity = authorization.artifact;
   const token = process.env["CLOUDFLARE_RELEASE_READ_TOKEN"];
   if (!token) throw new Error("A read-only Cloudflare release token is required");
+  const { units } = authorization.plan;
+  const targets = TARGETS.filter(({ unit }) => units.includes(unit));
   const production = await verifyPromotion(env, authorization, stagedToken);
   const deployments =
     env === "production" ? production.deployments : await readDeployments(env, token);
+  if (!deployments && targets.length < TARGETS.length)
+    throw new Error(`The first ${env} release has to include the Service and Web`);
   const record = await prepareRollbackRecord(env, deployments, token);
   if (env === "production" && production.snapshot.status === "reconcile" && deployments) {
-    await recordProduction(env, { schema: 2, sha: production.snapshot.sha, deployments });
+    await recordProduction(env, { schema: 3, shas: production.snapshot.shas, deployments });
     if (!sameDeployments(deployments, await readDeployments(env, token))) {
       throw new Error("Production changed during reconciliation. Run a fresh release plan.");
     }
   }
   const previous = record.active;
-  summary(`## Release ${release} of ${sha} to ${env}`);
+  summary(`## Release ${release} of ${sha} to ${env} (${units.join(", ")})`);
   summary(`- Verified artifact ${identity.id} (SHA-256 ${identity.digest})`);
   for (const [name, version] of Object.entries(previous?.versions ?? {})) {
     summary(`- ${name} before: ${version}`);
   }
 
-  wrangler(
-    MIGRATIONS_DIRECTORY,
-    ["d1", "migrations", "apply", "DB", "--remote", "--env", env],
-    artifact,
-  );
-  summary("- D1 migrations applied");
+  if (units.includes("service")) {
+    wrangler(
+      MIGRATIONS_DIRECTORY,
+      ["d1", "migrations", "apply", "DB", "--remote", "--env", env],
+      artifact,
+    );
+    summary("- D1 migrations applied");
+  }
 
   const deployed: Target[] = [];
-  const versions: Partial<Versions> = {};
+  // A unit outside this release keeps the version and the commit it has.
+  const versions: Partial<Versions> = { ...previous?.versions };
+  const shas: Shas = {
+    ...(previous?.shas ?? { service: sha, web: sha }),
+    ...Object.fromEntries(units.map((unit) => [unit, sha])),
+  };
   let verified: Baseline;
   try {
-    for (const target of TARGETS) {
+    for (const target of targets) {
       deployed.push(target);
       versions[target.name] = deployWorker(target, env, sha, release, artifact);
       await waitForSha(target.probe(origins), sha);
       summary(`- ${target.name} live at ${target.probe(origins)}`);
     }
-    verified = await verifyRelease(env, { sha, versions: versionsSchema.parse(versions) }, token);
+    verified = await verifyRelease(env, { shas, versions: versionsSchema.parse(versions) }, token);
     for (const [target, deployment] of Object.entries(verified.deployments)) {
       summary(`- ${target} verified deployment: ${deployment.id} (version ${deployment.version})`);
     }
@@ -181,9 +193,10 @@ export async function deploy(
   }
   try {
     await writeRollbackRecord(env, {
-      schema: 1,
-      active: { sha, versions: versionsOf(verified.deployments) },
-      previous: previous?.sha === sha ? record.previous : previous,
+      schema: 2,
+      active: { shas, versions: versionsOf(verified.deployments) },
+      previous:
+        previous && describeShas(previous.shas) === describeShas(shas) ? record.previous : previous,
       restoring: null,
     });
     await recordProduction(env, verified);

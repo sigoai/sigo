@@ -28,10 +28,13 @@ On a push to `main`, CI builds the artifact beside its checks
 passes. A manual dispatch, or a rerun of failed jobs, builds the artifact in the
 Release workflow.
 
-When a change raises the Workspace sync contract or the Environment protocol, the
-`plan` job holds the release until the published Desktop has it too. See
-[Releases that raise the Workspace sync contract](../../docs/agents/desktop-release-operations.md#releases-that-raise-the-workspace-sync-contract)
-for the order.
+A release has two units: the Service (Relay and API) and Web. Both normally go out
+together. When a change raises the Environment protocol, the `plan` job holds Web
+until a published Desktop speaks it, and the Service goes out alone. A manual
+dispatch can name one unit with `scope`. The production and rollback records keep
+the commit of each unit, and a rollback undoes the last release, whichever units it
+moved. The first release in an environment needs both. See
+[Releases that raise a version](../../docs/agents/desktop-release-operations.md#releases-that-raise-a-version).
 
 The release plan verifies that the candidate is on `main` and advances forward
 from active production. The build is bound to the current workflow attempt and

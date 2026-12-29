@@ -11,9 +11,10 @@ const FIXTURE = fileURLToPath(new URL("../fixtures/cloudflare.mjs", import.meta.
 const PRIOR_SHA = "3333333333333333333333333333333333333333";
 const OLD_SHA = "1111111111111111111111111111111111111111";
 const NEW_SHA = "2222222222222222222222222222222222222222";
+const both = (sha: string) => ({ service: sha, web: sha });
 const oldRecord = {
-  schema: 2,
-  sha: OLD_SHA,
+  schema: 3,
+  shas: both(OLD_SHA),
   deployments: {
     relay: { id: "deployment-1", version: "old-relay" },
     server: { id: "deployment-1", version: "old-server" },
@@ -138,12 +139,13 @@ function runIn(environment: string, args: string[], extraEnv: Record<string, str
   });
 }
 
-function approval(extraEnv: Record<string, string> = {}) {
+function approval(extraEnv: Record<string, string> = {}, units = ["service", "web"]) {
   const baseline = runRelease("baseline");
   if (baseline.status !== 0) throw new Error(baseline.stderr);
   const snapshot = JSON.parse(baseline.stdout);
   const plan = {
     candidate: NEW_SHA,
+    units,
     baseline: snapshot,
   };
   return runIn(
@@ -156,8 +158,8 @@ function approval(extraEnv: Record<string, string> = {}) {
   );
 }
 
-function authorizeArtifact() {
-  const result = approval();
+function authorizeArtifact(units?: string[]) {
+  const result = approval({}, units);
   if (result.status !== 0) throw new Error(result.stderr);
   return result.stdout.trim();
 }
@@ -236,17 +238,66 @@ it("promotes the same archive through staging and production", () => {
   );
   expect(JSON.parse(runRelease("baseline").stdout)).toMatchObject({
     status: "verified",
-    sha: NEW_SHA,
+    shas: both(NEW_SHA),
   });
   expect(readRecord()).toEqual({
-    schema: 2,
-    sha: NEW_SHA,
+    schema: 3,
+    shas: both(NEW_SHA),
     deployments: {
       relay: { id: "deployment-2", version: "new-relay" },
       server: { id: "deployment-2", version: "new-server" },
       web: { id: "deployment-2", version: "new-web" },
     },
   });
+});
+
+it("releases the Service alone and leaves Web as it is, then lets Web follow", () => {
+  const service = stage(authorizeArtifact(["service"]));
+  expect(deployArtifact("production", service)).toMatchObject({ status: 0, stderr: "" });
+  expect(readEvents()).not.toContain("deploy production web");
+  expect(readRecord()).toMatchObject({
+    shas: { service: NEW_SHA, web: OLD_SHA },
+    deployments: { server: { version: "new-server" }, web: { version: "old-web" } },
+  });
+  expect(JSON.parse(runRelease("baseline").stdout)).toMatchObject({
+    status: "verified",
+    shas: { service: NEW_SHA, web: OLD_SHA },
+  });
+
+  const before = readEvents();
+  const web = stage(authorizeArtifact(["web"]));
+  expect(deployArtifact("production", web)).toMatchObject({ status: 0, stderr: "" });
+  expect(readEvents().slice(before.length)).not.toMatch(/migrations|deploy \w+ (?:relay|server)/u);
+  expect(readRecord()).toMatchObject({ shas: both(NEW_SHA) });
+
+  // A rollback undoes the last release only.
+  expect(runRelease("rollback")).toMatchObject({ status: 0, stderr: "" });
+  expect(readRecord()).toMatchObject({ shas: { service: NEW_SHA, web: OLD_SHA } });
+});
+
+it("restores only the Service when its own release fails", () => {
+  const options = stage(authorizeArtifact(["service"]));
+  writeFileSync(join(directory, "unhealthy-production-old-web"), "");
+  expect(deployArtifact("production", options).status).toBe(1);
+  expect(readEvents()).toMatch(/rollback production server\nrollback production relay/u);
+  expect(readEvents()).not.toContain("rollback production web");
+});
+
+it("observes separate commits when the production record is missing", () => {
+  expect(deployArtifact("production", stage(authorizeArtifact(["service"]))).status).toBe(0);
+  rmSync(join(directory, "baseline.json"));
+  expect(JSON.parse(runRelease("baseline").stdout)).toMatchObject({
+    status: "reconcile",
+    shas: { service: NEW_SHA, web: OLD_SHA },
+  });
+});
+
+it("needs the Service and Web in a first release", () => {
+  writeFileSync(join(directory, "staging.json"), "{}");
+  const result = deployArtifact("staging", { authorization: authorizeArtifact(["service"]) });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("has to include the Service and Web");
+  expect(() => readEvents()).toThrow(/ENOENT/u);
 });
 
 it("rejects a candidate or trusted build attempt mismatch before applying D1 migrations", () => {
@@ -368,10 +419,10 @@ it("records a verified automatic production restoration with fresh deployment ID
   expect(deploy.stdout).toContain(`production restoration verified at ${OLD_SHA}`);
   expect(JSON.parse(runRelease("baseline").stdout)).toMatchObject({
     status: "verified",
-    sha: OLD_SHA,
+    shas: both(OLD_SHA),
   });
   expect(readRecord()).toMatchObject({
-    sha: OLD_SHA,
+    shas: both(OLD_SHA),
     deployments: { relay: { id: "deployment-3", version: "old-relay" } },
   });
 });
@@ -388,7 +439,7 @@ it("refuses to roll back to a failed production candidate after automatic restor
   expect(result.status).toBe(1);
   expect(result.stderr).toContain("No prior verified production Worker set");
   expect(readEvents()).toBe(events);
-  expect(readRecord()).toMatchObject({ sha: OLD_SHA });
+  expect(readRecord()).toMatchObject({ shas: both(OLD_SHA) });
 });
 
 it("rolls back to the recorded predecessor even when automatic restoration polluted Worker history", () => {
@@ -422,7 +473,7 @@ it("rolls back to the recorded predecessor even when automatic restoration pollu
   const result = runRelease("rollback");
   expect(result).toMatchObject({ status: 0, stderr: "" });
   expect(readRecord()).toMatchObject({
-    sha: PRIOR_SHA,
+    shas: both(PRIOR_SHA),
     deployments: {
       relay: { version: "prior-relay" },
       server: { version: "prior-server" },
@@ -453,7 +504,7 @@ it("recovers the previously verified production set after an incomplete automati
   expect(readEvents().slice(before.length)).toMatch(
     /^rollback production web\nsmoke production web\nbaseline put/u,
   );
-  expect(readRecord()).toMatchObject({ sha: OLD_SHA });
+  expect(readRecord()).toMatchObject({ shas: both(OLD_SHA) });
 });
 
 it("resumes the same rollback after the final state write fails", () => {
@@ -468,7 +519,7 @@ it("resumes the same rollback after the final state write fails", () => {
 
   expect(runRelease("rollback")).toMatchObject({ status: 0, stderr: "" });
   expect(readEvents().slice(before.length)).toBe("smoke production web\nbaseline put\n");
-  expect(readRecord()).toMatchObject({ sha: OLD_SHA });
+  expect(readRecord()).toMatchObject({ shas: both(OLD_SHA) });
 });
 
 it("never reverses a completed rollback on a repeated dispatch", () => {
@@ -479,7 +530,7 @@ it("never reverses a completed rollback on a repeated dispatch", () => {
   expect(retry.status).toBe(1);
   expect(retry.stderr).toContain("No prior verified production Worker set");
   expect(readEvents()).toBe(events);
-  expect(readRecord()).toMatchObject({ sha: OLD_SHA });
+  expect(readRecord()).toMatchObject({ shas: both(OLD_SHA) });
 });
 
 it("blocks a new baseline when a production restore is only partial", () => {
@@ -494,7 +545,15 @@ it("blocks a new baseline when a production restore is only partial", () => {
   expect(readEvents()).not.toContain("baseline put");
   const baseline = runRelease("baseline");
   expect(baseline.status).toBe(1);
-  expect(baseline.stderr).toContain("Public production probes disagree");
+  expect(baseline.stderr).toContain("Smoke check");
+
+  // Web may serve another commit than the Service, but not one that no release verified.
+  rmSync(join(directory, "unhealthy-production-new-web"));
+  const before = readEvents();
+  const retry = deployArtifact("production", stage());
+  expect(retry.status).toBe(1);
+  expect(retry.stderr).toContain("differ from the verified rollback record");
+  expect(readEvents().slice(before.length)).not.toMatch(/(?:migrations|deploy) production/u);
 });
 
 it("rejects a concurrent candidate after a successful production promotion", () => {
@@ -539,10 +598,10 @@ it("records a verified rollback, rejects an old plan for restored versions, and 
   expect(runRelease("rollback")).toMatchObject({ status: 0, stderr: "" });
   expect(JSON.parse(runRelease("baseline").stdout)).toMatchObject({
     status: "verified",
-    sha: OLD_SHA,
+    shas: both(OLD_SHA),
   });
   expect(readRecord()).toMatchObject({
-    sha: OLD_SHA,
+    shas: both(OLD_SHA),
     deployments: { relay: { id: "deployment-3", version: "old-relay" } },
   });
   const stale = deployArtifact("staging", { authorization: before });
@@ -563,7 +622,7 @@ it("restores and records production during a baseline read outage", () => {
   rmSync(outage);
   expect(JSON.parse(runRelease("baseline").stdout)).toMatchObject({
     status: "verified",
-    sha: OLD_SHA,
+    shas: both(OLD_SHA),
   });
 });
 
@@ -578,7 +637,7 @@ it("reports the live rollback when storing its verified baseline fails", () => {
   expect(rollback.stderr).toContain("Writing the production baseline failed");
   expect(JSON.parse(runRelease("baseline").stdout)).toMatchObject({
     status: "reconcile",
-    sha: OLD_SHA,
+    shas: both(OLD_SHA),
   });
 });
 
@@ -591,7 +650,7 @@ it("restores the prior production set if the manual rollback fails smoke", () =>
   expect(rollback.stderr).toContain("Smoke check");
   expect(JSON.parse(runRelease("baseline").stdout)).toMatchObject({
     status: "verified",
-    sha: NEW_SHA,
+    shas: both(NEW_SHA),
   });
   expect(readEvents().match(/baseline put/gu)).toHaveLength(2);
 });
@@ -611,7 +670,7 @@ it.each(["missing", "corrupt", "legacy"])("reconciles a %s record before D1", (s
     );
   expect(JSON.parse(runRelease("baseline").stdout)).toMatchObject({
     status: "reconcile",
-    sha: OLD_SHA,
+    shas: both(OLD_SHA),
   });
   expect(deployArtifact("production", stage()).status).toBe(0);
   expect(readEvents()).toMatch(/baseline put\nmigrations production/u);
@@ -637,7 +696,7 @@ it("promotes a confirmed first release after all release suites pass", () => {
   expect(deployArtifact("production", stage()).status).toBe(0);
   expect(JSON.parse(runRelease("baseline").stdout)).toMatchObject({
     status: "verified",
-    sha: NEW_SHA,
+    shas: both(NEW_SHA),
   });
 });
 
@@ -683,7 +742,7 @@ it("distinguishes empty production from a partial deployment or an unreadable co
   rmSync(join(directory, "baseline.json"));
   const productionFile = join(directory, "production.json");
   writeFileSync(productionFile, "{}");
-  expect(JSON.parse(runRelease("baseline").stdout)).toMatchObject({ status: "empty", sha: null });
+  expect(JSON.parse(runRelease("baseline").stdout)).toMatchObject({ status: "empty", shas: null });
 
   writeFileSync(productionFile, JSON.stringify({ relay: { deployment: 1, version: "old-relay" } }));
   const partial = runRelease("baseline");

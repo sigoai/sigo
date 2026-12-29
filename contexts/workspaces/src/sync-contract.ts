@@ -9,7 +9,10 @@ import {
 import { z } from "zod";
 
 import type { WorkspaceRole } from "./contract.ts";
-import { WORKSPACE_SYNC_CONTRACT_VERSION } from "./contract/sync-contract-version.ts";
+import {
+  WORKSPACE_SYNC_CONTRACT_OLDEST_VERSION,
+  WORKSPACE_SYNC_CONTRACT_VERSION,
+} from "./contract/sync-contract-version.ts";
 
 // Sync protocol contract for per-Workspace `WorkspaceStore` Durable Objects (ADR-0044, ADR-0059).
 // Used on the API origin over WebSocket hibernation (`/v1/workspaces/:id/sync`) and over HTTP RPC
@@ -25,7 +28,14 @@ const syncRoleSchema: z.ZodEnum<{ owner: "owner"; member: "member"; guest: "gues
 const SYNC_PROTOCOL_PREFIX = "sigo-workspace-sync.v";
 
 /** WebSocket subprotocol negotiated on `/v1/workspaces/:id/sync`; it states the contract version (ADR-0090). */
-export const WORKSPACE_SYNC_PROTOCOL: string = `${SYNC_PROTOCOL_PREFIX}${String(WORKSPACE_SYNC_CONTRACT_VERSION)}`;
+export const WORKSPACE_SYNC_PROTOCOL: string = workspaceSyncProtocol(
+  WORKSPACE_SYNC_CONTRACT_VERSION,
+);
+
+/** The WebSocket subprotocol of one contract version. */
+export function workspaceSyncProtocol(version: number): string {
+  return `${SYNC_PROTOCOL_PREFIX}${String(version)}`;
+}
 
 /** Request header stating the contract version of `/v1/workspaces/:id/sync/rpc/*` calls. */
 export const WORKSPACE_SYNC_CONTRACT_HEADER = "Sigo-Sync-Contract";
@@ -44,6 +54,21 @@ export function readOfferedSyncProtocol(protocols: string | null): string | unde
         /^\d+$/.test(entry.slice(SYNC_PROTOCOL_PREFIX.length)) &&
         entry.startsWith(SYNC_PROTOCOL_PREFIX),
     );
+}
+
+/** The version in a sync subprotocol or contract header, when the Service serves it. */
+export function readServedSyncContractVersion(
+  stated: string | null | undefined,
+): number | undefined {
+  const digits = stated?.startsWith(SYNC_PROTOCOL_PREFIX)
+    ? stated.slice(SYNC_PROTOCOL_PREFIX.length)
+    : stated;
+  if (!digits || !/^[1-9]\d*$/.test(digits)) return undefined;
+  const version = Number(digits);
+  return version >= WORKSPACE_SYNC_CONTRACT_OLDEST_VERSION &&
+    version <= WORKSPACE_SYNC_CONTRACT_VERSION
+    ? version
+    : undefined;
 }
 
 /** Default change-log retention window in `WorkspaceStore` (30 days, ADR-0059). */

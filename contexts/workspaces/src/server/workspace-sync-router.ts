@@ -10,6 +10,7 @@ import {
   type WorkspaceSyncEvent,
 } from "../sync-contract.ts";
 import { WorkspaceStoreError, type WorkspaceStoreKernel } from "./workspace-store-kernel.ts";
+import type { WorkspaceSyncAdapter } from "./workspace-sync-adapter.ts";
 
 // Shared oRPC router for `WorkspaceStore` (ADR-0044, ADR-0059).
 // Served identically over WebSocket hibernation (`@orpc/server/websocket` + `HibernationPlugin`)
@@ -19,6 +20,8 @@ export interface WorkspaceSyncRpcContext {
   readonly kernel: WorkspaceStoreKernel;
   readonly executeMutation?: WorkspaceStoreKernel["executeMutation"];
   readonly accountId: string | undefined;
+  /** Converts for the contract version that this client speaks. */
+  readonly adapter: WorkspaceSyncAdapter;
   readonly socketId?: string | undefined;
   /** Called by `sync` once the HibernationEventIterator assigns its stream id. */
   readonly onSyncStreamOpened?:
@@ -138,10 +141,9 @@ export const workspaceSyncRouter: Router<WorkspaceSyncContract, WorkspaceSyncRpc
       if (!context.accountId) throw errors.UNAUTHORIZED();
       let initial: WorkspacePullOutput;
       try {
-        initial = await context.kernel.pull({
-          accountId: context.accountId,
-          sinceSeq: input.sinceSeq,
-        });
+        initial = context.adapter.pullOutput(
+          await context.kernel.pull({ accountId: context.accountId, sinceSeq: input.sinceSeq }),
+        );
       } catch (error) {
         mapStoreError(error, errors);
       }
@@ -166,13 +168,12 @@ export const workspaceSyncRouter: Router<WorkspaceSyncContract, WorkspaceSyncRpc
       try {
         const execute =
           context.executeMutation ?? context.kernel.executeMutation.bind(context.kernel);
-        return await execute({
+        const output = await execute({
           accountId: context.accountId,
-          mutationId: input.mutationId,
-          type: input.type,
-          payload: input.payload,
+          ...context.adapter.mutation(input),
           ...(context.socketId !== undefined && { excludeSocketId: context.socketId }),
         });
+        return context.adapter.mutationOutput(input.type, output);
       } catch (error) {
         mapStoreError(error, errors);
       }
@@ -180,10 +181,9 @@ export const workspaceSyncRouter: Router<WorkspaceSyncContract, WorkspaceSyncRpc
     pull: syncOs.pull.handler(async ({ input, context, errors }) => {
       if (!context.accountId) throw errors.UNAUTHORIZED();
       try {
-        return await context.kernel.pull({
-          accountId: context.accountId,
-          ...input,
-        });
+        return context.adapter.pullOutput(
+          await context.kernel.pull({ accountId: context.accountId, ...input }),
+        );
       } catch (error) {
         mapStoreError(error, errors);
       }

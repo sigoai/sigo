@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import { accountRequest, deploymentsSchema, type Deployments } from "./cloudflare.ts";
-import { shaSchema, type ReleaseEnvironment } from "./plan.ts";
+import { shaSchema, shasSchema, type ReleaseEnvironment } from "./plan.ts";
 
 const key = "production.json";
 const objects = "r2/buckets/sigo-release-state/objects";
@@ -17,24 +17,40 @@ export const versionsSchema = z.object({
   web: z.string().min(1),
 });
 const baselineSchema = z.object({
-  schema: z.literal(2),
-  sha: shaSchema,
+  schema: z.literal(3),
+  shas: shasSchema,
   deployments: deploymentsSchema,
 });
-const verifiedVersionsSchema = z.strictObject({ sha: shaSchema, versions: versionsSchema });
-const rollbackRecordSchema = z.union([
-  z.strictObject({
+const verifiedVersionsSchema = z.strictObject({ shas: shasSchema, versions: versionsSchema });
+/** Records from before Web had a release of its own: one commit for all three Workers. */
+const sharedShaSchema = z
+  .strictObject({ sha: shaSchema, versions: versionsSchema })
+  .transform(({ sha, versions }) => ({ shas: { service: sha, web: sha }, versions }));
+const sharedRecordSchema = z
+  .strictObject({
     schema: z.literal(1),
+    active: sharedShaSchema.nullable(),
+    previous: sharedShaSchema.nullable(),
+    restoring: z.enum(["active", "previous"]).nullable(),
+  })
+  .transform((record) => ({ ...record, schema: 2 as const }));
+const currentRecordSchema = z.union([
+  z.strictObject({
+    schema: z.literal(2),
     active: verifiedVersionsSchema,
     previous: verifiedVersionsSchema.nullable(),
     restoring: z.enum(["active", "previous"]).nullable(),
   }),
   z.strictObject({
-    schema: z.literal(1),
+    schema: z.literal(2),
     active: z.null(),
     previous: z.null(),
     restoring: z.null(),
   }),
+]);
+const rollbackRecordSchema = z.union([
+  currentRecordSchema,
+  sharedRecordSchema.pipe(currentRecordSchema),
 ]);
 
 export type Baseline = z.infer<typeof baselineSchema>;

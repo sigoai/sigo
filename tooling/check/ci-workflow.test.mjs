@@ -139,7 +139,7 @@ test("a push builds its release beside the checks but deploys only after ci-ok",
   const releaseWorkflow = source("release.yml");
   assert.match(
     releaseWorkflow,
-    /^ {2}build:\n {4}needs: plan\n(?: {4}#.*\n)* {4}if: \$\{\{ needs\.plan\.outputs\.held != 'true' && inputs\.build-attempt != github\.run_attempt \}\}$/m,
+    /^ {2}build:\n {4}needs: plan\n(?: {4}#.*\n)* {4}if: \$\{\{ needs\.plan\.outputs\.units != '' && inputs\.build-attempt != github\.run_attempt \}\}$/m,
   );
 });
 

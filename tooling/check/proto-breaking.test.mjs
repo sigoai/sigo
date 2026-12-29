@@ -12,7 +12,6 @@ import {
   workingEnvironmentProtocol,
 } from "./environment-protocol.mjs";
 import { runProtoBreaking } from "./proto-breaking.mjs";
-import { releaseHolds, syncContractAt } from "./web-release-hold.mjs";
 
 let dir;
 
@@ -37,12 +36,6 @@ function speak(rust, typescript = rust) {
   );
 }
 
-const sync = (version) =>
-  write(
-    "contexts/workspaces/src/contract/sync-contract-version.ts",
-    `export const WORKSPACE_SYNC_CONTRACT_VERSION = ${version};\n`,
-  );
-
 const ping = (fields) =>
   write(
     "proto/demo/v1/demo.proto",
@@ -62,7 +55,6 @@ beforeEach(() => {
   runGit("config", "commit.gpgsign", "false");
   write("buf.yaml", "version: v2\nmodules:\n  - path: proto\nbreaking:\n  use:\n    - FILE\n");
   speak(2);
-  sync(2);
   ping("string id = 1;");
   commit("Release");
   runGit("tag", "desktop-v0.1.9");
@@ -128,65 +120,6 @@ describe("the Environment protocol of a tree", () => {
     await expect(
       publishedDesktop(dir, async () => Response.json({ version: "../x" })),
     ).rejects.toThrow("no stable version");
-  });
-});
-
-describe("an official release", () => {
-  const desktop = { version: "0.1.10", tag: "refs/tags/desktop-v0.1.10" };
-  const head = () => runGit("rev-parse", "HEAD");
-  const holds = (live) => releaseHolds(dir, { candidate: head(), live, desktop });
-
-  test("goes out while Desktop speaks both versions", () => {
-    const live = head();
-    write("notes.md", "A change that raises nothing.\n");
-    commit("Next");
-    expect(holds(live)).toEqual([]);
-  });
-
-  test("waits for a Desktop with its Workspace sync contract, also when the protocol stays (ADR-0090)", () => {
-    const live = head();
-    sync(3);
-    commit("Raise the sync contract");
-    const reason = ["Workspace sync contract 3, and Desktop 0.1.10 speaks 2"];
-    expect(holds(live)).toEqual(reason);
-    // Later commits wait too, until the feed offers a Desktop that has the contract.
-    write("notes.md", "A later change.\n");
-    commit("Later");
-    expect(holds(live)).toEqual(reason);
-    runGit("tag", "desktop-v0.1.12");
-    const next = { version: "0.1.12", tag: "refs/tags/desktop-v0.1.12" };
-    expect(releaseHolds(dir, { candidate: head(), live, desktop: next })).toEqual([]);
-  });
-
-  test("names every version that waits (ADR-0108)", () => {
-    const live = head();
-    speak(3);
-    sync(4);
-    commit("Raise both");
-    expect(holds(live)).toEqual([
-      "Environment protocol 3, and Desktop 0.1.10 speaks 2",
-      "Workspace sync contract 4, and Desktop 0.1.10 speaks 2",
-    ]);
-  });
-
-  test("does not wait for versions that production already has", () => {
-    speak(3);
-    sync(3);
-    commit("Released ahead of Desktop");
-    expect(holds(head())).toEqual([]);
-  });
-
-  test("waits when main never had the commit of production", () => {
-    sync(3);
-    commit("Raise the sync contract");
-    expect(holds("a".repeat(40))).toHaveLength(1);
-    expect(holds(null)).toHaveLength(1);
-  });
-
-  test("stops when a tree does not state its sync contract", () => {
-    sync('"three"');
-    commit("Unreadable");
-    expect(() => syncContractAt(dir, "HEAD")).toThrow("does not state one");
   });
 });
 

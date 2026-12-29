@@ -28,7 +28,7 @@ const PROTO_INPUT =
 
 /** Sources of the exported Workspace sync contract and its generated outputs. */
 const SYNC_CONTRACT_INPUT =
-  /^(?:contexts\/(?:workspaces|tasks|documents|explainers)\/|apps\/server\/(?:scripts\/export-sync-contract|src\/workspace-sync-contract)\.ts$|crates\/sigo-service-client\/src\/sync_contract\.rs$|tooling\/check\/sync-contract)/;
+  /^(?:contexts\/(?:workspaces|tasks|documents|explainers)\/|apps\/server\/(?:scripts\/export-sync-contract|src\/workspace-sync-(?:contract|steps))\.ts$|crates\/sigo-service-client\/src\/sync_contract\.rs$|tooling\/check\/sync-contract)/;
 
 /** SQLite schema plans live in crate sources; the lock records their published migrations. */
 const MIGRATION_LOCK_INPUT =

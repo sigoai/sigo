@@ -64,7 +64,7 @@ Full `pnpm build` is mandatory because `apps/web`, `apps/server`, and `apps/rela
 
 ## Official Service Release
 
-An automatic release is held, with a warning in the `plan` job, while the commit has a higher Environment protocol ([ADR-0108](../../../docs/adr/0108-one-answer-to-compatibility.md)) or Workspace sync contract ([ADR-0090](../../../docs/adr/0090-versioned-workspace-sync-contract.md)) than the published Desktop. Publish Desktop, then dispatch as below; for an urgent fix, set `ahead-of-desktop`.
+A green push always releases the Service (API and Relay). Web is held, with a warning in the `plan` job, while the commit speaks a higher Environment protocol than the published Desktop ([ADR-0108](../../../docs/adr/0108-one-answer-to-compatibility.md)). It goes out by itself after that Desktop is published. For an urgent Web fix, set `ahead-of-desktop`. Use `scope` to release only `service` or `web`.
 
 Dispatch **Release** from `main` with `action=release` and the exact commit SHA. The workflow checks the push's `ci-ok` job, verifies the whole active production-to-candidate range, and compiles one artifact for both environments. After staging passes, the workflow rechecks the production baseline and promotes the same archive. When the baseline or verified staging changes, start a new dispatch or rerun all jobs to obtain a new plan and artifact.
 

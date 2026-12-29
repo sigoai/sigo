@@ -9,7 +9,7 @@ import {
 import { activateVersion, restoreWorkers } from "./deploy.ts";
 import { requireDeployments } from "./deployments.ts";
 import { summary } from "./output.ts";
-import { TARGETS, type ReleaseEnvironment, type Target } from "./plan.ts";
+import { describeShas, TARGETS, type ReleaseEnvironment, type Target } from "./plan.ts";
 import { recordProduction, verifyRelease } from "./production.ts";
 
 export async function rollback(env: ReleaseEnvironment) {
@@ -52,14 +52,14 @@ export async function rollback(env: ReleaseEnvironment) {
   }
   try {
     await writeRollbackRecord(env, {
-      schema: 1,
+      schema: 2,
       active: targetSet,
       previous: destination === "previous" ? null : record.previous,
       restoring: null,
     });
     await recordProduction(env, verified);
   } catch (error) {
-    const message = `Rollback to ${verified.sha} passed smoke and is live. The release record write could not be confirmed. Check the release records before retrying rollback.`;
+    const message = `Rollback to ${describeShas(verified.shas)} passed smoke and is live. The release record write could not be confirmed. Check the release records before retrying rollback.`;
     summary(`- ${message}`);
     throw new Error(message, { cause: error });
   }

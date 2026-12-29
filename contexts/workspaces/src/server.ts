@@ -123,3 +123,10 @@ export {
 } from "./server/workspace-projects.ts";
 
 export { syncChangeFor } from "@sigo/sync-store";
+export {
+  createWorkspaceSyncAdapter,
+  type SyncCollectionStep,
+  type SyncContractStep,
+  type SyncMutationStep,
+  type WorkspaceSyncAdapter,
+} from "./server/workspace-sync-adapter.ts";

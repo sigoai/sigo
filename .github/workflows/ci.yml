@@ -869,7 +869,7 @@ jobs:
       sha: ${{ github.sha }}
   release:
     # Continuous deployment: a green push to main releases to staging, then production (ADR-0040, ADR-0041).
-    # Documentation-only pushes do not release. release.yml holds a commit that has to wait for a Desktop release.
+    # Documentation-only pushes do not release. release.yml always releases the Service, and holds Web while it needs a newer Desktop.
     # The explicit `!cancelled()` replaces the implicit `success()`, which would also see the skipped full-tier jobs
     # behind ci-ok and skip every release; ci-ok's own result is what gates.
     if: >-

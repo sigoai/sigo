@@ -3,7 +3,7 @@
 // Exports every sync event, collection, mutation and RPC schema to
 // `contexts/workspaces/sync-contract/v<N>.json` and the Rust constants to `sigo-service-client`.
 // Additive differences update the committed files; breaking differences fail until
-// WORKSPACE_SYNC_CONTRACT_VERSION is raised. Refinements and transforms have no JSON Schema form,
+// WORKSPACE_SYNC_CONTRACT_VERSION is raised, with a step that serves the older version. Refinements and transforms have no JSON Schema form,
 // so a change that only tightens a `.refine()` still needs a reviewer to raise the version.
 //
 // In CI, or with `--check`, nothing is written and stale files fail.
@@ -13,14 +13,15 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { latestDesktopTag } from "./environment-protocol.mjs";
 import { diffSyncContracts, sortKeys } from "./sync-contract-diff.mjs";
+import { syncContractRangeAt } from "./sync-contract-range.mjs";
+import { checkSyncSteps } from "./sync-contract-steps.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const CONTRACT_DIR = "contexts/workspaces/sync-contract";
 export const RUST_CONSTANTS = "crates/sigo-service-client/src/sync_contract.rs";
 const CONTRACT_FILE = /(?:^|\/)v([1-9]\d*)\.json$/;
-
-export const RELEASE_COUPLED = "[sync-contract] RELEASE-COUPLED";
 
 function git(cwd, ...args) {
   try {
@@ -125,7 +126,8 @@ export function checkSyncContract({ root, contract, handshake, baseline = new Ma
       `Breaking Workspace sync contract changes against v${version}:`,
       ...[...breaking].map((line) => `  ${line}`),
       "Raise WORKSPACE_SYNC_CONTRACT_VERSION in contexts/workspaces/src/contract/sync-contract-version.ts,",
-      "add a WorkspaceStore history migration, then run pnpm check:sync-contract (ADR-0090).",
+      "add a WorkspaceStore history migration and a step in apps/server/src/workspace-sync-steps.ts,",
+      "then run pnpm check:sync-contract (ADR-0090).",
     );
   for (const line of additive) lines.push(`[sync-contract] additive: ${line}`);
 
@@ -143,22 +145,36 @@ export function checkSyncContract({ root, contract, handshake, baseline = new Ma
     lines.push(`[sync-contract] updated ${name}`);
   }
 
-  if (!baseline.has(version))
-    lines.push(
-      `${RELEASE_COUPLED}: contract v${version} is new; deploy the Service and release Desktop in the same promotion.`,
-    );
   return { status: 0, lines };
 }
 
 async function main() {
   const { exportWorkspaceSyncContract } =
     await import("../../apps/server/scripts/export-sync-contract.ts");
-  const { status, lines } = checkSyncContract({
+  const { WORKSPACE_SYNC_STEPS: steps } =
+    await import("../../apps/server/src/workspace-sync-steps.ts");
+  const exported = exportWorkspaceSyncContract();
+  let { status, lines } = checkSyncContract({
     root: REPO_ROOT,
-    ...exportWorkspaceSyncContract(),
+    ...exported,
     baseline: readMergeBaseContracts(REPO_ROOT),
     write: !process.env.CI && !process.argv.includes("--check"),
   });
+  if (status === 0) {
+    const tag = latestDesktopTag(REPO_ROOT);
+    const problems = checkSyncSteps({
+      version: exported.contract.version,
+      oldest: exported.oldest,
+      steps,
+      contractOf: (version) =>
+        JSON.parse(readFileSync(path.join(REPO_ROOT, CONTRACT_DIR, `v${version}.json`), "utf8")),
+      desktop: {
+        version: tag.slice("desktop-v".length),
+        contract: syncContractRangeAt(REPO_ROOT, tag).version,
+      },
+    });
+    if (problems.length > 0) [status, lines] = [1, [...lines, ...problems]];
+  }
   const out = status === 0 ? process.stdout : process.stderr;
   if (lines.length > 0) out.write(`${lines.join("\n")}\n`);
   process.exitCode = status;

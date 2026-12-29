@@ -38,6 +38,7 @@ export {
 export { uuidv7 } from "./domain/uuidv7.ts";
 export {
   readOfferedSyncProtocol,
+  readServedSyncContractVersion,
   readWorkspaceSyncRoute,
   WORKSPACE_CHANGE_LOG_RETENTION_MS,
   WORKSPACE_MUTATION_RETENTION_MS,
@@ -46,6 +47,7 @@ export {
   WORKSPACE_SYNC_MISMATCH_CLOSE_CODE,
   WORKSPACE_SYNC_MISMATCH_REASON,
   WORKSPACE_SYNC_PROTOCOL,
+  workspaceSyncProtocol,
   workspaceChangeOpSchema,
   workspaceChangeRecordSchema,
   workspaceMutateInputSchema,
@@ -141,7 +143,10 @@ export {
 
 export { generateSortKeyBetween, generateTrailingSortKey } from "./contract/sort-key.ts";
 
-export { WORKSPACE_SYNC_CONTRACT_VERSION } from "./contract/sync-contract-version.ts";
+export {
+  WORKSPACE_SYNC_CONTRACT_OLDEST_VERSION,
+  WORKSPACE_SYNC_CONTRACT_VERSION,
+} from "./contract/sync-contract-version.ts";
 export type {
   WorkspaceMutationMinimumRole,
   WorkspaceSyncContractPart,

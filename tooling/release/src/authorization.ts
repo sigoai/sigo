@@ -3,16 +3,17 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import { digestSchema, githubIdSchema } from "./artifact.ts";
-import { shaSchema } from "./plan.ts";
+import { releaseUnitSchema, shaSchema, shasSchema } from "./plan.ts";
 
 const baselineSnapshotSchema = z.discriminatedUnion("status", [
-  z.object({ status: z.literal("verified"), sha: shaSchema, token: digestSchema }),
-  z.object({ status: z.literal("reconcile"), sha: shaSchema, token: digestSchema }),
-  z.object({ status: z.literal("empty"), sha: z.null(), token: digestSchema }),
+  z.object({ status: z.literal("verified"), shas: shasSchema, token: digestSchema }),
+  z.object({ status: z.literal("reconcile"), shas: shasSchema, token: digestSchema }),
+  z.object({ status: z.literal("empty"), shas: z.null(), token: digestSchema }),
 ]);
 
 const releasePlanSchema = z.object({
   candidate: shaSchema,
+  units: z.array(releaseUnitSchema).min(1),
   baseline: baselineSnapshotSchema,
 });
 

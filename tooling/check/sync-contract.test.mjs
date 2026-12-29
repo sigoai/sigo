@@ -10,7 +10,6 @@ import {
   checkSyncContract,
   CONTRACT_DIR,
   readMergeBaseContracts,
-  RELEASE_COUPLED,
   RUST_CONSTANTS,
 } from "./sync-contract.mjs";
 
@@ -108,7 +107,7 @@ describe("check:sync-contract", () => {
     expect(readFileSync(file(root, 2), "utf8")).toBe(before);
   });
 
-  test("passes a breaking change with a raised version, a new file and a release marker", () => {
+  test("passes a breaking change with a raised version and a new file", () => {
     const root = repository();
     const next = contract(3);
     delete next.collections.tasks.properties.title;
@@ -117,7 +116,6 @@ describe("check:sync-contract", () => {
     const result = check(root, next);
     expect(result.status).toBe(0);
     expect(result.lines).toContain(`[sync-contract] updated ${CONTRACT_DIR}/v3.json`);
-    expect(result.lines.at(-1)).toContain(`${RELEASE_COUPLED}: contract v3 is new`);
     expect(existsSync(file(root, 2))).toBe(true);
     expect(readFileSync(path.join(root, RUST_CONSTANTS), "utf8")).toContain(
       "WORKSPACE_SYNC_CONTRACT_VERSION: u32 = 3;",
