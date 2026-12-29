@@ -1,3 +1,4 @@
+import type { SubjectUpdate } from "@sigo/comments/contract";
 import {
   compareTasksByOrdering,
   buildTaskListRows,
@@ -6,7 +7,6 @@ import {
   type TaskCategoryGroup,
   type TaskListPresentationRow,
   type TaskRow,
-  type TaskUpdate,
 } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 
@@ -47,7 +47,7 @@ export type VirtualListItem =
   | ({
       readonly kind: "task";
       /** Set in `Updates`: the row says what is new. */
-      readonly update?: TaskUpdate;
+      readonly update?: SubjectUpdate;
       readonly section?: TaskLabelSection;
       readonly occurrence?: string;
     } & TaskListPresentationRow);

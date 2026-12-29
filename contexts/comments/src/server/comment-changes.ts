@@ -16,6 +16,7 @@ import {
   type PostCommentResult,
   type CommentRow,
 } from "../contract/comments.ts";
+import { COMMENT_UPDATES_COLLECTION } from "../contract/updates.ts";
 import { announceMentionedTasks, recordCommentMentions } from "./comment-mentions.ts";
 import { emitReactionsOf, forgetReactionsOf } from "./comment-reactions.ts";
 import {
@@ -29,6 +30,7 @@ import {
   writeThreadResolution,
 } from "./comment-store.ts";
 import type { CommentContext } from "./subject.ts";
+import { watchUpdates, recordEditNews } from "./updates.ts";
 const COMMENT_RESTORE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 // Editing, deleting and restoring comments (ADR-0112). A deleted text leaves every replica and the
@@ -53,12 +55,12 @@ export function handleEditComment(ctx: CommentContext, raw: unknown): PostCommen
     throw new WorkspaceStoreError("CONFLICT", "This comment was deleted.", data);
   }
   if (comment.body === body) return { comment };
-  const announceUpdates = ctx.subjects.watchUpdates(ctx, subject);
+  const announceUpdates = watchUpdates(ctx, subject);
   ctx.tx.run("UPDATE comments SET body = ?, edited_at = ? WHERE id = ?", body, ctx.now, id);
   syncCommentReferences(ctx, id, body);
   const edited = { ...comment, body, editedAt: ctx.now };
   emitComment(ctx, edited);
-  ctx.subjects.edited(ctx, edited, recordCommentMentions(ctx, edited).memberIds);
+  recordEditNews(ctx, edited, recordCommentMentions(ctx, edited).memberIds);
   announceUpdates();
   return { comment: edited };
 }
@@ -72,7 +74,7 @@ export function handleDeleteComment(ctx: CommentContext, raw: unknown): DeleteCo
   }
   if (comment.deletedAt !== null) return { id };
 
-  const announceUpdates = ctx.subjects.watchUpdates(ctx, comment.subject);
+  const announceUpdates = watchUpdates(ctx, comment.subject);
   ctx.tx.run(
     "UPDATE comments SET deleted_at = ?, deleted_by = ? WHERE id = ?",
     ctx.now,
@@ -85,7 +87,7 @@ export function handleDeleteComment(ctx: CommentContext, raw: unknown): DeleteCo
     collection: COMMENTS_COLLECTION,
     entityId: id,
     redactResult: (result) => withoutText(result, id, ctx.now),
-    quotedIn: ctx.subjects.updatesCollection,
+    quotedIn: COMMENT_UPDATES_COLLECTION,
   });
   announceUpdates();
   scheduleForgetting(ctx);
@@ -131,7 +133,7 @@ export function handleRestoreComment(ctx: CommentContext, raw: unknown): PostCom
     throw new WorkspaceStoreError("NOT_FOUND", "This comment can no longer be restored.");
   }
   const threadWasGone = !hasLiveComment(ctx.tx, thread.id);
-  const announceUpdates = ctx.subjects.watchUpdates(ctx, thread.subject);
+  const announceUpdates = watchUpdates(ctx, thread.subject);
   ctx.tx.run("UPDATE comments SET deleted_at = NULL, deleted_by = NULL WHERE id = ?", id);
   announceUpdates();
   scheduleForgetting(ctx);

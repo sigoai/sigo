@@ -25,7 +25,7 @@ export function WaitingMentionCard({
   readonly ref?: Ref<HTMLElement> | undefined;
 }) {
   const titleId = useId();
-  const { workspace, taskKey, taskTitle, actorName, via, excerpt, at } = mention;
+  const { workspace, subject, actorName, via, excerpt, at } = mention;
   const name = actorName ?? "Former member";
   return (
     <section
@@ -43,7 +43,7 @@ export function WaitingMentionCard({
         </Avatar>
         <span className="min-w-0 flex-1 truncate">
           <span className="font-medium text-fg">{via === null ? name : `${name} via ${via}`}</span>{" "}
-          mentioned you in {taskKey}
+          mentioned you in {subject.kind === "task" ? subject.key : subject.title}
           {elsewhere && ` · ${workspace.name}`}
         </span>
         <time dateTime={new Date(at).toISOString()} className="flex-none text-label tabular-nums">
@@ -51,7 +51,7 @@ export function WaitingMentionCard({
         </time>
       </div>
       <h2 id={titleId} className="m-0 text-body-xl leading-5.5 font-semibold wrap-anywhere text-fg">
-        {taskTitle}
+        {subject.title}
       </h2>
       {excerpt && (
         <p className="m-0 mt-0.5 line-clamp-2 wrap-anywhere text-fg-muted">{`\u201c${excerpt}\u201d`}</p>

@@ -1,4 +1,4 @@
-import type { TaskNews } from "@sigo/tasks/contract";
+import type { UpdateNews } from "@sigo/comments/contract";
 
 import { cn } from "../../ui/index.ts";
 import { formatTaskUpdatedTime } from "./task-glyphs.tsx";
@@ -13,7 +13,7 @@ export interface TaskRowNews {
 
 /** What is new on a Task, in one line. */
 export function taskNewsText(
-  news: TaskNews,
+  news: UpdateNews,
   names: ReadonlyMap<string, string>,
   statusName: string | undefined,
 ): string {

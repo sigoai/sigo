@@ -1,5 +1,7 @@
 import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
 
+import { NOTIFICATION_MIGRATION } from "./notification-migration.ts";
+
 // The Task namespace runs first. Copy the four tables together so no foreign key
 // points at a dropped table and no cascade can erase a reply during the upgrade.
 export const COMMENT_MIGRATIONS: NamespaceMigrationSet = {
@@ -60,5 +62,6 @@ export const COMMENT_MIGRATIONS: NamespaceMigrationSet = {
       `;
       },
     },
+    { version: 2, name: "move_notifications_to_subjects", sql: NOTIFICATION_MIGRATION },
   ],
 };

@@ -2,33 +2,33 @@ import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
 import { uuidv7 } from "@sigo/workspaces/contract";
 
 import {
-  MARK_TASK_UPDATES_READ_MUTATION,
-  MAX_TASK_UPDATES_READ_AT_ONCE,
-  TASK_UPDATES_COLLECTION,
-  UNDO_MARK_TASK_UPDATES_READ_MUTATION,
-  type MarkTaskUpdatesReadInput,
-  type TaskUpdate,
-  type UndoMarkTaskUpdatesReadInput,
-} from "../contract/task-updates.ts";
+  MARK_UPDATES_READ_MUTATION,
+  MAX_UPDATES_READ_AT_ONCE,
+  COMMENT_UPDATES_COLLECTION,
+  UNDO_MARK_UPDATES_READ_MUTATION,
+  type MarkUpdatesReadInput,
+  type SubjectUpdate,
+  type UndoMarkUpdatesReadInput,
+} from "../contract/updates.ts";
 
 interface ReadBatch {
   readonly mutationId: string;
-  readonly updates: readonly TaskUpdate[];
+  readonly updates: readonly SubjectUpdate[];
   readonly confirmed: Promise<unknown>;
 }
 
-function markBatch(session: WorkspaceSyncSession, updates: readonly TaskUpdate[]): ReadBatch {
+function markBatch(session: WorkspaceSyncSession, updates: readonly SubjectUpdate[]): ReadBatch {
   const mutationId = uuidv7();
-  const payload: MarkTaskUpdatesReadInput = {
-    taskIds: updates.map(({ id }) => id),
+  const payload: MarkUpdatesReadInput = {
+    subjects: updates.map(({ subject }) => subject),
     through: Math.max(...updates.map(({ through }) => through)),
   };
   const confirmed = session.mutate({
     mutationId,
-    type: MARK_TASK_UPDATES_READ_MUTATION,
+    type: MARK_UPDATES_READ_MUTATION,
     payload,
     optimistic: updates.map(({ id }) => ({
-      collection: TASK_UPDATES_COLLECTION,
+      collection: COMMENT_UPDATES_COLLECTION,
       op: "delete" as const,
       id,
     })),
@@ -40,17 +40,17 @@ function markBatch(session: WorkspaceSyncSession, updates: readonly TaskUpdate[]
  * Reads these updates at once, here and on every other device of the person. What arrives later stays
  * unread. `undo` makes them unread again.
  */
-export function markTaskUpdatesReadOptimistically(
+export function markUpdatesReadOptimistically(
   session: WorkspaceSyncSession,
-  updates: readonly TaskUpdate[],
+  updates: readonly SubjectUpdate[],
 ): {
   readonly mutationId: string;
   readonly confirmed: Promise<unknown>;
   readonly undo: () => Promise<unknown>;
 } {
   const batches: ReadBatch[] = [];
-  for (let start = 0; start < updates.length; start += MAX_TASK_UPDATES_READ_AT_ONCE)
-    batches.push(markBatch(session, updates.slice(start, start + MAX_TASK_UPDATES_READ_AT_ONCE)));
+  for (let start = 0; start < updates.length; start += MAX_UPDATES_READ_AT_ONCE)
+    batches.push(markBatch(session, updates.slice(start, start + MAX_UPDATES_READ_AT_ONCE)));
   return {
     mutationId: batches[0]?.mutationId ?? uuidv7(),
     confirmed: Promise.all(batches.map(({ confirmed }) => confirmed)),
@@ -62,13 +62,13 @@ function undoBatch(
   session: WorkspaceSyncSession,
   { mutationId, updates }: ReadBatch,
 ): Promise<unknown> {
-  const payload: UndoMarkTaskUpdatesReadInput = { operationId: mutationId };
+  const payload: UndoMarkUpdatesReadInput = { operationId: mutationId };
   return session.mutate({
     mutationId: uuidv7(),
-    type: UNDO_MARK_TASK_UPDATES_READ_MUTATION,
+    type: UNDO_MARK_UPDATES_READ_MUTATION,
     payload,
     optimistic: updates.map((item) => ({
-      collection: TASK_UPDATES_COLLECTION,
+      collection: COMMENT_UPDATES_COLLECTION,
       op: "upsert" as const,
       item,
     })),

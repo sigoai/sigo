@@ -1,6 +1,7 @@
+import type { SubjectUpdate } from "@sigo/comments/contract";
 import type { CommentRow, CommentReaction, CommentThread } from "@sigo/comments/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
-import type { TaskEvent, TaskUpdate } from "@sigo/tasks/contract";
+import type { TaskEvent } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
@@ -32,7 +33,7 @@ export interface TaskPageProps {
   readonly followers?: readonly string[];
   readonly history?: readonly TaskEvent[];
   /** What is new on the Task for the person who opens it. */
-  readonly update?: TaskUpdate;
+  readonly update?: SubjectUpdate;
   /** The comment that a link leads to. */
   readonly linked?: string;
   /** The device has everything that was said. */

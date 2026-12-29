@@ -2,6 +2,7 @@ import { extractMentionReferences } from "@sigo/collab/schema";
 import { z } from "zod";
 
 import type { CommentRow } from "../contract.ts";
+import { followSubject } from "./followers.ts";
 import type { CommentContext } from "./subject.ts";
 // Whom and which Tasks a comment names (ADR-0112, decision 0215). A row stays when an edit takes the name
 // out, so that putting it back is no news. A linked Task shows in its Activity where it is mentioned; that
@@ -77,7 +78,7 @@ export function recordCommentMentions(
     if (kind === "task") ctx.subjects.announceTask(ctx, id);
     else if (!known) {
       memberIds.push(id);
-      ctx.subjects.follow(ctx, comment.subject, id);
+      followSubject(ctx, comment.subject, id);
     }
   }
   for (const { kind, target_id: id, is_current: isCurrent } of before.values()) {

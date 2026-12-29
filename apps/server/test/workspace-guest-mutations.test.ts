@@ -13,9 +13,9 @@ const GUEST_MUTATIONS: ReadonlySet<string> = new Set([
   "comments.restore",
   "comments.setThreadResolution",
   "comments.setReaction",
-  "tasks.setFollowing",
-  "tasks.markUpdatesRead",
-  "tasks.undoMarkUpdatesRead",
+  "comments.setFollowing",
+  "comments.markUpdatesRead",
+  "comments.undoMarkUpdatesRead",
 ]);
 
 it("refuses a Guest every synced mutation that is not opened to Guests", async () => {

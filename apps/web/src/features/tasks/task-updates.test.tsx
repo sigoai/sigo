@@ -1,4 +1,4 @@
-import type { TaskUpdate } from "@sigo/tasks/contract";
+import type { SubjectUpdate } from "@sigo/comments/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -51,7 +51,10 @@ const UPDATES = [
   makeUpdate({ id: "gone", through: 4 }),
 ];
 
-async function open(updates: readonly TaskUpdate[] = UPDATES, role: "owner" | "guest" = "owner") {
+async function open(
+  updates: readonly SubjectUpdate[] = UPDATES,
+  role: "owner" | "guest" = "owner",
+) {
   const { session } = await createSeededSession({ tasks: TASKS, updates, role });
   sessions.push(session);
   // The fixture has no Service, so each change stays pending and shows optimistically.
@@ -96,8 +99,11 @@ it("reads everything at once and takes it back", async () => {
   await user.click(screen.getByRole("button", { name: "Mark all as read" }));
   expect(mutate).toHaveBeenLastCalledWith(
     expect.objectContaining({
-      type: "tasks.markUpdatesRead",
-      payload: { taskIds: ["safari", "apple", "refund"], through: 3 },
+      type: "comments.markUpdatesRead",
+      payload: {
+        subjects: ["safari", "apple", "refund"].map((id) => ({ kind: "task", id })),
+        through: 3,
+      },
     }),
   );
   expect(screen.getByRole("heading", { name: "Nothing new" })).toBeVisible();
@@ -110,7 +116,7 @@ it("reads everything at once and takes it back", async () => {
   await waitFor(() => expect(rows()).toHaveLength(3));
   expect(mutate).toHaveBeenLastCalledWith(
     expect.objectContaining({
-      type: "tasks.undoMarkUpdatesRead",
+      type: "comments.undoMarkUpdatesRead",
       payload: { operationId: mutationId },
     }),
   );

@@ -286,7 +286,7 @@ it("restores archived labels atomically when attaching them to an existing or ne
     expect(created.changes).toMatchObject([
       { collection: "task_labels", entityId: "refunds", payload: { archivedAt: null } },
       { collection: "tasks", entityId: "new", payload: { labelIds: ["refunds"] } },
-      { collection: "task_followers", entityId: "new:member" },
+      { collection: "comment_followers", entityId: "task:new:member" },
     ]);
   } finally {
     f.store.close();

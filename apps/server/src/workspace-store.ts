@@ -120,7 +120,7 @@ export class WorkspaceStore extends WorkspaceStoreWithExplainers {
     if (this.migratedInInstance) return;
     await this.ctx.blockConcurrencyWhile(async () => {
       if (this.migratedInInstance) return;
-      this.kernel.ensureMigrated();
+      await this.kernel.migrateAndSyncAlarms();
       // Migration can leave R2 cleanup work even when no new edit ever arrives.
       if (this.env.COLLAB_ROOM) await ensureRevisionSweep(this.kernel, this.revisions, this.now());
       this.migratedInInstance = true;

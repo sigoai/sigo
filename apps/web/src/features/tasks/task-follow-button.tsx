@@ -1,4 +1,4 @@
-import type { TaskFollowersState } from "@sigo/tasks/client";
+import type { FollowersState } from "@sigo/comments/client";
 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../../ui/index.ts";
 import type { TaskActivityRoster } from "./task-activity-people.tsx";
@@ -7,7 +7,7 @@ const LIST = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
 
 /** Who else follows the Task, or undefined when nobody does. People without a known name are counted. */
 export function otherFollowers(
-  accountIds: TaskFollowersState["accountIds"],
+  accountIds: FollowersState["accountIds"],
   accountId: string,
   roster: TaskActivityRoster,
 ): string | undefined {
@@ -29,7 +29,7 @@ export function TaskFollowButton({
   roster,
   onChange,
 }: {
-  readonly followers: TaskFollowersState["accountIds"];
+  readonly followers: FollowersState["accountIds"];
   readonly accountId: string;
   readonly roster: TaskActivityRoster;
   readonly onChange: (following: boolean) => void;

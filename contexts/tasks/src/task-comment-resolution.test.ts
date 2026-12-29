@@ -58,7 +58,7 @@ async function openDiscussion() {
       if (pulled.mode !== "delta") throw new Error("Expected a delta.");
       // What is new for whom is in `task-updates.test.ts`.
       return pulled.changes.filter(
-        ({ collection }) => collection !== "task_updates" && collection !== "withheld",
+        ({ collection }) => collection !== "comment_updates" && collection !== "withheld",
       );
     },
   };
@@ -123,7 +123,7 @@ it("opens a resolved thread again in the transaction of a reply", async () => {
   expect(await f.changesSince(seq)).toMatchObject([
     { entityId: "why", payload: { id: "why", resolution: null } },
     { entityId: "but", payload: { threadId: "why" } },
-    { entityId: "task:gus" },
+    { entityId: "task:task:gus" },
   ]);
 
   // A reply that is refused leaves the thread as it was.

@@ -1,4 +1,12 @@
-import { COMMENT_MIGRATIONS, forgetDeletedComments } from "@sigo/comments/server";
+import { COMMENT_UPDATES_COLLECTION } from "@sigo/comments/contract";
+import {
+  COMMENT_MIGRATIONS,
+  forgetDeletedComments,
+  readUpdates,
+  markAllMentionSummaries,
+  publishMentionSummaries,
+  type PublishMentionSummaries,
+} from "@sigo/comments/server";
 import {
   WorkspaceStoreError,
   type WorkspaceContentModule,
@@ -66,7 +74,6 @@ import {
 } from "../contract/task-label-lifecycle.ts";
 import { MANUAL_ORDER_TASKS_MUTATION } from "../contract/task-manual-order.ts";
 import { TASKS_SYNC_CONTRACT } from "../contract/task-sync-contract.ts";
-import { TASK_UPDATES_COLLECTION } from "../contract/task-updates.ts";
 import {
   CREATE_TASK_VIEW_MUTATION,
   DELETE_TASK_VIEW_MUTATION,
@@ -90,11 +97,6 @@ import { handleSearchTaskLabelsQuery } from "./task-label-search-query.ts";
 import { handleCreateTaskLabel, handleUpdateTaskLabel } from "./task-label-store.ts";
 import { handleUndoTaskLabels } from "./task-label-undo.ts";
 import { releaseTasksOfMember } from "./task-member-departure.ts";
-import {
-  markAllMentionSummaries,
-  publishMentionSummaries,
-  type PublishMentionSummaries,
-} from "./task-mention-summary.ts";
 import { handleSearchTasksQuery } from "./task-search-query.ts";
 import { handleDeleteTaskStatus, handleUndoTaskStatusDelete } from "./task-status-delete.ts";
 import { readTaskStatuses, seedDefaultStatuses } from "./task-status-records.ts";
@@ -140,7 +142,6 @@ import {
   readStoredTask,
   toTaskRow,
 } from "./task-store-schema.ts";
-import { readTaskUpdates } from "./task-updates.ts";
 import {
   handleCreateTaskView,
   handleDeleteTaskView,
@@ -326,7 +327,7 @@ export function createTasksWorkspaceModule({
       );
 
       return [
-        { collection: TASK_UPDATES_COLLECTION, items: readTaskUpdates(tx, accountId) },
+        { collection: COMMENT_UPDATES_COLLECTION, items: readUpdates(tx, accountId) },
         { collection: TASK_VIEWS_COLLECTION, items: readTaskViews(tx, accountId) },
         { collection: TASK_LABEL_GROUPS_COLLECTION, items: readTaskLabelGroups(tx) },
         { collection: TASK_LABELS_COLLECTION, items: readTaskLabels(tx) },
@@ -384,7 +385,11 @@ export function createTasksWorkspaceModule({
       }
     },
     async onAlarm(ctx) {
-      await publishMentionSummaries(ctx, publishMentions);
+      await publishMentionSummaries(ctx, publishMentions, (tx, subject) => {
+        if (subject.kind !== "task") return null;
+        const task = readStoredTask(tx, subject.id);
+        return task ? { kind: "task", id: task.id, number: task.number, title: task.title } : null;
+      });
       await purgeExpiredTaskLabels(ctx);
       await purgeExpiredTaskBatches(ctx);
       await forgetDeletedComments(ctx);

@@ -1,5 +1,7 @@
 import {
   definePartitionedWorkspaceCollection,
+  defineWorkspaceCollection,
+  type WorkspaceSyncCollectionDescriptor,
   type WorkspaceSyncPartitionedCollectionDescriptor,
 } from "@sigo/workspaces/client";
 
@@ -17,6 +19,17 @@ import {
   type CommentRow,
   type CommentThread,
 } from "../contract/comments.ts";
+import {
+  COMMENT_FOLLOWERS_COLLECTION,
+  followerSchema,
+  type Follower,
+} from "../contract/followers.ts";
+import {
+  COMMENT_UPDATES_COLLECTION,
+  isSubjectUpdate,
+  subjectUpdateSchema,
+  type SubjectUpdate,
+} from "../contract/updates.ts";
 export const commentThreadsCollectionDescriptor: WorkspaceSyncPartitionedCollectionDescriptor<CommentThread> =
   definePartitionedWorkspaceCollection({
     name: COMMENT_THREADS_COLLECTION,
@@ -40,4 +53,24 @@ export const commentReactionsCollectionDescriptor: WorkspaceSyncPartitionedColle
     schema: commentReactionSchema,
     getKey: (reaction) => reaction.id,
     partitionOf: (reaction) => reaction.subject.id,
+  });
+
+/** Every list shows which subjects have something new, so this belongs to the first view. */
+export const subjectUpdatesCollectionDescriptor: WorkspaceSyncCollectionDescriptor<SubjectUpdate> =
+  defineWorkspaceCollection({
+    name: COMMENT_UPDATES_COLLECTION,
+    schema: subjectUpdateSchema,
+    getKey: (update) => update.id,
+    fastParse: (raw) => (isSubjectUpdate(raw) ? raw : undefined),
+  });
+
+// What was said about a subject is a partition of its own (ADR-0112): a session holds it only while the
+// subject is open. A collection that is added to a discussion belongs to the same partition.
+
+export const followersCollectionDescriptor: WorkspaceSyncPartitionedCollectionDescriptor<Follower> =
+  definePartitionedWorkspaceCollection({
+    name: COMMENT_FOLLOWERS_COLLECTION,
+    schema: followerSchema,
+    getKey: (follower) => follower.id,
+    partitionOf: (follower) => follower.subject.id,
   });

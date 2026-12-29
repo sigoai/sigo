@@ -26,8 +26,25 @@ import {
   commentSchema,
   commentThreadSchema,
 } from "./comments.ts";
+import {
+  SET_FOLLOWING_MUTATION,
+  COMMENT_FOLLOWERS_COLLECTION,
+  setFollowingInputSchema,
+  setFollowingResultSchema,
+  followerSchema,
+} from "./followers.ts";
+import {
+  MARK_UPDATES_READ_MUTATION,
+  COMMENT_UPDATES_COLLECTION,
+  UNDO_MARK_UPDATES_READ_MUTATION,
+  markUpdatesReadInputSchema,
+  subjectUpdateSchema,
+  undoMarkUpdatesReadInputSchema,
+} from "./updates.ts";
 
 export const COMMENT_COLLECTIONS: WorkspaceSyncContractPart["collections"] = {
+  [COMMENT_FOLLOWERS_COLLECTION]: followerSchema,
+  [COMMENT_UPDATES_COLLECTION]: subjectUpdateSchema,
   [COMMENT_THREADS_COLLECTION]: commentThreadSchema,
   [COMMENTS_COLLECTION]: commentSchema,
   [COMMENT_REACTIONS_COLLECTION]: commentReactionSchema,
@@ -35,6 +52,24 @@ export const COMMENT_COLLECTIONS: WorkspaceSyncContractPart["collections"] = {
 
 export function commentMutations(attribution: z.ZodType): WorkspaceSyncContractPart["mutations"] {
   return {
+    [SET_FOLLOWING_MUTATION]: {
+      minimumRole: "guest",
+      input: setFollowingInputSchema,
+      attribution,
+      result: setFollowingResultSchema,
+    },
+    [MARK_UPDATES_READ_MUTATION]: {
+      minimumRole: "guest",
+      input: markUpdatesReadInputSchema,
+      attribution,
+      result: z.null(),
+    },
+    [UNDO_MARK_UPDATES_READ_MUTATION]: {
+      minimumRole: "guest",
+      input: undoMarkUpdatesReadInputSchema,
+      attribution,
+      result: z.null(),
+    },
     [POST_COMMENT_MUTATION]: {
       minimumRole: "guest",
       input: postCommentInputSchema,

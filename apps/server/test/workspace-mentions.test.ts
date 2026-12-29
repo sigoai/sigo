@@ -81,41 +81,48 @@ test("tells a person on every device who waits in each Workspace, and nobody els
   const s = await setup();
   const { ada, bea, cem, payments } = s;
   await s.mention(ada, payments.id, "first");
-  await expect.poll(() => s.inbox(ada.sessionToken)).toHaveProperty("mentions");
+  await expect.poll(() => s.inbox(ada.sessionToken)).toHaveProperty("waitingMentions");
   const crit = await s.open("CRIT", "Design Crit");
   await s.send(bea, crit.id, "tasks.create", { id: "task", title: "Pick a color" });
   await s.mention(ada, crit.id, "second", { via: "Codex" });
 
   const phone = await createTestSession(s.d1, ada.accountId);
-  await expect.poll(async () => (await s.inbox(phone)).mentions?.length).toBe(2);
+  await expect.poll(async () => (await s.inbox(phone)).waitingMentions?.length).toBe(2);
   const said = await s.inbox(phone);
-  const { items, mentions } = said;
+  expect(said).not.toHaveProperty("mentions");
+  const { items, waitingMentions } = said;
   // An installed app that does not know them still reads the rest.
-  const installed = workspaceInboxOutputSchema.omit({ mentions: true });
+  const installed = workspaceInboxOutputSchema.omit({ waitingMentions: true });
   expect(installed.parse(said)).toEqual({ items: [], notifications: [] });
   expect(items).toEqual([]);
-  expect(mentions).toMatchObject([
+  expect(waitingMentions).toMatchObject([
     {
       workspace: { id: payments.id, name: "Payments", color: "tile-1" },
-      taskKey: "PAY-1",
-      taskTitle: "Pay suppliers",
+      subject: { kind: "task", id: "task", key: "PAY-1", title: "Pay suppliers" },
       commentId: "first",
       actorName: "Bea",
       via: null,
       excerpt: `@You ${SECRET}`,
     },
-    { workspace: { name: "Design Crit" }, taskKey: "CRIT-1", via: "Codex" },
+    { workspace: { name: "Design Crit" }, subject: { key: "CRIT-1" }, via: "Codex" },
   ]);
   for (const other of [bea, cem])
     expect(await s.inbox(other.sessionToken)).toEqual({ items: [], notifications: [] });
 
   // Reading on one device settles it on all.
-  await s.send(ada, payments.id, "tasks.markUpdatesRead", { taskIds: ["task"], through: 1_000 });
+  await s.send(ada, payments.id, "comments.markUpdatesRead", {
+    subjects: [{ kind: "task", id: "task" }],
+    through: 1_000,
+  });
   await expect
-    .poll(async () => (await s.inbox(phone)).mentions?.map(({ taskKey }) => taskKey))
+    .poll(async () =>
+      (await s.inbox(phone)).waitingMentions?.map(({ subject }) =>
+        subject.kind === "task" ? subject.key : null,
+      ),
+    )
     .toEqual(["CRIT-1"]);
   await s.send(ada, crit.id, "comments.post", { id: "reply", threadId: "second", body: "Red" });
-  await expect.poll(async () => (await s.inbox(phone)).mentions).toBeUndefined();
+  await expect.poll(async () => (await s.inbox(phone)).waitingMentions).toBeUndefined();
   expect(await s.stored()).not.toContain(SECRET);
 });
 
@@ -130,7 +137,7 @@ test("posts a comment while D1 cannot be written, and tells of it once it can", 
   expect(await s.stored()).toBe("[]");
   // The alarm of the store comes back by itself. Nobody writes anything in between.
   await expect
-    .poll(async () => (await s.inbox(ada.sessionToken)).mentions?.[0]?.taskTitle, {
+    .poll(async () => (await s.inbox(ada.sessionToken)).waitingMentions?.[0]?.subject.title, {
       timeout: 45_000,
       interval: 500,
     })
@@ -143,7 +150,7 @@ test("forgets the text of what is taken back, in D1 too", async () => {
   const waits = () => expect.poll(() => s.stored()).toContain(SECRET);
   const gone = async () => {
     await expect.poll(() => s.stored()).not.toContain(SECRET);
-    expect((await s.inbox(ada.sessionToken)).mentions).toBeUndefined();
+    expect((await s.inbox(ada.sessionToken)).waitingMentions).toBeUndefined();
   };
   await s.mention(ada, payments.id, "edited");
   await waits();
@@ -181,10 +188,10 @@ test("a deleted Workspace waits for nobody, until it is restored", async () => {
   const { version } = payments;
   expect((await s.request(bea, "DELETE", path, { version })).status).toBe(200);
   expect(await s.stored()).toBe("[]");
-  expect((await s.inbox(ada.sessionToken)).mentions).toBeUndefined();
+  expect((await s.inbox(ada.sessionToken)).waitingMentions).toBeUndefined();
   expect((await s.request(bea, "POST", `${path}/restore`)).status).toBe(200);
   await expect
-    .poll(async () => (await s.inbox(ada.sessionToken)).mentions)
+    .poll(async () => (await s.inbox(ada.sessionToken)).waitingMentions)
     .toMatchObject([{ commentId: "first" }]);
 
   const deleted = await s.request(ada, "POST", "/api/auth/delete-user", {});

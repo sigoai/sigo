@@ -1,12 +1,13 @@
+import type { SubjectUpdate } from "@sigo/comments/contract";
 import { tasksCollectionDescriptor } from "@sigo/tasks/client";
-import type { TaskRow, TaskUpdate } from "@sigo/tasks/contract";
+import type { TaskRow } from "@sigo/tasks/contract";
 import { useTaskUpdates, useWorkspaceTasks } from "@sigo/tasks/headless";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
 import { useMemo } from "react";
 
 export interface TaskWithUpdate {
   readonly task: TaskRow;
-  readonly update: TaskUpdate;
+  readonly update: SubjectUpdate;
 }
 
 /** The Tasks with something new, who mentions the person first, then the newest first. */
@@ -20,7 +21,7 @@ export function useTaskUpdateList(session: WorkspaceSyncSession): readonly TaskW
     const listed: TaskWithUpdate[] = [];
     if (tasks.length === 0) return listed;
     for (const update of updates.values()) {
-      const task = collection.get(update.id);
+      const task = collection.get(update.subject.id);
       if (task && task.deletedAt === null) listed.push({ task, update });
     }
     return listed.sort(

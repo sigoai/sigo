@@ -7,7 +7,6 @@ import {
   TASK_COMPLETIONS_COLLECTION,
   TASK_RESTORE_WINDOW_MS,
 } from "../contract.ts";
-import { emitPurgedTaskFollowers } from "./task-followers.ts";
 import { pruneManualOrderReceipts } from "./task-manual-order-records.ts";
 import { readTaskDeletionSnapshot } from "./task-parent-recovery.ts";
 import { taskCompletionEventJoin, taskCompletionEventPredicate } from "./task-store-queries.ts";
@@ -64,7 +63,7 @@ function purgeTaskBatch(ctx: WorkspaceSystemTxContext, rootId: string) {
   for (const row of rows) {
     const { id } = idSchema.parse(row);
     purgeDiscussion(ctx, { kind: "task", id });
-    emitPurgedTaskFollowers(ctx, id);
+
     for (const event of ctx.tx.all(
       `SELECT event.id FROM tasks task ${taskCompletionEventJoin}
        WHERE task.id = ? AND ${taskCompletionEventPredicate}`,

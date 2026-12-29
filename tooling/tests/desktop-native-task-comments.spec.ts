@@ -287,8 +287,10 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
       const pulled = await service.pull({ sinceSeq: 0 });
       if (pulled.mode !== "snapshot") return undefined;
       return pulled.collections
-        .find(({ collection }) => collection === "task_updates")
-        ?.items.map((row) => z.object({ id: z.string() }).parse(row).id);
+        .find(({ collection }) => collection === "comment_updates")
+        ?.items.map(
+          (row) => z.object({ subject: z.object({ id: z.string() }) }).parse(row).subject.id,
+        );
     };
     await expect.poll(unread).toEqual([]);
 

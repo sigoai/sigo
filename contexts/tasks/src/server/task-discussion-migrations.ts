@@ -6,7 +6,7 @@ import {
   migrateTaskCommentThreads,
 } from "./task-comment-thread-migration.ts";
 import { migrateTaskFollowers } from "./task-followers-migration.ts";
-import { TASK_MENTION_OUTBOX_SQL } from "./task-mention-outbox.ts";
+import { TASK_MENTION_OUTBOX_SQL } from "./task-mention-outbox-migration.ts";
 import { TASK_UPDATES_SQL } from "./task-updates-migration.ts";
 
 export const TASK_COMMENT_REACTIONS_SQL = `

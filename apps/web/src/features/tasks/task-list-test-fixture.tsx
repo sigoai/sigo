@@ -1,4 +1,11 @@
 import {
+  type SubjectUpdate,
+  type UpdateNews,
+  COMMENT_UPDATES_COLLECTION,
+  COMMENT_FOLLOWERS_COLLECTION,
+  subjectUpdateSchema,
+  followerId,
+  subjectKey,
   COMMENTS_COLLECTION,
   COMMENT_REACTIONS_COLLECTION,
   COMMENT_THREADS_COLLECTION,
@@ -12,19 +19,13 @@ import {
   TASKS_COLLECTION,
   TASK_STATUSES_COLLECTION,
   TASK_COMPLETIONS_COLLECTION,
-  TASK_FOLLOWERS_COLLECTION,
   TASK_LABELS_COLLECTION,
   TASK_LABEL_GROUPS_COLLECTION,
-  TASK_UPDATES_COLLECTION,
   TASK_VIEWS_COLLECTION,
   type TaskLabelRow,
   type TaskRow,
   type TaskStatusRow,
-  type TaskNews,
-  type TaskUpdate,
   type TaskViewRow,
-  taskFollowerId,
-  taskUpdateSchema,
 } from "@sigo/tasks/contract";
 import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
 import {
@@ -173,18 +174,21 @@ export function makeComment(
 
 /** A new comment by Mei on a Task. */
 export function makeUpdate(
-  overrides: Omit<Partial<TaskUpdate>, "news"> & {
+  overrides: Omit<Partial<SubjectUpdate>, "news"> & {
     readonly id: string;
-    readonly news?: Partial<TaskNews>;
+    readonly news?: Partial<UpdateNews>;
   },
-): TaskUpdate {
+): SubjectUpdate {
   const { news, ...update } = overrides;
-  return taskUpdateSchema.parse({
+  const subject = { kind: "task", id: update.id } as const;
+  return subjectUpdateSchema.parse({
     mentionedAt: null,
     at: NOW - 12 * 60_000,
     firstCommentId: null,
     through: 1,
     ...update,
+    id: subjectKey(subject),
+    subject,
     news: {
       kind: "comment",
       actorId: "acc-mei",
@@ -210,7 +214,7 @@ export async function createSeededSession(options: {
   readonly statuses?: readonly TaskStatusRow[];
   readonly views?: readonly TaskViewRow[];
   /** What is new for the person who looks. */
-  readonly updates?: readonly TaskUpdate[];
+  readonly updates?: readonly SubjectUpdate[];
   readonly role?: WorkspaceRole;
   readonly connectWebSocket?: OpenWorkspaceSyncSessionOptions["connectWebSocket"];
 }): Promise<{
@@ -241,7 +245,7 @@ export async function createSeededSession(options: {
           [TASK_LABELS_COLLECTION]: options.labels ?? [],
           [TASK_LABEL_GROUPS_COLLECTION]: [],
           [TASK_VIEWS_COLLECTION]: options.views ?? [],
-          [TASK_UPDATES_COLLECTION]: options.updates ?? [],
+          [COMMENT_UPDATES_COLLECTION]: options.updates ?? [],
           [COMMENT_THREADS_COLLECTION]: (options.comments ?? [])
             .filter(({ id, threadId }) => id === threadId)
             .map(({ id }) => ({
@@ -253,9 +257,10 @@ export async function createSeededSession(options: {
           [COMMENTS_COLLECTION]: (options.comments ?? []).map((comment) =>
             Object.assign(comment, { subject: { kind: "task", id: options.tasks[0]?.id } }),
           ),
-          [TASK_FOLLOWERS_COLLECTION]: (options.followers ?? []).map((accountId) => {
+          [COMMENT_FOLLOWERS_COLLECTION]: (options.followers ?? []).map((accountId) => {
             const taskId = options.tasks[0]?.id ?? "";
-            return { id: taskFollowerId(taskId, accountId), taskId, accountId };
+            const subject = { kind: "task", id: taskId } as const;
+            return { id: followerId(subject, accountId), subject, accountId };
           }),
         },
       }),
