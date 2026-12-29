@@ -7,6 +7,7 @@ import {
   failureWords,
   leftoverWords,
   reviewLine,
+  settledText,
   verdictBasis,
   type ChecklistItemView,
   type FailureCauseView,
@@ -145,4 +146,9 @@ test("what is left after Accept says how much", () => {
   });
   expect(words.title).toBe("2 files changed after you accepted");
   expect(words.discardTitle).toBe("Discard the changes in 2 files?");
+});
+
+test("a settled line without a time says only the result", () => {
+  expect(settledText({ result: "Accepted", done: true })).toBe("Accepted");
+  expect(settledText({ result: "Allowed", note: "2 min ago" })).toBe("Allowed \u00b7 2 min ago");
 });
