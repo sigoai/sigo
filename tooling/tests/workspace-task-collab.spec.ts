@@ -509,7 +509,9 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
         times: 1,
       });
       await previewBanner.getByRole("button", { name: "Retry" }).click();
-      await expect(previewBanner).toContainText("The text is as it was.");
+      await expect(previewBanner).toContainText("Restore was not confirmed.");
+      await expect(previewBanner).toContainText("Check the text before trying again.");
+      await expect(meiEditor).toContainText("Second revision marker");
       await previewBanner.getByRole("button", { name: "Retry" }).click();
       await expect(historyPanel.getByRole("button", { name: /^Now/, pressed: true })).toBeVisible();
       await expect(leenEditor).not.toContainText("Second revision marker", { timeout: 10_000 });
