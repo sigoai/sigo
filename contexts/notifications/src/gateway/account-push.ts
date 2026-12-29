@@ -314,7 +314,7 @@ export async function sendTaskMention(
   const registrations = await db
     .select()
     .from(accountPushTokens)
-    .where(and(eq(accountPushTokens.accountId, accountId), eq(accountPushTokens.platform, "ios")));
+    .where(eq(accountPushTokens.accountId, accountId));
   const deliveries = await db
     .select()
     .from(accountPushDeliveries)
@@ -344,23 +344,22 @@ export async function sendTaskMention(
     if (state === "handled" && !accepted.some((row) => row.token === token)) continue;
     try {
       const sealed = await seal(device, encryptionKey, content);
+      // Android needs data-only FCM delivery so the background task can decrypt before display.
+      const message = {
+        data: { registration: device, sealed },
+        ttl: ACCOUNT_PUSH_TTL_SECONDS,
+        priority: "high" as const,
+        ...(registration.platform === "ios" && {
+          ...PUSH_PLACEHOLDER,
+          mutableContent: true,
+          ...(state === "handled"
+            ? { interruptionLevel: "passive" }
+            : { interruptionLevel: "active", sound: "default" }),
+          collapseId: collapse,
+        }),
+      };
       const { data } = sendResponseSchema.parse(
-        await expo(
-          "send",
-          {
-            to: token,
-            ...PUSH_PLACEHOLDER,
-            data: { registration: device, sealed },
-            ttl: ACCOUNT_PUSH_TTL_SECONDS,
-            priority: "high",
-            mutableContent: true,
-            ...(state === "handled"
-              ? { interruptionLevel: "passive" }
-              : { interruptionLevel: "active", sound: "default" }),
-            collapseId: collapse,
-          },
-          options.expoAccessToken,
-        ),
+        await expo("send", { to: token, ...message }, options.expoAccessToken),
       );
       if (data.details?.error === "DeviceNotRegistered") {
         await removeInvalidPhone(db, registration);

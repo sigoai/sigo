@@ -53,13 +53,14 @@ vi.mock("./workspace-notifications.ts", () => ({ dismissReadTask: dismiss }));
 vi.mock("expo-notifications", () => ({
   addNotificationReceivedListener: () => ({ remove: vi.fn() }),
 }));
+const platform = vi.hoisted(() => ({ OS: "ios" }));
 vi.mock("react-native", async () => {
   const { createElement, useImperativeHandle } = await import("react");
   const host = (name: string) => (props: Record<string, unknown>) =>
     createElement(name, props, props.children as never);
   return {
     Linking: { openURL: vi.fn() },
-    Platform: { OS: "ios" },
+    Platform: platform,
     View: host("View"),
     Modal: host("Modal"),
     ScrollView: ({ ref, ...props }: { ref: Ref<{ scrollTo: () => void }> }) => {
@@ -78,6 +79,7 @@ vi.mock("../ui/index.ts", async () => ({
   useCopy: (await import("../ui/infra/use-copy/useCopy.ts")).useCopy,
   Input: (props: object) => createElement("Input", props),
   Button: (props: object) => createElement("Button", props),
+  IconButton: (props: object) => createElement("IconButton", props),
 }));
 vi.mock("../account/account-client.ts", () => ({
   readBearer: () => Promise.resolve("bearer"),
@@ -345,7 +347,8 @@ it("opens the full text of a future notification reason even when the Task requi
   }
 });
 
-it("restores an offline Task with its time, and queues a reply without marking it read", async () => {
+it("returns from the Android Task to the same page and queues a reply offline", async () => {
+  platform.OS = "android";
   const calls: unknown[] = [];
   vi.stubGlobal("fetch", async (request: Request) => {
     if (request.url.endsWith("/query")) return Response.json({ json: { result } });
@@ -388,24 +391,35 @@ it("restores an offline Task with its time, and queues a reply without marking i
     );
     await act(async () => byId("tap")?.props.onPress());
     await vi.waitFor(() => expect(byId("reply-input")?.props.editable).toBe(true));
-    await act(async () => byId("close-task")?.props.onPress());
+    expect(byId("close-task")?.props.accessibilityLabel).toBe("Back");
+    expect(byId("mentioned-comment")).toBeDefined();
+    const modal = root.container.queryAll((node) => node.type === "Modal")[0];
+    await act(async () => modal?.props.onRequestClose());
+    expect(byId("mentioned-comment")).toBeUndefined();
+    expect(byId("tap")).toBeDefined();
     onlineManager.setOnline(false);
     await act(async () => byId("tap")?.props.onPress());
     await vi.waitFor(() => expect(text()).toContain("Last read"));
     expect(text()).toContain("Pay suppliers");
+    expect(byId("reply-input")?.props.submitBehavior).toBe("newline");
     act(() => {
       byId("task-scroll")?.props.onLayout({ nativeEvent: { layout: { height: 200 } } });
       byId("mentioned-comment")?.props.onLayout({ nativeEvent: { layout: { y: 50, height: 50 } } });
       byId("reply-input")?.props.onChangeText("可以");
     });
+    expect(calls).toEqual([]);
     await act(async () => byId("reply-send")?.props.onPress());
     await vi.waitFor(() => expect(text()).toContain("Sends when you are online"));
     expect(calls).toEqual([]);
     await act(async () => onlineManager.setOnline(true));
     await vi.waitFor(() => expect(text()).not.toContain("Sends when you are online"));
-    expect(calls).toMatchObject([{ type: "comments.post", payload: { body: "可以" } }]);
+    // A fresh response on reconnect may also mark the displayed comment read.
+    expect(
+      calls.filter((call) => Reflect.get(Object(call), "type") === "comments.post"),
+    ).toMatchObject([{ type: "comments.post", payload: { body: "可以" } }]);
   } finally {
     act(() => root.unmount());
+    platform.OS = "ios";
     onlineManager.setOnline(true);
     vi.unstubAllGlobals();
     client.clear();

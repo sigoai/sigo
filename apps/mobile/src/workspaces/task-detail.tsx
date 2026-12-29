@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Modal,
+  Platform,
   ScrollView,
   Text,
   View,
@@ -16,7 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { PushInbox } from "../app-signals.ts";
 import { decodePush } from "../push-notifications.ts";
-import { Button, useCopy } from "../ui/index.ts";
+import { Button, IconButton, useCopy } from "../ui/index.ts";
 import { TaskOpenError } from "./task-open-error.tsx";
 import { needsUpdate, workspaceClient, type TaskOutbox } from "./task-outbox.ts";
 import { markTaskRead } from "./task-read.ts";
@@ -209,9 +210,20 @@ export function TaskDetail({
         style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}
       >
         <View className="flex-row items-center gap-3 px-4 py-2">
-          <Button testID="close-task" variant="secondary" onPress={onClose}>
-            Close
-          </Button>
+          {Platform.OS === "android" ? (
+            <IconButton
+              testID="close-task"
+              name="arrow-back"
+              accessibilityLabel="Back"
+              size={48}
+              tone="strong"
+              onPress={onClose}
+            />
+          ) : (
+            <Button testID="close-task" variant="secondary" onPress={onClose}>
+              Close
+            </Button>
+          )}
           <Text className="text-body font-semibold text-fg">
             {task?.identifier ?? target.title}
           </Text>

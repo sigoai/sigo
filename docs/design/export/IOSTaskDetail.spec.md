@@ -3,7 +3,7 @@
 # iOS · Workspace Task (IOSTaskDetail)
 
 - Source: [IOSTaskDetail.dc.html](../IOSTaskDetail.dc.html)
-- Source hash: `sha256:89b65a90caf1c2d6`
+- Source hash: `sha256:53be5fd289cf591b`
 - Page title: iOS · Workspace Task
 - Group: iOS
 - Preview size: 390 × 844
@@ -16,39 +16,60 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
+| `platform` | enum | ios / android | "ios" |
 | `state` | enum | mention / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update | "mention" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=mention / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update | ios | partial | 0 |
-| state=mention / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update | android | not-started | 0 |
+| platform=ios, state=mention / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update | ios | partial | 0 |
+| platform=android, state=mention / loading / sending / offline / refused / unavailable / commentDeleted / taskDeleted / memberRemoved / update | android | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSTaskDetail` into `docs/design/export/IOSTaskDetail/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| state=mention | dark | `IOSTaskDetail/state-mention.dark.png` |
-| state=mention | light | `IOSTaskDetail/state-mention.light.png` |
-| state=loading | dark | `IOSTaskDetail/state-loading.dark.png` |
-| state=loading | light | `IOSTaskDetail/state-loading.light.png` |
-| state=sending | dark | `IOSTaskDetail/state-sending.dark.png` |
-| state=sending | light | `IOSTaskDetail/state-sending.light.png` |
-| state=offline | dark | `IOSTaskDetail/state-offline.dark.png` |
-| state=offline | light | `IOSTaskDetail/state-offline.light.png` |
-| state=refused | dark | `IOSTaskDetail/state-refused.dark.png` |
-| state=refused | light | `IOSTaskDetail/state-refused.light.png` |
-| state=unavailable | dark | `IOSTaskDetail/state-unavailable.dark.png` |
-| state=unavailable | light | `IOSTaskDetail/state-unavailable.light.png` |
-| state=commentDeleted | dark | `IOSTaskDetail/state-commentDeleted.dark.png` |
-| state=commentDeleted | light | `IOSTaskDetail/state-commentDeleted.light.png` |
-| state=taskDeleted | dark | `IOSTaskDetail/state-taskDeleted.dark.png` |
-| state=taskDeleted | light | `IOSTaskDetail/state-taskDeleted.light.png` |
-| state=memberRemoved | dark | `IOSTaskDetail/state-memberRemoved.dark.png` |
-| state=memberRemoved | light | `IOSTaskDetail/state-memberRemoved.light.png` |
-| state=update | dark | `IOSTaskDetail/state-update.dark.png` |
-| state=update | light | `IOSTaskDetail/state-update.light.png` |
+| platform=ios, state=mention | dark | `IOSTaskDetail/platform-ios__state-mention.dark.png` |
+| platform=ios, state=mention | light | `IOSTaskDetail/platform-ios__state-mention.light.png` |
+| platform=ios, state=loading | dark | `IOSTaskDetail/platform-ios__state-loading.dark.png` |
+| platform=ios, state=loading | light | `IOSTaskDetail/platform-ios__state-loading.light.png` |
+| platform=ios, state=sending | dark | `IOSTaskDetail/platform-ios__state-sending.dark.png` |
+| platform=ios, state=sending | light | `IOSTaskDetail/platform-ios__state-sending.light.png` |
+| platform=ios, state=offline | dark | `IOSTaskDetail/platform-ios__state-offline.dark.png` |
+| platform=ios, state=offline | light | `IOSTaskDetail/platform-ios__state-offline.light.png` |
+| platform=ios, state=refused | dark | `IOSTaskDetail/platform-ios__state-refused.dark.png` |
+| platform=ios, state=refused | light | `IOSTaskDetail/platform-ios__state-refused.light.png` |
+| platform=ios, state=unavailable | dark | `IOSTaskDetail/platform-ios__state-unavailable.dark.png` |
+| platform=ios, state=unavailable | light | `IOSTaskDetail/platform-ios__state-unavailable.light.png` |
+| platform=ios, state=commentDeleted | dark | `IOSTaskDetail/platform-ios__state-commentDeleted.dark.png` |
+| platform=ios, state=commentDeleted | light | `IOSTaskDetail/platform-ios__state-commentDeleted.light.png` |
+| platform=ios, state=taskDeleted | dark | `IOSTaskDetail/platform-ios__state-taskDeleted.dark.png` |
+| platform=ios, state=taskDeleted | light | `IOSTaskDetail/platform-ios__state-taskDeleted.light.png` |
+| platform=ios, state=memberRemoved | dark | `IOSTaskDetail/platform-ios__state-memberRemoved.dark.png` |
+| platform=ios, state=memberRemoved | light | `IOSTaskDetail/platform-ios__state-memberRemoved.light.png` |
+| platform=ios, state=update | dark | `IOSTaskDetail/platform-ios__state-update.dark.png` |
+| platform=ios, state=update | light | `IOSTaskDetail/platform-ios__state-update.light.png` |
+| platform=android, state=mention | dark | `IOSTaskDetail/platform-android__state-mention.dark.png` |
+| platform=android, state=mention | light | `IOSTaskDetail/platform-android__state-mention.light.png` |
+| platform=android, state=loading | dark | `IOSTaskDetail/platform-android__state-loading.dark.png` |
+| platform=android, state=loading | light | `IOSTaskDetail/platform-android__state-loading.light.png` |
+| platform=android, state=sending | dark | `IOSTaskDetail/platform-android__state-sending.dark.png` |
+| platform=android, state=sending | light | `IOSTaskDetail/platform-android__state-sending.light.png` |
+| platform=android, state=offline | dark | `IOSTaskDetail/platform-android__state-offline.dark.png` |
+| platform=android, state=offline | light | `IOSTaskDetail/platform-android__state-offline.light.png` |
+| platform=android, state=refused | dark | `IOSTaskDetail/platform-android__state-refused.dark.png` |
+| platform=android, state=refused | light | `IOSTaskDetail/platform-android__state-refused.light.png` |
+| platform=android, state=unavailable | dark | `IOSTaskDetail/platform-android__state-unavailable.dark.png` |
+| platform=android, state=unavailable | light | `IOSTaskDetail/platform-android__state-unavailable.light.png` |
+| platform=android, state=commentDeleted | dark | `IOSTaskDetail/platform-android__state-commentDeleted.dark.png` |
+| platform=android, state=commentDeleted | light | `IOSTaskDetail/platform-android__state-commentDeleted.light.png` |
+| platform=android, state=taskDeleted | dark | `IOSTaskDetail/platform-android__state-taskDeleted.dark.png` |
+| platform=android, state=taskDeleted | light | `IOSTaskDetail/platform-android__state-taskDeleted.light.png` |
+| platform=android, state=memberRemoved | dark | `IOSTaskDetail/platform-android__state-memberRemoved.dark.png` |
+| platform=android, state=memberRemoved | light | `IOSTaskDetail/platform-android__state-memberRemoved.light.png` |
+| platform=android, state=update | dark | `IOSTaskDetail/platform-android__state-update.dark.png` |
+| platform=android, state=update | light | `IOSTaskDetail/platform-android__state-update.light.png` |
 
 ## Shared components
 
@@ -63,8 +84,12 @@ Does not reference shared components.
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - header
-  - button aria-label=“Close”
-    - svg
+  - if `{{ios}}`
+    - button aria-label=“Close”
+      - svg
+  - if `{{android}}`
+    - button aria-label=“Back”
+      - svg
   - “PAY-41”
 - main
   - if `{{offline}}` “Offline · Last read Dec 30, 10:42”
@@ -107,6 +132,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Close”
+- “Back”
 - “PAY-41”
 - “Offline · Last read Dec 30, 10:42”
 - “Fix Safari pay click”

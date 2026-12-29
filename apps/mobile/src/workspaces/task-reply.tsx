@@ -69,7 +69,7 @@ export function Reply({
           testID="reply-input"
           accessibilityLabel="Leave a reply"
           placeholder="Leave a reply..."
-          className="max-h-32 min-h-11 flex-1 rounded-full bg-fill-strong px-4 text-body text-fg"
+          className="android:min-h-12 max-h-32 min-h-11 flex-1 rounded-full bg-fill-strong px-4 text-body text-fg"
           multiline
           submitBehavior="newline"
           editable={ready && !updateRequired}
