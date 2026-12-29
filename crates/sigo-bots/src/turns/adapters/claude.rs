@@ -3,7 +3,7 @@
 use sigo_types::id::{CliSessionId, ModelId, ProviderMessageId, ToolCallId};
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
@@ -93,10 +93,16 @@ pub(super) fn user_message(prompt: &str) -> String {
     format!("{message}\n")
 }
 
-pub(super) fn config_dir() -> Option<std::path::PathBuf> {
+/// The folder that the owner chose with `CLAUDE_CONFIG_DIR`. Claude Code keeps another sign-in for
+/// each value, also for the default folder, so the CLI gets the variable only when the owner set it.
+pub(super) fn chosen_config_dir() -> Option<PathBuf> {
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .filter(|dir| !dir.is_empty())
-        .map(std::path::PathBuf::from)
+        .map(PathBuf::from)
+}
+
+fn config_dir() -> Option<PathBuf> {
+    chosen_config_dir()
         .or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".claude")))
 }
 

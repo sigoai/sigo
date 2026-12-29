@@ -439,6 +439,9 @@ class ClaudeBrain:
 
     def __init__(self):
         flags = dict(zip(sys.argv, sys.argv[1:]))
+        # Claude Code keeps another sign-in for each value of the variable, also for the default folder.
+        if os.environ.get("CLAUDE_CONFIG_DIR") == os.path.expanduser("~/.claude"):
+            refuse("CLAUDE_CONFIG_DIR names the default folder, so the owner is not signed in")
         self.input_format = flags.get("--input-format", "text")
         self.allowed = flags.get("--allowedTools", "").split(",")
         self.session = str(uuid.uuid4())
