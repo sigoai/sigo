@@ -102,6 +102,11 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
     return { applied, anchors };
   }
 
+  async getDocumentCommentAnchors(workspaceId: string, documentId: string) {
+    await this.ensureReady(workspaceId);
+    return readDocumentCommentAnchors(this.store, documentId).items;
+  }
+
   async writeDocumentCommentAnchors(
     workspaceId: string,
     documentId: string,

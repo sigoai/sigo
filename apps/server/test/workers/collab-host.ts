@@ -354,6 +354,11 @@ export class CollabRoom extends BaseServerCollabRoom {
     return this.fixedTime === undefined ? 800 : super.revisionIdleMs();
   }
 
+  async forceCompaction(): Promise<boolean> {
+    await this.__unsafe_ensureInitialized();
+    return this.compactGenerationIfNeeded(Date.now(), true);
+  }
+
   protected override compactionIdleMs(): number {
     return 1_000;
   }
