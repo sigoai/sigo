@@ -31,9 +31,16 @@ export { botsProblem, isModelNotReady, type BotsProblem } from "./client/bots-er
 export {
   createBotConversationStore,
   mergeBotItems,
+  projectBotConversation,
   type BotConversationState,
   type BotConversationStore,
 } from "./client/bot-conversation.client.ts";
+export {
+  botConversationContent,
+  botTurnConversation,
+  type BotConversationContent,
+  type BotConversationsState,
+} from "./client/conversation-reducer.ts";
 export {
   readBotPresence,
   readBotSnapshot,

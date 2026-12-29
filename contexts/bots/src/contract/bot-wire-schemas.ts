@@ -136,13 +136,14 @@ export const outsideConversationFields: {
   ended: z.boolean(),
 };
 
-export interface OutsideTranscript {
+/** What `GetBotConversation` reads of one Bot conversation of any kind. */
+export interface BotConversationTranscript {
   readonly items: readonly BotConversationItem[];
   readonly activeTurn: ActiveBotTurn | null;
   readonly compactedThroughSeq: number;
 }
 
-export const outsideTranscriptSchema: z.ZodType<OutsideTranscript> = z.object({
+export const botConversationTranscriptSchema: z.ZodType<BotConversationTranscript> = z.object({
   items: z.array(botConversationItemSchema),
   activeTurn: activeBotTurnSchema.nullable(),
   compactedThroughSeq: z.number().int().nonnegative(),
@@ -160,16 +161,21 @@ export interface RoutineWindow {
   readonly items: readonly BotConversationItem[];
 }
 
+/** A Bot without the content of its conversations: `GetBotConversation` reads each of them. */
 export interface GetBotResponse {
   readonly routineConversations?: readonly RoutineWindow[];
   readonly outsideConversations: readonly OutsideConversation[];
   readonly bot: BotSummary;
-  readonly items: readonly BotConversationItem[];
   readonly documents: readonly BotDocument[];
   readonly decisionCards: readonly BotDecisionCardView[];
-  readonly activeTurn: ActiveBotTurn | null;
   /** Absent only when the Bot runtime has no Model readiness source (tests without model access). */
   readonly modelReadiness?: BotModelReadiness | undefined;
+}
+
+/** The Bot that a `StreamBots` subscription names, as its snapshot carries it. */
+export interface BotStreamSnapshotBot extends GetBotResponse {
+  /** Every turn that runs for the Bot. Each names its conversation, and the part events that follow change it. */
+  readonly activeTurns: readonly ActiveBotTurn[];
 }
 
 export function hasOwnerItems(value: Pick<CreateBotResponse, "bot" | "items">): boolean {
@@ -187,22 +193,32 @@ export const createBotResponseSchema: z.ZodType<CreateBotResponse> = z
   })
   .refine(hasOwnerItems);
 
+const getBotResponseFields = {
+  outsideConversations: z.array(z.object(outsideConversationFields)),
+  bot: botSummarySchema,
+  documents: z.array(botDocumentSchema),
+  decisionCards: z.array(botDecisionCardViewSchema),
+  modelReadiness: botModelReadinessSchema.optional(),
+};
+
+function ownsItsParts(value: GetBotResponse): boolean {
+  return (
+    value.decisionCards.every((card) => card.botId === value.bot.id) &&
+    value.outsideConversations.every((outside) => outside.id !== value.bot.ownerConversationId)
+  );
+}
+
 export const getBotResponseSchema: z.ZodType<GetBotResponse> = z
-  .object({
-    outsideConversations: z.array(z.object(outsideConversationFields)),
-    bot: botSummarySchema,
-    items: z.array(botConversationItemSchema),
-    documents: z.array(botDocumentSchema),
-    decisionCards: z.array(botDecisionCardViewSchema),
-    activeTurn: activeBotTurnSchema.nullable(),
-    modelReadiness: botModelReadinessSchema.optional(),
-  })
+  .object(getBotResponseFields)
+  .refine(ownsItsParts);
+
+export const botStreamSnapshotBotSchema: z.ZodType<BotStreamSnapshotBot> = z
+  .object({ ...getBotResponseFields, activeTurns: z.array(activeBotTurnSchema) })
   .refine(
     (value) =>
-      hasOwnerItems(value) &&
-      (!value.activeTurn || value.activeTurn.conversationId === value.bot.ownerConversationId) &&
-      value.decisionCards.every((card) => card.botId === value.bot.id) &&
-      value.outsideConversations.every((outside) => outside.id !== value.bot.ownerConversationId),
+      ownsItsParts(value) &&
+      new Set(value.activeTurns.map((turn) => turn.conversationId)).size ===
+        value.activeTurns.length,
   );
 
 export interface SendBotMessageRequest {

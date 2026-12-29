@@ -10,8 +10,8 @@ import {
   type DeleteBotResponse,
   type GetBotDocumentResponse,
   type GetBotResponse,
-  outsideTranscriptSchema,
-  type OutsideTranscript,
+  botConversationTranscriptSchema,
+  type BotConversationTranscript,
   type ListBotsResponse,
   type MarkBotReadResponse,
   type ReplyDecisionCardRequest,
@@ -102,39 +102,20 @@ export async function getBot(
   }
 }
 
-export function getOutsideConversation(
+/** Reads one conversation of a Bot. Every kind of conversation is read by this call. */
+export async function getBotConversation(
   rpc: DaemonRpcClient,
   botId: string,
   conversationId: string,
   signal?: AbortSignal,
-): Promise<OutsideTranscript> {
-  return getTranscript("getOutsideConversation", rpc, botId, conversationId, signal);
-}
-
-export function getRoutineConversation(
-  rpc: DaemonRpcClient,
-  botId: string,
-  conversationId: string,
-  signal?: AbortSignal,
-): Promise<OutsideTranscript> {
-  return getTranscript("getRoutineConversation", rpc, botId, conversationId, signal);
-}
-
-async function getTranscript(
-  method: "getOutsideConversation" | "getRoutineConversation",
-  rpc: DaemonRpcClient,
-  botId: string,
-  conversationId: string,
-  signal?: AbortSignal,
-): Promise<OutsideTranscript> {
+): Promise<BotConversationTranscript> {
   try {
-    const request = { botId, conversationId };
-    const options = signal && { signal };
-    const reply =
-      method === "getRoutineConversation"
-        ? await rpc.unary(BotsService.method.getRoutineConversation, request, options)
-        : await rpc.unary(BotsService.method.getOutsideConversation, request, options);
-    const transcript = outsideTranscriptSchema.parse({
+    const reply = await rpc.unary(
+      BotsService.method.getBotConversation,
+      { botId, conversationId },
+      signal && { signal },
+    );
+    const transcript = botConversationTranscriptSchema.parse({
       ...reply,
       items: reply.items.map(decodeBotConversationItem),
       activeTurn: reply.activeTurnJson ? JSON.parse(reply.activeTurnJson) : null,

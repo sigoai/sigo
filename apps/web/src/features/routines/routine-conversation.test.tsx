@@ -1,7 +1,8 @@
+import { createBotConversationStore } from "@sigo/bots/client";
 import type { BotDecisionCardView } from "@sigo/bots/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
 import { homeTasks } from "../bots/testing/home-tasks.ts";
@@ -55,10 +56,12 @@ test("a private Routine shows the reply and its question with a scoped reply fie
     updatedAt: 1,
     payload: { title: "Follow up", prompt: "Check again?", options: [], answerableOn: "typing" },
   };
+  const conversation = createBotConversationStore(iris.id);
   render(
     <QueryClientProvider client={createTestQueryClient()}>
       <RoutineConversation
         target={homeTasks([], reply).target}
+        conversation={conversation}
         bot={iris}
         skills={[]}
         online
@@ -91,7 +94,7 @@ test("a private Routine shows the reply and its question with a scoped reply fie
   );
   expect(await screen.findByText("There are no new issues.")).toBeVisible();
   expect(reply).toHaveBeenCalledWith(
-    expect.objectContaining({ method: "GetRoutineConversation", input: scope }),
+    expect.objectContaining({ method: "GetBotConversation", input: scope }),
   );
   expect(screen.getByText("Check again?")).toBeVisible();
   expect(screen.queryByText("Private instructions")).toBeNull();
@@ -118,4 +121,44 @@ test("a private Routine shows the reply and its question with a scoped reply fie
       }),
     ),
   );
+
+  // The stream of the Bot's page adds to this conversation what is said in it, and nothing else.
+  const said = (conversationId: string, seq: number, text: string) => ({
+    kind: "conversation_item" as const,
+    botId: iris.id,
+    conversationId,
+    revision: seq,
+    item: {
+      kind: "assistant_message" as const,
+      id: `${conversationId}_${seq}`,
+      botId: iris.id,
+      conversationId,
+      seq,
+      turnId: "turn_2",
+      parts: [{ kind: "text" as const, id: "reply", text }],
+      createdAt: seq,
+    },
+  });
+  act(() => {
+    conversation.apply({
+      kind: "snapshot",
+      revision: 1,
+      environmentId: iris.environmentId,
+      bots: [iris],
+      conversation: {
+        bot: iris,
+        outsideConversations: [],
+        documents: [],
+        decisionCards: [],
+        activeTurns: [],
+      },
+    });
+    conversation.apply(said(scope.conversationId, 3, "The second one is merged."));
+    conversation.apply(said(iris.ownerConversationId, 3, "Said in the Main conversation."));
+  });
+  expect(screen.getByText("The second one is merged.")).toBeVisible();
+  expect(screen.getByText("There are no new issues.")).toBeVisible();
+  expect(screen.queryByText("Said in the Main conversation.")).toBeNull();
+  // The stream says that no turn runs here any more.
+  expect(screen.queryByRole("button", { name: "Stop Iris" })).toBeNull();
 });

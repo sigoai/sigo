@@ -147,19 +147,20 @@ function startLiveTurn() {
     bots: [sampleBot()],
     conversation: {
       bot: sampleBot(),
-      items: [],
       decisionCards: [],
       documents: [],
       outsideConversations: [],
-      activeTurn: {
-        conversationId: "iris",
-        turnId: "t1",
-        startedAt: 2000,
-        parts: [
-          { id: "status", kind: "status", status: "thinking" },
-          { id: "reply", kind: "text", text: "**Streaming reply" },
-        ],
-      },
+      activeTurns: [
+        {
+          conversationId: "iris",
+          turnId: "t1",
+          startedAt: 2000,
+          parts: [
+            { id: "status", kind: "status", status: "thinking" },
+            { id: "reply", kind: "text", text: "**Streaming reply" },
+          ],
+        },
+      ],
     },
   });
 }
@@ -301,28 +302,29 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
       bots: [sampleBot()],
       conversation: {
         bot: sampleBot(),
-        items: [
-          {
-            kind: "assistant_message",
-            id: "assistant-t1",
-            botId: "iris",
-            conversationId: "iris",
-            turnId: "t1",
-            seq: 3,
-            parts: [{ id: "reply", kind: "text", text: "Finished while disconnected" }],
-            createdAt: 3000,
-          },
-        ],
-        activeTurn: null,
+        activeTurns: [],
         documents: [],
         outsideConversations: [],
         decisionCards: [],
       },
     } as const;
+    // The snapshot holds no items: the answer comes with the read of the conversation that follows.
+    const answer = {
+      kind: "assistant_message",
+      id: "assistant-t1",
+      botId: "iris",
+      conversationId: "iris",
+      turnId: "t1",
+      seq: 3,
+      parts: [{ id: "reply", kind: "text", text: "Finished while disconnected" }],
+      createdAt: 3000,
+    } as const;
     act(() => {
       live.disconnect();
       live.apply(reconnect);
+      live.load("iris", [answer]);
       live.apply(reconnect);
+      live.load("iris", [answer]);
     });
     expect(announce).toHaveBeenCalledExactlyOnceWith("Finished while disconnected");
     act(() => root.unmount());
@@ -579,7 +581,7 @@ it("opens the matching Routine report from a push even when Main is empty", asyn
   await vi.waitFor(() =>
     expect(call).toHaveBeenCalledWith(
       expect.objectContaining({
-        method: "GetRoutineConversation",
+        method: "GetBotConversation",
         input: expect.objectContaining({ botId: "iris", conversationId: "thread" }),
       }),
     ),

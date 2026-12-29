@@ -397,6 +397,7 @@ export function BotChatScreen({
           key={outsideId}
           bot={bot}
           target={conv.outsideTarget}
+          conversation={conv.liveConversation}
           conversations={state.outsideConversations}
           saved={conv.savedOutside}
           id={outsideId}

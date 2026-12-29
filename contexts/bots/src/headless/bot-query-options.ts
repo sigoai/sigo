@@ -1,10 +1,11 @@
 import type { DaemonRpcClient } from "@sigo/daemon-protocol";
 import { queryKeys } from "@sigo/state/react";
-import type { UseQueryOptions } from "@tanstack/react-query";
+import type { QueryClient, UseQueryOptions } from "@tanstack/react-query";
 
 import {
   BotConversationError,
   getBot,
+  getBotConversation,
   listBotInbox,
   listBots,
   readBotPresence,
@@ -143,6 +144,31 @@ export function botInboxQueryOptions(
   };
 }
 
+/**
+ * Reads the Bot and its Main conversation from the computer. The catalog usually names that
+ * conversation already, and then both reads go out together.
+ */
+async function readLiveBot(
+  queries: QueryClient,
+  client: BotEnvironmentClient,
+  botId: string,
+  signal: AbortSignal,
+): Promise<BotConversationRead> {
+  const listed = queries
+    .getQueriesData<BotCatalogRead>({ queryKey: botQueryKeys.list(client.environmentKey) })
+    .flatMap(([, catalog]) => catalog?.bots ?? [])
+    .find(({ id }) => id === botId)?.ownerConversationId;
+  const read = (conversationId: string) =>
+    getBotConversation(client.rpc, botId, conversationId, signal);
+  const early = listed === undefined ? undefined : read(listed);
+  // The read of the Bot reports its failure first. This one must not go unhandled meanwhile.
+  early?.catch(() => undefined);
+  const conversation = await getBot(client.rpc, botId, signal);
+  const mainId = conversation.bot.ownerConversationId;
+  const { items, activeTurn } = await (early && listed === mainId ? early : read(mainId));
+  return { source: "live", conversation, main: { items, activeTurn } };
+}
+
 export function botDetailQueryOptions(
   client: BotEnvironmentClient,
   botId: string,
@@ -174,10 +200,10 @@ export function botDetailQueryOptions(
         () => undefined,
       );
       try {
-        const conversation = await getBot(client.rpc, botId, signal);
+        const read = await readLiveBot(queries, client, botId, signal);
         settled = true;
         if (!signal.aborted) syncBotSnapshotKey(client);
-        return { source: "live", conversation };
+        return read;
       } catch (error) {
         signal.throwIfAborted();
         if (error instanceof BotConversationError) throw error;

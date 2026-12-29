@@ -18,7 +18,7 @@ test("owner replies continue the Routine context and leave its report unchanged"
     const conversationId = (await hit())!.conversationId;
     const transcript = async () =>
       JSON.stringify(
-        await (await owner("/api/bots/routine-conversation", { botId, conversationId })).json(),
+        await (await owner("/api/bots/conversation", { botId, conversationId })).json(),
       );
     const read = await owner("/api/bots/mark-read", { botId, conversationId, readSeq: 3 });
     expect(await read.json()).toMatchObject({ bot: { unread: false } });
@@ -92,7 +92,7 @@ test("the original hit and the owner's reply outlive a hundred later starts", as
     requests[1]!.reply.finish();
     const transcript = async () =>
       JSON.stringify(
-        await (await owner("/api/bots/routine-conversation", { botId, conversationId })).json(),
+        await (await owner("/api/bots/conversation", { botId, conversationId })).json(),
       );
     await expect.poll(transcript).toContain("Noted.");
 

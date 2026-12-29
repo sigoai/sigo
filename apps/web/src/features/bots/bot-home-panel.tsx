@@ -1,3 +1,4 @@
+import type { BotConversationStore } from "@sigo/bots/client";
 import type {
   BotAutonomyLevel,
   BotModelReadiness,
@@ -76,6 +77,8 @@ export interface BotHomePanelProps extends Omit<
   readonly livePreview: Pick<ReturnType<typeof useLivePreview>, "busyAttemptId" | "open">;
   /** Model readiness pushed on the Bot stream (ADR-0057). */
   readonly modelReadiness: BotModelReadiness | undefined;
+  /** The conversation state of the Bot's page. A conversation that opens in the panel shows through it. */
+  readonly conversation: BotConversationStore;
   /** What this device keeps of the Outside conversations, for when the computer is away. */
   readonly savedOutside?: readonly OutsideWindow[] | undefined;
   readonly savingDocument: boolean;
@@ -351,6 +354,7 @@ function BotHomePageOf({
         <OutsidePages
           bot={bot}
           target={tasks.target}
+          conversation={props.conversation}
           initial={props.outsideConversations}
           saved={props.savedOutside}
           offline={offline}

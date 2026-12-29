@@ -5,12 +5,17 @@ import { useEffect, useState } from "react";
 import {
   BotConversationError,
   createBotConversationStore,
+  projectBotConversation,
   readBotSnapshot,
   runBotStream,
   type BotConversationRead,
   type BotConversationState,
   type BotConversationStore,
 } from "../client.ts";
+import {
+  botConversationContent,
+  type BotConversationContent,
+} from "../client/conversation-reducer.ts";
 import {
   asBotResponse,
   patchBotCatalog,
@@ -39,6 +44,25 @@ export interface BotConversationSubscription extends BotConversationState {
   readonly failure: BotConversationFailure | null;
   readonly retry: () => void;
   readonly loadEarlierMessages: () => Promise<void>;
+}
+
+/**
+ * One conversation of a Bot as the shared state shows it: what `read` brought, and what the stream
+ * of the Bot's page added since.
+ */
+export function useBotConversationContent<Read extends BotConversationContent>(
+  conversation: BotConversationStore,
+  conversationId: string,
+  read: Read | undefined,
+): Read | undefined {
+  const { current, ...streamed } = useStore(
+    conversation.store,
+    useShallow(({ live, online }) => ({
+      ...botConversationContent(live, conversationId),
+      current: online || live.deleted,
+    })),
+  );
+  return read && { ...read, ...projectBotConversation(streamed, read, current) };
 }
 
 export function useBotConversationSubscription(
@@ -83,16 +107,24 @@ export function useBotConversationSubscription(
   const selectTurn = useShallow((turn: BotConversationState["view"]["activeTurn"]) =>
     turn && !includeLiveReplyParts ? { ...turn, parts: EMPTY_PARTS } : turn,
   );
-  const { online, pages, loadingPage, ...live } = useStore(
+  // Only the Main conversation is selected: a reply that streams in another one renders nothing here.
+  const { online, pages, loadingPage, items, activeTurn, ...bot } = useStore(
     conversation.store,
-    useShallow(({ live, online, pages, loadingPage }) => ({
-      ...live,
-      activeTurn: selectTurn(live.activeTurn),
-      online,
-      pages,
-      loadingPage,
-    })),
+    useShallow(({ live, online, pages, loadingPage }) => {
+      const { conversations: _conversations, ...bot } = live;
+      const main = botConversationContent(live, live.bot?.ownerConversationId);
+      return {
+        ...bot,
+        items: main.items,
+        activeTurn: selectTurn(main.activeTurn),
+        online,
+        pages,
+        loadingPage,
+      };
+    }),
   );
+  const mainId = bot.bot?.ownerConversationId;
+  const live = { ...bot, conversations: mainId ? { [mainId]: { items, activeTurn } } : {} };
   const query = useQuery({
     ...botDetailQueryOptions(
       client,
@@ -111,10 +143,14 @@ export function useBotConversationSubscription(
         : undefined,
   });
 
-  const state = conversation.project(
-    { live, online, pages, loadingPage },
-    active ? query.data : undefined,
-  );
+  const read = active ? query.data : undefined;
+  const state = conversation.project({ live, online, pages, loadingPage }, read);
+
+  useEffect(() => {
+    // The store keeps what a read brought: a reply that ended while the stream was away is
+    // announced once it is read.
+    if (read) conversation.load(read.conversation.bot.ownerConversationId, read.main.items);
+  }, [conversation, read]);
 
   useEffect(() => {
     if (!active) return;
@@ -130,6 +166,7 @@ export function useBotConversationSubscription(
     });
     if (avoidWake) return unregister;
     const detailKey = [...botQueryKeys.detail(client.environmentKey, botId), "live"];
+    const detail = { queryKey: detailKey, exact: true };
     void runBotStream(client.rpc, {
       botId,
       signal: controller.signal,
@@ -141,7 +178,13 @@ export function useBotConversationSubscription(
         conversation.apply(event);
         const after = conversation.store.getState();
         if (event.kind === "snapshot" && after.online) {
-          void queryClient.cancelQueries({ queryKey: detailKey, exact: true });
+          // The snapshot holds no items. A read that began before it may miss an item committed in
+          // between, so the Main conversation is read once more after any read that still runs.
+          const running = queryClient.isFetching(detail) > 0;
+          const reading = queryClient.refetchQueries(detail, { cancelRefetch: false });
+          if (running) {
+            void reading.then(() => queryClient.refetchQueries(detail, { cancelRefetch: false }));
+          }
           syncBotSnapshotKey(client);
         }
         if (event.kind === "snapshot" || event.kind === "bots_updated") {
@@ -175,11 +218,20 @@ export function useBotConversationSubscription(
           });
         } else if (!event.kind.startsWith("part_") && after.online && after.live !== before.live) {
           const response = asBotResponse(after.live);
-          if (response) {
+          const cached = queryClient.getQueryData<BotConversationRead>(detailKey);
+          if (response && cached?.source === "live") {
             queryClient.setQueryData<BotConversationRead>(detailKey, {
               source: "live",
               conversation: response,
+              main: projectBotConversation(
+                botConversationContent(after.live, response.bot.ownerConversationId),
+                cached.main,
+                true,
+              ),
             });
+          } else if (response && cached) {
+            // The computer answers again: read from it what its saved snapshot showed.
+            void queryClient.refetchQueries(detail, { cancelRefetch: false });
           }
         }
       },

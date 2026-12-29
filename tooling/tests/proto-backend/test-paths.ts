@@ -38,6 +38,7 @@ export const BOT_API_PATHS = {
   list: "/api/bots",
   create: "/api/bots/create",
   get: "/api/bots/get",
+  conversation: "/api/bots/conversation",
   message: "/api/bots/message",
   stop: "/api/bots/stop",
   stream: "/api/bots/stream",

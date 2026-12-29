@@ -91,7 +91,7 @@ impl Paired {
     }
 
     pub(super) async fn said_by_the_owner(&self) -> Vec<String> {
-        let items = self.runtime.bot(&self.bot).await.items.into_iter();
+        let items = self.runtime.main(&self.bot).await.items.into_iter();
         items
             .filter(|item| item.kind == "user_message")
             .map(|item| item.text)
@@ -276,7 +276,7 @@ async fn the_owner_talks_in_the_bot_conversation_and_sees_at_once_that_it_arrive
         paired.said_by_the_owner().await,
         ["Is the payment page up?", "482719", "With style"]
     );
-    let items = paired.runtime.bot(&paired.bot).await.items;
+    let items = paired.runtime.main(&paired.bot).await.items;
     let said = items.iter().filter(|item| item.kind == "user_message");
     for item in said {
         let payload: Value = serde_json::from_str(&item.payload_json).unwrap();

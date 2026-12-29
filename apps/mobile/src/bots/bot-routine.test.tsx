@@ -125,8 +125,10 @@ vi.mock("@expo/dom-webview", () => ({ DomWebView: "DomWebView" }));
 vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
 it("reads and replies in the original hit without sending a draft after reconnect", async () => {
   const { BotRoutineConversation } = await import("./bot-routine-conversation.tsx");
+  const { createBotConversationStore } = await import("@sigo/bots/client");
+  const conversation = createBotConversationStore(bot.id);
   const call = vi.fn(({ method }: { method: string }) => {
-    if (method === "GetRoutineConversation")
+    if (method === "GetBotConversation")
       return {
         items: [
           {
@@ -151,6 +153,7 @@ it("reads and replies in the original hit without sending a draft after reconnec
     <QueryClientProvider client={cache}>
       <BotRoutineConversation
         target={target}
+        conversation={conversation}
         bot={bot}
         computer="Studio"
         now={100000}
@@ -192,6 +195,44 @@ it("reads and replies in the original hit without sending a draft after reconnec
     }),
   );
   expect(byTestID(root, "chat-field-input").props.value).toBe("More detail");
+
+  // The stream of the Bot's page adds to this conversation what is said in it, and nothing else.
+  const said = (conversationId: string, text: string) => ({
+    kind: "conversation_item" as const,
+    botId: bot.id,
+    conversationId,
+    revision: 2,
+    item: {
+      kind: "assistant_message" as const,
+      id: `${conversationId}_2`,
+      botId: bot.id,
+      conversationId,
+      seq: 2,
+      turnId: "turn_2",
+      parts: [{ kind: "text" as const, id: "reply", text }],
+      createdAt: 92000,
+    },
+  });
+  act(() => {
+    conversation.apply({
+      kind: "snapshot",
+      revision: 1,
+      environmentId: bot.environmentId,
+      bots: [bot],
+      conversation: {
+        bot,
+        outsideConversations: [],
+        documents: [],
+        decisionCards: [],
+        activeTurns: [],
+      },
+    });
+    conversation.apply(said("thread", "And today's changes"));
+    conversation.apply(said(bot.ownerConversationId, "Said in the Main conversation"));
+  });
+  expect(textOf(root.container)).toContain("Yesterday's changes");
+  expect(textOf(root.container)).toContain("And today's changes");
+  expect(textOf(root.container)).not.toContain("Said in the Main conversation");
 });
 vi.mock("../ui/infra/flash-list/FlashList.ts", async () =>
   (await import("../test/bot-chat.tsx")).flashListMock(),

@@ -15,6 +15,7 @@ import {
   createBot,
   deleteBot,
   getBot,
+  getBotConversation,
   getBotDocument,
   isModelNotReady,
   listBotInbox,
@@ -140,7 +141,6 @@ describe("BotsService client", () => {
           protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
           outsideConversations: [],
           bot: summary,
-          items: [],
           documents: [],
         };
       });
@@ -211,6 +211,71 @@ describe("BotsService client", () => {
 
     const deleted = await deleteBot(rpc, "bot_123456abcdef");
     expect(deleted).toEqual({ deleted: true, botId: "bot_123456abcdef" });
+  });
+
+  it("reads a conversation of any kind with one call and refuses content of another conversation", async () => {
+    const botId = "bot_123456abcdef";
+    const said = (conversationId: string, seq: number, text: string) => ({
+      kind: "user_message",
+      id: `${conversationId}_${seq}`,
+      botId,
+      conversationId,
+      seq,
+      turnId: "turn_1",
+      code: "",
+      text: "",
+      parts: [],
+      createdAt: seq,
+      payloadJson: JSON.stringify({ turnId: "turn_1", text, source: { kind: "trusted_device" } }),
+    });
+    const turn = (conversationId: string) =>
+      JSON.stringify({ conversationId, turnId: "turn_1", startedAt: 5, parts: [] });
+    const asked: string[] = [];
+    const rpc = await serveTestRpc((server) => {
+      server.handleUnary(BotsService.method.getBotConversation, async (req) => {
+        asked.push(req.conversationId);
+        if (req.conversationId === "gone") {
+          throw new DaemonRpcError(StatusCode.NOT_FOUND, DOMAIN_CODES.BOT_NOT_FOUND, "Not found");
+        }
+        if (req.conversationId === "mixed") {
+          return {
+            items: [said(botId, 1, "Not yours")],
+            activeTurnJson: "",
+            compactedThroughSeq: 0,
+          };
+        }
+        if (req.conversationId === "wrong_turn") {
+          return { items: [], activeTurnJson: turn(botId), compactedThroughSeq: 0 };
+        }
+        return {
+          items: [said(req.conversationId, 1, "Hello"), said(req.conversationId, 2, "Again")],
+          activeTurnJson: req.conversationId === "routine_1" ? turn("routine_1") : "",
+          compactedThroughSeq: req.conversationId === "group_1" ? 1 : 0,
+        };
+      });
+    });
+
+    // Main, Routine and Outside conversations are read the same way.
+    const main = await getBotConversation(rpc, botId, botId);
+    expect(main.items.map((item) => [item.conversationId, item.seq])).toEqual([
+      [botId, 1],
+      [botId, 2],
+    ]);
+    expect(main.activeTurn).toBeNull();
+    const routine = await getBotConversation(rpc, botId, "routine_1");
+    expect(routine.activeTurn).toMatchObject({ conversationId: "routine_1", turnId: "turn_1" });
+    expect((await getBotConversation(rpc, botId, "group_1")).compactedThroughSeq).toBe(1);
+    expect(asked).toEqual([botId, "routine_1", "group_1"]);
+
+    await expect(getBotConversation(rpc, botId, "mixed")).rejects.toMatchObject({
+      kind: "invalid_response",
+    });
+    await expect(getBotConversation(rpc, botId, "wrong_turn")).rejects.toMatchObject({
+      kind: "invalid_response",
+    });
+    await expect(getBotConversation(rpc, botId, "gone")).rejects.toMatchObject({
+      kind: "not_found",
+    });
   });
 
   it("surfaces structured runtime_unavailable errors cleanly", async () => {

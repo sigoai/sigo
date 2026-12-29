@@ -1,6 +1,9 @@
 export {
   applyBotConversationEvent,
-  initialBotConversationViewState,
+  botConversationContent,
+  initialBotConversationsState,
+  type BotConversationContent,
+  type BotConversationsState,
   type BotConversationViewState,
 } from "../client/conversation-reducer.ts";
 export {

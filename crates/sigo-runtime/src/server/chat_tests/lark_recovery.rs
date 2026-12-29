@@ -6,7 +6,7 @@ use super::*;
 use sigo_chat_apps::test_support::{
     APP_ID, APP_SECRET, FakeLark, NEW_APP_SECRET, direct_message, listed,
 };
-use sigo_protocol::bots::v1::{BotSnapshotsServiceClient, GetOutsideConversationRequest};
+use sigo_protocol::bots::v1::BotSnapshotsServiceClient;
 
 /// When the owner of these tests paired.
 const PAIRED: i64 = 1_800_000_000_000;
@@ -370,14 +370,10 @@ async fn a_bot_that_moved_needs_only_the_app_secret_and_is_silent_once_lark_is_r
     let outside = paired.runtime.bot(&paired.bot).await.outside_conversations;
     assert_eq!(outside.len(), 1);
     assert!(outside[0].ended);
-    let request = GetOutsideConversationRequest {
-        bot_id: paired.bot.clone(),
-        conversation_id: outside[0].id.clone(),
-    };
-    let conversation = BotsServiceClient::new(paired.runtime.rpc.clone())
-        .get_outside_conversation(&request, RpcCallOptions::default())
-        .await
-        .unwrap();
+    let conversation = paired
+        .runtime
+        .conversation(&paired.bot, &outside[0].id)
+        .await;
     assert!(
         conversation
             .items

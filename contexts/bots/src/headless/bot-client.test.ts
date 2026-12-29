@@ -6,6 +6,7 @@ import { expect, test, vi } from "vitest";
 
 import {
   BotConversationError,
+  botConversationContent,
   createBotConversationStore,
   parseBotReadSnapshot,
   runBotStream,
@@ -17,6 +18,7 @@ import {
   type BotDecisionCardView,
   type BotReadSnapshotPlaintext,
 } from "../contract.ts";
+import { addBotMessage, applyBotWrite } from "./bot-actions.ts";
 import { asBotResponse } from "./bot-cache.ts";
 import {
   botActions,
@@ -127,14 +129,19 @@ const snapshot: BotReadSnapshotPlaintext = {
   decisionCards: [card],
 };
 
-/** The same conversation as `GetBot` returns it. */
-const conversationReply = {
+/** The same Bot as `GetBot` returns it. */
+const botReply = {
   protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
   bot: snapshot.bot,
   outsideConversations: [],
-  items: snapshot.items.map((entry) => ({ ...entry, payloadJson: JSON.stringify(entry) })),
   decisionCardsJson: [JSON.stringify(card)],
 };
+
+/** Its Main conversation as `GetBotConversation` returns it. */
+const mainReply = {
+  items: snapshot.items.map((entry) => ({ ...entry, payloadJson: JSON.stringify(entry) })),
+};
+const main = { items: snapshot.items, activeTurn: null };
 
 test("classifies an old response before parsing legacy reply fields", async () => {
   const queryClient = createTestQueryClient();
@@ -142,11 +149,9 @@ test("classifies an old response before parsing legacy reply fields", async () =
   const readConversation = vi.fn(target.snapshots.readConversation);
   const client = { ...target, snapshots: { ...target.snapshots, readConversation } };
   const legacy = {
-    ...conversationReply,
+    ...botReply,
     protocolVersion: 1,
-    items: [
-      { ...item(1), payloadJson: JSON.stringify({ parts: "Old" }), kind: "assistant_message" },
-    ],
+    decisionCardsJson: [JSON.stringify({ ...card, kind: "legacy" })],
   };
   target.unary.mockResolvedValueOnce(legacy);
   const options = botDetailQueryOptions(client, botId, false, () => false);
@@ -158,6 +163,16 @@ test("classifies an old response before parsing legacy reply fields", async () =
   target.unary.mockResolvedValueOnce({
     ...legacy,
     protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+  });
+  await expect(queryClient.fetchQuery(options)).rejects.toMatchObject({ kind: "invalid_response" });
+  expect(readConversation).not.toHaveBeenCalled();
+
+  // The content of the Main conversation is checked the same way.
+  target.unary.mockResolvedValueOnce(botReply);
+  target.conversation.mockResolvedValueOnce({
+    items: [
+      { ...item(1), payloadJson: JSON.stringify({ parts: "Old" }), kind: "assistant_message" },
+    ],
   });
   await expect(queryClient.fetchQuery(options)).rejects.toMatchObject({ kind: "invalid_response" });
   expect(readConversation).not.toHaveBeenCalled();
@@ -249,8 +264,13 @@ function targetForSnapshot() {
     reason: "conflict",
     cardJson: JSON.stringify({ ...card, version: 2 }),
   }));
+  /** Answers `GetBotConversation`. Every other call goes to `unary`. */
+  const conversation = vi.fn<(call: FakeRpcCall) => Promise<unknown>>(async () => mainReply);
   const stream = vi.fn<(call: FakeRpcCall) => Iterable<unknown>>(() => []);
-  const rpc = createFakeRpcClient(unary, stream);
+  const rpc = createFakeRpcClient(
+    (call) => (call.method === "GetBotConversation" ? conversation(call) : unary(call)),
+    stream,
+  );
   const snapshots: BotSnapshotReaderPort = {
     readPresence: async () => ({
       queuedCount: 2,
@@ -283,6 +303,7 @@ function targetForSnapshot() {
     name: "Computer",
     rpc,
     unary,
+    conversation,
     stream,
     snapshots,
     avoidWake: true,
@@ -340,7 +361,8 @@ test("reads encrypted fallback, pages backwards once, and never opens a live Bot
   queryClient.setQueryData<BotConversationRead>(options.queryKey, {
     source: "snapshot",
     snapshot: { ...snapshot, updatedAt: 101 },
-    conversation: { ...snapshot, items: [item(4), item(5), item(6)], activeTurn: null },
+    conversation: snapshot,
+    main: { items: [item(4), item(5), item(6)], activeTurn: null },
     presence: null,
   });
   expect(conversation.getState().view.items.map(({ seq }) => seq)).toEqual([2, 3, 4, 5, 6]);
@@ -360,6 +382,7 @@ test("reads encrypted fallback, pages backwards once, and never opens a live Bot
     }),
   ).rejects.toThrow("This Bot conversation is offline.");
   expect(target.unary).not.toHaveBeenCalled();
+  expect(target.conversation).not.toHaveBeenCalled();
   expect(target.stream).not.toHaveBeenCalled();
 });
 
@@ -371,10 +394,10 @@ test("keeps a Settings card conflict typed, applies the authoritative version, a
     reason: "conflict",
     cardJson: JSON.stringify({ ...settingCard, version: 2 }),
   });
-  const response = { ...snapshot, decisionCards: [settingCard], activeTurn: null };
+  const response = { ...snapshot, decisionCards: [settingCard] };
   const detailKey = [...botQueryKeys.detail(environmentKey, botId), "live"];
   const conversation = createBotConversationStore(botId, () => queryClient.getQueryData(detailKey));
-  queryClient.setQueryData(detailKey, { source: "live", conversation: response });
+  queryClient.setQueryData(detailKey, { source: "live", conversation: response, main });
 
   const result = await botActions(queryClient, target, botId, conversation).answer({
     cardId: settingCard.id,
@@ -395,7 +418,7 @@ test("keeps a Settings card conflict typed, applies the authoritative version, a
     environmentId,
     revision: 1,
     bots: [response.bot],
-    conversation: response,
+    conversation: { ...response, activeTurns: [] },
   });
   conversation.apply({
     kind: "decision_card_updated",
@@ -419,15 +442,12 @@ test("keeps a Settings card conflict typed, applies the authoritative version, a
 test("window focus only refreshes a Bot conversation while its stream is disconnected", async () => {
   const queryClient = createTestQueryClient();
   const target = targetForSnapshot();
-  target.unary.mockResolvedValue(conversationReply);
+  target.unary.mockResolvedValue(botReply);
   let online = true;
   const options = botDetailQueryOptions(target, botId, false, () => online);
   queryClient.setQueryData(
     options.queryKey,
-    {
-      source: "live",
-      conversation: { ...snapshot, activeTurn: null },
-    },
+    { source: "live", conversation: snapshot, main },
     { updatedAt: Date.now() - 31_000 },
   );
   const observer = new QueryObserver(queryClient, options);
@@ -462,7 +482,7 @@ test("shows the saved conversation until the computer answers, and never after",
     const queryClient = createTestQueryClient();
     const target = targetForSnapshot();
     const saved = deferred<BotReadSnapshotPlaintext>();
-    const answer = deferred<typeof conversationReply>();
+    const answer = deferred<typeof botReply>();
     target.snapshots.readConversation = vi.fn(() => saved.promise);
     target.unary.mockImplementation(() => answer.promise);
     const options = botDetailQueryOptions(target, botId, false, () => false, true);
@@ -474,18 +494,18 @@ test("shows the saved conversation until the computer answers, and never after",
   const savedFirst = open();
   savedFirst.saved.resolve(snapshot);
   await expect.poll(savedFirst.source).toBe("snapshot");
-  savedFirst.answer.resolve(conversationReply);
+  savedFirst.answer.resolve(botReply);
   await savedFirst.read;
   expect(savedFirst.source()).toBe("live");
 
   const answerFirst = open();
-  answerFirst.answer.resolve(conversationReply);
+  answerFirst.answer.resolve(botReply);
   await answerFirst.read;
   answerFirst.saved.resolve(snapshot);
   await new Promise((done) => setTimeout(done, 0));
   expect(answerFirst.source()).toBe("live");
 
-  // The stream answered: its conversation stays when the read that it replaces is cancelled.
+  // The computer was read meanwhile: that read stays when the one that still ran is cancelled.
   const streamed = open();
   streamed.saved.resolve(snapshot);
   await expect.poll(streamed.source).toBe("snapshot");
@@ -493,7 +513,8 @@ test("shows the saved conversation until the computer answers, and never after",
   void streamed.queryClient.cancelQueries({ queryKey: streamed.options.queryKey, exact: true });
   streamed.queryClient.setQueryData<BotConversationRead>(streamed.options.queryKey, {
     source: "live",
-    conversation: { ...snapshot, activeTurn: null },
+    conversation: snapshot,
+    main,
   });
   await cancelled;
   expect(streamed.source()).toBe("live");
@@ -542,4 +563,84 @@ test("keeps the unsigned webhook transcript and its decisions in their own snaps
   expect(() =>
     parseBotReadSnapshot({ ...raw, routineConversations: [{ ...window, items: snapshot.items }] }),
   ).toThrow(BotConversationError);
+});
+
+test("reads the Bot and its Main conversation together once the list names that conversation", async () => {
+  const order: string[] = [];
+  const open = (listed: boolean) => {
+    const queryClient = createTestQueryClient();
+    const target = { ...targetForSnapshot(), avoidWake: false };
+    const answers: (() => void)[] = [];
+    const answer = (call: FakeRpcCall, reply: unknown) => {
+      order.push(call.method);
+      return new Promise((done) => answers.push(() => done(reply)));
+    };
+    target.unary.mockImplementation((call) => answer(call, botReply));
+    target.conversation.mockImplementation((call) => answer(call, mainReply));
+    if (listed) {
+      queryClient.setQueryData([...botQueryKeys.list(environmentKey), "live"], {
+        bots: [snapshot.bot],
+      });
+    }
+    const read = queryClient.fetchQuery(botDetailQueryOptions(target, botId, false, () => false));
+    return { target, read, answers };
+  };
+
+  const together = open(true);
+  await expect.poll(() => order.toSorted()).toEqual(["GetBot", "GetBotConversation"]);
+  for (const done of together.answers) done();
+  await expect(together.read).resolves.toEqual({
+    source: "live",
+    conversation: expect.objectContaining({ bot: snapshot.bot, decisionCards: [card] }),
+    main,
+  });
+  expect(together.target.conversation.mock.calls[0]?.[0].input).toEqual({
+    botId,
+    conversationId: snapshot.bot.ownerConversationId,
+  });
+
+  // Without the list, the Bot says which conversation is its Main conversation.
+  order.length = 0;
+  const inTurn = open(false);
+  await expect.poll(() => order).toEqual(["GetBot"]);
+  inTurn.answers[0]?.();
+  await expect.poll(() => order).toEqual(["GetBot", "GetBotConversation"]);
+  inTurn.answers[1]?.();
+  await expect(inTurn.read).resolves.toMatchObject({ source: "live", main });
+});
+
+test("a write lands in the conversation that it names, here and in the saved read", () => {
+  const queryClient = createTestQueryClient();
+  const detailKey = [...botQueryKeys.detail(environmentKey, botId), "live"];
+  const conversation = createBotConversationStore(botId, () => queryClient.getQueryData(detailKey));
+  queryClient.setQueryData(detailKey, { source: "live", conversation: snapshot, main });
+  conversation.apply({
+    kind: "snapshot",
+    environmentId,
+    revision: 1,
+    bots: [snapshot.bot],
+    conversation: { ...snapshot, activeTurns: [] },
+  });
+  const said = (conversationId: string, seq: number) => ({
+    bot: snapshot.bot,
+    userItem: { ...item(seq), id: `${conversationId}_${seq}`, conversationId },
+  });
+  const write = (response: ReturnType<typeof said>) =>
+    applyBotWrite(
+      queryClient,
+      environmentKey,
+      botId,
+      (state) => addBotMessage(state, response),
+      conversation,
+    );
+  write(said("routine_1", 1));
+  write(said(botId, 6));
+
+  const { live } = conversation.store.getState();
+  expect(botConversationContent(live, "routine_1").items.map(({ seq }) => seq)).toEqual([1]);
+  expect(conversation.getState().view.items.map(({ seq }) => seq)).toEqual([4, 5, 6]);
+  // The saved read holds the Bot and its Main conversation, and nothing of another one.
+  expect(
+    queryClient.getQueryData<BotConversationRead>(detailKey)?.main.items.map(({ seq }) => seq),
+  ).toEqual([4, 5, 6]);
 });

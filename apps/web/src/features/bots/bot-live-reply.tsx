@@ -1,4 +1,4 @@
-import type { BotConversationStore } from "@sigo/bots/client";
+import { botTurnConversation, type BotConversationStore } from "@sigo/bots/client";
 import { useShallow, useStore } from "@sigo/state/react";
 import { createStreamingTextSmoother } from "@sigo/streaming-render";
 import { useEffect, useState } from "react";
@@ -21,7 +21,7 @@ function subscribeToPacedText(
   let frame = 0;
   let completed = false;
   let lastMode: "hidden" | "reduced-motion" | "live" | undefined;
-  const readBaseline = () => conversation.store.getState().replyBaselines.get(partId);
+  const readBaseline = () => conversation.store.getState().replyBaselines.get(turnId)?.get(partId);
   let baseline: ReturnType<typeof readBaseline>;
 
   function reveal() {
@@ -31,11 +31,11 @@ function subscribeToPacedText(
   }
 
   function sync() {
-    const { live, online, replyBaselines } = conversation.store.getState();
-    const turn = live.activeTurn;
-    const part = turn?.turnId === turnId && turn.parts.find(({ id }) => id === partId);
+    const { live, online } = conversation.store.getState();
+    const turn = botTurnConversation(live, turnId)?.activeTurn;
+    const part = turn?.parts.find(({ id }) => id === partId);
     if (!online || !part || part.kind !== "text") return;
-    const nextBaseline = replyBaselines.get(partId);
+    const nextBaseline = readBaseline();
     const mode = !isDesktopSurfaceVisible() ? "hidden" : motion.matches ? "reduced-motion" : "live";
     if (baseline === nextBaseline && part.text === source && mode === lastMode) return;
     lastMode = mode;
@@ -77,7 +77,9 @@ interface LiveReplyProps {
 }
 
 function LiveTextPart({ conversation, turnId, partId }: LiveReplyProps & { partId: string }) {
-  const replay = useStore(conversation.store, ({ replyBaselines }) => replyBaselines.get(partId));
+  const replay = useStore(conversation.store, ({ replyBaselines }) =>
+    replyBaselines.get(turnId)?.get(partId),
+  );
   const [visible, setVisible] = useState(replay?.text ?? "");
   const [completed, setCompleted] = useState(replay?.completed ?? false);
 
@@ -96,11 +98,10 @@ function LiveTextPart({ conversation, turnId, partId }: LiveReplyProps & { partI
 export function BotLiveReply({ conversation, turnId }: LiveReplyProps) {
   const partIds = useStore(
     conversation.store,
-    useShallow(({ live, online }) =>
-      online && live.activeTurn?.turnId === turnId
-        ? live.activeTurn.parts.flatMap((part) => (part.kind === "text" ? [part.id] : []))
-        : [],
-    ),
+    useShallow(({ live, online }) => {
+      const turn = online ? botTurnConversation(live, turnId)?.activeTurn : undefined;
+      return turn ? turn.parts.flatMap((part) => (part.kind === "text" ? [part.id] : [])) : [];
+    }),
   );
   if (partIds.length === 0) return null;
   return (
@@ -112,6 +113,7 @@ export function BotLiveReply({ conversation, turnId }: LiveReplyProps) {
   );
 }
 
+/** Says each reply of the Main conversation once it is whole. */
 export function BotReplyAnnouncement({
   conversation,
   botName,
@@ -119,7 +121,9 @@ export function BotReplyAnnouncement({
   readonly conversation: BotConversationStore;
   readonly botName: string;
 }) {
-  const completed = useStore(conversation.store, ({ completedReply }) => completedReply);
+  const completed = useStore(conversation.store, ({ live, completedReplies }) =>
+    live.bot ? completedReplies[live.bot.ownerConversationId] : undefined,
+  );
   return (
     <div role="status" aria-atomic="true" className="sr-only">
       {completed && <span key={completed.id}>{botName} replied.</span>}

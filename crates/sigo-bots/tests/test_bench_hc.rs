@@ -16,11 +16,22 @@ use std::time::{Duration, Instant};
 use common::{FakeActivity, open_state_with_brain, start_rpc};
 use serde_json::{Value, json};
 use sigo_protocol::bots::v1::{
-    BotAvatar, BotsServiceClient, CreateBotRequest, GetBotRequest, ListLocalTasksRequest,
-    LocalTaskState, SendBotMessageRequest,
+    BotAvatar, BotsServiceClient, CreateBotRequest, GetBotConversationRequest,
+    GetBotConversationResponse, GetBotRequest, ListLocalTasksRequest, LocalTaskState,
+    SendBotMessageRequest,
 };
 use sigo_rpc::RpcCallOptions;
 use test_bench::{Reply, Step, TestBench, eventually, find_hc, isolated, processes};
+
+/// The Main conversation, whose ID is the ID of the Bot.
+async fn main_conversation(bots: &BotsServiceClient, bot_id: &str) -> GetBotConversationResponse {
+    let request = GetBotConversationRequest {
+        bot_id: bot_id.to_owned(),
+        conversation_id: bot_id.to_owned(),
+    };
+    let read = bots.get_bot_conversation(&request, RpcCallOptions::default());
+    read.await.unwrap()
+}
 
 async fn create_bot(bots: &BotsServiceClient) -> String {
     let request = CreateBotRequest {
@@ -190,13 +201,14 @@ async fn asks_for_a_task(bench: &TestBench, brain: PathBuf) -> (Value, usize, Op
     let failure = eventually("the end of the turn", async || {
         let request = GetBotRequest {
             bot_id: bot_id.clone(),
-            protocol_version: 5,
+            protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
         };
         let read = bots.get_bot(&request, RpcCallOptions::default());
         let read = read.await.unwrap();
         let mut cards = read.decision_cards_json.into_iter();
         let failure = cards.find(|card| card.contains("stopped before answering"));
-        let mut items = read.items.iter();
+        let main = main_conversation(&bots, &bot_id).await;
+        let mut items = main.items.iter();
         let answered =
             items.any(|it| it.kind == "assistant_message" && it.payload_json.contains("On it."));
         (answered || failure.is_some()).then_some(failure)
@@ -326,22 +338,24 @@ echo '{{"type":"result","result":"discard this answer"}}'
                         .get_bot(
                             &GetBotRequest {
                                 bot_id: bot_id.clone(),
-                                protocol_version: 5,
+                                protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
                             },
                             RpcCallOptions::default(),
                         )
                         .await
                         .unwrap();
+                    let main = main_conversation(&bots, &bot_id).await;
                     (bot.decision_cards_json
                         .iter()
                         .any(|card| card.contains("stopped before answering"))
-                        || bot
+                        || main
                             .items
                             .iter()
                             .any(|item| item.payload_json.contains("discard this answer")))
-                    .then_some(bot)
+                    .then_some((bot, main))
                 })
                 .await;
+                let (bot, main) = bot;
                 state.shutdown();
                 state.close().await;
                 assert!(
@@ -355,7 +369,8 @@ echo '{{"type":"result","result":"discard this answer"}}'
                         .any(|card| card.contains("discard this answer"))
                 );
                 assert!(
-                    !bot.items
+                    !main
+                        .items
                         .iter()
                         .any(|item| item.payload_json.contains("discard this answer"))
                 );
@@ -390,7 +405,7 @@ fn the_brain_replies_as_scripted() {
         let get = async || {
             let request = GetBotRequest {
                 bot_id: bot_id.clone(),
-                protocol_version: 5,
+                protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
             };
             let got = bots.get_bot(&request, RpcCallOptions::default());
             got.await.unwrap()
@@ -409,8 +424,8 @@ fn the_brain_replies_as_scripted() {
             .await
             .unwrap();
             eventually(reply, async || {
-                let bot = get().await;
-                let mut items = bot.items.iter();
+                let main = main_conversation(&bots, &bot_id).await;
+                let mut items = main.items.iter();
                 items
                     .any(|item| {
                         item.kind == "assistant_message" && item.payload_json.contains(reply)

@@ -1,3 +1,4 @@
+import type { BotConversationStore } from "@sigo/bots/client";
 import {
   botReplyText,
   type BotDecisionAnswer,
@@ -23,6 +24,7 @@ export function RoutineConversation({
   selection,
   bot,
   target,
+  conversation,
   online,
   cards,
   onShow,
@@ -36,6 +38,8 @@ export function RoutineConversation({
   readonly selection: OpenRoutine;
   readonly bot: { id: string; name: string };
   readonly target: BotHomeLocalTasks["target"];
+  /** The conversation state of the Bot's page. This conversation shows through it. */
+  readonly conversation: BotConversationStore;
   readonly online: boolean;
   readonly cards: readonly BotDecisionCardView[];
   readonly onAnswer: (card: BotDecisionCardView, answer: BotDecisionAnswer) => void;
@@ -47,9 +51,10 @@ export function RoutineConversation({
   const { hit, name } = selection;
   const { conversationId } = hit;
   const [draft, setDraft] = useState("");
-  const { transcript, send, stop } = useRoutineConversation(
+  const { transcript, content, send, stop } = useRoutineConversation(
     target,
     bot.id,
+    conversation,
     conversationId,
     online,
     () => "web_" + crypto.randomUUID(),
@@ -63,7 +68,7 @@ export function RoutineConversation({
           ? "Choose a model in Settings first."
           : undefined;
   const now = useNow();
-  const active = transcript.data?.activeTurn;
+  const active = content?.activeTurn;
   const reason = hit.manual
     ? "Started by you"
     : hit.createdAt - hit.scheduledFor >= 60000
@@ -77,7 +82,7 @@ export function RoutineConversation({
         onRetry={() => void transcript.refetch()}
       />
     );
-  const items = transcript.data?.items ?? [];
+  const items = content?.items ?? [];
   const thread = cards.filter(
     (card) => card.botId === bot.id && card.conversationId === conversationId,
   );
