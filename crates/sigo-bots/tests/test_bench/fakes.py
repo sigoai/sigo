@@ -377,7 +377,7 @@ class Agent:
 
 
 def brain(client):
-    prompt = sys.stdin.read()
+    prompt = client.prompt()
     claimed = claim("brain", lambda script: script["when"] in prompt)
     if not claimed:
         refuse("no reply is scripted for this prompt: " + prompt[-2000:])
@@ -413,6 +413,9 @@ class CodexBrain:
             if flag == "-c" and key.startswith("mcp_servers.sigo."):
                 self.server[key.removeprefix("mcp_servers.sigo.")] = json.loads(value)
 
+    def prompt(self):
+        return sys.stdin.read()
+
     def starts(self):
         emit(type="thread.started", thread_id=str(uuid.uuid4()))
 
@@ -432,10 +435,14 @@ class CodexBrain:
 
 
 class ClaudeBrain:
-    """`claude --print --output-format stream-json`, with the deny rules in the owner's settings."""
+    """`claude --print` with stream-json in and out, and the deny rules in the owner's settings."""
 
     def __init__(self):
         flags = dict(zip(sys.argv, sys.argv[1:]))
+        # Claude Code keeps another sign-in for each value of the variable, also for the default folder.
+        if os.environ.get("CLAUDE_CONFIG_DIR") == os.path.expanduser("~/.claude"):
+            refuse("CLAUDE_CONFIG_DIR names the default folder, so the owner is not signed in")
+        self.input_format = flags.get("--input-format", "text")
         self.allowed = flags.get("--allowedTools", "").split(",")
         self.session = str(uuid.uuid4())
         self.server, self.tools, self.denials, self.said = None, [], [], []
@@ -457,6 +464,23 @@ class ClaudeBrain:
     @staticmethod
     def named(tool, rules):
         return tool in rules or "mcp__sigo" in rules
+
+    def prompt(self):
+        """The text of the one user message on stdin. Anything else is refused."""
+        sent = sys.stdin.read()
+        if self.input_format != "stream-json":
+            refuse("the prompt must come as stream-json, not " + self.input_format)
+        try:
+            [line, _] = sent.split("\n")
+            event = json.loads(line)
+            [block] = event["message"]["content"]
+            is_user = event["type"] == event["message"]["role"] == "user" and block["type"] == "text"
+            text = block["text"]
+        except (ValueError, KeyError, TypeError):
+            is_user = False
+        if not is_user:
+            refuse("stdin is not one user message with one text block: " + sent[-2000:])
+        return text
 
     def starts(self):
         servers = [{"name": "sigo", "status": "connected"}] if self.server else []

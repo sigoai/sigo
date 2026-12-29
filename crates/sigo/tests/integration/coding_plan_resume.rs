@@ -237,6 +237,12 @@ async fn poll_bot(
     }
 }
 
+/// Shell for a fake `claude`: prints the text of the one user message on stdin, and fails on any
+/// other input.
+const READ_CLAUDE_PROMPT: &str = r#"python3 -c 'import json, sys
+[block] = json.load(sys.stdin)["message"]["content"]
+sys.stdout.write(block["text"])'"#;
+
 fn assistant_texts(resp: &GetBotResponse) -> Vec<String> {
     resp.items
         .iter()
@@ -295,13 +301,14 @@ n=$(cat "$n_file" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "$n_file"
 printf '%s\n%s' "$PWD" "$(ls -A)" > "$trace_dir/claude_$n.cwd"
-input=$(cat)
+input=$(tee "$trace_dir/claude_$n.stdin" | {read_prompt})
 printf 'ARGS:%s\nPROMPT:\n%s\n' "$*" "$input" > "$trace_dir/claude_$n.log"
 echo '{{"type":"stream_event","event":{{"type":"message_start","message":{{"id":"msg_c'"$n"'"}}}}}}'
 echo '{{"type":"stream_event","event":{{"type":"content_block_delta","index":0,"delta":{{"type":"text_delta","text":"Claude reply '"$n"'"}}}}}}'
 echo '{{"type":"result","session_id":"claude_sess_777","result":"Claude reply '"$n"'","usage":{{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":4096}}}}'
 "#,
-        trace = trace_dir.display()
+        trace = trace_dir.display(),
+        read_prompt = READ_CLAUDE_PROMPT,
     );
 
     // Fake Codex CLI
@@ -576,6 +583,22 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
                 "claude" => {
                     assert!(log.contains("--setting-sources  "));
                     assert!(log.contains("--strict-mcp-config"));
+                    assert!(log.contains("--input-format stream-json"));
+                    let stdin = fs::read_to_string(trace_dir.join(format!("claude_{n}.stdin")));
+                    let stdin = stdin.unwrap();
+                    assert_eq!(stdin.lines().count(), 1, "{stdin}");
+                    let message: Value = serde_json::from_str(&stdin).unwrap();
+                    let (_, prompt) = log.split_once("PROMPT:\n").unwrap();
+                    assert_eq!(
+                        message,
+                        json!({
+                            "type": "user",
+                            "message": {
+                                "role": "user",
+                                "content": [{ "type": "text", "text": prompt }],
+                            },
+                        })
+                    );
                 }
                 _ => {}
             }
@@ -659,7 +682,7 @@ n_file="$trace_dir/inv.count"
 n=$(cat "$n_file" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "$n_file"
-input=$(cat)
+input=$({read_prompt})
 printf 'ARGS:%s\nPROMPT:\n%s\n' "$*" "$input" > "$trace_dir/inv_$n.log"
 
 # Simulate provider session-not-found error once when resuming sess_4!
@@ -672,7 +695,8 @@ long=""
 if [ "$n" = 3 ]; then long=$(printf '%065000d' 0); fi
 echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'"}}'
 "#,
-        trace = trace_dir.display()
+        trace = trace_dir.display(),
+        read_prompt = READ_CLAUDE_PROMPT,
     );
     install_fake_cli(&root, "claude", &claude_script);
 
@@ -1001,7 +1025,7 @@ n_file="$trace_dir/mcp.count"
 n=$(cat "$n_file" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "$n_file"
-cat > "$trace_dir/prompt_$n.txt"
+{read_prompt} > "$trace_dir/prompt_$n.txt"
 
 # The first prompt names the connections; a resumed session has them already.
 github=$(sed -n 's/.*"connectionId":"\([^"]*\)".*"service":"GitHub".*/\1/p' "$trace_dir/prompt_1.txt")
@@ -1047,7 +1071,8 @@ fi
 
 echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n"' complete."}}'
 "#,
-        trace = trace_dir.display()
+        trace = trace_dir.display(),
+        read_prompt = READ_CLAUDE_PROMPT,
     );
     install_fake_cli(&root, "claude", &claude_script);
 
