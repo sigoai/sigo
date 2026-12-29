@@ -137,7 +137,7 @@ The settings page, the list, and Kanban were drawn next (SIGO-928).
 - Selected marks are neutral everywhere (`fill-primary`), in rows, menus, and the picker, as in the shared `Checkbox`. Accent on 20 rows outweighed the labels and statuses those rows are about; color stays with statuses, priorities, and labels.
 - The first drawing highlighted `Create "Refunds"` while `Refund` was listed. A wrong `Enter` there makes a duplicate that someone has to merge later; a wrong `Enter` on `Refund` is one `Undo`. The similar label is highlighted now, for the same reason the CLI refuses near-duplicates.
 - One match for the whole `Labels` filter could not say "is a bug but not Safari". Marking single rows as excluded would have needed a third mark state that looks like the partial mark of a selection. Keeping labels per match needs no new mark.
-- Two toolbar rows became one, and the border around progress, blockers, and dates went away, so the labels are the only chips on a row. `Accepted`, `Canceled`, and `Duplicate` are narrow columns on Kanban until opened, which leaves the width to open work.
+- Two toolbar rows became one, and the border around progress, blockers, and dates went away, so the labels are the only chips on a row. `Done`, `Canceled`, and `Duplicate` are narrow columns on Kanban until opened, which leaves the width to open work.
 
 ## Superseded old decisions
 

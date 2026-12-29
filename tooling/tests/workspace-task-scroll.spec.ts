@@ -161,7 +161,7 @@ test("Kanban cards stay in place while their column scrolls, and animate when th
     await page.getByRole("radio", { name: "Kanban" }).click();
     const planned = page
       .getByRole("region", { name: "Task Kanban" })
-      .getByRole("region", { name: "Planned", exact: true });
+      .getByRole("region", { name: "Todo", exact: true });
     const cards = planned.locator("[data-task-board-card]");
     await expect(cards.first()).toBeVisible();
     const scroller = cards

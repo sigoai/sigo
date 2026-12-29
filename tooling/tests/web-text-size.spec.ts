@@ -38,7 +38,7 @@ async function expectSizes(page: Page, scale: number) {
 
   await page.getByRole("radio", { name: "Kanban" }).click();
   const board = page.getByRole("region", { name: "Task Kanban" });
-  const column = board.getByRole("region", { name: "Planned", exact: true });
+  const column = board.getByRole("region", { name: "Todo", exact: true });
   const card = column.locator("[data-task-board-card]").first();
   await expect(card).toBeVisible();
   expect(await fontSize(card.getByRole("link"))).toBe(13 * scale);

@@ -3,7 +3,7 @@ import { isAppleTaskKeyboard } from "./task-undo-stack.ts";
 import type { TaskToastNotice } from "./workspace-tasks-sync-context.tsx";
 
 // Floating bottom-center Task toast matching DeskTaskList `undo-toast` (Decision 0124, SIGO-653).
-// Renders both undoable mutation notices (`PAY-38 moved to Accepted` + `Undo Cmd+Z`) and
+// Renders both undoable mutation notices (`PAY-38 moved to Done` + `Undo Cmd+Z`) and
 // non-blocking server rejection notices (`PAY-41 was deleted by Mei`, no modal dialogs).
 
 export function TaskUndoToast({

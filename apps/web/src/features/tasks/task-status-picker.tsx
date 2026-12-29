@@ -40,7 +40,7 @@ export function TaskStatusPicker({
       ? undefined
       : resolveTaskStatus(value, new Map(statuses.map((status) => [status.id, status])));
   const current = resolvedCurrent ?? statuses[0];
-  const label = current?.name ?? "Planned";
+  const label = current?.name ?? "Todo";
 
   function setOpen(nextOpen: boolean) {
     if (open === undefined) setInternalOpen(nextOpen);

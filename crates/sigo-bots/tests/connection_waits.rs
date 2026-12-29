@@ -114,7 +114,7 @@ async fn an_unattended_turn_fails_when_the_service_ends_its_sign_in() {
         .await
         .unwrap();
     fixture.turn_reaches(&turn, "failed").await;
-    assert_eq!(fixture.cards("connector").await.len(), 0);
+    assert_eq!(fixture.cards("connector").await, Vec::<Value>::new());
     assert_eq!(fixture.journal(&turn).await, committed(READ_TOOL, true));
     assert_eq!(fixture.connectors.executed(), []);
 }

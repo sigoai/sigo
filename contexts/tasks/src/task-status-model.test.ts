@@ -306,6 +306,82 @@ describe("Task status storage model", () => {
     }
   });
 
+  it("renames the untouched default statuses once and sends synced clients a snapshot", async () => {
+    const seed = [
+      ["status_planned", "Planned", "planned", "unstarted"],
+      ["status_accepted", "Accepted", "accepted", "completed"],
+    ] as const;
+    const cases = [
+      { edit: "", names: ["Todo", "Done"], mode: "snapshot" },
+      {
+        edit: "UPDATE task_statuses SET name = 'Next', name_key = 'next' WHERE id = 'status_planned'",
+        names: ["Next", "Done"],
+        mode: "snapshot",
+      },
+      {
+        edit: `INSERT INTO task_statuses (id, name, name_key, category, position, created_at)
+               VALUES ('status_own', 'todo', 'todo', 'unstarted', 1, 1),
+                      ('status_shipped', 'DONE', 'done', 'completed', 1, 1)`,
+        names: ["Planned", "Accepted"],
+        mode: "delta",
+      },
+      {
+        edit: "UPDATE task_statuses SET deleted_at = 1 WHERE id = 'status_accepted'",
+        names: ["Todo", "Accepted"],
+        mode: "snapshot",
+      },
+    ] as const;
+    for (const { edit, names, mode } of cases) {
+      const store = openNodeSqliteStore(":memory:");
+      try {
+        runNamespaceMigrations(store, [
+          WORKSPACE_STORE_KERNEL_MIGRATIONS,
+          {
+            ...TASKS_DO_MIGRATIONS,
+            migrations: TASKS_DO_MIGRATIONS.migrations.filter(({ version }) => version < 42),
+          },
+        ]);
+        store.run(
+          `INSERT INTO ws_meta (key, value) VALUES
+             ('workspace_id', 'ws-1'), ('workspace_key', 'PAY'), ('roster_version', '1')`,
+        );
+        store.run("INSERT OR REPLACE INTO ws_meta (key, value) VALUES ('seq', '5')");
+        store.run(
+          `INSERT INTO ws_roster (account_id, role, display_name, updated_at)
+           VALUES ('owner-1', 'owner', 'Ada', 1)`,
+        );
+        for (const [id, name, nameKey, category] of seed) {
+          store.run(
+            `INSERT OR REPLACE INTO task_statuses (id, name, name_key, category, position, created_at)
+             VALUES (?, ?, ?, ?, 0, 1)`,
+            id,
+            name,
+            nameKey,
+            category,
+          );
+        }
+        if (edit) store.run(edit);
+
+        const kernel = new WorkspaceStoreKernel({
+          verifyOutgoing: true,
+          store,
+          modules: [createTasksWorkspaceModule()],
+          now: () => 1_700_000_000_000,
+          alarmScheduler: NOOP_ALARM_SCHEDULER,
+        });
+        const pull = await kernel.pull({ accountId: "owner-1", sinceSeq: 5 });
+        expect(pull.mode).toBe(mode);
+        expect(
+          seed.map(
+            ([id]) => store.get("SELECT name FROM task_statuses WHERE id = ?", id)?.["name"],
+          ),
+        ).toEqual(names);
+      } finally {
+        store.close();
+      }
+    }
+  });
+
   it("normalizes over-limit and colliding legacy status names within the 50-code-point contract", async () => {
     const store = openNodeSqliteStore(":memory:");
     try {
@@ -358,7 +434,7 @@ describe("Task status storage model", () => {
           ?.items ?? []
       ).map((raw) => taskStatusRowSchema.parse(raw));
       const byId = new Map(statuses.map((status) => [status.id, status]));
-      expect(byId.get("status_planned")?.name).toBe("Planned");
+      expect(byId.get("status_planned")?.name).toBe("Todo");
       expect(byId.get("status_long")?.name).toBe("a".repeat(50));
       expect(byId.get("status_long")?.nameKey).toBe("a".repeat(50));
       expect(byId.get("status_collision_a")?.name).toBe("b".repeat(50));
@@ -403,8 +479,8 @@ describe("Task status storage model", () => {
       const customStatuses = [
         {
           id: "status_todo",
-          name: "Todo",
-          nameKey: "todo",
+          name: "Queued",
+          nameKey: "queued",
           color: "label-teal",
           category: "unstarted",
           position: 0,
@@ -421,8 +497,8 @@ describe("Task status storage model", () => {
         },
         {
           id: "status_shipped",
-          name: "Done",
-          nameKey: "done",
+          name: "Shipped",
+          nameKey: "shipped",
           color: "label-green",
           category: "completed",
           position: 0,
@@ -498,7 +574,7 @@ describe("Task status storage model", () => {
       expect(findTaskStatusByRole(statuses, "new_task")?.id).toBe("status_todo");
       expect(findTaskStatusByRole(statuses, "work_started")?.id).toBe("status_doing");
 
-      // A manual move into any Completed status records the acceptance note, not just Accepted.
+      // A manual move into any Completed status records the acceptance note, not just Done.
       await h.kernel.executeMutation({
         accountId: "owner-1",
         mutationId: "m-done",

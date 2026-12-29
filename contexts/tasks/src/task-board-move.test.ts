@@ -81,7 +81,7 @@ describe("Task board moves", () => {
       {
         allowed: true,
         positions: [{ id: moving.id, statusId: target.id }],
-        lines: ["Status \u2192 Planned", "Placed by Priority"],
+        lines: ["Status \u2192 Todo", "Placed by Priority"],
       },
     ],
     ["manual", false, target.id, { allowed: false, reason: "Guests can't edit" }],
@@ -162,7 +162,7 @@ describe("Task board moves", () => {
     expect(result).toMatchObject({
       allowed: true,
       lines: [
-        "Status → Planned · 2 Tasks",
+        "Status → Todo · 2 Tasks",
         "Swap Bug for Copy · 2 Tasks; Swap Existing for Copy · 1 Task",
         "Placed by Priority",
       ],
@@ -206,7 +206,7 @@ describe("Task board moves", () => {
           manualOrderKey: expect.any(String),
         },
       ],
-      lines: ["Status \u2192 Planned", "Swap Bug for Copy"],
+      lines: ["Status \u2192 Todo", "Swap Bug for Copy"],
     });
   });
   const assigned = {

@@ -3,7 +3,7 @@
 # Desktop · Workspace · Documents (DeskWorkspaceDocuments)
 
 - Source: [DeskWorkspaceDocuments.dc.html](../DeskWorkspaceDocuments.dc.html)
-- Source hash: `sha256:4ec32a9bd728faaa`
+- Source hash: `sha256:8c9bace71d417b57`
 - Page title: Desktop · Workspace Documents
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -543,13 +543,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “A”
 - “Z”
 - “Backlog”
-- “Planned”
+- “Todo”
 - “Next up”
 - “In progress”
 - “In review”
 - “Changes requested”
 - “Staging”
-- “Accepted”
+- “Done”
 - “Canceled”
 - “Duplicate”
 - “M5.2 8.3l1.9 1.9 3.7-4.1”

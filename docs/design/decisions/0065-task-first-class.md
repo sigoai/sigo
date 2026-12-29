@@ -28,14 +28,14 @@ SIGO-391 needs a Task that a human can create before any Bot is involved, group 
 
   | Status            | Meaning                                        |
   | ----------------- | ---------------------------------------------- |
-  | Planned           | Captured, not started                          |
+  | Todo              | Captured, not started                          |
   | In progress       | Someone or a Bot is working on it              |
   | In review         | A delivery revision waits for a named reviewer |
   | Changes requested | The reviewer sent feedback; work resumes       |
-  | Accepted          | The reviewer accepted a revision               |
+  | Done              | The reviewer accepted a revision               |
   | Canceled          | Dropped                                        |
 
-  The first start of work moves Planned to In progress. Requesting review moves to In review. A decision moves to Accepted or Changes requested. New work on feedback moves back to In progress. `Reopen` on an Accepted or Canceled Task moves it to In progress.
+  The first start of work moves Todo to In progress. Requesting review moves to In review. A decision moves to Done or Changes requested. New work on feedback moves back to In progress. `Reopen` on an Done or Canceled Task moves it to In progress.
 
 - **Execution state is not Task status.** One execution line shows in the Task properties and timeline ([0066](./0066-task-detail.md)). Its values are listed [below](#one-assignee-and-who-works-on-it). A failed attempt never changes the Task status; it adds a `Retry` action and a Needs you row for the people listed below.
 - **"Needs you" is derived per member**, never stored on the Task. A Task appears in my Inbox `Needs you` group when:
@@ -47,10 +47,10 @@ SIGO-391 needs a Task that a human can create before any Bot is involved, group 
 
 - **Task list page** (main area, [0064](./0064-workspace-boundary-and-sidebar.md)):
   - Header: the title "Tasks", a view switch `My tasks` / `All tasks`, filters for Project and Assignee, and a `New Task` button.
-  - Groups in this order: In review, Changes requested, In progress, Planned. Empty groups are hidden. "Accepted N" folds into one line. Canceled Tasks appear only through a status filter.
+  - Groups in this order: In review, Changes requested, In progress, Todo. Empty groups are hidden. "Done N" folds into one line. Canceled Tasks appear only through a status filter.
   - Each row is single line: status glyph, number, title, at most one Project chip, the Assignee's avatar, and the updated time on the right.
 - **Projects** are a filter, not a sidebar tree. The Project filter menu lists Projects, `No project`, and `Create Project`. Renaming and archiving Projects live in Workspace settings.
-- **New Task** opens a dialog: title, description, optional Project, optional Assignee (unassigned by default), and a secondary `Import GitHub Issue` entry. The Task is created in Planned.
+- **New Task** opens a dialog: title, description, optional Project, optional Assignee (unassigned by default), and a secondary `Import GitHub Issue` entry. The Task is created in Todo.
 - **Bot conversation**: when a Bot accepts work in its conversation, it creates a Workspace Task with the same identity. Cards in the conversation link to the Task detail. The Bot home "Tasks" tab lists the Workspace Tasks assigned to that Bot.
 
 ### One Assignee, and who works on it

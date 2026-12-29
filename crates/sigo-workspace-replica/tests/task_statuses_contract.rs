@@ -46,7 +46,7 @@ fn resolves_shared_status_fixture_cases() {
         .iter()
         .find(|status| status.id == "status_planned".parse().unwrap())
         .expect("planned fixture status");
-    assert_eq!(planned.name_key, "planned");
+    assert_eq!(planned.name_key, "todo");
     assert_eq!(planned.color, "label-gray");
     assert_eq!(planned.roles, vec![TaskStatusRole::NewTask]);
 
@@ -127,8 +127,8 @@ fn accepted_role_resolves_to_renamed_live_status() {
         .iter_mut()
         .find(|status| status.id == "status_accepted".parse().unwrap())
         .expect("accepted status");
-    accepted.name = "Done".to_owned();
-    accepted.name_key = "done".to_owned();
+    accepted.name = "Shipped".to_owned();
+    accepted.name_key = "shipped".to_owned();
     accepted.description = "Work is finished".to_owned();
     accepted.position = 1;
     let mut closed = accepted.clone();
@@ -143,7 +143,7 @@ fn accepted_role_resolves_to_renamed_live_status() {
     let target =
         task_status_for_role(&statuses, TaskStatusRole::Accepted).expect("accepted role holder");
     assert_eq!(target.id, "status_accepted".parse().unwrap());
-    assert_eq!(target.name, "Done");
+    assert_eq!(target.name, "Shipped");
 }
 
 #[test]

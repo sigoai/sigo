@@ -3,7 +3,7 @@
 # Component · StatusPicker status picker (StatusPicker)
 
 - Source: [StatusPicker.dc.html](../StatusPicker.dc.html)
-- Source hash: `sha256:e67d5c25afa46b75`
+- Source hash: `sha256:5d1237c75a7870bf`
 - Page title: Component · StatusPicker status picker
 - Group: Shared components
 - Preview size: 400 × 720
@@ -101,7 +101,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Script (default data and state-switched copy)
 
 - “Backlog”
-- “Planned”
+- “Todo”
 - “Unstarted”
 - “Next up”
 - “In progress”
@@ -109,7 +109,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “In review”
 - “Changes requested”
 - “Staging”
-- “Accepted”
+- “Done”
 - “Completed”
 - “Canceled”
 - “Duplicate”

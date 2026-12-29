@@ -133,7 +133,7 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
 
       // Task 1: In progress, High, assigned to Leen (self)
       await titleInput.fill("Safari checkout fixes");
-      await dialog.getByRole("button", { name: "Status: Planned" }).click();
+      await dialog.getByRole("button", { name: "Status: Todo" }).click();
       await page.getByRole("option", { name: "In progress" }).click();
       await dialog.getByRole("button", { name: "Priority: Priority" }).click();
       await page.getByRole("menuitem", { name: "High" }).click();
@@ -151,7 +151,7 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
         theme: "light",
       });
 
-      // Task 2: Planned, Low, assigned to Mei
+      // Task 2: Todo, Low, assigned to Mei
       await titleInput.fill("Remove legacy coupon table");
       await dialog.getByRole("button", { name: "Priority: Priority" }).click();
       await page.getByRole("menuitem", { name: "Low" }).click();
@@ -160,7 +160,7 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       await titleInput.press(`${MOD}+Enter`);
       await expect(dialog.getByRole("status")).toContainText("Created Remove legacy coupon table");
 
-      // Task 3: Planned, Urgent, assigned to Leen
+      // Task 3: Todo, Urgent, assigned to Leen
       await titleInput.fill("Fix Safari pay click");
       await dialog.getByRole("button", { name: "Priority: Priority" }).click();
       await page.getByRole("menuitem", { name: "Urgent" }).click();
@@ -171,19 +171,19 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
 
       // Task 4: Backlog
       await titleInput.fill("Saved cards for returning customers");
-      await dialog.getByRole("button", { name: "Status: Planned" }).click();
+      await dialog.getByRole("button", { name: "Status: Todo" }).click();
       await page.getByRole("option", { name: "Backlog" }).click();
       await titleInput.press(`${MOD}+Enter`);
 
-      // Task 5: Accepted (folded Completed status group)
+      // Task 5: Done (folded Completed status group)
       await titleInput.fill("Migrate receipts to PDF");
-      await dialog.getByRole("button", { name: "Status: Planned" }).click();
-      await page.getByRole("option", { name: "Accepted" }).click();
+      await dialog.getByRole("button", { name: "Status: Todo" }).click();
+      await page.getByRole("option", { name: "Done" }).click();
       await titleInput.press(`${MOD}+Enter`);
 
       // Task 6: Canceled (folded Canceled status group)
       await titleInput.fill("Legacy IE11 fallback");
-      await dialog.getByRole("button", { name: "Status: Planned" }).click();
+      await dialog.getByRole("button", { name: "Status: Todo" }).click();
       await page.getByRole("option", { name: "Canceled" }).click();
       await titleInput.press(`${MOD}+Enter`);
 
@@ -201,18 +201,18 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       expect(groupStatuses).toEqual(["status_in_progress", "status_planned", "status_backlog"]);
       await expect(page.locator('[data-slot="task-group-header"]')).toHaveText([
         "In progress1",
-        "Planned2",
+        "Todo2",
         "Backlog1",
       ]);
 
       // Each closed status starts folded with its own count.
-      const acceptedToggle = page.getByRole("button", { name: /Accepted\s*1/ });
+      const acceptedToggle = page.getByRole("button", { name: /Done\s*1/ });
       const canceledToggle = page.getByRole("button", { name: /Canceled\s*1/ });
       await expect(acceptedToggle).toHaveAttribute("aria-expanded", "false");
       await expect(canceledToggle).toHaveAttribute("aria-expanded", "false");
       await expect(page.getByText("Migrate receipts to PDF")).toHaveCount(0);
 
-      // Verify priority ordering inside Planned: Urgent (Fix Safari pay click) before Low (Remove legacy coupon table).
+      // Verify priority ordering inside Todo: Urgent (Fix Safari pay click) before Low (Remove legacy coupon table).
       const rowTitles = await page
         .locator('[data-slot="task-row"] a')
         .evaluateAll((nodes) => nodes.map((node) => node.textContent?.trim() ?? ""));
@@ -226,7 +226,7 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
         theme: "light",
       });
 
-      // Expand Accepted folded row in place.
+      // Expand Done folded row in place.
       await acceptedToggle.click();
       await expect(acceptedToggle).toHaveAttribute("aria-expanded", "true");
       await expect(page.getByText("Migrate receipts to PDF")).toBeVisible();
@@ -253,12 +253,12 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       await expect(page.getByText("Safari checkout fixes")).toHaveCount(0);
       await page.getByRole("button", { name: "Clear the Priority filter" }).click();
 
-      // Keyboard shortcuts on selected row: select PAY-1 (first row), press S -> Accepted -> Undo toast + Cmd+Z.
+      // Keyboard shortcuts on selected row: select PAY-1 (first row), press S -> Done -> Undo toast + Cmd+Z.
       await page.locator('[data-slot="task-row"]').first().hover();
       await page.keyboard.press("s");
-      await page.getByRole("option", { name: "Accepted" }).click();
+      await page.getByRole("option", { name: "Done" }).click();
       const undoToast = page.locator('[data-slot="task-toast"]');
-      await expect(undoToast).toContainText("PAY-1 moved to Accepted");
+      await expect(undoToast).toContainText("PAY-1 moved to Done");
       await recordDesignShot(page, {
         board: "DeskTaskList",
         state: { platform: "web", tab: "tasks", state: "undo-toast" },

@@ -3,7 +3,7 @@
 # Desktop · New Project (DeskNewProject)
 
 - Source: [DeskNewProject.dc.html](../DeskNewProject.dc.html)
-- Source hash: `sha256:229c0dd553a32ce9`
+- Source hash: `sha256:299c5e5f40a6c4af`
 - Page title: Desktop · New Project
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -140,13 +140,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “A”
 - “Z”
 - “Backlog”
-- “Planned”
+- “Todo”
 - “Next up”
 - “In progress”
 - “In review”
 - “Changes requested”
 - “Staging”
-- “Accepted”
+- “Done”
 - “Canceled”
 - “Duplicate”
 - “M5.2 8.3l1.9 1.9 3.7-4.1”
@@ -166,6 +166,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The goal, what to know, and what is left out. Bots read this before every Task.”
 - “A shop with an iPhone XS or later takes a card payment in the app. It uses the ledger of Payments v2. Refunds stay on the web for now.”
 - “Status”
+- “Planned”
 - “Lead”
 - “Target date”
 - “Mar 31”

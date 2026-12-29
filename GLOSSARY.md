@@ -428,7 +428,7 @@ Something new on a subject (a Task or Document), unread until the person reads i
 _Avoid_: Notification (as the name of the unread item), Inbox item
 
 **Task status**:
-Where a Task stands, named by its Workspace, for example `Planned` or `In review`. Every status belongs to one fixed **status category**, and its name, description, color, and place in that category are the Workspace's own. The default set is `Backlog`, `Planned`, `In progress`, `In review`, `Changes requested`, `Accepted`, `Canceled`, and `Duplicate`. The Owner and Members edit the list ([ADR-0088](./docs/adr/0088-task-statuses-with-roles-and-merge-on-delete.md), [Design Decision 0154](./docs/design/decisions/0154-workspace-statuses.md)).
+Where a Task stands, named by its Workspace, for example `Todo` or `In review`. Every status belongs to one fixed **status category**, and its name, description, color, and place in that category are the Workspace's own. The default set is `Backlog`, `Todo`, `In progress`, `In review`, `Changes requested`, `Done`, `Canceled`, and `Duplicate`. The Owner and Members edit the list ([ADR-0088](./docs/adr/0088-task-statuses-with-roles-and-merge-on-delete.md), [Design Decision 0154](./docs/design/decisions/0154-workspace-statuses.md)).
 _Avoid_: State, stage, column, workflow state
 
 **Status category**:

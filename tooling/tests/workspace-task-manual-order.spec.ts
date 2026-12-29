@@ -85,7 +85,7 @@ async function verifyManualOrder(browser: Browser, platform: ProjectPlatform) {
     await expect.poll(() => listIds(list)).toEqual([third.id, second.id, first.id]);
     await page.getByRole("radio", { name: "Kanban" }).click();
     const board = page.getByRole("region", { name: "Task Kanban" });
-    const planned = board.getByRole("region", { name: "Planned", exact: true });
+    const planned = board.getByRole("region", { name: "Todo", exact: true });
     const cards = planned.getByRole("article");
     const titles = () => cards.getByRole("link").allTextContents();
     await expect.poll(titles).toEqual([third.title, second.title, first.title]);
@@ -199,7 +199,7 @@ async function verifyManualOrder(browser: Browser, platform: ProjectPlatform) {
     await page.keyboard.press(`${projectMod}+z`);
     await expect.poll(titles).toEqual([first.title, third.title, second.title]);
     await chooseOrdering(page, "Manual");
-    const accepted = board.getByRole("button", { name: /Accepted.*show column/ });
+    const accepted = board.getByRole("button", { name: /Done.*show column/ });
     await dragTaskPointer(
       page,
       planned.getByRole("link", { name: new RegExp(first.title) }),
@@ -307,7 +307,7 @@ async function verifyManualOrder(browser: Browser, platform: ProjectPlatform) {
       guestBoard.getByRole("region", { name: "Backlog", exact: true }),
     );
     await guest.mouse.up();
-    await expect(guestBoard.getByRole("region", { name: "Planned", exact: true })).toContainText(
+    await expect(guestBoard.getByRole("region", { name: "Todo", exact: true })).toContainText(
       first.title,
     );
     await guestCard.click();

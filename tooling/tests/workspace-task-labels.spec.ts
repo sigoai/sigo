@@ -456,7 +456,7 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
       /PAY-40 Safari checkout fixes.*Payments · In progress/,
     );
     await expect(taskRows.nth(1)).toContainText(
-      /PAY-46 Apple Pay on web checkout.*Payments · Planned/,
+      /PAY-46 Apple Pay on web checkout.*Payments · Todo/,
     );
     for (let step = 0; step < 4; step += 1) {
       if ((await labelRows.first().getAttribute("aria-selected")) === "true") break;

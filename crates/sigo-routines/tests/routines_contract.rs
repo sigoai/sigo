@@ -344,10 +344,10 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         )
         .await
         .unwrap();
-    assert!(detail1.hits.is_empty());
+    assert_eq!(detail1.hits, []);
     assert!(detail1.replayable_webhook_at.is_none());
     let starts = Arc::new(FakeStarter::default());
-    state.set_turn_starter(starts.clone());
+    state.set_turn_starter(Arc::<FakeStarter>::clone(&starts));
 
     // 3. Public endpoint DTO exposes ingress public key; seal invalid and valid deliveries.
     let endpoint = state
@@ -502,8 +502,8 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         assert!(calls.iter().all(|turn| {
             turn.webhook.as_ref().is_some_and(|call| {
                 call.verified
-                    && call.payload
-                        == serde_json::json!({"body": r#"{"deploy":"v1.2.3"}"#}).to_string()
+                    && serde_json::from_str::<serde_json::Value>(&call.payload).unwrap()
+                        == serde_json::json!({"body": r#"{"deploy":"v1.2.3"}"#})
             })
         }));
     }
@@ -1684,7 +1684,7 @@ async fn pending_webhook_calls_keep_the_latest_payload_per_entity_across_restart
     drop(state);
     let restarted = open_state(&root, &clock, true).await;
     let starts = Arc::new(FakeStarter::default());
-    restarted.set_turn_starter(starts.clone());
+    restarted.set_turn_starter(Arc::<FakeStarter>::clone(&starts));
     restarted.resume_schedules().await;
     {
         let calls = starts.0.lock().unwrap();

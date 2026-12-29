@@ -82,7 +82,7 @@ export function TaskDetailPropertiesSidebar({
   const currentStatus =
     resolveTaskStatus(task.statusId, new Map(statuses.map((status) => [status.id, status]))) ??
     statuses[0];
-  const statusLabel = currentStatus?.name ?? "Planned";
+  const statusLabel = currentStatus?.name ?? "Todo";
   const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
   const assigneeMember = assigneeAccountId(task.assignee)
     ? members.find((member) => member.accountId === assigneeAccountId(task.assignee))
@@ -273,7 +273,7 @@ export function TaskDetailPropertyChips({
   const currentStatus =
     resolveTaskStatus(task.statusId, new Map(statuses.map((status) => [status.id, status]))) ??
     statuses[0];
-  const statusLabel = currentStatus?.name ?? "Planned";
+  const statusLabel = currentStatus?.name ?? "Todo";
   const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
   const assigneeMember = assigneeAccountId(task.assignee)
     ? members.find((member) => member.accountId === assigneeAccountId(task.assignee))

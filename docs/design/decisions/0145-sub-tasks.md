@@ -56,7 +56,7 @@ date: 2026-12-15
 
 - Completing or canceling a parent never asks first and never changes its sub-tasks. When some at any depth are still open, the toast reads "PAY-40 accepted. 3 sub-tasks are still open." with `Complete all` (or `Cancel all` after canceling) and `Undo`. One `Undo` reverts everything that action changed.
 - If more than 500 descendants are open, explain the limit in place of the bulk action. Keep the parent's change and its `Undo`. No descendants change.
-- For an open parent, show "All sub-tasks are done." with the Workspace's accepted status button (`Mark as Accepted`) only when at least one non-canceled descendant exists and all such descendants at every depth are completed. Check below closed rows and ignore filters. A direct count of `1/1` can still have an open grandchild. Nothing closes by itself. The `Inbox` row from 0072 follows when Tasks reach `Inbox`.
+- For an open parent, show "All sub-tasks are done." with the Workspace's accepted status button (`Mark as Done`) only when at least one non-canceled descendant exists and all such descendants at every depth are completed. Check below closed rows and ignore filters. A direct count of `1/1` can still have an open grandchild. Nothing closes by itself. The `Inbox` row from 0072 follows when Tasks reach `Inbox`.
 
 ### Deleting a parent
 

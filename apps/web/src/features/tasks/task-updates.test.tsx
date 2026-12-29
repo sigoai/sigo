@@ -81,7 +81,7 @@ it.each(["owner", "guest"] as const)(
     ]);
     expect(rows()).toEqual([
       "PAY-41Fix Safari pay clickMei: @Zio does that settle it?1h",
-      "PAY-46Apple Pay on web checkoutMei moved it to Planned35m",
+      "PAY-46Apple Pay on web checkoutMei moved it to Todo35m",
       "PAY-39Refund flowMei via Codex: Partial refunds keep the fee.1h",
     ]);
     expect(screen.getAllByRole("img", { name: "Mentions you" })).toHaveLength(1);
