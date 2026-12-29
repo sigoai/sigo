@@ -3,15 +3,15 @@
 
 use std::collections::HashSet;
 
-use rusqlite::Transaction;
+use rusqlite::{Transaction, params};
 use serde::{Deserialize, Serialize};
 use sigo_store::StoreError;
 use sigo_types::id::{BotId, ConnectionId, ConnectorId};
 
 use super::{
-    ConnectionKind, ConnectionStatus, ConnectorsError, ConnectorsServiceState, FenceNonce,
-    GrantLevel, SetGrantInput, StoredConnection, check_level_of_kind, invalid_request, json,
-    wrap_untrusted_content,
+    AccessStep, ConnectionKind, ConnectionStatus, ConnectorsError, ConnectorsServiceState,
+    FenceNonce, GrantLevel, MissingAccess, SetGrantInput, StoredConnection, check_level_of_kind,
+    invalid_request, json, wrap_untrusted_content,
 };
 use crate::store::{query_connection_by_id, upsert_grant_tx};
 
@@ -44,12 +44,22 @@ pub struct ProposalRequest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProposalGrant {
     connector_id: ConnectorId,
-    connection_id: ConnectionId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    connection_id: Option<ConnectionId>,
     pub service: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
     level: Level,
     sign_in: bool,
+}
+
+pub enum ProposalGrantResult {
+    Granted,
+    Unavailable,
+    SignIn {
+        missing: MissingAccess,
+        level: &'static str,
+    },
 }
 
 fn available(connection: &StoredConnection) -> bool {
@@ -84,13 +94,8 @@ impl ConnectorsServiceState {
     pub async fn describe_proposal_connections(&self) -> Result<String, ConnectorsError> {
         let mut lines = Vec::new();
         let mut seed = String::new();
-        for connection in self
-            .store
-            .list_connections()
-            .await?
-            .iter()
-            .filter(|c| available(c))
-        {
+        let connections = self.store.list_connections().await?;
+        for connection in connections.iter().filter(|c| available(c)) {
             let levels = if connection.kind == ConnectionKind::OwnerAdded.as_str() {
                 &["write"][..]
             } else {
@@ -106,8 +111,21 @@ impl ConnectorsServiceState {
             seed.push_str(connection.id.as_str());
             lines.push(line.to_string());
         }
-        if lines.is_empty() {
-            return Ok("No services are signed in on this computer.".to_owned());
+        for entry in self.catalog.iter() {
+            if !connections
+                .iter()
+                .any(|c| c.connector_id == entry.id && available(c))
+            {
+                lines.push(
+                    json!({
+                        "connectorId": entry.id,
+                        "service": entry.name,
+                        "levels": ["read", "write"],
+                        "signIn": true,
+                    })
+                    .to_string(),
+                );
+            }
         }
         let list = lines.join("\n");
         seed.push_str(&list);
@@ -132,9 +150,26 @@ impl ConnectorsServiceState {
                     && available(c)
             });
             let Some(connection) = candidates.next() else {
-                return Err(invalid_request(
-                    "Choose a signed-in connection on this computer.",
-                ));
+                let Some(entry) = self
+                    .catalog_entry(request.connector_id.as_str())
+                    .filter(|_| request.connection_id.is_none())
+                else {
+                    return Err(invalid_request(
+                        "Choose a signed-in connection or a service from the catalog.",
+                    ));
+                };
+                if !seen.insert(request.connector_id.as_str()) {
+                    return Err(invalid_request("Choose only one connection per connector."));
+                }
+                grants.push(ProposalGrant {
+                    connector_id: request.connector_id.clone(),
+                    connection_id: None,
+                    service: entry.name.to_owned(),
+                    account: None,
+                    level: request.level,
+                    sign_in: true,
+                });
+                continue;
             };
             if candidates.next().is_some() {
                 return Err(invalid_request(
@@ -173,7 +208,7 @@ impl ConnectorsServiceState {
             }
             grants.push(ProposalGrant {
                 connector_id: connection.connector_id.clone(),
-                connection_id: connection.id.clone(),
+                connection_id: Some(connection.id.clone()),
                 service,
                 account,
                 level: request.level,
@@ -191,11 +226,35 @@ impl ConnectorsServiceState {
         bot_id: &BotId,
         grant: &ProposalGrant,
         now_ms: i64,
-    ) -> Result<bool, StoreError> {
-        let Some(connection) =
-            query_connection_by_id(tx, self.store.environment_id(), &grant.connection_id)?
-        else {
-            return Ok(false);
+    ) -> Result<ProposalGrantResult, StoreError> {
+        let level = GrantLevel::from(grant.level);
+        let Some(id) = &grant.connection_id else {
+            if !grant.sign_in
+                || grant.account.is_some()
+                || self
+                    .catalog_entry(grant.connector_id.as_str())
+                    .is_none_or(|entry| entry.name != grant.service)
+            {
+                return Ok(ProposalGrantResult::Unavailable);
+            }
+            tx.execute(
+                "INSERT INTO conn_proposal_grants (bot_id, connector_id, level)
+                 VALUES (?1, ?2, ?3)",
+                params![bot_id.as_str(), grant.connector_id.as_str(), level.as_str()],
+            )?;
+            return Ok(ProposalGrantResult::SignIn {
+                missing: MissingAccess {
+                    step: AccessStep::Connect,
+                    connector_id: grant.connector_id.clone(),
+                    service: grant.service.clone(),
+                    connection_id: None,
+                    account: None,
+                },
+                level: level.as_str(),
+            });
+        };
+        let Some(connection) = query_connection_by_id(tx, self.store.environment_id(), id)? else {
+            return Ok(ProposalGrantResult::Unavailable);
         };
         if grant.sign_in
             || !available(&connection)
@@ -203,19 +262,44 @@ impl ConnectorsServiceState {
             || self.proposal_service(&connection) != grant.service
             || account_of(&connection) != grant.account
         {
-            return Ok(false);
+            return Ok(ProposalGrantResult::Unavailable);
         }
-        let level = grant.level.into();
         check_level_of_kind(&connection.kind, level).map_err(std::io::Error::other)?;
         upsert_grant_tx(
             tx,
             SetGrantInput {
                 bot_id: bot_id.clone(),
-                connection_id: grant.connection_id.clone(),
+                connection_id: id.clone(),
                 level,
                 now_ms,
             },
         )?;
-        Ok(true)
+        Ok(ProposalGrantResult::Granted)
     }
+}
+
+/// Consume the approval once its card is settled.
+pub fn finish_proposal_grant_tx(
+    tx: &Transaction<'_>,
+    bot_id: &BotId,
+    connector_id: &str,
+) -> Result<(), StoreError> {
+    tx.execute(
+        "DELETE FROM conn_proposal_grants WHERE bot_id = ?1 AND connector_id = ?2",
+        params![bot_id.as_str(), connector_id],
+    )?;
+    Ok(())
+}
+
+pub fn remove_proposal_grants(
+    conn: &rusqlite::Connection,
+    bot_id: &BotId,
+) -> Result<(), StoreError> {
+    if crate::migration::table_exists(conn, "conn_proposal_grants") {
+        conn.execute(
+            "DELETE FROM conn_proposal_grants WHERE bot_id = ?1",
+            [bot_id.as_str()],
+        )?;
+    }
+    Ok(())
 }

@@ -12,7 +12,7 @@ use crate::turn_machine::{
     CONNECTOR_CARD_KIND, CompactionMirrorState, ConnectionWait, ConnectionWaitEnd,
     ConversationItemState, TurnEffect, TurnError, TurnEvent, step,
 };
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use sigo_store::row_id;
 use sigo_types::id::{BotId, ConversationId, DecisionCardId, TurnId};
 use sigo_types::time::UnixMs;
@@ -28,6 +28,7 @@ pub(crate) enum ConnectionWaitStarted {
 /// A card about a connection that was settled.
 #[derive(Debug)]
 pub(crate) struct ConnectionWaitEnded {
+    pub(crate) proposal: Option<(DecisionCardView, BotSummary)>,
     pub(crate) card: DecisionCardView,
     pub(crate) bot: BotSummary,
 }
@@ -58,7 +59,7 @@ fn stored_item(
 }
 
 fn next_conversation(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &Transaction<'_>,
     bot: &BotId,
 ) -> Result<Option<ConversationId>, StoreError> {
     let slots = super::turns::shared_slots(tx, bot)?;
@@ -85,6 +86,47 @@ fn next_conversation(
         return Ok(Some(row_id(row, 0)?));
     }
     Ok(None)
+}
+
+/// The proposal line follows the first remaining sign-in, including after a restart.
+fn update_proposal(
+    tx: &Transaction<'_>,
+    card: &DecisionCardView,
+    now: i64,
+) -> Result<Option<(DecisionCardView, BotSummary)>, StoreError> {
+    let connector = card
+        .payload
+        .get("connectorId")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| missing("Missing connector"))?;
+    sigo_connectors::finish_proposal_grant_tx(tx, &card.bot_id, connector)?;
+    let next: Option<String> = tx
+        .query_row(
+            "SELECT json_extract(payload_json, '$.service') FROM bot_decision_cards
+         WHERE scope_id = ?1 AND kind = 'connector' AND status = 'pending'
+           AND json_extract(payload_json, '$.proposalLevel') IS NOT NULL
+         ORDER BY json_extract(payload_json, '$.proposalOrder') LIMIT 1",
+            [card.bot_id.as_str()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let updated: Option<DecisionCardId> = tx.query_row(
+        "UPDATE bot_decision_cards SET version = version + 1, updated_at = ?2,
+         answer_json = CASE WHEN ?3 IS NULL THEN json_remove(answer_json, '$.needsSignIn')
+                      ELSE json_set(answer_json, '$.needsSignIn', ?3) END
+         WHERE kind = 'new_bot' AND status = 'answered' AND json_extract(answer_json, '$.botId') = ?1
+         RETURNING id",
+        params![card.bot_id.as_str(), now, next],
+        |row| row_id(row, 0),
+    ).optional()?;
+    let Some(id) = updated else { return Ok(None) };
+    let Some(proposal) = query_card_by_id(tx, &id)? else {
+        return Ok(None);
+    };
+    let Some(bot) = query_bot_by_id(tx, &proposal.bot_id)? else {
+        return Ok(None);
+    };
+    Ok(Some((proposal, bot)))
 }
 
 impl TurnStore {
@@ -170,7 +212,13 @@ impl TurnStore {
                 for effect in &effects {
                     apply_effect_tx(&tx, effect)?;
                 }
+                let proposal = if card.payload.get("proposalLevel").is_some() {
+                    update_proposal(&tx, &card, now_ms)?
+                } else {
+                    None
+                };
                 let ended = ConnectionWaitEnded {
+                    proposal,
                     card: query_card_by_id(&tx, &card_id)?
                         .ok_or_else(|| missing("card missing after its wait"))?,
                     bot: query_bot_by_id(&tx, &bot_id)?

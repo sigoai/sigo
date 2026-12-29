@@ -326,6 +326,9 @@ export interface ConnectorDecisionPayload {
   readonly connectionId?: string | undefined;
   /** The account of `connectionId`, as the service wrote it, when it is known. */
   readonly account?: string | undefined;
+  /** The owner already approved this level on the Bot proposal. */
+  readonly proposalLevel?: "read" | "write" | undefined;
+  readonly proposalOrder?: number | undefined;
   /** Why the Bot needs it, in its own words. */
   readonly why?: string | undefined;
 }
@@ -337,6 +340,8 @@ export const connectorDecisionPayloadSchema: z.ZodType<ConnectorDecisionPayload>
   service: z.string().min(1).max(255),
   connectionId: z.string().min(1).max(128).optional(),
   account: z.string().min(1).max(400).optional(),
+  proposalLevel: z.enum(["read", "write"]).optional(),
+  proposalOrder: z.int().nonnegative().optional(),
   why: z.string().min(1).max(400).optional(),
 });
 

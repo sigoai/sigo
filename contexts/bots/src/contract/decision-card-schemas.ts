@@ -197,10 +197,14 @@ export const botDecisionCardViewSchema: z.ZodType<BotDecisionCardView> = z.discr
 
 /** What an open connector card says under its title. `computer` stands inside a sentence. */
 export function connectorCardText(
-  { ask, account, why }: ConnectorDecisionPayload,
+  { ask, account, why, proposalLevel }: ConnectorDecisionPayload,
   botName: string,
   computer: string,
 ): string {
+  if (proposalLevel) {
+    const level = proposalLevel === "read" ? "Read only" : "Read and write";
+    return `Sign in to give ${botName} ${level} access.`;
+  }
   if (ask === "reconnect") {
     const expired = account ? `The sign-in for ${account} expired.` : "The sign-in expired.";
     return `${expired} ${botName} goes on by itself once you are back.`;

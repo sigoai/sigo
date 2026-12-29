@@ -3,7 +3,7 @@ mod start;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sigo_connectors::{ProposalGrant, ProposalRequest};
+use sigo_connectors::{ProposalGrant, ProposalGrantResult, ProposalRequest};
 use sigo_types::id::{BotId, TurnId};
 use start::{Start, StartRequest};
 use std::io;
@@ -19,7 +19,7 @@ pub(super) const PROPOSE_BOT: &str = "bot_propose_bot";
 pub(super) fn tool() -> BrainToolSpec {
     BrainToolSpec {
         name: PROPOSE_BOT.to_owned(),
-        description: "Propose one new Bot on this computer. Ask only for missing information costly to guess, one question at a time, at most three. If clear, propose directly. Give the whole job, including all necessary context, and a one-sentence summary. Omit start to wait for the owner to message it. For immediate work use start.kind now. For a scheduled or repository-triggered job use start.kind routine with one trigger. Use UTC for cron and ask for the time zone if needed. The new Bot can propose a Webhook later. Include only existing Skills needed for the job, by slug. Set modelId only if the owner named a coding plan. Only the owner can create it in Sigo. List only the services its job needs in uses, at the lowest level that does the job. Use read for reading and write only for changes. Choose from the connections available for a proposal. If there are several accounts, ask the owner which one and give its connectionId. If they request changes, propose again. Do not make a second confirmation.".to_owned(),
+        description: "Propose one new Bot on this computer. Ask only for missing information costly to guess, one question at a time, at most three. If clear, propose directly. Give the whole job, including all necessary context, and a one-sentence summary. Omit start to wait for the owner to message it. For immediate work use start.kind now. For a scheduled or repository-triggered job use start.kind routine with one trigger. Use UTC for cron and ask for the time zone if needed. The new Bot can propose a Webhook later. Include only existing Skills needed for the job, by slug. Set modelId only if the owner named a coding plan. Only the owner can create it in Sigo. List only the services its job needs in uses, at the lowest level that does the job. Use read for reading and write only for changes. Choose from the services available for a proposal. If signIn is true, give only connectorId and level. If there are several accounts, ask the owner which one and give its connectionId. If they request changes, propose again. Do not make a second confirmation.".to_owned(),
         parameters: json!({
             "type":"object","additionalProperties":false,
             "properties":{
@@ -455,17 +455,7 @@ impl TurnEngine {
                     None => None,
                 };
                 let mut notices = Vec::new();
-                for grant in &proposal.uses {
-                    if let Some(port) = &connectors
-                        && port.grant_proposal_tx(tx, &new_bot, grant, now)? {
-                        continue;
-                    }
-                    let service = match &grant.account {
-                        Some(account) => format!("{} ({account})", grant.service),
-                        None => grant.service.clone(),
-                    };
-                    notices.push(format!("I need access to {service}. Check Connectors and turn it on for me."));
-                }
+                let needs_sign_in = add_services(tx, &new_bot, &name, &proposal.uses, connectors.as_deref(), &mut notices, now)?;
                 if selected.is_none() {
                     let text = match requested.as_deref().and_then(sigo_model_access::coding_plan_name) {
                         Some(name) => format!("{name} is no longer ready. Choose a model in Bot settings."),
@@ -493,7 +483,7 @@ impl TurnEngine {
                 let result = Settled::Created {
                     bot_id: new_bot,
                     model_id: selected,
-                    needs_sign_in: None,
+                    needs_sign_in,
                 };
                 settle(tx, &id, version, &by, now, &json!(result))?;
                 // A crash between commit and dispatch must wake the Host. The database
@@ -525,6 +515,62 @@ impl TurnEngine {
             turn: None,
         })
     }
+}
+
+fn add_services(
+    tx: &rusqlite::Transaction<'_>,
+    bot: &BotId,
+    name: &str,
+    uses: &[ProposalGrant],
+    connectors: Option<&dyn crate::config::ConnectorsPort>,
+    notices: &mut Vec<String>,
+    now: i64,
+) -> Result<Option<String>, StoreError> {
+    let mut needs_sign_in = None;
+    for (order, grant) in uses.iter().enumerate() {
+        let outcome = match &connectors {
+            Some(port) => port.grant_proposal_tx(tx, bot, grant, now)?,
+            None => ProposalGrantResult::Unavailable,
+        };
+        match outcome {
+            ProposalGrantResult::Granted => continue,
+            ProposalGrantResult::Unavailable => {}
+            ProposalGrantResult::SignIn { missing, level } => {
+                let mut payload = super::connection_waits::card_payload(&missing, name, None)
+                    .map_err(io::Error::other)?;
+                let fields = payload
+                    .as_object_mut()
+                    .ok_or_else(|| io::Error::other("Invalid connector card"))?;
+                fields.insert("proposalLevel".to_owned(), json!(level));
+                fields.insert("proposalOrder".to_owned(), json!(order));
+                let intent = super::compute_intent_hash(&json!({
+                    "kind": "connector",
+                    "botId": bot,
+                    "connection": missing.connector_id,
+                }));
+                store::open_card_tx(
+                    tx,
+                    bot,
+                    &crate::store::main_conversation(tx, bot)?,
+                    "connector",
+                    &intent,
+                    &payload,
+                    None,
+                    now,
+                )?;
+                needs_sign_in.get_or_insert(missing.service);
+                continue;
+            }
+        }
+        let service = match &grant.account {
+            Some(account) => format!("{} ({account})", grant.service),
+            None => grant.service.clone(),
+        };
+        notices.push(format!(
+            "I need access to {service}. Check Connectors and turn it on for me."
+        ));
+    }
+    Ok(needs_sign_in)
 }
 
 fn settle(

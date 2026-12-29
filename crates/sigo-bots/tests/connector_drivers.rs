@@ -77,8 +77,8 @@ impl ConnectorsPort for FakeConnectors {
         _bot: &BotId,
         _grant: &sigo_connectors::ProposalGrant,
         _now_ms: i64,
-    ) -> Result<bool, sigo_store::StoreError> {
-        Ok(false)
+    ) -> Result<sigo_connectors::ProposalGrantResult, sigo_store::StoreError> {
+        Ok(sigo_connectors::ProposalGrantResult::Unavailable)
     }
     fn describe_connections<'a>(
         &'a self,

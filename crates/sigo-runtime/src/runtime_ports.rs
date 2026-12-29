@@ -261,7 +261,7 @@ impl ConnectorsPort for ConnectorsAdapter {
         bot: &BotId,
         grant: &ProposalGrant,
         now_ms: i64,
-    ) -> Result<bool, StoreError> {
+    ) -> Result<sigo_connectors::ProposalGrantResult, StoreError> {
         self.state.grant_proposal_tx(tx, bot, grant, now_ms)
     }
     fn search_tools(&self, search: ToolSearch) -> BoxFuture<'_, Result<String, ConnectorsError>> {

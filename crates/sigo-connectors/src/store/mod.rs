@@ -349,6 +349,15 @@ WHERE connection_id IN (SELECT id FROM conn_connections WHERE status = 'disconne
 DELETE FROM conn_connections WHERE status = 'disconnected';
 ";
 
+const MIG_V6_SQL: &str = "
+CREATE TABLE conn_proposal_grants (
+    bot_id TEXT NOT NULL,
+    connector_id TEXT NOT NULL,
+    level TEXT NOT NULL CHECK (level IN ('read', 'write', 'off')),
+    PRIMARY KEY (bot_id, connector_id)
+);
+";
+
 const CONNECTORS_MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
@@ -374,6 +383,11 @@ const CONNECTORS_MIGRATIONS: &[Migration] = &[
         version: 5,
         name: "connectors_disconnect_deletes",
         sql: MIG_V5_SQL,
+    },
+    Migration {
+        version: 6,
+        name: "connectors_proposal_grants",
+        sql: MIG_V6_SQL,
     },
 ];
 
@@ -429,6 +443,7 @@ pub(crate) struct SignInGrant {
     /// `None` keeps the level the Bot has on this connection, and otherwise gives `default_level`.
     pub level: Option<GrantLevel>,
     pub default_level: GrantLevel,
+    pub from_proposal: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -677,6 +692,25 @@ impl ConnectorStore {
                 )
                 .optional()
                 .map_err(StoreError::from)
+            })
+            .await
+    }
+
+    pub(crate) async fn proposal_level(
+        &self,
+        bot: &BotId,
+        connector: &ConnectorId,
+    ) -> Result<Option<GrantLevel>, StoreError> {
+        let bot = bot.clone();
+        let connector = connector.clone();
+        self.sqlite
+            .read_async(move |conn| {
+                let level: Option<String> = conn.query_row(
+                "SELECT level FROM conn_proposal_grants WHERE bot_id = ?1 AND connector_id = ?2",
+                params![bot.as_str(), connector.as_str()],
+                |row| row.get(0),
+            ).optional()?;
+                Ok(level.as_deref().and_then(GrantLevel::parse))
             })
             .await
     }
@@ -1073,6 +1107,7 @@ mod tests {
                 bot_id: "bot_1".parse().unwrap(),
                 level: Some(level),
                 default_level: GrantLevel::Write,
+                from_proposal: false,
             };
             store
                 .save_catalog_connection(input, Vec::new(), Some(grant))

@@ -681,6 +681,7 @@ pub(crate) fn delete_bot_in(
     if let Some(port) = extensions {
         port.remove(conn, bot_id)?;
     }
+    sigo_connectors::remove_proposal_grants(conn, bot_id)?;
     let deleted = conn.execute(
         "DELETE FROM bot_bots WHERE id = ?1",
         params![bot_id.as_str()],

@@ -11,6 +11,8 @@ import {
 import {
   addMcpServerResponseSchema,
   connectConnectorTokenResponseSchema,
+  startConnectorOAuthResponseSchema,
+  completeConnectorOAuthResponseSchema,
   executeConnectorToolResponseSchema,
   listConnectorsResponseSchema,
 } from "../../contexts/connectors/src/contract.ts";
@@ -26,6 +28,7 @@ async function withProposal(
   page: Page,
   run: (fixture: {
     root: string;
+    environment: BrowserBotEnvironment;
     github: Awaited<ReturnType<typeof startFakeConnectorService>>;
     owner: Awaited<ReturnType<BrowserBotEnvironment["owner"]>>;
     irisId: string;
@@ -33,10 +36,11 @@ async function withProposal(
     propose: (uses: object[]) => Promise<void>;
     create: () => Promise<string>;
   }) => Promise<void>,
+  oauth = false,
 ) {
   const root = mkdtempSync("/tmp/sigo-proposal-grants-");
   const apiKey = "sk-ant-e2e-proposal-grants";
-  const linear = await startFakeConnectorService({ tools: [] });
+  const linear = await startFakeConnectorService({ ...(oauth && { signIn: "oauth" }), tools: [] });
   const github = await startFakeConnectorService({
     tools: [
       { name: "get_me", readOnly: true, reply: JSON.stringify({ id: 1, login: "octocat" }) },
@@ -108,7 +112,7 @@ async function withProposal(
       if (!nova) throw new Error("Expected Nova.");
       return nova.id;
     };
-    await run({ root, github, owner, irisId: iris.id, requests, propose, create });
+    await run({ root, environment, github, owner, irisId: iris.id, requests, propose, create });
   } finally {
     await cleanUp(
       () => environment?.dispose(),
@@ -249,7 +253,7 @@ test("only the approved account gets access, and a failed grant write rolls back
   );
 });
 
-test("an unsigned service and a read-only URL server are refused, and a removed connection is reported", async ({
+test("an unknown service and a read-only URL server are refused, and a removed connection is reported", async ({
   browser,
   page,
 }) => {
@@ -273,7 +277,7 @@ test("an unsigned service and a read-only URL server are refused, and a removed 
       });
       expect(approved.ok).toBe(true);
       const card = page.getByRole("region", { name: "Create Nova?" });
-      await propose([{ connectorId: "github", level: "read" }]);
+      await propose([{ connectorId: "unknown", level: "read" }]);
       await expect(page.getByText("The proposal is ready.")).toBeVisible({ timeout: 20_000 });
       await expect(card).toHaveCount(0);
       expect(requests.at(-1)).toContain("signed-in connection");
@@ -305,4 +309,156 @@ test("an unsigned service and a read-only URL server are refused, and a removed 
       expect(grants).toMatchObject([{ botId, connectionId: added.connection.id, level: "write" }]);
     },
   );
+});
+
+test("the new Bot asks for sign-in immediately and gets the approved level after restart", async ({
+  browser,
+  page,
+}) => {
+  await withProposal(
+    browser,
+    page,
+    async ({ environment, owner, irisId, requests, propose, create }) => {
+      await propose([{ connectorId: "github", level: "read" }]);
+      const proposal = page.getByRole("region", { name: "Create Nova?" });
+      await expect(proposal).toContainText("GitHub Read only · Sign in after creating", {
+        timeout: 20_000,
+      });
+      const botId = await create();
+      const card = page.locator('[data-slot="connector-card"]');
+      await expect(card).toContainText("Connect GitHub for Nova?");
+      const bots = async () =>
+        listBotsResponseSchema.parse(await (await owner("/api/bots", {})).json()).bots;
+      expect((await bots()).find((bot) => bot.id === botId)?.needsYouCount).toBe(1);
+      const before = requests.length;
+      await environment.linked.restartHostDaemon();
+      await page.goto(environment.botHref(irisId), { waitUntil: "domcontentloaded" });
+      const line = page.getByRole("link", { name: /Created Nova/ });
+      await expect(line).toContainText("Needs you to sign in to GitHub", { timeout: 30_000 });
+      await line.click();
+      await expect(card).toHaveCount(1);
+      await card.getByRole("button", { name: "Connect" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("button", { name: "Use a token instead" }).click();
+      await dialog.getByLabel("Token").fill("test-github");
+      await dialog.getByRole("button", { name: /^Connect/ }).click();
+      await expect(page.locator('[data-slot="connector-card-line"]')).toContainText("Connected");
+      const { grants } = listConnectorsResponseSchema.parse(
+        await (await owner("/api/connectors/list", {})).json(),
+      );
+      expect(grants).toMatchObject([{ botId, level: "read" }]);
+      expect((await bots()).find((bot) => bot.id === botId)?.needsYouCount).toBe(0);
+      await page.goto(environment.botHref(irisId), { waitUntil: "domcontentloaded" });
+      await expect(line).toContainText("Starts when you message it");
+      expect(requests).toHaveLength(before);
+      const reconnect = await owner("/api/connectors/token/connect", {
+        connectorId: "github",
+        token: "test-reconnect",
+        botId,
+        reconnectConnectionId: grants[0]?.connectionId,
+      });
+      expect(connectConnectorTokenResponseSchema.parse(await reconnect.json()).grant).toMatchObject(
+        { botId, level: "read" },
+      );
+    },
+  );
+});
+
+test("the owner can change or decline one of several sign-ins while the provider is open", async ({
+  browser,
+  page,
+}) => {
+  await withProposal(
+    browser,
+    page,
+    async ({ environment, owner, irisId, propose, create }) => {
+      await propose([
+        { connectorId: "linear", level: "write" },
+        { connectorId: "github", level: "read" },
+      ]);
+      const proposal = page.getByRole("region", { name: "Create Nova?" });
+      await expect(proposal).toContainText("Linear Read and write · Sign in after creating", {
+        timeout: 20_000,
+      });
+      const botId = await create();
+      const card = page.locator('[data-slot="connector-card"]');
+      const popup = page.waitForEvent("popup");
+      await expect(card).toContainText("Connect Linear for Nova?");
+      await card.getByRole("button", { name: "Connect" }).click();
+      const consent = await popup;
+      const global = startConnectorOAuthResponseSchema.parse(
+        await (
+          await owner("/api/connectors/oauth/start", {
+            connectorId: "linear",
+            returnTo: environment.origin,
+          })
+        ).json(),
+      );
+      const settings = await page.context().newPage();
+      await settings.goto(global.authorizeUrl);
+      const callback = new URL(
+        await settings
+          .getByRole("link", { name: "Allow" })
+          .evaluate((link: HTMLAnchorElement) => link.href),
+      );
+      await settings.close();
+      const signedIn = await owner("/api/connectors/oauth/complete", {
+        state: global.state,
+        code: callback.searchParams.get("code"),
+        issuer: callback.searchParams.get("iss"),
+      });
+      const connectionId = completeConnectorOAuthResponseSchema.parse(await signedIn.json())
+        .connection.id;
+      expect(
+        (await owner("/api/connectors/grants/set", { botId, connectionId, level: "read" })).ok,
+      ).toBe(true);
+      await expect(card).toContainText("Connect GitHub for Nova?");
+      const late = new URL(
+        await consent
+          .getByRole("link", { name: "Allow" })
+          .evaluate((link: HTMLAnchorElement) => link.href),
+      );
+      const returned = await owner("/api/connectors/oauth/complete", {
+        state: late.searchParams.get("state"),
+        code: late.searchParams.get("code"),
+        issuer: late.searchParams.get("iss"),
+      });
+      expect(returned.ok).toBe(true);
+      await consent.close();
+      const grants = async () =>
+        listConnectorsResponseSchema.parse(await (await owner("/api/connectors/list", {})).json())
+          .grants;
+      expect(await grants()).toMatchObject([{ botId, connectionId, level: "read" }]);
+      await page.goto(environment.botHref(irisId), { waitUntil: "domcontentloaded" });
+      const line = page.getByRole("link", { name: /Created Nova/ });
+      await expect(line).toContainText("Needs you to sign in to GitHub", { timeout: 15_000 });
+      await line.click();
+      await card.getByRole("button", { name: "Not now" }).click();
+      await expect(card).toHaveCount(0);
+      await page.goto(environment.botHref(irisId), { waitUntil: "domcontentloaded" });
+      await expect(line).toContainText("Starts when you message it");
+      expect(await grants()).toMatchObject([{ botId, connectionId, level: "read" }]);
+    },
+    true,
+  );
+});
+
+test("a sign-in made in Settings can be used at the approved level", async ({ browser, page }) => {
+  await withProposal(browser, page, async ({ owner, propose, create }) => {
+    await propose([{ connectorId: "github", level: "read" }]);
+    const botId = await create();
+    const signedIn = await owner("/api/connectors/token/connect", {
+      connectorId: "github",
+      token: "test-github",
+    });
+    const connectionId = connectConnectorTokenResponseSchema.parse(await signedIn.json()).connection
+      .id;
+    const card = page.locator('[data-slot="connector-card"]');
+    await card.getByRole("button", { name: "Connect" }).click();
+    await expect(page.locator('[data-slot="connector-card-line"]')).toContainText("Connected");
+    const { grants } = listConnectorsResponseSchema.parse(
+      await (await owner("/api/connectors/list", {})).json(),
+    );
+    expect(grants).toMatchObject([{ botId, connectionId, level: "read" }]);
+  });
 });

@@ -16639,7 +16639,15 @@
         "component": "apps/web/src/ui/connector-card.tsx#ConnectorCard"
       },
       "status": "partial",
-      "fixture": "gallery:connector-card"
+      "fixture": "gallery:connector-card",
+      "exceptions": [
+        {
+          "state": { "kind": "connect", "state": "open" },
+          "what": "The connector card of a newly created Bot names the approved level and offers Connect on the phone as well.",
+          "reason": "The owner approved the level on the Bot proposal. Decision 0241 and rule T16 allow sign-in from that card.",
+          "ticket": "SIGO-1551"
+        }
+      ]
     },
     {
       "board": "BotDecisionCard",
@@ -16700,7 +16708,15 @@
         "component": "apps/mobile/src/bots/connectors/connector-card.tsx#ConnectorCard"
       },
       "status": "partial",
-      "fixture": "mobile-gallery:ConnectorCard"
+      "fixture": "mobile-gallery:ConnectorCard",
+      "exceptions": [
+        {
+          "state": { "kind": "connect", "state": "open" },
+          "what": "The connector card of a newly created Bot names the approved level and offers Connect on the phone as well.",
+          "reason": "The owner approved the level on the Bot proposal. Decision 0241 and rule T16 allow sign-in from that card.",
+          "ticket": "SIGO-1551"
+        }
+      ]
     },
     {
       "board": "BotDecisionCard",
@@ -16761,7 +16777,15 @@
         "component": "apps/mobile/src/bots/connectors/connector-card.tsx#ConnectorCard"
       },
       "status": "partial",
-      "fixture": "mobile-gallery:ConnectorCard"
+      "fixture": "mobile-gallery:ConnectorCard",
+      "exceptions": [
+        {
+          "state": { "kind": "connect", "state": "open" },
+          "what": "The connector card of a newly created Bot names the approved level and offers Connect on the phone as well.",
+          "reason": "The owner approved the level on the Bot proposal. Decision 0241 and rule T16 allow sign-in from that card.",
+          "ticket": "SIGO-1551"
+        }
+      ]
     },
     {
       "board": "BotDecisionCard",

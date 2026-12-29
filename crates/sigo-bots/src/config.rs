@@ -156,7 +156,7 @@ pub trait ConnectorsPort: Send + Sync + 'static {
         bot: &BotId,
         grant: &ProposalGrant,
         now_ms: i64,
-    ) -> Result<bool, StoreError>;
+    ) -> Result<sigo_connectors::ProposalGrantResult, StoreError>;
     /// The tools that fit a search, as text for the model.
     fn search_tools(&self, search: ToolSearch) -> BoxFuture<'_, Result<String, ConnectorsError>>;
     fn execute_tool(

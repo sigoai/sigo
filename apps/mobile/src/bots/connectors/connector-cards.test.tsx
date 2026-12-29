@@ -330,6 +330,56 @@ it("turns on what the computer is signed in to, with Read and write", async () =
   ]);
 });
 
+it("signs in to the approved service from a new Bot's card", async () => {
+  phone.openAuthSession.mockResolvedValue({
+    type: "success",
+    url: `sigo://oauth/callback#code=one-time&state=${STATE}`,
+  });
+  await open({
+    title: "Connect Linear for Iris?",
+    ask: "connect",
+    connectorId: "linear",
+    service: "Linear",
+    proposalLevel: "read",
+  });
+  expect(words()).toContain("Sign in to give Iris Read only access.");
+  await press("start");
+  await see("Connected.");
+  expect(sent("StartConnectorOAuth")).toEqual([
+    { botId: "bot_iris", connectorId: "linear", returnTo: "sigo://oauth/callback" },
+  ]);
+  expect(sent("CompleteConnectorOAuth")).toEqual([{ state: STATE, code: "one-time" }]);
+  expect(sent("SetConnectionGrant")).toEqual([]);
+});
+
+it("uses the approved level when the owner already signed in from Settings", async () => {
+  calls.mockImplementation((method, input) => {
+    if (method === "ListConnectors") {
+      return {
+        environmentId: "env",
+        catalog: [entry("github", "GitHub", ["device_code", "token"])],
+        connections: [{ ...connection("conn_gh", "github", "zio-314"), status: "active" }],
+        grants: [],
+      };
+    }
+    if (method === "SetConnectionGrant") return { grant: { ...input, updatedAt: 2 } };
+    return answer(method);
+  });
+  await open({
+    title: "Connect GitHub for Iris?",
+    ask: "connect",
+    connectorId: "github",
+    service: "GitHub",
+    proposalLevel: "read",
+  });
+  await press("start");
+  await see("Connected.");
+  expect(sent("SetConnectionGrant")).toEqual([
+    { botId: "bot_iris", connectionId: "conn_gh", level: "read" },
+  ]);
+  expect(phone.openAuthSession).not.toHaveBeenCalled();
+});
+
 it("adds no service: it says where that is done, and can be put off", async () => {
   await open(NOTION);
   expect(find("start")).toBeUndefined();
