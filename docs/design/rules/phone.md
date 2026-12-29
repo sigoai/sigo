@@ -36,5 +36,5 @@ What holds **now** on iOS, iPadOS and Android. Decisions [0234](../decisions/023
 ## Not settled
 
 - **The bars of `IOSExplainers`, `IOSConnectors`, `IOSPaywall` and the first run** still have glass circles, against T7.
-- **The layout of iPad and iPhone Duo** (T12, T22) and the settings (T9) are not confirmed by the owner yet, and the bars of iPhone Duo have not been seen on a device or in its simulator.
+- **The layout of iPad and iPhone Duo** (T12, T22) is not confirmed by the owner yet, and the bars of iPhone Duo have not been seen on a device or in its simulator.
 - **Android tablets and foldables** are not drawn.
