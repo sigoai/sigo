@@ -32,6 +32,7 @@ import {
 import { openDatabase } from "./database.ts";
 import { SyncSocketTransport } from "./sync-socket-transport.ts";
 import { adaptSyncStorage } from "./sync-store-durable-object.ts";
+import { workspaceFileArchive } from "./workspace-files.ts";
 import {
   WorkspaceStoreWithBodies,
   executeCollabTaskMutation,
@@ -92,8 +93,10 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
     const store = openDurableObjectSqliteStore(adaptSyncStorage(ctx.storage));
     this.store = store;
     this.sockets = new SyncSocketTransport(ctx, parseAttachment);
-    this.revisions = createCollabRevisionStore(store, env.CLOUD_STORAGE);
-    this.attachmentRefs = createCollabAttachmentRefStore(store, env.CLOUD_STORAGE);
+    const owner = () => this.kernel.getWorkspaceId();
+    const archive = workspaceFileArchive(env);
+    this.revisions = createCollabRevisionStore(store, env.CLOUD_STORAGE, archive, owner);
+    this.attachmentRefs = createCollabAttachmentRefStore(store, env.CLOUD_STORAGE, archive, owner);
     this.kernel = createWorkspaceStoreKernel({
       ctx,
       store,

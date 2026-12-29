@@ -1,3 +1,4 @@
+import { workspaceFileArchive } from "../../src/workspace-files.ts";
 export { WorkspaceGrants } from "../../src/api.ts";
 import { formatCollabRoomObjectName, type CollabRoomMetricEvent } from "@sigo/collab/schema";
 import { createWorkspaceDocumentsModule } from "@sigo/documents/server";
@@ -300,6 +301,7 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
             createCollabRoomsWorkspaceModule({
               collabRooms: env.COLLAB_ROOM,
               cloudStorage: env.CLOUD_STORAGE,
+              archive: workspaceFileArchive(env),
             }),
           ]
         : []),

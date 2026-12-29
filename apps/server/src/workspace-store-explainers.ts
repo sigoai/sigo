@@ -21,6 +21,7 @@ import {
   projectWorkspaceExplainerShare,
   readWorkspaceExplainerEntries,
 } from "./workspace-explainer-sharing.ts";
+import { workspaceFileArchive } from "./workspace-files.ts";
 import type { WorkspaceStoreBindings } from "./workspace-store-wiring.ts";
 
 export abstract class WorkspaceStoreWithExplainers extends DurableObject<WorkspaceStoreBindings> {
@@ -53,7 +54,13 @@ export abstract class WorkspaceStoreWithExplainers extends DurableObject<Workspa
         .first();
       if (!exists) return;
       await this.ensureReady(copy.workspaceId);
-      await retainWorkspaceExplainer(this.kernel, this.env.EXPLAINER_CONTENT, authorId, copy);
+      await retainWorkspaceExplainer(
+        this.kernel,
+        this.env.EXPLAINER_CONTENT,
+        authorId,
+        copy,
+        workspaceFileArchive(this.env),
+      );
     });
   }
 

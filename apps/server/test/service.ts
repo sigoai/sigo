@@ -247,6 +247,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
     EXPLAINER_CONTENT: options.persistRoot ? "sigo-explainers" : randomUUID(),
     EXPLAINER_PUBLIC_CONTENT: options.persistRoot ? "sigo-explainers-public" : randomUUID(),
   };
+  const archiveBucket = options.persistRoot ? "sigo-workspace-files" : randomUUID();
   const outbound = options.outbound;
   const outboundOptions = outbound && { outboundService: (request: Request) => outbound(request) };
   const sharedOptions = {
@@ -275,15 +276,19 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
         SIGO_SERVICE_ORIGIN: origin.origin,
         ...(webOrigin !== "" && { SIGO_WEB_ORIGIN: webOrigin }),
         SIGO_RELAY_ORIGIN: relayOrigin.origin,
+        ...(!options.selfHosted && !options.bundleRoot && { WORKSPACE_FILE_ENVIRONMENT: "local" }),
         BETTER_AUTH_SECRET: TEST_AUTH_SECRET,
         ...TEST_PROVIDER_BINDINGS,
         // Performance budgets measure the store as deployed, without outgoing row checks.
         ...(!options.bulkTasksHost && { SIGO_VERIFY_SYNC_CONTRACT: "1" }),
         ...options.bindings,
       },
-      ...(relayFault && {
-        serviceBindings: { RELAY_CONTROL: RELAY_CONTROL_OUTAGE },
-      }),
+      serviceBindings: {
+        RELAY_CONTROL: relayFault
+          ? RELAY_CONTROL_OUTAGE
+          : { name: RELAY, entrypoint: "RelayControl" },
+        ...(!options.bundleRoot && { WORKSPACE_FILE_ARCHIVE: "file-archive" }),
+      },
       ...outboundOptions,
     };
     if (options.selfHosted) {
@@ -363,6 +368,23 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
       workers: [
         server,
         relay,
+        ...(!options.bundleRoot
+          ? [
+              {
+                name: "file-archive",
+                compatibilityDate: "2026-02-01",
+                modules: true as const,
+                script: readFileSync(
+                  fileURLToPath(
+                    new URL("../dist/files/workspace-file-archive-worker.js", import.meta.url).href,
+                  ),
+                  "utf8",
+                ),
+                r2Buckets: { FILES: archiveBucket },
+                bindings: { ENVIRONMENT: "local" },
+              },
+            ]
+          : []),
         grantFixtureWorker,
         ...(options.bindings?.SIGO_PUBLIC_EXPLAINERS_ORIGIN
           ? [

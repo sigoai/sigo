@@ -61,6 +61,7 @@
       "browser": { "binding": "EXPLAINER_BROWSER" },
       "routes": [{ "pattern": "api.sigo.sh", "custom_domain": true }],
       "vars": {
+        "WORKSPACE_FILE_ENVIRONMENT": "production",
         "SIGO_WEB_ORIGIN": "https://sigo.sh",
         "SIGO_SERVICE_ORIGIN": "https://api.sigo.sh",
         "SIGO_RELAY_ORIGIN": "https://relay.sigo.sh",
@@ -100,6 +101,7 @@
         ],
       },
       "services": [
+        { "binding": "WORKSPACE_FILE_ARCHIVE", "service": "sigo-workspace-files" },
         { "binding": "RELAY_CONTROL", "service": "sigo-relay", "entrypoint": "RelayControl" },
       ],
     },
@@ -108,6 +110,7 @@
       "browser": { "binding": "EXPLAINER_BROWSER" },
       "routes": [{ "pattern": "api.staging.sigo.sh", "custom_domain": true }],
       "vars": {
+        "WORKSPACE_FILE_ENVIRONMENT": "staging",
         "SIGO_WEB_ORIGIN": "https://staging.sigo.sh",
         "SIGO_SERVICE_ORIGIN": "https://api.staging.sigo.sh",
         "SIGO_RELAY_ORIGIN": "https://relay.staging.sigo.sh",
@@ -144,6 +147,7 @@
         ],
       },
       "services": [
+        { "binding": "WORKSPACE_FILE_ARCHIVE", "service": "sigo-workspace-files-staging" },
         {
           "binding": "RELAY_CONTROL",
           "service": "sigo-relay-staging",

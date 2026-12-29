@@ -82,6 +82,7 @@ import {
   handleWebhookIngress,
   handleWebhookRouteAction,
 } from "./webhook-api.ts";
+import { workspaceFileArchive } from "./workspace-files.ts";
 import { handleWorkspacesApi } from "./workspaces-api.ts";
 
 // Ordered API dispatch tables binding every Service HTTP/WS route to its declared credential policy in `API_ROUTE_POLICIES`.
@@ -258,6 +259,7 @@ export const SERVICE_API_ROUTES: readonly ServiceApiRoute[] = [
         workspaceStore: env.WORKSPACE_STORE,
         collabRooms: env.COLLAB_ROOM,
         cloudStorage: env.CLOUD_STORAGE,
+        archive: workspaceFileArchive(env),
         expoAccessToken: env.EXPO_ACCESS_TOKEN,
       });
     },

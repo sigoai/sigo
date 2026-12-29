@@ -54,6 +54,7 @@ const WORKSPACE_HOME = [
   /^apps\/web\/src\/features\/explainers\/use-workspace-explainer-source-count\.ts$/,
   /^apps\/mobile\/src\/workspaces\//,
   /^apps\/server\/src\/workspaces-api(?:-.+)?\.ts$/,
+  /^apps\/server\/src\/workspace-file(?:s|-archive|-archive-worker)\.ts$/,
   /^apps\/server\/src\/workspace-explainer-(?:sharing|comments|copies)\.ts$/,
   /^apps\/server\/src\/workspace-grant(?:s|-state)\.ts$/,
   /^apps\/server\/src\/workspace-store(?:-.+)?\.ts$/,

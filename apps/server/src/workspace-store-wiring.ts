@@ -21,6 +21,7 @@ import type { SyncSocketTransport } from "./sync-socket-transport.ts";
 import { durableSyncAlarmScheduler } from "./sync-store-durable-object.ts";
 import { workspaceCopyLifecycle } from "./workspace-explainer-copies.ts";
 import { createWorkspaceExplainersModule } from "./workspace-explainer-sharing.ts";
+import { type WorkspaceFileBindings, workspaceFileArchive } from "./workspace-files.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import { workspaceSyncAdapter } from "./workspace-sync-steps.ts";
 
@@ -52,7 +53,7 @@ export function readStoreRequest(headers: Headers) {
   };
 }
 
-export interface WorkspaceStoreBindings {
+export interface WorkspaceStoreBindings extends WorkspaceFileBindings {
   WORKSPACE_GRANTS: DurableObjectNamespace<import("./workspace-grants.ts").WorkspaceGrants>;
   DB: D1Database;
   CLOUD_STORAGE?: R2Bucket;
@@ -98,12 +99,15 @@ export function defaultWorkspaceContentModules(
     }),
     createWorkspaceDocumentsModule(),
     createProjectsWorkspaceModule(),
-    createWorkspaceExplainersModule(workspaceCopyLifecycle(env.EXPLAINER_CONTENT)),
+    createWorkspaceExplainersModule(
+      workspaceCopyLifecycle(env.EXPLAINER_CONTENT, workspaceFileArchive(env)),
+    ),
     ...(env.COLLAB_ROOM
       ? [
           createCollabRoomsWorkspaceModule({
             collabRooms: env.COLLAB_ROOM,
             cloudStorage: env.CLOUD_STORAGE,
+            archive: workspaceFileArchive(env),
           }),
         ]
       : []),

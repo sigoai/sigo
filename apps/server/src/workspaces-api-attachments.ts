@@ -10,6 +10,7 @@ import { queueLateWorkspacePurge, readWorkspaceRosterSnapshot } from "@sigo/work
 
 import { bearerAuthRequest, readBearerToken } from "./account-sync-auth.ts";
 import type { Database } from "./database.ts";
+import { protectWorkspaceFile, type FileArchive } from "./workspace-files.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import {
   rateLimitedResponse,
@@ -109,6 +110,7 @@ export async function handleWorkspaceAttachmentApi(
     db: Database;
     accounts: AccountService;
     cloudStorage: R2Bucket;
+    archive?: FileArchive | undefined;
     workspaceStore?: DurableObjectNamespace<WorkspaceStore> | undefined;
   },
   cors: WebCors,
@@ -150,14 +152,6 @@ export async function handleWorkspaceAttachmentApi(
     const filename = sanitizeAttachmentFilename(request.headers.get("X-Filename") ?? "");
     const attachmentId = crypto.randomUUID();
     const r2Key = workspaceAttachmentR2Key(route.workspaceId, attachmentId);
-    await cloudStorage.put(r2Key, upload.body, {
-      httpMetadata: { contentType: upload.contentType },
-      customMetadata: { filename, uploadedBy: accountId },
-    });
-    if (await queueLateWorkspacePurge(db, route.workspaceId)) {
-      await cloudStorage.delete(r2Key);
-      return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Workspace not found."));
-    }
     if (workspaceStore) {
       await workspaceStore
         .getByName(route.workspaceId)
@@ -165,6 +159,32 @@ export async function handleWorkspaceAttachmentApi(
           attachmentId,
           r2Key,
         });
+    }
+    const stored = await cloudStorage.put(r2Key, upload.body, {
+      onlyIf: { etagDoesNotMatch: "*" },
+      httpMetadata: { contentType: upload.contentType },
+      customMetadata: { filename, uploadedBy: accountId },
+    });
+    if (!stored) throw new Error("Workspace attachment collision");
+    if (await queueLateWorkspacePurge(db, route.workspaceId)) {
+      await cloudStorage.delete(r2Key);
+      return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Workspace not found."));
+    }
+    if (deps.archive) {
+      try {
+        await protectWorkspaceFile(cloudStorage, r2Key, deps.archive);
+      } catch {
+        return cors.apply(
+          request,
+          Response.json(
+            {
+              error: "archive_unavailable",
+              message: "Could not protect this attachment. Retry the upload.",
+            },
+            { status: 503 },
+          ),
+        );
+      }
     }
 
     return cors.apply(

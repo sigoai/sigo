@@ -58,6 +58,7 @@ export async function handleWorkspacesApi(
     workspaceStore: DurableObjectNamespace<WorkspaceStore>;
     collabRooms: DurableObjectNamespace<CollabRoom>;
     cloudStorage: R2Bucket;
+    archive?: import("./workspace-files.ts").FileArchive | undefined;
     expoAccessToken?: string | undefined;
   },
 ): Promise<Response> {
@@ -98,7 +99,7 @@ export async function handleWorkspacesApi(
     return handleWorkspaceAttachmentApi(
       request,
       attachmentRoute,
-      { db, accounts, cloudStorage, workspaceStore },
+      { db, accounts, cloudStorage, workspaceStore, archive: deps.archive },
       cors,
     );
   }

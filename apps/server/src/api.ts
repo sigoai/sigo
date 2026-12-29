@@ -29,6 +29,7 @@ import { publicExplainersOrigin } from "./explainer-public-api.ts";
 import type { ApnsBindings } from "./live-activity.ts";
 import type { RelayControlPort } from "./relay-control.ts";
 import { withResourcePolicy } from "./responses.ts";
+import type { WorkspaceFileBindings } from "./workspace-files.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 
 export { API_ROUTE_POLICIES, type ApiRouteId } from "./api-route-policies.ts";
@@ -42,7 +43,8 @@ export { WorkspaceStore } from "./workspace-store.ts";
 export type { RelayControlPort } from "./relay-control.ts";
 
 /** Bindings of the API role (ADR-0040), shared by `sigo-server` and the self-host Worker. */
-export interface ApiEnv extends ApnsBindings, EmailEnv, ExplainerModerationBindings {
+export interface ApiEnv
+  extends WorkspaceFileBindings, ApnsBindings, EmailEnv, ExplainerModerationBindings {
   CLOUD_ENVIRONMENT: DurableObjectNamespace<CloudEnvironmentDO>;
   WORKSPACE_GRANTS: DurableObjectNamespace<import("./workspace-grants.ts").WorkspaceGrants>;
   WORKSPACE_STORE: DurableObjectNamespace<WorkspaceStore>;
