@@ -139,8 +139,8 @@ async fn a_restart_at_any_point_ends_in_one_turn_with_the_picture() {
         assert_eq!(messages.len(), 1, "{boundary:?}");
         assert_eq!(messages[0].attachments.len(), 1, "{boundary:?}");
         assert_eq!(paired.turns(), (1, 0), "{boundary:?}");
-        // The picture and its preview.
-        assert_eq!(paired.runtime.attachment_files(&paired.bot).len(), 2);
+        // The picture, its preview and its form for a model.
+        assert_eq!(paired.runtime.attachment_files(&paired.bot).len(), 3);
         assert_eq!(app.asked_for(&path).await, downloads, "{boundary:?}");
         paired.end().await;
     }

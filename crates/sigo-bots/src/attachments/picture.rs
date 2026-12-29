@@ -121,10 +121,10 @@ fn decode(bytes: &[u8], format: ImageFormat) -> image::ImageResult<Picture> {
     seen.apply_orientation(orientation);
     let preview = encode(
         &shrink(seen.clone(), PREVIEW_SIDE),
-        profile.clone(),
+        profile.as_deref(),
         PREVIEW_QUALITY,
     )?;
-    let for_model = encode_for_model(seen, format, profile)?;
+    let for_model = encode_for_model(seen, format, profile.as_deref())?;
     let (width, height) = if turns(orientation) {
         (height, width)
     } else {
@@ -197,16 +197,16 @@ fn scaled(value: u8, by: u8, of: u8) -> u8 {
 fn encode_for_model(
     mut image: DynamicImage,
     format: ImageFormat,
-    profile: Option<Vec<u8>>,
+    profile: Option<&[u8]>,
 ) -> image::ImageResult<Vec<u8>> {
     loop {
         if format != ImageFormat::Jpeg && !image.color().has_alpha() {
-            let exact = encode_png(&image, profile.clone())?;
+            let exact = encode_png(&image, profile)?;
             if exact.len() <= MAX_MODEL_BYTES {
                 return Ok(exact);
             }
         }
-        let bytes = encode(&image, profile.clone(), MODEL_QUALITY)?;
+        let bytes = encode(&image, profile, MODEL_QUALITY)?;
         if bytes.len() <= MAX_MODEL_BYTES {
             return Ok(bytes);
         }
@@ -220,7 +220,7 @@ fn encode_for_model(
 
 fn encode(
     image: &DynamicImage,
-    profile: Option<Vec<u8>>,
+    profile: Option<&[u8]>,
     quality: u8,
 ) -> image::ImageResult<Vec<u8>> {
     if image.color().has_alpha() {
@@ -232,7 +232,7 @@ fn encode(
     Ok(out)
 }
 
-fn encode_png(image: &DynamicImage, profile: Option<Vec<u8>>) -> image::ImageResult<Vec<u8>> {
+fn encode_png(image: &DynamicImage, profile: Option<&[u8]>) -> image::ImageResult<Vec<u8>> {
     let mut out = Vec::new();
     write(PngEncoder::new(&mut out), image, profile)?;
     Ok(out)
@@ -241,11 +241,11 @@ fn encode_png(image: &DynamicImage, profile: Option<Vec<u8>>) -> image::ImageRes
 fn write(
     mut encoder: impl ImageEncoder,
     image: &DynamicImage,
-    profile: Option<Vec<u8>>,
+    profile: Option<&[u8]>,
 ) -> image::ImageResult<()> {
     if let Some(profile) = profile {
         // Without it the colours are only a little off.
-        let _ = encoder.set_icc_profile(profile);
+        let _ = encoder.set_icc_profile(profile.to_vec());
     }
     image.write_with_encoder(encoder)
 }

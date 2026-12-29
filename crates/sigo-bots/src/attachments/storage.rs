@@ -392,22 +392,21 @@ impl Attachments {
         }
         let (files, id) = (&self.files, &attachment.id);
         let stored = files.read_attachment(bot, id, AttachmentForm::Model).await;
-        let bytes = match stored.map_err(StoreError::Io)? {
-            Some(bytes) => bytes,
-            None => {
-                let original = files
-                    .read_attachment(bot, id, AttachmentForm::Original)
-                    .await;
-                let Some(original) = original.map_err(StoreError::Io)? else {
-                    return Ok(None);
-                };
-                let bytes = self.pictures.read(&original).await?.for_model.0;
-                files
-                    .write_attachment(bot, id, AttachmentForm::Model, &bytes)
-                    .await
-                    .map_err(AttachmentError::NotSaved)?;
-                bytes
-            }
+        let bytes = if let Some(bytes) = stored.map_err(StoreError::Io)? {
+            bytes
+        } else {
+            let original = files
+                .read_attachment(bot, id, AttachmentForm::Original)
+                .await;
+            let Some(original) = original.map_err(StoreError::Io)? else {
+                return Ok(None);
+            };
+            let bytes = self.pictures.read(&original).await?.for_model.0;
+            files
+                .write_attachment(bot, id, AttachmentForm::Model, &bytes)
+                .await
+                .map_err(AttachmentError::NotSaved)?;
+            bytes
         };
         let format = ImageHeader::read(&bytes)
             .ok_or(PictureRefusal::CannotOpen)?
