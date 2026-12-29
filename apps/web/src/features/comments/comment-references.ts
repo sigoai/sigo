@@ -28,7 +28,7 @@ export interface CommentTasks {
   /** Leads to a Task, or to one of its comments. */
   readonly linkTo: (taskKey: string, commentAddress?: string) => ReturnType<typeof taskLink>;
   /** The Task that is being discussed. It is not offered. */
-  readonly currentId: string;
+  readonly currentId: string | undefined;
   readonly rows: Pick<
     SyncCollection<LinkableTask>,
     "get" | "list" | "getState" | "getInitialState" | "subscribe"
