@@ -1,5 +1,6 @@
 use super::connection_waits::REQUEST_CONNECTION;
 use super::connector_calls::{CALL_TOOL, SEARCH_TOOLS, connector_tool_specs};
+use super::conversation_tools::{NAME_CONVERSATION, READ_CONVERSATIONS, read_tool};
 use super::{
     AsyncMutex, AutomationError, BotConversationItem, BotSummary, BrainMessage, BrainToolSpec,
     DecisionCardView, McpToolCallResult, ModelToolCall, ToolCallFlow, ToolEffect,
@@ -85,6 +86,14 @@ impl TurnEngine {
         }
         if tool_name == super::reply::DECIDE_REPLY {
             return self.decide_reply(turn_id, args).await;
+        }
+        if tool_name == NAME_CONVERSATION {
+            return self
+                .name_conversation(bot_id, turn_id, args, tainted, kind)
+                .await;
+        }
+        if tool_name == READ_CONVERSATIONS {
+            return self.read_conversations(bot_id, turn_id, args, kind).await;
         }
         if tool_name == super::proposals::PROPOSE_TASK {
             return Box::pin(self.propose_task(bot_id, turn_id, args, kind)).await;
@@ -512,6 +521,7 @@ impl TurnEngine {
                 description: "Read this Bot's ten most recent Routine reports, up to 8192 characters each. Optionally filter by exact Routine name.".to_owned(),
                 parameters: serde_json::json!({"type":"object","properties":{"name":{"type":"string"}},"additionalProperties":false}),
             });
+            specs.push(read_tool());
         }
         if routine_turn && kind.is_routine() {
             specs.push(BrainToolSpec {

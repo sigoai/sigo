@@ -64,6 +64,14 @@ impl RoutinesPort for SignedWebhookRoutine {
         Box::pin(async { Ok(Vec::new()) })
     }
 
+    fn hit_conversations<'a>(
+        &'a self,
+        _bot: &'a BotId,
+        _limit: u32,
+    ) -> BoxFuture<'a, Result<Vec<sigo_routines::HitConversation>, DomainError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     fn list_routines_for_bot<'a>(
         &'a self,
         bot_id: &'a BotId,

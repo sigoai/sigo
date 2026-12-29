@@ -1,59 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import {
-  botConversationTranscriptSchema,
-  listBotConversationsResponseSchema,
-  sendBotMessageResponseSchema,
-} from "../../contexts/bots/src/contract.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 import { reporter } from "./rust-routines-fixture.ts";
-
-type Reporter = Awaited<ReturnType<typeof reporter>>;
-
-/** The calls of one Bot's owner that these specs make, each through the route of the product. */
-function conversations({ owner, botId, bot, requests }: Reporter) {
-  const send = (conversationId: string, text: string, more: object = {}) =>
-    owner(BOT_API_PATHS.message, {
-      botId,
-      conversationId,
-      text,
-      operationId: crypto.randomUUID(),
-      ...more,
-    });
-  const sent = async (response: Promise<Response>) =>
-    sendBotMessageResponseSchema.parse(await (await response).json());
-  const list = async () =>
-    listBotConversationsResponseSchema.parse(
-      await (await owner(BOT_API_PATHS.conversations, { botId })).json(),
-    ).conversations;
-  const transcript = async (conversationId: string) =>
-    botConversationTranscriptSchema.parse(
-      await (await owner(BOT_API_PATHS.conversation, { botId, conversationId })).json(),
-    );
-  const texts = async (conversationId: string) =>
-    (await transcript(conversationId)).items.map((item) => JSON.stringify(item));
-  /** Waits for the model call numbered `index` and answers it with `text`. */
-  const answer = async (index: number, text: string) => {
-    await expect.poll(() => requests.length).toBeGreaterThan(index);
-    requests[index]!.reply.send(text);
-    requests[index]!.reply.finish();
-  };
-  return {
-    main: bot.ownerConversationId,
-    /** Opens a Side conversation with its first message. The ID is made here, as a client makes it. */
-    open: (text: string, more: object = {}) => {
-      const id = `side_${crypto.randomUUID()}`;
-      return { id, response: send(id, text, { opensConversation: true, ...more }) };
-    },
-    send,
-    sent,
-    list,
-    transcript,
-    texts,
-    answer,
-  };
-}
+import { conversations } from "./rust-side-conversations-fixture.ts";
 
 test("a first message with a new ID opens a Side conversation, once however often it arrives", async () => {
   const fixture = await reporter();
@@ -218,7 +168,10 @@ test("a Side conversation uses the prompt and tools of Main, and what it remembe
         .toSorted();
     const system = (body: string) =>
       JSON.stringify(z.object({ system: z.unknown() }).parse(JSON.parse(body)).system);
-    expect(toolNames(requests[1]!.body)).toEqual(toolNames(requests[0]!.body));
+    // The first turn of a Side conversation has one tool more: the Bot may name the conversation.
+    expect(toolNames(requests[1]!.body)).toEqual(
+      [...toolNames(requests[0]!.body), "bot_name_conversation"].toSorted(),
+    );
     expect(system(requests[1]!.body)).toBe(system(requests[0]!.body));
 
     requests[1]!.reply.call("bot_update_memory", { entry: "The owner prefers teal." });
