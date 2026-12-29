@@ -63,7 +63,8 @@ const REFERENCES: CommentReferences = {
       getInitialState: () => TASKS,
       subscribe: () => () => undefined,
     },
-    statuses: [],
+    statusName: () => "In review",
+    statusGlyph: () => null,
   },
 };
 

@@ -1,32 +1,31 @@
 import type { WorkspaceOptimisticOp, WorkspaceSyncSession } from "@sigo/workspaces/client";
 import { uuidv7 } from "@sigo/workspaces/contract";
 
-import { TASK_COMMENT_REACTIONS_COLLECTION } from "../contract/task-comment-reactions.ts";
+import { COMMENT_REACTIONS_COLLECTION } from "../contract/comment-reactions.ts";
 import {
-  DELETE_TASK_COMMENT_MUTATION,
-  EDIT_TASK_COMMENT_MUTATION,
-  RESTORE_TASK_COMMENT_MUTATION,
-  TASK_COMMENTS_COLLECTION,
-  TASK_COMMENT_THREADS_COLLECTION,
-  type EditTaskCommentInput,
-  type TaskComment,
-  type TaskCommentIdInput,
-  type TaskCommentThread,
-  type TaskCommentThreadView,
-} from "../contract/task-comments.ts";
-import {
-  taskCommentThreadsCollectionDescriptor,
-  taskCommentsCollectionDescriptor,
-} from "./task-collections.ts";
-import type { TaskDiscussionThread } from "./task-discussion.ts";
+  deletedCommentConflictDataSchema,
+  type DeletedCommentConflictData,
+  DELETE_COMMENT_MUTATION,
+  EDIT_COMMENT_MUTATION,
+  RESTORE_COMMENT_MUTATION,
+  COMMENTS_COLLECTION,
+  COMMENT_THREADS_COLLECTION,
+  type EditCommentInput,
+  type CommentRow,
+  type CommentIdInput,
+  type CommentThread,
+  type CommentThreadView,
+} from "../contract/comments.ts";
+import { commentThreadsCollectionDescriptor, commentsCollectionDescriptor } from "./collections.ts";
+import type { DiscussionThread } from "./discussion.ts";
 
-export interface TaskCommentChange {
+export interface CommentChange {
   readonly mutationId: string;
   readonly confirmed: Promise<unknown>;
 }
 
 /** How an edit is named and queued, so that it can be made again after a restart. */
-export interface TaskCommentEditOptions {
+export interface CommentEditOptions {
   readonly mutationId?: string | undefined;
   /** Another start of the app may have queued it already. */
   readonly resume?: boolean | undefined;
@@ -36,10 +35,10 @@ export interface TaskCommentEditOptions {
 function change(
   session: WorkspaceSyncSession,
   type: string,
-  payload: EditTaskCommentInput | TaskCommentIdInput,
+  payload: EditCommentInput | CommentIdInput,
   optimistic: readonly WorkspaceOptimisticOp[],
-  { mutationId = uuidv7(), ...queueing }: TaskCommentEditOptions = {},
-): TaskCommentChange {
+  { mutationId = uuidv7(), ...queueing }: CommentEditOptions = {},
+): CommentChange {
   return {
     mutationId,
     confirmed: session.mutate({ mutationId, type, payload, optimistic, ...queueing }),
@@ -52,43 +51,43 @@ const drop = (collection: string, id: string): WorkspaceOptimisticOp => ({
   id,
 });
 
-/** `body` is Markdown, trimmed and within `MAX_TASK_COMMENT_LENGTH`. */
-export function editTaskCommentOptimistically(
+/** `body` is Markdown, trimmed and within `MAX_COMMENT_LENGTH`. */
+export function editCommentOptimistically(
   session: WorkspaceSyncSession,
-  { id, body }: EditTaskCommentInput,
-  options?: TaskCommentEditOptions,
-): TaskCommentChange {
+  { id, body }: EditCommentInput,
+  options?: CommentEditOptions,
+): CommentChange {
   const patch = { body, editedAt: Date.now() };
   return change(
     session,
-    EDIT_TASK_COMMENT_MUTATION,
+    EDIT_COMMENT_MUTATION,
     { id, body },
-    [{ collection: TASK_COMMENTS_COLLECTION, op: "patch", id, patch }],
+    [{ collection: COMMENTS_COLLECTION, op: "patch", id, patch }],
     options,
   );
 }
 
 /** Takes a comment away at once, and its thread with it when nothing else is said there. */
-export function deleteTaskCommentOptimistically(
+export function deleteCommentOptimistically(
   session: WorkspaceSyncSession,
-  thread: TaskCommentThreadView,
+  thread: CommentThreadView,
   id: string,
-): TaskCommentChange {
+): CommentChange {
   const othersSpeak = thread.comments.some((said) => said.id !== id && said.body !== null);
   const gone: WorkspaceOptimisticOp[] = othersSpeak
     ? [
         id === thread.id
           ? {
-              collection: TASK_COMMENTS_COLLECTION,
+              collection: COMMENTS_COLLECTION,
               op: "patch",
               id,
               patch: { body: null, deletedAt: Date.now() },
             }
-          : drop(TASK_COMMENTS_COLLECTION, id),
+          : drop(COMMENTS_COLLECTION, id),
         ...(thread.resolution?.conclusionId === id
           ? [
               {
-                collection: TASK_COMMENT_THREADS_COLLECTION,
+                collection: COMMENT_THREADS_COLLECTION,
                 op: "patch" as const,
                 id: thread.id,
                 patch: { resolution: { ...thread.resolution, conclusionId: null } },
@@ -97,54 +96,60 @@ export function deleteTaskCommentOptimistically(
           : []),
       ]
     : [
-        ...thread.comments.map((said) => drop(TASK_COMMENTS_COLLECTION, said.id)),
-        drop(TASK_COMMENT_THREADS_COLLECTION, thread.id),
+        ...thread.comments.map((said) => drop(COMMENTS_COLLECTION, said.id)),
+        drop(COMMENT_THREADS_COLLECTION, thread.id),
       ];
-  return change(session, DELETE_TASK_COMMENT_MUTATION, { id }, gone);
+  return change(session, DELETE_COMMENT_MUTATION, { id }, gone);
 }
 
 /**
  * Brings a comment and its reactions back to where they stood in `before`, the thread as it was when it was
- * deleted. Its Task has to be open.
+ * deleted. Its subject has to be open.
  */
-export function restoreTaskCommentOptimistically(
+export function restoreCommentOptimistically(
   session: WorkspaceSyncSession,
-  before: TaskDiscussionThread,
-  comment: TaskComment,
-): TaskCommentChange {
-  const { id, taskId } = before;
+  before: DiscussionThread,
+  comment: CommentRow,
+): CommentChange {
+  const { id, subject } = before;
   // Its deletion took the conclusion from the thread.
   const resolution =
     before.resolution?.conclusionId === comment.id
       ? { ...before.resolution, conclusionId: null }
       : before.resolution;
-  const thread: TaskCommentThread = { id, taskId, resolution };
-  const discussion = session.getPartition(taskId);
+  const thread: CommentThread = { id, subject, resolution };
+  const discussion = session.getPartition(subject.id);
   const first = before.comments[0];
-  const back: TaskComment[] = [];
+  const back: CommentRow[] = [];
   // Its first comment may have been deleted since, but its place comes back with any comment.
   if (
     first &&
     first.id !== comment.id &&
-    !discussion.getCollection(taskCommentsCollectionDescriptor).get(first.id)
+    !discussion.getCollection(commentsCollectionDescriptor).get(first.id)
   )
     back.push({ ...first, body: null, deletedAt: first.deletedAt ?? Date.now() });
   back.push(comment);
-  return change(session, RESTORE_TASK_COMMENT_MUTATION, { id: comment.id }, [
-    ...(discussion.getCollection(taskCommentThreadsCollectionDescriptor).get(id)
+  return change(session, RESTORE_COMMENT_MUTATION, { id: comment.id }, [
+    ...(discussion.getCollection(commentThreadsCollectionDescriptor).get(id)
       ? []
-      : [{ collection: TASK_COMMENT_THREADS_COLLECTION, op: "upsert" as const, item: thread }]),
+      : [{ collection: COMMENT_THREADS_COLLECTION, op: "upsert" as const, item: thread }]),
     ...back.map((item) => ({
-      collection: TASK_COMMENTS_COLLECTION,
+      collection: COMMENTS_COLLECTION,
       op: "upsert" as const,
       item,
     })),
     ...before.reactions
       .filter(({ commentId }) => commentId === comment.id)
       .map((item) => ({
-        collection: TASK_COMMENT_REACTIONS_COLLECTION,
+        collection: COMMENT_REACTIONS_COLLECTION,
         op: "upsert" as const,
         item,
       })),
   ]);
+}
+
+/** The same for an edit that came too late for its comment. */
+export function parseDeletedCommentConflict(error: unknown): DeletedCommentConflictData | null {
+  if (!error || typeof error !== "object" || !("data" in error)) return null;
+  return deletedCommentConflictDataSchema.safeParse(error.data).data ?? null;
 }

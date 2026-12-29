@@ -416,7 +416,7 @@ What one Workspace member or Guest wrote on a Workspace Task, always inside one 
 _Avoid_: Note, message, reply (for the first comment of a thread), Bot comment (for one a person's coding agent wrote)
 
 **Comment thread**:
-A Task comment and the replies to it, one level deep. It is open or resolved, may name one of its comments as the **conclusion**, and opens again when someone replies.
+One comment and its replies, one level deep, on a Task or anchored in a Document. It is open or resolved, may name one of its comments as the **conclusion**, and opens again when someone replies.
 _Avoid_: Conversation (which is a coding agent's), discussion, nested reply
 
 **Reaction**:
@@ -564,8 +564,12 @@ A Document, Task, or Project that mentions a given Document, listed on that Docu
 _Avoid_: Reference, inbound link
 
 **Document comment**:
-A threaded, resolvable discussion anchored to a span of text in a Document. When the anchored text is deleted, the thread stays open as `Original text removed`; it is never resolved automatically. Guests can comment.
+What one Workspace member or Guest wrote in a **Comment thread** on a Document.
 _Avoid_: Annotation, inline note, remark
+
+**Comment anchor**:
+The body range a Document thread refers to, with its starting block and quoted text. If the words disappear, the thread keeps the quote under `These words are gone:`. Removing the block moves the thread to the end until the block returns.
+_Avoid_: Mark, revision
 
 **Design**:
 A shared set of **Frames** on one Workspace that Bots generate and members review and refine. A Frame is a self-contained HTML file rendered at a fixed size in a sandbox without scripts or network. Designs and Documents are separate systems that only link to each other ([ADR-0034](./docs/adr/0034-board-docs-and-designs.md)).

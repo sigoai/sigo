@@ -219,7 +219,7 @@ fn change_name(mutation_type: &str) -> &str {
     match mutation_type {
         "tasks.create" => "New Task",
         "tasks.update" => "Task edit",
-        "tasks.comment" | "tasks.postComment" => "Task comment",
+        "tasks.comment" | "comments.post" => "Task comment",
         "documents.create" => "New Document",
         "projects.create" => "New Project",
         "projects.update" => "Project edit",

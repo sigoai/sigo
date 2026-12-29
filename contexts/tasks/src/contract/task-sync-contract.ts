@@ -1,3 +1,4 @@
+import { COMMENT_COLLECTIONS, commentMutations } from "@sigo/comments/contract";
 import type { WorkspaceSyncContractPart } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
@@ -16,31 +17,6 @@ import {
   taskBulkUpdateResultSchema,
   undoTaskBulkInputSchema,
 } from "./task-bulk.ts";
-import {
-  SET_TASK_COMMENT_REACTION_MUTATION,
-  TASK_COMMENT_REACTIONS_COLLECTION,
-  setTaskCommentReactionInputSchema,
-  taskCommentReactionSchema,
-} from "./task-comment-reactions.ts";
-import {
-  DELETE_TASK_COMMENT_MUTATION,
-  EDIT_TASK_COMMENT_MUTATION,
-  POST_TASK_COMMENT_MUTATION,
-  RESTORE_TASK_COMMENT_MUTATION,
-  SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION,
-  TASK_COMMENTS_COLLECTION,
-  TASK_COMMENT_THREADS_COLLECTION,
-  changeTaskCommentResultSchema,
-  deleteTaskCommentResultSchema,
-  editTaskCommentInputSchema,
-  postTaskCommentInputSchema,
-  postTaskCommentResultSchema,
-  taskCommentIdInputSchema,
-  setTaskCommentThreadResolutionInputSchema,
-  setTaskCommentThreadResolutionResultSchema,
-  taskCommentSchema,
-  taskCommentThreadSchema,
-} from "./task-comments.ts";
 import {
   UNDO_TASK_DISPOSITION_MUTATION,
   UPDATE_MANY_TASKS_MUTATION,
@@ -179,9 +155,7 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
     [TASKS_COLLECTION]: taskRowSchema,
     [TASK_STATUSES_COLLECTION]: taskStatusRowSchema,
     [TASK_COMPLETIONS_COLLECTION]: taskCompletionSchema,
-    [TASK_COMMENT_THREADS_COLLECTION]: taskCommentThreadSchema,
-    [TASK_COMMENTS_COLLECTION]: taskCommentSchema,
-    [TASK_COMMENT_REACTIONS_COLLECTION]: taskCommentReactionSchema,
+    ...COMMENT_COLLECTIONS,
     [TASK_FOLLOWERS_COLLECTION]: taskFollowerSchema,
     [TASK_UPDATES_COLLECTION]: taskUpdateSchema,
     [TASK_LABELS_COLLECTION]: taskLabelRowSchema,
@@ -247,42 +221,7 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
       attribution,
       result: restoreTaskResultSchema,
     },
-    [POST_TASK_COMMENT_MUTATION]: {
-      minimumRole: "guest",
-      input: postTaskCommentInputSchema,
-      attribution,
-      result: postTaskCommentResultSchema,
-    },
-    [EDIT_TASK_COMMENT_MUTATION]: {
-      minimumRole: "guest",
-      input: editTaskCommentInputSchema,
-      attribution,
-      result: changeTaskCommentResultSchema,
-    },
-    [DELETE_TASK_COMMENT_MUTATION]: {
-      minimumRole: "guest",
-      input: taskCommentIdInputSchema,
-      attribution,
-      result: deleteTaskCommentResultSchema,
-    },
-    [RESTORE_TASK_COMMENT_MUTATION]: {
-      minimumRole: "guest",
-      input: taskCommentIdInputSchema,
-      attribution,
-      result: changeTaskCommentResultSchema,
-    },
-    [SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION]: {
-      minimumRole: "guest",
-      input: setTaskCommentThreadResolutionInputSchema,
-      attribution,
-      result: setTaskCommentThreadResolutionResultSchema,
-    },
-    [SET_TASK_COMMENT_REACTION_MUTATION]: {
-      minimumRole: "guest",
-      input: setTaskCommentReactionInputSchema,
-      attribution,
-      result: z.null(),
-    },
+    ...commentMutations(attribution),
     [SET_TASK_FOLLOWING_MUTATION]: {
       minimumRole: "guest",
       input: setTaskFollowingInputSchema,

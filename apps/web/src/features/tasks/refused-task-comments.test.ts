@@ -19,7 +19,7 @@ function refusal(
   payload: unknown,
   rest: Partial<WorkspaceMutationRejection> = {},
 ): WorkspaceMutationRejection {
-  const type = "tasks.postComment";
+  const type = "comments.post";
   return { mutationId, type, payload, code: "INVALID_MUTATION", reason: "No", ...rest };
 }
 
@@ -57,9 +57,9 @@ const texts = () =>
 
 it("moves every refused text to the field it came from and lets the outbox forget it", async () => {
   const kept = keptIn(
-    refusal("m-1", { id: "a", taskId: "t-1", body: "On the Task" }),
+    refusal("m-1", { id: "a", subject: { kind: "task", id: "t-1" }, body: "On the Task" }),
     refusal("m-2", { id: "b", threadId: "c-1", body: "A reply" }),
-    refusal("m-3", { id: "c", taskId: "t-1", body: "Again on the Task" }),
+    refusal("m-3", { id: "c", subject: { kind: "task", id: "t-1" }, body: "Again on the Task" }),
     refusal("m-4", { title: "Not a comment" }, { type: "tasks.create" }),
   );
   await giveBackRefusedComments(await openTab(kept), drafts);
@@ -72,14 +72,18 @@ it("moves every refused text to the field it came from and lets the outbox forge
 });
 
 it("gives a text back once when two tabs hear of the refusal", async () => {
-  const kept = keptIn(refusal("m-1", { id: "a", taskId: "t-1", body: "Once" }));
+  const kept = keptIn(
+    refusal("m-1", { id: "a", subject: { kind: "task", id: "t-1" }, body: "Once" }),
+  );
   const tabs = await Promise.all([openTab(kept), openTab(kept)]);
   await Promise.all(tabs.map((tab) => giveBackRefusedComments(tab, drafts)));
   expect(texts()).toEqual({ "task:t-1": "Once" });
 });
 
 it("writes nothing for a person who has just signed out", async () => {
-  const kept = keptIn(refusal("m-1", { id: "a", taskId: "t-1", body: "Private" }));
+  const kept = keptIn(
+    refusal("m-1", { id: "a", subject: { kind: "task", id: "t-1" }, body: "Private" }),
+  );
   const tab = await openTab(kept);
   const move = giveBackRefusedComments(tab, drafts);
   tab.close();
@@ -98,8 +102,8 @@ it("knows the Task of a reply that was refused because the Task is deleted", () 
 
 it("gives a refused edit back to the comment, and names the Task when the comment is gone", async () => {
   const edit = (mutationId: string, id: string, rest = {}) =>
-    refusal(mutationId, { id, body: `Edit of ${id}` }, { type: "tasks.editComment", ...rest });
-  const data = { reason: "comment_deleted", taskId: "t-1" };
+    refusal(mutationId, { id, body: `Edit of ${id}` }, { type: "comments.edit", ...rest });
+  const data = { reason: "comment_deleted", subject: { kind: "task", id: "t-1" } };
   const kept = keptIn(edit("m-1", "c-1"), edit("m-2", "gone", { code: "CONFLICT", data }));
   await giveBackRefusedComments(await openTab(kept), drafts);
   expect(kept.size).toBe(0);

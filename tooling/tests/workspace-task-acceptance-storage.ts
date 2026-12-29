@@ -98,7 +98,7 @@ export async function measureStoredReplica(
       if (chunk === undefined) break;
       deferredBytes += bytes(chunk);
       const items = field(chunk, "items");
-      if (field(chunk, "collection") === "task_comments" && Array.isArray(items))
+      if (field(chunk, "collection") === "comments" && Array.isArray(items))
         comments += items.length;
     }
     const snapshot = field(await read("state"), "snapshot");

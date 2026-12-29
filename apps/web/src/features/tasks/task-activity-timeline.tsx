@@ -1,8 +1,7 @@
-import {
-  setTaskCommentReactionOptimistically,
-  setTaskFollowingOptimistically,
-} from "@sigo/tasks/client";
-import type { TaskComment, TaskActivityEntry, TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
+import { setCommentReactionOptimistically } from "@sigo/comments/client";
+import type { CommentRow } from "@sigo/comments/contract";
+import { setTaskFollowingOptimistically } from "@sigo/tasks/client";
+import type { TaskActivityEntry, TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
 import { useTaskDiscussion, useTaskFollowers } from "@sigo/tasks/headless";
 import { useRef } from "react";
 
@@ -91,10 +90,10 @@ export function TaskActivityTimeline({
     sendTaskComment(session, commentDrafts, author, commentDrafts.send(target, task.id, body));
   }
 
-  function react({ id, taskId }: TaskComment, emoji: string, reacted: boolean) {
+  function react({ id, subject }: CommentRow, emoji: string, reacted: boolean) {
     if (currentAccountId === null) return;
-    const sent = setTaskCommentReactionOptimistically(session, {
-      taskId,
+    const sent = setCommentReactionOptimistically(session, {
+      subject,
       commentId: id,
       emoji,
       reacted,

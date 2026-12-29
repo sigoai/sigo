@@ -1,10 +1,11 @@
+import { recordCommentMentions } from "@sigo/comments/server";
 import { openNodeSqliteStore } from "@sigo/sqlite-store";
 import { WorkspaceStoreKernel, type WorkspaceContentModule } from "@sigo/workspaces/server";
 import { expect, it, onTestFinished } from "vitest";
 
 import { LIST_TASK_EVENTS_QUERY, listTaskEventsResultSchema } from "./contract.ts";
 import { createTasksWorkspaceModule } from "./server.ts";
-import { recordTaskCommentMentions } from "./server/task-comment-mentions.ts";
+import { taskCommentSubjects } from "./server/task-comment-subject.ts";
 
 // Members and Tasks that a comment names (ADR-0112, decision 0215).
 
@@ -23,7 +24,7 @@ const probe: WorkspaceContentModule = {
       const comment = {
         id,
         body,
-        taskId: "click",
+        subject: { kind: "task" as const, id: "click" },
         threadId: id,
         authorId: "leen",
         authorName: null,
@@ -32,7 +33,10 @@ const probe: WorkspaceContentModule = {
         editedAt: null,
         deletedAt: null,
       };
-      newlyNamed.push(recordTaskCommentMentions(ctx, comment).memberIds);
+      newlyNamed.push(
+        recordCommentMentions({ ...ctx, subjects: taskCommentSubjects, via: null }, comment)
+          .memberIds,
+      );
       return {};
     },
   },
@@ -92,9 +96,13 @@ const inClick = (commentId: string, threadId = commentId) => ({
 
 it("says in a linked Task where it is mentioned, once for each comment", async () => {
   const f = await openWorkspace();
-  await f.send("tasks.postComment", { id: "a", taskId: "click", body: `${REFUND} and ${REFUND}` });
-  await f.send("tasks.postComment", { id: "b", threadId: "a", body: `Yes, ${REFUND}.` }, "sam");
-  await f.send("tasks.editComment", { id: "a", body: `Only ${REFUND}` });
+  await f.send("comments.post", {
+    id: "a",
+    subject: { kind: "task", id: "click" },
+    body: `${REFUND} and ${REFUND}`,
+  });
+  await f.send("comments.post", { id: "b", threadId: "a", body: `Yes, ${REFUND}.` }, "sam");
+  await f.send("comments.edit", { id: "a", body: `Only ${REFUND}` });
 
   expect(await f.mentions("refund")).toEqual([
     { by: "leen", payload: inClick("a") },
@@ -106,7 +114,7 @@ it("says in a linked Task where it is mentioned, once for each comment", async (
 it("does not count the Task itself, code, or a Task that is not there", async () => {
   const f = await openWorkspace();
   const body = `[PAY-1](sigo://task/click) \`${REFUND}\` [PAY-9](sigo://task/nothing)`;
-  await f.send("tasks.postComment", { id: "a", taskId: "click", body });
+  await f.send("comments.post", { id: "a", subject: { kind: "task", id: "click" }, body });
 
   expect(await f.mentions("click")).toEqual([]);
   expect(await f.mentions("refund")).toEqual([]);
@@ -114,17 +122,17 @@ it("does not count the Task itself, code, or a Task that is not there", async ()
 
 it("takes the line away with the mention, the comment, or its Task, and brings it back", async () => {
   const f = await openWorkspace();
-  await f.send("tasks.postComment", { id: "a", taskId: "click", body: REFUND });
+  await f.send("comments.post", { id: "a", subject: { kind: "task", id: "click" }, body: REFUND });
   const line = [{ by: "leen", payload: inClick("a") }];
 
-  await f.send("tasks.editComment", { id: "a", body: "Nothing" });
+  await f.send("comments.edit", { id: "a", body: "Nothing" });
   expect(await f.mentions("refund")).toEqual([]);
-  await f.send("tasks.editComment", { id: "a", body: REFUND });
+  await f.send("comments.edit", { id: "a", body: REFUND });
   expect(await f.mentions("refund")).toEqual(line);
 
-  await f.send("tasks.deleteComment", { id: "a" });
+  await f.send("comments.delete", { id: "a" });
   expect(await f.mentions("refund")).toEqual([]);
-  await f.send("tasks.restoreComment", { id: "a" });
+  await f.send("comments.restore", { id: "a" });
   expect(await f.mentions("refund")).toEqual(line);
 
   await f.send("tasks.delete", { id: "click" });
@@ -134,20 +142,24 @@ it("takes the line away with the mention, the comment, or its Task, and brings i
 it("tells the replicas of the linked Task, whose page reads its Activity again", async () => {
   const f = await openWorkspace();
   const { seq } = await f.pull(0);
-  await f.send("tasks.postComment", { id: "a", taskId: "click", body: REFUND });
+  await f.send("comments.post", { id: "a", subject: { kind: "task", id: "click" }, body: REFUND });
   const news = await f.pull(seq);
   if (news.mode !== "delta") throw new Error("Expected a delta.");
 
   expect(news.changes.map(({ collection, entityId }) => `${collection}:${entityId}`)).toEqual([
-    "task_comment_threads:a",
-    "task_comments:a",
+    "comment_threads:a",
+    "comments:a",
     "tasks:refund",
   ]);
 });
 
 it("tells the people that an edit names for the first time from those it named before", async () => {
   const f = await openWorkspace();
-  await f.send("tasks.postComment", { id: "a", taskId: "click", body: `${MEI} look` });
+  await f.send("comments.post", {
+    id: "a",
+    subject: { kind: "task", id: "click" },
+    body: `${MEI} look`,
+  });
   const stranger = "[@Noor](sigo://member/noor)";
   for (const body of [`${MEI} and ${LEEN} ${stranger}`, "Nobody", `${MEI} ${LEEN}`])
     await f.send("probe.name", { id: "a", body });

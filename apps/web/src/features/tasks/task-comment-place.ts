@@ -1,7 +1,7 @@
 import {
-  taskCommentThreadsCollectionDescriptor,
-  taskCommentsCollectionDescriptor,
-} from "@sigo/tasks/client";
+  commentThreadsCollectionDescriptor,
+  commentsCollectionDescriptor,
+} from "@sigo/comments/client";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
 
 import { readDraftTarget } from "./task-comment-drafts.ts";
@@ -16,8 +16,8 @@ export async function taskOfCommentTarget(
     case "task":
       return id;
     case "thread":
-      return session.findPartition(taskCommentThreadsCollectionDescriptor, id);
+      return session.findPartition(commentThreadsCollectionDescriptor, id);
     case "comment":
-      return session.findPartition(taskCommentsCollectionDescriptor, id);
+      return session.findPartition(commentsCollectionDescriptor, id);
   }
 }

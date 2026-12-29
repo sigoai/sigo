@@ -1,5 +1,5 @@
+import type { CommentRow } from "@sigo/comments/contract";
 import { useShallow, useStore } from "@sigo/state/react";
-import type { TaskComment } from "@sigo/tasks/contract";
 import { useState } from "react";
 
 import { sendTaskComment } from "./send-task-comment.ts";
@@ -13,7 +13,7 @@ export interface TaskCommentEditing {
   open(id: string): void;
   /** Closes the edit and forgets its draft. */
   close(id: string): void;
-  save(comment: TaskComment, markdown: string): void;
+  save(comment: CommentRow, markdown: string): void;
 }
 
 /** An edit is open from the menu until it is saved or canceled, and again wherever its draft is. */

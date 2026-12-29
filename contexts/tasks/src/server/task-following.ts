@@ -4,7 +4,7 @@ import {
   setTaskFollowingInputSchema,
   type SetTaskFollowingResult,
 } from "../contract/task-followers.ts";
-import { requireLiveTask } from "./task-comment-store.ts";
+import { requireLiveTask } from "./task-comment-subject.ts";
 import { dropFollower, emitFollower, toFollower } from "./task-followers.ts";
 
 /** Follows a Task or stops, because a person says so. It wins over every reason that `followTask` has. */

@@ -1,20 +1,22 @@
+import {
+  COMMENTS_COLLECTION,
+  COMMENT_REACTIONS_COLLECTION,
+  COMMENT_THREADS_COLLECTION,
+  type CommentRow,
+  type CommentReaction,
+  type CommentThread,
+} from "@sigo/comments/contract";
 import { TASK_SYNC_COLLECTIONS, tasksCollectionDescriptor } from "@sigo/tasks/client";
 import {
   DEFAULT_TASK_STATUSES,
   TASKS_COLLECTION,
   TASK_STATUSES_COLLECTION,
-  TASK_COMMENTS_COLLECTION,
-  TASK_COMMENT_REACTIONS_COLLECTION,
-  TASK_COMMENT_THREADS_COLLECTION,
   TASK_COMPLETIONS_COLLECTION,
   TASK_FOLLOWERS_COLLECTION,
   TASK_LABELS_COLLECTION,
   TASK_LABEL_GROUPS_COLLECTION,
   TASK_UPDATES_COLLECTION,
   TASK_VIEWS_COLLECTION,
-  type TaskComment,
-  type TaskCommentReaction,
-  type TaskCommentThread,
   type TaskLabelRow,
   type TaskRow,
   type TaskStatusRow,
@@ -154,10 +156,10 @@ export function makeTask(
 
 /** A comment by Mei that opens a thread. Give it a `threadId` to make it a reply. */
 export function makeComment(
-  overrides: Partial<TaskComment> & { readonly id: string; readonly body: string },
-): TaskComment {
+  overrides: Partial<CommentRow> & { readonly id: string; readonly body: string },
+): CommentRow {
   return {
-    taskId: "t-1",
+    subject: { kind: "task", id: "t-1" },
     threadId: overrides.id,
     authorId: "acc-mei",
     authorName: "Mei",
@@ -198,10 +200,10 @@ export function makeUpdate(
 export async function createSeededSession(options: {
   readonly tasks: readonly TaskRow[];
   /** Said about the first Task. */
-  readonly comments?: readonly TaskComment[];
+  readonly comments?: readonly CommentRow[];
   /** How threads were resolved, by their id. The others are open. */
-  readonly resolutions?: Readonly<Record<string, TaskCommentThread["resolution"]>>;
-  readonly reactions?: readonly TaskCommentReaction[];
+  readonly resolutions?: Readonly<Record<string, CommentThread["resolution"]>>;
+  readonly reactions?: readonly CommentReaction[];
   /** Account ids of who follows the first Task. */
   readonly followers?: readonly string[];
   readonly labels?: readonly TaskLabelRow[];
@@ -240,16 +242,16 @@ export async function createSeededSession(options: {
           [TASK_LABEL_GROUPS_COLLECTION]: [],
           [TASK_VIEWS_COLLECTION]: options.views ?? [],
           [TASK_UPDATES_COLLECTION]: options.updates ?? [],
-          [TASK_COMMENT_THREADS_COLLECTION]: (options.comments ?? [])
+          [COMMENT_THREADS_COLLECTION]: (options.comments ?? [])
             .filter(({ id, threadId }) => id === threadId)
             .map(({ id }) => ({
               id,
-              taskId: options.tasks[0]?.id,
+              subject: { kind: "task", id: options.tasks[0]?.id },
               resolution: options.resolutions?.[id] ?? null,
             })),
-          [TASK_COMMENT_REACTIONS_COLLECTION]: options.reactions ?? [],
-          [TASK_COMMENTS_COLLECTION]: (options.comments ?? []).map((comment) =>
-            Object.assign(comment, { taskId: options.tasks[0]?.id }),
+          [COMMENT_REACTIONS_COLLECTION]: options.reactions ?? [],
+          [COMMENTS_COLLECTION]: (options.comments ?? []).map((comment) =>
+            Object.assign(comment, { subject: { kind: "task", id: options.tasks[0]?.id } }),
           ),
           [TASK_FOLLOWERS_COLLECTION]: (options.followers ?? []).map((accountId) => {
             const taskId = options.tasks[0]?.id ?? "";
@@ -264,7 +266,7 @@ export async function createSeededSession(options: {
     outbox: {
       enqueue: async (input) => {
         // A View change, a comment, a follow or a reading stays pending, which keeps showing it as the person made it.
-        if (/^taskViews\.|Comment|setFollowing|UpdatesRead/.test(input.type))
+        if (/^taskViews\.|^comments\.|setFollowing|UpdatesRead/.test(input.type))
           return new Promise(() => undefined);
         const rawPayload =
           input.payload && typeof input.payload === "object"

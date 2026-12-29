@@ -1,3 +1,4 @@
+import { readDiscussion } from "@sigo/comments/server";
 import {
   WorkspaceStoreError,
   readActiveProject,
@@ -20,8 +21,7 @@ import {
   type TaskContext,
   type TaskEvent,
 } from "../contract.ts";
-import { readTaskMentionEvents } from "./task-comment-mentions.ts";
-import { readTaskDiscussion } from "./task-comment-store.ts";
+import { readTaskMentionEvents } from "./task-mention-events.ts";
 import { buildDeletedTaskInfo, projectForTask } from "./task-store-records.ts";
 import {
   TASK_SELECT_COLUMNS,
@@ -142,7 +142,7 @@ export function handleGetTaskContextQuery(
   return {
     task: toTaskRow(record, ctx.workspaceKey, projectId),
     status: readStatusById(ctx.store, record.status_id),
-    commentThreads: readTaskDiscussion(ctx.store, record.id),
+    commentThreads: readDiscussion(ctx.store, { kind: "task", id: record.id }),
     project: taskProjectContext(
       projectId === null ? null : readActiveProject(ctx.store, projectId),
     ),

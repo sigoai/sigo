@@ -1,3 +1,4 @@
+import { createDiscussion, type DiscussionState } from "@sigo/comments/client";
 import { useStore } from "@sigo/state/react";
 import {
   useWorkspaceSyncCollection,
@@ -7,13 +8,11 @@ import {
 import { useMemo } from "react";
 
 import {
-  createTaskDiscussion,
   createTaskFollowers,
   taskStatusesCollectionDescriptor,
   taskUpdatesCollectionDescriptor,
   taskViewsCollectionDescriptor,
   tasksCollectionDescriptor,
-  type TaskDiscussionState,
   type TaskFollowersState,
 } from "../client.ts";
 import {
@@ -93,11 +92,8 @@ export function useWorkspaceTaskStatuses(
  * What was said about one Task, oldest thread first. The Task is open for as long as this is used, and a
  * thread that did not change stays the same object.
  */
-export function useTaskDiscussion(
-  session: WorkspaceSyncSession,
-  taskId: string,
-): TaskDiscussionState {
-  const discussion = useMemo(() => createTaskDiscussion(session, taskId), [session, taskId]);
+export function useTaskDiscussion(session: WorkspaceSyncSession, taskId: string): DiscussionState {
+  const discussion = useMemo(() => createDiscussion(session, taskId), [session, taskId]);
   return useStore(discussion, (state) => state);
 }
 

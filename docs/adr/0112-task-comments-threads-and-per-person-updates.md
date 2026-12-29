@@ -65,7 +65,7 @@ Task comments exist in half. `WorkspaceStore` keeps a flat `task_comments` table
 
 ### No shared comment domain yet (P3)
 
-Tasks, Documents and Explainers share the composer, the comment body and the author line. They do not share tables or mutations: a Document thread is anchored in a Yjs body and an Explainer thread in a version. If the Document comments of ADR-0069 repeat the thread rules unchanged, that is the third use and the time to extract them.
+[ADR-0122](./0122-comment-subjects-and-document-anchors.md) supersedes this decision. The Document design repeats the thread rules. Tasks and Documents now share the comments context. Documents own anchors and Explainers retain version-specific threads.
 
 ### Contract
 

@@ -60,11 +60,11 @@ async function openWorkspace() {
     return kernel.executeMutation({
       accountId,
       mutationId: crypto.randomUUID(),
-      type: `tasks.${type}`,
+      type,
       payload,
     });
   };
-  for (const id of ["task", "other"]) await send("ada", "create", { id, title: `Pay ${id}` });
+  for (const id of ["task", "other"]) await send("ada", "tasks.create", { id, title: `Pay ${id}` });
   return {
     kernel,
     published,
@@ -85,11 +85,19 @@ async function openWorkspace() {
 
 it("publishes a mention after the comment is posted, and nothing for other news", async () => {
   const w = await openWorkspace();
-  await w.send("bea", "postComment", { id: "plain", taskId: "task", body: "Any news?" });
-  await w.send("bea", "update", { id: "task", statusId: "status_in_progress" });
+  await w.send("bea", "comments.post", {
+    id: "plain",
+    subject: { kind: "task", id: "task" },
+    body: "Any news?",
+  });
+  await w.send("bea", "tasks.update", { id: "task", statusId: "status_in_progress" });
   await w.ring();
   expect(w.writes()).toBe(0);
-  await w.send("bea", "postComment", { id: "you", taskId: "task", body: `${NAMES_ADA} so?` });
+  await w.send("bea", "comments.post", {
+    id: "you",
+    subject: { kind: "task", id: "task" },
+    body: `${NAMES_ADA} so?`,
+  });
   expect(w.published.size).toBe(0);
   await w.ring();
   expect(w.published.get("ada")).toEqual({
@@ -107,36 +115,65 @@ it("publishes a mention after the comment is posted, and nothing for other news"
 
 it("publishes what the coding agent of a person writes to them, and not what they write themselves", async () => {
   const w = await openWorkspace();
-  await w.send("ada", "postComment", { id: "self", taskId: "task", body: NAMES_ADA });
+  await w.send("ada", "comments.post", {
+    id: "self",
+    subject: { kind: "task", id: "task" },
+    body: NAMES_ADA,
+  });
   await w.ring();
   expect(w.published.get("ada")).toBeUndefined();
   const body = `${NAMES_ADA} it works`;
-  await w.send("ada", "postComment", { id: "agent", taskId: "task", body, via: "Codex" });
+  await w.send("ada", "comments.post", {
+    id: "agent",
+    subject: { kind: "task", id: "task" },
+    body,
+    via: "Codex",
+  });
   await w.ring();
   expect(w.published.get("ada")).toMatchObject({ actorId: "ada", via: "Codex" });
 });
 
 it("publishes the Task that waits longest, and the next one when the first is read", async () => {
   const w = await openWorkspace();
-  await w.send("bea", "postComment", { id: "a", taskId: "task", body: NAMES_ADA });
-  await w.send("bea", "postComment", { id: "b", taskId: "other", body: NAMES_ADA });
-  await w.send("bea", "postComment", { id: "c", taskId: "task", body: `${NAMES_ADA} hello?` });
+  await w.send("bea", "comments.post", {
+    id: "a",
+    subject: { kind: "task", id: "task" },
+    body: NAMES_ADA,
+  });
+  await w.send("bea", "comments.post", {
+    id: "b",
+    subject: { kind: "task", id: "other" },
+    body: NAMES_ADA,
+  });
+  await w.send("bea", "comments.post", {
+    id: "c",
+    subject: { kind: "task", id: "task" },
+    body: `${NAMES_ADA} hello?`,
+  });
   await w.ring();
   expect(w.published.get("ada")).toMatchObject({ commentId: "c", since: 4_000, at: 6_000 });
-  await w.send("ada", "markUpdatesRead", { taskIds: ["task"], through: 100 });
+  await w.send("ada", "tasks.markUpdatesRead", { taskIds: ["task"], through: 100 });
   await w.ring();
   expect(w.published.get("ada")).toMatchObject({ commentId: "b" });
-  await w.send("ada", "postComment", { id: "d", threadId: "b", body: "Yes" });
+  await w.send("ada", "comments.post", { id: "d", threadId: "b", body: "Yes" });
   await w.ring();
   expect(w.published.get("ada")).toBeNull();
 });
 
 it.each([
-  ["the comment is deleted", ["deleteComment", { id: "you" }], ["restoreComment", { id: "you" }]],
-  ["the Task is deleted", ["delete", { id: "task" }], ["restore", { id: "task" }]],
+  [
+    "the comment is deleted",
+    ["comments.delete", { id: "you" }],
+    ["comments.restore", { id: "you" }],
+  ],
+  ["the Task is deleted", ["tasks.delete", { id: "task" }], ["tasks.restore", { id: "task" }]],
 ] as const)("takes a mention back when %s, and gives it back with it", async (_, gone, back) => {
   const w = await openWorkspace();
-  await w.send("bea", "postComment", { id: "you", taskId: "task", body: `${NAMES_ADA} secret` });
+  await w.send("bea", "comments.post", {
+    id: "you",
+    subject: { kind: "task", id: "task" },
+    body: `${NAMES_ADA} secret`,
+  });
   await w.ring();
   await w.send("bea", ...gone);
   await w.ring();
@@ -148,14 +185,18 @@ it.each([
 
 it("follows an edit of the comment and of the title of its Task", async () => {
   const w = await openWorkspace();
-  await w.send("bea", "postComment", { id: "you", taskId: "task", body: `${NAMES_ADA} secret` });
-  await w.send("bea", "editComment", { id: "you", body: `${NAMES_ADA} better` });
+  await w.send("bea", "comments.post", {
+    id: "you",
+    subject: { kind: "task", id: "task" },
+    body: `${NAMES_ADA} secret`,
+  });
+  await w.send("bea", "comments.edit", { id: "you", body: `${NAMES_ADA} better` });
   await w.ring();
   expect(w.published.get("ada")).toMatchObject({ excerpt: "@Ada better" });
-  await w.send("bea", "update", { id: "task", title: "Pay everyone" });
+  await w.send("bea", "tasks.update", { id: "task", title: "Pay everyone" });
   await w.ring();
   expect(w.published.get("ada")).toMatchObject({ taskTitle: "Pay everyone" });
-  await w.send("bea", "editComment", { id: "you", body: "Never mind" });
+  await w.send("bea", "comments.edit", { id: "you", body: "Never mind" });
   await w.ring();
   expect(w.published.get("ada")).toBeNull();
 });
@@ -163,10 +204,14 @@ it("follows an edit of the comment and of the title of its Task", async () => {
 it("publishes again until it works, while comments go on", async () => {
   const w = await openWorkspace();
   w.publishWith(() => Promise.reject(new Error("D1 is away")));
-  const posted = await w.send("bea", "postComment", { id: "a", taskId: "task", body: NAMES_ADA });
+  const posted = await w.send("bea", "comments.post", {
+    id: "a",
+    subject: { kind: "task", id: "task" },
+    body: NAMES_ADA,
+  });
   expect(posted.result).toMatchObject({ comment: { id: "a" } });
   await w.ring();
-  await w.send("bea", "postComment", { id: "b", threadId: "a", body: `${NAMES_ADA} there?` });
+  await w.send("bea", "comments.post", { id: "b", threadId: "a", body: `${NAMES_ADA} there?` });
   await w.ring();
   expect(w.writes()).toBe(2);
   // The store knows all the time.
@@ -185,10 +230,14 @@ it("publishes what changed while it was writing", async () => {
   const w = await openWorkspace();
   w.publishWith(async (...input) => {
     w.publishWith(undefined);
-    await w.send("ada", "markUpdatesRead", { taskIds: ["task"], through: 100 });
+    await w.send("ada", "tasks.markUpdatesRead", { taskIds: ["task"], through: 100 });
     await w.publishAsNow(...input);
   });
-  await w.send("bea", "postComment", { id: "a", taskId: "task", body: NAMES_ADA });
+  await w.send("bea", "comments.post", {
+    id: "a",
+    subject: { kind: "task", id: "task" },
+    body: NAMES_ADA,
+  });
   await w.ring();
   expect(w.published.get("ada")).toMatchObject({ commentId: "a" });
   await w.ring();
@@ -197,7 +246,11 @@ it("publishes what changed while it was writing", async () => {
 
 it("publishes nothing about a person who left, and everything again when a Workspace is restored", async () => {
   const w = await openWorkspace();
-  await w.send("bea", "postComment", { id: "a", taskId: "task", body: NAMES_ADA });
+  await w.send("bea", "comments.post", {
+    id: "a",
+    subject: { kind: "task", id: "task" },
+    body: NAMES_ADA,
+  });
   await w.ring();
   w.published.clear();
   await w.roster(2_000);

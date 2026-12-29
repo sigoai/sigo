@@ -1,9 +1,11 @@
+import { parseDeletedCommentConflict } from "@sigo/comments/client";
 import {
-  parseDeletedTaskCommentConflict,
-  parseDeletedTaskConflict,
-  tasksCollectionDescriptor,
-} from "@sigo/tasks/client";
-import { EDIT_TASK_COMMENT_MUTATION, POST_TASK_COMMENT_MUTATION } from "@sigo/tasks/contract";
+  DELETE_COMMENT_MUTATION,
+  RESTORE_COMMENT_MUTATION,
+  EDIT_COMMENT_MUTATION,
+  POST_COMMENT_MUTATION,
+} from "@sigo/comments/contract";
+import { parseDeletedTaskConflict, tasksCollectionDescriptor } from "@sigo/tasks/client";
 import {
   isOutdatedWorkspaceChange,
   type WorkspaceMutationRejection,
@@ -27,29 +29,32 @@ import type { TaskToastNotice } from "./workspace-tasks-sync-helpers.ts";
 
 /** Changes that carry text from a comment field. The outbox does not drop them when they are refused. */
 export const TASK_COMMENT_TEXT_MUTATIONS: ReadonlySet<string> = new Set([
-  POST_TASK_COMMENT_MUTATION,
-  EDIT_TASK_COMMENT_MUTATION,
+  POST_COMMENT_MUTATION,
+  EDIT_COMMENT_MUTATION,
 ]);
 
 // Loose, because an older or newer version of Sigo may have written it.
 const postedSchema = z.union([
-  z.object({ taskId: z.string().min(1), body: z.string().min(1) }),
+  z.object({
+    subject: z.object({ kind: z.literal("task"), id: z.string().min(1) }),
+    body: z.string().min(1),
+  }),
   z.object({ threadId: z.string().min(1), body: z.string().min(1) }),
 ]);
 const editedSchema = z.object({ id: z.string().min(1), body: z.string().min(1) });
 
 /** What was written, and the field it came from. */
 function writtenIn({ type, payload }: WorkspaceMutationRejection) {
-  if (type === EDIT_TASK_COMMENT_MUTATION) {
+  if (type === EDIT_COMMENT_MUTATION) {
     const edited = editedSchema.safeParse(payload).data;
     return edited && { target: `comment:${edited.id}` as const, text: edited.body };
   }
-  if (type !== POST_TASK_COMMENT_MUTATION) return undefined;
+  if (type !== POST_COMMENT_MUTATION) return undefined;
   const posted = postedSchema.safeParse(payload).data;
   if (!posted) return undefined;
   return "threadId" in posted
     ? { target: `thread:${posted.threadId}` as const, text: posted.body }
-    : { target: `task:${posted.taskId}` as const, text: posted.body };
+    : { target: `task:${posted.subject.id}` as const, text: posted.body };
 }
 
 const STILL_HERE = "Your text is still here.";
@@ -62,7 +67,7 @@ function problemOf(rejection: WorkspaceMutationRejection, target: TaskCommentDra
   const why = () => {
     if (isOutdatedWorkspaceChange(rejection)) return "It was written before Sigo was updated.";
     if (parseDeletedTaskConflict(rejection)) return "The Task was deleted.";
-    if (parseDeletedTaskCommentConflict(rejection)) return "The comment was deleted.";
+    if (parseDeletedCommentConflict(rejection)) return "The comment was deleted.";
     if (rejection.code === "NOT_FOUND" && isEdit) return "This comment no longer exists.";
     if (rejection.code === "NOT_FOUND")
       return kind === "thread"
@@ -91,11 +96,16 @@ export function refusedTaskComment(
   if (!written) return null;
   const { target } = written;
   const { kind, id } = readDraftTarget(target);
-  const gone = parseDeletedTaskConflict(rejection) ?? parseDeletedTaskCommentConflict(rejection);
+  const gone = parseDeletedTaskConflict(rejection) ?? parseDeletedCommentConflict(rejection);
   return {
     ...written,
     mutationId: rejection.mutationId,
-    taskId: kind === "task" ? id : (gone?.taskId ?? null),
+    taskId:
+      kind === "task"
+        ? id
+        : gone?.reason === "comment_deleted"
+          ? gone.subject.id
+          : (gone?.taskId ?? null),
     problem: problemOf(rejection, target),
   };
 }
@@ -155,7 +165,7 @@ function noticeOf(
   const deleted = parseDeletedTaskConflict(rejection);
   const place = () => {
     if (deleted) return `${deleted.identifier} was deleted by ${deleted.deletedByName}.`;
-    if (parseDeletedTaskCommentConflict(rejection)) return "The comment was deleted.";
+    if (parseDeletedCommentConflict(rejection)) return "The comment was deleted.";
     if (comment.taskId !== null) return null;
     return isEdit ? "The comment is not here any more." : "The discussion is not here any more.";
   };
@@ -239,3 +249,10 @@ export function useRefusedTaskComments(
     };
   }, [session]);
 }
+
+/** The Service says what happened to the comment, and Guests may send these. */
+export const COMMENT_CHANGES: ReadonlySet<string> = new Set([
+  EDIT_COMMENT_MUTATION,
+  DELETE_COMMENT_MUTATION,
+  RESTORE_COMMENT_MUTATION,
+]);

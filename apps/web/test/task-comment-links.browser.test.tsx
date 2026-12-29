@@ -1,8 +1,8 @@
 import {
-  taskCommentThreadsCollectionDescriptor,
-  taskCommentsCollectionDescriptor,
-} from "@sigo/tasks/client";
-import type { TaskComment } from "@sigo/tasks/contract";
+  commentThreadsCollectionDescriptor,
+  commentsCollectionDescriptor,
+} from "@sigo/comments/client";
+import type { CommentRow } from "@sigo/comments/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
@@ -57,19 +57,19 @@ function isOnScreen(element: Element) {
   return box.top >= view.top && box.top + 28 <= view.bottom;
 }
 
-function arrive(session: WorkspaceSyncSession, comment: TaskComment) {
+function arrive(session: WorkspaceSyncSession, comment: CommentRow) {
   if (comment.id === comment.threadId)
     session
       .getPartition(TASK.id)
-      .getCollection(taskCommentThreadsCollectionDescriptor)
+      .getCollection(commentThreadsCollectionDescriptor)
       .applyOptimisticUpsert(`t:${comment.id}`, {
         id: comment.id,
-        taskId: TASK.id,
+        subject: { kind: "task", id: TASK.id },
         resolution: null,
       });
   session
     .getPartition(TASK.id)
-    .getCollection(taskCommentsCollectionDescriptor)
+    .getCollection(commentsCollectionDescriptor)
     .applyOptimisticUpsert(`c:${comment.id}`, comment);
 }
 

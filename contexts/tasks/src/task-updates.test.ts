@@ -75,9 +75,14 @@ async function openWorkspace() {
     read,
     broadcasts,
     comment: (accountId: string, id: string, body = "Why?", more: object = {}) =>
-      mutate(accountId, "tasks.postComment", { id, taskId: "task", body, ...more }),
+      mutate(accountId, "comments.post", {
+        id,
+        subject: { kind: "task", id: "task" },
+        body,
+        ...more,
+      }),
     reply: (accountId: string, id: string, threadId: string, body = "Because", more: object = {}) =>
-      mutate(accountId, "tasks.postComment", { id, threadId, body, ...more }),
+      mutate(accountId, "comments.post", { id, threadId, body, ...more }),
     follow: (accountId: string, following = true) =>
       mutate(accountId, "tasks.setFollowing", { taskId: "task", following }),
     advance: (ms: number) => {
@@ -201,7 +206,7 @@ it("tells of an edit only the people it names for the first time", async () => {
   await f.follow("gus");
   await f.comment("bea", "why", naming("cem"));
   for (const accountId of ["ada", "cem", "gus"]) await f.read(accountId);
-  await f.mutate("bea", "tasks.editComment", { id: "why", body: naming("cem", "gus", "bea") });
+  await f.mutate("bea", "comments.edit", { id: "why", body: naming("cem", "gus", "bea") });
   expect(await f.updates("ada")).toEqual([]);
   expect(await f.updates("cem")).toEqual([]);
   expect(await f.updates("bea")).toEqual([]);
@@ -209,7 +214,7 @@ it("tells of an edit only the people it names for the first time", async () => {
     { mentionedAt: expect.any(Number), news: { excerpt: "@cem @gus @bea" } },
   ]);
   // Without the name it is no mention any more, and they had read the comment.
-  await f.mutate("bea", "tasks.editComment", { id: "why", body: "Never mind" });
+  await f.mutate("bea", "comments.edit", { id: "why", body: "Never mind" });
   expect(await f.updates("gus")).toMatchObject([
     { mentionedAt: null, news: { excerpt: "Never mind" } },
   ]);
@@ -296,8 +301,8 @@ it("takes the text of a deleted comment out of every row, also those that were r
   await f.comment("cem", "new", "hunter3");
   const before = (await f.changesFor("ada", seq - 2)).map((change) => change.seq);
 
-  const deleted = await f.mutate("bea", "tasks.deleteComment", { id: "secret" });
-  await f.mutate("cem", "tasks.deleteComment", { id: "new" });
+  const deleted = await f.mutate("bea", "comments.delete", { id: "secret" });
+  await f.mutate("cem", "comments.delete", { id: "new" });
   expect(deleted.changes.length).toBeGreaterThan(0);
   const stored = JSON.stringify([
     f.store.all("SELECT payload FROM ws_changes"),
@@ -312,12 +317,12 @@ it("takes the text of a deleted comment out of every row, also those that were r
   expect(after.slice(0, before.length)).toEqual(before);
   expect(after).toEqual(after.map((_, index) => (after[0] ?? 0) + index));
 
-  await f.mutate("cem", "tasks.restoreComment", { id: "new" });
+  await f.mutate("cem", "comments.restore", { id: "new" });
   expect(await f.updates("ada")).toMatchObject([{ news: { excerpt: "hunter3" } }]);
-  await f.mutate("cem", "tasks.deleteComment", { id: "new" });
+  await f.mutate("cem", "comments.delete", { id: "new" });
   f.advance(31 * 24 * 60 * 60 * 1000);
   await f.kernel.onAlarm();
-  expect(f.store.all("SELECT excerpt FROM task_comments WHERE id IN ('secret', 'new')")).toEqual([
+  expect(f.store.all("SELECT excerpt FROM comments WHERE id IN ('secret', 'new')")).toEqual([
     { excerpt: null },
     { excerpt: null },
   ]);
@@ -326,7 +331,7 @@ it("takes the text of a deleted comment out of every row, also those that were r
 it("gives everyone the changed start of an edited comment", async () => {
   const f = await openWorkspace();
   const { seq } = await f.comment("bea", "why", "Typo");
-  await f.mutate("bea", "tasks.editComment", { id: "why", body: "x".repeat(400) });
+  await f.mutate("bea", "comments.edit", { id: "why", body: "x".repeat(400) });
   const row = (await f.changesFor("ada", seq)).find(
     ({ collection }) => collection === "task_updates",
   );
@@ -375,8 +380,8 @@ it("lets no other member learn what is new for a person, or what they have read"
       statusId: "status_in_progress",
       assignee: { kind: "member", accountId: "cem" },
     }),
-    await f.mutate("bea", "tasks.editComment", { id: "why", body: `${naming("ada")} now` }),
-    await f.mutate("bea", "tasks.deleteComment", { id: "why" }),
+    await f.mutate("bea", "comments.edit", { id: "why", body: `${naming("ada")} now` }),
+    await f.mutate("bea", "comments.delete", { id: "why" }),
   ];
   // The person themselves hears of it in all three ways.
   expect((await f.changesFor("ada", start)).some((c) => c.collection === "task_updates")).toBe(
@@ -422,9 +427,9 @@ it("lets no other member learn what is new for a person, or what they have read"
 
 it("answers a repeated mutation without the rows of others", async () => {
   const f = await openWorkspace();
-  const payload = { id: "why", taskId: "task", body: naming("ada") };
-  await f.mutate("bea", "tasks.postComment", payload, "post-1");
-  const again = await f.mutate("bea", "tasks.postComment", payload, "post-1");
+  const payload = { id: "why", subject: { kind: "task", id: "task" }, body: naming("ada") };
+  await f.mutate("bea", "comments.post", payload, "post-1");
+  const again = await f.mutate("bea", "comments.post", payload, "post-1");
   expect(again.deduplicated).toBe(true);
   expect(again.changes.map(({ collection }) => collection)).toContain("withheld");
   expect(again.changes.map(({ collection }) => collection)).not.toContain("task_updates");

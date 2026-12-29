@@ -1,31 +1,27 @@
-import { WorkspaceStoreError, type WorkspaceMutationContext } from "@sigo/workspaces/server";
+import { WorkspaceStoreError } from "@sigo/workspaces/server";
 import { z } from "zod";
 
 import {
-  setTaskCommentThreadResolutionInputSchema,
-  type SetTaskCommentThreadResolutionResult,
-} from "../contract/task-comments.ts";
-import {
-  hasLiveComment,
-  requireLiveTask,
-  requireThread,
-  writeThreadResolution,
-} from "./task-comment-store.ts";
+  setCommentThreadResolutionInputSchema,
+  type SetCommentThreadResolutionResult,
+} from "../contract/comments.ts";
+import { hasLiveComment, requireThread, writeThreadResolution } from "./comment-store.ts";
+import type { CommentContext } from "./subject.ts";
 
 // How a comment thread ends, and how it goes on (ADR-0112, decision 0215).
 
 const storedReplySchema = z.object({ deletedAt: z.number().nullable() });
 
-export function handleSetTaskCommentThreadResolution(
-  ctx: WorkspaceMutationContext,
+export function handleSetCommentThreadResolution(
+  ctx: CommentContext,
   rawPayload: unknown,
-): SetTaskCommentThreadResolutionResult {
-  const parsed = setTaskCommentThreadResolutionInputSchema.safeParse(rawPayload);
+): SetCommentThreadResolutionResult {
+  const parsed = setCommentThreadResolutionInputSchema.safeParse(rawPayload);
   if (!parsed.success) {
     throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid comment thread resolution.");
   }
   const thread = requireThread(ctx.tx, parsed.data.threadId);
-  requireLiveTask(ctx, thread.taskId);
+  ctx.subjects.requireLive(ctx, thread.subject);
   if (!hasLiveComment(ctx.tx, thread.id)) {
     throw new WorkspaceStoreError("NOT_FOUND", "This comment thread was deleted.");
   }
@@ -51,13 +47,9 @@ export function handleSetTaskCommentThreadResolution(
 }
 
 /** A reply that was deleted meanwhile settles the thread without a conclusion, as deleting it later does. */
-function liveConclusion(
-  ctx: WorkspaceMutationContext,
-  threadId: string,
-  replyId: string,
-): string | null {
+function liveConclusion(ctx: CommentContext, threadId: string, replyId: string): string | null {
   const raw = ctx.tx.get(
-    `SELECT deleted_at AS deletedAt FROM task_comments
+    `SELECT deleted_at AS deletedAt FROM comments
      WHERE id = ? AND thread_id = ? AND id <> thread_id`,
     replyId,
     threadId,

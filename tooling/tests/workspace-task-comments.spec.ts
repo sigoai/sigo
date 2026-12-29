@@ -1,10 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import {
-  CREATE_TASK_MUTATION,
-  POST_TASK_COMMENT_MUTATION,
-  UPDATE_TASK_MUTATION,
-} from "../../contexts/tasks/src/contract.ts";
+import { POST_COMMENT_MUTATION } from "../../contexts/comments/src/contract.ts";
+import { CREATE_TASK_MUTATION, UPDATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import {
   projectMod,
@@ -42,20 +39,20 @@ async function seed(fixture: ProjectAcceptance) {
     descriptionSource: "markdown",
     descriptionMarkdown: "The pay button on the checkout page does not respond in **Safari 17**.",
   });
-  await mei(POST_TASK_COMMENT_MUTATION, {
+  await mei(POST_COMMENT_MUTATION, {
     id: "first",
-    taskId: TASK_ID,
+    subject: { kind: "task", id: TASK_ID },
     body: "Only Safari 17 is affected. Keep Chrome and Firefox unchanged.",
   });
-  await leen(POST_TASK_COMMENT_MUTATION, {
+  await leen(POST_COMMENT_MUTATION, {
     id: "confirmed",
     threadId: "first",
     body: "Confirmed on 17.2 as well. 17.1 is fine.",
   });
   await leen(UPDATE_TASK_MUTATION, { id: TASK_ID, statusId: "status_in_progress" });
-  await leen(POST_TASK_COMMENT_MUTATION, {
+  await leen(POST_COMMENT_MUTATION, {
     id: "cause",
-    taskId: TASK_ID,
+    subject: { kind: "task", id: TASK_ID },
     body: "The WebKit trace shows why: the click is lost while the address form closes. `pointerup` arrives every time.",
     via: "Codex",
   });

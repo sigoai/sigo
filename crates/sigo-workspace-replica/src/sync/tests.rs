@@ -58,11 +58,11 @@ fn valid_row(collection: &str) -> Value {
             "color": "label-gray", "category": "unstarted", "position": 0, "roles": [],
             "mergedIntoId": null, "deletedAt": null
         }),
-        "task_comment_threads" => json!({
-            "id": "comment-1", "taskId": "task-1", "resolution": null
+        "comment_threads" => json!({
+            "id": "comment-1", "subject":{"kind":"task","id":"task-1"}, "resolution": null
         }),
-        "task_comments" => json!({
-            "id": "comment-1", "taskId": "task-1", "threadId": "comment-1", "body": "Done",
+        "comments" => json!({
+            "id": "comment-1", "subject":{"kind":"task","id":"task-1"}, "threadId": "comment-1", "body": "Done",
             "authorId": "acct-1", "authorName": "Ada", "via": null, "createdAt": 1, "editedAt": null, "deletedAt": null
         }),
         "documents" => json!({

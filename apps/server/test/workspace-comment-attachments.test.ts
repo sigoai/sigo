@@ -53,7 +53,7 @@ async function openStore(store = openNodeSqliteStore(":memory:")) {
     kernel.executeMutation({
       accountId,
       mutationId: crypto.randomUUID(),
-      type: `tasks.${type}`,
+      type,
       payload,
     });
   const refs = createCollabAttachmentRefStore(store, bucket);
@@ -85,12 +85,16 @@ async function openStore(store = openNodeSqliteStore(":memory:")) {
 
 it("keeps what a comment or a reply refers to, and sweeps what nothing refers to", async () => {
   const s = await openStore();
-  await s.send("create", { id: "task", title: "Pay" }, "ada");
+  await s.send("tasks.create", { id: "task", title: "Pay" }, "ada");
   const said = await s.upload("file-in-comment");
   const answered = await s.upload("file-in-reply");
   await s.upload("file-in-nothing");
-  await s.send("postComment", { id: "why", taskId: "task", body: `Look:\n\n${said}` });
-  await s.send("postComment", { id: "because", threadId: "why", body: answered });
+  await s.send("comments.post", {
+    id: "why",
+    subject: { kind: "task", id: "task" },
+    body: `Look:\n\n${said}`,
+  });
+  await s.send("comments.post", { id: "because", threadId: "why", body: answered });
 
   await s.pass(100);
   expect(s.has("file-in-comment")).toBe(true);
@@ -100,12 +104,12 @@ it("keeps what a comment or a reply refers to, and sweeps what nothing refers to
 
 it("lets go of a file when it is edited out, and takes one that is edited in", async () => {
   const s = await openStore();
-  await s.send("create", { id: "task", title: "Pay" }, "ada");
+  await s.send("tasks.create", { id: "task", title: "Pay" }, "ada");
   const before = await s.upload("file-before");
-  await s.send("postComment", { id: "why", taskId: "task", body: before });
+  await s.send("comments.post", { id: "why", subject: { kind: "task", id: "task" }, body: before });
   await s.pass(60);
   const after = await s.upload("file-after");
-  await s.send("editComment", { id: "why", body: after });
+  await s.send("comments.edit", { id: "why", body: after });
 
   await s.pass(20);
   expect(s.has("file-before")).toBe(true);
@@ -116,17 +120,17 @@ it("lets go of a file when it is edited out, and takes one that is edited in", a
 
 it("keeps the file of a deleted comment for as long as it can be restored, and for good once it is", async () => {
   const s = await openStore();
-  await s.send("create", { id: "task", title: "Pay" }, "ada");
+  await s.send("tasks.create", { id: "task", title: "Pay" }, "ada");
   for (const name of ["restored", "gone"]) {
     const body = await s.upload(`file-${name}`);
-    await s.send("postComment", { id: name, taskId: "task", body });
+    await s.send("comments.post", { id: name, subject: { kind: "task", id: "task" }, body });
   }
   await s.pass(50);
-  await s.send("deleteComment", { id: "restored" });
-  await s.send("deleteComment", { id: "gone" });
+  await s.send("comments.delete", { id: "restored" });
+  await s.send("comments.delete", { id: "gone" });
   await s.pass(29);
   expect(s.has("file-restored")).toBe(true);
-  await s.send("restoreComment", { id: "restored" });
+  await s.send("comments.restore", { id: "restored" });
 
   await s.pass(60);
   expect(s.has("file-restored")).toBe(true);
@@ -135,11 +139,11 @@ it("keeps the file of a deleted comment for as long as it can be restored, and f
 
 it("lets go of the files of a Task that is purged, and not of one in the trash", async () => {
   const s = await openStore();
-  await s.send("create", { id: "task", title: "Pay" }, "ada");
+  await s.send("tasks.create", { id: "task", title: "Pay" }, "ada");
   const body = await s.upload("file-in-task");
-  await s.send("postComment", { id: "why", taskId: "task", body });
+  await s.send("comments.post", { id: "why", subject: { kind: "task", id: "task" }, body });
   await s.pass(40);
-  await s.send("delete", { id: "task" }, "ada");
+  await s.send("tasks.delete", { id: "task" }, "ada");
   await s.pass(29);
   expect(s.has("file-in-task")).toBe(true);
   await s.pass(50);
@@ -148,11 +152,11 @@ it("lets go of the files of a Task that is purged, and not of one in the trash",
 
 it("does not count a file of another Workspace", async () => {
   const s = await openStore();
-  await s.send("create", { id: "task", title: "Pay" }, "ada");
+  await s.send("tasks.create", { id: "task", title: "Pay" }, "ada");
   await s.upload("file-in-nothing");
-  await s.send("postComment", {
+  await s.send("comments.post", {
     id: "why",
-    taskId: "task",
+    subject: { kind: "task", id: "task" },
     body: `[x](${workspaceAttachmentPath("ws-other", "file-in-nothing")})`,
   });
   await s.pass(60);

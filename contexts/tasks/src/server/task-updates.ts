@@ -1,9 +1,9 @@
 import { markdownExcerpt } from "@sigo/collab/schema";
+import type { CommentRow } from "@sigo/comments/contract";
 import type { SqliteExecutor } from "@sigo/sqlite-store";
 import type { WorkspaceMutationContext, WorkspaceSystemTxContext } from "@sigo/workspaces/server";
 import { z } from "zod";
 
-import type { TaskComment } from "../contract/task-comments.ts";
 import {
   MAX_TASK_UPDATE_EXCERPT_LENGTH,
   TASK_UPDATES_COLLECTION,
@@ -36,7 +36,7 @@ const touchedSchema = z.object({ task_id: z.string(), is_mention: z.number() });
 
 /** A comment that names somebody still does so, and nobody took it away. */
 const IS_MENTION = `(i.is_mention = 1 AND EXISTS (
-  SELECT 1 FROM task_comment_mentions m
+  SELECT 1 FROM comment_mentions m
   WHERE m.comment_id = i.comment_id AND m.kind = 'member' AND m.target_id = i.account_id
     AND m.is_current = 1
 ))`;
@@ -49,8 +49,8 @@ const unreadItemsSql = (where: string) => `
          CASE WHEN c.id IS NULL THEN i.via ELSE c.via END AS via, c.excerpt, i.at
   FROM task_update_items i
   JOIN tasks t ON t.id = i.task_id AND t.deleted_at IS NULL
-  LEFT JOIN task_comments c ON c.id = i.comment_id
-  LEFT JOIN task_comments opening ON opening.id = c.thread_id
+  LEFT JOIN comments c ON c.id = i.comment_id
+  LEFT JOIN comments opening ON opening.id = c.thread_id
   WHERE ${where} AND i.read_by IS NULL
     AND (i.comment_id = '' OR (c.id IS NOT NULL AND c.deleted_at IS NULL))
     AND (i.follows = 1 OR ${IS_MENTION})
@@ -223,13 +223,13 @@ function followersOf(tx: SqliteExecutor, taskId: string): ReadonlySet<string> {
 }
 
 /** Keeps how a comment starts beside its text. */
-function writeExcerpt(tx: SqliteExecutor, { id, body }: TaskComment): void {
+function writeExcerpt(tx: SqliteExecutor, { id, body }: CommentRow): void {
   const characters = Array.from(markdownExcerpt(body ?? ""));
   const isLong = characters.length > MAX_TASK_UPDATE_EXCERPT_LENGTH;
   const excerpt = isLong
     ? `${characters.slice(0, MAX_TASK_UPDATE_EXCERPT_LENGTH - 1).join("")}…`
     : characters.join("");
-  tx.run("UPDATE task_comments SET excerpt = ? WHERE id = ?", excerpt, id);
+  tx.run("UPDATE comments SET excerpt = ? WHERE id = ?", excerpt, id);
 }
 
 /**
@@ -238,10 +238,14 @@ function writeExcerpt(tx: SqliteExecutor, { id, body }: TaskComment): void {
  */
 export function recordCommentNews(
   ctx: WorkspaceMutationContext,
-  comment: TaskComment,
+  comment: CommentRow,
   namedIds: readonly string[],
 ): void {
-  const { taskId, authorId, via } = comment;
+  const {
+    subject: { id: taskId },
+    authorId,
+    via,
+  } = comment;
   const followers = followersOf(ctx.tx, taskId);
   writeExcerpt(ctx.tx, comment);
   for (const accountId of new Set([...followers, ...namedIds])) {
@@ -260,7 +264,7 @@ export function recordCommentNews(
     ctx.tx.run(
       `UPDATE task_update_items SET read_by = ?, read_at = ?
        WHERE account_id = ? AND task_id = ? AND read_by IS NULL
-         AND comment_id IN (SELECT id FROM task_comments WHERE thread_id = ?)`,
+         AND comment_id IN (SELECT id FROM comments WHERE thread_id = ?)`,
       ctx.mutationId,
       ctx.now,
       authorId,
@@ -272,10 +276,14 @@ export function recordCommentNews(
 /** An edit is news only for the people it names for the first time. */
 export function recordEditNews(
   ctx: WorkspaceMutationContext & TaskEventContext,
-  comment: TaskComment,
+  comment: CommentRow,
   namedIds: readonly string[],
 ): void {
-  const { id, taskId, authorId } = comment;
+  const {
+    id,
+    subject: { id: taskId },
+    authorId,
+  } = comment;
   writeExcerpt(ctx.tx, comment);
   const followers = followersOf(ctx.tx, taskId);
   for (const accountId of namedIds) {

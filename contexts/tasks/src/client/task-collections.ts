@@ -1,4 +1,9 @@
 import {
+  commentThreadsCollectionDescriptor,
+  commentsCollectionDescriptor,
+  commentReactionsCollectionDescriptor,
+} from "@sigo/comments/client";
+import {
   definePartitionedWorkspaceCollection,
   defineWorkspaceCollection,
   type WorkspaceSyncCollectionDescriptor,
@@ -23,20 +28,6 @@ import {
   type TaskRow,
   type TaskStatusRow,
 } from "../contract.ts";
-import {
-  TASK_COMMENT_REACTIONS_COLLECTION,
-  taskCommentReactionSchema,
-  type TaskCommentReaction,
-} from "../contract/task-comment-reactions.ts";
-import {
-  TASK_COMMENTS_COLLECTION,
-  TASK_COMMENT_THREADS_COLLECTION,
-  isTaskComment,
-  taskCommentSchema,
-  taskCommentThreadSchema,
-  type TaskComment,
-  type TaskCommentThread,
-} from "../contract/task-comments.ts";
 import {
   TASK_FOLLOWERS_COLLECTION,
   taskFollowerSchema,
@@ -232,31 +223,6 @@ export const taskUpdatesCollectionDescriptor: WorkspaceSyncCollectionDescriptor<
 // What was said about a Task is a partition of its own (ADR-0112): a session holds it only while the
 // Task is open. A collection that is added to a discussion belongs to the same partition.
 
-export const taskCommentThreadsCollectionDescriptor: WorkspaceSyncPartitionedCollectionDescriptor<TaskCommentThread> =
-  definePartitionedWorkspaceCollection({
-    name: TASK_COMMENT_THREADS_COLLECTION,
-    schema: taskCommentThreadSchema,
-    getKey: (thread) => thread.id,
-    partitionOf: (thread) => thread.taskId,
-  });
-
-export const taskCommentsCollectionDescriptor: WorkspaceSyncPartitionedCollectionDescriptor<TaskComment> =
-  definePartitionedWorkspaceCollection({
-    name: TASK_COMMENTS_COLLECTION,
-    schema: taskCommentSchema,
-    getKey: (comment) => comment.id,
-    fastParse: (raw) => (isTaskComment(raw) ? raw : undefined),
-    partitionOf: (comment) => comment.taskId,
-  });
-
-export const taskCommentReactionsCollectionDescriptor: WorkspaceSyncPartitionedCollectionDescriptor<TaskCommentReaction> =
-  definePartitionedWorkspaceCollection({
-    name: TASK_COMMENT_REACTIONS_COLLECTION,
-    schema: taskCommentReactionSchema,
-    getKey: (reaction) => reaction.id,
-    partitionOf: (reaction) => reaction.taskId,
-  });
-
 export const taskFollowersCollectionDescriptor: WorkspaceSyncPartitionedCollectionDescriptor<TaskFollower> =
   definePartitionedWorkspaceCollection({
     name: TASK_FOLLOWERS_COLLECTION,
@@ -274,8 +240,8 @@ export const TASK_SYNC_COLLECTIONS: readonly WorkspaceSyncCollectionEntry[] = [
   taskLabelGroupsCollectionDescriptor,
   taskViewsCollectionDescriptor,
   taskUpdatesCollectionDescriptor,
-  taskCommentThreadsCollectionDescriptor,
-  taskCommentsCollectionDescriptor,
-  taskCommentReactionsCollectionDescriptor,
+  commentThreadsCollectionDescriptor,
+  commentsCollectionDescriptor,
+  commentReactionsCollectionDescriptor,
   taskFollowersCollectionDescriptor,
 ];

@@ -1,3 +1,4 @@
+import { COMMENT_MIGRATIONS, forgetDeletedComments } from "@sigo/comments/server";
 import {
   WorkspaceStoreError,
   type WorkspaceContentModule,
@@ -74,7 +75,6 @@ import {
   UPDATE_TASK_VIEW_MUTATION,
 } from "../contract/task-views.ts";
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
-import { forgetDeletedTaskComments } from "./task-comment-changes.ts";
 import { TASK_COMMENT_MUTATIONS, readTaskCommentCollections } from "./task-comment-module.ts";
 import { handleEditTaskLabelGroups } from "./task-label-group-store.ts";
 import {
@@ -208,7 +208,7 @@ export function createTasksWorkspaceModule({
   return {
     name: "tasks",
     syncContract: TASKS_SYNC_CONTRACT,
-    migrations: TASKS_DO_MIGRATIONS,
+    migrations: [TASKS_DO_MIGRATIONS, COMMENT_MIGRATIONS],
     prepareMutations: {
       [START_TASK_WORK_MUTATION]: prepareWork(startTaskWorkInputSchema, resolveEnvironment),
       [END_TASK_WORK_MUTATION]: prepareWork(endTaskWorkInputSchema, resolveEnvironment),
@@ -385,7 +385,7 @@ export function createTasksWorkspaceModule({
       await publishMentionSummaries(ctx, publishMentions);
       await purgeExpiredTaskLabels(ctx);
       await purgeExpiredTaskBatches(ctx);
-      await forgetDeletedTaskComments(ctx);
+      await forgetDeletedComments(ctx);
     },
   };
 }

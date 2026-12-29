@@ -1,15 +1,15 @@
-import type { TaskDiscussionThread } from "@sigo/tasks/client";
-import type { TaskComment } from "@sigo/tasks/contract";
+import type { DiscussionThread } from "@sigo/comments/client";
+import type { CommentRow } from "@sigo/comments/contract";
 import { Check } from "lucide-react";
 import { useRef } from "react";
 import { flushSync } from "react-dom";
 
 import { cn } from "../../ui/index.ts";
 import { CommentBody } from "../comments/comment-body.tsx";
+import { ReactToComment, CommentReactions } from "../comments/comment-reactions.tsx";
 import { commentAuthor, PersonMark } from "./task-activity-people.tsx";
 import { TaskCommentEditField } from "./task-comment-edit-field.tsx";
 import { TaskCommentMenu } from "./task-comment-menu.tsx";
-import { ReactToTaskComment, TaskCommentReactions } from "./task-comment-reactions.tsx";
 import type { PointedComment, TaskCommentReader } from "./task-comment-thread.tsx";
 import { formatTaskDetailDate } from "./task-detail-helpers.ts";
 import { formatTaskUpdatedTime } from "./task-glyphs.tsx";
@@ -36,8 +36,8 @@ export function TaskCommentArticle({
   pointed,
   settledBy,
 }: {
-  readonly comment: TaskComment;
-  readonly thread: TaskDiscussionThread;
+  readonly comment: CommentRow;
+  readonly thread: DiscussionThread;
   readonly reader: TaskCommentReader;
   /** The page leads to this comment. */
   readonly pointed: PointedComment | undefined;
@@ -136,7 +136,7 @@ export function TaskCommentArticle({
           <span className="flex-1" />
           {!edit && (
             <span className="flex flex-none gap-0.5">
-              {onReact && <ReactToTaskComment author={author.name} mine={mine} onReact={onReact} />}
+              {onReact && <ReactToComment author={author.name} mine={mine} onReact={onReact} />}
               <TaskCommentMenu author={author.name} actions={reader.actionsFor(comment, thread)} />
             </span>
           )}
@@ -153,7 +153,7 @@ export function TaskCommentArticle({
         {edit ? (
           <TaskCommentEditField
             comment={comment}
-            taskId={thread.taskId}
+            taskId={thread.subject.id}
             drafts={drafts}
             canSave={reader.canPost}
             autoFocus={edit === "asked"}
@@ -163,7 +163,7 @@ export function TaskCommentArticle({
         ) : (
           <CommentBody markdown={body} whole={pointed?.whole ?? false} />
         )}
-        <TaskCommentReactions
+        <CommentReactions
           reactions={reactions}
           myAccountId={accountId}
           nameOf={(by) =>

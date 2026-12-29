@@ -1,5 +1,5 @@
+import type { DiscussionThread } from "@sigo/comments/client";
 import { useStore } from "@sigo/state/react";
-import type { TaskDiscussionThread } from "@sigo/tasks/client";
 import { useState } from "react";
 
 import { Button } from "../../ui/index.ts";
@@ -30,7 +30,7 @@ export function StrandedTaskComments({
   drafts,
   taskId,
 }: {
-  readonly threads: readonly TaskDiscussionThread[];
+  readonly threads: readonly DiscussionThread[];
   readonly drafts: TaskCommentDraftStore;
   readonly taskId: string;
 }) {

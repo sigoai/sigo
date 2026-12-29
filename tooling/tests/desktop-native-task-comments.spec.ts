@@ -6,10 +6,10 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import {
-  CREATE_TASK_MUTATION,
-  POST_TASK_COMMENT_MUTATION,
-  SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION,
-} from "../../contexts/tasks/src/contract.ts";
+  POST_COMMENT_MUTATION,
+  SET_COMMENT_THREAD_RESOLUTION_MUTATION,
+} from "../../contexts/comments/src/contract.ts";
+import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { cleanUp } from "./core-fixture.ts";
 import { expectViewVisible } from "./desktop-native-ui.ts";
 import {
@@ -30,9 +30,9 @@ async function startDesktopTask(root: string, stops: Stops) {
     stops,
   );
   await mutate(CREATE_TASK_MUTATION, { id: "pay-click", title: "Fix Safari pay click" });
-  await mutate(POST_TASK_COMMENT_MUTATION, {
+  await mutate(POST_COMMENT_MUTATION, {
     id: "first",
-    taskId: "pay-click",
+    subject: { kind: "task", id: "pay-click" },
     body: "Only Safari 17 is affected.",
     via: "Codex",
   });
@@ -150,16 +150,18 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
   try {
     const { desktop, launch, page, mutate, service } = await startDesktopTask(root, stops);
     const { client } = desktop;
-    const say = (id: string, body: string, where: Record<string, string>) =>
-      mutate(POST_TASK_COMMENT_MUTATION, { id, body, ...where });
-    await say("settled", "Is 17.1 fine?", { taskId: "pay-click" });
+    const say = (id: string, body: string, where: Record<string, unknown>) =>
+      mutate(POST_COMMENT_MUTATION, { id, body, ...where });
+    await say("settled", "Is 17.1 fine?", { subject: { kind: "task", id: "pay-click" } });
     await say("deep", "It is, on every iPad.", { threadId: "settled" });
-    await mutate(SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION, {
+    await mutate(SET_COMMENT_THREAD_RESOLUTION_MUTATION, {
       threadId: "settled",
       resolution: { conclusionId: null },
     });
     for (let index = 1; index <= 20; index += 1)
-      await say(`more-${index}`, `Finding ${index}.`, { taskId: "pay-click" });
+      await say(`more-${index}`, `Finding ${index}.`, {
+        subject: { kind: "task", id: "pay-click" },
+      });
     await client.webviewOpenTab(page);
 
     const read = (expression: string) => client.webviewEval(expression);
@@ -250,9 +252,12 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
     // What an agent wrote for its person is new. `Updates` lists it, and the Task opens at it and is read.
     await mutate(CREATE_TASK_MUTATION, { id: "news", title: "Refund flow" });
     for (let index = 1; index <= 20; index += 1)
-      await say(`note-${index}`, `Note ${index}.`, { taskId: "news" });
-    await say("fresh", "Partial refunds keep the fee.", { taskId: "news", via: "Codex" });
-    await say("after", "Noted.", { taskId: "news" });
+      await say(`note-${index}`, `Note ${index}.`, { subject: { kind: "task", id: "news" } });
+    await say("fresh", "Partial refunds keep the fee.", {
+      subject: { kind: "task", id: "news" },
+      via: "Codex",
+    });
+    await say("after", "Noted.", { subject: { kind: "task", id: "news" } });
     const [workspaceRoute = ""] = page.route.split("&");
     await client.webviewOpenTab({
       tabId: "updates",
@@ -291,7 +296,10 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
     await client.webviewOpenTab({ tabId: "computers", route: "/", title: "My computers" });
     const behind = `document.querySelector('[data-tab-id="updates"]')`;
     await expect.poll(() => read(`${behind}?.dataset.active`)).toBe("false");
-    await say("behind", "Said behind another tab.", { taskId: "news", via: "Codex" });
+    await say("behind", "Said behind another tab.", {
+      subject: { kind: "task", id: "news" },
+      via: "Codex",
+    });
     await expect
       .poll(() => read(`Boolean(${behind}.querySelector('[data-comment-id="behind"]'))`))
       .toBe(true);
@@ -308,7 +316,7 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
     // An agent that mentions its person lights Workspaces, and a card on its page leads there.
     const pulled = await service.pull({ sinceSeq: 0 });
     if (pulled.mode !== "snapshot") throw new Error("Expected a snapshot.");
-    const written = pulled.collections.find(({ collection }) => collection === "task_comments");
+    const written = pulled.collections.find(({ collection }) => collection === "comments");
     const { authorId } = z.object({ authorId: z.string() }).parse(written?.items[0]);
     const you = `[@You](sigo://member/${authorId})`;
     const dot = "sidebar-workspaces-dot";
@@ -319,7 +327,10 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
     await dotIsGone();
     await client.webviewOpenTab({ tabId: "updates", route: workspaceRoute, title: "Payments" });
     await expect.poll(() => read(`${article("fresh")} === null`)).toBe(true);
-    await say("call", `${you} the refund works.`, { taskId: "news", via: "Codex" });
+    await say("call", `${you} the refund works.`, {
+      subject: { kind: "task", id: "news" },
+      via: "Codex",
+    });
     const card = `document.querySelector('[data-slot="waiting-mention"]')`;
     await expect.poll(() => read(`${card}?.textContent`)).toContain("the refund works.");
     await expectViewVisible(client, dot);
@@ -329,7 +340,10 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
     await dotIsGone();
 
     // After a new start the app knows it from the Service, before any page is open.
-    await say("again", `${you} and the receipt.`, { taskId: "pay-click", via: "Codex" });
+    await say("again", `${you} and the receipt.`, {
+      subject: { kind: "task", id: "pay-click" },
+      via: "Codex",
+    });
     await expectViewVisible(client, dot);
     await desktop.close();
     const restarted = await launch();

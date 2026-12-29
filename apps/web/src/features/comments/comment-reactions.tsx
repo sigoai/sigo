@@ -1,10 +1,10 @@
-import type { TaskCommentReaction } from "@sigo/tasks/contract";
+import type { CommentReaction } from "@sigo/comments/contract";
 import { Plus, Smile } from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
 
 import { cn, Popover, PopoverContent, PopoverTrigger } from "../../ui/index.ts";
-import { EMOJI_BUTTON_CLASS, EmojiPicker } from "../comments/emoji-picker.tsx";
-import { TASK_COMMENT_TOOL_CLASS } from "./task-comment-menu.tsx";
+import { COMMENT_TOOL_CLASS } from "./comment-tool.ts";
+import { EMOJI_BUTTON_CLASS, EmojiPicker } from "./emoji-picker.tsx";
 
 /** What people answer with most, offered before the whole list (decision 0215). */
 const COMMON_REACTIONS = [
@@ -17,16 +17,16 @@ const COMMON_REACTIONS = [
 ] as const;
 
 /** The reactions under a comment, one button for each emoji, with the names of the people. */
-export function TaskCommentReactions({
+export function CommentReactions({
   reactions,
   myAccountId,
   nameOf,
   onReact,
 }: {
   /** Oldest first. */
-  readonly reactions: readonly TaskCommentReaction[];
+  readonly reactions: readonly CommentReaction[];
   readonly myAccountId: string | null;
-  readonly nameOf: (reaction: TaskCommentReaction) => string;
+  readonly nameOf: (reaction: CommentReaction) => string;
   readonly onReact: ((emoji: string, reacted: boolean) => void) | undefined;
 }) {
   if (reactions.length === 0) return null;
@@ -69,7 +69,7 @@ export function TaskCommentReactions({
 }
 
 /** The button that offers the common emoji, and then all of them. Choosing one's own again takes it back. */
-export function ReactToTaskComment({
+export function ReactToComment({
   author,
   mine,
   onReact,
@@ -99,7 +99,7 @@ export function ReactToTaskComment({
           data-comment-tool=""
           aria-label={`React to the comment by ${author}`}
           title="React"
-          className={TASK_COMMENT_TOOL_CLASS}
+          className={COMMENT_TOOL_CLASS}
         >
           <Smile aria-hidden="true" className="size-3.5" />
         </button>

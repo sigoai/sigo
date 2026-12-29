@@ -1,22 +1,23 @@
 import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
 import { uuidv7 } from "@sigo/workspaces/contract";
 
+import type { CommentSubject } from "../contract/comments.ts";
 import {
-  POST_TASK_COMMENT_MUTATION,
-  TASK_COMMENTS_COLLECTION,
-  TASK_COMMENT_THREADS_COLLECTION,
-  postTaskCommentResultSchema,
-  type PostTaskCommentInput,
-  type TaskComment,
-  type TaskCommentThread,
-} from "../contract/task-comments.ts";
-import { createTaskDiscussion } from "./task-discussion.ts";
+  POST_COMMENT_MUTATION,
+  COMMENTS_COLLECTION,
+  COMMENT_THREADS_COLLECTION,
+  postCommentResultSchema,
+  type PostCommentInput,
+  type CommentRow,
+  type CommentThread,
+} from "../contract/comments.ts";
+import { createDiscussion } from "./discussion.ts";
 
-export interface PostTaskCommentOptimisticallyInput {
-  readonly taskId: string;
+export interface PostCommentOptimisticallyInput {
+  readonly subject: CommentSubject;
   /** Replies to this thread. Without it the comment starts one. */
   readonly threadId?: string | undefined;
-  /** Markdown, trimmed and within `MAX_TASK_COMMENT_LENGTH`. */
+  /** Markdown, trimmed and within `MAX_COMMENT_LENGTH`. */
   readonly body: string;
   readonly authorId: string;
   /** Null when it is not known on this device yet. The Service writes the real one. */
@@ -29,23 +30,23 @@ export interface PostTaskCommentOptimisticallyInput {
 }
 
 /** Shows a comment at once and sends it when the Service can be reached. */
-export function postTaskCommentOptimistically(
+export function postCommentOptimistically(
   session: WorkspaceSyncSession,
-  input: PostTaskCommentOptimisticallyInput,
-): { readonly id: string; readonly confirmed: Promise<TaskComment> } {
-  const { taskId, body, authorId, authorName, resume, onQueued } = input;
+  input: PostCommentOptimisticallyInput,
+): { readonly id: string; readonly confirmed: Promise<CommentRow> } {
+  const { subject, body, authorId, authorName, resume, onQueued } = input;
   const now = Date.now();
   const id = input.id ?? uuidv7(now);
   const threadId = input.threadId ?? id;
   // The last word stands last, also when the clock of this device runs behind the Service's. A comment
-  // of a Task that is not open waits for the Service to know its place.
-  const latest = createTaskDiscussion(session, taskId)
+  // of a subject that is not open waits for the Service to know its place.
+  const latest = createDiscussion(session, subject.id)
     .getState()
     .threads.filter((thread) => input.threadId === undefined || thread.id === threadId)
     .flatMap(({ comments }) => comments.map(({ createdAt }) => createdAt + 1));
-  const comment: TaskComment = {
+  const comment: CommentRow = {
     id,
-    taskId,
+    subject,
     threadId,
     body,
     authorId,
@@ -55,32 +56,32 @@ export function postTaskCommentOptimistically(
     editedAt: null,
     deletedAt: null,
   };
-  const thread: TaskCommentThread = { id, taskId, resolution: null };
-  const payload: PostTaskCommentInput =
-    input.threadId === undefined ? { id, taskId, body } : { id, threadId, body };
+  const thread: CommentThread = { id, subject, resolution: null };
+  const payload: PostCommentInput =
+    input.threadId === undefined ? { id, subject, body } : { id, threadId, body };
 
   const confirmed = session
     .mutate({
       mutationId: id,
       resume,
       onQueued,
-      type: POST_TASK_COMMENT_MUTATION,
+      type: POST_COMMENT_MUTATION,
       payload,
       optimistic: [
         ...(input.threadId === undefined
-          ? [{ collection: TASK_COMMENT_THREADS_COLLECTION, op: "upsert" as const, item: thread }]
+          ? [{ collection: COMMENT_THREADS_COLLECTION, op: "upsert" as const, item: thread }]
           : [
               // A reply opens a resolved thread, also one that somebody resolves before it is sent.
               {
-                collection: TASK_COMMENT_THREADS_COLLECTION,
+                collection: COMMENT_THREADS_COLLECTION,
                 op: "patch" as const,
                 id: threadId,
                 patch: { resolution: null },
               },
             ]),
-        { collection: TASK_COMMENTS_COLLECTION, op: "upsert", item: comment },
+        { collection: COMMENTS_COLLECTION, op: "upsert", item: comment },
       ],
     })
-    .then((ack) => postTaskCommentResultSchema.parse(ack.result).comment);
+    .then((ack) => postCommentResultSchema.parse(ack.result).comment);
   return { id, confirmed };
 }

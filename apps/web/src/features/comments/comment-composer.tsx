@@ -1,5 +1,5 @@
 import { createCollabExtensions, markdownToProseMirrorJson } from "@sigo/collab/schema";
-import { MAX_TASK_COMMENT_LENGTH } from "@sigo/tasks/contract";
+import { MAX_COMMENT_LENGTH } from "@sigo/comments/contract";
 import type { Editor } from "@tiptap/core";
 import { Placeholder, UndoRedo } from "@tiptap/extensions";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
@@ -18,12 +18,12 @@ import {
 } from "react";
 
 import { Button, cn } from "../../ui/index.ts";
+import { usesAppleKeyboard, isComposingKey } from "../../ui/lib/editor-keyboard.ts";
 import { TableControlsToolbar, withCollabBlockViews } from "../documents/collab-block-views.tsx";
 import { collabCodeHighlightPluginKey } from "../documents/collab-code-highlight.ts";
 import { DocumentSlashMenu } from "../documents/document-slash-menu.tsx";
 import { useEditorMenu } from "../documents/use-editor-menu.ts";
 import { useSlashMenu } from "../documents/use-slash-menu.ts";
-import { isAppleTaskKeyboard, isTaskComposingKey } from "../tasks/task-undo-stack.ts";
 import {
   AttachButton,
   AttachmentPicker,
@@ -164,7 +164,7 @@ export function CommentComposer({
     : undefined;
 
   const length = value.trim().length;
-  const excess = length - MAX_TASK_COMMENT_LENGTH;
+  const excess = length - MAX_COMMENT_LENGTH;
   // Nothing is posted while a name is half written.
   const sendable = (length > 0 || uploads.length > 0) && excess <= 0 && !suggestions.menuProps;
   const open = focused || length > 0 || uploads.length > 0;
@@ -177,7 +177,7 @@ export function CommentComposer({
     // A key at the end of the text is not a link yet: more digits could have followed.
     if (editor) linkAllTaskKeys(editor, references?.tasks, unlinked.current);
     const markdown = joinCommentAttachments(held.current.trim(), attached.current);
-    if (markdown.length === 0 || markdown.length > MAX_TASK_COMMENT_LENGTH) return;
+    if (markdown.length === 0 || markdown.length > MAX_COMMENT_LENGTH) return;
     onSubmit(markdown);
   }
 
@@ -208,7 +208,7 @@ export function CommentComposer({
    * people or Tasks has the keys before it, so that no half-written name is posted.
    */
   function onFirstKey(event: ReactKeyboardEvent) {
-    if (isTaskComposingKey(event.nativeEvent)) return;
+    if (isComposingKey(event.nativeEvent)) return;
     if (suggestions.handleKeyDown(event.nativeEvent)) {
       event.stopPropagation();
       return;
@@ -220,7 +220,7 @@ export function CommentComposer({
   }
 
   function onKeyDown(event: KeyboardEvent): boolean {
-    if (isTaskComposingKey(event)) return false;
+    if (isComposingKey(event)) return false;
     if (slash.handleKeyDown(event)) {
       event.stopPropagation();
       return true;
@@ -364,7 +364,7 @@ export function CommentComposer({
               className={cn(BUTTON_CLASS, "disabled:text-fg-disabled disabled:opacity-100")}
               disabled={!sendable}
               aria-describedby={excess > 0 || said ? problemId : undefined}
-              aria-keyshortcuts={isAppleTaskKeyboard ? "Meta+Enter" : "Control+Enter"}
+              aria-keyshortcuts={usesAppleKeyboard ? "Meta+Enter" : "Control+Enter"}
               onClick={() => {
                 submit();
                 // The button has nothing to do now. The next thought goes in the field.
@@ -373,23 +373,17 @@ export function CommentComposer({
             >
               {submitLabel}
               <span aria-hidden="true" className={cn("text-label", sendable && "text-fg-muted")}>
-                {isAppleTaskKeyboard ? "\u2318\u23ce" : "Ctrl\u23ce"}
+                {usesAppleKeyboard ? "\u2318\u23ce" : "Ctrl\u23ce"}
               </span>
             </Button>
           </div>
         )}
       </div>
       {slash.menuProps && <DocumentSlashMenu {...slash.menuProps} describeItems />}
-      {list && (
-        <CommentSuggestionList
-          {...list}
-          id={suggestionsId}
-          statuses={references?.tasks?.statuses ?? []}
-        />
-      )}
+      {list && <CommentSuggestionList {...list} id={suggestionsId} />}
       {excess > 0 ? (
         <p role="alert" id={problemId} className={PROBLEM_CLASS}>
-          {`Too long to post. A comment can have up to ${MAX_TASK_COMMENT_LENGTH.toLocaleString("en-US")} characters. `}
+          {`Too long to post. A comment can have up to ${MAX_COMMENT_LENGTH.toLocaleString("en-US")} characters. `}
           {/* Said once, not again with every key. */}
           <span aria-live="off">{`Remove ${excess.toLocaleString("en-US")}.`}</span>
         </p>

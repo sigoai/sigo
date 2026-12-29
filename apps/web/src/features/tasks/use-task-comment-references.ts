@@ -1,18 +1,20 @@
-import type { TaskDiscussionThread } from "@sigo/tasks/client";
-import { assigneeAccountId } from "@sigo/tasks/contract";
+import type { DiscussionThread } from "@sigo/comments/client";
+import { resolveTaskStatus, assigneeAccountId } from "@sigo/tasks/contract";
 import type { TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
 import { tasksCollectionDescriptor } from "@sigo/tasks/headless";
 import type { WorkspaceMember } from "@sigo/workspaces/contract";
+import { createElement } from "react";
 
 import type { CommentPerson, CommentReferences } from "../comments/comment-references.ts";
 import { taskLink } from "../workspaces/workspaces-links.ts";
+import { TaskStatusGlyph } from "./task-glyphs.tsx";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 /** Members in the order of `@`: who made the Task and its Assignee, who has written on it, then the others. */
 export function orderPeopleOfTask(
   members: readonly WorkspaceMember[],
   task: Pick<TaskRow, "createdBy" | "assignee">,
-  threads: readonly Pick<TaskDiscussionThread, "comments">[],
+  threads: readonly Pick<DiscussionThread, "comments">[],
 ): readonly CommentPerson[] {
   const assignee = assigneeAccountId(task.assignee);
   const involved = new Set([task.createdBy, ...(assignee === null ? [] : [assignee])]);
@@ -33,10 +35,11 @@ export function orderPeopleOfTask(
 /** What a comment on this Task can name. */
 export function useTaskCommentReferences(
   task: TaskRow,
-  threads: readonly TaskDiscussionThread[],
+  threads: readonly DiscussionThread[],
   statuses: readonly TaskStatusRow[],
 ): CommentReferences {
   const { session, workspace, members, currentAccountId } = useWorkspaceTasksSession();
+  const byId = new Map(statuses.map((status) => [status.id, status]));
   return {
     people: orderPeopleOfTask(members, task, threads),
     currentAccountId,
@@ -44,7 +47,9 @@ export function useTaskCommentReferences(
       linkTo: (taskKey, commentAddress) => taskLink(workspace.id, taskKey, commentAddress),
       currentId: task.id,
       rows: session.getCollection(tasksCollectionDescriptor),
-      statuses,
+      statusName: (id) => resolveTaskStatus(id, byId)?.name,
+      statusGlyph: (id) =>
+        createElement(TaskStatusGlyph, { status: resolveTaskStatus(id, byId), statuses }),
     },
   };
 }

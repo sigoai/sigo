@@ -1,9 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import {
-  CREATE_TASK_MUTATION,
-  POST_TASK_COMMENT_MUTATION,
-} from "../../contexts/tasks/src/contract.ts";
+import { POST_COMMENT_MUTATION } from "../../contexts/comments/src/contract.ts";
+import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import { startProjectAcceptance } from "./project-acceptance-fixture.ts";
 
@@ -44,7 +42,11 @@ test("two people react to a comment, also offline, and see who did", async ({ br
     const send = (type: string, payload: Record<string, unknown>) =>
       client.mutate({ mutationId: crypto.randomUUID(), type, payload });
     await send(CREATE_TASK_MUTATION, { id: "pay-click", title: TITLE });
-    await send(POST_TASK_COMMENT_MUTATION, { id: "first", taskId: "pay-click", body: TEXT });
+    await send(POST_COMMENT_MUTATION, {
+      id: "first",
+      subject: { kind: "task", id: "pay-click" },
+      body: TEXT,
+    });
     const mei = await fixture.openMember();
     const guest = await fixture.openGuest();
     await openTask(mei);

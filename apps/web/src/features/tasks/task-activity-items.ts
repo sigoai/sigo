@@ -1,4 +1,4 @@
-import type { TaskDiscussionThread } from "@sigo/tasks/client";
+import type { DiscussionThread } from "@sigo/comments/client";
 import {
   collapseTaskTimeline,
   mergeTaskLabelActivity,
@@ -9,7 +9,7 @@ import {
 
 export type TaskActivityEntry =
   | { readonly kind: "event"; readonly id: string; readonly event: TaskActivityEvent }
-  | { readonly kind: "thread"; readonly id: string; readonly thread: TaskDiscussionThread };
+  | { readonly kind: "thread"; readonly id: string; readonly thread: DiscussionThread };
 
 /** One line of the Activity, or a fold that hides several system lines. */
 export type TaskActivityItem = CollapsedTimelineItem<TaskActivityEntry>;
@@ -20,7 +20,7 @@ export type TaskActivityItem = CollapsedTimelineItem<TaskActivityEntry>;
  */
 export function taskActivityItems(
   events: readonly ActivityEvent[],
-  threads: readonly TaskDiscussionThread[],
+  threads: readonly DiscussionThread[],
 ): readonly TaskActivityItem[] {
   const entries: TaskActivityEntry[] = [];
   let next = 0;

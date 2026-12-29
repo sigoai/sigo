@@ -43,7 +43,11 @@ async function openWorkspace(store = openStore()) {
     roster,
     mutate,
     comment: (accountId: string, id: string) =>
-      mutate(accountId, "tasks.postComment", { id, taskId: "task", body: "Why?" }),
+      mutate(accountId, "comments.post", {
+        id,
+        subject: { kind: "task", id: "task" },
+        body: "Why?",
+      }),
     setFollowing: (accountId: string, following: boolean) =>
       mutate(accountId, "tasks.setFollowing", { taskId: "task", following }),
     /** Who follows which Task, as a Guest's new replica has it. */
@@ -94,14 +98,18 @@ it("makes people follow a Task when a comment names them for the first time", as
   const f = await openWorkspace();
   const naming = (...ids: string[]) => ids.map((id) => `[@${id}](sigo://member/${id})`).join(" ");
   await f.mutate("ada", "tasks.create", { id: "task", title: "Pay suppliers" });
-  await f.mutate("ada", "tasks.postComment", { id: "why", taskId: "task", body: naming("bea") });
+  await f.mutate("ada", "comments.post", {
+    id: "why",
+    subject: { kind: "task", id: "task" },
+    body: naming("bea"),
+  });
   expect(await f.followers()).toEqual(["ada", "bea"]);
 
   // An edit adds the new ones. Who stopped stays out, named before or not.
   await f.setFollowing("bea", false);
   await f.setFollowing("cem", false);
   const body = naming("bea", "cem", "gus", "stranger");
-  await f.mutate("ada", "tasks.editComment", { id: "why", body });
+  await f.mutate("ada", "comments.edit", { id: "why", body });
   expect(await f.followers()).toEqual(["ada", "gus"]);
 });
 
@@ -246,6 +254,8 @@ it("makes creators, owners and commenters of existing Tasks follow them, except 
   await before.roster("ada", "bea", "gus");
   // As it was before anybody could follow a Task.
   store.exec(`
+    CREATE TEMP VIEW task_comment_threads AS SELECT id,subject_id AS task_id FROM comment_threads;
+    CREATE TEMP VIEW task_comments AS SELECT * FROM comments;
     DROP TABLE task_followers;
     UPDATE tasks SET assignee = json_extract(assignee, '$.accountId');
     ALTER TABLE tasks RENAME COLUMN assignee TO owner_id;
@@ -253,6 +263,8 @@ it("makes creators, owners and commenters of existing Tasks follow them, except 
   store.run("DELETE FROM schema_migrations WHERE namespace = 'tasks' AND version = 34");
   runNamespaceMigrations(store, [TASKS_DO_MIGRATIONS], { allowUnregisteredObjects: true });
   store.exec(`
+    DROP VIEW task_comment_threads;
+    DROP VIEW task_comments;
     ALTER TABLE tasks RENAME COLUMN owner_id TO assignee;
     UPDATE tasks SET assignee = json_object('kind', 'member', 'accountId', assignee)
       WHERE assignee IS NOT NULL;

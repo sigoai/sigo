@@ -1,6 +1,6 @@
+import { commentIdSchema } from "@sigo/comments/contract";
 import { z } from "zod";
 
-import { taskCommentIdSchema } from "./task-comments.ts";
 import { taskAccountIdSchema, taskIdSchema } from "./tasks.ts";
 
 // What is new for one person on one Task (ADR-0112). A row is there while something is unread, and it
@@ -40,7 +40,7 @@ const taskNewsSchema: z.ZodDiscriminatedUnion<
   z.object({
     kind: z.literal("comment"),
     ...actor,
-    commentId: taskCommentIdSchema,
+    commentId: commentIdSchema,
     excerpt: z.string(),
   }),
   /** It has the status that the Task has now. */
@@ -66,7 +66,7 @@ export const taskUpdateSchema: z.ZodObject<{
   /** When the news came. */
   at: z.number().int().nonnegative(),
   /** The first unread comment in the order of the discussion. Null when no comment is new. */
-  firstCommentId: taskCommentIdSchema.nullable(),
+  firstCommentId: commentIdSchema.nullable(),
   /** Everything that is new so far. What comes later has a higher number, so reading never covers it. */
   through: z.number().int().positive(),
 });

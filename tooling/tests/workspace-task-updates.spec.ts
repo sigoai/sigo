@@ -1,11 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
-  CREATE_TASK_MUTATION,
-  EDIT_TASK_COMMENT_MUTATION,
-  POST_TASK_COMMENT_MUTATION,
-  UPDATE_TASK_MUTATION,
-} from "../../contexts/tasks/src/contract.ts";
+  EDIT_COMMENT_MUTATION,
+  POST_COMMENT_MUTATION,
+} from "../../contexts/comments/src/contract.ts";
+import { CREATE_TASK_MUTATION, UPDATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import { startProjectAcceptance, type ProjectAcceptance } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
@@ -95,24 +94,24 @@ test("what is new is bold everywhere, stands in Updates, and is read by opening 
 
     // Mei comments, moves a Task and mentions Leen. Leen's own agent writes to him as well.
     for (let index = 0; index < 14; index += 1)
-      await leen(POST_TASK_COMMENT_MUTATION, {
+      await leen(POST_COMMENT_MUTATION, {
         id: `old-${String(index)}`,
-        taskId: "task-0",
+        subject: { kind: "task", id: "task-0" },
         body: `Earlier note ${String(index)}.`,
       });
-    await leen(POST_TASK_COMMENT_MUTATION, {
+    await leen(POST_COMMENT_MUTATION, {
       id: "agent",
-      taskId: "task-2",
+      subject: { kind: "task", id: "task-2" },
       body: "Partial refunds now keep the original fee.",
       via: "Codex",
     });
     await mei(UPDATE_TASK_MUTATION, { id: "task-1", statusId: "status_in_progress" });
-    await mei(POST_TASK_COMMENT_MUTATION, {
+    await mei(POST_COMMENT_MUTATION, {
       id: "trace",
-      taskId: "task-0",
+      subject: { kind: "task", id: "task-0" },
       body: "The WebKit trace shows why.",
     });
-    await mei(POST_TASK_COMMENT_MUTATION, {
+    await mei(POST_COMMENT_MUTATION, {
       id: "settled",
       threadId: "trace",
       body: `[@Leen](sigo://member/${owner.accountId}) does that settle it for you?`,
@@ -168,7 +167,7 @@ test("what is new is bold everywhere, stands in Updates, and is read by opening 
     await expect(rows(page)).toHaveCount(2);
 
     // An edit tells only the person whom it names for the first time, a Guest too.
-    await mei(EDIT_TASK_COMMENT_MUTATION, {
+    await mei(EDIT_COMMENT_MUTATION, {
       id: "trace",
       body: `The WebKit trace shows why, [@Guest](sigo://member/${guestAccount.accountId}).`,
     });
@@ -207,7 +206,7 @@ test("what was read without a connection stays read, and newer things stay new",
     const mei = sender(fixture, fixture.member);
     await sender(fixture, fixture.owner)(CREATE_TASK_MUTATION, { id: "click", title: CLICK });
     const say = (id: string, body: string) =>
-      mei(POST_TASK_COMMENT_MUTATION, { id, taskId: "click", body });
+      mei(POST_COMMENT_MUTATION, { id, subject: { kind: "task", id: "click" }, body });
     await say("first", "It is WebKit.");
     const page = await fixture.openOwner();
     await openTasks(page);

@@ -287,7 +287,7 @@ export interface WorkspaceContentModule {
   readonly name: string;
   /** Shapes of the rows and mutations this module syncs, shared with clients (ADR-0090). */
   readonly syncContract?: WorkspaceSyncContractPart | undefined;
-  readonly migrations?: NamespaceMigrationSet | undefined;
+  readonly migrations?: NamespaceMigrationSet | readonly NamespaceMigrationSet[] | undefined;
   /** Needs at least a Member; `minimumRole` in `syncContract` opens a mutation to Guests. */
   readonly mutations?: Readonly<Record<string, WorkspaceMutationHandler>> | undefined;
   /** Resolve external data before a synchronous SQLite write. Access is checked again in the transaction. */

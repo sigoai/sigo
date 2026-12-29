@@ -1,13 +1,11 @@
+import { commentsCollectionDescriptor } from "@sigo/comments/client";
 import {
   encodeNativeToWeb,
   type DesktopBridgeTransport,
   type NativeToWebInit,
 } from "@sigo/desktop-bridge";
 import { createTestQueryClient } from "@sigo/state/testing";
-import {
-  taskCommentsCollectionDescriptor,
-  taskUpdatesCollectionDescriptor,
-} from "@sigo/tasks/client";
+import { taskUpdatesCollectionDescriptor } from "@sigo/tasks/client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -122,7 +120,7 @@ async function openTaskTab() {
       act(async () => {
         session
           .getPartition(TASK.id)
-          .getCollection(taskCommentsCollectionDescriptor)
+          .getCollection(commentsCollectionDescriptor)
           .applyOptimisticUpsert("said", reply);
         updates.applyOptimisticUpsert(
           "news",

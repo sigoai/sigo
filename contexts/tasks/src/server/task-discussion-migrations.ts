@@ -1,8 +1,6 @@
 import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
 
 import { keepTaskCommentAttachments } from "./task-comment-attachment-migration.ts";
-import { TASK_COMMENT_MENTIONS_SQL } from "./task-comment-mentions.ts";
-import { TASK_COMMENT_REACTIONS_SQL } from "./task-comment-reactions.ts";
 import {
   DELETE_TASK_COMMENTS_SQL,
   migrateTaskCommentThreads,
@@ -10,6 +8,30 @@ import {
 import { migrateTaskFollowers } from "./task-followers-migration.ts";
 import { TASK_MENTION_OUTBOX_SQL } from "./task-mention-outbox.ts";
 import { TASK_UPDATES_SQL } from "./task-updates-migration.ts";
+
+export const TASK_COMMENT_REACTIONS_SQL = `
+  CREATE TABLE task_comment_reactions (
+    comment_id TEXT NOT NULL REFERENCES task_comments(id) ON DELETE CASCADE,
+    account_id TEXT NOT NULL,
+    emoji TEXT NOT NULL,
+    account_name TEXT,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (comment_id, account_id, emoji)
+  );
+`;
+
+export const TASK_COMMENT_MENTIONS_SQL = `
+  CREATE TABLE task_comment_mentions (
+    comment_id TEXT NOT NULL REFERENCES task_comments(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('member', 'task')),
+    target_id TEXT NOT NULL,
+    first_at INTEGER NOT NULL,
+    -- 0 once the text does not name it any more.
+    is_current INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (comment_id, kind, target_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX task_comment_mentions_target_idx ON task_comment_mentions (kind, target_id);
+`;
 
 /** What people say about a Task, and who follows it (ADR-0112). New ones take the next free number. */
 export const TASK_DISCUSSION_MIGRATIONS: NamespaceMigrationSet["migrations"] = [

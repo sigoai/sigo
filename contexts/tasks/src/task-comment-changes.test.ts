@@ -38,7 +38,7 @@ async function openDiscussion() {
   await setRoster({ ada: "owner", bea: "member", gus: "guest" });
   const send = (accountId: string, type: string, payload: object, mutationId?: string) =>
     kernel.executeMutation({
-      type: `tasks.${type}`,
+      type,
       payload,
       accountId,
       mutationId: mutationId ?? crypto.randomUUID(),
@@ -49,18 +49,23 @@ async function openDiscussion() {
     if (pulled.mode !== "snapshot") throw new Error("Expected a snapshot.");
     return pulled.collections.find((entry) => entry.collection === collection)?.items;
   };
-  await send("ada", "create", { id: "task", title: "Pay suppliers" });
-  await send("ada", "postComment", { id: "why", taskId: "task", body: "Why now?" }, "post-why");
+  await send("ada", "tasks.create", { id: "task", title: "Pay suppliers" });
+  await send(
+    "ada",
+    "comments.post",
+    { id: "why", subject: { kind: "task" as const, id: "task" }, body: "Why now?" },
+    "post-why",
+  );
   now += 1;
-  await send("bea", "postComment", { id: "because", threadId: "why", body: "They asked." });
+  await send("bea", "comments.post", { id: "because", threadId: "why", body: "They asked." });
   return {
     store,
     kernel,
     send,
     pull,
     setRoster,
-    threads: () => rows("task_comment_threads"),
-    comments: () => rows("task_comments"),
+    threads: () => rows("comment_threads"),
+    comments: () => rows("comments"),
     /** What a replica that has everything up to `seq` is told next. */
     news: async (seq: number) => {
       const pulled = await pull(seq);
@@ -82,10 +87,10 @@ async function openDiscussion() {
 it("lets only the author edit a comment, and says when it was", async () => {
   const f = await openDiscussion();
   await f.advance(500);
-  const edited = await f.send("bea", "editComment", { id: "because", body: "  Two asked. " });
+  const edited = await f.send("bea", "comments.edit", { id: "because", body: "  Two asked. " });
   const row = {
     id: "because",
-    taskId: "task",
+    subject: { kind: "task" as const, id: "task" },
     threadId: "why",
     body: "Two asked.",
     authorId: "bea",
@@ -103,11 +108,11 @@ it("lets only the author edit a comment, and says when it was", async () => {
     ["gus", "because"],
     ["bea", "why"],
   ] as const) {
-    await expect(f.send(accountId, "editComment", { id, body: "Mine" })).rejects.toMatchObject({
+    await expect(f.send(accountId, "comments.edit", { id, body: "Mine" })).rejects.toMatchObject({
       code: "FORBIDDEN",
     });
   }
-  await expect(f.send("bea", "editComment", { id: "because", body: " " })).rejects.toMatchObject({
+  await expect(f.send("bea", "comments.edit", { id: "because", body: " " })).rejects.toMatchObject({
     code: "INVALID_MUTATION",
   });
 });
@@ -115,28 +120,32 @@ it("lets only the author edit a comment, and says when it was", async () => {
 it("does not call a comment edited when its text stayed the same", async () => {
   const f = await openDiscussion();
   const before = await f.seq();
-  await f.send("bea", "editComment", { id: "because", body: "They asked." });
+  await f.send("bea", "comments.edit", { id: "because", body: "They asked." });
   expect(await f.news(before)).toEqual([]);
 });
 
 it("lets authors delete their own comments, also as a guest, and the Owner anyone's", async () => {
   const f = await openDiscussion();
-  await f.send("gus", "postComment", { id: "ask", taskId: "task", body: "When?" });
-  await f.send("gus", "postComment", { id: "again", threadId: "ask", body: "Anyone?" });
+  await f.send("gus", "comments.post", {
+    id: "ask",
+    subject: { kind: "task" as const, id: "task" },
+    body: "When?",
+  });
+  await f.send("gus", "comments.post", { id: "again", threadId: "ask", body: "Anyone?" });
   for (const [accountId, id] of [
     ["gus", "because"],
     ["bea", "why"],
     ["bea", "ask"],
   ] as const) {
-    await expect(f.send(accountId, "deleteComment", { id })).rejects.toMatchObject({
+    await expect(f.send(accountId, "comments.delete", { id })).rejects.toMatchObject({
       code: "FORBIDDEN",
     });
   }
-  await f.send("gus", "deleteComment", { id: "again" });
-  await f.send("ada", "deleteComment", { id: "ask" });
-  await f.send("ada", "deleteComment", { id: "because" });
+  await f.send("gus", "comments.delete", { id: "again" });
+  await f.send("ada", "comments.delete", { id: "ask" });
+  await f.send("ada", "comments.delete", { id: "because" });
   expect(await f.comments()).toMatchObject([{ id: "why", body: "Why now?" }]);
-  await expect(f.send("ada", "deleteComment", { id: "unknown" })).rejects.toMatchObject({
+  await expect(f.send("ada", "comments.delete", { id: "unknown" })).rejects.toMatchObject({
     code: "NOT_FOUND",
   });
 });
@@ -145,13 +154,13 @@ it("keeps the place of a first comment while someone answered it", async () => {
   const f = await openDiscussion();
   const before = await f.seq();
   await f.advance(500);
-  await f.send("ada", "deleteComment", { id: "why" });
+  await f.send("ada", "comments.delete", { id: "why" });
   const place = { id: "why", body: null, createdAt: 1_000, deletedAt: 1_501 };
   expect(await f.news(before)).toMatchObject([{ op: "upsert", entityId: "why", payload: place }]);
   expect(await f.comments()).toMatchObject([place, { id: "because", body: "They asked." }]);
 
   const next = await f.seq();
-  await f.send("bea", "deleteComment", { id: "because" });
+  await f.send("bea", "comments.delete", { id: "because" });
   expect((await f.news(next)).map(({ op, entityId }) => `${op} ${entityId}`)).toEqual([
     "delete because",
     "delete why",
@@ -168,7 +177,7 @@ it("keeps the place of a first comment while someone answered it", async () => {
 
 it("leaves nothing in the place of a deleted reply", async () => {
   const f = await openDiscussion();
-  await f.send("bea", "deleteComment", { id: "because" });
+  await f.send("bea", "comments.delete", { id: "because" });
   expect(await f.comments()).toMatchObject([{ id: "why" }]);
   expect(await f.threads()).toHaveLength(1);
 });
@@ -176,56 +185,56 @@ it("leaves nothing in the place of a deleted reply", async () => {
 it("lets the person who deleted a comment bring it back for 30 days", async () => {
   const f = await openDiscussion();
   const all = await f.comments();
-  await f.send("ada", "deleteComment", { id: "because" });
-  await f.send("ada", "deleteComment", { id: "why" });
+  await f.send("ada", "comments.delete", { id: "because" });
+  await f.send("ada", "comments.delete", { id: "why" });
   const before = await f.seq();
-  await expect(f.send("bea", "restoreComment", { id: "because" })).rejects.toMatchObject({
+  await expect(f.send("bea", "comments.restore", { id: "because" })).rejects.toMatchObject({
     code: "FORBIDDEN",
   });
   await f.advance(30 * DAY - 1);
-  await f.send("ada", "restoreComment", { id: "because" });
+  await f.send("ada", "comments.restore", { id: "because" });
   expect(await f.news(before)).toMatchObject([
-    { op: "upsert", entityId: "why", payload: { taskId: "task" } },
+    { op: "upsert", entityId: "why", payload: { subject: { kind: "task" as const, id: "task" } } },
     { op: "upsert", entityId: "why", payload: { body: null } },
     { op: "upsert", entityId: "because", payload: { body: "They asked." } },
   ]);
-  await f.send("ada", "restoreComment", { id: "why" });
+  await f.send("ada", "comments.restore", { id: "why" });
   expect(await f.comments()).toEqual(all);
 });
 
 it("forgets the text of a deleted comment after 30 days", async () => {
   const f = await openDiscussion();
-  const text = () => f.store.all("SELECT id FROM task_comments WHERE body IS NOT NULL ORDER BY id");
-  await f.send("bea", "deleteComment", { id: "because" });
+  const text = () => f.store.all("SELECT id FROM comments WHERE body IS NOT NULL ORDER BY id");
+  await f.send("bea", "comments.delete", { id: "because" });
   await f.advance(DAY);
-  await f.send("ada", "deleteComment", { id: "why" });
+  await f.send("ada", "comments.delete", { id: "why" });
   await f.advance(29 * DAY);
   expect(text()).toEqual([{ id: "why" }]);
-  await expect(f.send("bea", "restoreComment", { id: "because" })).rejects.toMatchObject({
+  await expect(f.send("bea", "comments.restore", { id: "because" })).rejects.toMatchObject({
     code: "NOT_FOUND",
     message: "This comment can no longer be restored.",
   });
   // The next one has its own alarm.
-  const due = f.store.get(
-    "SELECT scheduled_at FROM ws_alarms WHERE owner = 'task-comments:forget'",
-  );
+  const due = f.store.get("SELECT scheduled_at FROM ws_alarms WHERE owner = 'comments:forget'");
   expect(due).toEqual({ scheduled_at: 1_001 + 31 * DAY });
   await f.advance(DAY);
   expect(text()).toEqual([]);
-  expect(f.store.get("SELECT 1 FROM ws_alarms WHERE owner = 'task-comments:forget'")).toBe(
-    undefined,
-  );
+  expect(f.store.get("SELECT 1 FROM ws_alarms WHERE owner = 'comments:forget'")).toBe(undefined);
 });
 
 it("delivers a reply that was written to a thread deleted meanwhile, at any time", async () => {
   const f = await openDiscussion();
-  await f.send("bea", "deleteComment", { id: "because" });
-  await f.send("ada", "deleteComment", { id: "why" });
+  await f.send("bea", "comments.delete", { id: "because" });
+  await f.send("ada", "comments.delete", { id: "why" });
   await f.advance(40 * DAY);
   const before = await f.seq();
-  await f.send("gus", "postComment", { id: "late", threadId: "why", body: "On the train" });
+  await f.send("gus", "comments.post", { id: "late", threadId: "why", body: "On the train" });
   expect(await f.news(before)).toMatchObject([
-    { op: "upsert", entityId: "why", payload: { taskId: "task", resolution: null } },
+    {
+      op: "upsert",
+      entityId: "why",
+      payload: { subject: { kind: "task" as const, id: "task" }, resolution: null },
+    },
     { op: "upsert", entityId: "why", payload: { body: null } },
     { op: "upsert", entityId: "late", payload: { body: "On the train" } },
     { op: "upsert", entityId: "task:gus" },
@@ -238,22 +247,24 @@ it("delivers a reply that was written to a thread deleted meanwhile, at any time
 
 it("says what is wrong when a change comes too late", async () => {
   const f = await openDiscussion();
-  await f.send("ada", "deleteComment", { id: "because" });
-  await expect(f.send("bea", "editComment", { id: "because", body: "No" })).rejects.toMatchObject({
-    code: "CONFLICT",
-    message: "This comment was deleted.",
-    data: { reason: "comment_deleted", taskId: "task" },
-  });
+  await f.send("ada", "comments.delete", { id: "because" });
+  await expect(f.send("bea", "comments.edit", { id: "because", body: "No" })).rejects.toMatchObject(
+    {
+      code: "CONFLICT",
+      message: "This comment was deleted.",
+      data: { reason: "comment_deleted", subject: { kind: "task" as const, id: "task" } },
+    },
+  );
   // Deleting it once more changes nothing, not even who may restore it.
-  await f.send("bea", "deleteComment", { id: "because" });
-  await expect(f.send("bea", "restoreComment", { id: "because" })).rejects.toMatchObject({
+  await f.send("bea", "comments.delete", { id: "because" });
+  await expect(f.send("bea", "comments.restore", { id: "because" })).rejects.toMatchObject({
     code: "FORBIDDEN",
   });
 
-  await f.send("bea", "delete", { id: "task" });
+  await f.send("bea", "tasks.delete", { id: "task" });
   for (const [type, payload] of [
-    ["editComment", { id: "why", body: "Wait" }],
-    ["restoreComment", { id: "because" }],
+    ["comments.edit", { id: "why", body: "Wait" }],
+    ["comments.restore", { id: "because" }],
   ] as const) {
     await expect(f.send("ada", type, payload)).rejects.toMatchObject({
       code: "CONFLICT",
@@ -261,8 +272,8 @@ it("says what is wrong when a change comes too late", async () => {
     });
   }
   // What someone wants gone goes, also from a Task that may come back.
-  await f.send("ada", "deleteComment", { id: "why" });
-  await f.send("bea", "restore", { id: "task" });
+  await f.send("ada", "comments.delete", { id: "why" });
+  await f.send("bea", "tasks.restore", { id: "task" });
   expect(await f.comments()).toEqual([]);
 });
 
@@ -271,8 +282,8 @@ function everythingKept(f: Awaited<ReturnType<typeof openDiscussion>>): string {
   const tables = f.store.all("SELECT name FROM sqlite_master WHERE type = 'table'");
   return JSON.stringify(
     tables.map(({ name }) =>
-      name === "task_comments"
-        ? f.store.all("SELECT * FROM task_comments WHERE deleted_at IS NULL")
+      name === "comments"
+        ? f.store.all("SELECT * FROM comments WHERE deleted_at IS NULL")
         : f.store.all(`SELECT * FROM "${String(name)}"`),
     ),
   );
@@ -284,15 +295,15 @@ it("takes every version of a deleted text out of the history and the receipts", 
   const id = 'pay"\\5';
   const versions = ["SECRET first", "SECRET second", "SECRET third"];
   const start = await f.seq();
-  await f.send("bea", "postComment", { id, threadId: "why", body: versions[0] }, "m-post");
-  await f.send("bea", "editComment", { id, body: versions[1] }, "m-edit-1");
-  await f.send("bea", "editComment", { id, body: versions[2] }, "m-edit-2");
-  await f.send("bea", "postComment", { id: "other", threadId: "why", body: "KEPT" }, "m-other");
-  await f.send("bea", "deleteComment", { id }, "m-delete-1");
-  await f.send("bea", "restoreComment", { id }, "m-restore");
+  await f.send("bea", "comments.post", { id, threadId: "why", body: versions[0] }, "m-post");
+  await f.send("bea", "comments.edit", { id, body: versions[1] }, "m-edit-1");
+  await f.send("bea", "comments.edit", { id, body: versions[2] }, "m-edit-2");
+  await f.send("bea", "comments.post", { id: "other", threadId: "why", body: "KEPT" }, "m-other");
+  await f.send("bea", "comments.delete", { id }, "m-delete-1");
+  await f.send("bea", "comments.restore", { id }, "m-restore");
   expect(everythingKept(f)).toContain("SECRET third");
   expect(everythingKept(f)).not.toContain("SECRET first");
-  const { seq } = await f.send("bea", "deleteComment", { id }, "m-delete-2");
+  const { seq } = await f.send("bea", "comments.delete", { id }, "m-delete-2");
 
   expect(everythingKept(f)).not.toContain("SECRET");
   expect(everythingKept(f)).toContain("KEPT");
@@ -307,10 +318,10 @@ it("takes every version of a deleted text out of the history and the receipts", 
   );
   // A device that never heard back asks again, and still gets an answer it understands.
   for (const [mutationId, type, body] of [
-    ["m-post", "postComment", versions[0]],
-    ["m-edit-1", "editComment", versions[1]],
-    ["m-edit-2", "editComment", versions[2]],
-    ["m-restore", "restoreComment", undefined],
+    ["m-post", "comments.post", versions[0]],
+    ["m-edit-1", "comments.edit", versions[1]],
+    ["m-edit-2", "comments.edit", versions[2]],
+    ["m-restore", "comments.restore", undefined],
   ] as const) {
     const again = await f.send("bea", type, { id, ...(body && { body }) }, mutationId);
     expect(again).toMatchObject({
@@ -321,16 +332,16 @@ it("takes every version of a deleted text out of the history and the receipts", 
       { op: "delete", entityId: id, payload: null },
     ]);
   }
-  const kept = await f.send("bea", "postComment", {}, "m-other");
+  const kept = await f.send("bea", "comments.post", {}, "m-other");
   expect(kept).toMatchObject({ result: { comment: { body: "KEPT" } } });
 });
 
 it("takes the text of a first comment out of the history while its place stays", async () => {
   const f = await openDiscussion();
-  await f.send("ada", "editComment", { id: "why", body: "Why this week?" });
-  await f.send("ada", "deleteComment", { id: "why" });
+  await f.send("ada", "comments.edit", { id: "why", body: "Why this week?" });
+  await f.send("ada", "comments.delete", { id: "why" });
   expect(everythingKept(f)).not.toMatch(/Why now|Why this week/);
-  const again = await f.send("ada", "postComment", {}, "post-why");
+  const again = await f.send("ada", "comments.post", {}, "post-why");
   expect(again).toMatchObject({ deduplicated: true, result: { comment: { body: null } } });
   expect(await f.comments()).toMatchObject([{ id: "why", body: null }, { id: "because" }]);
 });
@@ -339,17 +350,17 @@ it("redacts a receipt from before the history was cleared for this contract", as
   const f = await openDiscussion();
   f.store.run("UPDATE ws_mutations SET changes_json = '[]' WHERE mutation_id = 'post-why'");
   f.store.run("DELETE FROM ws_changes");
-  await f.send("ada", "deleteComment", { id: "why" });
+  await f.send("ada", "comments.delete", { id: "why" });
   expect(everythingKept(f)).not.toContain("Why now");
 });
 
 it("keeps nothing of a discussion once its Task is purged", async () => {
   const f = await openDiscussion();
-  await f.send("ada", "deleteComment", { id: "why" });
-  await f.send("ada", "delete", { id: "task" });
+  await f.send("ada", "comments.delete", { id: "why" });
+  await f.send("ada", "tasks.delete", { id: "task" });
   await f.advance(30 * DAY);
-  expect(f.store.all("SELECT * FROM task_comments")).toEqual([]);
-  expect(f.store.all("SELECT * FROM task_comment_threads")).toEqual([]);
+  expect(f.store.all("SELECT * FROM comments")).toEqual([]);
+  expect(f.store.all("SELECT * FROM comment_threads")).toEqual([]);
   expect(everythingKept(f)).not.toMatch(/Why now|They asked/);
 });
 
@@ -358,26 +369,26 @@ const byAda = { resolvedBy: "ada", resolvedByName: "ADA", resolvedAt: 1_001 };
 
 it("keeps a thread resolved without a conclusion when the conclusion is deleted", async () => {
   const f = await openDiscussion();
-  await f.send("ada", "setCommentThreadResolution", settle("because"));
+  await f.send("ada", "comments.setThreadResolution", settle("because"));
   const before = await f.seq();
-  await f.send("bea", "deleteComment", { id: "because" });
+  await f.send("bea", "comments.delete", { id: "because" });
   const resolution = { ...byAda, conclusionId: null };
   expect(await f.news(before)).toMatchObject([
     { op: "upsert", entityId: "why", payload: { resolution } },
     { op: "delete", entityId: "because" },
   ]);
   expect(await f.threads()).toMatchObject([{ id: "why", resolution }]);
-  await f.send("bea", "restoreComment", { id: "because" });
+  await f.send("bea", "comments.restore", { id: "because" });
   expect(await f.threads()).toMatchObject([{ resolution }]);
 });
 
 it("does not settle or open a thread in which nobody says anything any more", async () => {
   const f = await openDiscussion();
-  await f.send("ada", "deleteComment", { id: "because" });
-  await f.send("ada", "deleteComment", { id: "why" });
+  await f.send("ada", "comments.delete", { id: "because" });
+  await f.send("ada", "comments.delete", { id: "why" });
   const before = await f.seq();
   for (const input of [settle(null), { threadId: "why", resolution: null }]) {
-    await expect(f.send("ada", "setCommentThreadResolution", input)).rejects.toMatchObject({
+    await expect(f.send("ada", "comments.setThreadResolution", input)).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
   }
@@ -386,13 +397,17 @@ it("does not settle or open a thread in which nobody says anything any more", as
 
 it("brings a resolved thread back open with a late reply", async () => {
   const f = await openDiscussion();
-  await f.send("ada", "setCommentThreadResolution", settle("because"));
-  await f.send("ada", "deleteComment", { id: "because" });
-  await f.send("ada", "deleteComment", { id: "why" });
+  await f.send("ada", "comments.setThreadResolution", settle("because"));
+  await f.send("ada", "comments.delete", { id: "because" });
+  await f.send("ada", "comments.delete", { id: "why" });
   const before = await f.seq();
-  await f.send("gus", "postComment", { id: "late", threadId: "why", body: "On the train" });
+  await f.send("gus", "comments.post", { id: "late", threadId: "why", body: "On the train" });
   expect(await f.news(before)).toMatchObject([
-    { op: "upsert", entityId: "why", payload: { taskId: "task", resolution: null } },
+    {
+      op: "upsert",
+      entityId: "why",
+      payload: { subject: { kind: "task" as const, id: "task" }, resolution: null },
+    },
     { op: "upsert", entityId: "why", payload: { body: null } },
     { op: "upsert", entityId: "late", payload: { body: "On the train" } },
     { op: "upsert", entityId: "task:gus" },
@@ -402,10 +417,10 @@ it("brings a resolved thread back open with a late reply", async () => {
 
 it("brings a resolved thread back as it was with a restored comment", async () => {
   const f = await openDiscussion();
-  await f.send("ada", "setCommentThreadResolution", settle(null));
-  await f.send("ada", "deleteComment", { id: "because" });
-  await f.send("ada", "deleteComment", { id: "why" });
+  await f.send("ada", "comments.setThreadResolution", settle(null));
+  await f.send("ada", "comments.delete", { id: "because" });
+  await f.send("ada", "comments.delete", { id: "why" });
   expect(await f.threads()).toEqual([]);
-  await f.send("ada", "restoreComment", { id: "why" });
+  await f.send("ada", "comments.restore", { id: "why" });
   expect(await f.threads()).toMatchObject([{ resolution: { ...byAda, conclusionId: null } }]);
 });

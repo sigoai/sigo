@@ -98,7 +98,7 @@ export class WorkspaceStoreKernel {
     this.sync = new SyncStore({
       store: this.store,
       schema: WORKSPACE_STORE_KERNEL_MIGRATIONS,
-      migrations: this.modules.flatMap((module) => (module.migrations ? [module.migrations] : [])),
+      migrations: this.modules.flatMap((module) => module.migrations ?? []),
       now: this.now,
       alarmScheduler: options.alarmScheduler,
       changeLogRetentionMs: options.changeLogRetentionMs ?? WORKSPACE_CHANGE_LOG_RETENTION_MS,

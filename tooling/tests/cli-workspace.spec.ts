@@ -10,10 +10,10 @@ import { z } from "zod";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
+import { POST_COMMENT_MUTATION } from "../../contexts/comments/src/contract.ts";
 import {
   CREATE_TASK_MUTATION,
   DELETE_TASK_MUTATION,
-  POST_TASK_COMMENT_MUTATION,
   UPDATE_TASK_MUTATION,
 } from "../../contexts/tasks/src/contract.ts";
 import {
@@ -388,8 +388,8 @@ test("compiled Workspace outbox preserves offline effects and reuses mutation ID
       service,
       id,
       headers,
-      POST_TASK_COMMENT_MUTATION,
-      { id: replay.id, taskId, body },
+      POST_COMMENT_MUTATION,
+      { id: replay.id, subject: { kind: "task", id: taskId }, body },
       replay.mutationId,
     );
     expect(accepted.status).toBe(200);
@@ -448,8 +448,8 @@ test("compiled Workspace outbox preserves offline effects and reuses mutation ID
       service,
       id,
       headers,
-      POST_TASK_COMMENT_MUTATION,
-      { id: replay.id, taskId, body },
+      POST_COMMENT_MUTATION,
+      { id: replay.id, subject: { kind: "task", id: taskId }, body },
       replay.mutationId,
     );
     expect(repeated.status).toBe(200);

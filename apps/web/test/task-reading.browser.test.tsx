@@ -1,7 +1,5 @@
-import {
-  taskCommentsCollectionDescriptor,
-  taskUpdatesCollectionDescriptor,
-} from "@sigo/tasks/client";
+import { commentsCollectionDescriptor } from "@sigo/comments/client";
+import { taskUpdatesCollectionDescriptor } from "@sigo/tasks/client";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -113,7 +111,7 @@ async function openBehind() {
       act(() => {
         session
           .getPartition(TASK.id)
-          .getCollection(taskCommentsCollectionDescriptor)
+          .getCollection(commentsCollectionDescriptor)
           .applyOptimisticUpsert(
             "late",
             makeComment({

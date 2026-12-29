@@ -48,9 +48,9 @@ async function setup() {
       account,
       "POST",
       `${workspaceSyncRpcBasePath(workspaceId)}/mutate`,
-      { json: { mutationId, type: `tasks.${type}`, payload } },
+      { json: { mutationId, type, payload } },
     );
-    expect(response.status, `tasks.${type}`).toBe(200);
+    expect(response.status).toBe(200);
   };
   const inbox = async (token: string) => {
     const response = await service.fetch("/v1/workspaces/inbox", {
@@ -66,14 +66,14 @@ async function setup() {
         .results,
     );
   const mention = (account: TestAccount, workspaceId: string, id: string, more: object = {}) =>
-    send(bea, workspaceId, "postComment", {
+    send(bea, workspaceId, "comments.post", {
       id,
-      taskId: "task",
+      subject: { kind: "task", id: "task" },
       body: `[@You](sigo://member/${account.accountId}) ${SECRET}`,
       ...more,
     });
   const payments = await open("PAY", "Payments");
-  await send(bea, payments.id, "create", { id: "task", title: "Pay suppliers" });
+  await send(bea, payments.id, "tasks.create", { id: "task", title: "Pay suppliers" });
   return { ...people, service, d1, open, request, send, inbox, stored, mention, payments };
 }
 
@@ -83,7 +83,7 @@ test("tells a person on every device who waits in each Workspace, and nobody els
   await s.mention(ada, payments.id, "first");
   await expect.poll(() => s.inbox(ada.sessionToken)).toHaveProperty("mentions");
   const crit = await s.open("CRIT", "Design Crit");
-  await s.send(bea, crit.id, "create", { id: "task", title: "Pick a color" });
+  await s.send(bea, crit.id, "tasks.create", { id: "task", title: "Pick a color" });
   await s.mention(ada, crit.id, "second", { via: "Codex" });
 
   const phone = await createTestSession(s.d1, ada.accountId);
@@ -110,11 +110,11 @@ test("tells a person on every device who waits in each Workspace, and nobody els
     expect(await s.inbox(other.sessionToken)).toEqual({ items: [], notifications: [] });
 
   // Reading on one device settles it on all.
-  await s.send(ada, payments.id, "markUpdatesRead", { taskIds: ["task"], through: 1_000 });
+  await s.send(ada, payments.id, "tasks.markUpdatesRead", { taskIds: ["task"], through: 1_000 });
   await expect
     .poll(async () => (await s.inbox(phone)).mentions?.map(({ taskKey }) => taskKey))
     .toEqual(["CRIT-1"]);
-  await s.send(ada, crit.id, "postComment", { id: "reply", threadId: "second", body: "Red" });
+  await s.send(ada, crit.id, "comments.post", { id: "reply", threadId: "second", body: "Red" });
   await expect.poll(async () => (await s.inbox(phone)).mentions).toBeUndefined();
   expect(await s.stored()).not.toContain(SECRET);
 });
@@ -124,7 +124,7 @@ test("posts a comment while D1 cannot be written, and tells of it once it can", 
   const { ada, payments } = s;
   await s.d1.prepare("ALTER TABLE workspace_mention_summaries RENAME TO away").run();
   await s.mention(ada, payments.id, "first");
-  await s.send(ada, payments.id, "update", { id: "task", title: "Pay all suppliers" });
+  await s.send(ada, payments.id, "tasks.update", { id: "task", title: "Pay all suppliers" });
   await new Promise((resolve) => setTimeout(resolve, 500));
   await s.d1.prepare("ALTER TABLE away RENAME TO workspace_mention_summaries").run();
   expect(await s.stored()).toBe("[]");
@@ -147,17 +147,17 @@ test("forgets the text of what is taken back, in D1 too", async () => {
   };
   await s.mention(ada, payments.id, "edited");
   await waits();
-  await s.send(bea, payments.id, "editComment", { id: "edited", body: "Never mind" });
+  await s.send(bea, payments.id, "comments.edit", { id: "edited", body: "Never mind" });
   await gone();
   await s.mention(ada, payments.id, "deleted");
   await waits();
-  await s.send(bea, payments.id, "deleteComment", { id: "deleted" });
+  await s.send(bea, payments.id, "comments.delete", { id: "deleted" });
   await gone();
   await s.mention(ada, payments.id, "with-task");
   await waits();
-  await s.send(bea, payments.id, "delete", { id: "task" });
+  await s.send(bea, payments.id, "tasks.delete", { id: "task" });
   await gone();
-  await s.send(bea, payments.id, "restore", { id: "task" });
+  await s.send(bea, payments.id, "tasks.restore", { id: "task" });
   await waits();
 
   // In the same write as the departure, whatever the store does afterwards.

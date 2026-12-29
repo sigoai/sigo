@@ -1,9 +1,9 @@
-import type { TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
 import type { Editor } from "@tiptap/core";
+import type { ReactNode } from "react";
 
 import type { EditorMenuCommand } from "../documents/use-editor-menu.ts";
 import {
-  taskStatusOf,
+  type LinkableTask,
   type CommentPerson,
   type CommentReferences,
   type CommentTasks,
@@ -26,8 +26,8 @@ export type CommentSuggestion =
   | {
       readonly kind: "task";
       readonly id: string;
-      readonly task: TaskRow;
-      readonly status: TaskStatusRow | undefined;
+      readonly task: LinkableTask;
+      readonly glyph: ReactNode;
     };
 
 // A sign inside a word is an address or a part of one. Chinese and Japanese have no space before a sign, so
@@ -78,7 +78,7 @@ function suggestPeople(references: CommentReferences, query: string): CommentSug
 /** Tasks that fit, the one with this number first, then the ones that changed last. */
 function suggestTasks(tasks: CommentTasks, query: string): CommentSuggestion[] {
   const words = wordsOf(query);
-  const found: { readonly task: TaskRow; readonly isNumber: boolean }[] = [];
+  const found: { readonly task: LinkableTask; readonly isNumber: boolean }[] = [];
   for (const task of tasks.rows.list()) {
     if (task.id === tasks.currentId || task.deletedAt !== null) continue;
     const key = task.identifier?.toLocaleLowerCase() ?? "";
@@ -91,7 +91,12 @@ function suggestTasks(tasks: CommentTasks, query: string): CommentSuggestion[] {
       (a, b) => Number(b.isNumber) - Number(a.isNumber) || b.task.updatedAt - a.task.updatedAt,
     )
     .slice(0, MAX_TASKS)
-    .map(({ task }) => ({ kind: "task", id: task.id, task, status: taskStatusOf(tasks, task) }));
+    .map(({ task }) => ({
+      kind: "task",
+      id: task.id,
+      task,
+      glyph: tasks.statusGlyph(task.statusId),
+    }));
 }
 
 export function commentSuggestions(
@@ -104,7 +109,7 @@ export function commentSuggestions(
 }
 
 /** A Task is written down by its key: a title would be out of date with the next change. */
-export function taskMentionAttrs(task: TaskRow) {
+export function taskMentionAttrs(task: LinkableTask) {
   return { kind: "task", targetId: task.id, label: task.identifier ?? task.title } as const;
 }
 
