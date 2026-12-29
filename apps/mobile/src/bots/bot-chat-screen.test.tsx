@@ -150,6 +150,7 @@ function startLiveTurn() {
       decisionCards: [],
       documents: [],
       outsideConversations: [],
+      conversations: [],
       activeTurns: [
         {
           conversationId: "iris",
@@ -303,6 +304,7 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
       conversation: {
         bot: sampleBot(),
         activeTurns: [],
+        conversations: [],
         documents: [],
         outsideConversations: [],
         decisionCards: [],

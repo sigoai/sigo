@@ -193,6 +193,7 @@ test("a stream snapshot names the turn of every conversation and keeps the items
       documents: [],
       decisionCards: [],
       activeTurns: [turn("routine_abc", "turn_2", "Routine"), turn("group_abc", "turn_3", "Group")],
+      conversations: [],
     },
   });
   const { live, replyBaselines } = conversation.store.getState();
@@ -231,7 +232,7 @@ test("shows what a read brought together with what the stream added, in order", 
     revision: 3,
     environmentId: "env",
     bots: [bot],
-    conversation: { ...read.conversation, activeTurns: [] },
+    conversation: { ...read.conversation, activeTurns: [], conversations: [] },
   });
   conversation.apply({ kind: "conversation_item", ...main, revision: 4, item: item(3) });
   conversation.apply({ kind: "conversation_item", ...main, revision: 5, item: item(2) });
@@ -364,6 +365,7 @@ test("announces only an observed reply finished during a disconnect, once it is 
       documents: [],
       decisionCards: [],
       activeTurns: [],
+      conversations: [],
     },
   };
   const answer = {

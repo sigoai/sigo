@@ -443,6 +443,7 @@ test("streams a formatted reply without rendering the timeline and announces set
         outsideConversations: [],
         decisionCards: [],
         documents: [],
+        conversations: [],
         activeTurns: [
           {
             conversationId: botId,

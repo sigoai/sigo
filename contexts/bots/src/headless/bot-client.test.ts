@@ -418,7 +418,7 @@ test("keeps a Settings card conflict typed, applies the authoritative version, a
     environmentId,
     revision: 1,
     bots: [response.bot],
-    conversation: { ...response, activeTurns: [] },
+    conversation: { ...response, activeTurns: [], conversations: [] },
   });
   conversation.apply({
     kind: "decision_card_updated",
@@ -619,7 +619,7 @@ test("a write lands in the conversation that it names, here and in the saved rea
     environmentId,
     revision: 1,
     bots: [snapshot.bot],
-    conversation: { ...snapshot, activeTurns: [] },
+    conversation: { ...snapshot, activeTurns: [], conversations: [] },
   });
   const said = (conversationId: string, seq: number) => ({
     bot: snapshot.bot,

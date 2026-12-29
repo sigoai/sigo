@@ -104,6 +104,7 @@ describe("Outside conversations in Bot home", () => {
           documents: [],
           decisionCards: [],
           activeTurns: [],
+          conversations: [],
         },
       });
       conversation.apply(said(outside.id, "The queue was full."));

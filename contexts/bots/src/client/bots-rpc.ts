@@ -12,6 +12,8 @@ import {
   type GetBotResponse,
   botConversationTranscriptSchema,
   type BotConversationTranscript,
+  botConversationListSchema,
+  type BotConversationSummary,
   type ListBotsResponse,
   type MarkBotReadResponse,
   type ReplyDecisionCardRequest,
@@ -28,6 +30,7 @@ import { BotConversationError } from "./bot-conversation-protocol.ts";
 import {
   decodeAnswerDecisionCardResponse,
   decodeBotConversationItem,
+  decodeBotConversationSummary,
   decodeCreateBotResponse,
   decodeDeleteBotResponse,
   decodeGetBotDocumentResponse,
@@ -134,6 +137,27 @@ export async function getBotConversation(
   }
 }
 
+/**
+ * The conversations of a Bot with its owner that a list shows: Main first, then the Side
+ * conversations by their last message, the archived ones at the end.
+ */
+export async function listBotConversations(
+  rpc: DaemonRpcClient,
+  botId: string,
+  signal?: AbortSignal,
+): Promise<readonly BotConversationSummary[]> {
+  try {
+    const reply = await rpc.unary(
+      BotsService.method.listBotConversations,
+      { botId },
+      signal && { signal },
+    );
+    return botConversationListSchema.parse(reply.conversations.map(decodeBotConversationSummary));
+  } catch (error) {
+    throw botConversationReadError(error);
+  }
+}
+
 export async function updateBot(
   rpc: DaemonRpcClient,
   request: UpdateBotRequest,
@@ -202,11 +226,17 @@ export async function sendBotMessage(
       text: request.text,
       operationId: request.operationId,
       untrustedSource: request.untrustedSource ?? "",
+      opensConversation: request.opensConversation ?? false,
     },
     signal && { signal },
   );
   const result = decodeSendBotMessageResponse(reply);
-  if (result.bot.id !== request.botId || result.conversationId !== request.conversationId) {
+  // A first message that was sent before under another ID is answered with the conversation that
+  // it created then, so only a message to a conversation that exists must come back from it.
+  if (
+    result.bot.id !== request.botId ||
+    (!request.opensConversation && result.conversationId !== request.conversationId)
+  ) {
     throw new BotConversationError("invalid_response");
   }
   return result;
