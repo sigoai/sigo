@@ -263,5 +263,5 @@ Every case names the next step. A failed attachment never holds back the words o
 1. Whether Antigravity takes a picture in another form of its `stream-json` input.
 2. The size of a picture that Lark delivers for a message of type `image`, and whether a `post` names the same key as the event of the image alone. Left to the acceptance with a real app (SIGO-1421).
 3. The number of tokens that an image counts as, and the two amounts of 4 GiB and 1 GiB. They are proposals until they are measured.
-4. Whether Claude Code and Codex take 20 images in one prompt.
+4. Whether Codex takes 20 images in one prompt. Claude Code 2.1.358 does (SIGO-1495, against a local fake API): it sent all 20 in one request, and made each of 3.9 MB a JPEG of 0.5 MB first.
 5. Where the move of a Bot is started in the clients. Read on 2026-12-29, `contexts/bots/src/client/bot-snapshots-rpc.ts` has the two calls and no page of Web or Mobile uses them. Carrying the bytes is built with that page.

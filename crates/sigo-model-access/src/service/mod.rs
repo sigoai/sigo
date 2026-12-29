@@ -20,7 +20,7 @@ use super::catalog::{
     CLI_SUBSCRIPTION_KINDS, CODING_PLAN_DEFAULT_MODEL_ID, brain_adapter_for_cli_kind,
     coding_plan_model_id, get_coding_plan_setup, get_model_provider, get_provider_endpoint,
     is_listed_provider, is_valid_protocol, listed_model_sees_images, pick_recommended_coding_cli,
-    subscription_key_for_cli, undiscovered_host_runtimes,
+    release_in, subscription_key_for_cli, undiscovered_host_runtimes,
 };
 use super::choices::read_coding_plan_choices;
 use super::discovery::probe_host_runtimes;
@@ -60,6 +60,8 @@ pub enum ResolvedModelTarget {
         adapter: String,
         cli_kind: String,
         executable_path: String,
+        /// As it was last detected. `None` when it says none that Sigo can read.
+        cli_version: Option<[u32; 3]>,
         model_id: ModelId,
         effort: Option<String>,
     },
@@ -214,6 +216,7 @@ impl ModelAccessServiceState {
                     adapter,
                     cli_kind,
                     executable_path: agent.executable_path.clone(),
+                    cli_version: release_in(&agent.version),
                     model_id: coding_plan_model_id(brain.model_id),
                     effort: brain.effort,
                 })

@@ -44,6 +44,16 @@ pub struct DetectedCliAgent {
     pub updated_at: i64,
 }
 
+/// The first `major.minor.patch` in what a CLI prints for `--version`.
+pub(crate) fn release_in(version: &str) -> Option<[u32; 3]> {
+    version.split_whitespace().find_map(|word| {
+        let release = word.split(['-', '+']).next()?;
+        let mut parts = release.trim_start_matches('v').split('.');
+        let mut next = || parts.next()?.parse().ok();
+        Some([next()?, next()?, next()?])
+    })
+}
+
 pub(crate) const CLI_SUBSCRIPTION_KINDS: &[&str] = &["claude-code", "codex", "antigravity"];
 
 /// Canonical default model ID for coding plan targets (decision 0137).
@@ -350,6 +360,20 @@ pub(crate) fn undiscovered_host_runtimes(now_ms: i64) -> Vec<DetectedCliAgent> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_release_is_read_from_what_each_cli_prints() {
+        for (printed, release) in [
+            ("2.1.358 (Claude Code)", Some([2, 1, 358])),
+            ("codex-cli 0.180.0", Some([0, 180, 0])),
+            ("codex-cli 0.181.0-alpha.3", Some([0, 181, 0])),
+            ("1.6.5", Some([1, 6, 5])),
+            ("2.1", None),
+            ("", None),
+        ] {
+            assert_eq!(release_in(printed), release, "{printed}");
+        }
+    }
 
     #[test]
     fn each_listed_model_says_whether_it_sees_images() {
