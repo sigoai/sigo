@@ -475,7 +475,11 @@ test("a self-hosted Service sends and withdraws a sealed Task alert through the 
       forwards.push(body);
       if (routes.length === 1) return Response.json({ error: "rate_limited" }, { status: 429 });
     }
-    return gateway.dispatchApi(url.pathname, { method: "POST", headers: request.headers, body });
+    return gateway.fetch(url.pathname, {
+      method: "POST",
+      headers: Object.fromEntries(request.headers),
+      body,
+    });
   });
   const register = (origin: string) =>
     s.request(s.ada, "PUT", accountPushDevicePath(device), {
