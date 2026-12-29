@@ -51,7 +51,7 @@ Documents are the Workspace's knowledge base on Web and Desktop. The backend can
 
 ### Revisions
 
-- A **Document revision** stores the full Tiptap JSON of the body, not markdown and not a Yjs snapshot. It closes when the body has been idle for five minutes, when the room empties, before a Suggestion is applied, and before a restore; it is attributed to every person and Bot who edited since the previous revision. The live document keeps Yjs garbage collection on. Revisions are shown as `#12`, can be named, and are compared with `prosemirror-changeset`. Restoring writes the old content as a new Yjs change and a new revision; history is never rewritten. This revises ADR-0060's markdown revision snapshots; markdown is derived from the JSON.
+[ADR-0121](./0121-document-revisions.md) revises this rule. Document revisions use Tiptap JSON for all three body types. Earlier versions shows names and changes without numbers. Restoration preserves stationary blocks and adds a new revision.
 
 ### Comments
 

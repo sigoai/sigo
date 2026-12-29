@@ -59,7 +59,7 @@ describe("CollabAttachmentRefStore registry and 30-day mark-and-sweep", () => {
     try {
       const revisions = new CollabRevisionStore(store, {
         blobStorage: blobs,
-        r2ThresholdBytes: 64,
+        r2ThresholdBytes: 256,
       });
       revisions.ensureMigrated(() => t0);
 
@@ -119,7 +119,18 @@ describe("CollabAttachmentRefStore registry and 30-day mark-and-sweep", () => {
         roomId: "document-body:doc-rev",
         entityType: "document",
         entityId: "doc-rev",
-        markdown: `![](${workspaceAttachmentPath(wsId, revInlineId)})`,
+        cause: "edit",
+        title: null,
+        restoredFromId: null,
+        body: {
+          type: "doc",
+          content: [
+            {
+              type: "image",
+              attrs: { blockId: "image", src: workspaceAttachmentPath(wsId, revInlineId) },
+            },
+          ],
+        },
         editorAccountIds: ["u1"],
         now: t0,
       });
@@ -128,7 +139,22 @@ describe("CollabAttachmentRefStore registry and 30-day mark-and-sweep", () => {
         roomId: "document-body:doc-rev-big",
         entityType: "document",
         entityId: "doc-rev-big",
-        markdown: `${"x".repeat(120)}\n![](${workspaceAttachmentPath(wsId, revR2Id)})`,
+        cause: "edit",
+        title: null,
+        restoredFromId: null,
+        body: {
+          type: "doc",
+          content: [
+            {
+              type: "image",
+              attrs: {
+                blockId: "image",
+                src: workspaceAttachmentPath(wsId, revR2Id),
+                alt: "x".repeat(256),
+              },
+            },
+          ],
+        },
         editorAccountIds: ["u1"],
         now: t0,
       });
@@ -251,7 +277,19 @@ describe("CollabAttachmentRefStore registry and 30-day mark-and-sweep", () => {
         roomId: "document-body:doc-rev",
         entityType: "document",
         entityId: "doc-rev",
-        markdown: "x".repeat(96),
+        cause: "edit",
+        title: null,
+        restoredFromId: null,
+        body: {
+          type: "doc",
+          content: [
+            {
+              type: "paragraph",
+              attrs: { blockId: "paragraph" },
+              content: [{ type: "text", text: "x".repeat(96) }],
+            },
+          ],
+        },
         editorAccountIds: ["u1"],
         now: t0,
       });

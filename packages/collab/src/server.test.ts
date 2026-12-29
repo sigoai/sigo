@@ -9,43 +9,16 @@ import {
 } from "./block-ids.ts";
 import {
   COLLAB_MAX_STATE_BYTES,
-  COLLAB_REVISION_R2_THRESHOLD_BYTES,
   COLLAB_XML_FRAGMENT_NAME,
-  formatTaskDescriptionRoomId,
   markdownToYjsState,
   yjsStateToMarkdown,
 } from "./schema.ts";
 import {
-  CollabRevisionStore,
   CollabRoomStorage,
   buildReplaceDocumentUpdate,
   checkAndNormalizeIncomingUpdate,
   checkMergedUpdateSize,
-  type CollabBlobStoragePort,
 } from "./server.ts";
-
-function makeMemoryBlobs(): {
-  readonly port: CollabBlobStoragePort;
-  readonly map: Map<string, string>;
-} {
-  const map = new Map<string, string>();
-  return {
-    map,
-    port: {
-      put(key, value) {
-        map.set(key, value);
-        return Promise.resolve();
-      },
-      get(key) {
-        return Promise.resolve(map.get(key) ?? null);
-      },
-      delete(key) {
-        map.delete(key);
-        return Promise.resolve();
-      },
-    },
-  };
-}
 
 describe("@sigo/collab/server", () => {
   it("rejects a delta carrying an overwritten Explainer title before it reaches room history", () => {
@@ -328,68 +301,6 @@ describe("@sigo/collab/server", () => {
         roomDoc.destroy();
         clientA.destroy();
         clientB.destroy();
-      }
-    });
-  });
-
-  describe("CollabRevisionStore inline and R2 overflow storage", () => {
-    it("stores inline revisions, offloads oversized bodies to R2, lists descending, and purges cleanly", async () => {
-      const sqlite = openNodeSqliteStore(":memory:");
-      const blobs = makeMemoryBlobs();
-      try {
-        const store = new CollabRevisionStore(sqlite, {
-          blobStorage: blobs.port,
-          r2ThresholdBytes: COLLAB_REVISION_R2_THRESHOLD_BYTES,
-        });
-        const roomId = formatTaskDescriptionRoomId("task-1");
-
-        const rev1 = await store.recordRevision({
-          id: "rev-1",
-          workspaceId: "ws-1",
-          roomId,
-          entityType: "task",
-          entityId: "task-1",
-          markdown: "Initial body",
-          editorAccountIds: ["acct-alice"],
-          editorNames: { "acct-alice": "Alice" },
-          now: 10_000,
-        });
-        expect(rev1.revisionNumber).toBe(1);
-        expect(rev1.editorNames).toEqual({ "acct-alice": "Alice" });
-        expect(blobs.map.size).toBe(0);
-
-        const largeMarkdown = `# Big spec\n\n${"x".repeat(COLLAB_REVISION_R2_THRESHOLD_BYTES + 1024)}`;
-        const rev2 = await store.recordRevision({
-          id: "rev-2",
-          workspaceId: "ws-1",
-          roomId,
-          entityType: "task",
-          entityId: "task-1",
-          markdown: largeMarkdown,
-          editorAccountIds: ["acct-alice", "acct-bob"],
-          editorNames: { "acct-alice": "Alice", "acct-bob": "Bob" },
-          now: 20_000,
-        });
-        expect(rev2.revisionNumber).toBe(2);
-        expect(blobs.map.has("workspaces/ws-1/revisions/rev-2.md")).toBe(true);
-
-        const list = store.listRevisions(roomId);
-        expect(list.map((r) => r.id)).toEqual(["rev-2", "rev-1"]);
-        expect(list[0]?.editorAccountIds).toEqual(["acct-alice", "acct-bob"]);
-        expect(list[0]?.editorNames).toEqual({ "acct-alice": "Alice", "acct-bob": "Bob" });
-
-        const detail1 = await store.getRevision("rev-1");
-        expect(detail1?.markdown).toBe("Initial body");
-        expect(detail1?.editorNames).toEqual({ "acct-alice": "Alice" });
-        const detail2 = await store.getRevision("rev-2");
-        expect(detail2?.markdown).toBe(largeMarkdown);
-        expect(detail2?.editorNames).toEqual({ "acct-alice": "Alice", "acct-bob": "Bob" });
-
-        await store.purgeEntityRevisions("task", "task-1");
-        expect(store.listRevisions(roomId)).toEqual([]);
-        expect(blobs.map.size).toBe(0);
-      } finally {
-        sqlite.close();
       }
     });
   });
