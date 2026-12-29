@@ -1,5 +1,6 @@
-// Pure helpers for `pnpm ship:ios`: everything that decides how the local EAS build and the
+// Helpers for `pnpm ship:ios`: everything that decides how the local EAS build and the
 // TestFlight submit are invoked lives here so it can be unit tested without spawning eas.
+import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
 
 /** Apple team type of team 724DYNL74A; without it interactive credential setup defaults to Enterprise and Apple answers 403. */
@@ -80,4 +81,39 @@ export function buildArgs({ interactive, output }) {
 
 export function submitArgs({ path }) {
   return ["submit", "--platform", "ios", "--profile", PROFILE, "--path", path, "--non-interactive"];
+}
+
+/** EAS increments the remote build number. Read the signed app, not the local Expo config. */
+export function iosBuildIdentity(path) {
+  const info = execFileSync("unzip", ["-p", path, "Payload/*.app/Info.plist"]);
+  const read = (key) =>
+    execFileSync("plutil", ["-extract", key, "raw", "-o", "-", "-"], {
+      input: info,
+      encoding: "utf8",
+    }).trim();
+  return { version: read("CFBundleShortVersionString"), build: read("CFBundleVersion") };
+}
+
+/** A retry after a failed push can publish the same tag without submitting the IPA twice. */
+export function submitAndTag({ cwd, commit, path, version, build }, submit) {
+  const tag = `mobile-v${version}-${build}`;
+  if (!/^mobile-v\d+\.\d+\.\d+-\d+(?:\.\d+)*$/u.test(tag))
+    throw new Error(`Invalid iOS build identity: ${tag}`);
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  if (git("tag", "--list", tag)) {
+    if (git("rev-parse", `${tag}^{commit}`) !== commit)
+      throw new Error(`${tag} already points to another commit.`);
+  } else {
+    submit(submitArgs({ path }));
+    git("tag", "-a", tag, "-m", `Accepted iOS upload ${version} (${build})`, commit);
+  }
+  const ref = `refs/tags/${tag}`;
+  try {
+    git("push", "origin", ref);
+  } catch (error) {
+    throw new Error(`Upload accepted. Retry publishing its tag with git push origin ${ref}.`, {
+      cause: error,
+    });
+  }
+  return tag;
 }

@@ -41,6 +41,10 @@ body{margin:0}
       </section>
     </sc-if>
     <sc-if value="{{loading}}" hint-placeholder-val="{{false}}"><p style="color:var(--fg-muted)">Loading Task...</p></sc-if>
+    <sc-if value="{{update}}" hint-placeholder-val="{{false}}">
+      <p>Update Sigo to open this Task</p>
+      <button style="{{button}}">Update Sigo</button>
+    </sc-if>
     <sc-if value="{{unavailable}}" hint-placeholder-val="{{false}}">
       <p>Could not open this Task. Check your connection and try again.</p>
       <button style="{{button}}">Try again</button>
@@ -57,15 +61,16 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["mention","loading","sending","refused","unavailable"],"default":"mention"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["mention","loading","sending","refused","unavailable","update"],"default":"mention"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const state = this.props.state ?? 'mention';
     const loading = state === 'loading', unavailable = state === 'unavailable', refused = state === 'refused';
-    const ready = !loading && !unavailable;
+    const update = state === 'update';
+    const ready = !loading && !unavailable && !update;
     return {
       themeClass: this.props.theme === 'light' ? 'si-light' : 'si-dark',
-      ready, loading, unavailable, refused, sending: state === 'sending',
+      ready, loading, unavailable, update, refused, sending: state === 'sending',
       draft: refused ? 'It works there too.' : 'Leave a reply...',
       inputColor: refused ? 'var(--fg)' : 'var(--fg-muted)',
       comment: 'margin: ' + (ready ? '0 0 0 20px' : '0') + ';padding-left:12px;border-left:2px solid var(--accent)',
