@@ -50,6 +50,10 @@ All boards show **one** person's day, so two boards can be put side by side and 
 - In Lark, zio-314 asks `Why did some receipts arrive twice on Friday?` in the direct chat: 37 of 1,204 on Friday, December 18. Mei asks `Which test covers the Safari button?` in `Payments team`. Priya writes to Iris and is told `This Bot is private.`
 - Iris asks in Lark: `How far back should I look for double receipts?` with `Only Friday` and `The last 30 days`.
 
+## Images and files sent to Iris
+
+`safari-pay.png` (1440 × 900, 412 KB), `safari-console.png` and `chrome-pay.png` with `People can’t pay in Safari. Can you look?`. `receipts-december.csv` (1.2 MB) with `Which of these arrived twice?`: 37 of 1,204. Not added: `pay-click.mov`, a video, and `safari-trace.zip`, over 20 MB. In `#eng (Telegram)`, Mei sends `payout-export.png` and zio-314 `payouts-november.csv` (1.2 MB).
+
 ## Routines of Iris
 
 They need connectors, so where a board shows them Iris works on MacBook Pro.

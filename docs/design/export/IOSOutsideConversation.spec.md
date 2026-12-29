@@ -3,7 +3,7 @@
 # iOS · Outside conversation (IOSOutsideConversation)
 
 - Source: [IOSOutsideConversation.dc.html](../IOSOutsideConversation.dc.html)
-- Source hash: `sha256:761cf4cdaf9aa854`
+- Source hash: `sha256:54acca84c3b1b985`
 - Page title: iOS · Outside conversation
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed / confirm / starting / answering / unconfirmed | "idle" |
+| `state` | enum | idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed / pictures / confirm / starting / answering / unconfirmed | "idle" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -25,6 +25,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | platform=ios, state=idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed / confirm / starting / answering / unconfirmed | ios | partial | 0 |
 | platform=android, state=idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed / confirm / starting / answering / unconfirmed | android | partial | 0 |
+| platform=ios, state=pictures | ios | not-started | 0 |
+| platform=android, state=pictures | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSOutsideConversation` into `docs/design/export/IOSOutsideConversation/`, 2×, not committed):
 
@@ -94,6 +96,10 @@ State screenshots (run `pnpm design:render IOSOutsideConversation` into `docs/de
 | platform=android, state=answering | light | `IOSOutsideConversation/platform-android__state-answering.light.png` |
 | platform=android, state=unconfirmed | dark | `IOSOutsideConversation/platform-android__state-unconfirmed.dark.png` |
 | platform=android, state=unconfirmed | light | `IOSOutsideConversation/platform-android__state-unconfirmed.light.png` |
+| platform=ios, state=pictures | dark | `IOSOutsideConversation/platform-ios__state-pictures.dark.png` |
+| platform=ios, state=pictures | light | `IOSOutsideConversation/platform-ios__state-pictures.light.png` |
+| platform=android, state=pictures | dark | `IOSOutsideConversation/platform-android__state-pictures.dark.png` |
+| platform=android, state=pictures | light | `IOSOutsideConversation/platform-android__state-pictures.light.png` |
 
 ## Shared components
 
