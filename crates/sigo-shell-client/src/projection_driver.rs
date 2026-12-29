@@ -493,7 +493,10 @@ mod tests {
             loop {
                 let (mut socket, _) = listener.accept().await.unwrap();
                 let mut request = vec![0u8; 4096];
-                let read = socket.read(&mut request).await.unwrap();
+                // The client may open a connection that it then does not need.
+                let Ok(read @ 1..) = socket.read(&mut request).await else {
+                    continue;
+                };
                 assert!(request[..read].starts_with(b"GET /v1/workspaces/inbox "));
                 asked.notify_one();
                 let Some(body) = answers.recv().await else {
