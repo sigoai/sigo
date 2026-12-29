@@ -16,7 +16,6 @@ use crate::turn_machine::{
     ToolCallStatus, ToolExecutionResultState, TurnEffect, TurnEvent, TurnSnapshot,
     step as machine_step,
 };
-use sigo_types::BoxFuture;
 use sigo_types::id::{BotId, CliSessionId, ConversationItemId, ToolCallId, TurnId};
 
 impl TurnEngine {
@@ -155,7 +154,7 @@ impl TurnEngine {
         })
     }
 
-    pub(crate) fn start_waiting<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ()> {
+    pub(crate) fn start_waiting<'a>(&'a self, bot_id: &'a BotId) -> sigo_types::BoxFuture<'a, ()> {
         Box::pin(async move {
             if self.active_turns_token.is_cancelled() {
                 return;
@@ -185,7 +184,7 @@ impl TurnEngine {
         let _ = self
             .supervisor
             .spawn_task(Box::pin(async move {
-                Box::pin(engine.execute_turn_async(turn, retry_item_id, None)).await;
+                engine.execute_turn_async(turn, retry_item_id, None).await;
             }))
             .await;
     }
@@ -340,7 +339,7 @@ impl TurnEngine {
         initial_turn: TurnRecord,
         retry_item_id: Option<ConversationItemId>,
         preapproved_call_id: Option<ToolCallId>,
-    ) -> BoxFuture<'_, ()> {
+    ) -> sigo_types::BoxFuture<'_, ()> {
         Box::pin(async move {
             let bot = initial_turn.bot_id.clone();
             let conversation = initial_turn.conversation_id.clone();

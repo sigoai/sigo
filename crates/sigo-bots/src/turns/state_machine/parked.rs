@@ -73,7 +73,8 @@ impl TurnEngine {
             .flatten()
             .unwrap_or(turn);
 
-        Box::pin(self.execute_turn_async(refreshed_turn, retry_item_id, None)).await;
+        self.execute_turn_async(refreshed_turn, retry_item_id, None)
+            .await;
     }
 
     /// Runs the one tool call that waited for a card: the owner approved it, or connected its service.
