@@ -8,6 +8,7 @@
 use std::time::Duration;
 
 use sigo_types::{
+    attachment::{MAX_ATTACHMENT_BYTES, MAX_MESSAGE_ATTACHMENTS},
     error::{DomainError, ErrorKind, codes},
     id::{ConversationId, OperationId},
 };
@@ -21,8 +22,13 @@ use crate::{
     Skipped,
     backoff::Backoff,
     ids::{ChatId, MessageId},
-    platform::{DOWNLOAD_TIME, Download, MOST_FILES},
+    platform::{DOWNLOAD_TIME, Download},
 };
+
+const _: () = assert!(
+    MAX_ATTACHMENT_BYTES == 20 << 20 && MAX_MESSAGE_ATTACHMENTS == 10,
+    "the lines name the numbers"
+);
 
 const TRIES: usize = 3;
 const FIRST_RETRY: Duration = Duration::from_millis(500);
@@ -242,7 +248,7 @@ impl Context {
         connection.pause(Boundary::BeforeDownload).await;
         let mut attached = Attached::default();
         let mut time_left = DOWNLOAD_TIME;
-        let mut left = MOST_FILES;
+        let mut left = MAX_MESSAGE_ATTACHMENTS;
         for (position, Wanted { file, quoted }) in (0_u32..).zip(files) {
             let started = Instant::now();
             let download = if file.kind == SentFileKind::NotAccepted {

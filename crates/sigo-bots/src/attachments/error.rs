@@ -4,7 +4,12 @@ use sigo_store::StoreError;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 use thiserror::Error;
 
-use super::PictureRefusal;
+use super::{MAX_ATTACHMENT_BYTES, MAX_MESSAGE_ATTACHMENTS, PictureRefusal};
+
+const _: () = assert!(
+    MAX_ATTACHMENT_BYTES == 20 << 20 && MAX_MESSAGE_ATTACHMENTS == 10,
+    "the texts name the numbers"
+);
 
 /// Why an Attachment was not stored, named or read. The texts are for the sender.
 #[derive(Debug, Error)]

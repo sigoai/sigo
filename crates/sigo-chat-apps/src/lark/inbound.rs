@@ -321,30 +321,23 @@ fn direct(event: MessageEvent) -> Option<Received> {
         Files::Apart,
     );
     let files = files(&message.id, &message.kind, &message.content);
-    let nothing_to_get = files
-        .iter()
-        .all(|file| file.kind == SentFileKind::NotAccepted);
-    let said = if text.is_none() && nothing_to_get {
-        Said::NotText { sent_at_ms }
-    } else {
-        Said::Words(Words {
-            text: text.unwrap_or_default(),
-            sent_at_ms,
-            // Lark does not say that a message was forwarded.
-            forwarded: false,
-            // Lark says only which message it is. What that one holds is asked for later.
-            quote: message
-                .parent_id
-                .filter(|parent| is_id(parent.as_ref()))
-                .map(|parent| Quote {
-                    message: parent,
-                    by_bot: false,
-                    text: None,
-                    files: Vec::new(),
-                }),
-            files,
-        })
-    };
+    let said = Said::from(Words {
+        text: text.unwrap_or_default(),
+        sent_at_ms,
+        // Lark does not say that a message was forwarded.
+        forwarded: false,
+        // Lark says only which message it is. What that one holds is asked for later.
+        quote: message
+            .parent_id
+            .filter(|parent| is_id(parent.as_ref()))
+            .map(|parent| Quote {
+                message: parent,
+                by_bot: false,
+                text: None,
+                files: Vec::new(),
+            }),
+        files,
+    });
     let pairing_code = match &said {
         Said::Words(words) => typed_code(&words.text),
         Said::NotText { .. } => None,

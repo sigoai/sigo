@@ -120,10 +120,6 @@ pub(crate) struct Outbound<'a> {
 
 /// How long all files of one message may take to arrive.
 pub(crate) const DOWNLOAD_TIME: Duration = Duration::from_secs(60);
-/// What a Bot takes. No more is read of a file whose size nobody says.
-pub(crate) const LARGEST_FILE: usize = 20 * 1024 * 1024;
-/// How many files a Bot takes with one message.
-pub(crate) const MOST_FILES: usize = 10;
 
 /// What a quoted message holds, or why the chat app will never say.
 pub(crate) type QuotedFiles = std::result::Result<Vec<SentFile>, SkipReason>;

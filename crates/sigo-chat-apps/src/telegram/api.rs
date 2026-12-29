@@ -2,9 +2,10 @@
 //! a transport error nor an untrusted Telegram error description may leave this module.
 
 use super::format::Entity;
-use crate::{Error, http, platform::LARGEST_FILE};
+use crate::{Error, http};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+use sigo_types::attachment::MAX_ATTACHMENT_BYTES;
 use sigo_types::secret::SecretString;
 use std::time::Duration;
 
@@ -289,7 +290,7 @@ impl Telegram {
         let sent = self.http.get(url).send().await;
         let response = sent.map_err(|error| http::transport(&error))?;
         match response.status().as_u16() {
-            200 => http::body_within(response, LARGEST_FILE).await,
+            200 => http::body_within(response, MAX_ATTACHMENT_BYTES).await,
             // Also a path that is no longer good, which says nothing about the token.
             status => Err(Error::Http(status)),
         }

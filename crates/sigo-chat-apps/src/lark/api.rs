@@ -10,16 +10,11 @@ use reqwest::{
 use rustls::ClientConfig;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+use sigo_types::attachment::MAX_ATTACHMENT_BYTES;
 use sigo_types::secret::SecretString;
 
 use super::{Config, Session};
-use crate::{
-    Error,
-    account::Region,
-    http,
-    ids::PersonId,
-    platform::{DOWNLOAD_TIME, LARGEST_FILE},
-};
+use crate::{Error, account::Region, http, ids::PersonId, platform::DOWNLOAD_TIME};
 
 const LARGEST_ANSWER: usize = 8 * 1024 * 1024;
 /// How Lark says that a file is larger than a bot may download.
@@ -183,7 +178,7 @@ async fn read_file(response: Response) -> Result<Vec<u8>> {
     let http = response.status();
     let wait = wait_time(response.headers());
     let is_named = response.headers().contains_key(CONTENT_DISPOSITION);
-    let Some(bytes) = http::body_within(response, LARGEST_FILE).await? else {
+    let Some(bytes) = http::body_within(response, MAX_ATTACHMENT_BYTES).await? else {
         return Err(Failure::Refused(TOO_LARGE));
     };
     let is_error = || serde_json::from_slice::<Status>(&bytes).is_ok_and(|said| said.code != 0);

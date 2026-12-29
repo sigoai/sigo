@@ -8,6 +8,7 @@ mod rpc;
 mod storage;
 
 use serde::{Deserialize, Serialize};
+pub use sigo_types::attachment::{MAX_ATTACHMENT_BYTES, MAX_MESSAGE_ATTACHMENTS};
 use sigo_types::id::{AttachmentId, EnvironmentId, IdError};
 use unicode_general_category::{GeneralCategory, get_general_category};
 
@@ -27,10 +28,6 @@ pub(crate) use storage::{
     Attachments, ModelPicture, PicturesSeen, attach_tx, card_attachments_column,
     item_attachments_column, named_attachments, read_attachments_column,
 };
-
-/// What one message takes.
-pub const MAX_MESSAGE_ATTACHMENTS: usize = 10;
-pub const MAX_ATTACHMENT_BYTES: usize = 20 * 1024 * 1024;
 
 /// What the Attachments of one Bot take on the disk, with their smaller forms. Proposals until they
 /// are measured. The two are apart so that a group cannot push out what the owner sent.

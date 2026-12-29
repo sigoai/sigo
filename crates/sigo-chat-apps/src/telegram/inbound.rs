@@ -316,22 +316,18 @@ fn direct(m: Posted, bot: i64) -> Option<Incoming> {
     let sent_at_ms = m.date.saturating_mul(1000);
     // The caption stands in for the text.
     let text = if m.text.is_empty() { m.caption } else { m.text };
-    let said = if text.trim().is_empty() && !m.files.iter().any(SentFile::is_taken) {
-        Said::NotText { sent_at_ms }
-    } else {
-        Said::Words(Words {
-            text,
-            sent_at_ms,
-            forwarded: m.forwarded,
-            quote: m.quoted.map(|q| Quote {
-                message: message(q.message_id),
-                by_bot: q.by(bot),
-                text: q.text,
-                files: q.file.into_iter().collect(),
-            }),
-            files: m.files,
-        })
-    };
+    let said = Said::from(Words {
+        text,
+        sent_at_ms,
+        forwarded: m.forwarded,
+        quote: m.quoted.map(|q| Quote {
+            message: message(q.message_id),
+            by_bot: q.by(bot),
+            text: q.text,
+            files: q.file.into_iter().collect(),
+        }),
+        files: m.files,
+    });
     Some(Incoming::Direct(DirectMessage {
         sender: person(m.from.id),
         chat: chat(m.chat.id),

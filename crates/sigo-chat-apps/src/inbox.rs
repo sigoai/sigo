@@ -75,6 +75,18 @@ pub(crate) enum Said {
     },
 }
 
+impl From<Words> for Said {
+    fn from(words: Words) -> Self {
+        if words.text.trim().is_empty() && !words.files.iter().any(SentFile::is_taken) {
+            Self::NotText {
+                sent_at_ms: words.sent_at_ms,
+            }
+        } else {
+            Self::Words(words)
+        }
+    }
+}
+
 impl Said {
     fn sent_at_ms(&self) -> i64 {
         match self {
@@ -238,7 +250,7 @@ pub(crate) fn group_is_fresh(sent_at_ms: i64, now: i64) -> bool {
 
 impl SentFile {
     /// Whether a Bot takes such a thing, so that it is asked for.
-    pub(crate) fn is_taken(&self) -> bool {
+    fn is_taken(&self) -> bool {
         self.kind != SentFileKind::NotAccepted
     }
 
