@@ -83,12 +83,9 @@ test("a recovery slice contains receipts and an uninitialized body, never a late
   expect(await rpc("capture")).toBeNull();
 });
 
-test("paused projection admission prevents a mixed cut across concurrent closed rooms", async () => {
+test("paused upload prevents a mixed cut across concurrent closed rooms", async () => {
   const { id, rpc, create, owner, svc } = await setup();
   for (const key of ["alpha", "beta", "empty"]) await create(key);
-  const held = z
-    .object({ ticket: z.uuid() })
-    .parse(await rpc("recovery", { type: "admit", bindingId: id }));
   await Promise.all(
     ["alpha", "beta"].map(async (key) => {
       const response = await svc.fetch(collabRoomSyncPath(id, formatTaskDescriptionRoomId(key)), {
@@ -107,8 +104,14 @@ test("paused projection admission prevents a mixed cut across concurrent closed 
       expect(response.status).toBe(200);
     }),
   );
-  expect(await rpc("capture")).toBeNull();
-  await rpc("recovery", { type: "release", ticket: held.ticket });
+  expect(await rpc("captureDuringUpload")).toBeNull();
+  expect(await rpc("captureAfterDrain")).toMatchObject({ workspaceId: id });
+  await rpc("recovery", {
+    type: "admit",
+    bindingId: id,
+    ticket: crypto.randomUUID(),
+    roomId: formatTaskDescriptionRoomId("alpha"),
+  });
   const point = await rpc("capture");
   expect(point).toMatchObject({
     rooms: [

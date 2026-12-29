@@ -1,7 +1,10 @@
 import { MAX_CREATE_TASK_BATCH_SIZE } from "@sigo/tasks/contract";
+import { WORKSPACE_RESTORE_WINDOW_MS } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
 import type { CollabRoom } from "./collab-room.ts";
+import { reconcileWriters } from "./workspace-barrier.ts";
+import { initialRoute, parseLedger, routeSchema, type WorkspaceRoute } from "./workspace-ledger.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 
 export interface RecoveryBindings {
@@ -12,21 +15,19 @@ export interface RecoveryBindings {
   COLLAB_ROOM: DurableObjectNamespace<CollabRoom>;
 }
 
-const routeSchema = z.object({
-  workspaceId: z.string(),
-  bindingId: z.string(),
-  recoveryGeneration: z.int().positive(),
-  operationId: z.uuid().nullable(),
-  phase: z.enum(["open", "freezing", "frozen", "smoke"]),
-});
-export type WorkspaceRoute = Readonly<z.infer<typeof routeSchema>>;
+export type { WorkspaceRoute } from "./workspace-ledger.ts";
 const stamp = z.object({
   bindingId: z.string(),
   recoveryGeneration: z.int().positive(),
   operationId: z.uuid(),
 });
 const commandSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("admit"), bindingId: z.string(), roomId: z.string().optional() }),
+  z.object({
+    type: z.literal("admit"),
+    ticket: z.uuid(),
+    bindingId: z.string(),
+    roomId: z.string().min(1).optional(),
+  }),
   z.object({ type: z.literal("release"), ticket: z.uuid() }),
   z.object({ type: z.literal("status") }),
   z.object({ type: z.literal("inspect"), operationId: z.uuid() }),
@@ -37,14 +38,16 @@ const commandSchema = z.discriminatedUnion("type", [
   stamp.extend({ type: z.literal("open"), expiresAt: z.int().positive() }),
 ]);
 export type RecoveryCommand = z.input<typeof commandSchema>;
-interface Ledger {
-  route: WorkspaceRoute;
-  pending?: WorkspaceRoute;
-  grantHash?: string;
-  candidate?: string;
-  candidateGeneration?: number;
-  taskNumberLimit: number;
-  taskNumberReservation?: { bindingId: string; floor: number };
+function readLedger(storage: DurableObjectStorage, id: string) {
+  const raw = storage.kv.get(KEY);
+  if (raw === undefined) return null;
+  return parseLedger(
+    id,
+    raw,
+    (binding) =>
+      storage.sql.exec("SELECT 1 FROM issued_bindings WHERE binding=?", binding).toArray()
+        .length === 1,
+  );
 }
 const KEY = "workspace-route-v1";
 
@@ -55,7 +58,7 @@ export async function captureRoute(
   fence?: { phase: "smoke" | "frozen"; operationId: string },
 ) {
   if (storage.sql.exec("SELECT 1 FROM active_work LIMIT 1").toArray().length) return null;
-  const ledger = await storage.get<Ledger>(KEY);
+  const ledger = readLedger(storage, id);
   const route = await readRoute(env.DB, id);
   if (
     !ledger ||
@@ -73,19 +76,9 @@ export async function captureRoute(
   return { ...route, taskNumberLimit: ledger.taskNumberLimit };
 }
 
-export function initialRoute(id: string): WorkspaceRoute {
-  return {
-    workspaceId: id,
-    bindingId: id,
-    recoveryGeneration: 1,
-    operationId: null,
-    phase: "open",
-  };
-}
-
-export async function initializeRecovery(storage: DurableObjectStorage, id: string) {
-  if (await storage.get(KEY)) throw new Error("Workspace routing already initialized");
-  await storage.put(KEY, { route: initialRoute(id), taskNumberLimit: 0 });
+export function initializeRecovery(storage: DurableObjectStorage, id: string) {
+  if (storage.kv.get(KEY) !== undefined) throw new Error("Workspace routing already initialized");
+  storage.kv.put(KEY, { route: initialRoute(id), taskNumberLimit: 0 });
 }
 
 function equal(a: WorkspaceRoute, b: WorkspaceRoute) {
@@ -116,7 +109,12 @@ export async function recoverWorkspace(
   env: RecoveryBindings,
   id: string,
   raw: RecoveryCommand,
-  proof: () => Promise<{ hash: string; version: number; rosterVersion: number } | null>,
+  proof: () => Promise<{
+    hash: string;
+    version: number;
+    rosterVersion: number;
+    deletedAt: number | null;
+  } | null>,
 ) {
   const command = commandSchema.parse(raw);
   const sql = storage.sql;
@@ -124,7 +122,7 @@ export async function recoverWorkspace(
     sql.exec("DELETE FROM active_work WHERE ticket=?", command.ticket);
     return null;
   }
-  const ledger = await storage.get<Ledger>(KEY);
+  const ledger = readLedger(storage, id);
   const current = await readRoute(env.DB, id);
   if (!ledger || !current) return null;
   if (ledger.pending && equal(ledger.pending, current)) {
@@ -147,7 +145,7 @@ export async function recoverWorkspace(
   if (command.type === "admit") {
     if (ledger.pending || current.phase !== "open" || command.bindingId !== current.bindingId)
       return null;
-    const ticket = crypto.randomUUID();
+    const { ticket } = command;
     storage.transactionSync(() => {
       if (command.roomId)
         sql.exec(
@@ -155,7 +153,12 @@ export async function recoverWorkspace(
           command.bindingId,
           command.roomId,
         );
-      sql.exec("INSERT INTO active_work VALUES(?)", ticket);
+      sql.exec(
+        "INSERT INTO active_work(ticket,binding,room) VALUES(?,?,?)",
+        ticket,
+        command.bindingId,
+        command.roomId ?? null,
+      );
     });
     return { ...current, ticket };
   }
@@ -184,7 +187,12 @@ export async function recoverWorkspace(
   const transition = async (next: WorkspaceRoute) => {
     if (ledger.pending && !equal(next, ledger.pending))
       throw new Error("Conflicting Workspace transition");
-    const deadline = "expiresAt" in command ? command.expiresAt : Number.MAX_SAFE_INTEGER;
+    const deadline = Math.min(
+      "expiresAt" in command ? command.expiresAt : Number.MAX_SAFE_INTEGER,
+      grants.deletedAt === null
+        ? Number.MAX_SAFE_INTEGER
+        : grants.deletedAt + WORKSPACE_RESTORE_WINDOW_MS,
+    );
     if (Date.now() >= deadline) throw new Error("Recovery approval expired");
     ledger.pending = next;
     await storage.put(KEY, ledger);
@@ -192,7 +200,7 @@ export async function recoverWorkspace(
       await env.DB.prepare(`UPDATE workspace_routes SET phase=?,operation_id=?,binding_id=?,recovery_generation=?
    WHERE workspace_id=? AND phase=? AND operation_id IS ? AND binding_id=? AND recovery_generation=?
    AND (julianday('now') - 2440587.5)*86400000 < ?
-   AND EXISTS(SELECT 1 FROM workspaces WHERE id=? AND version=? AND roster_version=?)
+   AND EXISTS(SELECT 1 FROM workspaces WHERE id=? AND version=? AND roster_version=? AND deleted_at IS ?)
    AND NOT EXISTS(SELECT 1 FROM workspace_memberships m LEFT JOIN accounts a ON a.id=m.account_id
      WHERE m.workspace_id=workspace_routes.workspace_id AND (a.id IS NULL OR a.deleting<>0))
    AND NOT EXISTS(SELECT 1 FROM workspace_purges WHERE workspace_id=?)`)
@@ -210,6 +218,7 @@ export async function recoverWorkspace(
           id,
           grants.version,
           grants.rosterVersion,
+          grants.deletedAt,
           id,
         )
         .run();
@@ -254,7 +263,7 @@ export async function recoverWorkspace(
   }
   if (command.operationId !== current.operationId || ledger.grantHash !== grants.hash) return null;
   if (command.type === "freeze" && current.phase === "freezing") {
-    if (sql.exec("SELECT 1 FROM active_work LIMIT 1").toArray().length) return current;
+    if (!(await reconcileWriters(storage, env, id))) return current;
     const store = env.WORKSPACE_STORE.getByName(current.bindingId);
     const sealed = await store.sealForRecovery(command.operationId);
     ledger.taskNumberLimit = Math.max(ledger.taskNumberLimit, sealed.taskNumber);

@@ -113,7 +113,7 @@ export async function handleWorkspaceAttachmentApi(
     accounts: AccountService;
     cloudStorage: R2Bucket;
     archive?: FileArchive | undefined;
-    workspaceStore?: DurableObjectNamespace<WorkspaceStore> | undefined;
+    workspaceStore: DurableObjectNamespace<WorkspaceStore>;
   },
   cors: WebCors,
 ): Promise<Response> {
@@ -155,39 +155,43 @@ export async function handleWorkspaceAttachmentApi(
       const filename = sanitizeAttachmentFilename(request.headers.get("X-Filename") ?? "");
       const attachmentId = crypto.randomUUID();
       const r2Key = workspaceAttachmentR2Key(route.workspaceId, attachmentId);
-      if (workspaceStore) {
-        await workspaceStore.getByName(bindingId).registerCollabAttachment(route.workspaceId, {
-          attachmentId,
-          r2Key,
+      let failure: Response | undefined;
+      await workspaceStore
+        .getByName(bindingId)
+        .registerCollabAttachment(route.workspaceId, { attachmentId, r2Key }, async () => {
+          const stored = await cloudStorage.put(r2Key, upload.body, {
+            onlyIf: { etagDoesNotMatch: "*" },
+            httpMetadata: { contentType: upload.contentType },
+            customMetadata: { filename, uploadedBy: accountId },
+          });
+          if (!stored) throw new Error("Workspace attachment collision");
+          if (await queueLateWorkspacePurge(db, route.workspaceId)) {
+            await cloudStorage.delete(r2Key);
+            failure = cors.apply(
+              request,
+              rpcErrorResponse("NOT_FOUND", 404, "Workspace not found."),
+            );
+            return;
+          }
+          if (deps.archive) {
+            try {
+              await protectWorkspaceFile(cloudStorage, r2Key, deps.archive);
+            } catch {
+              failure = cors.apply(
+                request,
+                Response.json(
+                  {
+                    error: "archive_unavailable",
+                    message: "Could not protect this attachment. Retry the upload.",
+                  },
+                  { status: 503 },
+                ),
+              );
+              return;
+            }
+          }
         });
-      }
-      const stored = await cloudStorage.put(r2Key, upload.body, {
-        onlyIf: { etagDoesNotMatch: "*" },
-        httpMetadata: { contentType: upload.contentType },
-        customMetadata: { filename, uploadedBy: accountId },
-      });
-      if (!stored) throw new Error("Workspace attachment collision");
-      if (await queueLateWorkspacePurge(db, route.workspaceId)) {
-        await cloudStorage.delete(r2Key);
-        return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Workspace not found."));
-      }
-      if (deps.archive) {
-        try {
-          await protectWorkspaceFile(cloudStorage, r2Key, deps.archive);
-        } catch {
-          return cors.apply(
-            request,
-            Response.json(
-              {
-                error: "archive_unavailable",
-                message: "Could not protect this attachment. Retry the upload.",
-              },
-              { status: 503 },
-            ),
-          );
-        }
-      }
-
+      if (failure) return failure;
       return cors.apply(
         request,
         Response.json(

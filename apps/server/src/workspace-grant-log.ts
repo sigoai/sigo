@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { digest } from "./workspace-grant-state.ts";
+import { initializeRecovery } from "./workspace-recovery.ts";
 import { erasedAccounts } from "./workspace-redaction.ts";
 
 const recordSchema = z.object({
@@ -37,7 +38,19 @@ export class WorkspaceGrantLog {
   constructor(ctx: DurableObjectState) {
     this.ctx = ctx;
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS issued_bindings(binding TEXT PRIMARY KEY)");
-    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS active_work(ticket TEXT PRIMARY KEY)");
+    ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS active_work(ticket TEXT PRIMARY KEY,binding TEXT,room TEXT)",
+    );
+    if (
+      !ctx.storage.sql
+        .exec("PRAGMA table_info(active_work)")
+        .toArray()
+        .some((row) => row.name === "binding")
+    )
+      ctx.storage.transactionSync(() => {
+        ctx.storage.sql.exec("ALTER TABLE active_work ADD COLUMN binding TEXT");
+        ctx.storage.sql.exec("ALTER TABLE active_work ADD COLUMN room TEXT");
+      });
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS routed_rooms(binding TEXT,room TEXT,PRIMARY KEY(binding,room))",
     );
@@ -146,6 +159,12 @@ export class WorkspaceGrantLog {
     const hash = await fingerprint(id, last?.hash ?? "", { seq, ...event });
     const sql = this.ctx.storage.sql;
     this.ctx.storage.transactionSync(() => {
+      if (
+        event.event === "commit" &&
+        event.state !== "null" &&
+        (event.operation === "create" || event.operation === "baseline")
+      )
+        initializeRecovery(this.ctx.storage, id);
       sql.exec(
         "INSERT INTO grant_log VALUES(?,?,?,?,?,?,?,?)",
         seq,

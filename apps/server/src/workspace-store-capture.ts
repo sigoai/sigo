@@ -13,11 +13,14 @@ export type CaptureRequest = { pointId: string; deadline: number };
 
 // Only a periodic point has a timeout. Never clear an incident fence or an admission.
 // A failed cut is discarded and the scheduler starts a new operation with a fresh id.
-export async function boundedCapture<T>(run: (deadline: number) => Promise<T>): Promise<T | null> {
-  const deadline = Date.now() + 1000;
+export async function boundedCapture<T>(
+  run: (deadline: number) => Promise<T>,
+  deadline = Date.now() + 1000,
+): Promise<T | null> {
+  if (Date.now() >= deadline) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), 1000);
+    timer = setTimeout(() => resolve(null), deadline - Date.now());
   });
   try {
     const result = await Promise.race([timeout, run(deadline)]);
@@ -187,6 +190,8 @@ export function pinRoom(storage: DurableObjectStorage, request: CaptureRequest) 
   };
 }
 
+export class MissingSourceRoom extends Error {}
+
 export async function pinRooms(
   env: RecoveryBindings,
   bindingId: string,
@@ -201,7 +206,8 @@ export async function pinRooms(
         bindingId + "/" + room.roomId,
       ).pinRecoverySlice(request);
       if (room.state === "uninitialized" && !pinned) return room;
-      if (!pinned || room.generation !== pinned.generation)
+      if (!pinned) throw new MissingSourceRoom();
+      if (room.generation !== pinned.generation)
         throw new Error("Incomplete Workspace room registry");
       return { ...room, ...pinned };
     }),

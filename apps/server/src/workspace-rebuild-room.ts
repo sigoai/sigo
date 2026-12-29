@@ -10,6 +10,7 @@ import {
 import { recoverDocument, type CollabRoomStorage, yDocToMarkdown } from "@sigo/collab/server";
 
 import type { CollabRoomBindings } from "./collab-room.ts";
+import { hasWriter } from "./workspace-admission.ts";
 import { eraseRetired } from "./workspace-branch-erasure.ts";
 import { importTables, type ReadPage, type RebuildRoom } from "./workspace-rebuild-tables.ts";
 import { candidateFor } from "./workspace-rebuild.ts";
@@ -84,6 +85,10 @@ export async function rebuildRoom(
 }
 
 export abstract class RecoverableCollabRoom extends BaseCollabRoom<CollabRoomBindings> {
+  hasWriter(ticket: string) {
+    return hasWriter(this.ctx, ticket);
+  }
+
   pinRecoverySlice(request: CaptureRequest) {
     return pinRoom(this.ctx.storage, request);
   }

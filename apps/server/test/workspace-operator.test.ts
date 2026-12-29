@@ -1,6 +1,11 @@
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 
 import {
+  COLLAB_CONTRACT_HEADER,
+  COLLAB_CONTRACT_VERSION,
+  collabRoomSyncPath,
+  formatTaskDescriptionRoomId,
+  markdownToYjsState,
   workspaceAttachmentUploadPath,
   workspaceAttachmentR2Key,
   workspaceAttachmentUploadResponseSchema,
@@ -23,6 +28,7 @@ import { grantRpc } from "./grant-fixtures.ts";
 import { startService } from "./service.ts";
 import { createWorkspace } from "./workspace-members-helpers.ts";
 import { createMiniflareConnector, createMiniflareFetch } from "./workspace-tasks-helpers.ts";
+import { addWorkspaceMember } from "./workspaces.ts";
 
 async function setup() {
   const operator = generateKeyPairSync("ed25519");
@@ -494,6 +500,221 @@ it("restores deleted Tasks while a second Workspace continues syncing every oper
     }
   } finally {
     target.close();
+    await svc.dispose();
+  }
+});
+
+it("repairs a hidden Workspace without moving its deadline or restoring it for the Owner", async () => {
+  const { svc, owner, workspaceId, input, advance, status } = await setup();
+  try {
+    const path = "/v1/workspaces/" + workspaceId;
+    const headers = {
+      Origin: "https://web.test",
+      Authorization: "Bearer " + owner.sessionToken,
+      "Content-Type": "application/json",
+    };
+    const deleted = await svc.fetch(path, {
+      method: "DELETE",
+      headers,
+      body: JSON.stringify({ version: 1 }),
+    });
+    expect(deleted.status).toBe(200);
+    const before = await deleted.json();
+    const review = await status();
+    Object.assign(input, { grantHash: review.grantHash, diffDigest: review.diffDigest });
+    for (const step of ["freeze", "seal", "preserve"]) await advance(input, step);
+    Object.assign(input, { cutDigest: z.string().parse((await status()).cutDigest) });
+    for (const step of ["build", "switch", "open"]) await advance(input, step);
+    expect((await svc.fetch(path, { headers })).status).toBe(404);
+    expect(await (await svc.fetch("/v1/workspaces/deleted", { headers })).json()).toEqual([before]);
+    expect(
+      (
+        await svc.fetch(path + "/restore", {
+          method: "POST",
+          headers: { ...headers, "x-sigo-recovery-generation": "2" },
+        })
+      ).status,
+    ).toBe(200);
+  } finally {
+    await svc.dispose();
+  }
+});
+
+it("preserves the frozen source at the verified Account erasure revision", async () => {
+  const { svc, db, workspaceId, worker, bucket, root, input, status, advance } = await setup();
+  try {
+    const member = await createTestAccount(db);
+    await addWorkspaceMember(db, workspaceId, member, { role: "guest" });
+    expect(
+      (
+        await svc.fetch("/api/auth/delete-user", {
+          method: "POST",
+          headers: {
+            Origin: "https://web.test",
+            Authorization: "Bearer " + member.sessionToken,
+            "Content-Type": "application/json",
+          },
+          body: "{}",
+        })
+      ).status,
+    ).toBe(200);
+    await worker.scheduled();
+    const { pointId } = z
+      .object({ pointId: z.uuid() })
+      .parse(await (await bucket.get(root + "status"))?.json());
+    const review = await status(pointId);
+    Object.assign(input, {
+      pointId,
+      pointDigest: review.pointDigest,
+      grantHash: review.grantHash,
+      diffDigest: review.diffDigest,
+    });
+    for (const step of ["freeze", "seal"]) await advance(input, step);
+    const saved = await advance(input, "preserve");
+    const { payload } = z
+      .object({ payload: z.string() })
+      .parse(await (await bucket.get(root + saved.preserved + "/manifest"))?.json());
+    expect(JSON.parse(payload)).toMatchObject({ redactedThrough: expect.any(Number) });
+    expect(payload).not.toContain(member.accountId);
+  } finally {
+    await svc.dispose();
+  }
+});
+
+it("requires independent review to resume an interrupted upgrade of existing Workspace grants", async () => {
+  const { svc, db, owner, input, keys, send } = await setup();
+  try {
+    const id = crypto.randomUUID();
+    for (const role of ["operator", "approver"]) {
+      const key = await keys.get("local/" + input.workspaceId + "/" + role);
+      if (!key) throw new Error("Missing key");
+      await keys.put("local/" + id + "/" + role, await key.text());
+    }
+    await db
+      .prepare(
+        "INSERT INTO workspaces (id, owner_account_id,name,key,color,version,created_at,updated_at) VALUES(?,?,'Existing','OLD','tile-1',1,1,1)",
+      )
+      .bind(id, owner.accountId)
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO workspace_memberships (workspace_id,account_id,role,joined_at,via) VALUES(?,?,'owner',1,'created')",
+      )
+      .bind(id, owner.accountId)
+      .run();
+    const { incidentId, operationId, operator, approver, environment, issuedAt, expiresAt } = input;
+    const request = {
+      environment,
+      incidentId,
+      operationId,
+      operator,
+      workspaceId: id,
+      issuedAt,
+      expiresAt,
+    };
+    const proposal = await send({ ...request, action: "proposal" }, false);
+    expect(proposal.status).toBe(200);
+    const { grantDigest } = z
+      .strictObject({ grantDigest: z.string() })
+      .parse(await proposal.json());
+    const action = { ...request, approver, action: "baseline", grantDigest };
+    expect((await send(action, false)).status).toBe(403);
+    await db.prepare("UPDATE workspaces SET roster_version=2 WHERE id=?").bind(id).run();
+    expect((await send(action)).status).toBe(403);
+    expect(await grantRpc(db, id, "current")).toBe("false");
+    await db.prepare("UPDATE workspaces SET roster_version=1 WHERE id=?").bind(id).run();
+    await grantRpc(db, id, "baseline", { subject: grantDigest });
+    expect((await send(action)).status).toBe(200);
+    expect((await send(action)).status).toBe(200);
+    expect(await grantRpc(db, id, "current")).toBe("true");
+    expect(JSON.parse(await grantRpc(db, id, "evidence"))).toMatchObject({
+      sequence: 2,
+      operation: "baseline",
+    });
+  } finally {
+    await svc.dispose();
+  }
+});
+
+it("requires separate loss approval and cannot undo a switch after source room erasure", async () => {
+  const { svc, db, workspaceId, owner, worker, bucket, root, status, input, advance, send } =
+    await setup();
+  try {
+    const roomId = formatTaskDescriptionRoomId("example");
+    const headers = {
+      Authorization: "Bearer " + owner.sessionToken,
+      "Content-Type": "application/json",
+      "x-sigo-recovery-generation": "1",
+    };
+    expect(
+      (
+        await svc.fetch(workspaceSyncRpcBasePath(workspaceId) + "/mutate", {
+          method: "POST",
+          headers: { ...headers, [WORKSPACE_SYNC_CONTRACT_HEADER]: "6" },
+          body: JSON.stringify({
+            json: {
+              recoveryGeneration: 1,
+              mutationId: "example",
+              type: "tasks.create",
+              payload: { id: "example", title: "Example" },
+            },
+          }),
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await svc.fetch(collabRoomSyncPath(workspaceId, roomId), {
+          method: "POST",
+          headers: { ...headers, [COLLAB_CONTRACT_HEADER]: String(COLLAB_CONTRACT_VERSION) },
+          body: JSON.stringify({
+            generation: 1,
+            update: Buffer.from(markdownToYjsState("original")).toString("base64"),
+          }),
+        })
+      ).status,
+    ).toBe(200);
+    await worker.scheduled();
+    const { pointId } = z
+      .object({ pointId: z.uuid() })
+      .parse(await (await bucket.get(root + "status"))?.json());
+    await grantRpc(db, workspaceId, "eraseRoom", { subject: roomId });
+    const review = await status(pointId);
+    Object.assign(input, {
+      pointId,
+      pointDigest: review.pointDigest,
+      grantHash: review.grantHash,
+      diffDigest: review.diffDigest,
+    });
+    for (const step of ["freeze", "seal"]) await advance(input, step);
+    const preserved = await send({ ...input, step: "preserve" });
+    expect(preserved.status).toBe(200);
+    expect(await preserved.json()).toMatchObject({
+      sourceLoss: "missing-room",
+      undoAvailable: false,
+    });
+    Object.assign(input, { cutDigest: z.string().parse((await status(pointId)).cutDigest) });
+    expect((await send({ ...input, step: "build" })).status).toBe(403);
+    Object.assign(input, { acceptSourceLoss: true });
+    for (const step of ["build", "switch"]) await advance(input, step);
+    const next = await advance(input, "open");
+    expect(next.recoveryGeneration).toBe(2);
+    const after = await status(pointId);
+    expect(
+      (
+        await send({
+          ...input,
+          operationId: crypto.randomUUID(),
+          action: "undo",
+          step: "freeze",
+          grantHash: after.grantHash,
+          diffDigest: after.diffDigest,
+          bindingId: next.bindingId,
+          recoveryGeneration: 2,
+        })
+      ).status,
+    ).toBe(403);
+  } finally {
     await svc.dispose();
   }
 });

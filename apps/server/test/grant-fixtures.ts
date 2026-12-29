@@ -16,6 +16,15 @@ export const grantFixtureWorker = {
  const journal=env.GRANTS.getByName(id);
  if(operation==="repair"||operation==="install"){try{return Response.json(await journal[operation](id,JSON.parse(subject)));}catch(error){return new Response(error.message,{status:409});}}
  if(operation==="disposeBranch"){try{await journal.disposeBranch(id,subject);return new Response("ok");}catch(error){return new Response(error.message,{status:409});}}
+ if(operation==="captureDuringUpload" || operation==="captureAfterDrain"){
+ let snapshot;
+ await env.STORE.getByName(id).registerCollabAttachment(id,{attachmentId:operation,r2Key:operation},async()=>{
+ snapshot=journal.capture(id);
+ if(operation==="captureAfterDrain")await new Promise(resolve=>setTimeout(resolve,25));
+ else await snapshot;
+ });
+ return Response.json(await snapshot);
+ }
  if(operation==="capture")return Response.json(await journal.capture(id));
  if(operation==="rebuild"){
   const {point,frozen,fault}=JSON.parse(subject);
@@ -39,6 +48,7 @@ export const grantFixtureWorker = {
     {...point,environment:"test",digest:"a".repeat(64),files:[]},read));}
   catch(error){return new Response(error.message,{status:409});}
  }
+ if(operation==="eraseRoom"){await env.ROOMS.getByName(id+"/"+subject).purgeStorage();return Response.json(true);}
  if(operation==="register"){await env.STORE.getByName(id).registerRoom(JSON.parse(subject));return Response.json(true);}
  if(operation==="slice"){const {pointId,table,roomId}=JSON.parse(subject);
  const object=roomId?env.ROOMS.getByName(id+"/"+roomId):env.STORE.getByName(id);

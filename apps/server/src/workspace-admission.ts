@@ -35,13 +35,24 @@ export async function withWorkspaceRequest(
     return reject(426, "upgrade_required");
   if (generation !== undefined && generation !== String(route.recoveryGeneration))
     return reject(409, "recovery_generation_changed");
-  const admitted = await journal.recovery(id, { type: "admit", bindingId: route.bindingId });
-  if (!admitted || !("ticket" in admitted)) return reject(503, "workspace_recovering");
-  try {
-    return await run(admitted.bindingId);
-  } finally {
-    await journal.recovery(id, { type: "release", ticket: admitted.ticket });
-  }
+  // Every effect is fenced by its owning object. Check the response too, including
+  // reads from R2 that need no object admission.
+  const response = await run(route.bindingId);
+  const after = await journal.recovery(id, { type: "status" });
+  if (
+    after?.phase !== "open" ||
+    after.bindingId !== route.bindingId ||
+    after.recoveryGeneration !== route.recoveryGeneration
+  )
+    return reject(503, "workspace_recovering");
+  return response;
+}
+
+// A ticket is live from before the admission RPC is sent until the writer has
+// stopped. A replacement object cannot run an old instance's continuation.
+const writers = new WeakMap<DurableObjectState, Set<string>>();
+export function hasWriter(ctx: DurableObjectState, ticket: string) {
+  return writers.get(ctx)?.has(ticket) ?? false;
 }
 
 export function workspaceIdOf(bindingId: string) {
@@ -56,16 +67,29 @@ export async function withObjectAdmission<T>(
 ) {
   const name = ctx.id.name;
   if (!name || (await ctx.storage.get("sealed-operation"))) throw new Error("Workspace isolated");
-  const [bindingId, roomId] = name.split("/");
+  const split = name.indexOf("/");
+  const bindingId = split < 0 ? name : name.slice(0, split);
+  const roomId = split < 0 ? undefined : name.slice(split + 1);
   if (!bindingId) throw new Error("Missing Workspace binding");
   const id = workspaceIdOf(bindingId);
   const journal = grants.getByName(id);
-  const route = await journal.recovery(id, { type: "admit", bindingId, roomId });
-  if (!route || !("ticket" in route)) throw new Error("Workspace isolated");
+  const ticket = crypto.randomUUID();
+  const active = writers.get(ctx) ?? new Set<string>();
+  writers.set(ctx, active);
+  active.add(ticket);
   try {
+    const route = await journal.recovery(id, { type: "admit", ticket, bindingId, roomId });
+    if (
+      !route ||
+      !("ticket" in route) ||
+      route.ticket !== ticket ||
+      ctx.storage.kv.get("sealed-operation")
+    )
+      throw new Error("Workspace isolated");
     return await run(route);
   } finally {
-    await journal.recovery(id, { type: "release", ticket: route.ticket });
+    active.delete(ticket);
+    await journal.recovery(id, { type: "release", ticket });
   }
 }
 

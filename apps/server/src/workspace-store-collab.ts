@@ -38,6 +38,7 @@ import {
   REVISION_SWEEP,
   REVISION_SWEEP_INTERVAL_MS,
 } from "./collab-rooms-module.ts";
+import { hasWriter } from "./workspace-admission.ts";
 import { eraseRetired } from "./workspace-branch-erasure.ts";
 import type { RebuildPoint, ReadPage } from "./workspace-rebuild-tables.ts";
 import { rebuildStore } from "./workspace-rebuild.ts";
@@ -51,6 +52,10 @@ import { applyVerifiedRoster } from "./workspace-store-roster.ts";
 // and revision recording helpers for `WorkspaceStore` (ADR-0060, ADR-0069).
 
 export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplainers {
+  hasWriter(ticket: string) {
+    return hasWriter(this.ctx, ticket);
+  }
+
   protected abstract readonly attachmentRefs: CollabAttachmentRefStore;
   protected abstract now(): number;
   protected abstract ensureMigrated(): Promise<void>;
@@ -177,13 +182,16 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
   async registerCollabAttachment(
     _workspaceId: string,
     input: { readonly attachmentId: string; readonly r2Key: string; readonly uploadedAt?: number },
+    put: () => Promise<void>,
   ): Promise<void> {
     await this.ensureMigrated();
-    await registerCollabAttachmentUpload(this.kernel, this.attachmentRefs, {
-      attachmentId: input.attachmentId,
-      r2Key: input.r2Key,
-      uploadedAt: input.uploadedAt ?? this.now(),
-    });
+    const uploadedAt = input.uploadedAt ?? this.now();
+    this.attachmentRefs.registerUpload({ ...input, uploadedAt });
+    await this.kernel.ensureAlarmScheduled(
+      COLLAB_ATTACHMENT_SWEEP_ALARM_OWNER,
+      uploadedAt + COLLAB_ATTACHMENT_SWEEP_INTERVAL_MS,
+    );
+    await put();
   }
 
   /** Evaluates member role and entity body state for `CollabRoom` self-admission (ADR-0060). */
@@ -263,18 +271,6 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
       updateDocumentCommentAnchors(ctx, documentId, changes),
     );
   }
-}
-
-export async function registerCollabAttachmentUpload(
-  kernel: WorkspaceStoreKernel,
-  attachmentRefs: CollabAttachmentRefStore,
-  input: { readonly attachmentId: string; readonly r2Key: string; readonly uploadedAt: number },
-): Promise<void> {
-  attachmentRefs.registerUpload(input);
-  await kernel.ensureAlarmScheduled(
-    COLLAB_ATTACHMENT_SWEEP_ALARM_OWNER,
-    input.uploadedAt + COLLAB_ATTACHMENT_SWEEP_INTERVAL_MS,
-  );
 }
 
 export interface NameRevisionInput {

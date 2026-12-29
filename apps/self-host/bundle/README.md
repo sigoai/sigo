@@ -55,7 +55,7 @@ npx wrangler secret bulk /secure/path/sigo.env
 npm run deploy                            # Apply D1 migrations and redeploy
 ```
 
-To upgrade later, pull the updated directory and run `npm run deploy`. Migrations are forward-only; `npx wrangler rollback` rolls back Worker code without reverting D1 migrations.
+For an installation with a Workspaces schema predating migration 0038, follow the [reviewed upgrade procedure](https://github.com/sigoai/sigo/blob/main/docs/self-host.md#existing-workspace-upgrades) before deploying. The default deployment stops on this schema. For later upgrades pull the updated directory and run `npm run deploy`. Migrations are forward-only. Never roll back to a Worker that lacks Workspace isolation.
 
 ## Post-deploy verification
 

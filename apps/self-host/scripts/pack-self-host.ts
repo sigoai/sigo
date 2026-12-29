@@ -79,7 +79,8 @@ const manifest = {
   description:
     "Sigo self-hosted service: combined API and Relay Cloudflare Worker (D1 + R2 + Durable Objects).",
   scripts: {
-    // Additive migrations first, then deploy so older Worker instances remain compatible.
+    predeploy:
+      "wrangler d1 execute DB --remote --file=check-upgrade.sql || (echo Check D1 access and the reviewed upgrade procedure in README.md && exit 1)",
     deploy: "wrangler d1 migrations apply DB --remote && wrangler deploy",
   },
   devDependencies: { wrangler: wranglerVersion },
@@ -132,5 +133,6 @@ for (const file of readdirSync(migrations))
 writeFileSync(join(target, "wrangler.jsonc"), JSON.stringify(wrangler, null, 2) + "\n");
 writeFileSync(join(target, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
 writeFileSync(join(target, ".dev.vars.example"), secrets);
+copyFileSync(join(app, "bundle", "check-upgrade.sql"), join(target, "check-upgrade.sql"));
 copyFileSync(join(app, "bundle", "README.md"), join(target, "README.md"));
 console.log(`Packed self-host Worker into ${target}`);

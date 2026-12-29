@@ -96,6 +96,10 @@ SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test \
 
 The default run covers fresh installation without fetching a prior release. Set `SIGO_TEST_SELF_HOST_BASELINE` to the absolute path of a locally unpacked prior one-click release to opt in to the existing-install test. The upgrade requires different SHA-256 digests for the prior and candidate Worker entries and records both in its evidence. The tests package the current build by default. Set `SIGO_TEST_SELF_HOST_CANDIDATE` to an unpacked candidate archive to test that artifact directly.
 
+## Existing Workspace upgrades
+
+Before upgrading an installation with a pre-0038 Workspaces schema, stop traffic and drain sessions. The default deployment script blocks this upgrade. For an empty installation, verify there are no Workspace rows before applying the migrations manually. For populated installations, prepare the private operator and independent export first. Follow [the reviewed migration procedure](agents/workspace-operator.md#upgrading-existing-workspaces) under maintenance, applying D1 migrations with `npx wrangler d1 migrations apply DB --remote` and deploying with `npx wrangler deploy` only after verifying the export. Keep ingress closed through certification. Never use a pre-isolation Worker for rollback.
+
 ## Workspace recovery
 
 **Protection unverified** is the status of the default bundle. The hosted response targets do not apply to a self-hosted Service. A local pack or sync smoke test cannot establish recovery readiness.

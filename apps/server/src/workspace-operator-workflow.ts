@@ -13,19 +13,45 @@ import { writeRecoveryNotice } from "./workspace-recovery-notice.ts";
 import type { WorkspaceRoute } from "./workspace-recovery.ts";
 
 const immutable = { onlyIf: { etagDoesNotMatch: "*" } };
+const loss = z.strictObject({
+  sourceLoss: z.literal("missing-room"),
+  workspaceId: z.string(),
+  operationId: z.uuid(),
+  bindingId: z.string(),
+  recoveryGeneration: z.int().positive(),
+});
 const receipt = z.object({ pointId: z.uuid(), digest: z.string() });
 
 async function preserve(env: OperatorBindings, s: Change, key: string) {
   const id = s.workspaceId;
   if (!(await env.AUDIT.head(key))) {
-    const cut = await env.WORKSPACE_GRANTS.getByName(id).preserve(id, s.operationId);
+    const journal = env.WORKSPACE_GRANTS.getByName(id);
+    const erasure = await journal.backupCut(id);
+    if (erasure) await env.WORKSPACE_STORE.getByName(s.bindingId).scrubAccounts(id);
+    const cut = await journal.preserve(id, s.operationId);
+    if (cut && "sourceLoss" in cut) {
+      if (s.action !== "switch") throw new Error("Preserve intervening edits before undo");
+      const { workspaceId, operationId, bindingId, recoveryGeneration } = s;
+      await env.AUDIT.put(
+        key,
+        JSON.stringify(
+          loss.parse({ ...cut, workspaceId, operationId, bindingId, recoveryGeneration }),
+        ),
+        immutable,
+      );
+      return;
+    }
     if (!cut || cut.bindingId !== s.bindingId) throw new Error("Unverified source");
-    const saved = await publishWorkspacePoint(env, cut, (name, offset, roomId) => {
-      const object = roomId
-        ? env.COLLAB_ROOM.getByName(cut.bindingId + "/" + roomId)
-        : env.WORKSPACE_STORE.getByName(cut.bindingId);
-      return object.readRecoverySlice(cut.pointId, name, offset);
-    });
+    const saved = await publishWorkspacePoint(
+      env,
+      erasure ? { ...cut, redactedThrough: erasure.seq } : cut,
+      (name, offset, roomId) => {
+        const object = roomId
+          ? env.COLLAB_ROOM.getByName(cut.bindingId + "/" + roomId)
+          : env.WORKSPACE_STORE.getByName(cut.bindingId);
+        return object.readRecoverySlice(cut.pointId, name, offset);
+      },
+    );
     await env.AUDIT.put(key, JSON.stringify(receipt.parse(saved)), immutable);
   }
 }
@@ -35,6 +61,16 @@ export async function cutReport(
   point: VerifiedWorkspacePoint,
   raw: unknown,
 ) {
+  const missing = loss.safeParse(raw);
+  if (missing.success) {
+    if (missing.data.workspaceId !== point.workspaceId) throw new Error("Wrong source");
+    const changes = { ...missing.data, undoAvailable: false, targetDigest: point.digest };
+    return {
+      sourceLoss: changes.sourceLoss,
+      undoAvailable: false,
+      cutDigest: await digest(JSON.stringify(changes)),
+    };
+  }
   const proof = receipt.parse(raw);
   const source = await verifiedWorkspacePoint(env, point.workspaceId, proof.pointId);
   if (source.digest !== proof.digest || source.phase !== "frozen")
@@ -62,7 +98,7 @@ export async function advance(
   route: WorkspaceRoute,
   check: () => Promise<void>,
 ) {
-  const { step, issuedAt, expiresAt, cutDigest, ...intent } = s;
+  const { step, issuedAt, expiresAt, cutDigest, acceptSourceLoss, ...intent } = s;
   const { workspaceId: id, operationId, bindingId, recoveryGeneration } = s;
   const stamp = { operationId, bindingId, recoveryGeneration };
   const root = "operations/" + operationId + "/";
@@ -91,7 +127,9 @@ export async function advance(
         .int()
         .parse(await (await env.AUDIT.get(previous + "target"))?.text());
       if (point.capturedAt >= prior) throw new Error("Select an earlier point");
-      const saved = receipt.parse(await (await env.AUDIT.get(previous + "preserved"))?.json());
+      const saved = z
+        .union([loss, receipt])
+        .parse(await (await env.AUDIT.get(previous + "preserved"))?.json());
       await cutReport(env, point, saved);
       await env.AUDIT.put(root + "preserved", JSON.stringify(saved), immutable);
       if (route.phase === "frozen" && "candidateBinding" in route) {
@@ -115,9 +153,11 @@ export async function advance(
   }
   const key = root + "preserved";
   if (step === "build" || step === "switch" || step === "open") {
+    const report = await cutReport(env, point, await (await env.AUDIT.get(key))?.json());
     if (
-      (await cutReport(env, point, await (await env.AUDIT.get(key))?.json())).cutDigest !==
-      cutDigest
+      report.cutDigest !== cutDigest ||
+      "sourceLoss" in report !== Boolean(acceptSourceLoss) ||
+      (s.action === "undo" && acceptSourceLoss)
     )
       throw new Error("Review the frozen changes");
   }

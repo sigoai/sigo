@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { openDatabase } from "./database.ts";
 import { accounts } from "./schema.ts";
+import { WorkspaceBarrier } from "./workspace-barrier.ts";
 import { disposeRooms } from "./workspace-branch-erasure.ts";
 import { fingerprint, WorkspaceGrantLog } from "./workspace-grant-log.ts";
 import {
@@ -21,11 +22,10 @@ import {
 import { digest, readGrants, validChange } from "./workspace-grant-state.ts";
 import {
   recoverWorkspace,
-  initializeRecovery,
   type RecoveryBindings,
   type RecoveryCommand,
 } from "./workspace-recovery.ts";
-import { boundedCapture, captureUnderBarrier } from "./workspace-store-capture.ts";
+import { captureUnderBarrier } from "./workspace-store-capture.ts";
 
 /** A separate namespace survives D1 repair and WorkspaceStore or room point-in-time restore.
  * No public fetch handler. Only the Worker may record an intent or confirm its own result.
@@ -34,48 +34,22 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
   constructor(ctx: DurableObjectState, env: RecoveryBindings) {
     super(ctx, env);
     this.log = new WorkspaceGrantLog(ctx);
+    this.barrier = new WorkspaceBarrier(ctx, env, this.log);
   }
 
   private readonly log: WorkspaceGrantLog;
-  // Each content writer and projection callback holds active_work until completion.
-  // Never wait for an admission to drain inside the input gate that handles its release.
-  // Busy Workspaces skip this attempt. Idle ones queue new admissions only while pinning.
+  private readonly barrier: WorkspaceBarrier;
   capture(id: string) {
     if (this.ctx.id.name !== id) throw new Error("Wrong capture journal");
-    return this.ctx.blockConcurrencyWhile(() =>
-      boundedCapture((deadline) =>
-        captureUnderBarrier(this.ctx.storage, this.env, this.log, id, deadline),
-      ),
-    );
+    return this.barrier.capture(id);
   }
 
-  // Keep admissions and grant changes closed until the conditional R2 write returns.
-  withFileFence(
-    id: string,
-    apply: (cut: NonNullable<Awaited<ReturnType<typeof captureUnderBarrier>>>) => Promise<void>,
-  ) {
-    if (this.ctx.id.name !== id) throw new Error("Wrong file journal");
-    return this.ctx.blockConcurrencyWhile(async () => {
-      const cut = await captureUnderBarrier(
-        this.ctx.storage,
-        this.env,
-        this.log,
-        id,
-        Date.now() + 25000,
-      );
-      if (!cut || cut.grants.deletedAt !== null) throw new Error("Workspace unavailable");
-      await apply(cut);
-    });
+  withFileFence(id: string, apply: Parameters<WorkspaceBarrier["withFileFence"]>[1]) {
+    return this.barrier.withFileFence(id, apply);
   }
 
   preserve(id: string, operationId: string) {
-    if (this.ctx.id.name !== id) throw new Error("Wrong recovery journal");
-    return this.ctx.blockConcurrencyWhile(() =>
-      captureUnderBarrier(this.ctx.storage, this.env, this.log, id, Date.now() + 25000, {
-        phase: "frozen",
-        operationId,
-      }),
-    );
+    return this.barrier.preserve(id, operationId);
   }
 
   repair(id: string, raw: GrantRepair) {
@@ -149,6 +123,7 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
         async () => ({
           hash: grantHash,
           version: target.version,
+          deletedAt: target.deletedAt,
           rosterVersion: target.rosterVersion,
         }),
       );
@@ -184,6 +159,7 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
         async () => ({
           hash: last.hash,
           version: current.version,
+          deletedAt: current.deletedAt,
           rosterVersion: current.rosterVersion,
         }),
       );
@@ -228,6 +204,7 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
     if (this.ctx.id.name !== id) throw new Error("Wrong recovery journal");
     if ((command.type === "status" || command.type === "admit") && !(await this.baseline(id)))
       return null;
+    if (command.type === "admit") await this.barrier.wait();
     return this.ctx.blockConcurrencyWhile(() =>
       recoverWorkspace(this.ctx.storage, this.env, id, command, async () => {
         const last = await this.log.latest(id, true);
@@ -238,7 +215,6 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
         if (
           (command.type === "switch" || command.type === "open") &&
           (last.operation !== "repair" ||
-            grants.deletedAt !== null ||
             (await this.ctx.storage.get("installed-grants")) !==
               JSON.stringify([command.operationId, last.hash]))
         )
@@ -255,7 +231,12 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
           if (!smoke || smoke.bindingId !== command.bindingId || smoke.grantHash !== last.hash)
             return null;
         }
-        return { hash: last.hash, version: grants.version, rosterVersion: grants.rosterVersion };
+        return {
+          hash: last.hash,
+          deletedAt: grants.deletedAt,
+          version: grants.version,
+          rosterVersion: grants.rosterVersion,
+        };
       }),
     );
   }
@@ -360,6 +341,14 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
           .where(eq(accounts.id, actor));
         if (!account?.deleting) return null;
       }
+      if (
+        operation === "baseline" &&
+        subject &&
+        last?.operation === "baseline" &&
+        last.subject === subject &&
+        last.seq <= 2
+      )
+        return last.token;
       if (last?.event === "intent") {
         if (operation !== "purge") return "busy";
         if (
@@ -407,13 +396,15 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
       const { actor, operation, subject } = last;
       const state = JSON.stringify(grants);
       if (operation === "baseline" || operation === "reviewedRepair") {
-        if (!grants || reviewedDigest !== (await digest(state)))
+        if (
+          !grants ||
+          (operation === "baseline" && subject && subject !== reviewedDigest) ||
+          reviewedDigest !== (await digest(state))
+        )
           throw new Error("Unverified Workspace baseline");
       } else if (!applied ? state !== last.state : !validChange(last, grants)) {
         throw new Error("Unexpected Workspace grant change");
       }
-      if (grants && (operation === "baseline" || operation === "create"))
-        await initializeRecovery(this.ctx.storage, id);
       // Persist the floor before exposing a committed departure. Replaying
       // the intent after a crash must not extend the erasure deadline.
       if (operation === "purge" && actor && grants && state !== last.state) {

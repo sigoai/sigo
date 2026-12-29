@@ -28,6 +28,7 @@ const scope = z.strictObject({
   expiresAt: z.int().positive(),
   pointId: z.uuid(),
 });
+const migration = scope.omit({ pointId: true });
 const approved = scope.extend({
   approver: segment,
   pointDigest: hash,
@@ -37,6 +38,8 @@ const approved = scope.extend({
   grantHash: hash,
 });
 const statementSchema = z.discriminatedUnion("action", [
+  migration.extend({ action: z.literal("proposal") }),
+  migration.extend({ action: z.literal("baseline"), approver: segment, grantDigest: hash }),
   scope.extend({ action: z.literal("status") }),
   approved.extend({ action: z.literal("file"), key: z.string().min(1) }),
   approved.extend({
@@ -48,6 +51,7 @@ const statementSchema = z.discriminatedUnion("action", [
   approved.extend({
     action: z.enum(["switch", "undo", "reselect"]),
     cutDigest: hash.optional(),
+    acceptSourceLoss: z.literal(true).optional(),
     supersedes: z.uuid().optional(),
     step: z.enum(["freeze", "seal", "preserve", "build", "switch", "open"]),
   }),
@@ -105,6 +109,7 @@ async function authorize(env: OperatorBindings, body: z.infer<typeof envelope>, 
   const operator = await verify(env, s, body, "operator");
   if (
     s.action !== "status" &&
+    s.action !== "proposal" &&
     (s.approver === s.operator || (await verify(env, s, body, "approver")) === operator)
   )
     throw new Error("Independent approval required");
@@ -122,12 +127,19 @@ async function audit(env: OperatorBindings, event: string, s?: Statement, operat
         operator: await digest(s.operator),
         ...("approver" in s && {
           approver: await digest(s.approver),
+        }),
+        ...("grantDigest" in s && { grantDigest: s.grantDigest }),
+        ...("pointDigest" in s && {
           pointDigest: s.pointDigest,
           diffDigest: s.diffDigest,
           generation: s.recoveryGeneration,
           grantHash: s.grantHash,
         }),
-        ...("step" in s && { step: s.step, cutDigest: s.cutDigest }),
+        ...("step" in s && {
+          step: s.step,
+          cutDigest: s.cutDigest,
+          acceptSourceLoss: s.acceptSourceLoss,
+        }),
         expiresAt: s.expiresAt,
       }
     : {};
@@ -144,6 +156,19 @@ async function audit(env: OperatorBindings, event: string, s?: Statement, operat
 async function operate(env: OperatorBindings, s: Statement, check: () => Promise<void>) {
   const id = s.workspaceId;
   const journal = env.WORKSPACE_GRANTS.getByName(id);
+  if (s.action === "proposal" || s.action === "baseline") {
+    const proposal = await journal.proposal(id);
+    if (!proposal || !(await eligible(env.DB, proposal.state)))
+      throw new Error("Invalid Workspace grants");
+    await check();
+    if (s.action === "proposal") return { grantDigest: proposal.digest };
+    if (proposal.digest !== s.grantDigest) throw new Error("Reviewed grants changed");
+    const token = await journal.begin(id, "baseline", null, s.grantDigest);
+    if (!token || token === "busy") throw new Error("Workspace already certified");
+    await check();
+    await journal.finish(id, token, true, s.grantDigest);
+    return { certified: true };
+  }
   const route = await journal.recovery(id, { type: "inspect", operationId: s.operationId });
   if (!route) throw new Error("Unverified route");
   const point = await verifiedWorkspacePoint(env, id, s.pointId);
@@ -319,7 +344,11 @@ export default {
       const check = () => authorize(env, body, statement);
       await check();
       s = statement;
-      await audit(env, s.action === "status" ? "authenticated" : "approved", s);
+      await audit(
+        env,
+        s.action === "status" || s.action === "proposal" ? "authenticated" : "approved",
+        s,
+      );
       const result = await operate(env, s, check);
       await audit(env, "step" in s ? s.step : "checked", s);
       return Response.json(result, { headers: { "Cache-Control": "no-store" } });

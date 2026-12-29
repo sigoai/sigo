@@ -1,6 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import {
   collabRoomPath,
@@ -40,7 +41,7 @@ test("freezing drains a pinned writer, isolates one Workspace and refuses an emp
     ) as unknown;
   const run = (command: unknown) => call(id, command);
   const op = { operationId: crypto.randomUUID(), recoveryGeneration: 1, bindingId: id };
-  const admit = { type: "admit", bindingId: id };
+  const admit = { type: "admit", bindingId: id, ticket: crypto.randomUUID() };
   expect(await grantRpc(d1, id, "rooms")).toBe("[]");
   const writer = await run(admit);
   expect(writer).toMatchObject({ bindingId: id, recoveryGeneration: 1 });
@@ -48,7 +49,9 @@ test("freezing drains a pinned writer, isolates one Workspace and refuses an emp
   expect(await run(freeze)).toMatchObject({ phase: "freezing" });
   expect(await run(admit)).toBeNull();
   await expect(grantRpc(d1, id, "rooms")).rejects.toThrow("isolated");
-  expect(await call(control, { type: "admit", bindingId: control })).toMatchObject({
+  expect(
+    await call(control, { type: "admit", bindingId: control, ticket: crypto.randomUUID() }),
+  ).toMatchObject({
     bindingId: control,
   });
   await run({ type: "release", ticket: (writer as { ticket: string }).ticket });
@@ -251,7 +254,7 @@ test("a frozen Workspace rejects grant changes while a control Workspace can cha
   expect((await rename(id)).status).toBe(404);
 });
 
-test("an unresolved admission survives restart without automatic release", async () => {
+test("a restart reclaims a lost admission reply only after confirming the writer is gone", async () => {
   const persistRoot = mkdtempSync(join(tmpdir(), "sigo-freeze-"));
   try {
     let svc = await startService({ persistRoot });
@@ -265,7 +268,7 @@ test("an unresolved admission survives restart without automatic release", async
     try {
       const owner = await createTestAccount(d1);
       id = String((await createWorkspace(svc, owner)).id);
-      await call({ type: "admit", bindingId: id });
+      await call({ type: "admit", bindingId: id, ticket: crypto.randomUUID() });
       expect(
         await call({ type: "freeze", bindingId: id, recoveryGeneration: 1, operationId }),
       ).toMatchObject({ phase: "freezing" });
@@ -277,8 +280,8 @@ test("an unresolved admission survives restart without automatic release", async
       d1 = await svc.d1();
       expect(
         await call({ type: "freeze", bindingId: id, recoveryGeneration: 1, operationId }),
-      ).toMatchObject({ phase: "freezing" });
-      expect(await call({ type: "admit", bindingId: id })).toBeNull();
+      ).toMatchObject({ phase: "frozen" });
+      expect(await call({ type: "admit", bindingId: id, ticket: crypto.randomUUID() })).toBeNull();
       expect(
         await call({
           type: "switch",
@@ -331,4 +334,61 @@ test("only current members see the entire three-day incident window for this ope
   const earlier = { ...timeline, pointAt: pointAt - 60_000 };
   await writeRecoveryNotice(db, { workspaceId, operationId, recoveryGeneration: 3, ...earlier });
   expect(await (await request(owner.sessionToken)).json()).toMatchObject({ timeline: earlier });
+});
+
+test("a grant commit interrupted after route initialization can resume the same intent", async () => {
+  const persistRoot = mkdtempSync(join(tmpdir(), "sigo-grant-commit-"));
+  try {
+    const svc = await startService({ persistRoot });
+    try {
+      const db = await svc.d1();
+      const owner = await createTestAccount(db);
+      const id = crypto.randomUUID();
+      await db
+        .prepare(
+          "INSERT INTO workspaces (id, owner_account_id,name,key,color,version,created_at,updated_at) VALUES(?,?,'Existing','OLD','tile-1',1,1,1)",
+        )
+        .bind(id, owner.accountId)
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO workspace_memberships (workspace_id,account_id,role,joined_at,via) VALUES(?,?,'owner',1,'created')",
+        )
+        .bind(id, owner.accountId)
+        .run();
+      const token = await grantRpc(db, id, "baseline");
+      const inject = (sql: string) =>
+        svc.restart(async () => {
+          const root = join(persistRoot, "do");
+          for (const file of readdirSync(root, { recursive: true, encoding: "utf8" })) {
+            if (!file.endsWith(".sqlite")) continue;
+            const sqlite = new DatabaseSync(join(root, file));
+            try {
+              if (sqlite.prepare("SELECT 1 FROM sqlite_master WHERE name='grant_log'").get())
+                sqlite.exec(sql);
+            } finally {
+              sqlite.close();
+            }
+          }
+        });
+      await inject(
+        "CREATE TRIGGER block_commit BEFORE INSERT ON grant_log WHEN NEW.event='commit' BEGIN SELECT RAISE(ABORT,'interrupted commit'); END",
+      );
+      await expect(grantRpc(await svc.d1(), id, "finish", { token })).rejects.toThrow(
+        /interrupted commit/u,
+      );
+      await inject("DROP TRIGGER block_commit");
+      const current = await svc.d1();
+      await grantRpc(current, id, "finish", { token });
+      expect(
+        JSON.parse(
+          await grantRpc(current, id, "recovery", { subject: JSON.stringify({ type: "status" }) }),
+        ),
+      ).toMatchObject({ bindingId: id, phase: "open", recoveryGeneration: 1 });
+    } finally {
+      await svc.dispose();
+    }
+  } finally {
+    rmSync(persistRoot, { recursive: true, force: true });
+  }
 });
