@@ -163,12 +163,15 @@ test("Document history, live restore and Undo", async ({ browser }) => {
     await expect(preview).not.toContainText("Revised.");
     await captureDocumentDesign(page, "history");
     // Let the peer edit the live body while the owner is still waiting for the HTTP response.
-    const release = Promise.withResolvers<void>();
+    let releaseResponse: () => void = () => undefined;
+    const pending = new Promise<void>((resolve) => {
+      releaseResponse = resolve;
+    });
     await page.route(
       "**/revisions/*/restore",
       async (route) => {
         const response = await route.fetch();
-        await release.promise;
+        await pending;
         await route.fulfill({ response });
       },
       { times: 1 },
@@ -180,7 +183,7 @@ test("Document history, live restore and Undo", async ({ browser }) => {
       await expect(body(peer)).toBeFocused();
       await peer.keyboard.type(" retained");
     } finally {
-      release.resolve();
+      releaseResponse();
     }
     await expect(heading).toHaveAttribute("data-blockid", blockId);
     await expect(body(page)).toContainText("Release notes retained");
