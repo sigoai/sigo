@@ -36,7 +36,7 @@ use super::store::{
     SaveCredentialInput, StoredCredential, StoredSlotTarget, UpdateCredentialCheckInput,
     UpsertQuotaWindowInput,
 };
-use crate::config::{ActivityPort, BotExistsPort, Config, WorkbenchCall};
+use crate::config::{ActivityPort, BotExistsPort, CliSeesImages, Config, WorkbenchCall};
 use crate::error::{ModelAccessError, ModelAccessHttpError, ModelTargetError};
 
 const BASE_PROBE_INTERVAL_MS: i64 = 60_000;
@@ -60,10 +60,9 @@ pub enum ResolvedModelTarget {
         adapter: String,
         cli_kind: String,
         executable_path: String,
-        /// As it was last detected. `None` when it says none that Sigo can read.
-        cli_version: Option<[u32; 3]>,
         model_id: ModelId,
         effort: Option<String>,
+        sees_images: bool,
     },
     HttpApi {
         credential_id: CredentialId,
@@ -76,6 +75,18 @@ pub enum ResolvedModelTarget {
     },
 }
 
+impl ResolvedModelTarget {
+    /// Whether the model of the Bot sees images. Turns and clients get this one answer (ADR-0124).
+    #[must_use]
+    pub const fn sees_images(&self) -> bool {
+        match self {
+            Self::SubscriptionCli { sees_images, .. } | Self::HttpApi { sees_images, .. } => {
+                *sees_images
+            }
+        }
+    }
+}
+
 /// Model Access state shared by the Runtime and its RPC adapter.
 #[derive(Clone)]
 pub struct ModelAccessServiceState {
@@ -83,6 +94,7 @@ pub struct ModelAccessServiceState {
     bots: Arc<dyn BotExistsPort>,
     activity: Arc<dyn ActivityPort>,
     clock: Arc<dyn Clock>,
+    cli_sees_images: CliSeesImages,
     tasks: TaskTracker,
     provider_base_urls: HashMap<String, String>,
     allow_loopback_custom: bool,
@@ -105,6 +117,7 @@ impl ModelAccessServiceState {
             bots,
             activity,
             clock: config.clock,
+            cli_sees_images: config.cli_sees_images,
             tasks: config.tasks,
             provider_base_urls: read_provider_base_url_overrides(),
             allow_loopback_custom: allow_loopback_custom_endpoints(),
@@ -213,10 +226,10 @@ impl ModelAccessServiceState {
                     return Err(ModelTargetError::ExecutableMissing(cli_kind));
                 }
                 Ok(ResolvedModelTarget::SubscriptionCli {
+                    sees_images: (self.cli_sees_images)(&adapter, release_in(&agent.version)),
                     adapter,
                     cli_kind,
                     executable_path: agent.executable_path.clone(),
-                    cli_version: release_in(&agent.version),
                     model_id: coding_plan_model_id(brain.model_id),
                     effort: brain.effort,
                 })
@@ -258,8 +271,16 @@ impl ModelAccessServiceState {
                 } else {
                     "openai-completions".to_owned()
                 };
+                let sees_images = if cred.mode == "custom_https" {
+                    self.store
+                        .kept_sight(&cred.id, &brain.model_id)
+                        .await?
+                        .unwrap_or(false)
+                } else {
+                    listed_model_sees_images(&cred.provider, &brain.model_id)
+                };
                 Ok(ResolvedModelTarget::HttpApi {
-                    sees_images: listed_model_sees_images(&cred.provider, &brain.model_id),
+                    sees_images,
                     credential_id: cred.id,
                     provider: cred.provider,
                     protocol,
@@ -432,5 +453,6 @@ async fn find_slot_model_id_for_credential(
 mod credentials;
 mod overview;
 mod rpc;
+mod sight;
 
 pub use rpc::ModelAccessRpc;

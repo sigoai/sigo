@@ -71,6 +71,7 @@ describe("model access RPC client", () => {
       credentials: [{ ...CREDENTIAL, hasCheckedAt: false }],
       botModel: { botId: req.botId, brain: SLOT, updatedAt: 7 },
       readiness: { state: "no_model", hasCheckedAt: false },
+      botSeesImages: false,
     }));
     const overview = await getModelAccessOverview(rpc, { botId: "bot_iris" });
     expect(overview).toMatchObject({
@@ -78,6 +79,7 @@ describe("model access RPC client", () => {
       credentials: [{ id: "cred_1", checkedAt: null }],
       botModel: { botId: "bot_iris", brain: SLOT },
       readiness: { state: "no_model", fix: null, checkedAt: null },
+      botSeesImages: false,
       botModels: [],
       quotaWindows: [],
     });

@@ -10,7 +10,9 @@ service ModelAccessService {
 
   rpc GetOverview(GetOverviewRequest) returns (GetOverviewResponse);
   rpc DetectCliAgents(DetectCliAgentsRequest) returns (DetectCliAgentsResponse);
-  rpc UpdateSlots(UpdateSlotsRequest) returns (UpdateSlotsResponse);
+  rpc UpdateSlots(UpdateSlotsRequest) returns (UpdateSlotsResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc ConnectCredential(ConnectCredentialRequest) returns (ConnectCredentialResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
@@ -23,7 +25,9 @@ service ModelAccessService {
   rpc RecheckCredential(RecheckCredentialRequest) returns (RecheckCredentialResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
-  rpc DisconnectCredential(DisconnectCredentialRequest) returns (DisconnectCredentialResponse);
+  rpc DisconnectCredential(DisconnectCredentialRequest) returns (DisconnectCredentialResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc GetCredentialBalance(GetCredentialBalanceRequest) returns (GetCredentialBalanceResponse);
   rpc DiscoverCustomModels(DiscoverCustomModelsRequest) returns (DiscoverCustomModelsResponse);
   rpc GetQuota(GetQuotaRequest) returns (GetQuotaResponse);
@@ -172,6 +176,8 @@ message GetOverviewResponse {
   ModelReadiness readiness = 7;
   repeated QuotaWindowState quota_windows = 8;
   repeated CodingPlanChoices coding_plan_choices = 9;
+  // Whether the model of the requested Bot sees images. Absent while it has no model that can be asked.
+  optional bool bot_sees_images = 10;
 }
 
 message DetectCliAgentsRequest {}

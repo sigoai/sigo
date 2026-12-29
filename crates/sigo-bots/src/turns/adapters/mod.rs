@@ -47,11 +47,21 @@ pub fn minimum_isolated_cli_version(adapter: &str) -> Option<[u32; 3]> {
 }
 
 /// The version from which the model of an adapter was seen to get pictures with a prompt (ADR-0124).
-pub(crate) fn minimum_seeing_cli_version(adapter: &str) -> Option<[u32; 3]> {
+fn minimum_seeing_cli_version(adapter: &str) -> Option<[u32; 3]> {
     match adapter {
         "claude-agent-sdk" => claude::MINIMUM_SEEING_VERSION,
+        "antigravity-acp" => antigravity::MINIMUM_SEEING_VERSION,
         _ => None,
     }
+}
+
+/// Whether an adapter gives images to its model, with the CLI version that was detected. Without a
+/// version it does not.
+#[must_use]
+pub fn cli_sees_images(adapter: &str, version: Option<[u32; 3]>) -> bool {
+    version
+        .zip(minimum_seeing_cli_version(adapter))
+        .is_some_and(|(installed, minimum)| installed >= minimum)
 }
 
 pub(crate) const UNEXPECTED_TOOL: &str = "unexpected_tool";

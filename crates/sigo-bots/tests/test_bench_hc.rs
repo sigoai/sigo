@@ -738,3 +738,71 @@ fn a_killed_test_leaves_nothing_behind() {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// Antigravity takes its prompt as an argument, and no picture in any way (ADR-0124).
+#[test]
+fn antigravity_is_told_that_it_cannot_see_and_the_turn_ends_with_its_answer() {
+    isolated(
+        antigravity_is_told_that_it_cannot_see_and_the_turn_ends_with_its_answer,
+        async |bench| {
+            let brain = bench.root().join("bin").join("agy");
+            let given = bench.root().join("given");
+            let script = format!(
+                r#"#!/bin/sh
+{{ printf '%s\n' "$@"; cat; ls -A; }} >'{}'
+echo '{{"type":"result","result":"I cannot see this picture."}}'
+"#,
+                given.display()
+            );
+            std::fs::write(&brain, script).unwrap();
+            let state = open_state_with_brain(
+                &bench.state_dir(),
+                &FakeActivity::new(),
+                brain,
+                common::SavedSocket(None),
+            )
+            .await;
+            let (bots, _tasks, _session, _revocation, _dispatch) = start_rpc(&state);
+            let bot = create_bot(&bots).await;
+            let mut picture = std::io::Cursor::new(Vec::new());
+            image::RgbImage::new(32, 64)
+                .write_to(&mut picture, image::ImageFormat::Png)
+                .unwrap();
+            let request = PutBotAttachmentRequest {
+                bot_id: bot.clone(),
+                target: Some(Target::New(NewBotAttachment {
+                    conversation_id: bot.clone(),
+                    operation_id: "up".to_owned(),
+                    name: "pay.png".to_owned(),
+                })),
+                data: picture.into_inner(),
+            };
+            let put = bots.put_bot_attachment(&request, RpcCallOptions::default());
+            let id = put.await.unwrap().attachment.unwrap().id;
+            let request = SendBotMessageRequest {
+                conversation_id: bot.clone(),
+                bot_id: bot.clone(),
+                text: "Can you look?".to_owned(),
+                operation_id: "say".to_owned(),
+                attachment_ids: vec![id.clone()],
+                ..Default::default()
+            };
+            let mut finished = state.turns.owner_messages().subscribe();
+            let sent = bots.send_bot_message(&request, RpcCallOptions::default());
+            sent.await.unwrap();
+            let turn = tokio::time::timeout(Duration::from_secs(20), finished.recv()).await;
+            assert_eq!(turn.unwrap().unwrap().reply, "I cannot see this picture.");
+
+            let given = std::fs::read_to_string(&given).unwrap();
+            assert!(
+                given.contains(&format!("id {id}. You cannot see this image.")),
+                "{given}"
+            );
+            // Neither a picture nor the name of a file with one.
+            assert!(!given.contains("base64"), "{given}");
+            assert_eq!(given.matches(&id).count(), 1, "{given}");
+            state.shutdown();
+            state.close().await;
+        },
+    );
+}

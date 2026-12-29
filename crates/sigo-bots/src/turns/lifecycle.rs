@@ -458,16 +458,16 @@ impl TurnEngine {
                 adapter,
                 cli_kind,
                 executable_path,
-                cli_version,
                 model_id,
                 effort,
+                sees_images,
             } => ResolvedBrainTarget::SubscriptionCli {
                 adapter,
                 cli_kind,
                 executable_path,
-                cli_version,
                 model_id,
                 effort,
+                sees_images,
             },
             ResolvedModelTarget::HttpApi {
                 credential_id,

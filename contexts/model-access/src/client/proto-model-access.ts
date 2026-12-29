@@ -93,6 +93,7 @@ export async function getModelAccessOverview(
     ...(resp.botModel && { botModel: decodeProtoSlotConfig(resp.botModel) }),
     botModels: resp.botModels.map(decodeProtoSlotConfig),
     ...(resp.readiness && { readiness: decodeProtoReadiness(resp.readiness) }),
+    ...(resp.botSeesImages !== undefined && { botSeesImages: resp.botSeesImages }),
     quotaWindows: resp.quotaWindows.map(decodeProtoQuotaWindow),
   };
 }

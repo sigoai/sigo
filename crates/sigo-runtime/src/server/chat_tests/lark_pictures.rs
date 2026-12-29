@@ -41,13 +41,24 @@ async fn seeing(
     tokio::sync::mpsc::UnboundedReceiver<Value>,
     tokio::sync::oneshot::Receiver<()>,
 ) {
+    with_model(true, hold).await
+}
+
+async fn with_model(
+    sees_images: bool,
+    hold: Hold,
+) -> (
+    Paired,
+    tokio::sync::mpsc::UnboundedReceiver<Value>,
+    tokio::sync::oneshot::Receiver<()>,
+) {
     let (capture, asked) = tokio::sync::mpsc::unbounded_channel();
     let (base_url, brain, began) = brain_endpoint(None, hold, Some(capture)).await;
     let mut setup = Setup::new(None).await;
     setup.brain.abort();
     setup.brain = brain;
     setup.model = Arc::new(HttpModelAccess {
-        sees_images: true,
+        sees_images,
         protocol: "openai-completions",
         base_url,
     });
@@ -608,4 +619,21 @@ async fn no_part_of_a_picture_reaches_the_log() {
     for form in forms {
         assert!(!log.holds(&form), "{}", String::from_utf8_lossy(&form));
     }
+}
+
+#[tokio::test]
+async fn a_model_that_cannot_see_is_told_so_and_its_answer_goes_to_lark() {
+    let (paired, mut asked, _) = with_model(false, Hold::For(Duration::ZERO)).await;
+    let app = paired.lark();
+    app.send_picture("om_1", OWNER, png(640, 480)).await;
+    // The scripted answer of the model.
+    assert_eq!(paired.said_in_lark(1).await, [ANSWER]);
+    assert_eq!(paired.owner_messages().await[0].attachments.len(), 1);
+    let request = asked.recv().await.unwrap();
+    let last = request["messages"].as_array().unwrap().last().unwrap();
+    let told = last["content"].as_str().expect("only words");
+    assert!(
+        told.ends_with("You cannot see this image. Say so when the answer depends on it.]"),
+        "{told}"
+    );
 }
