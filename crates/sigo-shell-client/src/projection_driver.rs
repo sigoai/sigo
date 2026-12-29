@@ -239,6 +239,9 @@ impl ProjectionDriver {
                 }
             };
             tokio::select! {
+                // A report from before a new sign-in belongs to the old one: left over, it would end the
+                // first question of the new one and leave the dot wrong until the next poll.
+                biased;
                 () = poll => {}
                 changed = sessions.changed() => if changed.is_err() { break },
             }
