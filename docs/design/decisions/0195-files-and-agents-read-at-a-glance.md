@@ -9,6 +9,8 @@ date: 2026-12-25
 
 > 2026-12-25, accepted. The owner asked for it after a day with the desktop app and confirmed it on the comparison page the same day.
 
+> Partly superseded by [0231](./0231-agent-groups-fold-only-by-hand.md) (2026-12-28): `Done` stands above `Working` and shows only while an agent is in it.
+
 ## Background
 
 - **The head of Changes had three rows** that said the number of files twice, had a second pair of icons in the middle, and started at three left edges.

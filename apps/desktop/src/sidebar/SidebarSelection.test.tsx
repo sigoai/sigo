@@ -10,6 +10,7 @@ const openSidebar = async () => {
   return app;
 };
 const agent = (terminalId: string) => `id:sidebar-row-agent:terminal:local:core:${terminalId}`;
+const METRICS = "id:sidebar-row-agent:terminal:tokyo:core:metrics";
 const SPACE = "id:sidebar-row-space:local:core-fixture:space-1";
 const bar = "id:sidebar-selection";
 const cancel = async (app: App) => {
@@ -44,7 +45,7 @@ test("sidebar selection: several agents are deleted after one question", async (
   const app = await openSidebar();
   await app.press(agent("t1"));
   await app.waitFor("label:Last action: openTarget local:core:t1");
-  await clickWith(app, "shift", agent("audit"));
+  await clickWith(app, "shift", METRICS);
   // The ones of Bots between them stay out of it.
   await app.waitFor("5 selected");
   expect(app.shows("label:Last action: openTarget local:core:t1")).toBe(true);
@@ -53,7 +54,7 @@ test("sidebar selection: several agents are deleted after one question", async (
   await clickWith(app, "cmd", agent("slow"));
   await app.waitFor("4 selected");
   expect(app.accessibility(agent("slow"))?.selected).toBe(false);
-  await clickWith(app, "cmd", "id:sidebar-row-agent:terminal:tokyo:core:metrics");
+  await clickWith(app, "cmd", METRICS);
   await app.waitFor("3 selected");
 
   await app.rightClick(agent("review"));

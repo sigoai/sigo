@@ -153,7 +153,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
   const selection = createAgentSelection(
     () =>
       groups()
-        .filter((group) => isGroupOpen(group, folds(), front.agent()))
+        .filter((group) => isGroupOpen(group, folds()))
         .flatMap((group) => groupRows(group, front.agent())),
     front.has,
   );
