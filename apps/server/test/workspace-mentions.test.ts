@@ -365,7 +365,7 @@ async function encryptedMention(platform: "ios" | "android") {
       },
       body: JSON.stringify({ token: "ExpoPushToken[" + id + "]", platform, encryptionKey }),
     });
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(encryptionKey ? 200 : 400);
   }
   await s.mention(s.ada, s.payments.id, "first");
   await expect.poll(() => messages.length, { timeout: 15_000 }).toBe(1);
@@ -384,7 +384,7 @@ async function encryptedMention(platform: "ios" | "android") {
   return { s, device, key, messages, message };
 }
 
-test("seals a Task mention for a keyed iPhone and skips older registrations", async () => {
+test("seals a Task mention for a keyed iPhone and rejects keyless registrations", async () => {
   const { message, device } = await encryptedMention("ios");
   expect(message).toMatchObject({
     title: "Sigo",

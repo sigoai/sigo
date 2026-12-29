@@ -39,6 +39,7 @@ import {
   workspaceInviteLinks,
   workspaceKeyAliases,
   workspaceMemberEvents,
+  workspaceMembershipAlerts as alerts,
   workspaceMemberships,
   workspaceMentionSummaries,
   workspaceOwnershipTransfers,
@@ -74,14 +75,12 @@ function deletedView(db: WorkspacesDatabase, ownerAccountId: string, where: SQL 
     );
 }
 
-interface DeletedRow {
-  readonly id: string;
-  readonly name: string;
-  readonly key: string;
-  readonly color: string;
+type DeletedRow = Pick<
+  typeof workspaces.$inferSelect,
+  "id" | "name" | "key" | "color" | "deletedAt"
+> & {
   readonly memberCount: number;
-  readonly deletedAt: number | null;
-}
+};
 
 function toDeletedWorkspace(row: DeletedRow): DeletedWorkspace {
   const { deletedAt } = row;
@@ -253,6 +252,7 @@ async function purgeWorkspaces(
     db
       .delete(workspaceMemberships)
       .where(or(inArray(workspaceMemberships.workspaceId, ids), extra)),
+    db.delete(alerts).where(inArray(alerts.workspaceId, ids)),
     db.delete(workspaceInvitations).where(inArray(workspaceInvitations.workspaceId, ids)),
     db.delete(workspaceInviteLinks).where(inArray(workspaceInviteLinks.workspaceId, ids)),
     db
@@ -438,6 +438,7 @@ export async function purgeAccountWorkspaces(
           eq(workspaceInvitations.status, "pending"),
         ),
       ),
+    db.delete(alerts).where(eq(alerts.accountId, accountId)),
     db.delete(accountNotifications).where(eq(accountNotifications.accountId, accountId)),
     db.delete(workspaceMentionSummaries).where(eq(workspaceMentionSummaries.accountId, accountId)),
   ] as const;

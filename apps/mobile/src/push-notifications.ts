@@ -1,7 +1,6 @@
 import { registerPush } from "@sigo/notifications/client";
 import {
   accountPushDevicePath,
-  findWorkspacePushPayload,
   PUSH_BOT_QUESTION_CATEGORY,
   PUSH_REQUEST_CATEGORY,
   pushAlertText,
@@ -9,7 +8,6 @@ import {
   pushContentSchema,
   pushEnvelopeSchema,
   type AccountPushRegistration,
-  type WorkspacePushPayload,
 } from "@sigo/notifications/contract";
 import { readRelayOrigin } from "@sigo/relay/contract";
 import {
@@ -332,19 +330,14 @@ async function decryptContent(registration: string, sealed: string) {
   return pushContentSchema.parse(JSON.parse(new TextDecoder().decode(plaintext)));
 }
 
-export function decodeWorkspacePush(
-  data: unknown,
-): { readonly service: URL; readonly payload: WorkspacePushPayload } | undefined {
-  const payload = findWorkspacePushPayload(data);
-  if (!payload) return undefined;
-  const service = readRelayOrigin(payload.service);
-  if (!service) return undefined;
-  return { service, payload };
-}
-
 export async function decodePush(data: unknown) {
   const { registration, sealed } = pushEnvelopeSchema.parse(findEnvelope(data) ?? data);
   const content = await decryptContent(registration, sealed);
+  if (content.membership) {
+    const service = readRelayOrigin(content.membership.service);
+    if (!service) throw new Error("Invalid notification Service.");
+    return { service, workspace: content.membership, request: null, bot: null };
+  }
   if (content.workspace) {
     const service = readRelayOrigin(content.workspace.service);
     if (!service) throw new Error("Invalid notification Service.");

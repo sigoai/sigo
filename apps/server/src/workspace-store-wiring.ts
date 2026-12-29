@@ -22,6 +22,7 @@ import type { SyncSocketTransport } from "./sync-socket-transport.ts";
 import { durableSyncAlarmScheduler } from "./sync-store-durable-object.ts";
 import { workspaceCopyLifecycle } from "./workspace-explainer-copies.ts";
 import { createWorkspaceExplainersModule } from "./workspace-explainer-sharing.ts";
+import { membershipAlertModule } from "./workspace-store-membership-alerts.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import { workspaceSyncAdapter } from "./workspace-sync-steps.ts";
 
@@ -130,6 +131,7 @@ export function defaultWorkspaceContentModules(
         return link?.unlinking ? undefined : link;
       },
     }),
+    membershipAlertModule(env),
     createWorkspaceDocumentsModule(),
     createProjectsWorkspaceModule(),
     createWorkspaceExplainersModule(workspaceCopyLifecycle(env.EXPLAINER_CONTENT)),

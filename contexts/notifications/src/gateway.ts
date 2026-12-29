@@ -3,11 +3,9 @@ export { sweepAccountPushReceipts, type AccountPushOptions } from "./gateway/acc
 export {
   forgetAccountPushTokens,
   handleAccountPushDevice,
-  sendAccountPush,
+  sendMembershipAlert,
   sendTaskMention,
-  type AccountPushInput,
   type AccountPushRegistrationActor,
-  type AccountPushResult,
 } from "./gateway/account-push.ts";
 export {
   handlePushGateway,

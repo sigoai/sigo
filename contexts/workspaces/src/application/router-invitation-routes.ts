@@ -40,13 +40,13 @@ export const invitationRoutes: Pick<
           memberProfiles: context.memberProfiles,
           memberProfilesByEmails: context.memberProfilesByEmails,
           sendInvitationEmail: context.sendInvitationEmail ?? skipInvitationEmail,
-          notifyInvitationPush: context.notifyInvitationPush,
           entitlement: context.entitlement,
         },
         context.write,
         input,
       );
       if (!result.ok) throw refusalError(result, errors);
+      await context.wakeMembershipAlerts?.(input.id);
       return result.output;
     }),
     check: authed.invitations.check.handler(async ({ input, context, errors }) => {
@@ -80,6 +80,7 @@ export const invitationRoutes: Pick<
     revoke: writer.invitations.revoke.handler(async ({ input, context, errors }) => {
       const result = await revokeInvitation(context.db, context.write, input);
       if (!result.ok) throw refusalError(result, errors);
+      await context.wakeMembershipAlerts?.(input.id);
       return result.revoked;
     }),
     resend: writer.invitations.resend.handler(async ({ input, context, errors }) => {
@@ -89,13 +90,13 @@ export const invitationRoutes: Pick<
           memberProfiles: context.memberProfiles,
           memberProfilesByEmails: context.memberProfilesByEmails,
           sendInvitationEmail: context.sendInvitationEmail ?? skipInvitationEmail,
-          notifyInvitationPush: context.notifyInvitationPush,
           entitlement: context.entitlement,
         },
         context.write,
         input,
       );
       if (!result.ok) throw refusalError(result, errors);
+      await context.wakeMembershipAlerts?.(input.id);
       return result.invitation;
     }),
     // Public by secret token (no sign-in required, ADR-0052), or authenticated by invitationId for verified matching email.
@@ -130,6 +131,7 @@ export const invitationRoutes: Pick<
       );
       if (!result.ok) throw refusalError(result, errors);
       await syncStoreSnapshot(context, result.output.workspace.id, "roster");
+      await context.wakeMembershipAlerts?.(result.output.workspace.id);
       return result.output;
     }),
     decline: authed.invitations.decline.handler(async ({ input, context, errors }) => {
@@ -144,6 +146,7 @@ export const invitationRoutes: Pick<
         input,
       );
       if (!result.ok) throw refusalError(result, errors);
+      await context.wakeMembershipAlerts?.(result.workspaceId);
       return { declined: true as const };
     }),
   },
