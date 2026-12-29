@@ -283,7 +283,7 @@ export function PictureViewer({
         close={false}
         aria-describedby={undefined}
         onKeyDown={onKeyDown}
-        overlayClassName="bg-fill-scrim/40 backdrop-blur-sm [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none"
+        overlayClassName="bg-fill-scrim/40"
         className="flex flex-col gap-0 overflow-hidden bg-surface-popover p-0 sm:w-fit sm:max-w-[calc(100%-2rem)] sm:min-w-120"
       >
         <div className="flex h-11 flex-none items-center gap-2 pr-2 pl-4 text-body">

@@ -38,7 +38,7 @@ pub use interactions::{
 };
 pub use links::{DetectedLink, LinkTarget, is_allowed_link_url};
 pub use mouse::{MouseController, MouseRouteOutcome};
-pub use pane::{MAX_PENDING_TEXT_BYTES, PendingTextSubmission, TerminalPane};
+pub use pane::{GridPoint, MAX_PENDING_TEXT_BYTES, PendingTextSubmission, TerminalPane};
 pub use paste::{CtrlVDecision, detect_image_type};
 pub use presence::{SessionPresenceTracker, map_control_holders};
 pub use resume::{PaneResumeState, ResumeDisposition};

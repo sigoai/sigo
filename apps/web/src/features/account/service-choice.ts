@@ -1,5 +1,6 @@
 import { readRelayOrigin } from "@sigo/relay/contract";
 
+import { officialApiOrigin } from "./official-site.ts";
 import { pageOrigin } from "./page-location.ts";
 
 function officialServiceOrigin(): string | undefined {
@@ -9,14 +10,7 @@ function officialServiceOrigin(): string | undefined {
 
   // TanStack Start prerenders this shell in Node before serving the same assets on both sites.
   const web = typeof window === "undefined" ? undefined : pageOrigin();
-  switch (web) {
-    case "https://sigo.sh":
-      return "https://api.sigo.sh";
-    case "https://staging.sigo.sh":
-      return "https://api.staging.sigo.sh";
-    default:
-      return undefined;
-  }
+  return officialApiOrigin(web);
 }
 
 /** The official Service for this Web origin or the explicitly configured local build. */

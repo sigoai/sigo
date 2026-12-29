@@ -15218,8 +15218,11 @@
         "visitor": "mac|other"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "route": "/"
+      },
+      "fixture": "e2e:tooling/tests/web-home.spec.ts#Official home by visitor",
+      "status": "implemented"
     },
     {
       "board": "WebHomePhone",
@@ -15227,8 +15230,11 @@
         "store": "ios|android"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "route": "/"
+      },
+      "fixture": "e2e:tooling/tests/web-home.spec.ts#Official home by visitor",
+      "status": "implemented"
     },
     {
       "board": "BrandField",
@@ -18228,6 +18234,140 @@
         "side": "true"
       },
       "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotProposalCard",
+      "state": {
+        "platform": "desk",
+        "bare": "false",
+        "state": "open|onMessage|now|full|signIn|longText|outsideText|models|noModel|creating|failed|offline|created|createdElsewhere|needsSignIn|declined|replaced"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotProposalCard",
+      "state": {
+        "platform": "desk",
+        "bare": "false",
+        "state": "open|onMessage|now|full|signIn|longText|outsideText|models|noModel|creating|failed|offline|created|createdElsewhere|needsSignIn|declined|replaced"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotProposalCard",
+      "state": {
+        "platform": "ios",
+        "bare": "false",
+        "state": "open|onMessage|now|full|signIn|longText|outsideText|models|noModel|creating|failed|offline|created|createdElsewhere|needsSignIn|declined|replaced"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotProposalCard",
+      "state": {
+        "platform": "android",
+        "bare": "false",
+        "state": "open|onMessage|now|full|signIn|longText|outsideText|models|noModel|creating|failed|offline|created|createdElsewhere|needsSignIn|declined|replaced"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "newBot|newBotMade|newBotOpened",
+        "width": "wide",
+        "fresh": "none"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "web",
+        "panel": "closed",
+        "state": "newBot|newBotMade|newBotOpened",
+        "width": "wide",
+        "fresh": "none"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "newBot|newBotMade|newBotOpened"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "newBot|newBotMade|newBotOpened"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotProposalCard",
+      "state": {
+        "platform": "desk",
+        "bare": "true",
+        "state": "open|longText|models|failed"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotProposalCard",
+      "state": {
+        "platform": "desk",
+        "bare": "true",
+        "state": "open|longText|models|failed"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotProposalCard",
+      "state": {
+        "platform": "ios",
+        "bare": "true",
+        "state": "open|longText|models|failed"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotProposalCard",
+      "state": {
+        "platform": "android",
+        "bare": "true",
+        "state": "open|longText|models|failed"
+      },
+      "platform": "android",
       "target": {},
       "status": "not-started"
     }

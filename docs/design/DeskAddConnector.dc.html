@@ -18,9 +18,9 @@ body{margin:0}
 .ac button,.ac a{margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;text-decoration:none}
 .ac h2,.ac h3,.ac p,.ac ul{margin:0;padding:0;list-style:none}
 .ac svg{flex:none}
-/* Desktop puts the whole window out of focus; a browser dims the page (rule D1) */
+/* Desktop dims the whole window and a browser dims the page (rule D1) */
 .ac-veil{position:absolute;inset:0;background:var(--fill-scrim)}
-.desktop .ac-veil{background:color-mix(in oklch,transparent,var(--fill-scrim) 40%);backdrop-filter:blur(8px)}
+.desktop .ac-veil{background:color-mix(in oklch,transparent,var(--fill-scrim) 40%)}
 .ac-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:480px;display:flex;flex-direction:column;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
 .ac-dialog.wide{width:640px}
 /* The catalog keeps its height while someone types or changes the kind, so nothing jumps */

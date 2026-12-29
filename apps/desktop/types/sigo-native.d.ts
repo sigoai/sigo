@@ -3391,8 +3391,6 @@ export interface SigoShellModule {
   increment(): Promise<ShellSnapshot>;
   /** Reports whether the owned Tokio runtime is initialized and ready. */
   runtimeReady(): boolean;
-  /** Whether macOS is asked to Reduce transparency. Windows then dim, never blur (Decision 0167). */
-  reduceTransparency(): boolean;
   /** Asks for files or folders and returns their paths, empty when the person cancels. */
   choosePaths(): Promise<(string)[]>;
   /** Reports whether the test-only automation seam feature is compiled into this binary. */
