@@ -383,7 +383,7 @@ def brain(client):
         refuse("no reply is scripted for this prompt: " + prompt[-2000:])
     base, script = claimed
     log = Log(base)
-    log("prompted", prompt=prompt)
+    log("prompted", prompt=prompt, **client.given)
     client.starts()
     for step in script["steps"]:
         if step["do"] == "call":
@@ -405,6 +405,8 @@ def emit(**event):
 
 class CodexBrain:
     """`codex exec`. It learns of a server by `-c mcp_servers.<name>.<key>=<TOML>`."""
+
+    given = {}
 
     def __init__(self):
         self.server = {}
@@ -446,7 +448,8 @@ class ClaudeBrain:
             refuse("Claude Code would send every file that the prompt names with `@path`")
         self.input_format = flags.get("--input-format", "text")
         self.allowed = flags.get("--allowedTools", "").split(",")
-        self.session = str(uuid.uuid4())
+        self.resumes = flags.get("--resume")
+        self.session = self.resumes or str(uuid.uuid4())
         self.server, self.tools, self.denials, self.said = None, [], [], []
         if "--mcp-config" in flags:
             with open(flags["--mcp-config"]) as file:
@@ -468,21 +471,28 @@ class ClaudeBrain:
         return tool in rules or "mcp__sigo" in rules
 
     def prompt(self):
-        """The text of the one user message on stdin. Anything else is refused."""
+        """The texts of the one user message on stdin, joined. The log gets its blocks with the pictures. Anything
+        else is refused, also a blank text, which the model API does not take."""
         sent = sys.stdin.read()
         if self.input_format != "stream-json":
             refuse("the prompt must come as stream-json, not " + self.input_format)
         try:
             [line, _] = sent.split("\n")
             event = json.loads(line)
-            [block] = event["message"]["content"]
-            is_user = event["type"] == event["message"]["role"] == "user" and block["type"] == "text"
-            text = block["text"]
+            content = event["message"]["content"]
+            texts = [block["text"] for block in content if block["type"] == "text"]
+            pictures = [block["source"] for block in content if block["type"] == "image"]
+            is_user = event["type"] == event["message"]["role"] == "user" and all(text.strip() for text in texts)
+            is_user = is_user and len(texts) + len(pictures) == len(content) > 0
+            for source in pictures:
+                base64.b64decode(source["data"], validate=True)
+                is_user = is_user and source["type"] == "base64" and source["media_type"].startswith("image/")
         except (ValueError, KeyError, TypeError):
             is_user = False
         if not is_user:
-            refuse("stdin is not one user message with one text block: " + sent[-2000:])
-        return text
+            refuse("stdin is not one user message with texts and pictures: " + sent[-2000:])
+        self.given = {"content": content, "resumes": self.resumes}
+        return "".join(texts)
 
     def starts(self):
         servers = [{"name": "sigo", "status": "connected"}] if self.server else []

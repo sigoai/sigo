@@ -27,22 +27,24 @@ impl HttpApi {
         if pictures.is_empty() {
             return text.into();
         }
-        let pictures = pictures.iter().map(|picture| {
-            let (media_type, data) = (picture.media_type, STANDARD.encode(&picture.bytes));
-            match self {
-                Self::AnthropicMessages => json!({
-                    "type": "image",
-                    "source": {"type": "base64", "media_type": media_type, "data": data},
-                }),
-                Self::OpenAiCompletions => json!({
-                    "type": "image_url",
-                    "image_url": {"url": format!("data:{media_type};base64,{data}")},
-                }),
-            }
-        });
         std::iter::once(json!({"type": "text", "text": text}))
-            .chain(pictures)
+            .chain(pictures.iter().map(|picture| self.picture(picture)))
             .collect()
+    }
+
+    /// One picture as a part of `content`. Claude Code takes the form of the Anthropic API.
+    pub(crate) fn picture(self, picture: &ModelPicture) -> Value {
+        let (media_type, data) = (picture.media_type, STANDARD.encode(&picture.bytes));
+        match self {
+            Self::AnthropicMessages => json!({
+                "type": "image",
+                "source": {"type": "base64", "media_type": media_type, "data": data},
+            }),
+            Self::OpenAiCompletions => json!({
+                "type": "image_url",
+                "image_url": {"url": format!("data:{media_type};base64,{data}")},
+            }),
+        }
     }
 
     /// The value of `tools` in a request.

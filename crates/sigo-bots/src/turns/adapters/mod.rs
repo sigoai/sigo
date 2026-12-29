@@ -8,6 +8,7 @@ pub(crate) mod claude;
 pub(crate) mod codex;
 mod launch;
 pub(crate) mod mcp_bridge;
+mod prompt;
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -27,9 +28,9 @@ use self::claude::{
 use self::codex::build_codex_args;
 use self::launch::{TurnDirectory, provider_command};
 use self::mcp_bridge::{CliMcpBridge, MCP_SERVER_NAME};
+use self::prompt::Prompt;
 use crate::turns::provider::{
-    BrainMessage, ModelToolCall, ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome,
-    ProviderStreamEvent,
+    ModelToolCall, ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent,
 };
 
 /// The minimum verified [major, minor, patch] for an Outside conversation.
@@ -41,6 +42,14 @@ pub fn minimum_isolated_cli_version(adapter: &str) -> Option<[u32; 3]> {
         "claude-agent-sdk" => claude::MINIMUM_ISOLATED_VERSION,
         "codex-app-server" => codex::MINIMUM_ISOLATED_VERSION,
         "antigravity-acp" => antigravity::MINIMUM_ISOLATED_VERSION,
+        _ => None,
+    }
+}
+
+/// The version from which the model of an adapter was seen to get pictures with a prompt (ADR-0124).
+pub(crate) fn minimum_seeing_cli_version(adapter: &str) -> Option<[u32; 3]> {
+    match adapter {
+        "claude-agent-sdk" => claude::MINIMUM_SEEING_VERSION,
         _ => None,
     }
 }
@@ -98,30 +107,6 @@ pub(crate) struct CliTurnUsage {
     pub output: u64,
     pub cache_read: Option<u64>,
     pub cache_write: Option<u64>,
-}
-
-/// Formats the prompt text sent to a coding-plan CLI.
-pub(crate) fn format_prompt_payload(
-    mode_delta: bool,
-    system_prompt: &str,
-    messages: &[BrainMessage],
-) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    if !mode_delta && !system_prompt.is_empty() {
-        parts.push(format!("<system>\n{system_prompt}\n</system>"));
-    }
-    for msg in messages {
-        match msg.role.as_str() {
-            "user" => parts.push(format!("[User]: {}", msg.announced_text())),
-            "assistant" => parts.push(format!("[Assistant]: {}", msg.text)),
-            _ => {
-                let name = msg.tool_name.as_deref().unwrap_or("tool");
-                let call_id = msg.tool_call_id.as_ref().map_or("", |id| id.as_str());
-                parts.push(format!("[ToolResult {name} ({call_id})]: {}", msg.text));
-            }
-        }
-    }
-    parts.join("\n\n")
 }
 
 pub(crate) fn is_default_model_placeholder(adapter: &str, model_id: &ModelId) -> bool {
@@ -606,6 +591,12 @@ pub(crate) async fn invoke_coding_plan_cli(
     event_tx: mpsc::Sender<ProviderStreamEvent>,
     mut cancel_rx: watch::Receiver<bool>,
 ) -> ProviderStepOutcome {
+    let prompt = tokio::select! {
+        _ = cancel_rx.wait_for(|&v| v) => {
+            return ProviderStepOutcome::Aborted { partial_text: String::new() };
+        }
+        prompt = Prompt::of(req) => prompt,
+    };
     let deadlines = CliTurnDeadlines::from_env();
     let agent_name = agent_display_name(adapter).to_owned();
     let agent_label = Path::new(executable_path)
@@ -649,7 +640,6 @@ pub(crate) async fn invoke_coding_plan_cli(
             Err(err) => return start_failed(err),
         }
     }
-    let prompt = format_prompt_payload(req.mode_delta, &req.system_prompt, &req.messages);
     let mut args = build_cli_args(
         adapter,
         model_id,
@@ -657,7 +647,7 @@ pub(crate) async fn invoke_coding_plan_cli(
         req.mode_delta,
         req.cli_session_id.as_ref(),
         mcp_bridge.as_ref(),
-        &prompt,
+        &prompt.text(),
     );
 
     if req.ephemeral {
@@ -673,7 +663,7 @@ pub(crate) async fn invoke_coding_plan_cli(
     }
     let mut cmd = provider_command(executable_path, &args, mcp_bridge.as_ref());
     if adapter == "claude-agent-sdk" {
-        claude::set_environment(&mut cmd);
+        claude::set_environment(&mut cmd, &directory.0);
     }
     let mut child = match cmd.current_dir(&directory.0).spawn() {
         Ok(c) => c,
@@ -682,18 +672,19 @@ pub(crate) async fn invoke_coding_plan_cli(
 
     let child_pid = child.id();
 
+    let input = match adapter {
+        "claude-agent-sdk" => claude::user_message(&prompt),
+        "codex-app-server" => prompt.text() + "\n",
+        _ => String::new(),
+    };
+    // Pictures do not fit into the pipe. Written beside the reading, they hold up neither a stop nor
+    // a deadline when the CLI does not read them.
+    let mut stdin_tasks = tokio::task::JoinSet::new();
     if let Some(mut stdin) = child.stdin.take() {
-        let text = format!("{prompt}\n");
-        let input = match adapter {
-            "claude-agent-sdk" => Some(claude::user_message(&text)),
-            "codex-app-server" => Some(text),
-            _ => None,
-        };
-        if let Some(input) = input {
+        stdin_tasks.spawn(async move {
             let _ = stdin.write_all(input.as_bytes()).await;
             let _ = stdin.shutdown().await;
-        }
-        drop(stdin);
+        });
     }
 
     let mut stderr_tasks = tokio::task::JoinSet::new();

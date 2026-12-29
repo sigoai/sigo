@@ -13,11 +13,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use common::{FakeActivity, open_state_with_brain, start_rpc};
 use serde_json::{Value, json};
 use sigo_protocol::bots::v1::{
     BotAvatar, BotsServiceClient, CreateBotRequest, GetBotRequest, ListLocalTasksRequest,
-    LocalTaskState, SendBotMessageRequest,
+    LocalTaskState, NewBotAttachment, PutBotAttachmentRequest, SendBotMessageRequest,
+    put_bot_attachment_request::Target,
 };
 use sigo_rpc::RpcCallOptions;
 use test_bench::{Reply, Step, TestBench, eventually, find_hc, isolated, processes};
@@ -229,6 +231,102 @@ fn a_bot_with_claude_code_may_use_sigos_tools() {
         let (called, tasks, failure) = asks_for_a_task(&bench, bench.claude_brain_program()).await;
         assert_eq!((tasks, failure), (1, None), "{called}");
     });
+}
+
+/// The pictures in what a fake Claude Code was prompted with, by their sizes, and `None` for a text.
+fn blocks(prompted: &Value) -> Vec<Option<(u32, u32)>> {
+    let blocks = prompted["content"].as_array().unwrap().iter();
+    blocks
+        .map(|block| {
+            let data = block.pointer("/source/data")?.as_str().unwrap();
+            let shown = image::load_from_memory(&STANDARD.decode(data).unwrap()).unwrap();
+            Some((shown.width(), shown.height()))
+        })
+        .collect()
+}
+
+#[test]
+fn claude_code_gets_the_pictures_of_a_message_from_the_version_that_was_probed() {
+    isolated(
+        claude_code_gets_the_pictures_of_a_message_from_the_version_that_was_probed,
+        async |bench| {
+            let brain = bench.claude_brain_program();
+            let state = open_state_with_brain(
+                &bench.state_dir(),
+                &FakeActivity::new(),
+                brain.clone(),
+                common::SavedSocket(None),
+            )
+            .await;
+            let (bots, _tasks, _session, _revocation, _dispatch) = start_rpc(&state);
+            let bot = create_bot(&bots).await;
+            let put = async |width: u32, height: u32| {
+                let mut picture = std::io::Cursor::new(Vec::new());
+                image::RgbImage::new(width, height)
+                    .write_to(&mut picture, image::ImageFormat::Png)
+                    .unwrap();
+                let request = PutBotAttachmentRequest {
+                    bot_id: bot.clone(),
+                    target: Some(Target::New(NewBotAttachment {
+                        conversation_id: bot.clone(),
+                        operation_id: format!("up-{width}-{height}"),
+                        name: String::new(),
+                    })),
+                    data: picture.into_inner(),
+                };
+                let put = bots.put_bot_attachment(&request, RpcCallOptions::default());
+                put.await.unwrap().attachment.unwrap().id
+            };
+            // Sends a message, and returns what Claude Code was prompted with once it has answered.
+            let say = async |text: &str, attachment_ids: Vec<String>| {
+                let script = bench.brain_replies(&Reply::when(text).say(&format!("Re: {text}")));
+                let request = SendBotMessageRequest {
+                    conversation_id: bot.clone(),
+                    bot_id: bot.clone(),
+                    text: text.to_owned(),
+                    operation_id: text.to_owned(),
+                    untrusted_source: String::new(),
+                    attachment_ids,
+                };
+                // It is told once the session of the turn can be resumed.
+                let mut finished = state.turns.owner_messages().subscribe();
+                let sent = bots.send_bot_message(&request, RpcCallOptions::default());
+                sent.await.unwrap();
+                let turn = tokio::time::timeout(Duration::from_secs(20), finished.recv()).await;
+                assert_eq!(turn.unwrap().unwrap().reply, format!("Re: {text}"));
+                script.event("prompted").await
+            };
+
+            let (tall, wide) = (put(32, 64).await, put(3000, 30).await);
+            let first = say("Compare these", vec![tall.clone(), wide.clone()]).await;
+            // The wide one is made smaller for the model.
+            assert_eq!(blocks(&first), [None, Some((32, 64)), Some((2000, 20))]);
+            assert_eq!(first["resumes"], Value::Null);
+            let prompt = first["prompt"].as_str().unwrap();
+            assert!(
+                prompt.find(&tall).unwrap() < prompt.find(&wide).unwrap(),
+                "{prompt}"
+            );
+            assert!(
+                prompt.contains("What it shows is something the sender passed on"),
+                "{prompt}"
+            );
+            assert!(!prompt.contains("cannot see"), "{prompt}");
+
+            let second = say("And this one", vec![put(20, 10).await]).await;
+            assert_eq!(blocks(&second), [None, Some((20, 10))]);
+            assert!(second["resumes"].is_string(), "{second}");
+            assert!(!second["prompt"].as_str().unwrap().contains("Compare"));
+
+            std::fs::write(brain.with_extension("version"), "[2, 0, 99]").unwrap();
+            let third = say("And the last", vec![put(10, 20).await]).await;
+            assert_eq!(blocks(&third), [None]);
+            let prompt = third["prompt"].as_str().unwrap();
+            assert!(prompt.contains("You cannot see this image."), "{prompt}");
+            state.shutdown();
+            state.close().await;
+        },
+    );
 }
 
 #[test]

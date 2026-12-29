@@ -16,7 +16,7 @@ use tokio::sync::{mpsc, watch};
 use crate::attachments::{Attachment, Attachments, ModelPicture, SkippedAttachment};
 
 use super::adapters::mcp_bridge::McpToolExecutor;
-use super::adapters::{invoke_coding_plan_cli, is_quota_text};
+use super::adapters::{invoke_coding_plan_cli, is_quota_text, minimum_seeing_cli_version};
 use super::http_tools::{HttpApi, StreamedCalls, message_text};
 
 /// Normalized transcript message passed to a model provider.
@@ -164,6 +164,7 @@ pub enum ResolvedBrainTarget {
         adapter: String,
         cli_kind: String,
         executable_path: String,
+        cli_version: Option<[u32; 3]>,
         model_id: ModelId,
         effort: Option<String>,
     },
@@ -183,12 +184,17 @@ impl ResolvedBrainTarget {
     pub(crate) fn sees_images(&self) -> bool {
         match self {
             Self::HttpApi { sees_images, .. } => *sees_images,
-            Self::SubscriptionCli { .. } => false,
+            Self::SubscriptionCli {
+                adapter,
+                cli_version,
+                ..
+            } => cli_version
+                .zip(minimum_seeing_cli_version(adapter))
+                .is_some_and(|(installed, minimum)| installed >= minimum),
         }
     }
 
-    /// ADR-0105. The resolved target has no verified installed CLI version. Until one is
-    /// available, even an adapter that declares a minimum cannot establish isolation.
+    /// ADR-0105. No adapter has a verified minimum version yet, so none establishes isolation.
     pub(super) fn isolated_for_outside(&self) -> bool {
         match self {
             Self::HttpApi { .. } => true,
@@ -654,5 +660,32 @@ fn text_delta(api: HttpApi, event: &Value) -> Option<&str> {
         }
         HttpApi::AnthropicMessages => None,
         HttpApi::OpenAiCompletions => event.pointer("/choices/0/delta/content")?.as_str(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_coding_plan_sees_images_from_the_version_that_was_probed() {
+        for (adapter, cli_version, sees) in [
+            ("claude-agent-sdk", Some([2, 1, 358]), true),
+            ("claude-agent-sdk", Some([2, 1, 0]), true),
+            ("claude-agent-sdk", Some([2, 0, 99]), false),
+            ("claude-agent-sdk", None, false),
+            ("codex-app-server", Some([0, 180, 0]), false),
+            ("antigravity-acp", Some([1, 6, 5]), false),
+        ] {
+            let target = ResolvedBrainTarget::SubscriptionCli {
+                adapter: adapter.to_owned(),
+                cli_kind: String::new(),
+                executable_path: String::new(),
+                cli_version,
+                model_id: ModelId::from_static("default"),
+                effort: None,
+            };
+            assert_eq!(target.sees_images(), sees, "{adapter} {cli_version:?}");
+        }
     }
 }

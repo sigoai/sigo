@@ -591,6 +591,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
                     assert_eq!(stdin.lines().count(), 1, "{stdin}");
                     let message: Value = serde_json::from_str(&stdin).unwrap();
                     let (_, prompt) = log.split_once("PROMPT:\n").unwrap();
+                    let prompt = prompt.strip_suffix('\n').unwrap();
                     assert_eq!(
                         message,
                         json!({
