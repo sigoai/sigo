@@ -420,19 +420,24 @@ test("Document highlights, offline comments and a draft survive compaction and e
       const cards = comments.getByRole("region", { name: /Comments, started by/ });
       const removed = cards.filter({ hasText: "Check deleted words" });
       const detached = cards.filter({ hasText: "Check deleted block" });
+      const body = reader.getByRole("textbox", { name: "Document body" });
+      const bottom = async () => {
+        const editor = (await body.boundingBox())!;
+        return editor.y + editor.height;
+      };
       await expect(removed.locator("s")).toHaveText("Delta");
-      await expect(detached.locator("s")).toHaveText("Echo");
       await expect
-        .poll(async () => {
-          const editor = (await reader
-            .getByRole("textbox", { name: "Document body" })
-            .boundingBox())!;
-          const bottom = editor.y + editor.height;
-          return (
-            (await removed.boundingBox())!.y < bottom && (await detached.boundingBox())!.y >= bottom
-          );
-        })
-        .toBe(true);
+        .poll(async () => (await removed.boundingBox())!.y - (await bottom()))
+        .toBeLessThan(0);
+      // The inflated body puts the detached thread far outside the initial rail window.
+      await reader
+        .getByRole("article", { name: "Plan", exact: true })
+        .evaluate((page) => (page.scrollTop = page.scrollHeight));
+      await expect(detached.locator("s")).toHaveText("Echo");
+      await expect(detached).toBeInViewport();
+      await expect
+        .poll(async () => (await detached.boundingBox())!.y - (await bottom()))
+        .toBeGreaterThanOrEqual(0);
     }
   } finally {
     await context.setOffline(false);
