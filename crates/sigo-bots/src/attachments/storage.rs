@@ -222,7 +222,7 @@ impl Attachments {
             self.files
                 .write_attachment(bot, &id, form, bytes)
                 .await
-                .map_err(AttachmentError::NotSaved)?;
+                .map_err(AttachmentError::from_write)?;
         }
         let attachment = Attachment {
             id,

@@ -6,6 +6,7 @@
     "agent_gone",
     "approval_required",
     "approval_unavailable",
+    "attachment_no_room",
     "attachment_not_found",
     "attachment_not_kept",
     "attachment_not_readable",

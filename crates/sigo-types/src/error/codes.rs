@@ -9,6 +9,7 @@ pub const AGENT_CHANGED: &str = "agent_changed";
 pub const AGENT_GONE: &str = "agent_gone";
 pub const APPROVAL_REQUIRED: &str = "approval_required";
 pub const APPROVAL_UNAVAILABLE: &str = "approval_unavailable";
+pub const ATTACHMENT_NO_ROOM: &str = "attachment_no_room";
 pub const ATTACHMENT_NOT_FOUND: &str = "attachment_not_found";
 pub const ATTACHMENT_NOT_KEPT: &str = "attachment_not_kept";
 pub const ATTACHMENT_NOT_READABLE: &str = "attachment_not_readable";
@@ -170,6 +171,7 @@ pub const ALL: &[&str] = &[
     AGENT_GONE,
     APPROVAL_REQUIRED,
     APPROVAL_UNAVAILABLE,
+    ATTACHMENT_NO_ROOM,
     ATTACHMENT_NOT_FOUND,
     ATTACHMENT_NOT_KEPT,
     ATTACHMENT_NOT_READABLE,

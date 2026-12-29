@@ -161,12 +161,15 @@ export function RoutineConversation({
           onValueChange={setDraft}
           sendDisabled={!online || Boolean(blocked) || send.isPending}
           onSend={(text) =>
-            send.mutate(text, {
-              onError: () => {
-                setDraft((current) => current || text);
-                toast.error("Not sent. Try again.");
+            send.mutate(
+              { text },
+              {
+                onError: () => {
+                  setDraft((current) => current || text);
+                  toast.error("Not sent. Try again.");
+                },
               },
-            })
+            )
           }
           stopping={stop.isPending}
           onStop={

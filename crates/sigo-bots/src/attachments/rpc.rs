@@ -16,7 +16,7 @@ fn invalid(message: &'static str) -> Trailer {
 }
 
 fn trailer(error: AttachmentError) -> Trailer {
-    if let AttachmentError::NotSaved(source) = &error {
+    if let AttachmentError::NoRoom(source) | AttachmentError::NotSaved(source) = &error {
         tracing::warn!(error = %source, "An attachment could not be saved");
     }
     error.into_domain_error().into()

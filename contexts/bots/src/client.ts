@@ -27,7 +27,14 @@ export {
   importBotMigration,
   publishBotSnapshots,
 } from "./client/bot-snapshots-rpc.ts";
-export { botsProblem, isModelNotReady, type BotsProblem } from "./client/bots-errors.ts";
+export {
+  attachmentTrouble,
+  botsProblem,
+  isAttachmentGone,
+  isModelNotReady,
+  type AttachmentTrouble,
+  type BotsProblem,
+} from "./client/bots-errors.ts";
 export {
   createBotConversationStore,
   mergeBotItems,

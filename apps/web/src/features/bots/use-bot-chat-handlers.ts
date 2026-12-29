@@ -98,13 +98,16 @@ export function useBotChatHandlers({
   }
 
   function handleSend(text: string) {
-    conversation.sendMessage.mutate(text, {
-      onError(error) {
-        giveBack(text);
-        // The card at the bottom shows what is missing, from the readiness that the refusal streams (decision 0122).
-        if (!isModelNotReady(error)) toast.error("Not sent. Try again.");
+    conversation.sendMessage.mutate(
+      { text },
+      {
+        onError(error) {
+          giveBack(text);
+          // The card at the bottom shows what is missing, from the readiness that the refusal streams (decision 0122).
+          if (!isModelNotReady(error)) toast.error("Not sent. Try again.");
+        },
       },
-    });
+    );
   }
 
   function handleAnswerCard(card: BotDecisionCardView, answer: BotDecisionAnswer) {

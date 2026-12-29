@@ -217,6 +217,9 @@ export interface SendBotMessageRequest {
   readonly attachmentIds?: readonly string[] | undefined;
 }
 
+/** What the owner writes in a conversation: words, Attachments that are staged for it, or both. */
+export type BotMessageInput = Pick<SendBotMessageRequest, "text" | "attachmentIds">;
+
 export const sendBotMessageRequestSchema: z.ZodType<SendBotMessageRequest> = z
   .object({
     conversationId: conversationIdSchema,

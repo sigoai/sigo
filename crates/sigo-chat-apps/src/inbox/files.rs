@@ -82,7 +82,7 @@ fn refusal(error: &DomainError) -> Option<SkipReason> {
     match &*error.code {
         codes::ATTACHMENT_TOO_LARGE => Some(SkipReason::TooLarge),
         codes::ATTACHMENT_NOT_READABLE => Some(SkipReason::NotReadable),
-        codes::ATTACHMENT_NOT_SAVED => Some(SkipReason::NotSaved),
+        codes::ATTACHMENT_NO_ROOM | codes::ATTACHMENT_NOT_SAVED => Some(SkipReason::NotSaved),
         // The Bot will never take it, and it must not hold up what is said next.
         _ if matches!(error.kind, ErrorKind::InvalidArgument | ErrorKind::NotFound) => {
             Some(SkipReason::NotSaved)
