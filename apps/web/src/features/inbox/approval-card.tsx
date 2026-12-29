@@ -1,3 +1,4 @@
+import type { OperationApproval } from "@sigo/terminals/contract";
 import { useState, type ReactNode } from "react";
 
 import { Button } from "../../ui/index.ts";
@@ -24,12 +25,40 @@ export function useApprovalCard(): {
   };
 }
 
+/** What its computer last said about a request. Only a computer that answers can say that one is over. */
+interface LastSaid {
+  readonly ended: boolean;
+  /** The operation, which keeps how it ended. */
+  readonly approval: OperationApproval | undefined;
+}
+
+function useLastSaid(thing: ApprovalThing, environmentId: string) {
+  const { waiting, view, devices } = useAccountInbox();
+  const [before, setBefore] = useState<LastSaid>({
+    ended: false,
+    approval: thing.kind === "operation" ? thing.approval : undefined,
+  });
+  const connected = view.connected.has(environmentId);
+  const answers =
+    thing.kind === "device"
+      ? devices.some((item) => item.environmentId === environmentId)
+      : connected;
+  const said: LastSaid = answers
+    ? {
+        ended: waiting.every(({ key }) => key !== thing.key),
+        approval: view.approvals.find(({ id }) => id === before.approval?.id) ?? before.approval,
+      }
+    : before;
+  if (said.ended !== before.ended || said.approval !== before.approval) setBefore(said);
+  return { ...said, connected, held: !answers && !said.ended };
+}
+
 /** The card stays when it was decided here or elsewhere, and says how it ended. */
 function ApprovalCard({ thing, onClose }: { thing: ApprovalThing; onClose: () => void }) {
-  const { waiting, view, clientFor, now } = useAccountInbox();
-  const listed = waiting.some(({ key }) => key === thing.key);
+  const { view, clientFor, now } = useAccountInbox();
   const environmentId =
     thing.kind === "device" ? thing.environmentId : thing.approval.terminal.environmentId;
+  const { ended, approval, connected, held } = useLastSaid(thing, environmentId);
   const computer = view.computerNames.get(environmentId) ?? "this computer";
   return (
     <CardDialog
@@ -44,16 +73,21 @@ function ApprovalCard({ thing, onClose }: { thing: ApprovalThing; onClose: () =>
             request={thing.request}
             computer={computer}
             client={clientFor(environmentId)}
-            gone={!listed}
+            gone={ended}
+            held={held}
             now={now}
           />
         ) : (
-          <OperationRequest
-            approval={view.approvals.find(({ id }) => id === thing.approval.id) ?? thing.approval}
-            gone={!view.approvals.some(({ id }) => id === thing.approval.id)}
-          />
+          <OperationRequest approval={approval ?? thing.approval} gone={ended} held={held} />
         )}
-        {!listed && (
+        {held && !connected && (
+          <li>
+            <p role="alert" className="m-0 px-1 text-label text-fg-muted">
+              {computer} is not connected. You can answer when it is connected again.
+            </p>
+          </li>
+        )}
+        {ended && (
           <li className="flex justify-end">
             {/* The button that had the focus is gone with the question. */}
             <Button

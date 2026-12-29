@@ -43,6 +43,8 @@ export interface AccountInboxView {
   readonly waiting: readonly InboxEntry[];
   readonly approvals: readonly OperationApproval[];
   readonly computerNames: ReadonlyMap<string, string>;
+  /** Computers whose agents and operations are what they say now. */
+  readonly connected: ReadonlySet<string>;
   /** Computers that are followed and have not answered yet. */
   readonly loading: boolean;
 }
@@ -120,6 +122,7 @@ export function accountInboxView(
     waiting: attentionOrder(sections),
     approvals: live.flatMap(({ inbox }) => inbox?.approvals ?? []),
     computerNames: new Map(inboxes.map(({ computer }) => [computer.id, computer.name])),
+    connected: new Set(live.map(({ computer }) => computer.id)),
     loading: inboxes.some(
       ({ computer, connected, inbox, refused, failure }) =>
         computer.online &&

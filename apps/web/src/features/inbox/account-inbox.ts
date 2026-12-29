@@ -32,7 +32,7 @@ const MARK_TIMEOUT_MS = 15_000;
 const DECISION_TIMEOUT_MS = 35_000;
 const RENEW_CACHE_MS = 60 * 60_000;
 
-/** Devices that wait for approval on one computer. */
+/** Devices that wait for approval on one computer that said so. A computer that has not answered is not listed. */
 interface DeviceRequests {
   readonly environmentId: string;
   readonly computer: string;
@@ -121,8 +121,8 @@ export function useCreateAccountInbox({
     }),
   });
   const devices = connected.flatMap((item, index) => {
-    const requests = notices[index]?.data?.approvals ?? [];
-    return requests.length > 0 ? [{ ...item, requests }] : [];
+    const said = notices[index]?.data;
+    return said?.answered ? [{ ...item, requests: said.approvals }] : [];
   });
   return {
     inboxes,

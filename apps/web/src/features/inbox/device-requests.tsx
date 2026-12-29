@@ -33,12 +33,15 @@ export function DeviceRequest({
   computer,
   client,
   gone,
+  held = false,
   now,
 }: {
   request: PendingApproval;
   computer: string;
   client: EnvironmentClient;
   gone: boolean;
+  /** The computer cannot take an answer now. */
+  held?: boolean;
   now: number;
 }) {
   const decide = useAccessMutation(
@@ -66,7 +69,7 @@ export function DeviceRequest({
         <ApprovalBanner
           request={request}
           now={now}
-          pending={decide.isPending}
+          pending={held || decide.isPending}
           onApprove={() => decide.mutate("approve")}
           onDeny={() => decide.mutate("deny")}
         />

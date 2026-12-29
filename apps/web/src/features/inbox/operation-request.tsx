@@ -8,9 +8,12 @@ import { useAccountInbox } from "./account-inbox.ts";
 export function OperationRequest({
   approval,
   gone,
+  held,
 }: {
   approval: OperationApproval;
   gone: boolean;
+  /** The computer cannot take an answer now. */
+  held: boolean;
 }) {
   const { decide } = useAccountInbox();
   const [decided, setDecided] = useState<OperationApproval>();
@@ -21,11 +24,15 @@ export function OperationRequest({
         approval={
           gone && latest.state === "pending" ? { ...latest, state: "unavailable" as const } : latest
         }
-        onDecision={async (decision) => {
-          const result = await decide(approval, decision);
-          setDecided(result);
-          return result;
-        }}
+        onDecision={
+          held
+            ? undefined
+            : async (decision) => {
+                const result = await decide(approval, decision);
+                setDecided(result);
+                return result;
+              }
+        }
       />
     </li>
   );
