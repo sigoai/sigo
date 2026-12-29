@@ -23,9 +23,10 @@ A phone showed the terminal of an agent, and in the place of its Chat the senten
 ### No client is released before a Desktop that speaks its protocol (P5)
 
 - `pnpm ship:ios` and the automatic Web release read the version in the Desktop update feed and the protocol of its tag. A tag alone does not count, because its release can have failed.
-- The same hold covers the Workspace sync contract of [ADR-0090](./0090-versioned-workspace-sync-contract.md), which changes the Service.
+- Only Web waits. The API and Relay do not read the Environment protocol, so they go out with every green push (amended 2026-12-29). The Workspace sync contract holds nothing either: the Service serves older versions ([ADR-0090](./0090-versioned-workspace-sync-contract.md)).
+- Web goes out by itself after the Desktop release that it waited for.
 - Web waits only when production does not speak the new protocol yet. An urgent fix is released by hand with `ahead-of-desktop`.
-- The cost: after a raised version, Desktop is released first.
+- The cost: after a raised version, Web and the phone app come after Desktop, and the release records keep one commit for the Service and one for Web.
 
 ### A device can ask a computer to update (P1)
 

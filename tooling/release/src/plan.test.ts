@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ORIGINS, reportsSha, shaSchema, TARGETS } from "./plan.ts";
+import { ORIGINS, reportedSha, shaSchema, TARGETS } from "./plan.ts";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 
@@ -23,11 +23,11 @@ describe("release plan", () => {
   });
 });
 
-describe("reportsSha", () => {
-  it("matches only the exact released commit", () => {
-    expect(reportsSha({ service: "sigo-relay", sha: SHA, release: "1" }, SHA)).toBe(true);
-    expect(reportsSha({ sha: "dev" }, SHA)).toBe(false);
-    expect(reportsSha("<!doctype html>", SHA)).toBe(false);
+describe("reportedSha", () => {
+  it("reads the commit of a version body and nothing from anything else", () => {
+    expect(reportedSha({ service: "sigo-relay", sha: SHA, release: "1" })).toBe(SHA);
+    expect(reportedSha("<!doctype html>")).toBeUndefined();
+    expect(reportedSha(undefined)).toBeUndefined();
   });
 });
 

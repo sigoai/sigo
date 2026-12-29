@@ -4,8 +4,10 @@ import { openNodeSqliteStore, type NamespaceMigrationSet } from "@sigo/sqlite-st
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { WORKSPACE_SYNC_CONTRACT_VERSION } from "../contract/sync-contract-version.ts";
 import {
   buildInitialSyncEvents,
+  createWorkspaceSyncAdapter,
   WorkspaceStoreKernel,
   workspaceSyncRouter,
   type WorkspaceContentModule,
@@ -213,6 +215,7 @@ describe("WorkspaceSyncClient", () => {
               kernel,
               accountId,
               socketId,
+              adapter: createWorkspaceSyncAdapter(WORKSPACE_SYNC_CONTRACT_VERSION, []),
               onSyncStreamOpened: (streamId, initial) => {
                 entry.syncStreamId = streamId;
                 for (const ev of buildInitialSyncEvents(initial)) {

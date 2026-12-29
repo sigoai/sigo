@@ -9,7 +9,7 @@ import { openDurableObjectSqliteStore, type SqliteStore } from "@sigo/sqlite-sto
 import { UPDATE_TASK_MUTATION } from "@sigo/tasks/contract";
 import { readTaskDescriptionConversion } from "@sigo/tasks/server";
 import {
-  WORKSPACE_SYNC_PROTOCOL,
+  workspaceSyncProtocol,
   workspaceSyncRpcBasePath,
   type WorkspaceRole,
   type WorkspaceSyncErrorCode,
@@ -50,9 +50,7 @@ import {
   createWorkspaceStoreKernel,
   defaultWorkspaceContentModules,
   parseAttachment,
-  WORKSPACE_STORE_HEADER_ACCOUNT_ID,
-  WORKSPACE_STORE_HEADER_ROSTER_VERSION,
-  WORKSPACE_STORE_HEADER_WORKSPACE_ID,
+  readStoreRequest,
   type SocketAttachment,
   type WorkspaceStoreBindings,
 } from "./workspace-store-wiring.ts";
@@ -60,10 +58,12 @@ import {
 export {
   createWorkspaceStorePort,
   WORKSPACE_STORE_HEADER_ACCOUNT_ID,
+  WORKSPACE_STORE_HEADER_CONTRACT_VERSION,
   WORKSPACE_STORE_HEADER_ROSTER_VERSION,
   WORKSPACE_STORE_HEADER_WORKSPACE_ID,
   type WorkspaceStoreBindings,
 } from "./workspace-store-wiring.ts";
+import { workspaceSyncAdapter } from "./workspace-sync-steps.ts";
 
 // Per-Workspace SQLite-backed Durable Object (ADR-0059).
 // Lives in `sigo-server` (never `sigo-relay`). Single writer, change log (`seq`), `mutationId` idempotency store,
@@ -382,26 +382,20 @@ export class WorkspaceStore extends WorkspaceStoreWithExplainers {
     executeCollabTaskMutation(this.kernel, this.env.COLLAB_ROOM, input);
 
   override async fetch(request: Request): Promise<Response> {
-    const workspaceId = request.headers.get(WORKSPACE_STORE_HEADER_WORKSPACE_ID);
-    const accountId = request.headers.get(WORKSPACE_STORE_HEADER_ACCOUNT_ID);
-    if (!workspaceId || !accountId) {
-      return new Response(null, { status: 404 });
-    }
-    const rawRosterVersion = request.headers.get(WORKSPACE_STORE_HEADER_ROSTER_VERSION);
-    const parsedVersion = rawRosterVersion ? Number.parseInt(rawRosterVersion, 10) : undefined;
-    const expectedRosterVersion =
-      parsedVersion !== undefined && Number.isFinite(parsedVersion) ? parsedVersion : undefined;
-
+    const admitted = readStoreRequest(request.headers);
+    if (!admitted) return new Response(null, { status: 404 });
+    const { workspaceId, accountId, contractVersion, expectedRosterVersion } = admitted;
     await this.ensureReady(workspaceId, expectedRosterVersion);
 
     const role = this.kernel.getMemberRole(accountId);
     if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
       if (!role) return new Response(null, { status: 404 });
-      return this.sockets.open(request, WORKSPACE_SYNC_PROTOCOL, {
+      return this.sockets.open(request, workspaceSyncProtocol(contractVersion), {
         socketId: crypto.randomUUID(),
         workspaceId,
         accountId,
         role,
+        contractVersion,
         syncStreamId: null,
       });
     }
@@ -413,6 +407,7 @@ export class WorkspaceStore extends WorkspaceStoreWithExplainers {
         kernel: this.kernel,
         executeMutation: this.executeMutation,
         accountId,
+        adapter: workspaceSyncAdapter(contractVersion),
       },
     });
     return result.matched ? result.response : new Response(null, { status: 404 });
@@ -438,6 +433,7 @@ export class WorkspaceStore extends WorkspaceStoreWithExplainers {
         kernel: this.kernel,
         executeMutation: this.executeMutation,
         accountId: attachment.accountId,
+        adapter: workspaceSyncAdapter(attachment.contractVersion),
         socketId: attachment.socketId,
         onSyncStreamOpened: (streamId, initial) => {
           this.sockets.subscribe(ws, streamId, attachment, buildInitialSyncEvents(initial));

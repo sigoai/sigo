@@ -3,7 +3,7 @@ import { createWorkspaceDocumentsModule } from "@sigo/documents/server";
 import { findEnvironmentLinkState } from "@sigo/relay/server";
 import type { SqliteStore } from "@sigo/sqlite-store";
 import { createTasksWorkspaceModule } from "@sigo/tasks/server";
-import { workspaceRoleSchema } from "@sigo/workspaces/contract";
+import { readServedSyncContractVersion, workspaceRoleSchema } from "@sigo/workspaces/contract";
 import {
   createProjectsWorkspaceModule,
   syncChangeFor,
@@ -22,6 +22,7 @@ import { durableSyncAlarmScheduler } from "./sync-store-durable-object.ts";
 import { workspaceCopyLifecycle } from "./workspace-explainer-copies.ts";
 import { createWorkspaceExplainersModule } from "./workspace-explainer-sharing.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
+import { workspaceSyncAdapter } from "./workspace-sync-steps.ts";
 
 // Wiring for the per-Workspace `WorkspaceStore` Durable Object (ADR-0059): shared headers, the hibernation-safe
 // socket attachment shape, bindings, alarm scheduler, content-module registry, and kernel construction.
@@ -29,6 +30,27 @@ import type { WorkspaceStore } from "./workspace-store.ts";
 export const WORKSPACE_STORE_HEADER_WORKSPACE_ID = "x-sigo-workspace-id";
 export const WORKSPACE_STORE_HEADER_ACCOUNT_ID = "x-sigo-account-id";
 export const WORKSPACE_STORE_HEADER_ROSTER_VERSION = "x-sigo-roster-version";
+export const WORKSPACE_STORE_HEADER_CONTRACT_VERSION = "x-sigo-sync-contract-version";
+
+/** What `sigo-server` admitted a sync request with; null when a header is missing. */
+export function readStoreRequest(headers: Headers) {
+  const workspaceId = headers.get(WORKSPACE_STORE_HEADER_WORKSPACE_ID);
+  const accountId = headers.get(WORKSPACE_STORE_HEADER_ACCOUNT_ID);
+  const contractVersion = readServedSyncContractVersion(
+    headers.get(WORKSPACE_STORE_HEADER_CONTRACT_VERSION),
+  );
+  if (!workspaceId || !accountId || contractVersion === undefined) return null;
+  const rosterVersion = Number.parseInt(
+    headers.get(WORKSPACE_STORE_HEADER_ROSTER_VERSION) ?? "",
+    10,
+  );
+  return {
+    workspaceId,
+    accountId,
+    contractVersion,
+    expectedRosterVersion: Number.isFinite(rosterVersion) ? rosterVersion : undefined,
+  };
+}
 
 export interface WorkspaceStoreBindings {
   DB: D1Database;
@@ -44,6 +66,7 @@ const socketAttachmentSchema = z.object({
   workspaceId: z.string().min(1),
   accountId: z.string().min(1),
   role: workspaceRoleSchema,
+  contractVersion: z.number().int().positive(),
   syncStreamId: z.string().nullable(),
 });
 export type SocketAttachment = z.infer<typeof socketAttachmentSchema>;
@@ -103,11 +126,13 @@ export function createWorkspaceStoreKernel(input: {
     now,
     alarmScheduler: durableSyncAlarmScheduler(ctx.storage),
     onBroadcastChanges: (changes, excludeSocketId) => {
-      sockets.broadcast(
-        ({ accountId }) =>
-          changes.map((change) => ({ type: "delta", change: syncChangeFor(change, accountId) })),
-        excludeSocketId,
-      );
+      sockets.broadcast(({ accountId, contractVersion }) => {
+        const adapter = workspaceSyncAdapter(contractVersion);
+        return changes.map((change) => ({
+          type: "delta",
+          change: adapter.change(syncChangeFor(change, accountId)),
+        }));
+      }, excludeSocketId);
     },
     onBroadcastRosterUpdated: (accountId, event) => {
       for (const ws of ctx.getWebSockets()) {

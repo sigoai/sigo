@@ -9,8 +9,10 @@ import {
 } from "@sigo/sqlite-store";
 import { z } from "zod";
 
+import { WORKSPACE_SYNC_CONTRACT_VERSION } from "../../contract/sync-contract-version.ts";
 import {
   buildInitialSyncEvents,
+  createWorkspaceSyncAdapter,
   WorkspaceStoreError,
   WorkspaceStoreKernel,
   workspaceSyncRouter,
@@ -24,6 +26,8 @@ import {
   type WorkspaceSyncConnectWebSocket,
   type WorkspaceSyncWebSocket,
 } from "../workspace-sync-client.ts";
+
+const adapter = createWorkspaceSyncAdapter(WORKSPACE_SYNC_CONTRACT_VERSION, []);
 
 // Shared harness for the Workspace sync offline, persistence, rollback, snapshot, and multi-tab specs.
 
@@ -331,6 +335,7 @@ export function createTestHarness(options?: {
             kernel,
             accountId,
             socketId,
+            adapter,
             onSyncStreamOpened: (streamId, initial) => {
               entry.syncStreamId = streamId;
               for (const ev of buildInitialSyncEvents(initial, options?.snapshotChunkSize ?? 500)) {
@@ -357,7 +362,7 @@ export function createTestHarness(options?: {
       const workspaceId = kernel.getWorkspaceId() ?? "ws-1";
       const result = await httpHandler.handle(req, {
         prefix: workspaceSyncRpcBasePath(workspaceId),
-        context: { kernel, accountId },
+        context: { kernel, accountId, adapter },
       });
       return result.matched ? result.response : new Response(null, { status: 404 });
     };

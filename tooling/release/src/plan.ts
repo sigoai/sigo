@@ -26,8 +26,16 @@ export const ORIGINS: Readonly<Record<ReleaseEnvironment, Origins>> = {
 
 export type TargetName = "relay" | "server" | "web";
 
+/**
+ * What a release moves as one. API and Relay always go together. Web follows on its own, because it also
+ * has to wait for a Desktop that speaks its Environment protocol (ADR-0108).
+ */
+export const releaseUnitSchema = z.enum(["service", "web"]);
+export type ReleaseUnit = z.infer<typeof releaseUnitSchema>;
+
 export interface Target {
   readonly name: TargetName;
+  readonly unit: ReleaseUnit;
   /** Workspace directory holding the target's `wrangler.jsonc`. */
   readonly directory: string;
   /** Whether the Worker runs code that reads `SIGO_RELEASE_SHA` / `SIGO_RELEASE` vars (the static Web site does not). */
@@ -43,18 +51,21 @@ export interface Target {
 export const TARGETS: readonly Target[] = [
   {
     name: "relay",
+    unit: "service",
     directory: "apps/relay",
     runtimeVars: true,
     probe: (origins) => `${origins.relay}/version`,
   },
   {
     name: "server",
+    unit: "service",
     directory: "apps/server",
     runtimeVars: true,
     probe: (origins) => `${origins.api}/version`,
   },
   {
     name: "web",
+    unit: "web",
     directory: "apps/web",
     runtimeVars: false,
     probe: (origins) => `${origins.web}/version.json`,
@@ -66,14 +77,22 @@ export const MIGRATIONS_DIRECTORY = "apps/server";
 
 const versionBodySchema = z.object({ sha: z.string() });
 
-/** True when a probe response body reports the commit being released. */
-export function reportsSha(body: unknown, sha: string): boolean {
+/** The commit that a probe response body reports. */
+export function reportedSha(body: unknown): string | undefined {
   const parsed = versionBodySchema.safeParse(body);
-  return parsed.success && parsed.data.sha === sha;
+  return parsed.success ? parsed.data.sha : undefined;
 }
 
 /** A full 40-character commit SHA; short or symbolic refs are rejected so probes compare exactly. */
 export const shaSchema = z.string().regex(/^[0-9a-f]{40}$/u, "expected a 40-character commit SHA");
+
+/** The commit that each release unit serves. */
+export const shasSchema = z.strictObject({ service: shaSchema, web: shaSchema });
+export type Shas = z.infer<typeof shasSchema>;
+
+export function describeShas({ service, web }: Shas): string {
+  return service === web ? service : `Service ${service}, Web ${web}`;
+}
 
 const versionBindingsSchema = z.object({
   resources: z.object({

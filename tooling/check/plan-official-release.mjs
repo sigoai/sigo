@@ -13,16 +13,24 @@ function requireAncestor(cwd, ancestor, descendant, message) {
   }
 }
 
-export function planRelease(cwd, sha, snapshot, options = {}) {
+export function planRelease(cwd, sha, units, snapshot, options = {}) {
   const rebaselineFrom = options.rebaselineFrom ?? "";
   if (
     !shaPattern.test(sha) ||
+    !Array.isArray(units) ||
+    units.length === 0 ||
+    !units.every((unit) => unit === "service" || unit === "web") ||
     !snapshot ||
     !["verified", "reconcile", "empty"].includes(snapshot.status)
   ) {
-    throw new Error("Expected an exact candidate SHA and a production snapshot");
+    throw new Error("Expected an exact candidate SHA, release units and a production snapshot");
   }
-  if (snapshot.status === "empty" ? snapshot.sha !== null : !shaPattern.test(snapshot.sha)) {
+  const { shas } = snapshot;
+  if (
+    snapshot.status === "empty"
+      ? shas !== null
+      : !shaPattern.test(shas?.service) || !shaPattern.test(shas?.web)
+  ) {
     throw new Error("The production snapshot has an invalid SHA");
   }
   if (rebaselineFrom !== "" && !shaPattern.test(rebaselineFrom)) {
@@ -31,25 +39,26 @@ export function planRelease(cwd, sha, snapshot, options = {}) {
   const candidate = sha;
   const baseline = snapshot;
   requireAncestor(cwd, candidate, "refs/remotes/origin/main", "The candidate is not on main");
-  if (rebaselineFrom !== "") {
-    if (baseline.sha !== rebaselineFrom) {
-      throw new Error("The rebaseline SHA does not match the active production SHA");
-    }
-  } else if (baseline.sha) {
+  const active = new Set(shas ? units.map((unit) => shas[unit]) : []);
+  if (rebaselineFrom !== "" && !active.delete(rebaselineFrom)) {
+    throw new Error("The rebaseline SHA does not match the active production SHA");
+  }
+  for (const live of active) {
     requireAncestor(
       cwd,
-      baseline.sha,
+      live,
       candidate,
       "The active production SHA is not an ancestor of the candidate",
     );
   }
 
-  return { candidate, baseline };
+  return { candidate, units, baseline };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const snapshot = JSON.parse(process.env.RELEASE_BASELINE ?? "null");
-  const plan = planRelease(process.cwd(), process.env.RELEASE_SHA, snapshot, {
+  const units = (process.env.RELEASE_UNITS ?? "").split(",").filter(Boolean);
+  const plan = planRelease(process.cwd(), process.env.RELEASE_SHA, units, snapshot, {
     rebaselineFrom: process.env.RELEASE_REBASELINE_FROM ?? "",
   });
   console.log(JSON.stringify(plan, null, 2));

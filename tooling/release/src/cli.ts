@@ -2,6 +2,8 @@
 //
 // Forward releases require a verified artifact from the trusted build job.
 //
+// A release moves the Service (Relay and API), Web, or both, as its plan says; the rest stays as it is.
+//
 // deploy: records each Worker's active version, applies additive D1 migrations, deploys Relay -> API -> Web with
 // `wrangler deploy --env <env>`, waits for each version probe, and verifies the public contract. Failure during
 // deployment or verification restores the Workers' prior versions in reverse order. D1

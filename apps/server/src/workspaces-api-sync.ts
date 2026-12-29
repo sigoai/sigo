@@ -1,6 +1,7 @@
 import { WebCors, type AccountService, type AccountServiceConfig } from "@sigo/accounts/server";
 import {
   readOfferedSyncProtocol,
+  readServedSyncContractVersion,
   WORKSPACE_SYNC_CONTRACT_HEADER,
   WORKSPACE_SYNC_CONTRACT_VERSION,
   WORKSPACE_SYNC_MISMATCH_CLOSE_CODE,
@@ -19,6 +20,7 @@ import {
 import type { Database } from "./database.ts";
 import {
   WORKSPACE_STORE_HEADER_ACCOUNT_ID,
+  WORKSPACE_STORE_HEADER_CONTRACT_VERSION,
   WORKSPACE_STORE_HEADER_ROSTER_VERSION,
   WORKSPACE_STORE_HEADER_WORKSPACE_ID,
   type WorkspaceStore,
@@ -38,7 +40,7 @@ const UPGRADE_REQUIRED: WorkspaceUpgradeRequired = {
 };
 
 /**
- * Tells a client with another contract version to update, without opening the `WorkspaceStore`.
+ * Tells a client whose contract version is not served to update, without opening the `WorkspaceStore`.
  * Browsers fail a handshake that does not select an offered subprotocol and would never see the
  * reason, so the client's own version is echoed back before the socket closes.
  */
@@ -90,12 +92,14 @@ export async function handleWorkspaceSyncApi(
       return new Response(null, { status: 404 });
     }
     // Checked after membership, so the answer never reveals whether a Workspace exists.
-    if (offeredProtocol !== WORKSPACE_SYNC_PROTOCOL) return rejectSyncSocket(offeredProtocol);
+    const contractVersion = readServedSyncContractVersion(offeredProtocol);
+    if (contractVersion === undefined) return rejectSyncSocket(offeredProtocol);
 
     const forwardHeaders = new Headers(request.headers);
     forwardHeaders.set(WORKSPACE_STORE_HEADER_WORKSPACE_ID, route.workspaceId);
     forwardHeaders.set(WORKSPACE_STORE_HEADER_ACCOUNT_ID, accountId);
     forwardHeaders.set(WORKSPACE_STORE_HEADER_ROSTER_VERSION, String(snapshot.rosterVersion));
+    forwardHeaders.set(WORKSPACE_STORE_HEADER_CONTRACT_VERSION, String(contractVersion));
     return workspaceStore
       .getByName(route.workspaceId)
       .fetch(new Request(request, { headers: forwardHeaders }));
@@ -121,9 +125,10 @@ export async function handleWorkspaceSyncApi(
   ) {
     return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Workspace not found."));
   }
-  if (
-    request.headers.get(WORKSPACE_SYNC_CONTRACT_HEADER) !== String(WORKSPACE_SYNC_CONTRACT_VERSION)
-  ) {
+  const contractVersion = readServedSyncContractVersion(
+    request.headers.get(WORKSPACE_SYNC_CONTRACT_HEADER),
+  );
+  if (contractVersion === undefined) {
     return cors.apply(
       request,
       Response.json(UPGRADE_REQUIRED, { status: 426, headers: { "Cache-Control": "no-store" } }),
@@ -134,6 +139,7 @@ export async function handleWorkspaceSyncApi(
   forwardHeaders.set(WORKSPACE_STORE_HEADER_WORKSPACE_ID, route.workspaceId);
   forwardHeaders.set(WORKSPACE_STORE_HEADER_ACCOUNT_ID, accountId);
   forwardHeaders.set(WORKSPACE_STORE_HEADER_ROSTER_VERSION, String(snapshot.rosterVersion));
+  forwardHeaders.set(WORKSPACE_STORE_HEADER_CONTRACT_VERSION, String(contractVersion));
   const response = await workspaceStore
     .getByName(route.workspaceId)
     .fetch(new Request(request, { headers: forwardHeaders }));

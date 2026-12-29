@@ -39,22 +39,19 @@ Create an R2 API token scoped to **Object Read & Write** on the single bucket **
 
 Optional: `R2_UPDATES_BUCKET` (defaults to `sigo-desktop-updates`) and `R2_UPDATES_ENDPOINT` (`apps/desktop/scripts/r2-nsh-transport.ts`).
 
-### Releases that raise the Workspace sync contract
+### Releases that raise a version
 
-When a commit raises `WORKSPACE_SYNC_CONTRACT_VERSION`, the Service, Web, Desktop and CLI go out together ([ADR-0090](../adr/0090-versioned-workspace-sync-contract.md)). The Service accepts one version only: once it changes, every installed Desktop and CLI stops syncing until it is updated.
+A green push to `main` always deploys the Service (API and Relay). It does not wait for Desktop, whatever versions the commit raises.
 
-**Desktop goes first, and the Release workflow enforces it.** A push to `main` deploys the Service and Web by itself as soon as `ci-ok` passes, but `tooling/check/web-release-hold.mjs` holds the release while the commit has a higher Workspace sync contract or Environment protocol ([ADR-0108](../adr/0108-one-answer-to-compatibility.md)) than the Desktop in the update feed. The `plan` job then shows a warning and nothing is deployed. Every later commit on `main` waits too. Nobody has to set or clear a switch.
+**Workspace sync contract** ([ADR-0090](../adr/0090-versioned-workspace-sync-contract.md)). The Service serves the version of the published Desktop up to the current one, and `pnpm check:sync-contract` proves it before `ci-ok`. The `release-tag` job of a Desktop release stops while production does not serve the version of the tag yet. In that case look at the last Release run of `main`.
 
-1. Push `main`. Wait for `ci-ok`, the macOS checks and the Desktop preview of that exact commit, until the `release-desktop` preflight says `ready`.
-2. Push the Desktop tag for that commit. Desktop and the CLI share one signed feed.
-3. As soon as `updates.sigo.sh` offers the new version, dispatch **Release** with `action=release` and the same commit. A green push to `main` after that point releases as well. Until production serves the commit, a Desktop or CLI that has already updated cannot sync, so do not leave this step for later.
-4. Check that Web, the new Desktop and the CLI sync.
+**Environment protocol** ([ADR-0108](../adr/0108-one-answer-to-compatibility.md)). Web waits until the Desktop in the update feed speaks it. The Release run shows `Web held` as a warning and in its summary, and the Service goes out. After `publish-nsh`, the `release-web` job of the Desktop workflow dispatches **Release** with `scope=web`. It takes the commit that production serves, or the Desktop commit when production already speaks a newer protocol. If a push to `main` is released at the same moment, that dispatch can fail with `The production baseline changed`: run it again, or let the next push release Web.
 
-`ahead-of-desktop` skips the hold for an urgent fix. Installed versions then stop syncing until the Desktop release is out.
+`ahead-of-desktop` releases Web early for an urgent fix. Web then asks people to install an update that does not exist yet.
 
-Neither side can go back alone. A rollback of the Service would refuse the new clients, and Durable Object migrations stay.
+**Dropping an old version.** Once the published Desktop speaks a newer contract, delete the older steps and raise `WORKSPACE_SYNC_CONTRACT_OLDEST_VERSION`. Who still runs an older Desktop or CLI is then asked to update. Changes that it had not sent are kept and never sent. Web and Desktop offer to copy them, and `sigo workspace unsent` shows and discards them. Whoever hosts Sigo themselves updates the bundle before the clients.
 
-What people see: the Web app needs a reload, Desktop updates itself, and the CLI says to run `sigo update`. Changes that an older version had not sent are kept and never sent. Web and Desktop offer to copy them. The CLI says once that there are some, and `sigo workspace unsent` shows and discards them. Whoever hosts Sigo themselves has to update the bundle with the clients. The text of the GitHub Release in `apps/desktop/scripts/publish-desktop-release.sh` says this to users.
+**Rollback.** A Service rollback to a commit that does not serve the published Desktop's contract stops its sync. Durable Object migrations stay.
 
 ### Idle/recovery benchmark (ADR-0093)
 

@@ -51,14 +51,27 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
+const both = (sha: string | null) => (sha ? { service: sha, web: sha } : null);
+
 function plan(sha: string, status: string, base: string | null, rebaselineFrom?: string) {
+  return planUnits("service,web", sha, status, both(base), rebaselineFrom);
+}
+
+function planUnits(
+  units: string,
+  sha: string,
+  status: string,
+  shas: { service: string; web: string } | null,
+  rebaselineFrom?: string,
+) {
   return spawnSync(process.execPath, [planner], {
     cwd: directory,
     env: {
       ...process.env,
       GITHUB_OUTPUT: join(directory, "outputs"),
       RELEASE_SHA: sha,
-      RELEASE_BASELINE: JSON.stringify({ status, sha: base, token }),
+      RELEASE_BASELINE: JSON.stringify({ status, shas, token }),
+      RELEASE_UNITS: units,
       RELEASE_REBASELINE_FROM: rebaselineFrom ?? "",
     },
     encoding: "utf8",
@@ -75,7 +88,8 @@ it("plans verified, reconcile, and empty production baselines for candidates on 
     expect(result).toMatchObject({ status: 0, stderr: "" });
     expect(JSON.parse(result.stdout)).toEqual({
       candidate: copy,
-      baseline: { status, sha, token },
+      units: ["service", "web"],
+      baseline: { status, shas: both(sha), token },
     });
   }
   const outputs = readFileSync(join(directory, "outputs"), "utf8");
@@ -91,6 +105,17 @@ it("rejects candidates outside main and candidates older than active production"
   const outside = plan(commit("Other branch"), "verified", production);
   expect(outside.status).toBe(1);
   expect(outside.stderr).toContain("The candidate is not on main");
+});
+
+it("compares only the released units with production", () => {
+  // The Service moved ahead while Web waited for Desktop, and Web may follow to an older commit.
+  const live = { service: copy, web: production };
+  const web = planUnits("web", relay, "verified", live);
+  expect(web).toMatchObject({ status: 0, stderr: "" });
+  expect(JSON.parse(web.stdout)).toMatchObject({ candidate: relay, units: ["web"] });
+  expect(planUnits("service", relay, "verified", live).stderr).toContain("is not an ancestor");
+  for (const units of ["", "relay"])
+    expect(planUnits(units, copy, "verified", live).stderr).toContain("release units");
 });
 
 it("allows explicit CAS rebaseline from a non-ancestor production SHA", () => {
@@ -121,7 +146,8 @@ it("allows explicit CAS rebaseline from a non-ancestor production SHA", () => {
     expect(result).toMatchObject({ status: 0, stderr: "" });
     expect(JSON.parse(result.stdout)).toEqual({
       candidate: copy,
-      baseline: { status, sha: unknownProduction, token },
+      units: ["service", "web"],
+      baseline: { status, shas: both(unknownProduction), token },
     });
   }
 
