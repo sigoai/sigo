@@ -9,8 +9,9 @@ import { z } from "zod";
 import { createTestSession } from "../../apps/server/test/accounts.ts";
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { ownerDevicesSchema } from "../../contexts/access/src/contract.ts";
-import { createBot, listBots } from "../../contexts/bots/src/client.ts";
+import { createBot, listBots, sendBotMessage } from "../../contexts/bots/src/client.ts";
 import { listConnectors } from "../../contexts/connectors/src/client.ts";
+import { connectModelCredential } from "../../contexts/model-access/src/client.ts";
 import { listRoutines } from "../../contexts/routines/src/client.ts";
 import { encodeOpenHeader } from "../../packages/daemon-protocol/src/index.ts";
 import {
@@ -38,6 +39,7 @@ import {
   startFakeConnectorService,
   type FakeConnectorService,
 } from "./fake-connector-service.ts";
+import { startFakeModelProvider } from "./fake-model-provider.ts";
 import { compiledSigo, runDevices, trustNewDevices } from "./host-daemon-fixture.ts";
 
 // Environment carrier & default-deny RPC service policy verification (ADR-0087 §5, SIGO-1060):
@@ -367,7 +369,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
           case: "carrierOpenStream",
           value: {
             streamId: 900 + i,
-            environmentId: "",
+            environmentId: created.bot.environmentId,
             priority: 0,
             compressible: false,
             openHeader: encodeOpenHeader({
@@ -408,6 +410,72 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     expect(carrierState.openedStreams).toBeGreaterThan(0);
     expect(carrierState.deniedStreams).toBeGreaterThanOrEqual(3);
     expect(carrierState.lastDeniedCode).toBe("carrier_service_denied");
+  });
+
+  test("a Bot proposal can be approved in the Desktop conversation", async () => {
+    test.setTimeout(150_000);
+    test.skip(!resolveSigoBin() || !process.env.SIGO_TEST_HC, "Requires compiled sigo and hc.");
+    const apiKey = "sk-ant-e2e-desktop-proposal";
+    let proposed = false;
+    const model = await startFakeModelProvider({
+      validApiKeys: [apiKey],
+      onAnthropicReply(reply) {
+        if (proposed) {
+          reply.send("The proposal is ready.");
+          reply.finish();
+          return;
+        }
+        proposed = true;
+        reply.call("bot_propose_bot", {
+          name: "Nova",
+          summary: "Answers release questions.",
+          responsibility: "Explain the release notes.",
+        });
+      },
+    });
+    try {
+      const { session, client, stateDirectory } = await launchSignedIn("proposal", {
+        SIGO_MODEL_PROVIDER_BASE_URLS: JSON.stringify({ anthropic: model.baseUrl }),
+      });
+      const { bot } = await withLocalDaemon(stateDirectory, async ({ rpc }) => {
+        const created = await createBot(rpc, {
+          name: "Iris",
+          preset: "blank",
+          avatar: { seed: 5, tone: 5 },
+        });
+        await connectModelCredential(rpc, {
+          botId: created.bot.id,
+          provider: "anthropic",
+          modelId: "claude-haiku-4-5",
+          apiKey,
+        });
+        return created;
+      });
+      await clickNative(`sidebar-row-bot:${bot.id}`);
+      await expect
+        .poll(async () => (await client.webviewState()).host.kind, { timeout: 25_000 })
+        .toBe("ready");
+      await expect.poll(botSurfaceText, { timeout: 25_000 }).toContain("Iris");
+      await withLocalDaemon(stateDirectory, ({ rpc }) =>
+        sendBotMessage(rpc, {
+          botId: bot.id,
+          conversationId: bot.ownerConversationId,
+          text: "Make a Bot for release questions.",
+          operationId: "desktop-proposal",
+        }),
+      );
+      const card = '[data-kind="new_bot"]';
+      await waitForWebViewSelector(session, card, 30_000);
+      await expect.poll(botSurfaceText).toContain("Explain the release notes.");
+      await client.windowScreenshot({ path: test.info().outputPath("proposal.png") });
+      await clickWebViewSelector(session, `${card} footer button:last-child:not(:disabled)`);
+      await expect.poll(botSurfaceText, { timeout: 20_000 }).toContain("Created Nova");
+      const { bots } = await withLocalDaemon(stateDirectory, ({ rpc }) => listBots(rpc));
+      expect(bots.map(({ name }) => name).sort()).toEqual(["Iris", "Nova"]);
+      await client.windowScreenshot({ path: test.info().outputPath("created.png") });
+    } finally {
+      await model.close();
+    }
   });
 
   test("New Bot in the sidebar opens the dialog, and creating a Bot shows it in the same tab", async () => {
