@@ -443,7 +443,9 @@ describe("BotChatScreen (IOSBotChat), the message field", () => {
     expect(shows(root, "chat-field-stop")).toBe(false);
 
     await press(root, "Send");
-    expect(conv.sendMessage).toHaveBeenCalledExactlyOnceWith("Also open a task for Chrome");
+    expect(conv.sendMessage).toHaveBeenCalledExactlyOnceWith({
+      text: "Also open a task for Chrome",
+    });
     expect(shows(root, "bot-voice-transcribed-hint")).toBe(false);
     act(() => root.unmount());
   });
@@ -466,7 +468,9 @@ describe("BotChatScreen (IOSBotChat), the message field", () => {
     show({ ...saved, readOnlySource: "live" }, { online: true });
     expect(shows(root, "bot-chat-connecting")).toBe(false);
     await press(root, "Send");
-    expect(conversation.current.sendMessage).toHaveBeenCalledExactlyOnceWith("Hello");
+    expect(conversation.current.sendMessage).toHaveBeenCalledExactlyOnceWith({
+      text: "Hello",
+    });
     expect(field(root).value).toBe("");
     act(() => root.unmount());
   });

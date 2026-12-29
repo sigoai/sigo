@@ -1,3 +1,4 @@
+import { IMAGES_NOT_WITH_AN_ANSWER } from "@sigo/bots/contract";
 import type { AttachmentPlace } from "@sigo/bots/headless";
 import type { ReactNode } from "react";
 
@@ -24,8 +25,6 @@ export function BotMessageImagesArea({
   );
 }
 
-const NOT_WITH_AN_ANSWER = "Images do not go with an answer. They wait for your next message.";
-
 /** The images as the message field shows and sends them. */
 export function messageFieldImages(
   images: BotMessageImages,
@@ -48,7 +47,7 @@ export function messageFieldImages(
         images={images.images}
         online={online}
         waiting={images.waiting}
-        problem={answers && images.some ? NOT_WITH_AN_ANSWER : images.problem}
+        problem={answers && images.some ? IMAGES_NOT_WITH_AN_ANSWER : images.problem}
         blind={images.cannotSee ? { botName, onChangeModel } : undefined}
         onRemove={images.remove}
         onRetry={images.retry}

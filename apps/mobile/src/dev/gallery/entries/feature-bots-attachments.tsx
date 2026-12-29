@@ -7,18 +7,15 @@ import type { ReactNode } from "react";
 import { View } from "react-native";
 import { toByteArray } from "react-native-quick-base64";
 
-import {
-  BotAttachments,
-  BotAttachmentsProvider,
-  BotCannotSee,
-} from "../../../bots/bot-attachments.tsx";
+import { BotAttachments, BotAttachmentsProvider } from "../../../bots/bot-attachments.tsx";
 import { BotOwnerMessage } from "../../../bots/bot-chat-timeline.tsx";
+import { CannotSeeImages } from "../../../bots/bot-picture-tray.tsx";
 import { BotPictureViewer } from "../../../bots/bot-picture-viewer.tsx";
 import { FIXED_NOW, noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
 
 // What is in the pictures of the board, 320 by 200, in grays that show on a light and on a dark ground.
-const ART = {
+export const ART = {
   page: "iVBORw0KGgoAAAANSUhEUgAAAUAAAADICAMAAACu2siZAAAAD1BMVEUAAAB4eIB6eoJoaHB4eID+Xs3pAAAABXRSTlMAOP//ZJCXuiEAAAFFSURBVHja7d3RCYAwDEXRaN1/ZiewFCqSxHNHOF95UDRCkiRJkiRJkiRJix0FAwgQIECAAAECBAgQIECAAAECBAgQIECAAAECfAPw3A4gQIAAAQIECBAgQEvEEgEIECBAgAABAgQIECBAgAABzgGvRAEECBAgQIAAAboDAQIECBAgQIAAAQLstUQAAgQIECBAgADdgQABAgQIECBAgAABAgQIECBAgAABAgQIEOCfAEeiAAIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIDdAD3tAAgQIECAAAECBAgQIECAAAECBAgQIECA3wDm+VIgQIAAAQIECBCgOxAgQIAAAQIECBAgwLpLxA+aAQIECBAgQIDuQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAT50A1mvxN3vv9uXAAAAAElFTkSuQmCC",
   log: "iVBORw0KGgoAAAANSUhEUgAAAUAAAADICAMAAACu2siZAAAAD1BMVEUAAAB4eIB6eoJoaHB4eID+Xs3pAAAABXRSTlMAOP//ZJCXuiEAAADYSURBVHja7dzBDQAhCEVBtf+itQSiBwPMlPBO+zHZMXkyJBBQQAEFREABSwRcVwQUUEABBRRQQAF9BwooIAIKKKCARAMCAAAAAMAPTu4CCiiggAIKKKCHbwAAAGzhFAtXQAEFFFBAAQUEAACAoMUhoIACCiiggAImDAgAAIALdfdNK6CAAgoooIACAgAAQMotLKCAAgoooIACCggAAEAdswUBBRRQQAEFFNBfqAEAAPjPOhVQQAEFFFBAAQEAAKD2Fi6zrwUUUEABBRRQQFduAAAAAAAAAAA2DHJW84omElQAAAAASUVORK5CYII=",
   table:
@@ -133,7 +130,9 @@ function message(
     <BotOwnerMessage
       item={item}
       botName="Iris"
-      sight={more.cannotSee && <BotCannotSee botName="Iris" onChangeModel={noop} />}
+      sight={
+        more.cannotSee && <CannotSeeImages place="message" botName="Iris" onChangeModel={noop} />
+      }
     />
   );
 }

@@ -28,6 +28,12 @@ export {
   publishBotSnapshots,
 } from "./client/bot-snapshots-rpc.ts";
 export {
+  attachmentUploads,
+  type AttachmentToUpload,
+  type AttachmentUploadResult,
+  type AttachmentUploads,
+} from "./client/attachment-uploads.ts";
+export {
   attachmentTrouble,
   botsProblem,
   isAttachmentGone,

@@ -40,6 +40,8 @@ export interface BotDraftTarget {
   readonly environmentId: string;
   /** Bot ID inside that Environment. */
   readonly botId: string;
+  /** A conversation of its own, such as of one Routine hit. Absent for the chat with the Bot. */
+  readonly conversationId?: string | undefined;
 }
 
 export interface UseTerminalDraftOptions {
@@ -109,9 +111,9 @@ function resolveTerminalDraft(
 
 function resolveBotDraft(target: BotDraftTarget): DraftAddress {
   const origin = normalizeServiceOrigin(target.serviceOrigin);
-  const { environmentId, botId } = target;
+  const { environmentId, botId, conversationId } = target;
   return {
-    key: JSON.stringify(["bot", origin, environmentId, botId]),
+    key: JSON.stringify(["bot", origin, environmentId, botId, conversationId]),
     scope: { origin, environmentId },
   };
 }

@@ -1,11 +1,12 @@
 // Sends what is written and answered in a Bot's chat. What did not leave comes back into the field, and nothing is sent
 // again by itself (rule A14).
-import { isModelNotReady } from "@sigo/bots/client";
-import type { BotDecisionAnswer, BotDecisionCardView } from "@sigo/bots/contract";
+import { isAttachmentGone, isModelNotReady } from "@sigo/bots/client";
+import type { BotDecisionAnswer, BotDecisionCardView, BotMessageInput } from "@sigo/bots/contract";
 import { useState } from "react";
 
 import { DECISION_NOT_SENT, REPLY_NOT_SENT } from "./bot-delivery-copy.ts";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
+import type { BotPictures, MessageOutcome } from "./use-bot-pictures.ts";
 
 export interface BotChatProblem {
   /** The card that still waits; absent when the problem belongs to none. */
@@ -15,7 +16,8 @@ export interface BotChatProblem {
 
 export function useBotChatHandlers(
   conversation: BotConversationActions,
-  setDraft: (next: (current: string) => string) => void,
+  setDraft: (next: string | ((current: string) => string)) => void,
+  pictures: Pick<BotPictures, "send">,
 ) {
   const [problem, setProblem] = useState<BotChatProblem | null>(null);
 
@@ -51,15 +53,24 @@ export function useBotChatHandlers(
     }
   }
 
+  async function say(message: BotMessageInput): Promise<MessageOutcome> {
+    try {
+      await conversation.sendMessage(message);
+      return "sent";
+    } catch (error: unknown) {
+      giveBack(message.text);
+      const gone = isAttachmentGone(error);
+      // A message refused for a model that is not ready adds nothing; the card above the field says why.
+      if (!isModelNotReady(error))
+        setProblem({ text: gone ? "Not sent. Try again." : MESSAGE_NOT_SENT });
+      return gone ? "attachments_gone" : "not_sent";
+    }
+  }
+
+  /** The words stay in the field until its pictures are there. */
   async function send(text: string): Promise<void> {
     setProblem(null);
-    try {
-      await conversation.sendMessage(text);
-    } catch (error: unknown) {
-      giveBack(text);
-      // A message refused for a model that is not ready adds nothing; the card above the field says why.
-      if (!isModelNotReady(error)) setProblem({ text: MESSAGE_NOT_SENT });
-    }
+    await pictures.send(text, () => setDraft(""), say);
   }
 
   async function stop(): Promise<void> {
@@ -76,4 +87,4 @@ export function useBotChatHandlers(
   return { problem, setProblem, answerCard, replyCard, send, stop };
 }
 
-const MESSAGE_NOT_SENT = "Not sent. Check your connection and try again.";
+export const MESSAGE_NOT_SENT = "Not sent. Check your connection and try again.";

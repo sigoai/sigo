@@ -16875,11 +16875,34 @@
       "board": "BotAttachments",
       "state": {
         "platform": "ios",
-        "state": "onItsWay|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+        "state": "onItsWay"
       },
       "platform": "ios",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "ios",
+        "state": "attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-picture-tray.tsx#BotPictureTray"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotPictureTray",
+      "exceptions": [
+        {
+          "state": {
+            "state": "uploading|tooBig"
+          },
+          "what": "The file beside the pictures is a picture",
+          "reason": "The message field takes images only until files are built",
+          "ticket": "SIGO-1508"
+        }
+      ]
     },
     {
       "board": "BotAttachments",
@@ -16911,11 +16934,34 @@
       "board": "BotAttachments",
       "state": {
         "platform": "android",
-        "state": "onItsWay|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+        "state": "onItsWay"
       },
       "platform": "android",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "android",
+        "state": "attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-picture-tray.tsx#BotPictureTray"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "uploading|tooBig"
+          },
+          "what": "The file beside the pictures is a picture",
+          "reason": "The message field takes images only until files are built",
+          "ticket": "SIGO-1508"
+        }
+      ]
     },
     {
       "board": "BotAttachments",
@@ -17117,8 +17163,36 @@
         "state": "attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee|plus"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-composer.tsx#BotChatComposer"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+          },
+          "what": "The microphone stays beside Send",
+          "reason": "Words can be dictated to pictures, and to words that are there already (P1)."
+        },
+        {
+          "state": {
+            "state": "uploading|tooBig"
+          },
+          "what": "The file beside the pictures is a picture",
+          "reason": "The message field takes images only until files are built",
+          "ticket": "SIGO-1508"
+        },
+        {
+          "state": {
+            "state": "plus"
+          },
+          "what": "The ways to add one are the menu of the system on iOS and a sheet on Android, without Choose a file",
+          "reason": "The same as in the chat with an agent. Files come with SIGO-1508.",
+          "ticket": "SIGO-1508"
+        }
+      ]
     },
     {
       "board": "IOSOutsideConversation",
@@ -17185,8 +17259,36 @@
         "state": "attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee|plus"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-composer.tsx#BotChatComposer"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+          },
+          "what": "The microphone stays beside Send",
+          "reason": "Words can be dictated to pictures, and to words that are there already (P1)."
+        },
+        {
+          "state": {
+            "state": "uploading|tooBig"
+          },
+          "what": "The file beside the pictures is a picture",
+          "reason": "The message field takes images only until files are built",
+          "ticket": "SIGO-1508"
+        },
+        {
+          "state": {
+            "state": "plus"
+          },
+          "what": "The ways to add one are the menu of the system on iOS and a sheet on Android, without Choose a file",
+          "reason": "The same as in the chat with an agent. Files come with SIGO-1508.",
+          "ticket": "SIGO-1508"
+        }
+      ]
     },
     {
       "board": "IOSOutsideConversation",

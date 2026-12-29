@@ -27,6 +27,14 @@ class File {
   constructor(...parts: Part[]) {
     this.uri = join(parts);
   }
+  async bytes() {
+    const bytes = disk.get(this.uri);
+    if (!bytes) throw new Error(`No file at ${this.uri}`);
+    return bytes;
+  }
+  delete() {
+    disk.delete(this.uri);
+  }
   writeSync(bytes: Uint8Array) {
     disk.set(this.uri, bytes);
   }
