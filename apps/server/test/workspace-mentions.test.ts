@@ -1,4 +1,4 @@
-import { createDecipheriv, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 import { documentThreadSchema } from "@sigo/comments/contract";
 import {
@@ -7,9 +7,6 @@ import {
   pushCredentialPath,
   pushInstallationPath,
   pushCredentialSendSchema,
-  pushContentSchema,
-  pushEnvelopeSchema,
-  pushAssociatedData,
 } from "@sigo/notifications/contract";
 import {
   WORKSPACE_SYNC_CONTRACT_HEADER,
@@ -22,6 +19,7 @@ import { z } from "zod";
 
 import { createTestAccount, createTestSession, type TestAccount } from "./accounts.ts";
 import { startService } from "./service.ts";
+import { openNotification, visiblePush } from "./workspace-push-helpers.ts";
 import { createWorkspaceViaApi, joinMemberViaInviteLink } from "./workspace-tasks-helpers.ts";
 
 // Who waits for a person, as their account Inbox says it on every device (ADR-0112), through the built API
@@ -374,7 +372,7 @@ test("delivers a sealed Document mention and clears it when the phone reads the 
     },
   });
   await expect.poll(() => messages.length, { timeout: 15_000 }).toBe(1);
-  expect(JSON.stringify(messages[0])).not.toMatch(/Bea|Runbook|launch code/);
+  expect(visiblePush(messages[0])).not.toMatch(/Bea|Runbook|launch code/);
   expect(openNotification(messages[0], key)).toMatchObject({
     title: "Bea in Runbook",
     message: "@You " + SECRET,
@@ -469,7 +467,7 @@ async function encryptedMention(platform: "ios" | "android") {
   await s.mention(s.ada, s.payments.id, "first");
   await expect.poll(() => messages.length, { timeout: 15_000 }).toBe(1);
   const message = messages[0];
-  expect(JSON.stringify(message)).not.toMatch(/Bea|Pay suppliers|launch code|PAY-1/);
+  expect(visiblePush(message)).not.toMatch(/Bea|Pay suppliers|launch code|PAY-1/);
   expect(openNotification(message, key)).toMatchObject({
     title: "Bea in PAY-1",
     message: "@You " + SECRET,
@@ -592,9 +590,7 @@ test("a self-hosted Service sends and withdraws a sealed Task alert through the 
   await s.mention(s.ada, s.payments.id, "first");
   await expect.poll(() => delivered.length, { timeout: 55_000 }).toBe(1);
   expect(delivered[0]).toMatchObject({ to: token, interruptionLevel: "active", sound: "default" });
-  expect(JSON.stringify(delivered[0])).not.toMatch(
-    /Bea|Pay suppliers|launch code|PAY-1|service.test/,
-  );
+  expect(visiblePush(delivered[0])).not.toMatch(/Bea|Pay suppliers|launch code|PAY-1|service.test/);
   const alert = openNotification(delivered[0], key);
   expect(alert).toMatchObject({
     title: "Bea in PAY-1",
@@ -617,7 +613,9 @@ test("a self-hosted Service sends and withdraws a sealed Task alert through the 
   expect(openNotification(delivered[1], key)).toMatchObject({ state: "handled", message: null });
   expect(routes).toEqual(Array(3).fill(gateway.origin.origin + pushCredentialPath("send")));
   for (const body of forwards) {
-    expect(body).not.toMatch(/Bea|Pay suppliers|launch code|PAY-1|ExpoPushToken|service.test/);
+    expect(visiblePush(JSON.parse(body))).not.toMatch(
+      /Bea|Pay suppliers|launch code|PAY-1|ExpoPushToken|service.test/,
+    );
     expect(pushCredentialSendSchema.parse(JSON.parse(body)).message.data.registration).toBe(device);
   }
   const worker = await s.service.miniflare.getWorker();
@@ -632,16 +630,6 @@ test("a self-hosted Service sends and withdraws a sealed Task alert through the 
   await expect.poll(() => routes.length, { timeout: 15_000 }).toBe(5);
   expect(delivered).toHaveLength(2);
 }, 120_000);
-
-function openNotification(message: unknown, key: Buffer) {
-  const envelope = pushEnvelopeSchema.parse(Reflect.get(Object(message), "data"));
-  const bytes = Buffer.from(envelope.sealed, "base64");
-  const cipher = createDecipheriv("aes-256-gcm", key, bytes.subarray(0, 12));
-  cipher.setAAD(Buffer.from(pushAssociatedData(envelope.registration)));
-  cipher.setAuthTag(bytes.subarray(-16));
-  const plaintext = Buffer.concat([cipher.update(bytes.subarray(12, -16)), cipher.final()]);
-  return pushContentSchema.parse(JSON.parse(plaintext.toString()));
-}
 
 test("a failed receipt lookup leaves other phones eligible for expiry and retries only the failed route", async () => {
   const tickets = [randomUUID(), randomUUID(), randomUUID()];
@@ -809,7 +797,7 @@ test("seals one assignment per phone and withdraws it on reassignment", async ()
     });
   await assign(s.ada);
   await expect.poll(() => messages.length, { timeout: 15_000 }).toBe(2);
-  expect(JSON.stringify(messages)).not.toMatch(/Bea|Pay suppliers|PAY-1/);
+  expect(visiblePush(messages)).not.toMatch(/Bea|Pay suppliers|PAY-1/);
   const alerts = messages.map((message) => openNotification(message, key));
   for (const alert of alerts)
     expect(alert).toMatchObject({

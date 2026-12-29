@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
-import { createDecipheriv, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 import {
-  pushAssociatedData,
-  pushContentSchema,
-  pushEnvelopeSchema,
   pushInstallationPath,
   pushCredentialIssuedSchema,
   pushCredentialPath,
@@ -15,6 +12,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { createTestAccount, createTestSession, type TestAccount } from "./accounts.ts";
 import { createEnvironment, link } from "./environments.ts";
 import { startService, type TestService } from "./service.ts";
+import { openNotification, visiblePush } from "./workspace-push-helpers.ts";
 import { addWorkspaceMember } from "./workspaces.ts";
 
 // Workspace push notifications (ADR-0052, SIGO-593) and invitation preview by ID through the built API Worker:
@@ -27,14 +25,8 @@ const key = randomBytes(32);
 
 function open(message: RecordedPush | undefined) {
   assert.ok(message);
-  assert.doesNotMatch(JSON.stringify(message), /Payments|Leen|Mei/);
-  const envelope = pushEnvelopeSchema.parse(message.data);
-  const bytes = Buffer.from(envelope.sealed, "base64");
-  const cipher = createDecipheriv("aes-256-gcm", key, bytes.subarray(0, 12));
-  cipher.setAAD(Buffer.from(pushAssociatedData(envelope.registration)));
-  cipher.setAuthTag(bytes.subarray(-16));
-  const plaintext = Buffer.concat([cipher.update(bytes.subarray(12, -16)), cipher.final()]);
-  return pushContentSchema.parse(JSON.parse(plaintext.toString()));
+  assert.doesNotMatch(visiblePush(message), /Payments|Leen|Mei/);
+  return openNotification(message, key);
 }
 
 async function registerPhone(

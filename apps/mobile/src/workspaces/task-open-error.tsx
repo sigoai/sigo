@@ -25,11 +25,7 @@ export function TaskOpenError({
           : "Could not open this " + kind + ". Check your connection and try again."}
       </Text>
       {updateRequired ? (
-        <Button
-          testID="task-update"
-          variant="secondary"
-          onPress={() => void openLink(storeUrl)}
-        >
+        <Button testID="task-update" variant="secondary" onPress={() => void openLink(storeUrl)}>
           Update Sigo
         </Button>
       ) : (
