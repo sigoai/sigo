@@ -1054,7 +1054,7 @@ async fn published_outside_windows(
 
 #[tokio::test]
 async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
-    use sigo_protocol::bots::v1::{GetBotRequest, GetOutsideConversationRequest};
+    use sigo_protocol::bots::v1::{GetBotConversationRequest, GetBotRequest};
     let source = Computer::new(&"env-source".parse().unwrap()).await;
     let target = Computer::new(&"env-target".parse().unwrap()).await;
     let bot = source.create_bot().await;
@@ -1074,23 +1074,13 @@ async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
         })
         .await
         .unwrap();
-    assert!(
-        details
-            .items
-            .iter()
-            .all(|item| item.conversation_id == bot.as_str())
-    );
     assert_eq!(details.outside_conversations[0].title, "Engineering");
     assert!(details.outside_conversations[0].ended);
-    let mut request = GetOutsideConversationRequest {
+    let mut request = GetBotConversationRequest {
         bot_id: bot.to_string(),
         conversation_id: "group_1".to_owned(),
     };
-    let transcript = target
-        .bots
-        .get_outside_conversation(&request)
-        .await
-        .unwrap();
+    let transcript = target.bots.get_bot_conversation(&request).await.unwrap();
     assert_eq!(transcript.items[0].text, "Hello");
     assert_eq!(transcript.compacted_through_seq, 1);
     let service = Service::default();
@@ -1114,17 +1104,18 @@ async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
         snapshot["outsideConversations"][0]["compactedThroughSeq"],
         1
     );
+    // The same call reads the Main conversation, and each read holds its own items only.
     let owner_id = bot.to_string();
-    for id in ["", owner_id.as_str()] {
-        request.conversation_id = id.to_owned();
-        assert!(
-            target
-                .bots
-                .get_outside_conversation(&request)
-                .await
-                .is_err()
-        );
-    }
+    request.conversation_id = owner_id.clone();
+    let main = target.bots.get_bot_conversation(&request).await.unwrap();
+    assert_ne!(main.items, []);
+    assert!(
+        main.items
+            .iter()
+            .all(|item| item.conversation_id == bot.as_str())
+    );
+    request.conversation_id = String::new();
+    assert!(target.bots.get_bot_conversation(&request).await.is_err());
     request.conversation_id = "group_1".to_owned();
     let refused = target
         .bots
@@ -1140,13 +1131,7 @@ async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
         .unwrap_err();
     assert_eq!(refused.status_code(), sigo_rpc::StatusCode::InvalidArgument);
     request.bot_id = target.create_bot().await.to_string();
-    assert!(
-        target
-            .bots
-            .get_outside_conversation(&request)
-            .await
-            .is_err()
-    );
+    assert!(target.bots.get_bot_conversation(&request).await.is_err());
     bundle["core"]["outsideConversations"][0]["context"]["tainted"] = json!(false);
     assert_eq!(
         target.import(&bundle, &bot).await,

@@ -51,10 +51,12 @@ pub(crate) struct BotOverview {
     pub model_readiness_json: String,
 }
 
+/// A Bot without the content of its conversations.
 pub(crate) struct BotDetails {
-    pub overview: BotOverview,
+    pub bot: BotSummary,
+    pub documents: Vec<BotDocument>,
+    pub model_readiness_json: String,
     pub decision_cards_json: Vec<String>,
-    pub active_turn_json: String,
 }
 
 /// Shared state backing `BotsService` inside `sigo-bots`.
@@ -389,24 +391,18 @@ impl BotsServiceState {
         let Some(bot) = self.core.bot_store.get_bot(bot_id).await? else {
             return Err(BotError::NotFound);
         };
-        let items = self.core.bot_store.list_items(bot_id).await?;
         let documents = self.build_documents(bot_id, &bot).await?;
         let cards = self.turns.turn_store().list_decision_cards(bot_id).await?;
         let decision_cards_json: Vec<String> = cards
             .iter()
             .filter_map(|c| serde_json::to_string(c).ok())
             .collect();
-        let active_turn_json = self.turns.active_turn_json(bot_id);
         let model_readiness_json = self.turns.model_readiness_json(bot_id).await;
         Ok(BotDetails {
-            overview: BotOverview {
-                bot,
-                items,
-                documents,
-                model_readiness_json,
-            },
+            bot,
+            documents,
+            model_readiness_json,
             decision_cards_json,
-            active_turn_json,
         })
     }
 

@@ -296,14 +296,8 @@ test("uses a warm conversation on its first render while both live transports ar
   const detail = botDetailQueryOptions(client, iris.id, false, () => false);
   queryClient.setQueryData<BotConversationRead>(detail.queryKey, {
     source: "live",
-    conversation: {
-      bot: iris,
-      items: [],
-      outsideConversations: [],
-      decisionCards: [],
-      documents: [],
-      activeTurn: null,
-    },
+    conversation: { bot: iris, outsideConversations: [], decisionCards: [], documents: [] },
+    main: { items: [], activeTurn: null },
   });
   const seen: (string | undefined)[] = [];
   function Conversation() {
@@ -356,14 +350,8 @@ test("keeps the open conversation while its source changes, but never shows it f
   const detail = botDetailQueryOptions(client, iris.id, true, () => false);
   queryClient.setQueryData<BotConversationRead>(detail.queryKey, {
     source: "live",
-    conversation: {
-      bot: iris,
-      items: [],
-      outsideConversations: [],
-      decisionCards: [],
-      documents: [],
-      activeTurn: null,
-    },
+    conversation: { bot: iris, outsideConversations: [], decisionCards: [], documents: [] },
+    main: { items: [], activeTurn: null },
   });
   function Conversation({ botId, avoidWake }: { botId: string; avoidWake: boolean }) {
     const { isLoading, view } = useBotConversationSubscription(client, botId, { avoidWake });
@@ -452,16 +440,17 @@ test("streams a formatted reply without rendering the timeline and announces set
       bots: [iris],
       conversation: {
         bot: iris,
-        items: [],
         outsideConversations: [],
         decisionCards: [],
         documents: [],
-        activeTurn: {
-          conversationId: botId,
-          turnId,
-          startedAt: 1,
-          parts: [{ kind: "status", id: "status", status: "thinking" }, part],
-        },
+        activeTurns: [
+          {
+            conversationId: botId,
+            turnId,
+            startedAt: 1,
+            parts: [{ kind: "status", id: "status", status: "thinking" }, part],
+          },
+        ],
       },
     });
     const heading = await screen.findByRole("heading", { name: "Summary" });

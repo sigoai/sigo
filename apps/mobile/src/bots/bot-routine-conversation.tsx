@@ -1,3 +1,4 @@
+import type { BotConversationStore } from "@sigo/bots/client";
 import {
   botReplyText,
   formatBotRelativeTime,
@@ -39,8 +40,11 @@ export function BotRoutineConversation({
   answering,
   blocked,
   problem,
+  conversation,
 }: RoutineSelection & {
   readonly target: BotActionTarget;
+  /** The conversation state of the Bot's page. This conversation shows through it. */
+  readonly conversation: BotConversationStore;
   readonly bot: { name: string; id: string };
   readonly computer: string;
   readonly now: number;
@@ -53,16 +57,17 @@ export function BotRoutineConversation({
   readonly problem?: string | undefined;
 }) {
   const { conversationId } = hit;
-  const { transcript, send, stop } = useRoutineConversation(
+  const { transcript, content, send, stop } = useRoutineConversation(
     target,
     bot.id,
+    conversation,
     conversationId,
     online,
     randomUUID,
   );
   const [draft, setDraft] = useState("");
-  const active = transcript.data?.activeTurn;
-  const items = transcript.data?.items ?? [];
+  const active = content?.activeTurn;
+  const items = content?.items ?? [];
   const thread = cards.filter(
     (card) => card.botId === bot.id && card.conversationId === conversationId,
   );

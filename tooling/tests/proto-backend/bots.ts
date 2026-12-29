@@ -4,8 +4,7 @@ import {
   answerDecisionCard,
   createBot,
   deleteBot,
-  getBot,
-  getRoutineConversation,
+  getBotConversation,
   getBotDocument,
   listBotInbox,
   listBots,
@@ -45,6 +44,7 @@ import {
 } from "../../../packages/daemon-protocol/src/index.ts";
 import { createDevice, openTestChannel, type EnvironmentTarget } from "../environment-client.ts";
 import { botErrorResponse } from "./bot-errors.ts";
+import { readBotWithMain } from "./bot-read.ts";
 import type { ProtoBackendRegistry } from "./registry.ts";
 import { BOT_API_PATHS } from "./test-paths.ts";
 import { isTestSession, registerTypedDeviceRoutes } from "./typed-device-routes.ts";
@@ -53,10 +53,10 @@ import { registerTypedRoutes, typedRoute } from "./typed-routes.ts";
 const anyBody = z.unknown();
 
 const BOT_ROUTES = {
-  "/api/bots/routine-conversation": typedRoute(
+  [BOT_API_PATHS.conversation]: typedRoute(
     z.object({ botId: z.string(), conversationId: z.string() }),
     (rpc, { botId, conversationId }, signal) =>
-      getRoutineConversation(rpc, botId, conversationId, signal),
+      getBotConversation(rpc, botId, conversationId, signal),
   ),
   [BOT_API_PATHS.list]: typedRoute(anyBody, (rpc, _body, signal) => listBots(rpc, signal)),
   [BOT_API_PATHS.create]: typedRoute(createBotRequestSchema, createBot),
@@ -70,7 +70,7 @@ const BOT_ROUTES = {
           { botId, protocolVersion },
           signal && { signal },
         );
-      return { ...(await getBot(rpc, botId, signal)), protocolVersion };
+      return { ...(await readBotWithMain(rpc, botId, signal)), protocolVersion };
     },
   ),
   [BOT_API_PATHS.update]: typedRoute(updateBotRequestSchema, updateBot),

@@ -582,7 +582,7 @@ async fn cut_off_after(
 }
 
 async fn said_by_the_owner(runtime: &Runtime, bot: &str) -> usize {
-    let items = runtime.bot(bot).await.items;
+    let items = runtime.main(bot).await.items;
     items
         .iter()
         .filter(|item| item.kind == "user_message")
@@ -705,7 +705,7 @@ async fn lark_quotes_reach_the_routine_and_ordinary_messages_stay_in_main() {
     chats.lark.wait_until_sent(4).await;
     assert!(
         runtime
-            .bot(&bot)
+            .main(&bot)
             .await
             .items
             .iter()

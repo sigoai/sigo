@@ -1,6 +1,5 @@
 use super::*;
 use sigo_bots::OutsideAccess;
-use sigo_protocol::bots::v1::GetOutsideConversationRequest;
 
 #[tokio::test]
 async fn parked_owner_does_not_hold_up_an_outside_answer() {
@@ -27,14 +26,7 @@ async fn parked_owner_does_not_hold_up_an_outside_answer() {
     .await
     .unwrap();
     eventually("group reply", async || {
-        let transcript = bench
-            .state
-            .get_outside_conversation(&GetOutsideConversationRequest {
-                bot_id: bench.bot_id.clone(),
-                conversation_id: group.to_string(),
-            })
-            .await
-            .unwrap();
+        let transcript = bench.conversation(group.as_str()).await.unwrap();
         transcript
             .items
             .iter()
@@ -220,14 +212,7 @@ async fn another_speaker_steers_the_same_turn_and_replay_keeps_the_original_item
     assert_eq!(reply.turn_id, turn);
     assert_eq!(reply.reply, "Both speakers");
     assert_eq!(send().await, turn);
-    let transcript = bench
-        .state
-        .get_outside_conversation(&GetOutsideConversationRequest {
-            bot_id: bench.bot_id.clone(),
-            conversation_id: group.to_string(),
-        })
-        .await
-        .unwrap();
+    let transcript = bench.conversation(group.as_str()).await.unwrap();
     let messages: Vec<_> = transcript
         .items
         .iter()
@@ -293,16 +278,7 @@ async fn after_thirty_days_the_transcript_keeps_one_boundary_and_the_prompt_forg
         .unwrap();
         finished.recv().await.unwrap();
     };
-    let read = async || {
-        bench
-            .state
-            .get_outside_conversation(&GetOutsideConversationRequest {
-                bot_id: bench.bot_id.clone(),
-                conversation_id: group.to_string(),
-            })
-            .await
-            .unwrap()
-    };
+    let read = async || bench.conversation(group.as_str()).await.unwrap();
     send("one", "Previous context").await;
     bench.clock.advance(Duration::from_secs(30 * 86400 - 1));
     assert_eq!(read().await.compacted_through_seq, 0);

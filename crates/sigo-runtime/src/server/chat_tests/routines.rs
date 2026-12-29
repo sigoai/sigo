@@ -113,7 +113,7 @@ async fn telegram_receives_the_full_report_once_and_can_quote_it_after_a_move() 
     wait_for_replies(&telegram, 3).await;
     assert!(
         runtime
-            .bot(&bot)
+            .main(&bot)
             .await
             .items
             .iter()
@@ -131,17 +131,7 @@ pub(super) async fn assert_follow_up(
     conversation: &str,
     label: &str,
 ) {
-    let items = BotsServiceClient::new(runtime.rpc.clone())
-        .get_routine_conversation(
-            &sigo_protocol::bots::v1::GetRoutineConversationRequest {
-                bot_id: bot.to_owned(),
-                conversation_id: conversation.to_owned(),
-            },
-            RpcCallOptions::default(),
-        )
-        .await
-        .unwrap()
-        .items;
+    let items = runtime.conversation(bot, conversation).await.items;
     let reply = items
         .iter()
         .find(|item| item.kind == "user_message" && item.text == "Which changes?")
@@ -152,7 +142,7 @@ pub(super) async fn assert_follow_up(
     );
     assert!(
         runtime
-            .bot(bot)
+            .main(bot)
             .await
             .items
             .iter()

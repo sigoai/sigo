@@ -1,4 +1,4 @@
-import type { OutsideTranscript } from "@sigo/bots/contract";
+import type { BotConversationTranscript } from "@sigo/bots/contract";
 
 import { GALLERY_NOW } from "../fixtures.ts";
 const NOW = GALLERY_NOW.getTime();
@@ -54,7 +54,7 @@ export const outside = {
   working: false,
 };
 const item = { botId: "iris", conversationId: outside.id };
-export const transcript: OutsideTranscript = {
+export const transcript: BotConversationTranscript = {
   activeTurn: null,
   compactedThroughSeq: 0,
   items: [

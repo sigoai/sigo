@@ -11,7 +11,7 @@ import {
   updateBotPolicy,
   type BotConversationStore,
 } from "../client.ts";
-import type { BotConversationViewState } from "../client/conversation-reducer.ts";
+import { markBotDeleted, type BotConversationsState } from "../client/conversation-reducer.ts";
 import type {
   BotDocumentKind,
   BotSummary,
@@ -79,7 +79,7 @@ export function useBotMutations(
   };
   const write = (
     bot: BotSummary,
-    patch?: (view: BotConversationViewState) => BotConversationViewState,
+    patch?: (state: BotConversationsState) => BotConversationsState,
   ) => {
     if (!current()) return;
     applyBotWrite(
@@ -173,7 +173,7 @@ export function useBotMutations(
       },
       onSuccess() {
         if (!current()) return;
-        conversation.patch((view) => ({ ...view, deleted: true, activeTurn: null }));
+        conversation.patch(markBotDeleted);
         client.removeQueries({ queryKey: botQueryKeys.detail(environmentKey, botId) });
         patchBotCatalog(client, environmentKey, { deletedId: botId });
         void client.invalidateQueries({

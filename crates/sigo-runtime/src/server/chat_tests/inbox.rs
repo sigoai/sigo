@@ -1,7 +1,7 @@
 //! A message is admitted, stored, confirmed to the chat app and then given to the Bot (ADR-0119).
 
 use super::*;
-use sigo_protocol::bots::v1::{BotSnapshotsServiceClient, GetOutsideConversationRequest};
+use sigo_protocol::bots::v1::BotSnapshotsServiceClient;
 
 const NOW: i64 = 1_800_000_000_000;
 
@@ -69,7 +69,7 @@ impl Setup {
 
 async fn said_by_the_owner(runtime: &Runtime, bot: &str) -> Vec<String> {
     runtime
-        .bot(bot)
+        .main(bot)
         .await
         .items
         .into_iter()
@@ -156,16 +156,9 @@ async fn a_group_message_has_one_conversation_and_one_reply_wherever_the_runtime
         assert_eq!(conversations.len(), 2, "{boundary:?}");
         let mut said = 0;
         for conversation in conversations {
-            said += BotsServiceClient::new(runtime.rpc.clone())
-                .get_outside_conversation(
-                    &GetOutsideConversationRequest {
-                        bot_id: bot.clone(),
-                        conversation_id: conversation.id,
-                    },
-                    RpcCallOptions::default(),
-                )
+            said += runtime
+                .conversation(&bot, &conversation.id)
                 .await
-                .unwrap()
                 .items
                 .iter()
                 .filter(|item| item.kind == "user_message")

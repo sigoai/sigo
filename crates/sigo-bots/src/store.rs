@@ -294,9 +294,9 @@ impl BotStore {
             .await
     }
 
+    /// The items of one conversation of the Bot and how far its context is compacted.
     pub(crate) async fn transcript(
         &self,
-        scope: Option<crate::OwnerScope>,
         bot_id: &BotId,
         conversation_id: &ConversationId,
     ) -> Result<Option<(Vec<BotConversationItem>, u32)>, StoreError> {
@@ -306,16 +306,8 @@ impl BotStore {
             .read_async(move |conn| {
                 let belongs: bool = conn.query_row(
                     "SELECT EXISTS (SELECT 1 FROM bot_conversations
-                     WHERE bot_id = ?1 AND id = ?2 AND scope IS ?3)",
-                    params![
-                        bot_id.as_str(),
-                        conversation_id.as_str(),
-                        match scope {
-                            None => None,
-                            Some(crate::OwnerScope::Routine) => Some("routine"),
-                            Some(crate::OwnerScope::Main) => Some("main"),
-                        }
-                    ],
+                     WHERE bot_id = ?1 AND id = ?2)",
+                    params![bot_id.as_str(), conversation_id.as_str()],
                     |row| row.get(0),
                 )?;
                 if !belongs {

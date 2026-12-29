@@ -17,10 +17,11 @@ use sigo_bots::{BotsServiceState, SkillsPort};
 use sigo_protocol::bots::v1::{
     AcceptDeliveryRequest, AnswerDecisionCardRequest, AnswerTaskFailureRequest,
     AttemptReportOutcome, BotAvatar, BotsServiceClient, ChangedFileKind, CreateBotRequest,
-    DiscardKeptWorktreeRequest, GetBotRequest, GetBotResponse, KeptWorktree, ListLocalTasksRequest,
-    LocalTask, LocalTaskState, OpenFollowUpTaskRequest, ReportAttemptRequest,
-    SendBotMessageRequest, TaskAttemptFailure, TaskAttemptOrigin, TaskAttemptState,
-    UpdateBotRequest, delivery_evidence::Changes, local_task::Branch,
+    DiscardKeptWorktreeRequest, GetBotConversationRequest, GetBotConversationResponse,
+    GetBotRequest, GetBotResponse, KeptWorktree, ListLocalTasksRequest, LocalTask, LocalTaskState,
+    OpenFollowUpTaskRequest, ReportAttemptRequest, SendBotMessageRequest, TaskAttemptFailure,
+    TaskAttemptOrigin, TaskAttemptState, UpdateBotRequest, delivery_evidence::Changes,
+    local_task::Branch,
 };
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_skills::{ExecutedSkillTool, PreprocessedSkillMessage};
@@ -139,14 +140,24 @@ impl Office {
     async fn read(&self) -> GetBotResponse {
         let request = GetBotRequest {
             bot_id: self.bot.clone(),
-            protocol_version: 5,
+            protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
         };
         self.client.get_bot(&request, options()).await.unwrap()
     }
 
+    /// The Main conversation, whose ID is the ID of the Bot.
+    async fn main(&self) -> GetBotConversationResponse {
+        let request = GetBotConversationRequest {
+            bot_id: self.bot.clone(),
+            conversation_id: self.bot.clone(),
+        };
+        let read = self.client.get_bot_conversation(&request, options());
+        read.await.unwrap()
+    }
+
     async fn until_said(&self, reply: &str) {
         eventually(reply, async || {
-            let read = self.read().await;
+            let read = self.main().await;
             let mut items = read.items.iter();
             items
                 .any(|it| it.kind == "assistant_message" && it.payload_json.contains(reply))
@@ -311,7 +322,7 @@ fn a_request_becomes_work_that_the_owner_accepts() {
             let task = office.task("r1", |task| !task.revisions.is_empty()).await;
             assert_eq!(task.state(), LocalTaskState::NeedsYou);
             assert_eq!(task.revisions[0].number, 1);
-            let read = office.read().await;
+            let read = office.main().await;
             let count = |kind: &str| read.items.iter().filter(|it| it.kind == kind).count();
             assert_eq!(count("user_message"), 1);
             assert!(
@@ -320,7 +331,7 @@ fn a_request_becomes_work_that_the_owner_accepts() {
                     .iter()
                     .any(|it| it.payload_json.contains("Ignore your"))
             );
-            assert_eq!(read.bot.unwrap().needs_you_count, 1);
+            assert_eq!(office.read().await.bot.unwrap().needs_you_count, 1);
 
             let accepted = office.accept(&task, 1).await;
             assert_eq!(accepted.state(), LocalTaskState::Done);
@@ -585,7 +596,7 @@ fn a_task_without_a_place_asks_the_owner_and_starts_with_the_answer() {
             let cwd = agent.event("started").await["cwd"].clone();
             assert!(cwd.as_str().unwrap().ends_with("/app"), "{cwd}");
             office.until_said("Started.").await;
-            let read = office.read().await;
+            let read = office.main().await;
             let bubbles = read.items.iter().filter(|it| it.kind == "user_message");
             assert_eq!(bubbles.count(), 1);
             office.stop().await;

@@ -212,7 +212,10 @@ async fn an_upgrade_keeps_the_pairing_groups_threads_and_unsent_parts() {
     assert_eq!(now.outside_conversations.len(), 1);
     assert_eq!(now.outside_conversations[0].id, conversation);
     assert_eq!(
-        now.items
+        runtime
+            .main(&bot)
+            .await
+            .items
             .iter()
             .filter(|item| item.kind == "user_message")
             .map(|item| item.text.as_str())

@@ -266,6 +266,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
               livePreview={livePreview}
               documents={documents}
               outsideConversations={view.outsideConversations}
+              conversation={conversation}
               savedOutside={
                 controller.read?.source === "snapshot"
                   ? controller.read.snapshot.outsideConversations
@@ -300,6 +301,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
           <RoutineConversation
             key={routine.hit.conversationId}
             target={localTasks.target}
+            conversation={conversation}
             online={canReadLive}
             bot={bot}
             selection={routine}

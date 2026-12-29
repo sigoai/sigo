@@ -18,7 +18,6 @@ import type {
 } from "@sigo/daemon-protocol";
 
 import {
-  activeBotTurnSchema,
   answerDecisionCardResponseSchema,
   botConversationItemSchema,
   botDecisionCardViewSchema,
@@ -155,18 +154,12 @@ export function decodeGetBotResponse(proto: ProtoGetBotResponse): GetBotResponse
     throw new BotConversationError("invalid_response");
   }
   const decisionCards = proto.decisionCardsJson.map((raw) => JSON.parse(raw) as unknown);
-  const rawActiveTurn = parseJsonOrUndefined(proto.activeTurnJson);
   const rawReadiness = parseJsonOrUndefined(proto.modelReadinessJson);
   return getBotResponseSchema.parse({
     outsideConversations: proto.outsideConversations,
     bot: decodeBotSummary(proto.bot),
-    items: proto.items.map(decodeBotConversationItem),
     documents: proto.documents.map(decodeBotDocument),
     decisionCards,
-    activeTurn:
-      rawActiveTurn !== undefined && rawActiveTurn !== null
-        ? activeBotTurnSchema.parse(rawActiveTurn)
-        : null,
     ...(rawReadiness !== undefined && {
       modelReadiness: botModelReadinessSchema.parse(rawReadiness),
     }),

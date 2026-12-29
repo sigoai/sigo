@@ -26,8 +26,9 @@ use sigo_connectors::{
     ConversationKind, MissingAccess, ToolSearch, WantedAccess,
 };
 use sigo_protocol::bots::v1::{
-    AnswerDecisionCardRequest, BotAvatar, CreateBotRequest, GetBotRequest, GetBotResponse,
-    SendBotMessageRequest, StopBotTurnRequest,
+    AnswerDecisionCardRequest, BotAvatar, CreateBotRequest, GetBotConversationRequest,
+    GetBotConversationResponse, GetBotRequest, GetBotResponse, SendBotMessageRequest,
+    StopBotTurnRequest,
 };
 use sigo_types::BoxFuture;
 use sigo_types::id::BotId;
@@ -278,13 +279,30 @@ impl Bench {
             .unwrap()
     }
 
+    /// The Main conversation, whose ID is the ID of the Bot.
+    async fn main(&self) -> GetBotConversationResponse {
+        self.conversation(&self.bot_id).await.unwrap()
+    }
+
+    async fn conversation(
+        &self,
+        conversation_id: &str,
+    ) -> Result<GetBotConversationResponse, sigo_rpc::Trailer> {
+        self.state
+            .get_bot_conversation(&GetBotConversationRequest {
+                bot_id: self.bot_id.clone(),
+                conversation_id: conversation_id.to_owned(),
+            })
+            .await
+    }
+
     async fn says(&self, reply: &str) {
         eventually(reply, async || {
-            let bot = self.bot().await;
+            let main = self.main().await;
             let said = |item: &sigo_protocol::bots::v1::BotConversationItem| {
                 item.kind == "assistant_message" && item.payload_json.contains(reply)
             };
-            bot.items.iter().any(said).then_some(())
+            main.items.iter().any(said).then_some(())
         })
         .await;
     }
@@ -552,7 +570,11 @@ async fn a_request_that_fails_without_tools_too_reports_its_first_error() {
     let (bench, requests) = openai_bench(&root, answers).await;
     let shown = eventually("error", async || {
         let bot = bench.bot().await;
-        let shown = format!("{:?} {:?}", bot.items, bot.decision_cards_json);
+        let shown = format!(
+            "{:?} {:?}",
+            bench.main().await.items,
+            bot.decision_cards_json
+        );
         shown.contains("HTTP 400").then_some(shown)
     })
     .await;
@@ -577,7 +599,7 @@ async fn stopping_the_second_step_preserves_the_whole_visible_reply() {
         model_endpoint_with_stream(vec![(status, first)], Some(second)).await;
     let bench = Bench::start(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
     let visible = eventually("the second step", async || {
-        let live: Value = serde_json::from_str(&bench.bot().await.active_turn_json).ok()?;
+        let live: Value = serde_json::from_str(&bench.main().await.active_turn_json).ok()?;
         let text = live["parts"]
             .as_array()?
             .iter()
@@ -600,7 +622,7 @@ async fn stopping_the_second_step_preserves_the_whole_visible_reply() {
         .await
         .unwrap();
     assert_eq!(stopped.status, "stopped");
-    let bot = bench.bot().await;
+    let bot = bench.main().await;
     assert_eq!(bot.active_turn_json, "");
     let reply = bot
         .items
@@ -738,7 +760,7 @@ async fn a_chat_account_gets_one_complete_reply_per_operation() {
     assert_eq!(completed.turn_id, turn);
     assert_eq!(completed.reply, reply);
     assert_eq!(send().await.unwrap(), turn);
-    let bot = bench.bot().await;
+    let bot = bench.main().await;
     let messages: Vec<_> = bot
         .items
         .iter()
@@ -778,7 +800,7 @@ async fn quoted_words_stay_untrusted_even_in_later_turns() {
     .unwrap();
     finished.recv().await.unwrap();
     let item = bench
-        .bot()
+        .main()
         .await
         .items
         .into_iter()
@@ -938,7 +960,7 @@ async fn a_chat_path_cannot_authorize_starting_an_agent() {
 #[tokio::test]
 async fn outside_answers_have_their_own_speaker_history_and_no_private_prompt() {
     use sigo_bots::OutsideAccess;
-    use sigo_protocol::bots::v1::{GetOutsideConversationRequest, SaveBotDocumentRequest};
+    use sigo_protocol::bots::v1::SaveBotDocumentRequest;
 
     let root = Root::new();
     let protocol = "openai-completions";
@@ -974,6 +996,7 @@ async fn outside_answers_have_their_own_speaker_history_and_no_private_prompt() 
     .unwrap();
     finished.recv().await.unwrap();
     let owner = bench.bot().await;
+    let owner_items = bench.main().await.items;
     let group = port
         .open_outside(&bot, "Engineering", "#eng", OutsideAccess::AnswerOnly)
         .await
@@ -1000,18 +1023,11 @@ async fn outside_answers_have_their_own_speaker_history_and_no_private_prompt() 
         assert_eq!(reply.reply, answer);
     }
     let details = bench.bot().await;
-    assert_eq!(details.items, owner.items);
+    assert_eq!(bench.main().await.items, owner_items);
     assert_eq!(details.bot, owner.bot);
     assert_eq!(details.outside_conversations[0].title, "Engineering");
     assert_eq!(details.outside_conversations[0].source_label, "#eng");
-    let transcript = bench
-        .state
-        .get_outside_conversation(&GetOutsideConversationRequest {
-            bot_id: bench.bot_id.clone(),
-            conversation_id: group.to_string(),
-        })
-        .await
-        .unwrap();
+    let transcript = bench.conversation(group.as_str()).await.unwrap();
     let first: Value = serde_json::from_str(&transcript.items[0].payload_json).unwrap();
     assert_eq!(first["source"], json!({"kind":"untrusted","label":"#eng"}));
     let speakers: Vec<_> = transcript
@@ -1088,6 +1104,7 @@ async fn outside_calls_cannot_reach_owner_tools_even_when_the_model_invents_them
     let port = bench.state.turns.owner_messages();
     let mut finished = port.subscribe();
     let before = bench.bot().await;
+    let before_items = bench.main().await.items;
     for access in [OutsideAccess::AnswerOnly, OutsideAccess::Read] {
         let group = port
             .open_outside(&bot, "Group", "Source", access)
@@ -1109,7 +1126,7 @@ async fn outside_calls_cannot_reach_owner_tools_even_when_the_model_invents_them
     }
     let after = bench.bot().await;
     assert_eq!(before.bot, after.bot);
-    assert_eq!(before.items, after.items);
+    assert_eq!(before_items, bench.main().await.items);
     assert_eq!(before.decision_cards_json, after.decision_cards_json);
     let requests = requests.lock().unwrap();
     assert_eq!(requests.len(), 9);
@@ -1237,14 +1254,7 @@ echo '{"type":"result","session_id":"s","result":"Owner reply."}'
                 .unwrap_err();
             assert!(matches!(refusal, OutsideError::ModelNotIsolated));
             assert!(refusal.to_string().contains("Choose an API model"));
-            let transcript = bench
-                .state
-                .get_outside_conversation(&sigo_protocol::bots::v1::GetOutsideConversationRequest {
-                    bot_id: bench.bot_id.clone(),
-                    conversation_id: group.to_string(),
-                })
-                .await
-                .unwrap();
+            let transcript = bench.conversation(group.as_str()).await.unwrap();
             assert_eq!(transcript.items, []);
         }
         if cli == "codex" {
@@ -1328,14 +1338,7 @@ async fn outside_clean_and_end_preserve_history_but_never_clear_taint() {
     assert!(send("op-3", "Too late").await.is_err());
     let details = bench.bot().await;
     assert!(details.outside_conversations[0].ended);
-    let transcript = bench
-        .state
-        .get_outside_conversation(&sigo_protocol::bots::v1::GetOutsideConversationRequest {
-            bot_id: bench.bot_id.clone(),
-            conversation_id: group.to_string(),
-        })
-        .await
-        .unwrap();
+    let transcript = bench.conversation(group.as_str()).await.unwrap();
     assert_eq!(transcript.items[0].text, "Earlier text");
     bench.state.shutdown();
 }
@@ -1343,14 +1346,13 @@ async fn outside_clean_and_end_preserve_history_but_never_clear_taint() {
 #[tokio::test]
 async fn outside_live_reply_and_stop_belong_only_to_its_transcript() {
     use sigo_bots::OutsideAccess;
-    use sigo_protocol::bots::v1::GetOutsideConversationRequest;
     let root = Root::new();
     let protocol = "openai-completions";
     let delta = json!({"choices": [{"delta": {"content": "Partial reply"}}]});
     let (base_url, _) = model_endpoint_with_stream(vec![], Some(delta)).await;
     let bench = Bench::create(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
     let port = bench.state.turns.owner_messages();
-    let owner_items = bench.bot().await.items;
+    let owner_items = bench.main().await.items;
     let mut events = bench.state.turns.subscribe();
     let bot = bench.bot_id.parse().unwrap();
     let group = port
@@ -1366,15 +1368,7 @@ async fn outside_live_reply_and_stop_belong_only_to_its_transcript() {
         )
         .await
         .unwrap();
-    let read = async || {
-        bench
-            .state
-            .get_outside_conversation(&GetOutsideConversationRequest {
-                bot_id: bench.bot_id.clone(),
-                conversation_id: group.to_string(),
-            })
-            .await
-    };
+    let read = async || bench.conversation(group.as_str()).await;
     let stream = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let event = events.recv().await.unwrap();
@@ -1411,7 +1405,7 @@ async fn outside_live_reply_and_stop_belong_only_to_its_transcript() {
         .unwrap();
     eventually("owner active", async || {
         bench
-            .bot()
+            .main()
             .await
             .active_turn_json
             .contains(owner_turn.as_str())
@@ -1459,10 +1453,10 @@ async fn outside_live_reply_and_stop_belong_only_to_its_transcript() {
             .iter()
             .any(|item| item.kind == "system_notice")
     );
-    assert_eq!(bench.bot().await.items.len(), owner_items.len() + 1);
+    assert_eq!(bench.main().await.items.len(), owner_items.len() + 1);
     assert!(
         bench
-            .bot()
+            .main()
             .await
             .active_turn_json
             .contains(owner_turn.as_str())
@@ -1563,7 +1557,8 @@ async fn identical_proposals_ask_the_owner_once_per_outside_conversation() {
             })
         );
         assert_eq!(card["status"], "pending");
-        assert!(details.items.iter().any(|item| item.kind == "decision_card"
+        let main = bench.main().await;
+        assert!(main.items.iter().any(|item| item.kind == "decision_card"
             && item.payload_json.contains(card["id"].as_str().unwrap())));
     }
     assert!(requests.lock().unwrap().iter().all(|req| {
@@ -2096,7 +2091,10 @@ async fn compaction_uses_half_the_reported_window_and_handles_provider_failures(
             eventually("quota failure", async || {
                 let bot = bench.bot().await;
                 // Limit reached uses the model notice instead of opening an error card.
-                (bot.items
+                (bench
+                    .main()
+                    .await
+                    .items
                     .iter()
                     .filter(|item| item.kind == "activity_summary")
                     .count()

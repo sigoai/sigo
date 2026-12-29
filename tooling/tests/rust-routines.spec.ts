@@ -512,7 +512,7 @@ test("an overdue Schedule gets its own model turn while Main answers independent
     const { conversationId } = (await hits())[0]!;
     expect(conversationId).not.toBe(bot.ownerConversationId);
     const transcript = await (
-      await owner("/api/bots/routine-conversation", { botId, conversationId })
+      await owner("/api/bots/conversation", { botId, conversationId })
     ).json();
     expect(JSON.stringify(transcript)).toContain("Details follow.");
     expect(JSON.stringify(transcript)).not.toContain("violet");

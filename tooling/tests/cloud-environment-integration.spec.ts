@@ -62,6 +62,7 @@ import {
   waitForBotIdle,
   type BlackBoxDaemonHarness,
 } from "./cloud-environment-fixture.ts";
+import { readBotWithMain } from "./proto-backend/bot-read.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 
 test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIGO-379, SIGO-867)", () => {
@@ -430,7 +431,7 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
       expect(imported.importedTasksCount).toBe(2);
       expect(imported.webhookRoutesToRepoint).toHaveLength(1);
 
-      const migratedDetail = await getBot(cloudComp.rpc, localBotId);
+      const migratedDetail = await readBotWithMain(cloudComp.rpc, localBotId);
       expect(migratedDetail.documents.find((d) => d.kind === "soul")?.content).toContain(
         migSoulSecret,
       );

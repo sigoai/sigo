@@ -1,8 +1,9 @@
+import type { BotConversationStore } from "@sigo/bots/client";
 import {
   formatBotRelativeTime,
+  type BotConversationTranscript,
   type BotSummary,
   outsideMessages,
-  type OutsideTranscript,
   type OutsideConversation,
 } from "@sigo/bots/contract";
 import {
@@ -34,6 +35,7 @@ const EMPTY: readonly OutsideConversation[] = [];
 export function OutsidePages({
   bot,
   target,
+  conversation,
   initial,
   offline,
   saved,
@@ -42,6 +44,8 @@ export function OutsidePages({
 }: {
   readonly bot: BotSummary;
   readonly target: BotActionTarget;
+  /** The conversation state of the Bot's page. The conversation that opens shows through it. */
+  readonly conversation: BotConversationStore;
   readonly initial: readonly OutsideConversation[] | undefined;
   readonly offline: boolean;
   readonly saved: readonly OutsideWindow[] | undefined;
@@ -57,6 +61,7 @@ export function OutsidePages({
         key={outside.id}
         bot={bot}
         target={target}
+        conversation={conversation}
         outside={outside}
         offline={offline}
         saved={saved?.find((window) => window.id === outside.id)}
@@ -138,6 +143,7 @@ export function OutsideList({
 export function OutsidePage({
   bot,
   target,
+  conversation,
   outside,
   offline,
   saved,
@@ -145,13 +151,14 @@ export function OutsidePage({
 }: {
   readonly bot: BotSummary;
   readonly target: BotActionTarget;
+  readonly conversation: BotConversationStore;
   readonly outside: OutsideConversation;
   readonly offline: boolean;
   readonly saved: OutsideWindow | undefined;
   readonly onBack: () => void;
 }) {
   const { transcript, loading, retry, stopping, stop, freshStart, notStopped } =
-    useOutsideConversation(target, bot.id, outside, offline, saved);
+    useOutsideConversation(target, bot.id, conversation, outside, offline, saved);
   const [confirming, setConfirming] = useState(false);
   return (
     <>
@@ -227,7 +234,7 @@ export function OutsideConversationView({
 }: {
   readonly bot: Pick<BotSummary, "name" | "avatar">;
   readonly outside: OutsideConversation;
-  readonly transcript: OutsideTranscript;
+  readonly transcript: BotConversationTranscript;
   readonly offline: boolean;
   readonly stopping: boolean;
   readonly notStopped: boolean;
@@ -299,7 +306,7 @@ function OutsideMessages({
   sourceLabel,
 }: {
   readonly bot: Pick<BotSummary, "name" | "avatar">;
-  readonly transcript: OutsideTranscript;
+  readonly transcript: BotConversationTranscript;
   readonly sourceLabel: string;
 }) {
   const { scrollRef, contentRef } = useStickToBottom({ initial: "instant", resize: "instant" });

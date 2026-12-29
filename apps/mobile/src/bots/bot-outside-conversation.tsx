@@ -1,9 +1,10 @@
+import type { BotConversationStore } from "@sigo/bots/client";
 import {
   formatBotRelativeTime,
   outsideMessages,
+  type BotConversationTranscript,
   type BotSummary,
   type OutsideConversation,
-  type OutsideTranscript,
 } from "@sigo/bots/contract";
 import {
   useOutsideConversation,
@@ -23,6 +24,8 @@ import { BotFreshStartSheet } from "./bot-fresh-start-sheet.tsx";
 interface OutsidePageProps {
   readonly bot: BotSummary;
   readonly target: BotActionTarget;
+  /** The conversation state of the Bot's page. The conversation that opens shows through it. */
+  readonly conversation: BotConversationStore;
   readonly conversations: readonly OutsideConversation[];
   readonly saved: readonly OutsideWindow[] | undefined;
   readonly id: string;
@@ -63,6 +66,7 @@ export function BotOutsidePage(props: OutsidePageProps) {
 function LiveOutside({
   bot,
   target,
+  conversation,
   offline,
   now,
   saved,
@@ -71,6 +75,7 @@ function LiveOutside({
   const view = useOutsideConversation(
     target,
     bot.id,
+    conversation,
     outside,
     offline,
     saved?.find(({ id }) => id === outside.id),
@@ -135,7 +140,7 @@ export function BotOutsideConversation({
 }: {
   readonly bot: Pick<BotSummary, "name" | "avatar">;
   readonly outside: OutsideConversation;
-  readonly transcript: OutsideTranscript;
+  readonly transcript: BotConversationTranscript;
   readonly offline: boolean;
   readonly now: number;
   readonly onStop: () => void;

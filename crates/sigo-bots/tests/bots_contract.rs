@@ -9,8 +9,9 @@ use std::time::Duration;
 use common::{FakeActivity, clock, open_state};
 use sigo_bots::{BOT_CONVERSATION_PROTOCOL_VERSION, BotsServiceState, BotsStore, Config};
 use sigo_protocol::bots::v1::{
-    BotAvatar, BotConversationItem, CreateBotRequest, DeleteBotRequest, GetBotRequest,
-    MarkBotReadRequest, OutsideConversation, SaveBotDocumentRequest, SendBotMessageRequest,
+    BotAvatar, BotConversationItem, CreateBotRequest, DeleteBotRequest, GetBotConversationRequest,
+    GetBotRequest, MarkBotReadRequest, OutsideConversation, SaveBotDocumentRequest,
+    SendBotMessageRequest,
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::id::BotId;
@@ -33,6 +34,14 @@ async fn create_blank_bot(state: &BotsServiceState, name: &str) -> String {
         .await
         .unwrap();
     created.bot.expect("created bot").id
+}
+
+/// What the stream snapshot says of one Bot.
+async fn stream_snapshot(state: &BotsServiceState, bot_id: &str) -> serde_json::Value {
+    let bot: BotId = bot_id.parse().unwrap();
+    let event = state.turns.build_snapshot_event(Some(&bot)).await;
+    let event: serde_json::Value = serde_json::from_str(&event.unwrap().event_json).unwrap();
+    event["conversation"].clone()
 }
 
 #[test]
@@ -81,13 +90,29 @@ async fn bots_facade_crud_materials_protocol_and_fake_clock_work_without_runtime
         fetched.outside_conversations,
         Vec::<OutsideConversation>::new()
     );
-    assert_ne!(fetched.items, Vec::<BotConversationItem>::new());
-    assert!(
-        fetched
-            .items
-            .iter()
-            .all(|item| item.conversation_id == bot_id)
-    );
+    let main = state
+        .get_bot_conversation(&GetBotConversationRequest {
+            bot_id: bot_id.clone(),
+            conversation_id: bot.owner_conversation_id.clone(),
+        })
+        .await
+        .unwrap();
+    assert_ne!(main.items, Vec::<BotConversationItem>::new());
+    assert!(main.items.iter().all(|item| item.conversation_id == bot_id));
+    assert_eq!(main.active_turn_json, "");
+    // The stream snapshot leaves the content of every conversation to that read.
+    let snapshot = stream_snapshot(&state, &bot_id).await;
+    assert_eq!(snapshot["bot"]["id"], bot_id.as_str());
+    assert_eq!(snapshot["activeTurns"], serde_json::json!([]));
+    assert!(snapshot.get("items").is_none() && snapshot.get("activeTurn").is_none());
+    let unknown = state
+        .get_bot_conversation(&GetBotConversationRequest {
+            bot_id: bot_id.clone(),
+            conversation_id: "no_such_conversation".to_owned(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(unknown.status_code(), StatusCode::InvalidArgument);
     let other = create_blank_bot(&state, "Other").await;
     for conversation_id in [String::new(), other] {
         let error = state
@@ -304,6 +329,10 @@ async fn active_turns_token_cancels_in_flight_turn_at_durable_checkpoint() {
 
     assert!(running.has_changed().unwrap());
     assert!(*running.borrow_and_update());
+    // The stream snapshot names the running turn with its conversation.
+    let turns = stream_snapshot(&state, &bot_id).await["activeTurns"].clone();
+    assert_eq!(turns.as_array().unwrap().len(), 1);
+    assert_eq!(turns[0]["conversationId"], bot_id.as_str());
 
     // Drain cancels active turns through active_turns_token; the turn settles at its durable
     // checkpoint with the Stopped notice instead of leaking an active session.
@@ -312,9 +341,9 @@ async fn active_turns_token_cancels_in_flight_turn_at_durable_checkpoint() {
     let mut stopped = false;
     while tokio::time::Instant::now() < deadline {
         let fetched = state
-            .get_bot(&GetBotRequest {
+            .get_bot_conversation(&GetBotConversationRequest {
                 bot_id: bot_id.clone(),
-                protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
+                conversation_id: bot_id.clone(),
             })
             .await
             .unwrap();

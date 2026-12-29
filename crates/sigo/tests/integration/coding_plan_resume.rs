@@ -19,10 +19,11 @@ use sigo_connectors::test_support::{FakeService, FakeTool};
 use sigo_daemon_client::LocalDaemonClient;
 use sigo_platform::process::{Signal, signal_process};
 use sigo_protocol::bots::v1::{
-    BotAvatar, CompactBotContextRequest, CompactBotContextResponse, CreateBotRequest,
-    CreateBotResponse, GetBotDocumentRequest, GetBotDocumentResponse, GetBotRequest,
-    GetBotResponse, SaveBotDocumentRequest, SaveBotDocumentResponse, SendBotMessageRequest,
-    SendBotMessageResponse, bots_service,
+    BotAvatar, BotConversationItem, CompactBotContextRequest, CompactBotContextResponse,
+    CreateBotRequest, CreateBotResponse, GetBotConversationRequest, GetBotConversationResponse,
+    GetBotDocumentRequest, GetBotDocumentResponse, GetBotRequest, GetBotResponse,
+    SaveBotDocumentRequest, SaveBotDocumentResponse, SendBotMessageRequest, SendBotMessageResponse,
+    bots_service,
 };
 use sigo_protocol::connectors::v2::add_mcp_server_request::SignIn;
 use sigo_protocol::connectors::v2::add_mcp_server_response::Outcome;
@@ -203,30 +204,50 @@ async fn connect_client(state_dir: &Path) -> LocalDaemonClient {
     }
 }
 
-async fn poll_bot(
-    state_dir: &Path,
-    bot_id: &str,
-    predicate: impl Fn(&GetBotResponse) -> bool,
-) -> GetBotResponse {
+/// A Bot as its two reads give it: what it asks its owner, and its Main conversation.
+struct BotRead {
+    decision_cards_json: Vec<String>,
+    items: Vec<BotConversationItem>,
+    active_turn_json: String,
+}
+
+async fn poll_bot(state_dir: &Path, bot_id: &str, predicate: impl Fn(&BotRead) -> bool) -> BotRead {
     let deadline = Instant::now() + Duration::from_secs(25);
     loop {
         if let Ok(client) = LocalDaemonClient::connect(state_dir, Duration::from_secs(2)).await {
-            let res: Result<GetBotResponse, _> = client
+            let bot: Result<GetBotResponse, _> = client
                 .rpc()
                 .unary(
                     bots_service::methods::GET_BOT,
                     &GetBotRequest {
                         bot_id: bot_id.to_owned(),
-                        protocol_version: 5,
+                        protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
+                    },
+                    RpcCallOptions::default(),
+                )
+                .await;
+            // The Main conversation of a Bot has the ID of the Bot.
+            let main: Result<GetBotConversationResponse, _> = client
+                .rpc()
+                .unary(
+                    bots_service::methods::GET_BOT_CONVERSATION,
+                    &GetBotConversationRequest {
+                        bot_id: bot_id.to_owned(),
+                        conversation_id: bot_id.to_owned(),
                     },
                     RpcCallOptions::default(),
                 )
                 .await;
             client.close();
-            if let Ok(resp) = res
-                && predicate(&resp)
-            {
-                return resp;
+            if let (Ok(bot), Ok(main)) = (bot, main) {
+                let resp = BotRead {
+                    decision_cards_json: bot.decision_cards_json,
+                    items: main.items,
+                    active_turn_json: main.active_turn_json,
+                };
+                if predicate(&resp) {
+                    return resp;
+                }
             }
         }
         assert!(
@@ -237,7 +258,7 @@ async fn poll_bot(
     }
 }
 
-fn assistant_texts(resp: &GetBotResponse) -> Vec<String> {
+fn assistant_texts(resp: &BotRead) -> Vec<String> {
     resp.items
         .iter()
         .filter(|i| i.kind == "assistant_message")
@@ -252,7 +273,7 @@ fn assistant_texts(resp: &GetBotResponse) -> Vec<String> {
         .collect()
 }
 
-fn parse_cards(resp: &GetBotResponse) -> Vec<Value> {
+fn parse_cards(resp: &BotRead) -> Vec<Value> {
     resp.decision_cards_json
         .iter()
         .filter_map(|raw| serde_json::from_str::<Value>(raw).ok())
@@ -1555,18 +1576,7 @@ exit 1
             )
             .await
             .unwrap();
-        let bot_state: GetBotResponse = client
-            .rpc()
-            .unary(
-                bots_service::methods::GET_BOT,
-                &GetBotRequest {
-                    bot_id: bot_id.clone(),
-                    protocol_version: 5,
-                },
-                RpcCallOptions::default(),
-            )
-            .await
-            .unwrap();
+        let bot_state = poll_bot(&state_dir, &bot_id, |_| true).await;
         panic!(
             "expected cli:codex quota window to be marked exhausted; windows={:?}; items={:?}; cards={:?}",
             quota.windows,

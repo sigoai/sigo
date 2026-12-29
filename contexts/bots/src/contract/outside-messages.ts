@@ -1,5 +1,5 @@
 import { botReplyText, type BotActivityEntry } from "./bot-summary-schemas.ts";
-import type { OutsideTranscript } from "./bot-wire-schemas.ts";
+import type { BotConversationTranscript } from "./bot-wire-schemas.ts";
 
 export type OutsideMessage =
   | { readonly id: string; readonly kind: "notice"; readonly text: string }
@@ -20,7 +20,7 @@ function activityLines(entries: readonly BotActivityEntry[]) {
 
 /** Only public conversation items are rendered. Decision references never disclose the owner's cards. */
 export function outsideMessages(
-  transcript: OutsideTranscript,
+  transcript: BotConversationTranscript,
   botName: string,
 ): readonly OutsideMessage[] {
   const rows: OutsideMessage[] = [];

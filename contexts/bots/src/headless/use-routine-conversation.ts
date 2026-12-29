@@ -7,20 +7,35 @@ import {
 } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
-import { getRoutineConversation, markBotRead, sendBotMessage, stopBotTurn } from "../client.ts";
+import {
+  getBotConversation,
+  markBotRead,
+  sendBotMessage,
+  stopBotTurn,
+  type BotConversationStore,
+} from "../client.ts";
+import type { BotConversationTranscript } from "../contract.ts";
 import { botMutationPolicy, requireLiveBot, type BotActionTarget } from "./bot-actions.ts";
 import { botMutationScope, patchBotCatalog } from "./bot-cache.ts";
 import { botQueryKeys } from "./bot-query-options.ts";
+import { useBotConversationContent } from "./use-bot-conversation.ts";
 
-/** One hit owns both the transcript and all three commands, including while Main is busy. */
+/**
+ * One hit owns both the transcript and all three commands, including while Main is busy. It shows
+ * through the conversation state of the Bot's page.
+ */
 export function useRoutineConversation(
   target: BotActionTarget,
   botId: string,
+  conversation: BotConversationStore,
   conversationId: string,
   online: boolean,
   newOperationId: () => string,
 ): {
-  readonly transcript: UseQueryResult<Awaited<ReturnType<typeof getRoutineConversation>>>;
+  /** The read of the conversation: whether it is there yet, and how to ask again. */
+  readonly transcript: UseQueryResult<BotConversationTranscript>;
+  /** What to show: the read, and what the stream of the Bot's page added since. */
+  readonly content: BotConversationTranscript | undefined;
   readonly send: UseMutationResult<Awaited<ReturnType<typeof sendBotMessage>>, Error, string>;
   readonly stop: UseMutationResult<void, Error, string>;
 } {
@@ -29,7 +44,7 @@ export function useRoutineConversation(
   const key = [...botQueryKeys.detail(environmentKey, botId), "routine", conversationId];
   const transcript = useQuery({
     queryKey: key,
-    queryFn: ({ signal }) => getRoutineConversation(rpc, botId, conversationId, signal),
+    queryFn: ({ signal }) => getBotConversation(rpc, botId, conversationId, signal),
     enabled: online,
     refetchInterval: (query) => (query.state.data?.activeTurn ? 2000 : 15000),
   });
@@ -75,7 +90,8 @@ export function useRoutineConversation(
       if (current()) patchBotCatalog(cache, environmentKey, bot);
     },
   });
-  const latest = transcript.data?.items.at(-1)?.seq;
+  const content = useBotConversationContent(conversation, conversationId, transcript.data);
+  const latest = content?.items.at(-1)?.seq;
   const marked = useRef<{ conversationId: string; seq: number } | null>(null);
   useEffect(() => {
     if (
@@ -92,5 +108,5 @@ export function useRoutineConversation(
       },
     });
   }, [online, conversationId, latest, mark, transcript.dataUpdatedAt]);
-  return { transcript, send, stop };
+  return { transcript, content, send, stop };
 }
