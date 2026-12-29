@@ -2,7 +2,10 @@
 //! what it waited for, and the first message sent again finds the conversation that it created.
 
 use super::*;
-use sigo_protocol::bots::v1::{ListBotConversationsRequest, ListBotConversationsResponse};
+use sigo_protocol::bots::v1::{
+    ListBotConversationsRequest, ListBotConversationsResponse, StartCleanBotContextRequest,
+    StartCleanBotContextResponse,
+};
 
 const BEFORE: &str = "before_tool_exec";
 const AFTER: &str = "after_tool_exec_before_commit";
@@ -275,5 +278,194 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
     );
 
     sink_task.abort();
+    daemon.stop();
+}
+
+/// Waits until `conversation` holds `count` replies of the Bot.
+async fn replies(state_dir: &Path, bot: &str, conversation: &str, count: usize) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Ok(client) = CliDaemonClient::connect(state_dir, Duration::from_secs(2)).await {
+            let read: Result<GetBotConversationResponse, _> = client
+                .rpc()
+                .unary(
+                    bots_service::methods::GET_BOT_CONVERSATION,
+                    &GetBotConversationRequest {
+                        bot_id: bot.to_owned(),
+                        conversation_id: conversation.to_owned(),
+                    },
+                    RpcCallOptions::default(),
+                )
+                .await;
+            client.close();
+            let answered = |item: &&BotConversationItem| item.kind == "assistant_message";
+            if read.is_ok_and(|read| read.items.iter().filter(answered).count() >= count) {
+                return;
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{conversation} has no reply {count}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Under a coding plan each conversation goes on with the session that it began, also after the
+/// Runtime was killed, and `Start fresh` in the Side conversation leaves the session of Main.
+#[tokio::test]
+async fn each_conversation_resumes_its_own_coding_plan_session_across_sigkill() {
+    let root = temp_dir("sigo-sigkill-side-session");
+    let _cleanup = crate::isolated_hc::TempDirGuard(root.clone());
+    let state_dir = root.join("state");
+    ensure_private_dir(&state_dir).unwrap();
+    let trace = root.join("codex.trace");
+    // A session is named after the conversation that began it: only the prompt of the Side
+    // conversation holds its first message, and a resumed call names its session.
+    let script = format!(
+        r#"#!/bin/sh
+if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
+if [ "$1" = "login" ]; then exit 0; fi
+input=$(cat)
+case "$*$input" in
+  *thread_week*|*"Plan the week"*) thread=thread_week ;;
+  *) thread=thread_main ;;
+esac
+printf 'CALL %s ARGS:%s\n' "$thread" "$*" >> "{trace}"
+echo '{{"type":"thread.started","thread_id":"'"$thread"'"}}'
+echo '{{"type":"item.completed","item":{{"type":"agent_message","text":"Reply in '"$thread"'"}}}}'
+echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}'
+"#,
+        trace = trace.display()
+    );
+    install_fake_codex(&root, &script);
+    let daemon = SpawnedDaemon::start(&root, &state_dir, &root.join("absent-core.sock"), &[]);
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
+        .await
+        .unwrap();
+    let bot_id = setup_bot_with_codex(&client).await;
+    let side_id = format!("side_{}", Uuid::new_v4());
+
+    // Main begins with the greeting of the Bot, so its first reply is its second.
+    send(
+        &client,
+        &bot_id,
+        &bot_id,
+        "op_main_1",
+        "Water the plants",
+        false,
+    )
+    .await;
+    replies(&state_dir, &bot_id, &bot_id, 2).await;
+    send(
+        &client,
+        &bot_id,
+        &side_id,
+        "op_side_1",
+        "Plan the week",
+        true,
+    )
+    .await;
+    replies(&state_dir, &bot_id, &side_id, 1).await;
+    client.close();
+
+    let runtime = runtime_child_pids(daemon.pid)[0];
+    sigkill_pid(runtime);
+    wait_for_runtime_exit(runtime).await;
+    tokio::time::sleep(Duration::from_millis(120)).await;
+
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
+        .await
+        .unwrap();
+    send(
+        &client,
+        &bot_id,
+        &bot_id,
+        "op_main_2",
+        "And the garden",
+        false,
+    )
+    .await;
+    replies(&state_dir, &bot_id, &bot_id, 3).await;
+    send(
+        &client,
+        &bot_id,
+        &side_id,
+        "op_side_2",
+        "And the weekend",
+        false,
+    )
+    .await;
+    replies(&state_dir, &bot_id, &side_id, 2).await;
+
+    let sessions = || -> Vec<(String, String)> {
+        Connection::open(state_dir.join("bots.sqlite"))
+            .unwrap()
+            .prepare(
+                "SELECT conversation_id, cli_session_id FROM bot_cli_cursors
+                 ORDER BY conversation_id = bot_id DESC",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    assert_eq!(
+        sessions(),
+        [
+            (bot_id.clone(), "thread_main".to_owned()),
+            (side_id.clone(), "thread_week".to_owned())
+        ]
+    );
+    let calls = || -> Vec<(String, bool)> {
+        fs::read_to_string(&trace)
+            .unwrap()
+            .lines()
+            .map(|call| {
+                let thread = call.split_whitespace().nth(1).unwrap().to_owned();
+                let resumed = call.contains(&format!("{thread} -"));
+                (thread, resumed)
+            })
+            .collect()
+    };
+    // Each first call begins a session, and each second call resumes the session of its own
+    // conversation.
+    assert_eq!(
+        calls(),
+        [
+            ("thread_main".to_owned(), false),
+            ("thread_week".to_owned(), false),
+            ("thread_main".to_owned(), true),
+            ("thread_week".to_owned(), true)
+        ]
+    );
+
+    let _: StartCleanBotContextResponse = client
+        .rpc()
+        .unary(
+            bots_service::methods::START_CLEAN_BOT_CONTEXT,
+            &StartCleanBotContextRequest {
+                bot_id: bot_id.clone(),
+                conversation_id: side_id.clone(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sessions(), [(bot_id.clone(), "thread_main".to_owned())]);
+    send(
+        &client,
+        &bot_id,
+        &bot_id,
+        "op_main_3",
+        "And the lawn",
+        false,
+    )
+    .await;
+    replies(&state_dir, &bot_id, &bot_id, 4).await;
+    assert_eq!(calls().len(), 5);
+    assert_eq!(calls().last(), Some(&("thread_main".to_owned(), true)));
+    client.close();
     daemon.stop();
 }
