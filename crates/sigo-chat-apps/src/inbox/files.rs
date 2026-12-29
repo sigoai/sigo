@@ -53,7 +53,7 @@ impl SkipReason {
     pub(super) fn line(self, app: App) -> String {
         match self {
             Self::NotAccepted => {
-                "I can read text and pictures. I cannot listen to voice messages or watch videos."
+                "I can read text, pictures and files. I cannot listen to voice messages or watch videos."
             }
             Self::TooLarge => "That one is over 20 MB. Send a smaller one.",
             Self::TooMany => "I took the first 10. Send the rest in another message.",
@@ -66,7 +66,6 @@ impl SkipReason {
             Self::NotDownloaded => {
                 return format!("I could not get that from {}. Send it again.", app.label());
             }
-            Self::NotReadable => "I could not open that picture. Send it again.",
             Self::NotSaved => "I could not save that. My owner can see why in Sigo.",
         }
         .to_owned()
@@ -88,14 +87,9 @@ impl Attached {
 }
 
 /// Why the Bot did not keep a file. `None` when another try can go better.
-fn refusal(error: &DomainError, kind: SentFileKind) -> Option<SkipReason> {
+fn refusal(error: &DomainError) -> Option<SkipReason> {
     match &*error.code {
-        // Nobody called it a picture, and its bytes are none.
-        codes::ATTACHMENT_NOT_READABLE if kind == SentFileKind::File => {
-            Some(SkipReason::NotAccepted)
-        }
         codes::ATTACHMENT_TOO_LARGE => Some(SkipReason::TooLarge),
-        codes::ATTACHMENT_NOT_READABLE => Some(SkipReason::NotReadable),
         codes::ATTACHMENT_NO_ROOM | codes::ATTACHMENT_NOT_SAVED => Some(SkipReason::NotSaved),
         // The Bot will never take it, and it must not hold up what is said next.
         _ if matches!(error.kind, ErrorKind::InvalidArgument | ErrorKind::NotFound) => {
@@ -192,9 +186,7 @@ impl Context {
                     };
                     match self.host.keep(&connection.bot, conversation, arrived).await {
                         Ok(id) => Ok(id),
-                        Err(error) => {
-                            Err(refusal(&error, file.kind).ok_or(Error::Bot(error.kind))?)
-                        }
+                        Err(error) => Err(refusal(&error).ok_or(Error::Bot(error.kind))?),
                     }
                 }
             };

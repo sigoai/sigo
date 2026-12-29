@@ -51,7 +51,6 @@ pub enum SkipReason {
     NotPermitted {
         permission: &'static str,
     },
-    NotReadable,
     NotSaved,
 }
 

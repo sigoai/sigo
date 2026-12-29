@@ -471,10 +471,13 @@ fn file(message: &MessageId, kind: &str, content: &Value) -> Option<SentFile> {
             let key = content["image_key"].as_str().filter(|key| is_id(key))?;
             (SentFileKind::Image, key, None)
         }
+        "file" => {
+            let key = content["file_key"].as_str().filter(|key| is_id(key))?;
+            (SentFileKind::File, key, called("File"))
+        }
         "audio" => (SentFileKind::NotAccepted, "", called("Voice message")),
         "media" => (SentFileKind::NotAccepted, "", called("Video")),
         "sticker" => (SentFileKind::NotAccepted, "", called("Sticker")),
-        "file" => (SentFileKind::NotAccepted, "", called("File")),
         "merge_forward" => (SentFileKind::NotAccepted, "", called("Forwarded messages")),
         _ => return None,
     };

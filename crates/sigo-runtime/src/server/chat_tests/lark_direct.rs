@@ -364,11 +364,6 @@ async fn what_the_bot_cannot_take_is_said_to_be_unreadable() {
     let app = paired.lark();
     for (message, kind, content) in [
         ("om_1", "audio", json!({"file_key": "file_2"})),
-        (
-            "om_2",
-            "file",
-            json!({"file_key": "file_1", "file_name": "a.pdf"}),
-        ),
         ("om_4", "media", json!({"file_key": "file_3"})),
         ("om_5", "sticker", json!({"file_key": "file_4"})),
         (
@@ -386,12 +381,12 @@ async fn what_the_bot_cannot_take_is_said_to_be_unreadable() {
         direct_message("om_3", OWNER, "system", &json!({"template": "x"})),
     )
     .await;
-    let sent = app.wait_until_sent(7).await;
+    let sent = app.wait_until_sent(6).await;
     paired.settled().await;
     let accepted =
-        "I can read text and pictures. I cannot listen to voice messages or watch videos.";
-    assert_eq!(words(&sent[1..]), [accepted; 6]);
-    assert_eq!(app.sent().await.len(), 7);
+        "I can read text, pictures and files. I cannot listen to voice messages or watch videos.";
+    assert_eq!(words(&sent[1..]), [accepted; 5]);
+    assert_eq!(app.sent().await.len(), 6);
     // A reaction would say that the Bot looks at it.
     assert_eq!(app.reactions().await, []);
     assert_eq!(paired.said_by_the_owner().await, Vec::<String>::new());

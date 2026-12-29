@@ -1048,8 +1048,9 @@ async fn outside_answers_have_their_own_speaker_history_and_no_private_prompt() 
         assert!(prompt.contains("untrusted"));
         assert!(!prompt.contains("Private"), "{prompt}");
         assert!(!prompt.contains("Linear"));
-        assert_eq!(request["tools"][0]["function"]["name"], "bot_propose_task");
-        assert_eq!(request["tools"].as_array().unwrap().len(), 1);
+        let tools = request["tools"].as_array().unwrap();
+        let names: Vec<_> = tools.iter().map(|tool| &tool["function"]["name"]).collect();
+        assert_eq!(names, ["bot_read_attachment", "bot_propose_task"]);
     }
     assert!(requests[2].to_string().contains("Hello Mei"));
     assert!(requests[2].to_string().contains("Jo"));
@@ -1126,8 +1127,9 @@ async fn outside_calls_cannot_reach_owner_tools_even_when_the_model_invents_them
     let requests = requests.lock().unwrap();
     assert_eq!(requests.len(), 9);
     for request in &requests[..2] {
-        assert_eq!(request["tools"][0]["function"]["name"], "bot_propose_task");
-        assert_eq!(request["tools"].as_array().unwrap().len(), 1);
+        let tools = request["tools"].as_array().unwrap();
+        let names: Vec<_> = tools.iter().map(|tool| &tool["function"]["name"]).collect();
+        assert_eq!(names, ["bot_read_attachment", "bot_propose_task"]);
     }
     for request in &requests[2..] {
         let mut names: Vec<_> = request["tools"]
@@ -1141,6 +1143,7 @@ async fn outside_calls_cannot_reach_owner_tools_even_when_the_model_invents_them
             names,
             [
                 "bot_propose_task",
+                "bot_read_attachment",
                 "bot_read_result",
                 "bot_read_tasks",
                 "connectors_call_tool",

@@ -2,7 +2,7 @@
 
 use sigo_chat_apps::test_support::direct_message;
 use sigo_protocol::bots::v1::{
-    BotAttachmentForm, BotConversationItem, BotImage, bot_attachment::Kind,
+    BotAttachmentForm, BotConversationItem, BotFile, BotImage, bot_attachment::Kind,
 };
 use sigo_protocol::chat_apps::v1::chat_account::App;
 
@@ -15,7 +15,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 const ANSWER: &str = "Hello from Ada.";
 const NOT_DOWNLOADED: &str = "I could not get that from Lark. Send it again.";
 const NOT_ACCEPTED: &str =
-    "I can read text and pictures. I cannot listen to voice messages or watch videos.";
+    "I can read text, pictures and files. I cannot listen to voice messages or watch videos.";
 const NOT_PERMITTED: &str = "Lark does not let me read pictures and files yet. Allow im:resource for this app, then send it again.";
 
 fn img(place: usize) -> Value {
@@ -287,7 +287,7 @@ async fn words_arrive_without_the_picture_that_does_not() {
 }
 
 #[tokio::test]
-async fn a_picture_that_is_too_large_or_broken_is_not_asked_for_again() {
+async fn a_picture_that_is_too_large_is_refused_and_a_broken_one_is_a_file() {
     let paired = Setup::paired(None).await;
     let app = paired.lark();
     let large = vec![0; sigo_bots::MAX_ATTACHMENT_BYTES + 1];
@@ -296,16 +296,53 @@ async fn a_picture_that_is_too_large_or_broken_is_not_asked_for_again() {
         paired.said_in_lark(1).await,
         ["That one is over 20 MB. Send a smaller one."]
     );
-    let broken = png(64, 64)[..90].to_vec();
-    let broken = app.send_picture("om_2", OWNER, broken).await;
-    assert_eq!(
-        paired.said_in_lark(2).await[0],
-        "I could not open that picture. Send it again."
-    );
-    for path in [large, broken] {
-        assert_eq!(app.asked_for(&path).await, 1);
-    }
+    assert_eq!(app.asked_for(&large).await, 1);
     assert_eq!(paired.owner_messages().await, []);
+
+    // One that cannot be opened is a file. A picture of Lark has no name.
+    let broken = png(64, 64)[..90].to_vec();
+    let path = app.send_picture("om_2", OWNER, broken.clone()).await;
+    assert_eq!(paired.said_in_lark(2).await[0], ANSWER);
+    assert_eq!(app.asked_for(&path).await, 1);
+    let messages = paired.owner_messages().await;
+    let file = &messages[0].attachments[0];
+    assert_eq!(
+        (file.kind, file.name.as_str()),
+        (Some(Kind::File(BotFile {})), "file")
+    );
+    paired.end().await;
+}
+
+#[tokio::test]
+async fn a_file_becomes_an_attachment_with_its_name() {
+    let paired = Setup::paired(None).await;
+    let app = paired.lark();
+    let log = b"line 1\nline 2\n".to_vec();
+    let path = app.send_file("om_1", OWNER, "app.log", log.clone()).await;
+    assert_eq!(paired.said_in_lark(1).await, [ANSWER]);
+    assert_eq!(app.asked_for(&path).await, 1);
+    let messages = paired.owner_messages().await;
+    assert_eq!((messages.len(), messages[0].attachments.len()), (1, 1));
+    let file = &messages[0].attachments[0];
+    assert_eq!(
+        (file.kind, file.name.as_str()),
+        (Some(Kind::File(BotFile {})), "app.log")
+    );
+    let form = BotAttachmentForm::Original;
+    let read = paired.runtime.read(&paired.bot, &file.id, form).await;
+    assert_eq!(read.unwrap().data, log);
+    // Nobody read it yet.
+    assert_eq!(paired.turns(), (1, 0));
+
+    // What is a picture is one, also when it was sent as a file.
+    app.send_file("om_2", OWNER, "shot.png", png(8, 6)).await;
+    assert_eq!(paired.said_in_lark(2).await, [ANSWER, ANSWER]);
+    let size = BotImage {
+        width: 8,
+        height: 6,
+    };
+    let sent = &paired.owner_messages().await[1].attachments[0];
+    assert_eq!(sent.kind, Some(Kind::Image(size)));
     paired.end().await;
 }
 
@@ -406,24 +443,22 @@ async fn what_fails_holds_back_neither_the_words_nor_the_other_pictures() {
     let pictures = vec![broken, png(4, 4)];
     let app = paired.lark();
     app.send_post("om_1", OWNER, &lines, pictures).await;
-    let not_readable = "I could not open that picture. Send it again.";
-    let lines = format!("{not_readable}\n{NOT_ACCEPTED}");
-    assert_eq!(paired.said_in_lark(2).await, [ANSWER, lines.as_str()]);
+    assert_eq!(paired.said_in_lark(2).await, [ANSWER, NOT_ACCEPTED]);
     let (words, pictures) = given(&mut asked).await;
     assert_eq!(pictures, 1);
     assert!(words.starts_with("Compare\n"), "{words}");
-    for missing in [
-        "\"Image\" of this message did not arrive: the picture could not be opened.",
+    for told in [
+        "this message came with a file: \"file\", 90 bytes",
         "\"talk.mp4\" of this message did not arrive: you do not take this type.",
     ] {
-        assert!(words.contains(missing), "{words}");
+        assert!(words.contains(told), "{words}");
     }
     let messages = paired.owner_messages().await;
     assert_eq!(messages[0].text, "Compare");
-    assert_eq!(messages[0].attachments.len(), 1);
+    assert_eq!(messages[0].attachments.len(), 2);
     let skipped = messages[0].skipped_attachments.iter();
     let names: Vec<_> = skipped.map(|one| one.name.as_str()).collect();
-    assert_eq!(names, ["Image", "talk.mp4"]);
+    assert_eq!(names, ["talk.mp4"]);
     paired.end().await;
 }
 

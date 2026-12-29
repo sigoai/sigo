@@ -17,6 +17,7 @@ mod connector_calls;
 mod decisions;
 mod direct_reply;
 pub use direct_reply::{DirectReply, FailureCause, TurnFailure};
+mod attachment_text;
 mod execution;
 mod http_tools;
 mod lifecycle;

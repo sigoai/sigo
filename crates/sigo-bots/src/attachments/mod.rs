@@ -267,12 +267,12 @@ fn spoken(name: &str) -> String {
 }
 
 /// The name to keep: no directories, no control characters, and never empty.
-fn kept_name(given: &str, extension: &str) -> String {
+fn kept_name(given: &str, unnamed: String) -> String {
     let last = given.rsplit(['/', '\\']).next().unwrap_or_default();
     let clean: String = last.chars().filter(|c| !c.is_control()).collect();
     let name = cut(clean.trim(), MAX_NAME_BYTES).trim_end();
     if name.is_empty() {
-        format!("image.{extension}")
+        unnamed
     } else {
         name.to_owned()
     }
@@ -383,9 +383,10 @@ mod tests {
 
     #[test]
     fn a_kept_name_is_a_plain_file_name() {
-        assert_eq!(kept_name("C:\\shots\\a b.png", "png"), "a b.png");
-        assert_eq!(kept_name("../../etc/pass\nwd", "png"), "passwd");
-        assert_eq!(kept_name(" \n", "jpg"), "image.jpg");
-        assert_eq!(kept_name(&"x".repeat(300), "png").len(), 255);
+        let kept = |given: &str| kept_name(given, "file".to_owned());
+        assert_eq!(kept("C:\\shots\\a b.png"), "a b.png");
+        assert_eq!(kept("../../etc/pass\nwd"), "passwd");
+        assert_eq!(kept(" \n"), "file");
+        assert_eq!(kept(&"x".repeat(300)).len(), 255);
     }
 }

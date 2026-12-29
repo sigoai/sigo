@@ -3,7 +3,7 @@
 # Desktop · What a Bot sends in Lark (BotLarkCards)
 
 - Source: [BotLarkCards.dc.html](../BotLarkCards.dc.html)
-- Source hash: `sha256:870f49510b8ce761`
+- Source hash: `sha256:e2fe6f47a716a38c`
 - Page title: Desktop · What a Bot sends in Lark
 - Group: Desktop / Web
 - Preview size: 680 × 760
@@ -226,9 +226,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “You answered: The last 30 days”
 - “Reading the receipts of 30 days”
 - “header, markdown, markdown; then”
-- “Neither text nor a picture”
-- “For voice, video, stickers and forwarded chats, and for files until Iris can read them.”
-- “I can read text and pictures. I cannot listen to voice messages or watch videos.”
+- “Something Iris does not take”
+- “For voice, video, stickers and forwarded chats.”
+- “I can read text, pictures and files. I cannot listen to voice messages or watch videos.”
 - “Somebody else, direct chat”
 - “At most once an hour. It does not say who the owner is.”
 - “Priya”
