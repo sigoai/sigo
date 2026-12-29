@@ -17,6 +17,7 @@ import {
 import {
   buildInitialSyncEvents,
   readWorkspaceRosterSnapshot,
+  readWorkspacePurge,
   WorkspaceStoreError,
   workspaceSyncRouter,
   type WorkspaceContentModule,
@@ -76,6 +77,7 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
   protected readonly attachmentRefs: CollabAttachmentRefStore;
   private readonly wsRpcHandler: WebSocketRPCHandler<WorkspaceSyncRpcContext>;
   private readonly httpRpcHandler: FetchRPCHandler<WorkspaceSyncRpcContext>;
+  private permanentlyDeleted = false;
   private migratedInInstance = false;
   private syncedD1InInstance = false;
 
@@ -113,9 +115,17 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
   }
 
   /** Ensures SQLite migrations run once inside `blockConcurrencyWhile` before any read or write. */
-  private async ensureMigrated(): Promise<void> {
+  private async ensureMigrated(forPurge = false): Promise<void> {
+    if (!forPurge && this.permanentlyDeleted) throw new Error("Workspace permanently deleted");
     if (this.migratedInInstance) return;
     await this.ctx.blockConcurrencyWhile(async () => {
+      const id = this.ctx.id.name;
+      if (
+        !forPurge &&
+        (this.permanentlyDeleted ||
+          (id && (await readWorkspacePurge(openDatabase(this.env.DB), id))))
+      )
+        throw new Error("Workspace permanently deleted");
       if (this.migratedInInstance) return;
       await this.kernel.migrateAndSyncAlarms();
       // Migration can leave R2 cleanup work even when no new edit ever arrives.
@@ -146,33 +156,46 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
     });
   }
 
-  async initWorkspace(snapshot: WorkspaceRosterSnapshot): Promise<void> {
+  private async acceptRoster(snapshot: WorkspaceRosterSnapshot, init = false): Promise<void> {
+    const id = this.ctx.id.name;
+    if (
+      !id ||
+      snapshot.workspaceId !== id ||
+      (await readWorkspacePurge(openDatabase(this.env.DB), id))
+    )
+      throw new Error("Workspace roster no longer valid");
     await this.ensureMigrated();
-    await this.kernel.applyRosterSnapshot(snapshot, { init: true });
+    await this.kernel.applyRosterSnapshot(snapshot, init ? { init: true } : undefined);
     this.syncedD1InInstance = true;
+  }
+
+  async initWorkspace(snapshot: WorkspaceRosterSnapshot): Promise<void> {
+    await this.acceptRoster(snapshot, true);
   }
 
   async pushRoster(snapshot: WorkspaceRosterSnapshot): Promise<void> {
-    await this.ensureMigrated();
-    await this.kernel.applyRosterSnapshot(snapshot);
-    this.syncedD1InInstance = true;
+    await this.acceptRoster(snapshot);
   }
 
   async notifyWorkspaceDeleted(snapshot: WorkspaceRosterSnapshot): Promise<void> {
-    await this.ensureMigrated();
-    await this.kernel.applyRosterSnapshot(snapshot);
-    this.syncedD1InInstance = true;
+    await this.acceptRoster(snapshot);
   }
 
   async notifyWorkspaceRestored(snapshot: WorkspaceRosterSnapshot): Promise<void> {
-    await this.ensureMigrated();
-    await this.kernel.applyRosterSnapshot(snapshot);
-    this.syncedD1InInstance = true;
+    await this.acceptRoster(snapshot);
   }
 
   async notifyWorkspacePurged(): Promise<void> {
-    await this.ensureMigrated();
-    await this.exclusiveExplainerStorage(() => this.kernel.purgeWorkspace());
+    const id = this.ctx.id.name;
+    if (!id || !(await readWorkspacePurge(openDatabase(this.env.DB), id)))
+      throw new Error("Missing permanent Workspace purge decision");
+    this.permanentlyDeleted = true;
+    await this.exclusiveExplainerStorage(async () => {
+      if (!this.env.CLOUD_STORAGE || !this.env.EXPLAINER_CONTENT || !this.env.COLLAB_ROOM)
+        throw new Error("Workspace cleanup storage unavailable");
+      await this.ensureMigrated(true);
+      await this.kernel.purgeWorkspace(id);
+    });
   }
 
   async syncRosterFromD1(workspaceId: string): Promise<boolean> {
@@ -423,6 +446,8 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
 
   override async alarm(): Promise<void> {
     await this.ensureMigrated();
+    const workspaceId = this.kernel.getWorkspaceId();
+    if (workspaceId && this.kernel.isDeleted()) await this.syncRosterFromD1(workspaceId);
     await this.exclusiveExplainerStorage(() => this.kernel.onAlarm());
   }
 }

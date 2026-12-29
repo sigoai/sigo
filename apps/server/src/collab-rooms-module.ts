@@ -176,13 +176,18 @@ export function createCollabRoomsWorkspaceModule(deps: {
 
       async onWorkspacePurged(ctx) {
         const rooms = ctx.rooms.list();
-        await Promise.allSettled(
-          rooms.map((room) =>
-            collabRooms
+        const results = await Promise.allSettled(
+          rooms.map(async (room) => {
+            await collabRooms
               .getByName(formatCollabRoomObjectName(ctx.workspaceId, room.roomId))
-              .purgeStorage(),
-          ),
+              .purgeStorage();
+            ctx.rooms.unregister(room.roomId);
+          }),
         );
+        const failures = results.flatMap((result) =>
+          result.status === "rejected" ? [result.reason] : [],
+        );
+        if (failures.length) throw new AggregateError(failures, "Could not purge Workspace rooms.");
         const revisions = createCollabRevisionStore(ctx.store, cloudStorage);
         await revisions.purgeAllRevisions();
         const attachmentRefs = createCollabAttachmentRefStore(ctx.store, cloudStorage);

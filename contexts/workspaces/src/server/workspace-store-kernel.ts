@@ -400,8 +400,8 @@ export class WorkspaceStoreKernel {
   }
 
   /** Permanently purges the Workspace's DO storage after invoking `onWorkspacePurged` hooks. */
-  async purgeWorkspace(): Promise<void> {
-    await purgeKernelWorkspace(this.runtime);
+  async purgeWorkspace(workspaceId: string): Promise<void> {
+    await purgeKernelWorkspace(this.runtime, workspaceId);
     this.sync.resetMigrationState();
   }
 

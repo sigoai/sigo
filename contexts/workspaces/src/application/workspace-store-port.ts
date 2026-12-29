@@ -19,6 +19,12 @@ export interface WorkspaceRosterSnapshot {
 }
 
 export interface WorkspaceStorePort {
+  beginPurge?(
+    workspaceId: string,
+    accountId: string | undefined,
+    operationId: string,
+  ): Promise<string | null>;
+  finishPurge?(workspaceId: string, token: string): Promise<void>;
   /** Initializes a newly created Workspace's Durable Object with its initial roster and metadata. */
   initWorkspace(snapshot: WorkspaceRosterSnapshot): Promise<void>;
   /** Pushes an updated member roster, role set, or Workspace key after a D1 control-plane commit. */

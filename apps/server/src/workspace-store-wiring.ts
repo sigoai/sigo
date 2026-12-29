@@ -175,8 +175,9 @@ export function createWorkspaceStoreKernel(input: {
       }
     },
     onPurgeStorage: async () => {
-      resetPurgedState();
+      await ctx.storage.deleteAlarm();
       await ctx.storage.deleteAll();
+      resetPurgedState();
     },
   });
 }

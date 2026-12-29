@@ -6,7 +6,7 @@ import {
   workspaceAttachmentR2Key,
   type WorkspaceAttachmentRouteMatch,
 } from "@sigo/collab/schema";
-import { readWorkspaceRosterSnapshot } from "@sigo/workspaces/server";
+import { queueLateWorkspacePurge, readWorkspaceRosterSnapshot } from "@sigo/workspaces/server";
 
 import { bearerAuthRequest, readBearerToken } from "./account-sync-auth.ts";
 import type { Database } from "./database.ts";
@@ -154,6 +154,10 @@ export async function handleWorkspaceAttachmentApi(
       httpMetadata: { contentType: upload.contentType },
       customMetadata: { filename, uploadedBy: accountId },
     });
+    if (await queueLateWorkspacePurge(db, route.workspaceId)) {
+      await cloudStorage.delete(r2Key);
+      return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Workspace not found."));
+    }
     if (workspaceStore) {
       await workspaceStore
         .getByName(route.workspaceId)
