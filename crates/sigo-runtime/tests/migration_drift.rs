@@ -198,7 +198,7 @@ async fn a_failed_preset_skill_binding_rolls_back_new_bot_and_its_materials() {
     let runtime = Runtime::start(&state.0);
     let bots = BotsServiceClient::new(runtime.rpc.clone());
     let list = || bots.list_bots(&ListBotsRequest {}, RpcCallOptions::default());
-    assert!(list().await.unwrap().bots.is_empty());
+    assert_eq!(list().await.unwrap().bots, vec![]);
     state.sql(
         "CREATE TRIGGER fail_binding AFTER INSERT ON skill_bot_bindings
          BEGIN SELECT RAISE(ABORT, 'binding failed'); END;",
@@ -214,7 +214,7 @@ async fn a_failed_preset_skill_binding_rolls_back_new_bot_and_its_materials() {
     };
     let result = bots.create_bot(&request, RpcCallOptions::default()).await;
     assert!(result.is_err());
-    assert!(list().await.unwrap().bots.is_empty());
+    assert_eq!(list().await.unwrap().bots, vec![]);
     let materials = state.0.join("bots");
     assert!(!materials.exists() || materials.read_dir().unwrap().next().is_none());
 
