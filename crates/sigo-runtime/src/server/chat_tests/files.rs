@@ -8,17 +8,11 @@ use sigo_protocol::bots::v1::{BotAttachmentForm, BotFile, BotImage, bot_attachme
 use sigo_types::error::codes;
 
 use super::attachments::{png, refusal, start_routine};
-use super::follow_ups::Brain;
+use super::follow_ups::{Brain, asks};
 use super::*;
 
-const NOT_HERE: &str = "This attachment is not in this conversation.";
+pub(super) const NOT_HERE: &str = "This attachment is not in this conversation.";
 const DONE: &str = "Hello from Ada.";
-
-fn asks(tool: &str, arguments: &Value) -> Value {
-    json!({"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[{
-        "id":"call_1","type":"function","function":{"name":tool,"arguments":arguments.to_string()}
-    }]}}]})
-}
 
 fn reads(id: &str, from: Option<u32>) -> Value {
     let mut arguments = json!({"attachmentId": id});
@@ -337,11 +331,11 @@ async fn an_id_of_another_conversation_is_refused_in_every_kind_of_turn() {
             }
         }
     }
-    // What is no id at all reads the same.
+    // What is no id at all never gets near a path.
     bench.plan([reads("../../SOUL.md", None)]);
     bench.said("op-2", &[]).await;
     let heard = bench.heard(asked + 2).await;
-    assert!(heard.last().unwrap().ends_with(NOT_HERE));
+    assert!(heard.last().unwrap().contains("Give the attachmentId"));
     bench.end().await;
 }
 

@@ -6,6 +6,7 @@ use std::num::NonZeroUsize;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sigo_types::id::{AttachmentId, BotId, TurnId};
+use thiserror::Error;
 
 use super::{
     TurnEngine,
@@ -38,8 +39,51 @@ pub(super) fn tool() -> BrainToolSpec {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Read {
-    attachment_id: String,
+    attachment_id: AttachmentId,
     from_line: Option<NonZeroUsize>,
+}
+
+/// Why a call gets nothing of a file, in words for the model.
+#[derive(Debug, PartialEq, Eq, Error)]
+enum ReadRefusal {
+    #[error(
+        "Give the attachmentId that Sigo names with the file, and fromLine as a whole number from 1."
+    )]
+    Arguments,
+    /// Also for one of another conversation: the two must not read differently.
+    #[error("This attachment is not in this conversation.")]
+    NotHere,
+    #[error("This attachment is no longer on this computer.")]
+    NotKept,
+    #[error("Sigo could not read this file. Try again.")]
+    Unreadable,
+    #[error("\"{0}\" is an image. This tool reads text files only.")]
+    Image(String),
+    #[error(
+        "You cannot open \"{0}\": it is not a text file. You can give it to an agent with a Task."
+    )]
+    NotText(String),
+    #[error("\"{0}\" is empty.")]
+    Empty(String),
+    #[error("\"{name}\" has {total} lines. There is no line {from}.")]
+    PastTheEnd {
+        name: String,
+        total: usize,
+        from: usize,
+    },
+}
+
+impl From<AttachmentError> for ReadRefusal {
+    fn from(error: AttachmentError) -> Self {
+        match error {
+            AttachmentError::NotFound => Self::NotHere,
+            AttachmentError::NotKept => Self::NotKept,
+            error => {
+                tracing::warn!(%error, "An attachment could not be read for a Bot");
+                Self::Unreadable
+            }
+        }
+    }
 }
 
 impl TurnEngine {
@@ -54,7 +98,7 @@ impl TurnEngine {
         let tainted_output = answer.is_ok();
         let (text, is_error) = match answer {
             Ok(text) => (text, false),
-            Err(why) => (why, true),
+            Err(why) => (why.to_string(), true),
         };
         ExecutedToolOutcome {
             result: ToolExecutionResult {
@@ -73,56 +117,38 @@ impl TurnEngine {
         bot: &BotId,
         turn: &TurnId,
         args: &Value,
-    ) -> Result<String, String> {
-        let read = Read::deserialize(args).map_err(|_| {
-            "Give the attachmentId, and fromLine as a whole number from 1.".to_owned()
-        })?;
-        let refused = |error: AttachmentError| match error {
-            AttachmentError::NotFound | AttachmentError::NotKept => error.to_string(),
-            error => {
-                tracing::warn!(%error, "An attachment could not be read for a Bot");
-                "Sigo could not read this file. Try again.".to_owned()
-            }
-        };
-        // What is no id names nothing here, like one of another conversation.
-        let id = AttachmentId::try_from(read.attachment_id.as_str())
-            .map_err(|_| refused(AttachmentError::NotFound))?;
-        let conversation = match self.core.turn_store.get_turn(turn).await {
-            Ok(Some(turn)) if turn.bot_id == *bot => turn.conversation_id,
-            Ok(_) => return Err(refused(AttachmentError::NotFound)),
-            Err(error) => return Err(refused(error.into())),
-        };
+    ) -> Result<String, ReadRefusal> {
+        let read = Read::deserialize(args).map_err(|_| ReadRefusal::Arguments)?;
+        let turn = self.core.turn_store.get_turn(turn).await;
+        let turn = turn.map_err(AttachmentError::from)?;
+        let turn = turn.filter(|turn| turn.bot_id == *bot);
+        let conversation = turn.ok_or(AttachmentError::NotFound)?.conversation_id;
         let attachments = &self.core.attachments;
         let (attachment, bytes) = attachments
-            .read_original(bot, &conversation, &id)
-            .await
-            .map_err(refused)?;
+            .read_original(bot, &conversation, &read.attachment_id)
+            .await?;
         let from = read.from_line.map_or(1, NonZeroUsize::get);
         read_lines(&attachment, &bytes, from)
     }
 }
 
 /// What the model gets of a file, or why it gets nothing.
-fn read_lines(attachment: &Attachment, bytes: &[u8], from: usize) -> Result<String, String> {
+fn read_lines(attachment: &Attachment, bytes: &[u8], from: usize) -> Result<String, ReadRefusal> {
     let name = attachment.spoken_name();
     if matches!(attachment.kind, AttachmentKind::Image { .. }) {
-        return Err(format!(
-            "\"{name}\" is an image. This tool reads text files only."
-        ));
+        return Err(ReadRefusal::Image(name));
     }
     let Some(text) = as_text(bytes) else {
-        return Err(format!(
-            "You cannot open \"{name}\": it is not a text file. You can give it to an agent with a Task."
-        ));
+        return Err(ReadRefusal::NotText(name));
     };
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let total = lines.len();
     if total == 0 {
-        return Err(format!("\"{name}\" is empty."));
+        return Err(ReadRefusal::Empty(name));
     }
-    let rest = lines.get(from - 1..).filter(|rest| !rest.is_empty());
-    let rest =
-        rest.ok_or_else(|| format!("\"{name}\" has {total} lines. There is no line {from}."))?;
+    let Some(rest) = lines.get(from - 1..).filter(|rest| !rest.is_empty()) else {
+        return Err(ReadRefusal::PastTheEnd { name, total, from });
+    };
 
     let mut size = 0;
     let fitting = rest.iter().take(MAX_TOOL_OUTPUT_LINES).take_while(|line| {
@@ -167,7 +193,7 @@ mod tests {
     use super::*;
     use crate::attachments::AttachmentBytes;
 
-    fn read(bytes: &[u8], from: usize) -> Result<String, String> {
+    fn read(bytes: &[u8], from: usize) -> Result<String, ReadRefusal> {
         let file = Attachment {
             id: AttachmentId::from_static("att_1"),
             name: "app\".log".to_owned(),
@@ -227,11 +253,14 @@ mod tests {
                       with a Task.";
         // The first and the third are valid UTF-8.
         for bytes in [&b"%PDF-1.7\n1 0 obj"[..], b"caf\xe9", b"PK\x03\x04\x00\x00"] {
-            assert_eq!(read(bytes, 1).unwrap_err(), cannot);
+            assert_eq!(read(bytes, 1).unwrap_err().to_string(), cannot);
         }
-        assert_eq!(read(b"", 1).unwrap_err(), "\"app.log\" is empty.");
         assert_eq!(
-            read(b"a\nb\n", 3).unwrap_err(),
+            read(b"", 1).unwrap_err().to_string(),
+            "\"app.log\" is empty."
+        );
+        assert_eq!(
+            read(b"a\nb\n", 3).unwrap_err().to_string(),
             "\"app.log\" has 2 lines. There is no line 3."
         );
         assert_eq!(parts(&read("\u{feff}a".as_bytes(), 1).unwrap()).1, "a");

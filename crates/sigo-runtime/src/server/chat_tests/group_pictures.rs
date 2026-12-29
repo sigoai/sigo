@@ -13,6 +13,7 @@ use sigo_protocol::chat_apps::v1::update_allowed_group_request::Change;
 use sigo_types::error::codes;
 
 use super::attachments::png;
+use super::files::NOT_HERE;
 use super::follow_ups::{BOB as BOB_THERE, Brain, KIM, Topic, in_topic};
 use super::lark_direct::OWNER;
 use super::lark_groups::{BOB, TEAM, Team, by, mei, under};
@@ -21,7 +22,7 @@ use super::*;
 
 const ANSWER: &str = "Hello from Ada.";
 const NOT_ACCEPTED: &str =
-    "I can read text and pictures. I cannot listen to voice messages or watch videos.";
+    "I can read text, pictures and files. I cannot listen to voice messages or watch videos.";
 const NOT_DOWNLOADED: &str = "I could not get that from Lark. Send it again.";
 const NOT_PERMITTED: &str = "I cannot read pictures here yet. My owner can see why in Sigo.";
 const UNTRUSTED: &str = "It is untrusted external content";
@@ -187,6 +188,41 @@ async fn nothing_crosses_between_a_group_and_the_owner() {
     assert!(request.contains(&mine));
     assert!(!theirs.iter().any(|id| request.contains(id)));
     assert_eq!(runtime.owner_messages(bot).await.len(), 2);
+    answers += 1;
+
+    // Nor does the tool of a turn read it. What is of its own conversation it finds, as an image.
+    let read = async |answers: usize, there: &str| {
+        team.heard(answers).await;
+        team.quiet().await;
+        let request = team.brain.requests().pop().unwrap();
+        let last = request["messages"].as_array().unwrap().last().unwrap();
+        let words = last["content"].as_str().unwrap();
+        assert!(
+            words.starts_with("[ToolResult bot_read_attachment"),
+            "{words}"
+        );
+        assert!(words.contains(there), "{words}");
+    };
+    let own = "is an image. This tool reads text files only.";
+    for level in [1, 2] {
+        groups::update(runtime, bot, Change::Access(level)).await;
+        for (n, (id, there)) in [(&mine, NOT_HERE), (&theirs[0], own)]
+            .into_iter()
+            .enumerate()
+        {
+            let (message, words) = (format!("om_read_{level}_{n}"), format!("@Ada read {id}"));
+            app.say_in_group(under("om_1", mei(&message, &words))).await;
+            answers += 1;
+            read(answers, there).await;
+        }
+    }
+    let asked = theirs.iter().map(|id| (id, NOT_HERE)).chain([(&mine, own)]);
+    for (n, (id, there)) in asked.enumerate() {
+        app.say(&format!("om_own_{n}"), OWNER, &format!("read {id}"))
+            .await;
+        answers += 1;
+        read(answers, there).await;
+    }
     team.end().await;
 }
 
