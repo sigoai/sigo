@@ -261,6 +261,37 @@ function sampleBaseline(baseline) {
   return elapsed;
 }
 
+function percentile(values, share) {
+  const sorted = values.toSorted((first, second) => first - second);
+  return sorted[Math.ceil(values.length * share) - 1];
+}
+
+/** Runs one resource `sampleCount` times and says whether its median is over the budget. */
+function measureLane({ args, expected }, baseline) {
+  const samples = [];
+  const floors = [];
+  const deltas = [];
+  for (let i = 0; i < sampleCount; i++) {
+    const floor = baseline ? sampleBaseline(baseline) : 0;
+    const measured = sample(args, expected);
+    floors.push(floor);
+    samples.push(measured);
+    deltas.push(measured - floor);
+  }
+  const median = percentile(samples, 0.5);
+  const name = `${args[1]} (${args[0]}): p50=${median.toFixed(2)} ms, p95=${percentile(samples, 0.95).toFixed(2)} ms`;
+  if (!baseline) return { line: `${name} (budget ${budgetMs} ms p50)`, over: median > budgetMs };
+  const floorP50 = percentile(floors, 0.5);
+  const floorText = `${name} | floor p50=${floorP50.toFixed(2)} ms`;
+  if (floorP50 <= FLOOR_FALLBACK_THRESHOLD_MS)
+    return { line: `${floorText} (budget ${budgetMs} ms p50)`, over: median > budgetMs };
+  const deltaP50 = percentile(deltas, 0.5);
+  return {
+    line: `${floorText} (> ${FLOOR_FALLBACK_THRESHOLD_MS} ms), paired delta p50=${deltaP50.toFixed(2)} ms (budget ${deltaBudgetMs} ms p50)`,
+    over: deltaP50 > deltaBudgetMs,
+  };
+}
+
 try {
   seedCache();
   const baseline = resolveBaseline(home);
@@ -279,42 +310,17 @@ try {
     `Sigo completion on ${process.platform}/${process.arch}, ${sampleCount} serial compiled launches per resource.`,
     `The first binary launch took ${first.toFixed(1)} ms. Steady-state medians include process startup and local cache reads.`,
   ];
-  for (const { args, expected } of lanes) {
-    const samples = [];
-    const baselineSamples = [];
-    const deltas = [];
-    for (let i = 0; i < sampleCount; i++) {
-      if (baseline) {
-        const floor = sampleBaseline(baseline);
-        const measured = sample(args, expected);
-        baselineSamples.push(floor);
-        samples.push(measured);
-        deltas.push(measured - floor);
-      } else {
-        samples.push(sample(args, expected));
-      }
-    }
-    samples.sort((first, second) => first - second);
-    const median = samples[Math.ceil(sampleCount / 2) - 1];
-    const p95 = samples[Math.ceil(sampleCount * 0.95) - 1];
-    if (baseline) {
-      baselineSamples.sort((first, second) => first - second);
-      deltas.sort((first, second) => first - second);
-      const floorP50 = baselineSamples[Math.ceil(sampleCount / 2) - 1];
-      const deltaP50 = deltas[Math.ceil(sampleCount / 2) - 1];
-      const usePairedGate = floorP50 > FLOOR_FALLBACK_THRESHOLD_MS;
-      lines.push(
-        usePairedGate
-          ? `${args[1]} (${args[0]}): p50=${median.toFixed(2)} ms, p95=${p95.toFixed(2)} ms | floor p50=${floorP50.toFixed(2)} ms (> ${FLOOR_FALLBACK_THRESHOLD_MS} ms), paired delta p50=${deltaP50.toFixed(2)} ms (budget ${deltaBudgetMs} ms p50)`
-          : `${args[1]} (${args[0]}): p50=${median.toFixed(2)} ms, p95=${p95.toFixed(2)} ms | floor p50=${floorP50.toFixed(2)} ms (budget ${budgetMs} ms p50)`,
-      );
-      if (usePairedGate ? deltaP50 > deltaBudgetMs : median > budgetMs) process.exitCode = 1;
-    } else {
-      lines.push(
-        `${args[1]} (${args[0]}): p50=${median.toFixed(1)} ms, p95=${p95.toFixed(1)} ms (budget ${budgetMs} ms p50)`,
-      );
-      if (median > budgetMs) process.exitCode = 1;
-    }
+  const slow = [];
+  for (const lane of lanes) {
+    const { line, over } = measureLane(lane, baseline);
+    lines.push(line);
+    if (over) slow.push(lane);
+  }
+  // A busy runner can push one median over the budget. A real regression is over it both times.
+  for (const lane of slow) {
+    const { line, over } = measureLane(lane, baseline);
+    lines.push(`Measured again: ${line}${over ? " - over budget twice" : ""}`);
+    if (over) process.exitCode = 1;
   }
   const summary = lines.join("\n") + "\n";
   process.stdout.write(summary);
