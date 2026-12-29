@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent } from "react";
 
 import type { AllowedGroup, ChatAccount, ChatApp } from "../contract.ts";
 import {
+  accountHints,
   larkRow,
   mentionHint,
   telegramRow,
@@ -29,6 +30,8 @@ export interface AccountBlock {
   readonly handle: string;
   readonly row: AccountRow;
   readonly notice: string | undefined;
+  /** What does not work in the direct chat until it is allowed. */
+  readonly hints: readonly PermissionHint[];
   /** What is different in all of its groups. */
   readonly groupsHint: PermissionHint | undefined;
   readonly groups: readonly GroupRow[];
@@ -166,27 +169,28 @@ export function useChatAppsPage(api: BotChatAccounts, place: Place): ChatAppsPag
   const setup = lark.setup(step, current);
 
   return {
-    accounts: accounts.map((account, index) => ({
-      id: account.id,
-      app: account.app,
-      label: CHAT_APPS[account.app].label,
-      handle: accountHandle(account),
-      row: trouble ? (index === 0 ? trouble : withoutHelp(trouble)) : rowOf(account),
-      notice: notice?.account === account.id ? notice.text : undefined,
-      groupsHint:
-        !trouble && account.app === "lark" && account.status === "connected"
-          ? mentionHint(account, botName)
-          : undefined,
-      groups: groupRows(account.groups),
-      editGroup:
-        settled && !busy
-          ? (group) => start({ name: "group", account, group, access: group.access })
-          : undefined,
-      remove: {
-        label: `Remove ${CHAT_APPS[account.app].label}...`,
-        start: settled && !busy ? () => start({ name: "remove", account }) : undefined,
-      },
-    })),
+    accounts: accounts.map((account, index) => {
+      const inUse = !trouble && account.app === "lark" && account.status === "connected";
+      return {
+        id: account.id,
+        app: account.app,
+        label: CHAT_APPS[account.app].label,
+        handle: accountHandle(account),
+        row: trouble ? (index === 0 ? trouble : withoutHelp(trouble)) : rowOf(account),
+        notice: notice?.account === account.id ? notice.text : undefined,
+        hints: inUse ? accountHints(account, botName) : [],
+        groupsHint: inUse ? mentionHint(account, botName) : undefined,
+        groups: groupRows(account.groups),
+        editGroup:
+          settled && !busy
+            ? (group) => start({ name: "group", account, group, access: group.access })
+            : undefined,
+        remove: {
+          label: `Remove ${CHAT_APPS[account.app].label}...`,
+          start: settled && !busy ? () => start({ name: "remove", account }) : undefined,
+        },
+      };
+    }),
     empty:
       accounts.length > 0
         ? undefined

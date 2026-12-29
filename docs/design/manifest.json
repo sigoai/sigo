@@ -16104,8 +16104,8 @@
           "state": {
             "view": "larkMention"
           },
-          "what": "Without im:message:readonly the same words and link stand under the state of the account, which no view shows",
-          "reason": "P1: what was written during an interruption is answered late then, and the owner can change it. The look is that of a missing group permission.",
+          "what": "Without im:resource or im:message:readonly the same words and link stand under the state of the account, which no view shows",
+          "reason": "P1: pictures do not arrive then, or what was written during an interruption is answered late, and the owner can change it. The look is that of a missing group permission.",
           "ticket": "SIGO-1420"
         }
       ]
@@ -16214,8 +16214,8 @@
           "state": {
             "view": "larkMention"
           },
-          "what": "Without im:message:readonly the same words and link stand under the state of the account, which no view shows",
-          "reason": "P1: what was written during an interruption is answered late then, and the owner can change it. The look is that of a missing group permission.",
+          "what": "Without im:resource or im:message:readonly the same words and link stand under the state of the account, which no view shows",
+          "reason": "P1: pictures do not arrive then, or what was written during an interruption is answered late, and the owner can change it. The look is that of a missing group permission.",
           "ticket": "SIGO-1420"
         }
       ]
@@ -16324,8 +16324,8 @@
           "state": {
             "view": "larkMention"
           },
-          "what": "Without im:message:readonly the same words and link stand under the state of the account, which no view shows",
-          "reason": "P1: what was written during an interruption is answered late then, and the owner can change it. The look is that of a missing group permission.",
+          "what": "Without im:resource or im:message:readonly the same words and link stand under the state of the account, which no view shows",
+          "reason": "P1: pictures do not arrive then, or what was written during an interruption is answered late, and the owner can change it. The look is that of a missing group permission.",
           "ticket": "SIGO-1420"
         }
       ]
