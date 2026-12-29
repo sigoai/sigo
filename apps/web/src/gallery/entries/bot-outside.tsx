@@ -48,10 +48,9 @@ export function OutsideGallery({ bot }: { readonly bot: BotSummary }) {
           </BotHomeCardBar>
           <OutsideConversationView
             bot={bot}
-            target={GALLERY_REACH.target}
+            reach={GALLERY_REACH}
             outside={outside}
             transcript={transcript}
-            offline={false}
             stopping={false}
             notStopped={false}
             onStop={noop}

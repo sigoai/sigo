@@ -1,6 +1,7 @@
 import {
   attachmentSize,
   cutAttachmentName,
+  missingBytesReason,
   pictureFact,
   pictureSize,
   type BotAttachment,
@@ -84,6 +85,7 @@ export function PictureTile({
 }) {
   const { name, kind } = picture;
   const { width, height } = pictureSize(kind, ALONE);
+  const reason = missingBytesReason(picture);
   return (
     <div
       ref={ref}
@@ -127,10 +129,11 @@ export function PictureTile({
       ) : (
         <div
           role="img"
-          aria-label={name}
-          className="flex size-full items-center justify-center p-2.5 text-label"
+          aria-label={reason ? `${name}. ${reason}` : name}
+          className="flex size-full flex-col items-center justify-center p-2.5 text-center text-label text-fg"
         >
           <bdi className="max-w-full truncate font-medium">{name}</bdi>
+          {reason && <span className="max-w-full text-balance text-fg-muted">{reason}</span>}
         </div>
       )}
     </div>
@@ -141,7 +144,7 @@ export type FileSaving = "idle" | "saving" | "failed";
 
 /** A press saves it. It is never opened here. */
 export function FileRow({
-  file: { name, size },
+  file,
   saving,
   onSave,
 }: {
@@ -150,8 +153,10 @@ export function FileRow({
   /** Without it the bytes cannot be read now. */
   readonly onSave: (() => void) | undefined;
 }) {
+  const { name, size } = file;
+  const reason = missingBytesReason(file);
   const fact = {
-    idle: attachmentSize(size),
+    idle: reason ?? attachmentSize(size),
     saving: "Saving\u2026",
     failed: "Not saved. Try again",
   };
@@ -171,7 +176,9 @@ export function FileRow({
       >
         <File aria-hidden="true" className="size-4 flex-none text-fg-muted" strokeWidth={1.7} />
         {/* The whole name and what a press does; the eye gets a name that is cut. */}
-        <span className="sr-only">{`Save ${name}, ${attachmentSize(size)}`}</span>
+        <span className="sr-only">
+          {reason ? `${name}. ${reason}` : `Save ${name}, ${attachmentSize(size)}`}
+        </span>
         <span aria-hidden="true" className="flex min-w-0 flex-1 flex-col">
           <bdi className="truncate text-body">{cutAttachmentName(name, NAME)}</bdi>
           <span className="truncate text-label text-fg-muted">{fact[saving]}</span>
@@ -229,6 +236,7 @@ export function PictureViewer({
   online,
   onStep,
   onSave,
+  onRemove,
   onClose,
 }: {
   readonly picture: BotPicture;
@@ -241,6 +249,8 @@ export function PictureViewer({
   readonly online: boolean;
   readonly onStep: (by: 1 | -1) => void;
   readonly onSave: (data: BotAttachmentData) => void;
+  /** Opens the question. */
+  readonly onRemove: () => void;
   readonly onClose: () => void;
 }) {
   const { name, kind } = picture;
@@ -315,6 +325,17 @@ export function PictureViewer({
             )}
           >
             Save
+          </button>
+          <button
+            type="button"
+            disabled={!online}
+            onClick={onRemove}
+            className={cn(
+              "h-7 flex-none cursor-pointer rounded-capsule border-0 bg-transparent px-2.5 text-body font-medium text-fg-muted hover:bg-fill-hover hover:text-fg disabled:cursor-default disabled:bg-transparent disabled:text-fg-disabled",
+              FOCUS,
+            )}
+          >
+            Remove…
           </button>
           <DialogClose aria-label="Close" title="Close (esc)" className={TOOL}>
             <X aria-hidden="true" className="size-3.5" strokeWidth={2.2} />

@@ -41,13 +41,24 @@ async fn seeing(
     tokio::sync::mpsc::UnboundedReceiver<Value>,
     tokio::sync::oneshot::Receiver<()>,
 ) {
+    with_model(true, hold).await
+}
+
+async fn with_model(
+    sees_images: bool,
+    hold: Hold,
+) -> (
+    Paired,
+    tokio::sync::mpsc::UnboundedReceiver<Value>,
+    tokio::sync::oneshot::Receiver<()>,
+) {
     let (capture, asked) = tokio::sync::mpsc::unbounded_channel();
     let (base_url, brain, began) = brain_endpoint(None, hold, Some(capture)).await;
     let mut setup = Setup::new(None).await;
     setup.brain.abort();
     setup.brain = brain;
     setup.model = Arc::new(HttpModelAccess {
-        sees_images: true,
+        sees_images,
         protocol: "openai-completions",
         base_url,
     });
@@ -320,6 +331,37 @@ async fn a_picture_that_quotes_a_question_goes_to_the_bot_and_settles_nothing() 
 }
 
 #[tokio::test]
+async fn words_arrive_when_the_computer_cannot_save_their_picture() {
+    let paired = Setup::paired(None).await;
+    let app = paired.lark();
+    let dir = paired.setup.dir.join("bots").join(&paired.bot);
+    // No file can be written below a file.
+    std::fs::write(dir.join("attachments"), "").unwrap();
+    let reached = app.stop_at(Boundary::BeforeDownload).await;
+    app.send_picture("om_1", OWNER, png(4, 4)).await;
+    stopped_at(reached).await;
+    app.wait_until_confirmed().await;
+    let changed = paired.database().execute(
+        "UPDATE chatapp_events SET work = json_set(work, '$.text', 'What is this?')
+         WHERE work IS NOT NULL",
+        [],
+    );
+    assert_eq!(changed.unwrap(), 1);
+
+    let paired = paired.restart().await;
+    let not_saved = "I could not save that. My owner can see why in Sigo.";
+    assert_eq!(paired.said_in_lark(2).await, [ANSWER, not_saved]);
+    let messages = paired.owner_messages().await;
+    assert_eq!((messages.len(), &*messages[0].text), (1, "What is this?"));
+    let skipped = &messages[0].skipped_attachments;
+    assert_eq!(
+        skipped[0].reason(),
+        sigo_protocol::bots::v1::SkippedBotAttachmentReason::NotSaved
+    );
+    paired.end().await;
+}
+
+#[tokio::test]
 async fn the_pictures_of_a_formatted_message_arrive_in_their_order_with_its_words() {
     let paired = Setup::paired(None).await;
     let lines = json!([[text("Before")], [img(0)], [text("and after")], [img(1)]]);
@@ -577,4 +619,21 @@ async fn no_part_of_a_picture_reaches_the_log() {
     for form in forms {
         assert!(!log.holds(&form), "{}", String::from_utf8_lossy(&form));
     }
+}
+
+#[tokio::test]
+async fn a_model_that_cannot_see_is_told_so_and_its_answer_goes_to_lark() {
+    let (paired, mut asked, _) = with_model(false, Hold::For(Duration::ZERO)).await;
+    let app = paired.lark();
+    app.send_picture("om_1", OWNER, png(640, 480)).await;
+    // The scripted answer of the model.
+    assert_eq!(paired.said_in_lark(1).await, [ANSWER]);
+    assert_eq!(paired.owner_messages().await[0].attachments.len(), 1);
+    let request = asked.recv().await.unwrap();
+    let last = request["messages"].as_array().unwrap().last().unwrap();
+    let told = last["content"].as_str().expect("only words");
+    assert!(
+        told.ends_with("You cannot see this image. Say so when the answer depends on it.]"),
+        "{told}"
+    );
 }

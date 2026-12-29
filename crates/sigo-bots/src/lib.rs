@@ -33,9 +33,9 @@ mod turns;
 
 pub use attachments::{
     Attachment, AttachmentBytes, AttachmentKind, ForModel, MAX_ATTACHMENT_BYTES,
-    MAX_MESSAGE_ATTACHMENTS, MessageAttachments, PICTURE_WORKER_ARGUMENT, Picture, PicturePort,
-    PictureRefusal, Preview, RemovedReason, SkippedAttachment, SkippedReason, StageAttachment,
-    prepare_picture, run_picture_worker,
+    MAX_MESSAGE_ATTACHMENTS, MAX_OUTSIDE_STORED_BYTES, MAX_OWNER_STORED_BYTES, MessageAttachments,
+    PICTURE_WORKER_ARGUMENT, Picture, PicturePort, PictureRefusal, Preview, RemovedReason,
+    SkippedAttachment, SkippedReason, StageAttachment, prepare_picture, run_picture_worker,
 };
 pub use attempt_machine::{
     AgentReply, AgentRequest, AnswerStatus, AskedOf, Attempt, AttemptEffect, AttemptEnd, AttemptId,
@@ -92,7 +92,7 @@ pub use turn_machine::{
     TurnError, TurnEvent, TurnSnapshot, TurnState, TurnStatus, apply_effect, pending_intent_counts,
     reconcile_on_startup, sorted_cards, sorted_tool_calls, sorted_turns, step,
 };
-pub use turns::adapters::minimum_isolated_cli_version;
+pub use turns::adapters::{cli_sees_images, minimum_isolated_cli_version};
 pub use turns::provider::ResolvedBrainTarget;
 pub use turns::store::{DecisionCardView, TurnStore};
 pub use turns::{

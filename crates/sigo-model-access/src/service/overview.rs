@@ -27,6 +27,8 @@ pub(super) struct Overview {
     pub readiness: Option<ModelReadiness>,
     pub quota_windows: Vec<QuotaWindowState>,
     pub coding_plan_choices: Vec<CodingPlanChoices>,
+    /// `None` while the Bot has no model that can be asked.
+    pub bot_sees_images: Option<bool>,
 }
 
 pub(super) struct Quota {
@@ -89,6 +91,11 @@ impl ModelAccessServiceState {
         let bot_models = self.store.list_bot_models().await?;
         let coding_plans = coding_plan_readiness(&raw_discovery, &credentials, &quota_windows);
 
+        let bot_sees_images = match bot_id {
+            Some(bot_id) => self.resolve_model_target(bot_id).await.ok(),
+            None => None,
+        }
+        .map(|target| target.sees_images());
         let (bot_model, readiness) = if let Some(bot_id) = bot_id {
             let selection = self.store.get_bot_model(bot_id).await?;
             let r = bot_model_readiness(
@@ -112,6 +119,7 @@ impl ModelAccessServiceState {
             readiness,
             quota_windows,
             coding_plan_choices: read_coding_plan_choices(),
+            bot_sees_images,
         })
     }
 
@@ -140,7 +148,11 @@ impl ModelAccessServiceState {
     ) -> Result<(SlotConfig, ModelReadiness), RequestError> {
         self.check_bot_exists(&bot_id).await?;
         let existing = self.store.get_bot_model(&bot_id).await?;
-        let brain = brain?
+        let chosen = brain?;
+        if let Some(chosen) = &chosen {
+            self.learn_sight(chosen).await?;
+        }
+        let brain = chosen
             .or_else(|| existing.and_then(|e| e.brain))
             .ok_or_else(|| {
                 RequestError::Model(NormalizedModelError {

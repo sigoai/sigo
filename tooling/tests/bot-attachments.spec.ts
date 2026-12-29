@@ -39,8 +39,9 @@ async function withIris(browser: Browser, page: Page, run: (iris: Iris) => Promi
     });
     expect(created.status).toBe(200);
     const { bot } = (await created.json()) as { bot: { id: string } };
+    const href = environment.botHref(bot.id);
     await environment.signIn(page);
-    await page.goto(environment.botHref(bot.id), { waitUntil: "domcontentloaded" });
+    await page.goto(href, { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("textbox", { name: "Message Iris" })).toBeVisible();
     await run({ environment, bot, state: join(root, "state") });
   } finally {
@@ -100,7 +101,7 @@ test("a picture that came with a message shows in the conversation, opens in ful
     const daemon = await connectProtoLocalDaemon(state);
     try {
       const place = { botId: bot.id, conversationId: bot.id };
-      const say = async (text: string, pictures: readonly (readonly [string, Buffer])[]) => {
+      const say = async (text: string, pictures: Pictures) => {
         const attachmentIds: string[] = [];
         for (const [name, data] of pictures) {
           const operationId = `put_${name}`;
@@ -230,5 +231,49 @@ test("pictures are pasted, dropped and picked in the message field, and go when 
     await expect(page.locator('[data-slot="bot-user-message"]')).toContainText("Look at both");
     await expect(field).toHaveValue("");
     await expect(tray).toBeHidden();
+  });
+});
+
+test("a picture that the owner removes leaves its place with the reason on every device", async ({
+  browser,
+  page,
+}) => {
+  await withIris(browser, page, async ({ environment, bot, state }) => {
+    const field = page.getByRole("textbox", { name: "Message Iris" });
+    await hand(field, "paste", [
+      { name: "safari-pay.png", type: "image/png", data: solidPng(1440, 900, [200, 40, 40]) },
+      { name: "safari-console.png", type: "image/png", data: solidPng(900, 600, [40, 40, 200]) },
+    ]);
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    const other = await page.context().newPage();
+    await other.goto(environment.botHref(bot.id), { waitUntil: "domcontentloaded" });
+    const open = (on: Page) => on.getByRole("button", { name: "Open safari-pay.png" });
+    await expect(open(other)).toBeVisible();
+    // The original, the preview and the form for a model, of each.
+    expect(kept(state, bot.id)).toHaveLength(6);
+
+    await open(page).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Remove\u2026" }).click();
+    const question = page.getByRole("alertdialog", { name: "Remove this picture?" });
+    await expect(question).toContainText("Your message stays.");
+    // This browser can be on another computer.
+    await expect(question).not.toContainText("this computer");
+    await shoot(page, "pictureRemove");
+    await question.getByRole("button", { name: "Cancel" }).click();
+    await expect(question).toBeHidden();
+    expect(kept(state, bot.id)).toHaveLength(6);
+
+    await page.getByRole("dialog").getByRole("button", { name: "Remove\u2026" }).click();
+    await question.getByRole("button", { name: "Remove" }).click();
+    await expect(page.getByRole("dialog")).toBeHidden();
+    for (const device of [page, other]) {
+      const place = device.getByRole("img", { name: "safari-pay.png. Removed by you" });
+      await expect(place).toBeVisible();
+      await expect(open(device)).toBeHidden();
+      await expect(device.getByRole("button", { name: "Open safari-console.png" })).toBeVisible();
+    }
+    expect(kept(state, bot.id)).toHaveLength(3);
+    await page.reload();
+    await expect(page.getByRole("img", { name: "safari-pay.png. Removed by you" })).toBeVisible();
   });
 });

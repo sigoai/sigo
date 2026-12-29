@@ -39,6 +39,10 @@ pub trait BotExistsPort: Send + Sync {
 /// Authorization capability used by the generated `ModelAccessService` implementation.
 pub trait WorkbenchCall: RpcCapability + Sync {}
 
+/// Whether the adapter of a coding plan gives images to its model, with the CLI version that was
+/// detected (ADR-0124).
+pub type CliSeesImages = fn(adapter: &str, version: Option<[u32; 3]>) -> bool;
+
 /// Construction-time configuration for the Model Access service.
 #[derive(Clone)]
 pub struct Config {
@@ -46,15 +50,22 @@ pub struct Config {
     pub environment_id: EnvironmentId,
     pub tasks: TaskTracker,
     pub clock: Arc<dyn Clock>,
+    pub cli_sees_images: CliSeesImages,
 }
 
 impl Config {
-    pub fn new(environment_id: EnvironmentId, state_dir: PathBuf, tasks: TaskTracker) -> Self {
+    pub fn new(
+        environment_id: EnvironmentId,
+        state_dir: PathBuf,
+        tasks: TaskTracker,
+        cli_sees_images: CliSeesImages,
+    ) -> Self {
         Self {
             state_dir,
             environment_id,
             tasks,
             clock: Arc::new(SystemClock),
+            cli_sees_images,
         }
     }
 

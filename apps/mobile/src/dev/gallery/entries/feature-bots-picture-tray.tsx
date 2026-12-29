@@ -58,7 +58,7 @@ const STATES: Readonly<Record<string, Sample>> = {
   },
   attachedCannotSee: {
     items: [pay, log()],
-    sight: <CannotSeeImages botName="Iris" onChangeModel={noop} />,
+    sight: <CannotSeeImages place="field" botName="Iris" onChangeModel={noop} />,
   },
   away: { items: [pay, log("uploading")], draft: "The console says this too", live: false },
 };

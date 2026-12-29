@@ -7,6 +7,7 @@ use super::{
     bot_item_to_json, builtin_tool_specs, execute_builtin_tool, render_compaction_mirror_section,
     tool_effect_for_name, tools,
 };
+use crate::attachments::Sight;
 use crate::foreman;
 use crate::{ConversationKind, OutsideAccess};
 use serde::Deserialize;
@@ -768,6 +769,7 @@ impl TurnEngine {
                 tool_call_id: tm.tool_call_id,
                 attachments: tm.attachments,
                 skipped_attachments: tm.skipped_attachments,
+                sight: Sight::Blind,
             });
         }
 

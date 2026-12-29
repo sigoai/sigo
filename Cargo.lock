@@ -3370,6 +3370,7 @@ checksum = "28d567dcbaf0049cb8ac2608a76cd95ff9e4412e1899d389ee400918ca7537f5"
 name = "sigo"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "flate2",
  "image",
  "libmimalloc-sys",
@@ -3377,6 +3378,7 @@ dependencies = [
  "proptest",
  "prost",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",

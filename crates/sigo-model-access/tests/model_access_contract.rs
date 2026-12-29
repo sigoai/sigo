@@ -194,6 +194,7 @@ impl Fixture {
             EnvironmentId::try_from("env-contract".to_owned()).unwrap(),
             dir.clone(),
             TaskTracker::new(),
+            |adapter, version| adapter == "claude-agent-sdk" && version == Some([2, 1, 358]),
         )
         .with_clock(Arc::<FakeClock>::clone(&clock));
         let stats = Arc::new(ActivityStats::new());

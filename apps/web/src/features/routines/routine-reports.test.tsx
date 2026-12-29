@@ -53,11 +53,12 @@ test("Main links just the report first line in time order, skipping quiet hits",
       taskCards={null}
       conversation={createBotConversationStore(iris.id)}
       environmentId={iris.environmentId}
-      reach={{ target: homeTasks().target, online: true }}
+      reach={{ target: homeTasks().target, online: true, computerName: "Mac mini" }}
       hasEarlierMessages={false}
       loadingEarlier={false}
       onLoadEarlier={vi.fn()}
       onOpenOutside={vi.fn()}
+      onChangeModel={vi.fn()}
     />,
   );
   const row = screen.getByRole("button", { name: /Digest.*Two changes/ });

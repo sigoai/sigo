@@ -14,6 +14,7 @@ export const GALLERY_REACH: AttachmentReach = {
     rpc: createFakeRpcClient(() => Promise.reject(new Error("The Gallery has no computer."))),
   },
   online: true,
+  computerName: "Cloud computer",
 };
 
 export const GALLERY_MESSAGE = { botId: "iris", conversationId: "iris" };
@@ -121,6 +122,7 @@ interface SampleMessage {
   readonly text: string;
   readonly attachments: readonly BotAttachment[];
   readonly via?: string;
+  readonly cannotSee?: true;
   readonly skippedAttachments?: readonly SkippedAttachment[];
 }
 
@@ -152,6 +154,30 @@ export const SAMPLE_MESSAGES: readonly SampleMessage[] = [
     skippedAttachments: skipped,
   },
   { state: "viaLark", title: "From a chat app", text: ASK, attachments: pay, via: "Lark" },
+  {
+    state: "cannotSee",
+    title: "The model cannot see",
+    text: ASK,
+    attachments: pay,
+    cannotSee: true,
+  },
+];
+
+const gone = (state: string, title: string, reason: "by_owner" | "no_room" | "not_moved") =>
+  ({
+    state,
+    title,
+    text: ASK,
+    attachments: [
+      { ...picture(state, "safari-pay.png", "page"), bytes: { state: "removed", reason } },
+    ],
+  }) satisfies SampleMessage;
+
+/** The bytes are gone, and the record says why. */
+export const GONE_MESSAGES: readonly SampleMessage[] = [
+  gone("removedByYou", "Removed by the owner", "by_owner"),
+  gone("removedForRoom", "Removed for newer ones", "no_room"),
+  gone("notMoved", "Left behind by a move", "not_moved"),
 ];
 
 export const TEN_PICTURES: SampleMessage = {

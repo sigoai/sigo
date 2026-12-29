@@ -2,6 +2,7 @@ import { isAttachmentGone } from "@sigo/bots/client";
 import {
   botReplyText,
   formatBotRelativeTime,
+  lastPictureMessage,
   type BotDecisionCardView,
   type BotDecisionAnswer,
   type BotMessageInput,
@@ -22,6 +23,7 @@ import { BotMarkdown } from "../ui/patterns/chat-thread/ChatMarkdown.tsx";
 import {
   BotAttachments,
   BotAttachmentsProvider,
+  BotMessageSight,
   BotSkippedAttachments,
 } from "./bot-attachments.tsx";
 import { BotOwnerMessage } from "./bot-chat-timeline.tsx";
@@ -81,6 +83,7 @@ export function BotRoutineConversation({
   const [notSent, setNotSent] = useState("");
   const active = transcript.data?.activeTurn;
   const items = transcript.data?.items ?? [];
+  const withPicture = lastPictureMessage(items);
   const thread = cards.filter(
     (card) => card.botId === bot.id && card.conversationId === conversationId,
   );
@@ -127,7 +130,12 @@ export function BotRoutineConversation({
     );
   }
   return (
-    <BotAttachmentsProvider target={target} live={online}>
+    <BotAttachmentsProvider
+      target={target}
+      live={online}
+      botName={bot.name}
+      computerName={computer}
+    >
       <View className="flex-1 bg-surface-grouped">
         <ScrollView
           contentInsetAdjustmentBehavior="automatic"
@@ -157,7 +165,16 @@ export function BotRoutineConversation({
           {items.map((item) => {
             if (item.kind === "user_message")
               return item.turnId === hit.turnId && !item.steered && !item.replyToCardId ? null : (
-                <BotOwnerMessage key={item.id} item={item} botName={bot.name} />
+                <BotOwnerMessage
+                  key={item.id}
+                  item={item}
+                  botName={bot.name}
+                  sight={
+                    item.id === withPicture && (
+                      <BotMessageSight botId={bot.id} onChangeModel={onChangeModel} />
+                    )
+                  }
+                />
               );
             if (item.kind === "assistant_message")
               return (

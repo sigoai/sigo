@@ -1,5 +1,7 @@
 import {
   attachmentParts,
+  PICTURE_NOT_REMOVED,
+  removePictureQuestion,
   type BotAttachment,
   type BotAttachmentData,
   type BotPicture,
@@ -8,12 +10,22 @@ import {
   botMutationPolicy,
   readBotAttachmentOnce,
   useBotPicture,
+  useRemoveBotAttachment,
   type AttachmentPlace,
 } from "@sigo/bots/headless";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Button,
+  COMPACT_CONFIRM_CLASS,
   FileRow,
   MessagePictures,
   PictureTile,
@@ -27,6 +39,7 @@ import { useNear } from "../../ui/lib/use-near.ts";
 export interface AttachmentReach {
   readonly target: AttachmentPlace["target"];
   readonly online: boolean;
+  readonly computerName: string;
 }
 
 /** Its bytes come from other people, so it is saved without a type that could open it. */
@@ -40,17 +53,21 @@ export function MessageAttachments({
   message: { botId, conversationId },
   attachments,
   side,
+  botName,
 }: {
   readonly reach: AttachmentReach;
   readonly message: Pick<AttachmentPlace, "botId" | "conversationId">;
   readonly attachments: readonly BotAttachment[] | undefined;
   readonly side: MessageSide;
+  readonly botName: string;
 }) {
   const [openId, setOpenId] = useState<string>();
   const { pictures, files } = attachmentParts(attachments);
   const place = { target: reach.target, botId, conversationId };
-  const position = pictures.findIndex(({ id }) => id === openId);
-  const open = pictures[position];
+  // One that is removed while it is open closes.
+  const shown = pictures.filter(({ bytes }) => bytes.state === "kept");
+  const position = shown.findIndex(({ id }) => id === openId);
+  const open = shown[position];
   return (
     <>
       {pictures.length > 0 && (
@@ -76,10 +93,13 @@ export function MessageAttachments({
           online={reach.online}
           picture={open}
           position={position}
-          count={pictures.length}
-          onStep={(by) =>
-            setOpenId(pictures[(position + by + pictures.length) % pictures.length]?.id)
-          }
+          count={shown.length}
+          question={removePictureQuestion({
+            botName,
+            computerName: reach.computerName,
+            own: side === "end",
+          })}
+          onStep={(by) => setOpenId(shown[(position + by + shown.length) % shown.length]?.id)}
           onClose={() => setOpenId(undefined)}
         />
       )}
@@ -110,6 +130,7 @@ function OpenPicture({
   place,
   online,
   picture,
+  question,
   ...viewer
 }: {
   readonly place: AttachmentPlace;
@@ -117,20 +138,91 @@ function OpenPicture({
   readonly picture: BotPicture;
   readonly position: number;
   readonly count: number;
+  readonly question: ReturnType<typeof removePictureQuestion>;
   readonly onStep: (by: 1 | -1) => void;
   readonly onClose: () => void;
 }) {
   const original = useBotPicture(place, picture, "original", online);
   const preview = useBotPicture(place, picture, "preview", online);
+  const [asking, setAsking] = useState(false);
   return (
-    <PictureViewer
-      {...viewer}
-      picture={picture}
-      original={original}
-      preview={preview.data}
-      online={online}
-      onSave={(data) => save(picture, data)}
-    />
+    <>
+      <PictureViewer
+        {...viewer}
+        picture={picture}
+        original={original}
+        preview={preview.data}
+        online={online}
+        onSave={(data) => save(picture, data)}
+        onRemove={() => setAsking(true)}
+      />
+      {asking && (
+        <RemovePicture
+          place={place}
+          pictureId={picture.id}
+          question={question}
+          online={online}
+          onRemoved={viewer.onClose}
+          onClose={() => setAsking(false)}
+        />
+      )}
+    </>
+  );
+}
+
+/** Asked once, because the bytes are gone for good (rule D10). */
+function RemovePicture({
+  place,
+  pictureId,
+  question,
+  online,
+  onRemoved,
+  onClose,
+}: {
+  readonly place: AttachmentPlace;
+  readonly pictureId: string;
+  readonly question: ReturnType<typeof removePictureQuestion>;
+  readonly online: boolean;
+  readonly onRemoved: () => void;
+  readonly onClose: () => void;
+}) {
+  const { pending, failed, remove } = useRemoveBotAttachment(place, pictureId, onRemoved);
+  return (
+    <AlertDialog open onOpenChange={(open) => !open && !pending && onClose()}>
+      <AlertDialogContent
+        data-slot="remove-picture-dialog"
+        className={COMPACT_CONFIRM_CLASS.content}
+      >
+        <AlertDialogHeader className={COMPACT_CONFIRM_CLASS.header}>
+          <AlertDialogTitle className={COMPACT_CONFIRM_CLASS.title}>
+            {question.title}
+          </AlertDialogTitle>
+          <AlertDialogDescription className={COMPACT_CONFIRM_CLASS.description}>
+            {question.body}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {failed && (
+          <p role="alert" className="m-0 text-body leading-5 text-danger">
+            {PICTURE_NOT_REMOVED}
+          </p>
+        )}
+        <AlertDialogFooter className={COMPACT_CONFIRM_CLASS.footer}>
+          <AlertDialogCancel disabled={pending} className="bg-fill-strong font-medium">
+            Cancel
+          </AlertDialogCancel>
+          <Button
+            type="button"
+            variant="destructive"
+            className="font-semibold"
+            disabled={!online}
+            loading={pending}
+            onClick={remove}
+          >
+            {pending ? "Removing…" : failed ? "Try again" : "Remove"}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 

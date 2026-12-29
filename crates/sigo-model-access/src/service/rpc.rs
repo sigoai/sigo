@@ -74,6 +74,7 @@ where
                 .into_iter()
                 .map(Into::into)
                 .collect(),
+            bot_sees_images: result.bot_sees_images,
         })
     }
 

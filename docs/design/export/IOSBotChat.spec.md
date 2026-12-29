@@ -50,11 +50,13 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, state=viaTelegram | android | partial | 0 |
 | platform=ios, state=longText / outsideText / agentAsks / agentGuardrail / agentTerminal / paused / asleep / outOfTime / tasksEmpty / settings / settingsFix / knowledge / limits / rules | ios | partial | 0 |
 | platform=android, state=longText / outsideText / agentAsks / agentGuardrail / agentTerminal / paused / asleep / outOfTime / tasksEmpty / settings / settingsFix / knowledge / limits / rules | android | partial | 0 |
-| platform=ios, state=picture / pictures / picturesTen / pictureOpen / file / skipped / viaLark | ios | partial | 1 |
-| platform=ios, state=pictureRemove / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / awayPictures | ios | not-started | 0 |
+| platform=ios, state=picture / pictures / picturesTen / pictureOpen / file / skipped / viaLark / cannotSee | ios | partial | 0 |
+| platform=ios, state=onItsWay / awayPictures | ios | not-started | 0 |
+| platform=ios, state=pictureRemove / removedByYou / removedForRoom / notMoved | ios | partial | 1 |
 | platform=ios, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus | ios | partial | 3 |
-| platform=android, state=picture / pictures / picturesTen / pictureOpen / file / skipped / viaLark | android | partial | 1 |
-| platform=android, state=pictureRemove / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / awayPictures | android | not-started | 0 |
+| platform=android, state=picture / pictures / picturesTen / pictureOpen / file / skipped / viaLark / cannotSee | android | partial | 0 |
+| platform=android, state=onItsWay / awayPictures | android | not-started | 0 |
+| platform=android, state=pictureRemove / removedByYou / removedForRoom / notMoved | android | partial | 1 |
 | platform=android, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus | android | partial | 3 |
 | platform=ios, state=task | ios | partial | 0 |
 | platform=ios, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / mention | ios | not-started | 0 |
@@ -290,20 +292,20 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=skipped | light | `IOSBotChat/platform-ios__state-skipped.light.png` |
 | platform=ios, state=viaLark | dark | `IOSBotChat/platform-ios__state-viaLark.dark.png` |
 | platform=ios, state=viaLark | light | `IOSBotChat/platform-ios__state-viaLark.light.png` |
-| platform=ios, state=pictureRemove | dark | `IOSBotChat/platform-ios__state-pictureRemove.dark.png` |
-| platform=ios, state=pictureRemove | light | `IOSBotChat/platform-ios__state-pictureRemove.light.png` |
 | platform=ios, state=cannotSee | dark | `IOSBotChat/platform-ios__state-cannotSee.dark.png` |
 | platform=ios, state=cannotSee | light | `IOSBotChat/platform-ios__state-cannotSee.light.png` |
 | platform=ios, state=onItsWay | dark | `IOSBotChat/platform-ios__state-onItsWay.dark.png` |
 | platform=ios, state=onItsWay | light | `IOSBotChat/platform-ios__state-onItsWay.light.png` |
+| platform=ios, state=awayPictures | dark | `IOSBotChat/platform-ios__state-awayPictures.dark.png` |
+| platform=ios, state=awayPictures | light | `IOSBotChat/platform-ios__state-awayPictures.light.png` |
+| platform=ios, state=pictureRemove | dark | `IOSBotChat/platform-ios__state-pictureRemove.dark.png` |
+| platform=ios, state=pictureRemove | light | `IOSBotChat/platform-ios__state-pictureRemove.light.png` |
 | platform=ios, state=removedByYou | dark | `IOSBotChat/platform-ios__state-removedByYou.dark.png` |
 | platform=ios, state=removedByYou | light | `IOSBotChat/platform-ios__state-removedByYou.light.png` |
 | platform=ios, state=removedForRoom | dark | `IOSBotChat/platform-ios__state-removedForRoom.dark.png` |
 | platform=ios, state=removedForRoom | light | `IOSBotChat/platform-ios__state-removedForRoom.light.png` |
 | platform=ios, state=notMoved | dark | `IOSBotChat/platform-ios__state-notMoved.dark.png` |
 | platform=ios, state=notMoved | light | `IOSBotChat/platform-ios__state-notMoved.light.png` |
-| platform=ios, state=awayPictures | dark | `IOSBotChat/platform-ios__state-awayPictures.dark.png` |
-| platform=ios, state=awayPictures | light | `IOSBotChat/platform-ios__state-awayPictures.light.png` |
 | platform=ios, state=attached | dark | `IOSBotChat/platform-ios__state-attached.dark.png` |
 | platform=ios, state=attached | light | `IOSBotChat/platform-ios__state-attached.light.png` |
 | platform=ios, state=uploading | dark | `IOSBotChat/platform-ios__state-uploading.dark.png` |
@@ -336,20 +338,20 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=android, state=skipped | light | `IOSBotChat/platform-android__state-skipped.light.png` |
 | platform=android, state=viaLark | dark | `IOSBotChat/platform-android__state-viaLark.dark.png` |
 | platform=android, state=viaLark | light | `IOSBotChat/platform-android__state-viaLark.light.png` |
-| platform=android, state=pictureRemove | dark | `IOSBotChat/platform-android__state-pictureRemove.dark.png` |
-| platform=android, state=pictureRemove | light | `IOSBotChat/platform-android__state-pictureRemove.light.png` |
 | platform=android, state=cannotSee | dark | `IOSBotChat/platform-android__state-cannotSee.dark.png` |
 | platform=android, state=cannotSee | light | `IOSBotChat/platform-android__state-cannotSee.light.png` |
 | platform=android, state=onItsWay | dark | `IOSBotChat/platform-android__state-onItsWay.dark.png` |
 | platform=android, state=onItsWay | light | `IOSBotChat/platform-android__state-onItsWay.light.png` |
+| platform=android, state=awayPictures | dark | `IOSBotChat/platform-android__state-awayPictures.dark.png` |
+| platform=android, state=awayPictures | light | `IOSBotChat/platform-android__state-awayPictures.light.png` |
+| platform=android, state=pictureRemove | dark | `IOSBotChat/platform-android__state-pictureRemove.dark.png` |
+| platform=android, state=pictureRemove | light | `IOSBotChat/platform-android__state-pictureRemove.light.png` |
 | platform=android, state=removedByYou | dark | `IOSBotChat/platform-android__state-removedByYou.dark.png` |
 | platform=android, state=removedByYou | light | `IOSBotChat/platform-android__state-removedByYou.light.png` |
 | platform=android, state=removedForRoom | dark | `IOSBotChat/platform-android__state-removedForRoom.dark.png` |
 | platform=android, state=removedForRoom | light | `IOSBotChat/platform-android__state-removedForRoom.light.png` |
 | platform=android, state=notMoved | dark | `IOSBotChat/platform-android__state-notMoved.dark.png` |
 | platform=android, state=notMoved | light | `IOSBotChat/platform-android__state-notMoved.light.png` |
-| platform=android, state=awayPictures | dark | `IOSBotChat/platform-android__state-awayPictures.dark.png` |
-| platform=android, state=awayPictures | light | `IOSBotChat/platform-android__state-awayPictures.light.png` |
 | platform=android, state=attached | dark | `IOSBotChat/platform-android__state-attached.dark.png` |
 | platform=android, state=attached | light | `IOSBotChat/platform-android__state-attached.light.png` |
 | platform=android, state=uploading | dark | `IOSBotChat/platform-android__state-uploading.dark.png` |

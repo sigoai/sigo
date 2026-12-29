@@ -1,5 +1,10 @@
 import { isAttachmentGone } from "@sigo/bots/client";
-import type { BotDecisionAnswer, BotDecisionCardView, BotMessageInput } from "@sigo/bots/contract";
+import {
+  lastPictureMessage,
+  type BotDecisionAnswer,
+  type BotDecisionCardView,
+  type BotMessageInput,
+} from "@sigo/bots/contract";
 import { useRoutineConversation } from "@sigo/bots/headless";
 import { clockTime, dayLabel } from "@sigo/routines/headless";
 import type { SkillSummary } from "@sigo/skills/contract";
@@ -16,6 +21,7 @@ import { BotMessageImagesArea, messageFieldImages } from "../bots/bot-message-im
 import { BotReplyBody } from "../bots/bot-reply-body.tsx";
 import { BotTimeline } from "../bots/bot-timeline.tsx";
 import { BotUserMessage } from "../bots/bot-user-message.tsx";
+import { MessageSight } from "../bots/message-sight.tsx";
 import type { MessageOutcome } from "../bots/use-message-images.ts";
 import type { OpenRoutine } from "./routine-detail.tsx";
 
@@ -82,6 +88,8 @@ export function RoutineConversation({
       />
     );
   const items = transcript.data?.items ?? [];
+  const withPicture = lastPictureMessage(items);
+  const reach = { target, online, computerName };
   const thread = cards.filter(
     (card) => card.botId === bot.id && card.conversationId === conversationId,
   );
@@ -137,7 +145,7 @@ export function RoutineConversation({
               if (item.kind === "assistant_message")
                 return (
                   <div key={item.id} data-slot="bot-assistant-message">
-                    <BotReplyBody item={item} botName={bot.name} reach={{ target, online }} />
+                    <BotReplyBody item={item} botName={bot.name} reach={reach} />
                   </div>
                 );
               if (item.kind === "decision_card") {
@@ -159,7 +167,12 @@ export function RoutineConversation({
                     key={item.id}
                     item={item}
                     botName={bot.name}
-                    reach={{ target, online }}
+                    reach={reach}
+                    sight={
+                      item.id === withPicture && (
+                        <MessageSight reach={reach} bot={bot} onChangeModel={onChangeModel} />
+                      )
+                    }
                   />
                 );
               return null;

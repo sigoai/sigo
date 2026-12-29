@@ -200,19 +200,24 @@ export function BotSight({
 }) {
   const sees = useBotSeesImages(target.environmentKey, target.rpc, botId, live);
   return sees === false ? (
-    <CannotSeeImages botName={botName} onChangeModel={onChangeModel} />
+    <CannotSeeImages place="field" botName={botName} onChangeModel={onChangeModel} />
   ) : null;
 }
 
+/** Helper text with the way out: under a message, and above the field before one is sent. */
 export function CannotSeeImages({
+  place,
   botName,
   onChangeModel,
 }: {
+  readonly place: "message" | "field";
   readonly botName: string;
   readonly onChangeModel: () => void;
 }) {
   return (
-    <View className="flex-row items-center gap-[2px] pl-[18px] pr-[2px] pt-[6px]">
+    <View
+      className={`flex-row items-center gap-[2px] pr-[2px] ${place === "field" ? "pl-[18px] pt-[6px]" : "justify-end pl-[16px]"}`}
+    >
       <Text accessibilityLiveRegion="polite" className="shrink text-label text-fg-muted">
         {cannotSeeImages(botName)}
       </Text>

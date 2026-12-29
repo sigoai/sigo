@@ -60,8 +60,7 @@ impl BotsServiceState {
         };
         let attachment = self
             .core
-            .attachments
-            .stage(&bot, &conversation, staged, self.core.now_ms())
+            .stage_attachment(&bot, &conversation, staged)
             .await
             .map_err(trailer)?;
         Ok(wire::PutBotAttachmentResponse {
@@ -115,7 +114,9 @@ impl BotsServiceState {
         let Some(item) = removed.map_err(trailer)? else {
             return Ok(wire::RemoveBotAttachmentResponse::default());
         };
-        self.core.emit_conversation_item(&item);
+        self.core
+            .emit_changed_items(std::slice::from_ref(&item))
+            .await;
         let record = item.attachments.into_iter().find(|one| one.id == id);
         Ok(wire::RemoveBotAttachmentResponse {
             attachments: record.into_iter().map(Into::into).collect(),

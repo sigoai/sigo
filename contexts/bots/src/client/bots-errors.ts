@@ -1,7 +1,7 @@
 import { DOMAIN_CODES, isDaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 import { ZodError } from "zod";
 
-import { ATTACHMENT_OVER_SIZE } from "../contract.ts";
+import { ATTACHMENT_OVER_SIZE, outOfSpace } from "../contract.ts";
 import { BotConversationError } from "./bot-conversation-protocol.ts";
 
 /** Whether the Runtime refused a message because the Bot's model is not `Ready` (ADR-0057). */
@@ -55,7 +55,7 @@ export function attachmentTrouble(error: unknown, computerName: string): Attachm
     case DOMAIN_CODES.ATTACHMENT_NOT_READABLE:
       return { text: "This could not be opened. Choose another one.", again: false };
     case DOMAIN_CODES.ATTACHMENT_NO_ROOM:
-      return { text: `${computerName} is out of space.`, again: true };
+      return { text: outOfSpace(computerName), again: true };
     default:
       return { text: "Not added.", again: true };
   }

@@ -384,9 +384,9 @@ impl ModelAccessPort for CliModelAccess {
                 adapter: adapter.to_owned(),
                 cli_kind: cli_kind.to_owned(),
                 executable_path: self.executable.to_string_lossy().into_owned(),
-                cli_version: Some(cli_version),
                 model_id: model_id.parse().unwrap(),
                 effort: None,
+                sees_images: sigo_bots::cli_sees_images(adapter, Some(cli_version)),
             })
         })
     }

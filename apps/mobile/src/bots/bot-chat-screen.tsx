@@ -248,8 +248,10 @@ export function BotChatScreen({
           <BotChatTimeline
             scroll={{ list, timeline, scrollProps }}
             conversation={conv}
+            computerName={environmentName}
             items={botTimelineItems(state.items, cardsById, activeTurn?.turnId, routines.reports)}
             onOpenRoutine={routines.openReport}
+            onChangeModel={() => home.open({ page: "model" })}
             cardsById={cardsById}
             now={now}
             active={active}
@@ -402,6 +404,7 @@ export function BotChatScreen({
           saved={conv.savedOutside}
           id={outsideId}
           offline={!live}
+          computerName={environmentName}
           now={now}
           onBack={() => setOutsideId(undefined)}
         />

@@ -4,6 +4,7 @@ import {
   attachmentParts,
   attachmentSize,
   cutAttachmentName,
+  missingBytesReason,
   pictureSize,
   skippedAttachmentLines,
   type BotAttachment,
@@ -17,6 +18,7 @@ import {
   type AttachmentPlace,
   type BotActionTarget,
 } from "@sigo/bots/headless";
+import { useBotSeesImages } from "@sigo/model-access/headless";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Image, Pressable, Text, View } from "react-native";
@@ -25,6 +27,7 @@ import { fromByteArray } from "react-native-quick-base64";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Icon, Spinner } from "../ui/index.ts";
 import { clearAttachmentFiles, shareFile } from "./attachment-files.ts";
+import { CannotSeeImages } from "./bot-picture-tray.tsx";
 import { BotPictureViewer, type OpenedPicture } from "./bot-picture-viewer.tsx";
 
 /** One picture keeps its shape within this. A tall screenshot of a phone would fill the screen otherwise. */
@@ -39,6 +42,8 @@ interface AttachmentReach {
   readonly target: BotActionTarget;
   /** The computer answers. What this device has read before is shown without it. */
   readonly live: boolean;
+  readonly botName: string;
+  readonly computerName: string;
   readonly onOpen: (opened: OpenedPicture) => void;
   /** The system shows one share sheet at a time. */
   readonly sharing: string | undefined;
@@ -57,19 +62,31 @@ function useReach(): AttachmentReach {
 export function BotAttachmentsProvider({
   target,
   live,
+  botName,
+  computerName,
   children,
 }: {
   readonly target: BotActionTarget;
   readonly live: boolean;
+  readonly botName: string;
+  readonly computerName: string;
   readonly children: ReactNode;
 }) {
   const [opened, onOpen] = useState<OpenedPicture>();
   const [sharing, onSharing] = useState<string>();
   useEffect(clearAttachmentFiles, []);
   return (
-    <Reach value={{ target, live, onOpen, sharing, onSharing }}>
+    <Reach value={{ target, live, botName, computerName, onOpen, sharing, onSharing }}>
       {children}
-      {opened && <BotPictureViewer {...opened} live={live} onClose={() => onOpen(undefined)} />}
+      {opened && (
+        <BotPictureViewer
+          {...opened}
+          live={live}
+          botName={botName}
+          computerName={computerName}
+          onClose={() => onOpen(undefined)}
+        />
+      )}
     </Reach>
   );
 }
@@ -132,6 +149,7 @@ function AttachmentList({
                   place,
                   pictures: pictures.filter(({ bytes }) => bytes.state === "kept"),
                   first: picture.id,
+                  own: side === "end",
                 })
               }
             />
@@ -177,16 +195,20 @@ function PictureTile({
       {picture.name}
     </Text>
   );
+  const reason = missingBytesReason(picture);
   if (!data && (!live || picture.bytes.state !== "kept"))
     return (
       <View
         accessible
         accessibilityRole="image"
-        accessibilityLabel={picture.name}
+        accessibilityLabel={reason ? `${picture.name}. ${reason}` : picture.name}
         className={look}
         style={size}
       >
         {name}
+        {reason !== undefined && (
+          <Text className="max-w-full px-1.5 text-center text-label text-fg-muted">{reason}</Text>
+        )}
       </View>
     );
   return (
@@ -234,7 +256,8 @@ function FileRow({
   const [failed, setFailed] = useState(false);
   const saves = live && file.bytes.state === "kept";
   const busy = sharing === file.id;
-  const fact = failed ? "Not saved. Try again." : attachmentSize(file.size);
+  const reason = missingBytesReason(file);
+  const fact = reason ?? (failed ? "Not saved. Try again." : attachmentSize(file.size));
 
   async function share() {
     onSharing(file.id);
@@ -248,7 +271,7 @@ function FileRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Save ${file.name}, ${fact}`}
+      accessibilityLabel={reason ? `${file.name}. ${reason}` : `Save ${file.name}, ${fact}`}
       accessibilityState={{ disabled: !saves, busy }}
       disabled={!saves || sharing !== undefined}
       onPress={() => void share()}
@@ -278,6 +301,21 @@ function FileRow({
   );
 }
 
+/** Under the message that `lastPictureMessage` names, while the model of the Bot cannot see images. */
+export function BotMessageSight({
+  botId,
+  onChangeModel,
+}: {
+  readonly botId: string;
+  readonly onChangeModel: () => void;
+}) {
+  const { target, live, botName } = useReach();
+  const sees = useBotSeesImages(target.environmentKey, target.rpc, botId, live);
+  return sees === false ? (
+    <CannotSeeImages place="message" botName={botName} onChangeModel={onChangeModel} />
+  ) : null;
+}
+
 /** What came with a message and was not added, each as one quiet line. */
 export function BotSkippedAttachments({
   skipped,
@@ -290,13 +328,16 @@ export function BotSkippedAttachments({
   readonly chatApp?: string | undefined;
   readonly side: Side;
 }) {
-  return skippedAttachmentLines(skipped, { botName, chatApp }).map(({ name, text }, index) => (
-    <Text
-      // oxlint-disable-next-line react/no-array-index-key -- the list of a message never changes, and names repeat
-      key={index}
-      className={`max-w-[82%] text-label text-fg-muted ${side === "end" ? "mx-4 self-end text-right" : "self-start"}`}
-    >
-      {`\u2068${name}\u2069 ${text}`}
-    </Text>
-  ));
+  const { computerName } = useReach();
+  return skippedAttachmentLines(skipped, { botName, computerName, chatApp }).map(
+    ({ name, text }, index) => (
+      <Text
+        // oxlint-disable-next-line react/no-array-index-key -- the list of a message never changes, and names repeat
+        key={index}
+        className={`max-w-[82%] text-label text-fg-muted ${side === "end" ? "mx-4 self-end text-right" : "self-start"}`}
+      >
+        {`\u2068${name}\u2069 ${text}`}
+      </Text>
+    ),
+  );
 }

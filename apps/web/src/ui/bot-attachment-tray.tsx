@@ -2,12 +2,12 @@ import {
   MAX_ATTACHMENT_BYTES,
   MAX_MESSAGE_ATTACHMENTS,
   attachmentSize,
-  cannotSeeImages,
   uploadingImages,
 } from "@sigo/bots/contract";
 import { X } from "lucide-react";
 import { useState, type DragEvent, type ReactNode } from "react";
 
+import { CannotSeeImages } from "./cannot-see-images.tsx";
 import { FileImage } from "./chat-composer-images.tsx";
 import { cn } from "./lib/utils.ts";
 import type { ComposerImage } from "./use-composer-images.ts";
@@ -45,7 +45,8 @@ export function BotAttachmentTray({
   onRetry,
 }: BotAttachmentTrayProps) {
   const uploading = online ? images.filter(({ state }) => state === "uploading").length : 0;
-  const note = (!waiting && problem) || (uploading > 0 ? uploadingImages(uploading, waiting) : problem);
+  const note =
+    (!waiting && problem) || (uploading > 0 ? uploadingImages(uploading, waiting) : problem);
   if (images.length === 0 && !note) return null;
   return (
     <div data-slot="bot-attachment-tray" className="flex-none px-3 pt-3">
@@ -74,10 +75,7 @@ export function BotAttachmentTray({
           role="status"
           className="m-0 flex items-center gap-2 px-0.5 pt-2 text-label text-fg-muted"
         >
-          <span>{cannotSeeImages(blind.botName)}</span>
-          <button type="button" onClick={blind.onChangeModel} className={SMALL_BUTTON}>
-            Change model
-          </button>
+          <CannotSeeImages {...blind} />
         </p>
       )}
     </div>

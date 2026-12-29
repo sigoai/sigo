@@ -83,27 +83,6 @@ const attachment = (id: string) => ({
     bytes: { case: "kept", value: {} },
   },
 });
-const overview = (provider: string, modelId: string) => ({
-  environmentId: "env-mac",
-  credentials: [
-    {
-      id: "cred_1",
-      environmentId: "env-mac",
-      provider,
-      mode: "byok_api",
-      keyLast4: "4f2a",
-      status: "ok",
-      createdAt: 1,
-      updatedAt: 1,
-    },
-  ],
-  botModel: {
-    botId: "iris",
-    brain: { mode: "byok_api", provider, modelId, credentialId: "cred_1" },
-    updatedAt: 1,
-  },
-});
-
 /** The chat with Iris on a computer where `put` answers each upload by its name. */
 function open({
   put = (name) => attachment(name),
@@ -128,9 +107,7 @@ function open({
       return { attachments: [] };
     }
     if (method === "GetOverview")
-      return sees
-        ? overview("anthropic", "claude-sonnet-4-6")
-        : overview("deepseek", "deepseek-chat");
+      return { environmentId: "env-mac", credentials: [], botSeesImages: sees };
     return new Promise(() => undefined);
   });
   const base = botConversation();

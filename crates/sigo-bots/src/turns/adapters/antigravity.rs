@@ -5,6 +5,8 @@ use sigo_types::id::{CliSessionId, ModelId};
 use super::is_default_model_placeholder;
 
 pub(super) const MINIMUM_ISOLATED_VERSION: Option<[u32; 3]> = None;
+/// It cannot see: no way to give it a picture was found.
+pub(super) const MINIMUM_SEEING_VERSION: Option<[u32; 3]> = None;
 
 pub(super) fn unexpected_tool(event: &serde_json::Value) -> bool {
     let step = &event["step_update"];

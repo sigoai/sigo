@@ -1,5 +1,6 @@
 mod parked;
 mod summary;
+use crate::attachments::PicturesSeen;
 use sigo_types::sync::MutexExt;
 
 use super::http_tools::{name_calls, reason_not_to_run};
@@ -9,7 +10,7 @@ use super::{
     ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent, ResolvedBrainTarget,
     ToolCallFlow, ToolRunError, TurnContextError, TurnEngine, TurnMcpToolExecutor, TurnRecord,
     TurnReply, UnixMs, WAKE_TURN_KIND, compaction_trigger_tokens, compute_cli_cursor_prefix_hash,
-    estimate_tokens, invoke_brain_provider, io, is_session_resume_failure, mpsc,
+    estimate_tokens, invoke_brain_provider, io, is_session_resume_failure, mpsc, request_images,
     tool_effect_for_name, wait_at_barrier,
 };
 use crate::turn_machine::{
@@ -189,37 +190,26 @@ impl TurnEngine {
     async fn save_step_cursor(
         &self,
         turn: &TurnRecord,
-        target: &ResolvedBrainTarget,
-        cli_session_id: Option<CliSessionId>,
-        compaction_epoch: u32,
+        session: Option<FinishedCliSession<'_>>,
         system_prompt: &str,
         messages: &[BrainMessage],
     ) {
-        if let (
-            ResolvedBrainTarget::SubscriptionCli {
-                adapter, model_id, ..
-            },
-            Some(sid),
-        ) = (target, cli_session_id)
-            && !sid.as_str().is_empty()
-        {
-            let prefix_hash =
-                compute_cli_cursor_prefix_hash(adapter, model_id, system_prompt, messages);
-            let _ = self
-                .core
-                .turn_store
-                .upsert_cli_cursor(CliCursorRecord {
-                    bot_id: turn.bot_id.clone(),
-                    conversation_id: turn.conversation_id.clone(),
-                    adapter: adapter.clone(),
-                    compaction_epoch,
-                    cli_session_id: sid,
-                    synced_message_count: u32::try_from(messages.len()).unwrap_or(u32::MAX),
-                    prefix_hash,
-                    updated_at: self.core.now_ms(),
-                })
-                .await;
-        }
+        let Some(session) = session else {
+            return;
+        };
+        let (adapter, model_id) = (session.adapter, session.model_id);
+        let cursor = CliCursorRecord {
+            bot_id: turn.bot_id.clone(),
+            conversation_id: turn.conversation_id.clone(),
+            adapter: adapter.to_owned(),
+            compaction_epoch: session.compaction_epoch,
+            cli_session_id: session.cli_session_id,
+            synced_message_count: u32::try_from(messages.len()).unwrap_or(u32::MAX),
+            prefix_hash: compute_cli_cursor_prefix_hash(adapter, model_id, system_prompt, messages),
+            updated_at: self.core.now_ms(),
+        };
+        let store = &self.core.turn_store;
+        let _ = store.upsert_cli_cursor(cursor, session.pictures).await;
     }
 
     /// Runs a turn until it ends or waits for a person, then lets a wake-up that waited for it in.
@@ -348,10 +338,11 @@ impl TurnEngine {
                     return;
                 }
             };
+            let pictures = self.core.attachments.pictures_seen();
             let prepared = async {
                 let turn = self.turn_progress(&turn_id).await?;
                 let prompt = self
-                    .prepare_turn_prompt(&bot_id, conversation, kind, &turn, step_index == 1)
+                    .prepare_turn_prompt(&target, conversation, kind, &turn, step_index == 1)
                     .await?;
                 Ok::<_, TurnContextError>((turn, prompt))
             };
@@ -370,6 +361,7 @@ impl TurnEngine {
                 }
             };
 
+            let session = |id| finished_session(&target, id, epoch, pictures.clone());
             let run_parked = Arc::new(AsyncMutex::new(false));
             let mcp_executor: Option<Arc<dyn McpToolExecutor>> =
                 if matches!(target, ResolvedBrainTarget::SubscriptionCli { .. }) {
@@ -421,9 +413,7 @@ impl TurnEngine {
                 if let ProviderStepOutcome::Completed { cli_session_id, .. } = step_outcome {
                     self.save_step_cursor(
                         &initial_turn,
-                        &target,
-                        cli_session_id,
-                        epoch,
+                        session(cli_session_id),
                         &system_prompt,
                         &messages,
                     )
@@ -492,8 +482,7 @@ impl TurnEngine {
                         if !answers {
                             final_reply.clear();
                         }
-                        let cursor_update =
-                            finished_session(&target, cli_session_id.filter(|_| answers), epoch);
+                        let cursor_update = session(cli_session_id.filter(|_| answers));
                         self.finish_done(
                             &bot_id,
                             &turn_id,
@@ -508,9 +497,7 @@ impl TurnEngine {
 
                     self.save_step_cursor(
                         &initial_turn,
-                        &target,
-                        cli_session_id,
-                        epoch,
+                        session(cli_session_id),
                         &system_prompt,
                         &messages,
                     )
@@ -641,16 +628,18 @@ impl TurnEngine {
 
     async fn prepare_turn_prompt(
         &self,
-        bot_id: &BotId,
+        target: &ResolvedBrainTarget,
         conversation: &sigo_types::id::ConversationId,
         kind: crate::ConversationKind,
         turn: &TurnRecord,
         first_step: bool,
     ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
-        let turn_id = &turn.id;
+        let (bot_id, turn_id) = (&turn.bot_id, &turn.id);
+        let images = &self.core.attachments;
         let (mut system_prompt, mut messages, mut epoch) = self
             .build_turn_prompt(bot_id, conversation, kind, turn_id)
             .await?;
+        request_images::choose(images, bot_id, target, &mut messages).await;
         // Automatic context compaction if transcript exceeds budget; rebuild prompt and
         // compaction epoch immediately so stale CLI session cursors are invalidated.
         if first_step {
@@ -666,7 +655,7 @@ impl TurnEngine {
                 estimate_tokens(&system_prompt)
                     + messages
                         .iter()
-                        .map(|m| estimate_tokens(&m.announced_text()))
+                        .map(request_images::estimate_message_tokens)
                         .sum::<usize>()
             });
             if tokens > budget {
@@ -678,6 +667,7 @@ impl TurnEngine {
                         (system_prompt, messages, epoch) = self
                             .build_turn_prompt(bot_id, conversation, kind, turn_id)
                             .await?;
+                        request_images::choose(images, bot_id, target, &mut messages).await;
                     }
                     Err(err @ TurnContextError::Limit(_)) => return Err(err),
                     Err(err) => tracing::warn!(%err,"Skipped automatic compaction"),
@@ -932,6 +922,7 @@ fn finished_session(
     target: &ResolvedBrainTarget,
     session: Option<CliSessionId>,
     compaction_epoch: u32,
+    pictures: PicturesSeen,
 ) -> Option<FinishedCliSession<'_>> {
     let ResolvedBrainTarget::SubscriptionCli {
         adapter, model_id, ..
@@ -941,10 +932,12 @@ fn finished_session(
     };
     let cli_session_id = session.filter(|session| !session.as_str().is_empty())?;
     Some(FinishedCliSession {
+        target,
         adapter,
         model_id,
         cli_session_id,
         compaction_epoch,
+        pictures,
     })
 }
 

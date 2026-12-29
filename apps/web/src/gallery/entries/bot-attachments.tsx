@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 
 import { MessageAttachments } from "../../features/bots/bot-message-attachments.tsx";
 import { BotUserMessage } from "../../features/bots/bot-user-message.tsx";
+import { CannotSeeLine } from "../../features/bots/message-sight.tsx";
 import {
   FileRow,
   MessagePictures,
@@ -17,6 +18,7 @@ import { GalleryState } from "../gallery-frame.tsx";
 import {
   GALLERY_MESSAGE,
   GALLERY_REACH,
+  GONE_MESSAGES,
   OUTSIDE,
   PICTURES,
   SAMPLE_MESSAGES,
@@ -37,13 +39,14 @@ function Ground({ children }: { readonly children: ReactNode }) {
 }
 
 function Sample({ message }: { readonly message: (typeof SAMPLE_MESSAGES)[number] }) {
-  const { state, title, via, ...said } = message;
+  const { state, title, via, cannotSee, ...said } = message;
   return (
     <GalleryState title={title} code={`state=${state}`}>
       <Ground>
         <BotUserMessage
           botName="Iris"
           reach={GALLERY_REACH}
+          sight={cannotSee && <CannotSeeLine botName="Iris" onChangeModel={noop} />}
           item={{
             ...GALLERY_MESSAGE,
             ...said,
@@ -86,6 +89,7 @@ export const botAttachmentsEntries = {
                 message={GALLERY_MESSAGE}
                 attachments={attachments}
                 side="start"
+                botName="Iris"
               />
             </Ground>
           </GalleryState>
@@ -103,6 +107,16 @@ export const botAttachmentsEntries = {
             ))}
           </GalleryState>
         )}
+      </Pictures>
+    ),
+  },
+  "bot-attachments-gone": {
+    covers: [],
+    render: () => (
+      <Pictures>
+        {GONE_MESSAGES.map((message) => (
+          <Sample key={message.state} message={message} />
+        ))}
       </Pictures>
     ),
   },
@@ -125,6 +139,7 @@ function OpenPicture({ picture }: { readonly picture: BotPicture }) {
       online
       onStep={noop}
       onSave={noop}
+      onRemove={noop}
       onClose={noop}
     />
   );

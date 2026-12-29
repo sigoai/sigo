@@ -1,4 +1,5 @@
-import type { BotAttachment } from "@sigo/bots/contract";
+import { createBotConversationStore } from "@sigo/bots/client";
+import type { BotAttachment, BotConversationItem } from "@sigo/bots/contract";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -7,6 +8,7 @@ import type { ComponentProps } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { downloadFile } from "../../ui/lib/download-file.ts";
+import { BotChatTimeline } from "./bot-chat-timeline.tsx";
 import { BotReplyBody } from "./bot-reply-body.tsx";
 import { BotUserMessage } from "./bot-user-message.tsx";
 import { iris } from "./testing/iris.ts";
@@ -72,15 +74,27 @@ function show(
   const reply = vi.fn((_call: { readonly input: Record<string, unknown> }): unknown =>
     answer ? answer() : { data: PNG, mediaType: "image/png" },
   );
-  const reach = { target: { environmentKey: "env", rpc: createFakeRpcClient(reply) }, online };
+  const reach = {
+    target: { environmentKey: "env", rpc: createFakeRpcClient(reply) },
+    online,
+    computerName: "Mac mini",
+  };
   const queries = createTestQueryClient();
-  const message = (now: boolean) => (
+  const message = (now: boolean, change: Partial<Item> = {}) => (
     <QueryClientProvider client={queries}>
-      <BotUserMessage item={said(extra)} botName="Iris" reach={{ ...reach, online: now }} />
+      <BotUserMessage
+        item={said({ ...extra, ...change })}
+        botName="Iris"
+        reach={{ ...reach, online: now }}
+      />
     </QueryClientProvider>
   );
   const { rerender } = render(message(online));
-  return { reply, setOnline: (now: boolean) => rerender(message(now)) };
+  return {
+    reply,
+    setOnline: (now: boolean) => rerender(message(now)),
+    change: (now: Partial<Item>) => rerender(message(online, now)),
+  };
 }
 
 test("the place of a picture is there before the picture and does not change with it", async () => {
@@ -127,6 +141,73 @@ test("several pictures come in order, open in full, and the arrow keys go to the
   fireEvent.click(within(viewer).getByRole("button", { name: "Close" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await waitFor(() => expect(two).toHaveFocus());
+});
+
+test("removing a picture is asked once, and its place then says why it is empty", async () => {
+  let broken = true;
+  const one = picture("a", "one.png");
+  const shown = show(
+    { attachments: [one, picture("b", "two.png")] },
+    {
+      answer: () => {
+        if (broken) return { data: PNG, mediaType: "image/png" };
+        return { attachments: [] };
+      },
+    },
+  );
+  const removals = () => shown.reply.mock.calls.filter(([{ input }]) => "target" in input);
+  fireEvent.click(await screen.findByRole("button", { name: "Open one.png" }));
+  const viewer = await screen.findByRole("dialog", { name: "one.png" });
+  fireEvent.click(within(viewer).getByRole("button", { name: "Remove\u2026" }));
+  const question = await screen.findByRole("alertdialog", { name: "Remove this picture?" });
+  expect(question).toHaveTextContent(
+    "It is deleted from Mac mini for good, and Iris no longer sees it. Your message stays.",
+  );
+  expect(removals()).toEqual([]);
+  // A failure keeps the question, and the picture.
+  shown.reply.mockImplementationOnce(() => {
+    throw new Error("gone");
+  });
+  fireEvent.click(within(question).getByRole("button", { name: "Remove" }));
+  expect(await within(question).findByRole("alert")).toHaveTextContent(
+    "Not removed. Check the connection and try again.",
+  );
+  broken = false;
+  fireEvent.click(within(question).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  const target = { case: "one", value: { conversationId: "conv_1", attachmentId: "a" } };
+  expect(removals().map(([{ input }]) => input)).toEqual([
+    expect.objectContaining({ target }),
+    expect.objectContaining({ target }),
+  ]);
+
+  // The computer sends the message again. What this device has read is not shown any more.
+  const reads = shown.reply.mock.calls.length;
+  shown.change({
+    attachments: [
+      { ...one, bytes: { state: "removed", reason: "by_owner" } },
+      picture("b", "two.png"),
+    ],
+  });
+  expect(screen.getByRole("img", { name: "one.png. Removed by you" })).toHaveTextContent(
+    "one.pngRemoved by you",
+  );
+  expect(screen.queryByRole("button", { name: "Open one.png" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Open two.png" }));
+  const other = await screen.findByRole("dialog", { name: "two.png" });
+  expect(within(other).queryByRole("button", { name: "Next picture" })).toBeNull();
+  expect(shown.reply.mock.calls.slice(reads).map(([{ input }]) => input)).not.toContainEqual(
+    expect.objectContaining({ attachment: expect.objectContaining({ attachmentId: "a" }) }),
+  );
+});
+
+test("a file whose bytes are gone says why in the place of its size", () => {
+  const gone = { state: "removed", reason: "no_room" } as const;
+  show({ attachments: [{ ...file("f", "a.csv", "text/csv"), bytes: gone }] });
+  const row = screen.getByRole("button", { name: "a.csv. Removed to make room" });
+  expect(row).toBeDisabled();
+  expect(row).not.toHaveTextContent("1.2 MB");
 });
 
 test("an SVG and a web page are rows that are saved, never drawn and never read before", async () => {
@@ -217,7 +298,7 @@ test("a reply of the Bot carries attachments too, above its words", async () => 
     <QueryClientProvider client={createTestQueryClient()}>
       <BotReplyBody
         botName="Iris"
-        reach={{ target: { environmentKey: "env", rpc }, online: true }}
+        reach={{ target: { environmentKey: "env", rpc }, online: true, computerName: "Mac mini" }}
         item={{
           kind: "assistant_message",
           id: "item_2",
@@ -236,4 +317,57 @@ test("a reply of the Bot carries attachments too, above its words", async () => 
   expect(open.compareDocumentPosition(screen.getByText("Here it is."))).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
+});
+
+test("a model that cannot see is said once, under the last picture, until the Bot gets another model", async () => {
+  let seesImages = false;
+  const rpc = createFakeRpcClient(({ method }) =>
+    method === "GetOverview"
+      ? { botSeesImages: seesImages }
+      : { data: PNG, mediaType: "image/png" },
+  );
+  const queries = createTestQueryClient();
+  const onChangeModel = vi.fn();
+  const conversation = createBotConversationStore(iris.id);
+  const timeline = (items: readonly BotConversationItem[]) => (
+    <QueryClientProvider client={queries}>
+      <BotChatTimeline
+        timelineRef={{ current: null }}
+        items={items}
+        bot={iris}
+        cardsById={new Map()}
+        activeTurn={null}
+        taskCards={null}
+        conversation={conversation}
+        environmentId={iris.environmentId}
+        reach={{ target: { environmentKey: "env", rpc }, online: true, computerName: "Mac mini" }}
+        hasEarlierMessages={false}
+        loadingEarlier={false}
+        onLoadEarlier={vi.fn()}
+        onOpenOutside={vi.fn()}
+        onChangeModel={onChangeModel}
+      />
+    </QueryClientProvider>
+  );
+  const words = said({ id: "words", text: "Only words" });
+  const { rerender } = render(timeline([words]));
+  expect(screen.queryByText(/cannot see images/)).toBeNull();
+
+  const first = said({ id: "first", text: "First", attachments: [picture("a", "a.png")] });
+  const second = said({ id: "second", text: "Second", attachments: [picture("b", "b.png")] });
+  rerender(timeline([first, second, words]));
+  const line = await screen.findByText("Iris\u2019s model cannot see images.");
+  // After the words of the second message and before those of the third.
+  expect(screen.getByText("Second").compareDocumentPosition(line)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  expect(screen.getByText("Only words").compareDocumentPosition(line)).toBe(
+    Node.DOCUMENT_POSITION_PRECEDING,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Change model" }));
+  expect(onChangeModel).toHaveBeenCalledOnce();
+
+  seesImages = true;
+  await queries.invalidateQueries();
+  await waitFor(() => expect(screen.queryByText(/cannot see images/)).toBeNull());
 });

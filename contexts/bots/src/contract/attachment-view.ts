@@ -5,6 +5,7 @@ import {
   type BotAttachmentKind,
   type SkippedAttachment,
 } from "./attachments.ts";
+import type { BotConversationItem } from "./conversation-schemas.ts";
 
 // What a message says about what came with it, in the same words on every device (design decision 0237).
 
@@ -95,13 +96,79 @@ export function cannotSeeImages(botName: string): string {
   return `${botName}\u2019s model cannot see images.`;
 }
 
+/**
+ * The message that says `cannotSeeImages`: the last one of the owner that still has a picture. It is about the model
+ * that the Bot has now, so one line is enough, and it goes when the model changes.
+ */
+export function lastPictureMessage(items: readonly BotConversationItem[]): string | undefined {
+  return items.findLast(
+    (item) =>
+      item.kind === "user_message" &&
+      attachmentParts(item.attachments).pictures.some(({ bytes }) => bytes.state !== "removed"),
+  )?.id;
+}
+
 const VIDEO = /\.(?:3gp|avi|m4v|mkv|mov|mp4|mpe?g|webm|wmv)$/i;
 const SOUND = /\.(?:aac|amr|flac|m4a|mp3|oga|ogg|opus|wav)$/i;
+
+/** The names that Sigo gives a computer, within a sentence. Any other is the owner's. */
+const COMPUTERS: Readonly<Record<string, string>> = {
+  "This computer": "this computer",
+  "Cloud computer": "the Cloud computer",
+};
+const inSentence = (computer: string): string => COMPUTERS[computer] ?? computer;
+
+/**
+ * For `attachment_no_room`, and for the note of a chat app about what was not saved, which does not say more: a full
+ * disk is the one cause that the owner can end.
+ */
+export function outOfSpace(computerName: string): string {
+  const name = computerName === "Cloud computer" ? "The Cloud computer" : computerName;
+  return `${name} is out of space.`;
+}
+
+/** Why the bytes are not on the computer. It stands under the name, or in the place of the size of a file. */
+export function missingBytesReason({ bytes }: BotAttachment): string | undefined {
+  switch (bytes.state) {
+    case "kept":
+      return undefined;
+    case "awaited":
+      return `On its way from ${inSentence(bytes.computerName)}`;
+    case "removed":
+      return REMOVED[bytes.reason];
+  }
+}
+
+const REMOVED = {
+  by_owner: "Removed by you",
+  no_room: "Removed to make room",
+  not_moved: "Not moved",
+} as const;
+
+/** What `Remove` asks once, because the bytes are gone for good (decision 0237). */
+export function removePictureQuestion({
+  botName,
+  computerName,
+  own,
+}: {
+  readonly botName: string;
+  readonly computerName: string;
+  /** The owner wrote the message. */
+  readonly own: boolean;
+}): { readonly title: string; readonly body: string } {
+  return {
+    title: "Remove this picture?",
+    body: `It is deleted from ${inSentence(computerName)} for good, and ${botName} no longer sees it. ${own ? "Your" : "The"} message stays.`,
+  };
+}
+
+export const PICTURE_NOT_REMOVED = "Not removed. Check the connection and try again.";
 
 function skippedReason(
   { name, reason }: SkippedAttachment,
   botName: string,
   chatApp: string,
+  computerName: string,
 ): string {
   switch (reason) {
     case "not_accepted": {
@@ -119,7 +186,7 @@ function skippedReason(
     case "not_readable":
       return "It could not be opened. Send it again.";
     case "not_saved":
-      return "The computer could not save it.";
+      return outOfSpace(computerName);
   }
 }
 
@@ -128,15 +195,20 @@ export function skippedAttachmentLines(
   skipped: readonly SkippedAttachment[] | undefined,
   {
     botName,
+    computerName,
     chatApp = "The chat app",
-  }: { readonly botName: string; readonly chatApp?: string | undefined },
+  }: {
+    readonly botName: string;
+    readonly computerName: string;
+    readonly chatApp?: string | undefined;
+  },
 ): readonly SkippedAttachmentLine[] {
   const all = skipped ?? [];
   const lines = all
     .filter(({ reason }) => reason !== "too_many")
     .map((one) => ({
       name: one.name || "One attachment",
-      text: `was not added. ${skippedReason(one, botName, chatApp)}`,
+      text: `was not added. ${skippedReason(one, botName, chatApp, computerName)}`,
     }));
   const over = all.filter(({ reason }) => reason === "too_many");
   const [first] = over;
@@ -146,7 +218,7 @@ export function skippedAttachmentLines(
     ...lines,
     {
       name: `${String(over.length)} more`,
-      text: `${were} not added. ${skippedReason(first, botName, chatApp)}`,
+      text: `${were} not added. ${skippedReason(first, botName, chatApp, computerName)}`,
     },
   ];
 }

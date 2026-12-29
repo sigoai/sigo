@@ -108,7 +108,9 @@ export { useRoutineConversation } from "./use-routine-conversation.ts";
 export {
   botAttachmentQueryOptions,
   readBotAttachmentOnce,
+  useRemoveBotAttachment,
   useBotPicture,
   type AttachmentPlace,
+  type RemoveAttachment,
   type ShownPicture,
 } from "./bot-attachments.ts";

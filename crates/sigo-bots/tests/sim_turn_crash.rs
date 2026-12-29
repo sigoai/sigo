@@ -27,11 +27,11 @@ use proptest::prelude::*;
 use rusqlite::Connection;
 use serde_json::Value;
 use sigo_bots::{
-    BotDurableState, CardStatus, CliCursorState, ConnectionWait, ConnectionWaitEnd,
-    ConnectionWaitKind, ConstraintCandidate, DecisionCardState, ToolCallState, ToolCallStatus,
-    ToolEffect, ToolExecutionResultState, TurnEffect, TurnEvent, TurnStatus, apply_effect,
-    pending_intent_counts, reconcile_on_startup, sorted_cards, sorted_tool_calls, sorted_turns,
-    step,
+    Attachment, AttachmentBytes, AttachmentKind, BotDurableState, CardStatus, CliCursorState,
+    ConnectionWait, ConnectionWaitEnd, ConnectionWaitKind, ConstraintCandidate, DecisionCardState,
+    ToolCallState, ToolCallStatus, ToolEffect, ToolExecutionResultState, TurnEffect, TurnEvent,
+    TurnStatus, apply_effect, pending_intent_counts, reconcile_on_startup, sorted_cards,
+    sorted_tool_calls, sorted_turns, step,
 };
 use sigo_bots::{BotStore, InsertBotRecord, TurnStore};
 use sigo_store::ensure_private_dir;
@@ -42,6 +42,8 @@ use uuid::Uuid;
 
 const BOT_ID: &str = "bot_sim";
 const BASE_NOW: i64 = 1_760_000_000_000;
+/// Less than the second image costs, so a compaction cuts whenever two turns are done.
+const SIM_RETAINED_TOKENS: usize = 4_000;
 
 #[derive(Debug, Clone, Copy)]
 enum SimOp {
@@ -289,6 +291,39 @@ impl SimDriver {
         }
     }
 
+    /// The machine does not store Attachments. The store adds them to the item of the message.
+    fn attach_an_image(&mut self, turn: &TurnId) {
+        let Some(item) = self
+            .oracle
+            .items
+            .iter_mut()
+            .find(|item| item.turn_id.as_ref() == Some(turn) && item.kind == "user_message")
+        else {
+            return;
+        };
+        let id = format!("att_{turn}");
+        self.inspect
+            .execute(
+                "INSERT INTO bot_attachments (id, bot_id, conversation_id, item_id, position, name,
+                     media_type, size, sha256, width, height, bytes, stored_size, created_at)
+                 VALUES (?1, ?2, ?2, ?3, 0, 'a.png', 'image/png', 9, ?4, 2, 1, 'kept', 9, 1)",
+                [&id, BOT_ID, item.id.as_str(), &"0".repeat(64)],
+            )
+            .expect("attach an image");
+        item.attachments = vec![Attachment {
+            id: id.parse().unwrap(),
+            name: "a.png".to_owned(),
+            media_type: "image/png".to_owned(),
+            size: 9,
+            kind: AttachmentKind::Image {
+                width: 2,
+                height: 1,
+            },
+            bytes: AttachmentBytes::Kept,
+            quoted: false,
+        }];
+    }
+
     async fn assert_parity(&self) {
         let mut loaded = self
             .turn_store
@@ -489,6 +524,11 @@ impl SimDriver {
             .compaction_mirror
             .as_ref()
             .map(|mirror| mirror.compaction_epoch);
+        let through_before = self
+            .oracle
+            .compaction_mirror
+            .as_ref()
+            .map_or(0, |mirror| mirror.compacted_through_seq);
 
         if let TurnEffect::ExecuteTool {
             bot_id, call_id, ..
@@ -589,6 +629,17 @@ impl SimDriver {
                     .all(|cursor| cursor.compaction_epoch >= record.compaction_epoch),
                 "stale CLI cursors must be deleted atomically on epoch advance"
             );
+            let cut = items_before.iter().filter(|item| {
+                item.seq > through_before && item.seq <= record.compacted_through_seq
+            });
+            let left: Vec<_> = cut.flat_map(|item| &item.attachments).collect();
+            for one in left.iter().rev().take(20) {
+                assert!(
+                    record.summary.contains(&format!("id {}", one.id)),
+                    "an image left the context without its name: {}",
+                    record.summary
+                );
+            }
             if record
                 .constraints
                 .iter()
@@ -907,14 +958,16 @@ impl SimDriver {
                     text.clone()
                 };
                 let event = TurnEvent::SendMessage {
-                    turn_id,
+                    turn_id: turn_id.clone(),
                     operation_id,
                     display_text,
                     prompt_text: text,
                     tainted,
                     taint_source: tainted.then(|| "webhook:sim".to_owned()),
                 };
-                self.execute_event(event, crash_pick).await
+                let outcome = self.execute_event(event, crash_pick).await;
+                self.attach_an_image(&turn_id);
+                outcome
             }
             SimOp::SteerMessage { tainted } => {
                 let turn_id = self.next_turn_id();
@@ -1201,7 +1254,7 @@ impl SimDriver {
                     turn_id,
                     instructions: Some("sim compaction".to_owned()),
                     summary: None,
-                    retain_tokens: 16000,
+                    retain_tokens: SIM_RETAINED_TOKENS,
                     candidates,
                 };
                 self.execute_event(event, crash_pick).await
@@ -1360,7 +1413,7 @@ impl SimDriver {
                     instructions: None,
                     candidates: Vec::new(),
                     summary: None,
-                    retain_tokens: 16000,
+                    retain_tokens: SIM_RETAINED_TOKENS,
                 },
                 TurnEvent::ModelCompleted {
                     turn_id: turn_id.clone(),
@@ -1916,6 +1969,8 @@ async fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
         .expect("compaction mirror");
     assert_eq!(mirror.compaction_epoch, 1);
     assert!(mirror.constraints.iter().all(|entry| entry.verified));
+    // The first message is behind the cut, and its image has no other place left in the context.
+    assert!(mirror.summary.contains("id att_turn_sim_1\n"));
     assert!(
         driver
             .oracle

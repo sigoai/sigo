@@ -9,6 +9,7 @@ import { toByteArray } from "react-native-quick-base64";
 
 import { BotAttachments, BotAttachmentsProvider } from "../../../bots/bot-attachments.tsx";
 import { BotOwnerMessage } from "../../../bots/bot-chat-timeline.tsx";
+import { CannotSeeImages } from "../../../bots/bot-picture-tray.tsx";
 import { BotPictureViewer } from "../../../bots/bot-picture-viewer.tsx";
 import { FIXED_NOW, noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
@@ -86,7 +87,7 @@ const skipped: readonly SkippedAttachment[] = [
 export function GalleryAttachments({ children }: { readonly children: ReactNode }) {
   return (
     <QueryClientProvider client={cache}>
-      <BotAttachmentsProvider target={TARGET} live>
+      <BotAttachmentsProvider target={TARGET} live botName="Iris" computerName="Cloud computer">
         {children}
       </BotAttachmentsProvider>
     </QueryClientProvider>
@@ -96,7 +97,11 @@ export function GalleryAttachments({ children }: { readonly children: ReactNode 
 function message(
   text: string,
   attachments: readonly BotAttachment[],
-  more: { readonly via?: true; readonly skipped?: readonly SkippedAttachment[] } = {},
+  more: {
+    readonly via?: true;
+    readonly skipped?: readonly SkippedAttachment[];
+    readonly cannotSee?: true;
+  } = {},
 ) {
   const item: Extract<BotConversationItem, { kind: "user_message" }> = {
     ...PLACE,
@@ -110,7 +115,15 @@ function message(
     attachments,
     skippedAttachments: more.skipped,
   };
-  return <BotOwnerMessage item={item} botName="Iris" />;
+  return (
+    <BotOwnerMessage
+      item={item}
+      botName="Iris"
+      sight={
+        more.cannotSee && <CannotSeeImages place="message" botName="Iris" onChangeModel={noop} />
+      }
+    />
+  );
 }
 
 const outside = (attachments: readonly BotAttachment[]) => (
@@ -118,6 +131,13 @@ const outside = (attachments: readonly BotAttachment[]) => (
 );
 
 const ask = "People can\u2019t pay in Safari. Can you look?";
+const without = (reason: "by_owner" | "no_room" | "not_moved") =>
+  message(ask, [{ ...pay, id: reason, bytes: { state: "removed", reason } }]);
+const gone = {
+  removedByYou: without("by_owner"),
+  removedForRoom: without("no_room"),
+  notMoved: without("not_moved"),
+};
 const STATES: Readonly<Record<string, ReactNode>> = {
   picture: message(ask, [pay]),
   pictures: message("Nothing happens in Safari. In Chrome it works.", [pay, log, chrome]),
@@ -125,6 +145,8 @@ const STATES: Readonly<Record<string, ReactNode>> = {
   file: message("Which of these arrived twice?", files),
   skipped: message(ask, [pay], { via: true, skipped }),
   viaLark: message(ask, [pay], { via: true }),
+  cannotSee: message(ask, [pay], { cannotSee: true }),
+  ...gone,
   outside: outside([EXPORT_PICTURE]),
   outsideFile: outside([EXPORT_FILE]),
 };
@@ -153,7 +175,10 @@ export const attachmentGalleryEntries: readonly GalleryEntry[] = [
                 place={{ ...PLACE, target: TARGET }}
                 pictures={[pay, log, chrome]}
                 first={pay.id}
+                own
                 live
+                botName="Iris"
+                computerName="Cloud computer"
                 onClose={noop}
               />
             </View>

@@ -405,9 +405,9 @@ impl OwnerMessages {
         conversation: &ConversationId,
         new: StageAttachment<'_>,
     ) -> Result<Attachment, DomainError> {
-        let core = &self.0.core;
-        core.attachments
-            .stage(bot, conversation, new, core.now_ms())
+        self.0
+            .core
+            .stage_attachment(bot, conversation, new)
             .await
             .map_err(IntoDomainError::into_domain_error)
     }

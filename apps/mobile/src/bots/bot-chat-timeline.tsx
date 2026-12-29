@@ -3,6 +3,7 @@
 import {
   formatBotRelativeTime,
   formatWorkedDuration,
+  lastPictureMessage,
   type BotActivityEntry,
   type BotConversationItem,
   type BotDecisionCardView,
@@ -20,6 +21,7 @@ import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
 import {
   BotAttachments,
   BotAttachmentsProvider,
+  BotMessageSight,
   BotSkippedAttachments,
 } from "./bot-attachments.tsx";
 import { BotLiveActivity, ActivitySummaryBlock } from "./bot-chat-activity.tsx";
@@ -58,6 +60,7 @@ export function BotTimelineGap() {
 export function BotChatTimeline({
   scroll: { list, timeline, scrollProps },
   conversation,
+  computerName,
   items,
   cardsById,
   now,
@@ -66,6 +69,7 @@ export function BotChatTimeline({
   onProblem,
   onOpenOutside,
   onOpenRoutine,
+  onChangeModel,
 }: {
   readonly scroll: {
     readonly list: RefObject<FlashListRef<BotTimelineItem> | null>;
@@ -73,6 +77,7 @@ export function BotChatTimeline({
     readonly scrollProps: ReturnType<typeof usePageScrolled>["scrollProps"];
   };
   readonly conversation: BotConversationActions;
+  readonly computerName: string;
   readonly items: readonly BotTimelineItem[];
   readonly cardsById: ReadonlyMap<string, BotDecisionCardView>;
   readonly now: number;
@@ -82,19 +87,24 @@ export function BotChatTimeline({
   readonly onProblem: (text: string) => void;
   readonly onOpenRoutine: (selection: RoutineSelection) => void;
   readonly onOpenOutside: (id: string) => void;
+  readonly onChangeModel: () => void;
 }) {
   const colors = useThemeColors();
   const { hasEarlierMessages, loadEarlierMessages, loadingEarlier, state } = conversation;
   const botName = state.bot?.name ?? "The Bot";
+  const withPicture = lastPictureMessage(state.items);
 
   return (
     <BotAttachmentsProvider
       target={conversation.target}
       live={conversation.readOnlySource !== "snapshot"}
+      botName={botName}
+      computerName={computerName}
     >
       <FlashList
         ref={list}
         data={items}
+        extraData={withPicture}
         keyExtractor={(item) => item.id}
         getItemType={(item) => item.kind}
         maintainVisibleContentPosition={timeline.maintainVisibleContentPosition}
@@ -161,7 +171,17 @@ export function BotChatTimeline({
             );
           }
           if (item.kind === "user_message")
-            return <BotOwnerMessage item={item} botName={botName} />;
+            return (
+              <BotOwnerMessage
+                item={item}
+                botName={botName}
+                sight={
+                  item.id === withPicture && (
+                    <BotMessageSight botId={item.botId} onChangeModel={onChangeModel} />
+                  )
+                }
+              />
+            );
           if (item.kind === "assistant_message")
             return (
               <View testID={`bot-msg-assistant-${item.seq}`} className="gap-1.5">
@@ -234,9 +254,12 @@ export function BotChatTimeline({
 export function BotOwnerMessage({
   item: { seq, source, text, botId, conversationId, attachments, skippedAttachments },
   botName,
+  sight,
 }: {
   readonly item: Extract<BotConversationItem, { kind: "user_message" }>;
   readonly botName: string;
+  /** That the model cannot see its images, below everything else. */
+  readonly sight?: ReactNode;
 }) {
   const { reading } = useChatLook();
   const chatApp = source.kind === "chat_account" ? source.label : undefined;
@@ -269,6 +292,7 @@ export function BotOwnerMessage({
         chatApp={chatApp}
         side="end"
       />
+      {sight}
     </View>
   );
 }

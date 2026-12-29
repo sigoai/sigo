@@ -11,7 +11,7 @@ use super::{
 };
 use crate::ModelReadiness;
 use crate::error::{credential_not_found, provider_already_connected};
-use crate::probe::{CredentialBalance, CustomDiscoverySuccess};
+use crate::probe::{CredentialBalance, CustomDiscoverySuccess, probe_custom_sight};
 use crate::store::SlotConfig;
 
 pub(super) struct ConnectedCredential {
@@ -185,6 +185,14 @@ impl ModelAccessServiceState {
             self.allow_loopback_custom,
         )
         .await?;
+        let sees_images = probe_custom_sight(
+            &probe.normalized_url,
+            protocol,
+            key_opt,
+            &model_id,
+            self.allow_loopback_custom,
+        )
+        .await;
 
         let now = self.clock.now().0;
 
@@ -196,7 +204,7 @@ impl ModelAccessServiceState {
                 provider: "custom".to_owned(),
                 mode: "custom_https".to_owned(),
                 api_key: SecretString::new(api_key.to_owned()),
-                base_url: Some(probe.normalized_url),
+                base_url: Some(probe.normalized_url.clone()),
                 status: "ok".to_owned(),
                 checked_at: Some(UnixMs(now)),
                 region: None,
@@ -204,6 +212,11 @@ impl ModelAccessServiceState {
                 now_ms: UnixMs(now),
             })
             .await?;
+        if let Some(sees_images) = sees_images {
+            self.store
+                .keep_sight(&saved.id, &model_id, sees_images, now)
+                .await?;
+        }
 
         let (slots, readiness) = if let Some(bot_id) = &bot_id {
             let brain = StoredSlotTarget {
@@ -347,6 +360,7 @@ impl ModelAccessServiceState {
             })
             .await?
             .ok_or_else(credential_not_found)?;
+        self.look_again(&updated, api_key).await?;
 
         self.notify_readiness_changed();
         Ok(updated)
@@ -403,6 +417,9 @@ impl ModelAccessServiceState {
             })
             .await?
             .ok_or_else(credential_not_found)?;
+        if error_code.is_none() {
+            self.look_again(&updated, api_key.expose_secret()).await?;
+        }
 
         self.notify_readiness_changed();
         Ok(CredentialCheck {
@@ -431,6 +448,9 @@ impl ModelAccessServiceState {
             }));
         }
 
+        if let Some(replacement) = &replacement {
+            self.learn_sight(replacement).await?;
+        }
         let outcome = self
             .store
             .disconnect_credential(&cred_id, replacement, self.clock.now().0)

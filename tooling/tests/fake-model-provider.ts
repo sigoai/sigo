@@ -305,6 +305,16 @@ export async function startFakeModelProvider(
       // Live Bot brain turn response (streaming SSE).
       const text =
         typeof replyText === "function" ? replyText({ model, body: parsedBody }) : replyText;
+      // The question whether a model sees images is not streamed.
+      if (rawBody.includes("Which two colors")) {
+        return sendJson(
+          res,
+          200,
+          isAnthropic
+            ? { type: "message", role: "assistant", content: [{ type: "text", text }] }
+            : { choices: [{ index: 0, message: { role: "assistant", content: text } }] },
+        );
+      }
       if (isAnthropic) {
         const reply = startAnthropicReply(res, model, parsedBody.stream === true);
         if (options.onAnthropicReply) return options.onAnthropicReply(reply, parsedBody);

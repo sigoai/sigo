@@ -1,6 +1,12 @@
 // One picture of a message in full (IOSBotChat `pictureOpen`, decision 0237). A swipe goes to the others.
-import type { BotAttachmentData, BotPicture, PictureSize } from "@sigo/bots/contract";
-import { useBotPicture, type AttachmentPlace } from "@sigo/bots/headless";
+import {
+  PICTURE_NOT_REMOVED,
+  removePictureQuestion,
+  type BotAttachmentData,
+  type BotPicture,
+  type PictureSize,
+} from "@sigo/bots/contract";
+import { useBotPicture, useRemoveBotAttachment, type AttachmentPlace } from "@sigo/bots/headless";
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Image, ScrollView, Text, View } from "react-native";
 import type PagerView from "react-native-pager-view";
@@ -8,7 +14,14 @@ import { fromByteArray } from "react-native-quick-base64";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ScreenModal } from "../page-header/screen-modal.tsx";
-import { Button, IconButton, Spinner, SwipePager, useSwipeTabsPager } from "../ui/index.ts";
+import {
+  Button,
+  IconButton,
+  Spinner,
+  SwipePager,
+  useConfirmDestructive,
+  useSwipeTabsPager,
+} from "../ui/index.ts";
 import { saveToPhotos, writePicture } from "./attachment-files.ts";
 
 export interface OpenedPicture {
@@ -16,15 +29,25 @@ export interface OpenedPicture {
   /** Those of the message whose bytes are there. */
   readonly pictures: readonly BotPicture[];
   readonly first: string;
+  /** The owner wrote the message. */
+  readonly own: boolean;
 }
 
 export function BotPictureViewer({
   place,
   pictures,
   first,
+  own,
   live,
+  botName,
+  computerName,
   onClose,
-}: OpenedPicture & { readonly live: boolean; readonly onClose: () => void }) {
+}: OpenedPicture & {
+  readonly live: boolean;
+  readonly botName: string;
+  readonly computerName: string;
+  readonly onClose: () => void;
+}) {
   const insets = useSafeAreaInsets();
   const pager = useRef<PagerView | null>(null);
   const [shown, setShown] = useState(first);
@@ -72,7 +95,17 @@ export function BotPictureViewer({
             return page && <Page place={place} picture={page} wanted={live && id === picture.id} />;
           }}
         />
-        <SavePicture key={picture.id} place={place} picture={picture} live={live} />
+        <View className="gap-1 px-5 pt-3">
+          <SavePicture key={picture.id} place={place} picture={picture} live={live} />
+          <RemovePicture
+            key={`remove-${picture.id}`}
+            place={place}
+            picture={picture}
+            live={live}
+            question={removePictureQuestion({ botName, computerName, own })}
+            onRemoved={onClose}
+          />
+        </View>
       </View>
     </ScreenModal>
   );
@@ -178,7 +211,7 @@ function SavePicture({
   }
 
   return (
-    <View className="gap-3 px-5 pt-3">
+    <View className="gap-3">
       {problem !== undefined && (
         <Text accessibilityLiveRegion="polite" className="text-center text-label text-fg-muted">
           {problem}
@@ -200,5 +233,48 @@ function SavePicture({
         </Button>
       )}
     </View>
+  );
+}
+
+/** The system asks once, because the bytes are gone for good. */
+function RemovePicture({
+  place,
+  picture,
+  live,
+  question,
+  onRemoved,
+}: {
+  readonly place: AttachmentPlace;
+  readonly picture: BotPicture;
+  readonly live: boolean;
+  readonly question: ReturnType<typeof removePictureQuestion>;
+  readonly onRemoved: () => void;
+}) {
+  const confirm = useConfirmDestructive();
+  const { pending, failed, remove } = useRemoveBotAttachment(place, picture.id, onRemoved);
+  return (
+    <>
+      <Button
+        full
+        variant="ghost"
+        disabled={!live}
+        loading={pending}
+        onPress={() =>
+          confirm({
+            title: question.title,
+            message: question.body,
+            confirmLabel: "Remove",
+            onConfirm: remove,
+          })
+        }
+      >
+        {"Remove\u2026"}
+      </Button>
+      {failed && (
+        <Text accessibilityLiveRegion="polite" className="text-center text-label text-danger">
+          {PICTURE_NOT_REMOVED}
+        </Text>
+      )}
+    </>
   );
 }

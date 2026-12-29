@@ -375,6 +375,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
                     config.environment_id.clone(),
                     config.state_dir.clone(),
                     lifecycle.tracker.clone(),
+                    sigo_bots::cli_sees_images,
                 ),
                 sqlite.clone(),
                 Arc::new(BotStoreExistsPort::new(bots_store.clone())),
