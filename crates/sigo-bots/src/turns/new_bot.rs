@@ -193,7 +193,7 @@ impl TurnEngine {
         let Ok(bot_id) = format!("bot_{}", store::short_hex_12()).parse() else {
             return result("Sigo could not prepare this proposal. Try again.", true);
         };
-        let seed = uuid::Uuid::new_v4().as_u128() as u32;
+        let seed = uuid::Uuid::new_v4().as_fields().0;
         let proposal = Proposal {
             title: format!("Create {}?", draft.name),
             bot_id,
@@ -323,7 +323,7 @@ impl TurnEngine {
                     .turn_store
                     .sqlite()
                     .write_async(move |conn| {
-                        settle(conn, &id, version, &by, now, json!(Settled::NotNow))
+                        settle(conn, &id, version, &by, now, &json!(Settled::NotNow))
                     })
                     .await
             }
@@ -379,7 +379,7 @@ impl TurnEngine {
                         model_id:selected,
                         needs_sign_in:None,
                     };
-                    settle(tx, &id, version, &by, now, json!(result))
+                    settle(tx, &id, version, &by, now, &json!(result))
                 }).await.map(|_|()).map_err(|err| StoreError::Io(io::Error::other(err)))
             }
         };
@@ -437,7 +437,7 @@ fn settle(
     version: u32,
     by: &str,
     now: i64,
-    answer: Value,
+    answer: &Value,
 ) -> Result<(), StoreError> {
     let changed = conn.execute(
         "UPDATE bot_decision_cards SET status='answered', version=version+1, answer_json=?1,
