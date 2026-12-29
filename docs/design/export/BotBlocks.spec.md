@@ -3,7 +3,7 @@
 # Component · BotBlocks what only a Bot's conversation has (BotBlocks)
 
 - Source: [BotBlocks.dc.html](../BotBlocks.dc.html)
-- Source hash: `sha256:3cce76aa4a5669ce`
+- Source hash: `sha256:02ad4cb79c133ff8`
 - Page title: Component · Bot blocks
 - Group: Shared components
 - Preview size: 680 × 240
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desk / ios / android | "desk" |
-| `block` | enum | tasks / tasksMixed / task / taskWaits / taskAgain / taskFromRoutine / tasksStuck / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou | "tasksMixed" |
+| `block` | enum | tasks / tasksMixed / task / taskWaits / taskAgain / taskFromRoutine / tasksStuck / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou / waitsTurn | "tasksMixed" |
 | `bare` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -25,13 +25,13 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desk, block=tasks / task / taskWaits / taskAgain / tasksStuck | desktop | partial | 1 |
-| platform=desk, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou | desktop | not-started | 0 |
+| platform=desk, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou / waitsTurn | desktop | not-started | 0 |
 | platform=desk, block=tasks / task / taskWaits / taskAgain / tasksStuck | web | partial | 1 |
-| platform=desk, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou | web | not-started | 0 |
+| platform=desk, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou / waitsTurn | web | not-started | 0 |
 | platform=ios, block=tasks / task / taskWaits / taskAgain / tasksStuck | ios | partial | 1 |
-| platform=ios, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou | ios | not-started | 0 |
+| platform=ios, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou / waitsTurn | ios | not-started | 0 |
 | platform=android, block=tasks / task / taskWaits / taskAgain / tasksStuck | android | partial | 1 |
-| platform=android, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou | android | not-started | 0 |
+| platform=android, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou / waitsTurn | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render BotBlocks` into `docs/design/export/BotBlocks/`, 2×, not committed):
 
@@ -75,6 +75,8 @@ State screenshots (run `pnpm design:render BotBlocks` into `docs/design/export/B
 | platform=desk, block=startedUnsigned | light | `BotBlocks/platform-desk__block-startedUnsigned.light.png` |
 | platform=desk, block=startedByYou | dark | `BotBlocks/platform-desk__block-startedByYou.dark.png` |
 | platform=desk, block=startedByYou | light | `BotBlocks/platform-desk__block-startedByYou.light.png` |
+| platform=desk, block=waitsTurn | dark | `BotBlocks/platform-desk__block-waitsTurn.dark.png` |
+| platform=desk, block=waitsTurn | light | `BotBlocks/platform-desk__block-waitsTurn.light.png` |
 | platform=ios, block=tasks | dark | `BotBlocks/platform-ios__block-tasks.dark.png` |
 | platform=ios, block=tasks | light | `BotBlocks/platform-ios__block-tasks.light.png` |
 | platform=ios, block=task | dark | `BotBlocks/platform-ios__block-task.dark.png` |
@@ -113,6 +115,8 @@ State screenshots (run `pnpm design:render BotBlocks` into `docs/design/export/B
 | platform=ios, block=startedUnsigned | light | `BotBlocks/platform-ios__block-startedUnsigned.light.png` |
 | platform=ios, block=startedByYou | dark | `BotBlocks/platform-ios__block-startedByYou.dark.png` |
 | platform=ios, block=startedByYou | light | `BotBlocks/platform-ios__block-startedByYou.light.png` |
+| platform=ios, block=waitsTurn | dark | `BotBlocks/platform-ios__block-waitsTurn.dark.png` |
+| platform=ios, block=waitsTurn | light | `BotBlocks/platform-ios__block-waitsTurn.light.png` |
 | platform=android, block=tasks | dark | `BotBlocks/platform-android__block-tasks.dark.png` |
 | platform=android, block=tasks | light | `BotBlocks/platform-android__block-tasks.light.png` |
 | platform=android, block=task | dark | `BotBlocks/platform-android__block-task.dark.png` |
@@ -151,6 +155,8 @@ State screenshots (run `pnpm design:render BotBlocks` into `docs/design/export/B
 | platform=android, block=startedUnsigned | light | `BotBlocks/platform-android__block-startedUnsigned.light.png` |
 | platform=android, block=startedByYou | dark | `BotBlocks/platform-android__block-startedByYou.dark.png` |
 | platform=android, block=startedByYou | light | `BotBlocks/platform-android__block-startedByYou.light.png` |
+| platform=android, block=waitsTurn | dark | `BotBlocks/platform-android__block-waitsTurn.dark.png` |
+| platform=android, block=waitsTurn | light | `BotBlocks/platform-android__block-waitsTurn.light.png` |
 
 ## Shared components
 
@@ -177,6 +183,8 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{began.by}}`
     - button type=“button” “{{began.by}}”
   - if `{{began.how}}` “{{began.how}}”
+- if `{{waiting}}`
+  - p role=“status” “{{waiting}}”
 - if `{{rows}}`
   - section aria-label=“{{label}}”
     - each `{{rows}}` as `t`
@@ -250,4 +258,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Today, 9:39”
 - “Started by you”
 - “The payout to Nordwind failed because its bank account is closed. No fix is needed.”
+- “Iris is busy in three other conversations. It answers here when one of them is done.”
 - “Tasks”
