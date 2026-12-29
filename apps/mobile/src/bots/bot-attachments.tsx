@@ -3,7 +3,6 @@
 import {
   attachmentParts,
   attachmentSize,
-  cannotSeeImages,
   cutAttachmentName,
   missingBytesReason,
   missingPictureReason,
@@ -29,6 +28,7 @@ import { fromByteArray } from "react-native-quick-base64";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Icon, Spinner } from "../ui/index.ts";
 import { clearAttachmentFiles, shareFile } from "./attachment-files.ts";
+import { CannotSeeImages } from "./bot-picture-tray.tsx";
 import { BotPictureViewer, type OpenedPicture } from "./bot-picture-viewer.tsx";
 
 /** One picture keeps its shape within this. A tall screenshot of a phone would fill the screen otherwise. */
@@ -310,29 +310,9 @@ export function BotMessageSight({
 }) {
   const { target, live, botName } = useReach();
   const sees = useBotSeesImages(target.environmentKey, target.rpc, botId, live);
-  return sees === false ? <BotCannotSee botName={botName} onChangeModel={onChangeModel} /> : null;
-}
-
-/** Helper text with the way out. */
-export function BotCannotSee({
-  botName,
-  onChangeModel,
-}: {
-  readonly botName: string;
-  readonly onChangeModel: () => void;
-}) {
-  return (
-    <View className="ml-4 mr-0.5 flex-row items-center justify-end gap-0.5">
-      <Text className="shrink text-label text-fg-muted">{cannotSeeImages(botName)}</Text>
-      <Pressable
-        accessibilityRole="button"
-        onPress={onChangeModel}
-        className="-my-1.5 min-h-[44px] justify-center px-3 active:opacity-70"
-      >
-        <Text className="text-body font-medium text-fg">Change model</Text>
-      </Pressable>
-    </View>
-  );
+  return sees === false ? (
+    <CannotSeeImages place="message" botName={botName} onChangeModel={onChangeModel} />
+  ) : null;
 }
 
 /** What came with a message and was not added, each as one quiet line. */

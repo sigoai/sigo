@@ -53,11 +53,11 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, state=picture / pictures / picturesTen / pictureOpen / file / skipped / viaLark / cannotSee | ios | partial | 0 |
 | platform=ios, state=onItsWay / awayPictures | ios | not-started | 0 |
 | platform=ios, state=pictureRemove / removedByYou / removedForRoom / notMoved | ios | partial | 1 |
-| platform=ios, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus | ios | not-started | 0 |
+| platform=ios, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus | ios | partial | 3 |
 | platform=android, state=picture / pictures / picturesTen / pictureOpen / file / skipped / viaLark / cannotSee | android | partial | 0 |
 | platform=android, state=onItsWay / awayPictures | android | not-started | 0 |
 | platform=android, state=pictureRemove / removedByYou / removedForRoom / notMoved | android | partial | 1 |
-| platform=android, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus | android | not-started | 0 |
+| platform=android, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus | android | partial | 3 |
 | platform=ios, state=task | ios | partial | 0 |
 | platform=ios, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / mention | ios | not-started | 0 |
 | platform=ios, state=routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed | ios | partial | 0 |

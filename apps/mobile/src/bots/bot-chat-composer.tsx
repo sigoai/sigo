@@ -3,6 +3,7 @@
 // field and never sends (decision 0053).
 import {
   useBotReply,
+  type BotActionTarget,
   type BotAsk,
   type LocalTaskCard,
   type LocalTaskCards,
@@ -15,8 +16,10 @@ import { formatRecordingElapsed, type useVoiceDictation } from "../dictation/voi
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Icon } from "../ui/index.ts";
 import { ChatBottomCard, JumpToLatest } from "../ui/patterns/chat-thread/ChatBottomCard.tsx";
-import { ChatField } from "../ui/patterns/chat-thread/ChatField.tsx";
+import { ChatField, ChatFieldAttach } from "../ui/patterns/chat-thread/ChatField.tsx";
 import { botChatTop, type BotChatTopProps } from "./bot-chat-top.tsx";
+import { BotPictureTray, BotSight } from "./bot-picture-tray.tsx";
+import { picturesProblem, type BotPictures } from "./use-bot-pictures.ts";
 import { useMicHold } from "./use-mic-hold.ts";
 
 /** The page already ends above the safe area and the keyboard. */
@@ -34,9 +37,12 @@ export interface BotChatComposerProps {
   readonly inputRef: Ref<TextInputInstance>;
   readonly draft: string;
   readonly onDraftChange: (text: string) => void;
+  readonly pictures: BotPictures;
+  readonly target: BotActionTarget;
   /** The result whose `Request changes…` was pressed: the next words are for it. */
   readonly changesTo: LocalTaskCard | undefined;
   readonly onChangesTo: (card: LocalTaskCard | undefined) => void;
+  /** Sends the words with the pictures, and empties the field when they go. */
   readonly onSend: (words: string) => void;
   readonly onReplyCard: (cardId: string, words: string) => void;
   readonly sending: boolean;
@@ -62,6 +68,8 @@ export function BotChatComposer({
   inputRef,
   draft,
   onDraftChange,
+  pictures,
+  target,
   changesTo,
   onChangesTo,
   onSend,
@@ -100,11 +108,15 @@ export function BotChatComposer({
       (top.block === "paused" ||
         (top.modelReadiness !== undefined && top.modelReadiness.state !== "ready")));
   const recording = voice.phase === "recording";
-  const stops = words === "" && !answers && top?.live;
+  const { waiting } = pictures;
+  const some = pictures.some && !answers;
+  const written = words !== "" || some || ticked > 0;
+  const stops = words === "" && !some && !answers && top?.live;
 
   function send() {
     voice.clearTranscribedHint();
-    onDraftChange("");
+    // A message leaves the field by itself: its words wait there for its pictures.
+    if (answers) onDraftChange("");
     reply.send(words);
   }
 
@@ -143,13 +155,42 @@ export function BotChatComposer({
         placeholder={reply.placeholder ?? (botName ? `Message ${botName}` : "Message")}
         ticked={ticked}
         // What was written stays while it cannot be sent.
-        canSend={!held && (words !== "" || ticked > 0)}
+        canSend={!held && !waiting && written}
         onSend={send}
         onStop={stops && !stopping ? onStop : undefined}
         waiting={stops && stopping ? "Stopping" : undefined}
-        leading={voice.available ? <HoldToTalk voice={voice} disabled={away} /> : undefined}
-        pictures={recording ? <Recording voice={voice} /> : undefined}
+        locked={waiting}
+        leading={top && <ChatFieldAttach onPress={pictures.add} />}
+        beforeSend={
+          voice.available ? <HoldToTalk voice={voice} disabled={away || waiting} /> : undefined
+        }
+        hidesSend={voice.available && !written}
+        pictures={
+          <>
+            {top && (
+              <BotPictureTray
+                items={pictures.items}
+                live={top.live}
+                waiting={waiting}
+                problem={picturesProblem(pictures, answers)}
+                sight={
+                  <BotSight
+                    target={target}
+                    botId={top.bot.id}
+                    botName={top.bot.name}
+                    live={top.live}
+                    onChangeModel={top.onOpenModel}
+                  />
+                }
+                onRemove={pictures.remove}
+                onRetry={pictures.retry}
+              />
+            )}
+            {recording && <Recording voice={voice} />}
+          </>
+        }
       />
+      {pictures.sheet}
     </ChatBottomCard>
   );
 }
