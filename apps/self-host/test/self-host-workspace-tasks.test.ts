@@ -83,22 +83,28 @@ async function seedAccount(d1: D1Like, name: string): Promise<TestAccount> {
 }
 
 async function addMember(
-  d1: D1Like,
+  origin: URL,
   workspaceId: string,
   member: TestAccount,
-  invitedBy: TestAccount,
-): Promise<void> {
-  const now = Date.now();
-  await d1
-    .prepare(
-      "INSERT INTO workspace_memberships (workspace_id, account_id, role, joined_at, invited_by, via) VALUES (?, ?, 'member', ?, ?, 'invitation')",
-    )
-    .bind(workspaceId, member.accountId, now, invitedBy.accountId)
-    .run();
-  await d1
-    .prepare("UPDATE workspaces SET roster_version = roster_version + 1 WHERE id = ?")
-    .bind(workspaceId)
-    .run();
+  owner: TestAccount,
+) {
+  const headers = (account: TestAccount) => ({
+    Authorization: "Bearer " + account.sessionToken,
+    "Content-Type": "application/json",
+  });
+  const link = await fetch(new URL("/v1/workspaces/" + workspaceId + "/invite-link", origin), {
+    method: "PUT",
+    headers: headers(owner),
+    body: JSON.stringify({ enabled: true, role: "member", expires: "7d" }),
+  });
+  expect(link.status).toBe(200);
+  const { token } = z.object({ token: z.string() }).parse(await link.json());
+  const join = await fetch(new URL("/v1/workspaces/invite-link/join", origin), {
+    method: "POST",
+    headers: headers(member),
+    body: JSON.stringify({ token }),
+  });
+  expect(join.status).toBe(200);
 }
 
 function createMiniflareSyncConnector(
@@ -253,7 +259,7 @@ describe("self-host single-Worker Workspace Tasks smoke", () => {
     });
     expect(createdRes.status).toBe(201);
     const workspace = createdWorkspaceSchema.parse(await createdRes.json());
-    await addMember(d1, workspace.id, member, owner);
+    await addMember(origin, workspace.id, member, owner);
 
     // 2. Open two WorkspaceStore sync sessions over the packed Worker's WebSocket endpoint.
     const syncConnector = createMiniflareSyncConnector(worker, origin);

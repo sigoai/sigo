@@ -153,6 +153,26 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     }
 
     if (url.hostname === "api.cloudflare.com") {
+      if (url.pathname.endsWith("/sigo-workspace-drills/objects/limits"))
+        return Response.json({
+          rows: existsSync(join(directory, "new-capacity")) ? 2000 : 1000,
+          rooms: 12,
+          bytes: 200000,
+        });
+      const archive = url.pathname.match(
+        /\/sigo-workspace-drills\/objects\/(archive-[a-f0-9-]{36})$/u,
+      );
+      if (archive)
+        return existsSync(join(directory, "missing-archive"))
+          ? new Response(null, { status: 404 })
+          : new Response(readFileSync(join(directory, archive[1])));
+      const drill = url.pathname.match(
+        /\/sigo-workspace-drills\/objects\/(small|full|capacity|release)(?:-[0-9a-f]{40})?$/u,
+      );
+      if (drill)
+        return existsSync(join(directory, "missing-drills"))
+          ? new Response(null, { status: 404 })
+          : new Response(readFileSync(join(directory, drill[1] + ".json")));
       const coverage = url.pathname.match(
         /\/sigo-workspace-coverage(-staging)?\/objects\/coverage.json$/u,
       );

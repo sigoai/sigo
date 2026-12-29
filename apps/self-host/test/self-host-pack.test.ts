@@ -139,3 +139,9 @@ describe("自建一体包", () => {
     assert.match(readFileSync(join(out, "README.md"), "utf8"), /\/api\/auth\/callback\/github/);
   });
 });
+
+test("the default bundle discloses unverified Workspace protection and the verification checklist", () => {
+  const readme = readFileSync(join(out, "README.md"), "utf8");
+  assert.match(readme, /Protection unverified/u);
+  assert.match(readme, /docs\/self-host.md#workspace-recovery/u);
+});

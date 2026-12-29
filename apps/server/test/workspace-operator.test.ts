@@ -6,6 +6,12 @@ import {
   workspaceAttachmentUploadResponseSchema,
 } from "@sigo/collab/schema";
 import {
+  createTaskOptimistically,
+  deleteTaskOptimistically,
+  tasksCollectionDescriptor,
+} from "@sigo/tasks/client";
+import { openWorkspaceSyncSession } from "@sigo/workspaces/client";
+import {
   workspaceSyncRpcBasePath,
   WORKSPACE_SYNC_CONTRACT_HEADER,
 } from "@sigo/workspaces/contract";
@@ -16,6 +22,7 @@ import { createTestAccount } from "./accounts.ts";
 import { grantRpc } from "./grant-fixtures.ts";
 import { startService } from "./service.ts";
 import { createWorkspace } from "./workspace-members-helpers.ts";
+import { createMiniflareConnector, createMiniflareFetch } from "./workspace-tasks-helpers.ts";
 
 async function setup() {
   const operator = generateKeyPairSync("ed25519");
@@ -418,6 +425,75 @@ it("repairs one still-referenced missing file without switching and refuses eras
     expect((await send(repair)).status).toBe(403);
     expect(await live.get(key)).toBeNull();
   } finally {
+    await svc.dispose();
+  }
+});
+
+it("restores deleted Tasks while a second Workspace continues syncing every operator step", async () => {
+  const { svc, worker, bucket, root, owner, workspaceId, input, status, advance } = await setup();
+  const connect = (id: string) =>
+    openWorkspaceSyncSession({
+      workspaceId: id,
+      serviceOrigin: svc.origin.origin,
+      getToken: () => owner.sessionToken,
+      collections: [tasksCollectionDescriptor],
+      connectWebSocket: createMiniflareConnector(svc),
+      fetch: createMiniflareFetch(svc),
+    });
+  const target = connect(workspaceId);
+  try {
+    await target.ready;
+    const task = createTaskOptimistically(target, { title: "Before damage" });
+    await task.confirmed;
+    await worker.scheduled();
+    const point = z
+      .object({ pointId: z.uuid() })
+      .parse(await (await bucket.get(root + "status"))?.json()).pointId;
+    expect(point).toBeTruthy();
+    await deleteTaskOptimistically(target, { id: task.id });
+    expect(target.getCollection(tasksCollectionDescriptor).list()).toHaveLength(0);
+    target.close();
+    const controlId = String((await createWorkspace(svc, owner, "CTL")).id);
+    const writer = connect(controlId);
+    const reader = connect(controlId);
+    try {
+      await Promise.all([writer.ready, reader.ready]);
+      const review = await status(point);
+      const intent = {
+        ...input,
+        pointId: point,
+        pointDigest: review.pointDigest,
+        grantHash: review.grantHash,
+        diffDigest: review.diffDigest,
+      };
+      const steps = ["freeze", "seal", "preserve", "build", "switch", "open"];
+      for (const step of steps) {
+        if (step === "build")
+          Object.assign(intent, { cutDigest: z.string().parse((await status(point)).cutDigest) });
+        const control = createTaskOptimistically(writer, { title: step });
+        await Promise.all([advance(intent, step), control.confirmed]);
+        await expect
+          .poll(() => reader.getCollection(tasksCollectionDescriptor).get(control.id)?.title)
+          .toBe(step);
+      }
+      expect(reader.getCollection(tasksCollectionDescriptor).list()).toHaveLength(steps.length);
+      expect(reader.getRecoveryGeneration?.()).toBe(1);
+    } finally {
+      writer.close();
+      reader.close();
+    }
+    const recovered = connect(workspaceId);
+    try {
+      await recovered.ready;
+      expect(recovered.getCollection(tasksCollectionDescriptor).get(task.id)).toMatchObject({
+        title: "Before damage",
+      });
+      expect(recovered.getRecoveryGeneration?.()).toBe(2);
+    } finally {
+      recovered.close();
+    }
+  } finally {
+    target.close();
     await svc.dispose();
   }
 });

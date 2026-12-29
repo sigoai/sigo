@@ -88,3 +88,7 @@ Apply the D1 migrations on the Service. See the [operator runbook](https://githu
 
 - Sign in with Apple, GitHub, or Google on the mobile sign-in screen is only available for the official service; on a self-hosted service, the phone signs in by scanning `Add phone` on a signed-in computer. See `docs/self-host.md` in the upstream repository for the security rationale.
 - Docker and non-Cloudflare deployments are not currently supported.
+
+## Workspace recovery
+
+**Protection unverified.** The default bundle has no independent backup, recovery operator or drill scheduler. It provides no hosted recovery time guarantee. Before enabling recovery, follow the [self-host checklist](https://github.com/sigoai/sigo/blob/main/docs/self-host.md#workspace-recovery) and verify all four remote drill profiles against your deployment.

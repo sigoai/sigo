@@ -33,6 +33,7 @@ import {
 import { confirmEmpty, waitForSha } from "./probes.ts";
 import { recordProduction, verifyPromotion, verifyRelease } from "./production.ts";
 import { smoke } from "./smoke.ts";
+import { requireWorkspaceDrills } from "./workspace-drills.ts";
 import { deployWorker, wrangler } from "./wrangler.ts";
 
 export function activateVersion(
@@ -152,6 +153,7 @@ export async function deploy(
     env === "production" ? production.deployments : await readDeployments(env, token);
   if (!deployments && targets.length < TARGETS.length)
     throw new Error(`The first ${env} release has to include the Service and Web`);
+  await requireWorkspaceDrills(sha, token);
   const record = await prepareRollbackRecord(env, deployments, token);
   if (env === "production" && production.snapshot.status === "reconcile" && deployments) {
     await recordProduction(env, { schema: 3, shas: production.snapshot.shas, deployments });
