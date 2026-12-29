@@ -1,6 +1,7 @@
 mod delivery;
 mod overheard;
 mod store;
+mod turns;
 
 pub(crate) use delivery::{Held, UNFINISHED};
 pub(crate) use overheard::Buffer;
@@ -8,12 +9,9 @@ pub use overheard::Overheard;
 use overheard::{Line, Taken};
 
 use crate::{
-    Admission, App, Connection, Context, Error, GroupAccess, GroupRequest, GroupTurn, Result,
-    Withdrawn,
+    Admission, App, Connection, Context, Error, GroupAccess, GroupRequest, Result, Withdrawn,
     ids::{ChatId, EventId, MessageId, PersonId, ThreadId},
-    inbox::{
-        Addressee, GroupMessage, PAUSED, TOO_LONG, Verdict, Work, group_is_fresh, operation, quote,
-    },
+    inbox::{Addressee, GroupMessage, PAUSED, TOO_LONG, Verdict, Work, quote},
     platform::{Outbound, SendKey},
 };
 use serde::{Deserialize, Serialize};
@@ -77,6 +75,7 @@ impl Group {
 /// A stored message that the Bot is to answer.
 #[derive(Clone, Copy)]
 pub(crate) struct Asked<'a> {
+    pub event: &'a EventId,
     pub message: &'a GroupMessage,
     pub from: &'a PersonId,
     /// Whether it was surely for the Bot.
@@ -211,7 +210,7 @@ impl Context {
         else {
             return Ok(Verdict::Nothing);
         };
-        if joined.takes_part && to == Addressee::Nobody {
+        if joined.takes_part && to == Addressee::Nobody && message.has_something() {
             return Ok(Verdict::work(Work::Group {
                 group: joined.group,
                 message,
@@ -221,7 +220,7 @@ impl Context {
         }
         let line = Line {
             from: from.clone(),
-            text: message.prompt(),
+            text: message.beside(),
             id: message.message,
             speaker: message.speaker,
         };
@@ -386,74 +385,6 @@ impl Context {
         }
     }
 
-    pub(super) async fn answer_group(
-        &self,
-        connection: &Connection,
-        event: &EventId,
-        group: &str,
-        asked: Asked<'_>,
-        now: i64,
-    ) -> Result<()> {
-        let Asked {
-            message,
-            from,
-            mentioned,
-        } = asked;
-        let _guard = self.groups.lock().await;
-        // A turn that began before a crash is found again, however old its message is by now.
-        let mut opened = None;
-        if let Some(pending) = self.store.inflight(&connection.id, event).await? {
-            let op = operation(connection, event)?;
-            if let Some(turn) = self
-                .host
-                .recover_turn(&connection.bot, Some(&pending.thread), &op)
-                .await?
-            {
-                return self
-                    .store
-                    .accept_group(&connection.id, event, &turn, from, pending)
-                    .await;
-            }
-            self.store.abandon(&connection.id, event).await?;
-            opened = Some(pending.thread);
-        }
-        // The owner may have removed the group since the message was stored.
-        let mut group = match self.store.group_by_id(group, now).await? {
-            Some(group)
-                if group.state == State::Allowed && group_is_fresh(message.sent_at_ms, now) =>
-            {
-                group
-            }
-            _ => return self.store.finish(&connection.id, event).await,
-        };
-        self.learn_name(connection, &mut group).await?;
-        let refusal = if group.turns >= TURNS_PER_HOUR {
-            (!Group::said_within_the_hour(group.limited_at, now)).then_some(Refusal::HourlyLimit)
-        } else {
-            match self
-                .start_group_turn(connection, &group, opened, asked, event, now)
-                .await
-            {
-                Ok(()) => return Ok(()),
-                Err(Error::ModelNotIsolated) => (!group.model_blocked).then_some(Refusal::Model),
-                Err(Error::Paused) => {
-                    (!Group::said_within_the_hour(group.paused_at, now)).then_some(Refusal::Paused)
-                }
-                // The Bot will never take it, so trying again would hold up the group.
-                Err(Error::Bot(ErrorKind::InvalidArgument)) => Some(Refusal::TooLong),
-                Err(error) => return Err(error),
-            }
-        };
-        // Nobody may have asked the Bot anything, so it does not say why it is silent.
-        let Some(refusal) = refusal.filter(|_| mentioned) else {
-            self.store.abandon(&connection.id, event).await?;
-            return self.store.finish(&connection.id, event).await;
-        };
-        let place = (&message.chat, message.thread.as_ref(), &message.message);
-        self.refuse(connection, event, &group.id, place, refusal, now)
-            .await
-    }
-
     /// Leaves the event with only its reason to say, which [`Self::explain`] then does.
     async fn refuse(
         &self,
@@ -519,95 +450,6 @@ impl Context {
             };
             self.store.admit(&group.id, state).await?;
             group.state = state;
-            self.host.changed();
-        }
-        Ok(())
-    }
-
-    async fn start_group_turn(
-        &self,
-        connection: &Connection,
-        group: &Group,
-        opened: Option<ConversationId>,
-        Asked {
-            message,
-            from,
-            mentioned,
-        }: Asked<'_>,
-        event: &EventId,
-        now: i64,
-    ) -> Result<()> {
-        if group.model_blocked && !self.host.isolated(&connection.bot).await {
-            return Err(Error::ModelNotIsolated);
-        }
-        // A turn that never began may have been the first one.
-        let resumed = opened.is_some();
-        let known = match opened {
-            Some(thread) => Some(thread),
-            None => self.store.thread(&group.id, message).await?,
-        };
-        let begins = resumed || known.is_none();
-        let thread = if let Some(thread) = known {
-            thread
-        } else {
-            self.host.can_open(&connection.bot).await?;
-            let thread = self
-                .host
-                .open_thread(&connection.bot, connection.app, &group.name, group.access)
-                .await?;
-            if !self
-                .store
-                .bind(&group.id, &thread, message.thread.as_ref())
-                .await?
-            {
-                self.end_group(&connection.bot, &[thread], None, now)
-                    .await?;
-                return self.store.finish(&connection.id, event).await;
-            }
-            thread
-        };
-        let operation = operation(connection, event)?;
-        let pending = self
-            .store
-            .reserve(&connection.id, &thread, event, message, now)
-            .await?;
-        #[cfg(feature = "test-support")]
-        connection
-            .pause(crate::test_support::Boundary::BeforeTurn)
-            .await;
-        let chat = &message.chat;
-        let said = message.speaker.as_deref();
-        let speaker = self.speaker(connection, chat, from, said).await;
-        let text = self.prompt(connection, message, begins).await;
-        let heard = self.overheard.take(&group.id, message.thread.as_ref());
-        let overheard = self.overheard(connection, chat, &heard).await;
-        let sent = self
-            .host
-            .send_group(GroupTurn {
-                bot: &connection.bot,
-                conversation: &thread,
-                operation,
-                speaker: &speaker,
-                text: &text,
-                mentioned,
-                overheard: &overheard,
-            })
-            .await;
-        let turn = match sent {
-            Ok(turn) => turn,
-            Err(error) => {
-                self.overheard.put_back(heard);
-                return Err(error);
-            }
-        };
-        #[cfg(feature = "test-support")]
-        connection
-            .pause(crate::test_support::Boundary::BotCommitted)
-            .await;
-        self.store
-            .accept_group(&connection.id, event, &turn, from, pending)
-            .await?;
-        if group.model_blocked {
             self.host.changed();
         }
         Ok(())

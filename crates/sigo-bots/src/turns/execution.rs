@@ -38,12 +38,13 @@ fn history_text(item: BotConversationItem) -> String {
     item.text
 }
 
-fn history_message(mut item: BotConversationItem) -> BrainMessage {
+fn history_message(mut item: BotConversationItem, kind: ConversationKind) -> BrainMessage {
     let attachments = std::mem::take(&mut item.attachments);
     let skipped_attachments = std::mem::take(&mut item.skipped_attachments);
     BrainMessage {
         attachments,
         skipped_attachments,
+        outside: kind.is_outside(),
         ..BrainMessage::new("user", history_text(item))
     }
 }
@@ -484,7 +485,7 @@ impl TurnEngine {
                 continue;
             }
             match item.kind.as_str() {
-                "user_message" => messages.push(history_message(item)),
+                "user_message" => messages.push(history_message(item, kind)),
                 "assistant_message" => {
                     let text: String = item
                         .parts
@@ -744,7 +745,7 @@ impl TurnEngine {
                 continue;
             }
             match item.kind.as_str() {
-                "user_message" => messages.push(history_message(item)),
+                "user_message" => messages.push(history_message(item, kind)),
                 "assistant_message" => {
                     let text: String = item
                         .parts
@@ -775,6 +776,7 @@ impl TurnEngine {
                 tool_call_id: tm.tool_call_id,
                 attachments: tm.attachments,
                 skipped_attachments: tm.skipped_attachments,
+                outside: kind.is_outside(),
                 sight: Sight::Blind,
             });
         }

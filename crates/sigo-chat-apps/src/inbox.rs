@@ -7,6 +7,8 @@ mod files;
 pub(crate) mod store;
 mod work;
 
+pub(crate) use files::{Brought, Reader};
+
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{ConversationId, DecisionCardId, OperationId};
 
@@ -31,7 +33,7 @@ const GROUP_AGE_MS: i64 = 1_800_000;
 /// What a chat app's module makes of an event that concerns the Bot.
 pub(crate) enum Incoming {
     Direct(DirectMessage),
-    /// Text from a person in a group, whoever it is for.
+    /// What a person said or sent in a group, whoever it is for.
     Group {
         from: PersonId,
         to: Addressee,
@@ -143,6 +145,7 @@ pub(crate) struct GroupMessage {
     pub message: MessageId,
     /// Absent where the message does not say it, and the chat app has to be asked.
     pub speaker: Option<String>,
+    /// Empty when the message is only a picture, with or without a mention of the Bot.
     pub text: String,
     pub forwarded: bool,
     pub quoted: Option<String>,
@@ -233,7 +236,37 @@ pub(crate) fn group_is_fresh(sent_at_ms: i64, now: i64) -> bool {
     is_fresh(sent_at_ms, GROUP_AGE_MS, now)
 }
 
+impl SentFile {
+    /// Whether a Bot takes such a thing, so that it is asked for.
+    pub(crate) fn is_taken(&self) -> bool {
+        self.kind != SentFileKind::NotAccepted
+    }
+
+    /// What stands for it in words, where nobody asks for its bytes.
+    fn placeholder(&self) -> String {
+        match (self.kind, &self.name) {
+            (SentFileKind::Image, _) => "[Picture]".to_owned(),
+            (SentFileKind::NotAccepted, Some(name)) => format!("[{name}]"),
+            (SentFileKind::File | SentFileKind::NotAccepted, _) => "[File]".to_owned(),
+        }
+    }
+}
+
 impl GroupMessage {
+    /// Whether the person said or sent anything that a turn could answer.
+    pub(crate) fn has_something(&self) -> bool {
+        !self.text.trim().is_empty() || self.files.iter().any(SentFile::is_taken)
+    }
+
+    /// The words of a message that is not for the Bot, with the names of what came with it. They
+    /// stand first, where a long text does not push them out.
+    pub(crate) fn beside(&self) -> String {
+        let prompt = self.prompt();
+        let files = self.files.iter().map(SentFile::placeholder);
+        let words = (!prompt.trim().is_empty()).then_some(prompt);
+        files.chain(words).collect::<Vec<_>>().join("\n")
+    }
+
     /// The words for the model. What is not the speaker's own says so.
     pub(crate) fn prompt(&self) -> String {
         let mut prompt = if self.forwarded {
@@ -337,14 +370,13 @@ impl Context {
                 false
             }
             Verdict::Work(work) => {
-                let turn = matches!(
-                    *work,
-                    Work::Direct(_)
-                        | Work::Group {
-                            mentioned: true,
-                            ..
-                        }
-                );
+                let turn = match &*work {
+                    Work::Direct(_) => true,
+                    Work::Group {
+                        mentioned, message, ..
+                    } => *mentioned && message.has_something(),
+                    _ => false,
+                };
                 self.store
                     .receive(&connection.id, &event, Some(*work))
                     .await?

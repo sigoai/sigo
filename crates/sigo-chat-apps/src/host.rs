@@ -192,6 +192,8 @@ pub struct GroupTurn<'a> {
     pub mentioned: bool,
     /// What was written in the thread since its last turn. It must never be saved.
     pub overheard: &'a [Overheard],
+    /// Without words, a message needs at least one file that was kept.
+    pub attached: Attached,
 }
 
 /// How far the reply to a group is.

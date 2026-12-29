@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::{FakeLark, SEND, State, direct_message, listed};
+use super::{FakeLark, InGroup, SEND, State, direct_message, group_message, listed};
 
 pub(super) struct File {
     message: String,
@@ -109,6 +109,50 @@ impl FakeLark {
         self.push("im.message.receive_v1", event).await;
     }
 
+    /// Somebody sends something in a group that is no plain text. An `image` or a `post` has the
+    /// pictures; the words of `said` go into a `post` before them. Returns the paths of their bytes.
+    pub async fn send_in_group(
+        &self,
+        said: InGroup<'_>,
+        kind: &str,
+        content: Option<Value>,
+        pictures: Vec<Vec<u8>>,
+    ) -> Vec<String> {
+        let (mut event, mut listed) = group_message(said);
+        let img = |place: usize| json!({"tag": "img", "image_key": format!("img_{place}")});
+        let content = content.unwrap_or_else(|| {
+            if kind == "image" {
+                return json!({"image_key": "img_0"});
+            }
+            let text: Value =
+                serde_json::from_str(event["message"]["content"].as_str().unwrap()).unwrap();
+            let mut lines = vec![json!([{"tag": "text", "text": text["text"]}])];
+            lines.extend((0..pictures.len()).map(|place| json!([img(place)])));
+            json!({"title": "", "content": lines})
+        });
+        event["message"]["message_type"] = json!(kind);
+        event["message"]["content"] = json!(content.to_string());
+        listed["msg_type"] = json!(kind);
+        listed["body"] = json!({"content": content.to_string()});
+        let mut paths = Vec::new();
+        let mut state = self.api.state.lock().await;
+        state
+            .in_groups
+            .push((listed, said.thread.map(str::to_owned)));
+        for (place, bytes) in pictures.into_iter().enumerate() {
+            let key = format!("img_{place}");
+            paths.push(resource(said.id, &key));
+            state.files.push(File {
+                message: said.id.to_owned(),
+                key,
+                bytes,
+            });
+        }
+        drop(state);
+        self.push("im.message.receive_v1", event).await;
+        paths
+    }
+
     /// How often this path was asked for.
     pub async fn asked_for(&self, path: &str) -> usize {
         let calls = self.calls().await;
@@ -122,6 +166,15 @@ impl FakeLark {
 
 fn picture(message: &str) -> Value {
     json!({"image_key": format!("img_v3_{message}-g")})
+}
+
+impl FakeLark {
+    /// How often the bytes of anything were asked for.
+    pub async fn downloads(&self) -> usize {
+        let calls = self.calls().await;
+        let paths = calls.iter().filter_map(|call| call["path"].as_str());
+        paths.filter(|path| path.contains("/resources/")).count()
+    }
 }
 
 impl State {

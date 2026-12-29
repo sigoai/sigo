@@ -13,13 +13,13 @@ use sigo_types::{
 };
 use tokio::time::Instant;
 
-use super::{SentFile, SentFileKind, Words};
+use super::{SentFile, SentFileKind};
 #[cfg(feature = "test-support")]
 use crate::test_support::Boundary;
 use crate::{
     App, ArrivedFile, Attached, Connection, Context, Error, Result, SkipReason, Skipped,
     backoff::Backoff,
-    ids::ChatId,
+    ids::{ChatId, MessageId},
     platform::{DOWNLOAD_TIME, Download, MOST_FILES},
 };
 
@@ -29,10 +29,30 @@ const LONGEST_RETRY: Duration = Duration::from_secs(5);
 /// How long the words wait to learn what the message that they quote brings.
 const QUOTE_TIME: Duration = Duration::from_secs(15);
 
+/// Everything that a message of this chat brings beside its words.
+pub(crate) struct Brought<'a> {
+    pub chat: &'a ChatId,
+    pub own: &'a [SentFile],
+    /// The message was forwarded, so its files are somebody else's.
+    pub forwarded: bool,
+    /// Those of the quoted message, where the event has them.
+    pub quoted: &'a [SentFile],
+    /// The quoted message, where the chat app may have to be asked what it holds.
+    pub quotes: Option<&'a MessageId>,
+}
+
 /// A file of a message, and whether it is of one that this message quotes or forwards.
-pub(super) struct Wanted<'a> {
-    pub file: &'a SentFile,
-    pub quoted: bool,
+struct Wanted<'a> {
+    file: &'a SentFile,
+    quoted: bool,
+}
+
+/// Who reads why something is missing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reader {
+    Owner,
+    /// Anybody, who can neither change a permission nor open Sigo.
+    Group,
 }
 
 impl SentFile {
@@ -50,13 +70,16 @@ impl SentFile {
 
 impl SkipReason {
     /// What the sender reads about it, with the next step.
-    pub(super) fn line(self, app: App) -> String {
+    pub(crate) fn line(self, app: App, reader: Reader) -> String {
         match self {
             Self::NotAccepted => {
                 "I can read text, pictures and files. I cannot listen to voice messages or watch videos."
             }
             Self::TooLarge => "That one is over 20 MB. Send a smaller one.",
             Self::TooMany => "I took the first 10. Send the rest in another message.",
+            Self::NotPermitted { .. } if reader == Reader::Group => {
+                "I cannot read pictures here yet. My owner can see why in Sigo."
+            }
             Self::NotPermitted { permission } => {
                 return format!(
                     "{} does not let me read pictures and files yet. Allow {permission} for this app, then send it again.",
@@ -74,10 +97,10 @@ impl SkipReason {
 
 impl Attached {
     /// What to tell the sender about the files that are missing, each reason once.
-    pub(super) fn missing(&self, app: App) -> Option<String> {
+    pub(crate) fn missing(&self, app: App, reader: Reader) -> Option<String> {
         let mut lines = Vec::new();
         for skipped in &self.skipped {
-            let line = skipped.reason.line(app);
+            let line = skipped.reason.line(app, reader);
             if !lines.contains(&line) {
                 lines.push(line);
             }
@@ -100,21 +123,21 @@ fn refusal(error: &DomainError) -> Option<SkipReason> {
 }
 
 impl Context {
-    /// Gives the Bot the files of a message in the direct chat, and after them those of the message
-    /// that it quotes.
-    pub(super) async fn fetch_direct(
+    /// Gives the Bot the files of a message that is sent to `conversation`, or to the Main one, after
+    /// this: its own, and after them those of the message that it quotes. An error leaves the message
+    /// stored, and all of it is done again.
+    ///
+    /// It can take more than a minute, so nothing may be locked that another chat needs.
+    pub(crate) async fn fetch(
         &self,
         connection: &Connection,
-        chat: &ChatId,
-        report: Option<&ConversationId>,
+        conversation: Option<&ConversationId>,
         operation: &OperationId,
-        words: &Words,
+        brought: Brought<'_>,
     ) -> Result<Attached> {
-        // A report is the Bot's own, and has none.
-        let quote = words.quote.as_ref().filter(|_| report.is_none());
-        let of_quoted = match quote {
-            Some(quote) => {
-                let get = || connection.platform.quoted_files(chat, quote);
+        let asked_for = match brought.quotes {
+            Some(message) => {
+                let get = || connection.platform.files_of(brought.chat, message);
                 match tokio::time::timeout(QUOTE_TIME, try_to_get(connection, get)).await {
                     Ok(files) => files?,
                     Err(_) => None,
@@ -122,19 +145,20 @@ impl Context {
             }
             None => Some(Vec::new()),
         };
-        let own = words.files.iter().map(|file| Wanted {
+        let own = brought.own.iter().map(|file| Wanted {
             file,
-            quoted: words.forwarded,
+            quoted: brought.forwarded,
         });
-        let quoted = of_quoted.iter().flatten();
+        let quoted = brought.quoted.iter().chain(asked_for.iter().flatten());
         let quoted = quoted.map(|file| Wanted { file, quoted: true });
         let files: Vec<_> = own.chain(quoted).collect();
         let mut attached = if files.is_empty() {
             Attached::default()
         } else {
-            self.fetch(connection, report, operation, files).await?
+            self.download(connection, conversation, operation, files)
+                .await?
         };
-        if of_quoted.is_none() {
+        if asked_for.is_none() {
             // Nobody knows whether it had any.
             attached.skipped.push(Skipped {
                 name: "Quoted message".to_owned(),
@@ -144,9 +168,7 @@ impl Context {
         Ok(attached)
     }
 
-    /// Gives the Bot the files of a message that is sent to `conversation`, or to the Main one,
-    /// after this. An error leaves the message stored, and all of it is done again.
-    pub(super) async fn fetch(
+    async fn download(
         &self,
         connection: &Connection,
         conversation: Option<&ConversationId>,

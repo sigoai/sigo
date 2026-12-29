@@ -237,8 +237,19 @@ fn addressee(mentions: &[Mention], bot: &PersonId) -> Addressee {
     to
 }
 
+/// Whether nothing is said but the name of this Bot.
+fn is_only_a_mention(text: &str, mentions: &[Mention], bot: &PersonId) -> bool {
+    let mut left = text.to_owned();
+    for mention in mentions {
+        if mention.open_id() == Some(bot.as_ref()) {
+            left = left.replace(&format!("@{}", mention.name), "");
+        }
+    }
+    left.trim().is_empty()
+}
+
 impl InGroup {
-    /// `None` when it is nothing that a person said in words.
+    /// `None` when it is nothing that a person said or sent.
     pub(super) fn received(self, bot: &PersonId) -> Option<Received> {
         if !self.0.is_by_a_person() {
             return None;
@@ -248,8 +259,16 @@ impl InGroup {
             &message.kind,
             &message.content,
             &message.mentions,
-            Files::Named,
-        )?;
+            Files::Apart,
+        );
+        let files = files(&message.id, &message.kind, &message.content);
+        if text.is_none() && files.is_empty() {
+            return None;
+        }
+        // A mention beside a picture only says whom the picture is for.
+        let text = text
+            .filter(|text| files.is_empty() || !is_only_a_mention(text, &message.mentions, bot))
+            .unwrap_or_default();
         let to = addressee(&message.mentions, bot);
         // A thread is known by the message that it is under. That is there before the thread is,
         // which begins with the first answer. A message quoted outside of a thread is no such one.
@@ -275,7 +294,8 @@ impl InGroup {
                 // Nor that it was forwarded.
                 forwarded: false,
                 quoted: None,
-                files: Vec::new(),
+                files,
+                // The event has only the id of that message.
                 quoted_files: Vec::new(),
                 sent_at_ms: message.create_time.parse().ok()?,
             },
