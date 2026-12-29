@@ -673,7 +673,7 @@ test("a chat label is isolated below its message and device messages have no lab
       taskCards={null}
       conversation={createBotConversationStore(iris.id)}
       environmentId={iris.environmentId}
-      reach={{ target: homeTasks().target, online: true }}
+      reach={{ target: homeTasks().target, online: true, computerName: "Mac mini" }}
       hasEarlierMessages={false}
       loadingEarlier={false}
       onLoadEarlier={vi.fn()}

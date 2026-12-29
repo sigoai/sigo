@@ -1,19 +1,27 @@
-import { useQuery, type QueryClient, type UseQueryOptions } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+  type UseQueryOptions,
+} from "@tanstack/react-query";
+import { useEffect } from "react";
 
-import { readBotAttachment } from "../client.ts";
+import { readBotAttachment, removeBotAttachment } from "../client.ts";
 import type {
   BotAttachment,
   BotAttachmentData,
   BotPicture,
   ReadBotAttachmentRequest,
 } from "../contract.ts";
-import { botQueryKeys, type BotEnvironmentClient } from "./bot-query-options.ts";
+import { botMutationPolicy, type BotActionTarget } from "./bot-actions.ts";
+import { botQueryKeys } from "./bot-query-options.ts";
 
 type AttachmentForm = ReadBotAttachmentRequest["form"];
 
 /** The conversation that an Attachment belongs to, and the computer that has its bytes. */
 export interface AttachmentPlace {
-  readonly target: Pick<BotEnvironmentClient, "environmentKey" | "rpc">;
+  readonly target: Pick<BotActionTarget, "environmentKey" | "rpc" | "mutationSignal">;
   readonly botId: string;
   readonly conversationId: string;
 }
@@ -22,9 +30,14 @@ export interface AttachmentPlace {
 // 20 MiB.
 const KEPT_FOR: Record<AttachmentForm, number> = { preview: 30 * 60_000, original: 5 * 60_000 };
 
+/** Everything that this device has read of one Attachment. */
+function attachmentKey(environmentKey: string, botId: string, conversationId: string, id: string) {
+  return [...botQueryKeys.detail(environmentKey, botId), "attachment", conversationId, id] as const;
+}
+
 /** An Attachment never changes, so what this device has read is never read again while it is kept. */
 export function botAttachmentQueryOptions(
-  { target, botId, conversationId }: AttachmentPlace,
+  place: AttachmentPlace,
   attachmentId: string,
   form: AttachmentForm,
 ): Pick<
@@ -33,14 +46,9 @@ export function botAttachmentQueryOptions(
 > & {
   readonly queryKey: readonly string[];
 } {
+  const { target, botId, conversationId } = place;
   return {
-    queryKey: [
-      ...botQueryKeys.detail(target.environmentKey, botId),
-      "attachment",
-      conversationId,
-      attachmentId,
-      form,
-    ],
+    queryKey: [...attachmentKey(target.environmentKey, botId, conversationId, attachmentId), form],
     staleTime: "static",
     gcTime: KEPT_FOR[form],
     structuralSharing: false,
@@ -63,10 +71,21 @@ export function useBotPicture(
   form: AttachmentForm,
   wanted: boolean,
 ): ShownPicture {
+  const queries = useQueryClient();
   const { data, isError, isFetching, refetch } = useQuery({
     ...botAttachmentQueryOptions(place, picture.id, form),
     enabled: wanted && picture.bytes.state === "kept",
   });
+  // Removed on any device, it goes from the memory of this one too.
+  const removed = picture.bytes.state === "removed";
+  const { botId, conversationId } = place;
+  const { environmentKey } = place.target;
+  useEffect(() => {
+    if (!removed) return;
+    const queryKey = attachmentKey(environmentKey, botId, conversationId, picture.id);
+    queries.removeQueries({ queryKey });
+  }, [removed, environmentKey, botId, conversationId, picture.id, queries]);
+  if (removed) return { data: undefined, failed: false, retry: () => undefined };
   return { data, failed: isError && !isFetching, retry: () => void refetch() };
 }
 
@@ -77,4 +96,39 @@ export function readBotAttachmentOnce(
   attachmentId: BotAttachment["id"],
 ): Promise<BotAttachmentData> {
   return queries.fetchQuery(botAttachmentQueryOptions(place, attachmentId, "original"));
+}
+
+export interface RemoveAttachment {
+  readonly pending: boolean;
+  readonly failed: boolean;
+  readonly remove: () => void;
+  readonly reset: () => void;
+}
+
+/** Deletes the bytes on the computer for good. The message then comes again, without them. */
+export function useRemoveBotAttachment(
+  { target, botId, conversationId }: AttachmentPlace,
+  attachmentId: string,
+  onRemoved: () => void,
+): RemoveAttachment {
+  const queries = useQueryClient();
+  const { isPending, isError, mutate, reset } = useMutation({
+    ...botMutationPolicy,
+    mutationFn: () =>
+      removeBotAttachment(
+        target.rpc,
+        { botId, conversationId, attachmentId },
+        target.mutationSignal?.(25_000),
+      ),
+    onSuccess() {
+      onRemoved();
+      // The event stream brings the Main conversation. The others are read.
+      const bot = botQueryKeys.detail(target.environmentKey, botId);
+      void queries.invalidateQueries({
+        queryKey: [...bot, "outside", "transcript", conversationId],
+      });
+      void queries.invalidateQueries({ queryKey: [...bot, "routine", conversationId] });
+    },
+  });
+  return { pending: isPending, failed: isError, remove: () => mutate(), reset };
 }

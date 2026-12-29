@@ -17,9 +17,10 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use common::{FakeActivity, open_state_with_brain, start_rpc};
 use serde_json::{Value, json};
 use sigo_protocol::bots::v1::{
-    BotAvatar, BotsServiceClient, CreateBotRequest, GetBotRequest, ListLocalTasksRequest,
-    LocalTaskState, NewBotAttachment, PutBotAttachmentRequest, SendBotMessageRequest,
-    put_bot_attachment_request::Target,
+    BotAttachmentRef, BotAvatar, BotsServiceClient, CreateBotRequest, GetBotRequest,
+    ListLocalTasksRequest, LocalTaskState, NewBotAttachment, PutBotAttachmentRequest,
+    RemoveBotAttachmentRequest, SendBotMessageRequest, put_bot_attachment_request::Target,
+    remove_bot_attachment_request,
 };
 use sigo_rpc::RpcCallOptions;
 use test_bench::{Reply, Step, TestBench, eventually, find_hc, isolated, processes};
@@ -323,6 +324,103 @@ fn claude_code_gets_the_pictures_of_a_message_from_the_version_that_was_probed()
             assert_eq!(blocks(&third), [None]);
             let prompt = third["prompt"].as_str().unwrap();
             assert!(prompt.contains("You cannot see this image."), "{prompt}");
+            state.shutdown();
+            state.close().await;
+        },
+    );
+}
+
+/// Claude Code keeps the pictures of a session in a file of its own, so a session from before a
+/// removal is never resumed, also when the picture is removed while a turn works.
+#[test]
+fn claude_code_starts_a_new_session_once_a_picture_was_removed() {
+    isolated(
+        claude_code_starts_a_new_session_once_a_picture_was_removed,
+        async |bench| {
+            let brain = bench.claude_brain_program();
+            let state = open_state_with_brain(
+                &bench.state_dir(),
+                &FakeActivity::new(),
+                brain,
+                common::SavedSocket(None),
+            )
+            .await;
+            let (bots, _tasks, _session, _revocation, _dispatch) = start_rpc(&state);
+            let bot = create_bot(&bots).await;
+            let options = RpcCallOptions::default;
+            let mut ids = Vec::new();
+            for width in [11, 12, 13] {
+                let mut picture = std::io::Cursor::new(Vec::new());
+                image::RgbImage::new(width, 10)
+                    .write_to(&mut picture, image::ImageFormat::Png)
+                    .unwrap();
+                let request = PutBotAttachmentRequest {
+                    bot_id: bot.clone(),
+                    target: Some(Target::New(NewBotAttachment {
+                        conversation_id: bot.clone(),
+                        operation_id: format!("up-{width}"),
+                        name: String::new(),
+                    })),
+                    data: picture.into_inner(),
+                };
+                let put = bots.put_bot_attachment(&request, options()).await;
+                ids.push(put.unwrap().attachment.unwrap().id);
+            }
+            let remove = async |id: &str| {
+                let one = BotAttachmentRef {
+                    conversation_id: bot.clone(),
+                    attachment_id: id.to_owned(),
+                };
+                let request = RemoveBotAttachmentRequest {
+                    bot_id: bot.clone(),
+                    target: Some(remove_bot_attachment_request::Target::One(one)),
+                };
+                let removed = bots.remove_bot_attachment(&request, options()).await;
+                assert_eq!(removed.unwrap().attachments.len(), 1);
+            };
+            // What Claude Code was prompted with. `removes` goes while it works.
+            let say = async |text: &str, attachment_ids: &[String], removes: Option<&str>| {
+                let reply = Reply::when(text).hang().say(&format!("Re: {text}"));
+                let script = bench.brain_replies(&reply);
+                let request = SendBotMessageRequest {
+                    conversation_id: bot.clone(),
+                    bot_id: bot.clone(),
+                    text: text.to_owned(),
+                    operation_id: text.to_owned(),
+                    attachment_ids: attachment_ids.to_vec(),
+                    ..Default::default()
+                };
+                let mut finished = state.turns.owner_messages().subscribe();
+                bots.send_bot_message(&request, options()).await.unwrap();
+                let prompted = script.event("prompted").await;
+                if let Some(id) = removes {
+                    remove(id).await;
+                }
+                script.wake();
+                let turn = tokio::time::timeout(Duration::from_secs(20), finished.recv()).await;
+                assert_eq!(turn.unwrap().unwrap().reply, format!("Re: {text}"));
+                prompted
+            };
+            let resumes = |prompted: &Value| prompted["resumes"].is_string();
+
+            let first = say("Look at these", &ids, None).await;
+            assert_eq!(blocks(&first).len(), 4);
+            assert!(resumes(&say("Go on", &[], None).await));
+
+            remove(&ids[0]).await;
+            let second = say("Between turns", &[], Some(&ids[1])).await;
+            assert!(!resumes(&second), "{second}");
+            let sizes: Vec<_> = blocks(&second).into_iter().flatten().collect();
+            assert_eq!(sizes, [(12, 10), (13, 10)]);
+
+            // One went while the last turn worked, so its session is not resumed either.
+            let third = say("During a turn", &[], None).await;
+            assert!(!resumes(&third), "{third}");
+            let sizes: Vec<_> = blocks(&third).into_iter().flatten().collect();
+            assert_eq!(sizes, [(13, 10)]);
+            let prompt = third["prompt"].as_str().unwrap();
+            assert_eq!(prompt.matches("It is no longer here.").count(), 2);
+            assert!(resumes(&say("And on", &[], None).await));
             state.shutdown();
             state.close().await;
         },

@@ -32,6 +32,7 @@ interface OutsidePageProps {
   readonly saved: readonly OutsideWindow[] | undefined;
   readonly id: string;
   readonly offline: boolean;
+  readonly computerName: string;
   readonly now: number;
   readonly onBack: () => void;
 }
@@ -69,6 +70,7 @@ function LiveOutside({
   bot,
   target,
   offline,
+  computerName,
   now,
   saved,
   outside,
@@ -100,7 +102,12 @@ function LiveOutside({
       </View>
     );
   return (
-    <BotAttachmentsProvider target={target} live={!offline}>
+    <BotAttachmentsProvider
+      target={target}
+      live={!offline}
+      botName={bot.name}
+      computerName={computerName}
+    >
       <BotOutsideConversation
         bot={bot}
         outside={outside}

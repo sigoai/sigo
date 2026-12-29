@@ -1,6 +1,6 @@
 //! Shared constructor-wired Bot aggregate state: stores, material files, clock, activity leases,
 //! and the revisioned live stream event bus (ADR-0082).
-use sigo_types::id::{BotId, EnvironmentId};
+use sigo_types::id::{BotId, ConversationId, EnvironmentId};
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,7 +11,7 @@ use serde_json::Value;
 use sigo_types::time::Clock;
 use tokio::sync::broadcast;
 
-use crate::attachments::{Attachments, PicturePort};
+use crate::attachments::{Attachment, AttachmentError, Attachments, PicturePort, StageAttachment};
 use crate::config::ActivityPort;
 use crate::files::BotFileStore;
 use crate::store::{BotStore, BotsStore};
@@ -125,20 +125,40 @@ impl BotCore {
         }
     }
 
-    /// A new item, or one that changed: a client replaces the one with its id.
-    pub(crate) fn emit_conversation_item(&self, item: &BotConversationItem) {
-        let rev = self.next_revision();
-        self.emit_event(
-            "conversation_item",
-            rev,
-            Some(&item.bot_id),
-            &serde_json::json!({
-                "kind": "conversation_item",
-                "revision": rev,
-                "botId": item.bot_id,
-                "item": bot_item_to_json(item),
-            }),
-        );
+    /// Stores an Attachment and tells the clients which older ones had to go for it.
+    pub(crate) async fn stage_attachment(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        new: StageAttachment<'_>,
+    ) -> Result<Attachment, AttachmentError> {
+        let now_ms = self.now_ms();
+        let staged = self.attachments.stage(bot, conversation, new, now_ms).await;
+        let (attachment, changed) = staged?;
+        if !changed.is_empty() {
+            self.emit_changed_items(&changed).await;
+        }
+        Ok(attachment)
+    }
+
+    /// Items that are older than what they hold now. A client replaces the one of the Main
+    /// conversation with the same id, and reads an open Outside conversation again.
+    pub(crate) async fn emit_changed_items(&self, items: &[BotConversationItem]) {
+        for item in items {
+            let rev = self.next_revision();
+            self.emit_event(
+                "conversation_item",
+                rev,
+                Some(&item.bot_id),
+                &serde_json::json!({
+                    "kind": "conversation_item",
+                    "revision": rev,
+                    "botId": item.bot_id,
+                    "item": bot_item_to_json(item),
+                }),
+            );
+        }
+        self.emit_bots_updated().await;
     }
 
     pub(crate) async fn emit_bots_updated(&self) {

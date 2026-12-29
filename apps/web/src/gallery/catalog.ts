@@ -26,6 +26,7 @@ export const GALLERY_ENTRIES = [
   { id: "badge", title: "Badge" },
   { id: "bot-attachments", title: "Attachments of a message" },
   { id: "bot-attachments-more", title: "Attachments of a message: More" },
+  { id: "bot-attachments-gone", title: "Attachments of a message: Gone" },
   { id: "bot-picture-open", title: "PictureViewer" },
   { id: "bot-attachment-tray", title: "Attachments above the field" },
   { id: "bot-attachment-drop", title: "Attachments held over a conversation" },

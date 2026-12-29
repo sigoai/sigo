@@ -17,6 +17,7 @@ import { GalleryState } from "../gallery-frame.tsx";
 import {
   GALLERY_MESSAGE,
   GALLERY_REACH,
+  GONE_MESSAGES,
   OUTSIDE,
   PICTURES,
   SAMPLE_MESSAGES,
@@ -86,6 +87,7 @@ export const botAttachmentsEntries = {
                 message={GALLERY_MESSAGE}
                 attachments={attachments}
                 side="start"
+                botName="Iris"
               />
             </Ground>
           </GalleryState>
@@ -103,6 +105,16 @@ export const botAttachmentsEntries = {
             ))}
           </GalleryState>
         )}
+      </Pictures>
+    ),
+  },
+  "bot-attachments-gone": {
+    covers: [],
+    render: () => (
+      <Pictures>
+        {GONE_MESSAGES.map((message) => (
+          <Sample key={message.state} message={message} />
+        ))}
       </Pictures>
     ),
   },
@@ -125,6 +137,7 @@ function OpenPicture({ picture }: { readonly picture: BotPicture }) {
       online
       onStep={noop}
       onSave={noop}
+      onRemove={noop}
       onClose={noop}
     />
   );

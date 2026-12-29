@@ -38,6 +38,7 @@ export function OutsidePages({
   target,
   initial,
   offline,
+  computerName,
   saved,
   id,
   onOpen,
@@ -46,6 +47,7 @@ export function OutsidePages({
   readonly target: BotActionTarget;
   readonly initial: readonly OutsideConversation[] | undefined;
   readonly offline: boolean;
+  readonly computerName: string;
   readonly saved: readonly OutsideWindow[] | undefined;
   /** The conversation that is open. One that is not known here leaves the list. */
   readonly id: string | undefined;
@@ -61,6 +63,7 @@ export function OutsidePages({
         target={target}
         outside={outside}
         offline={offline}
+        computerName={computerName}
         saved={saved?.find((window) => window.id === outside.id)}
         onBack={() => onOpen({ page: "outsideList" })}
       />
@@ -142,6 +145,7 @@ export function OutsidePage({
   target,
   outside,
   offline,
+  computerName,
   saved,
   onBack,
 }: {
@@ -149,6 +153,7 @@ export function OutsidePage({
   readonly target: BotActionTarget;
   readonly outside: OutsideConversation;
   readonly offline: boolean;
+  readonly computerName: string;
   readonly saved: OutsideWindow | undefined;
   readonly onBack: () => void;
 }) {
@@ -192,10 +197,9 @@ export function OutsidePage({
       ) : (
         <OutsideConversationView
           bot={bot}
-          target={target}
+          reach={{ target, online: !offline, computerName }}
           outside={outside}
           transcript={transcript}
-          offline={offline}
           stopping={stopping}
           notStopped={notStopped}
           onStop={stop}
@@ -220,26 +224,24 @@ export function OutsidePage({
 
 export function OutsideConversationView({
   bot,
-  target,
+  reach,
   outside,
   transcript,
-  offline,
   stopping,
   notStopped,
   onStop,
   onFresh,
 }: {
   readonly bot: Pick<BotSummary, "id" | "name" | "avatar">;
-  readonly target: AttachmentReach["target"];
+  readonly reach: AttachmentReach;
   readonly outside: OutsideConversation;
   readonly transcript: OutsideTranscript;
-  readonly offline: boolean;
   readonly stopping: boolean;
   readonly notStopped: boolean;
   readonly onStop: () => void;
   readonly onFresh: () => void;
 }) {
-  const canAct = !offline && !outside.ended;
+  const canAct = reach.online && !outside.ended;
   const working = transcript.activeTurn !== null;
   const reset = transcript.items.at(-1);
   const justReset = reset?.kind === "system_notice" && reset.code === "context_reset";
@@ -253,11 +255,11 @@ export function OutsideConversationView({
         conversationId={outside.id}
         transcript={transcript}
         sourceLabel={outside.sourceLabel}
-        reach={{ target, online: !offline }}
+        reach={reach}
       />
       <footer className="mx-2 mb-2 flex items-center gap-3 rounded-card bg-fill-faint py-2.5 pr-2.5 pl-3.5 text-body text-fg-muted">
         <div className="min-w-0 flex-1 wrap-anywhere">
-          {offline ? (
+          {!reach.online ? (
             <>
               <p className="m-0 font-semibold text-fg">Computer offline</p>
               These are the last messages on this device. Newer ones show when the computer is back.
@@ -372,6 +374,7 @@ function OutsideMessages({
                         message={{ botId: bot.id, conversationId }}
                         attachments={message.attachments}
                         side="start"
+                        botName={bot.name}
                       />
                     </div>
                   )}
@@ -386,6 +389,7 @@ function OutsideMessages({
                   <SkippedAttachmentNotes
                     lines={skippedAttachmentLines(message.skippedAttachments, {
                       botName: bot.name,
+                      computerName: reach.computerName,
                     })}
                     side="start"
                   />

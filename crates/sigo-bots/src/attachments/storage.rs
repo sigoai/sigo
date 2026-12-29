@@ -1,8 +1,9 @@
 //! Where Attachments are: the bytes as files beside the documents of a Bot, the records in
 //! `bots.sqlite`. The files are written first, so a record always has them.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
@@ -13,7 +14,8 @@ use tokio::sync::Mutex;
 
 use super::{
     Attachment, AttachmentBytes, AttachmentError, AttachmentKind, MAX_ATTACHMENT_BYTES,
-    PicturePort, PictureRefusal, RemovedReason, attachment_id, kept_name,
+    MAX_OUTSIDE_STORED_BYTES, MAX_OWNER_STORED_BYTES, PicturePort, PictureRefusal, RemovedReason,
+    attachment_id, kept_name,
 };
 use crate::files::{AttachmentForm, BotFileStore};
 use crate::records::BotConversationItem;
@@ -178,6 +180,65 @@ fn let_go_tx(
     )?)
 }
 
+/// What had to go for a new one: which files to delete, and the messages as they are now.
+#[derive(Default)]
+struct MadeRoom {
+    ids: Vec<AttachmentId>,
+    messages: HashMap<ConversationItemId, BotConversationItem>,
+}
+
+/// Lets go of the oldest until the Bot is within the bound that `conversation` counts for. What is
+/// not sent yet stays, and what a Task names that is not known to be finished.
+fn make_room_tx(
+    conn: &Connection,
+    bot: &BotId,
+    conversation: &ConversationId,
+) -> Result<MadeRoom, StoreError> {
+    let (kind, stored): (String, i64) = conn.query_row(
+        "SELECT mine.kind, (
+             SELECT COALESCE(SUM(a.stored_size), 0) FROM bot_attachments AS a
+             JOIN bot_conversations AS c ON c.id = a.conversation_id
+             WHERE a.bot_id = ?1 AND a.bytes = 'kept' AND c.kind = mine.kind)
+         FROM bot_conversations AS mine WHERE mine.id = ?2 AND mine.bot_id = ?1",
+        [bot.as_str(), conversation.as_str()],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let bound = if kind == "outside" {
+        MAX_OUTSIDE_STORED_BYTES
+    } else {
+        MAX_OWNER_STORED_BYTES
+    };
+    let mut over = stored - bound;
+    let mut made = MadeRoom::default();
+    if over <= 0 {
+        return Ok(made);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT a.id, a.conversation_id, a.stored_size FROM bot_attachments AS a
+         JOIN bot_conversations AS c ON c.id = a.conversation_id
+         WHERE a.bot_id = ?1 AND a.bytes = 'kept' AND a.item_id IS NOT NULL AND c.kind = ?2
+           AND NOT EXISTS (
+               SELECT 1 FROM bot_task_attachments AS named
+               LEFT JOIN task_tasks AS task ON task.id = named.task_id
+               WHERE named.attachment_id = a.id AND COALESCE(task.outcome, 'open') = 'open')
+         ORDER BY a.created_at, a.rowid",
+    )?;
+    let mut rows = stmt.query([bot.as_str(), &kind])?;
+    let mut oldest: Vec<(AttachmentId, ConversationId)> = Vec::new();
+    while over > 0
+        && let Some(row) = rows.next()?
+    {
+        oldest.push((row_id(row, 0)?, row_id(row, 1)?));
+        over -= row.get::<_, i64>(2)?;
+    }
+    for (id, conversation) in oldest {
+        let message = let_go_tx(conn, &conversation, &id, RemovedReason::NoRoom)?;
+        made.messages.insert(message.id.clone(), message);
+        made.ids.push(id);
+    }
+    Ok(made)
+}
+
 /// Bytes that arrived for a message that is not there yet.
 pub struct StageAttachment<'a> {
     /// The operation and the position make the id, so a repeat finds what it stored.
@@ -194,6 +255,23 @@ pub struct StageAttachment<'a> {
 pub(crate) struct ModelPicture {
     pub media_type: &'static str,
     pub bytes: Vec<u8>,
+}
+
+/// Whether bytes were removed since a turn read its messages. The session of a CLI holds the pictures
+/// that it was sent, so one from before a removal must not be resumed.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PicturesSeen {
+    removals: Arc<AtomicU64>,
+    before: u64,
+}
+
+impl PicturesSeen {
+    /// Ask inside the write that saves the session. Writes run one after the other, and a removal is
+    /// counted at the end of its own: it is either seen here, or finds the saved session and deletes
+    /// it.
+    pub(crate) fn still_there(&self) -> bool {
+        self.removals.load(Ordering::Acquire) == self.before
+    }
 }
 
 /// What is left of an Attachment that was removed.
@@ -215,6 +293,7 @@ pub(crate) struct Attachments {
     pictures: Arc<dyn PicturePort>,
     /// Held from the first file to the record, so that two of the same operation do not mix.
     storing: Mutex<()>,
+    removals: Arc<AtomicU64>,
 }
 
 impl Attachments {
@@ -228,25 +307,35 @@ impl Attachments {
             files,
             pictures,
             storing: Mutex::new(()),
+            removals: Arc::default(),
+        }
+    }
+
+    /// Take it before the messages of a turn are read.
+    pub(crate) fn pictures_seen(&self) -> PicturesSeen {
+        PicturesSeen {
+            removals: Arc::clone(&self.removals),
+            before: self.removals.load(Ordering::Acquire),
         }
     }
 
     /// Stores the bytes and waits for the message that names them. Doing it again with the same
-    /// operation and position returns the same Attachment.
+    /// operation and position returns the same Attachment. The messages are those that lost an older
+    /// one to make room.
     pub(crate) async fn stage(
         &self,
         bot: &BotId,
         conversation: &ConversationId,
         new: StageAttachment<'_>,
         now_ms: i64,
-    ) -> Result<Attachment, AttachmentError> {
+    ) -> Result<(Attachment, Vec<BotConversationItem>), AttachmentError> {
         if new.bytes.len() > MAX_ATTACHMENT_BYTES {
             return Err(AttachmentError::TooLarge);
         }
         let id = attachment_id(conversation, new.operation, new.position)?;
         let sha256 = sha256_hex(&new.bytes);
         if let Some(known) = self.stored_before(conversation, &id, &sha256).await? {
-            return Ok(known);
+            return Ok((known, Vec::new()));
         }
         if !self.has_conversation(bot, conversation).await? {
             return Err(AttachmentError::NotFound);
@@ -256,7 +345,7 @@ impl Attachments {
         let _storing = self.storing.lock().await;
         self.forget_unsent(now_ms).await?;
         if let Some(known) = self.stored_before(conversation, &id, &sha256).await? {
-            return Ok(known);
+            return Ok((known, Vec::new()));
         }
         let forms = [
             (AttachmentForm::Original, new.bytes.as_slice()),
@@ -264,10 +353,11 @@ impl Attachments {
             (AttachmentForm::Model, picture.for_model.0.as_slice()),
         ];
         for (form, bytes) in forms {
-            self.files
-                .write_attachment(bot, &id, form, bytes)
-                .await
-                .map_err(AttachmentError::from_write)?;
+            if let Err(error) = self.files.write_attachment(bot, &id, form, bytes).await {
+                // A full disk must not keep half of it until the next start.
+                self.delete_files(bot, &id).await;
+                return Err(AttachmentError::from_write(error));
+            }
         }
         let attachment = Attachment {
             id,
@@ -282,9 +372,13 @@ impl Attachments {
             quoted: new.quoted,
         };
         let stored_size = forms.iter().map(|(_, bytes)| bytes.len() as u64).sum();
-        self.insert_staged(bot, conversation, &attachment, sha256, stored_size, now_ms)
+        let made = self
+            .insert_staged(bot, conversation, &attachment, sha256, stored_size, now_ms)
             .await?;
-        Ok(attachment)
+        for id in &made.ids {
+            self.delete_files(bot, id).await;
+        }
+        Ok((attachment, made.messages.into_values().collect()))
     }
 
     async fn stored_before(
@@ -353,9 +447,10 @@ impl Attachments {
         sha256: String,
         stored_size: u64,
         now_ms: i64,
-    ) -> Result<(), StoreError> {
+    ) -> Result<MadeRoom, StoreError> {
         let (bot, conversation) = (bot.clone(), conversation.clone());
         let attachment = attachment.clone();
+        let removals = Arc::clone(&self.removals);
         let (width, height) = match attachment.kind {
             AttachmentKind::Image { width, height } => (Some(width), Some(height)),
             AttachmentKind::File => (None, None),
@@ -364,7 +459,8 @@ impl Attachments {
         let stored_size = i64::try_from(stored_size).map_err(std::io::Error::other)?;
         self.sqlite
             .write_async(move |conn| {
-                conn.execute(
+                let tx = conn.transaction()?;
+                tx.execute(
                     "INSERT INTO bot_attachments (id, bot_id, conversation_id, name, media_type, size,
                          sha256, width, height, quoted, bytes, stored_size, created_at)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'kept', ?11, ?12)",
@@ -383,7 +479,10 @@ impl Attachments {
                         now_ms,
                     ],
                 )?;
-                Ok(())
+                let made = make_room_tx(&tx, &bot, &conversation)?;
+                tx.commit()?;
+                removals.fetch_add(made.ids.len() as u64, Ordering::AcqRel);
+                Ok(made)
             })
             .await
     }
@@ -476,6 +575,7 @@ impl Attachments {
         let _storing = self.storing.lock().await;
         let left = {
             let (bot, conversation, id) = (bot.clone(), conversation.clone(), id.clone());
+            let removals = Arc::clone(&self.removals);
             self.sqlite
                 .write_async(move |conn| {
                     let tx = conn.transaction()?;
@@ -499,6 +599,7 @@ impl Attachments {
                         }
                     };
                     tx.commit()?;
+                    removals.fetch_add(1, Ordering::AcqRel);
                     Ok(Some(left))
                 })
                 .await?
@@ -532,12 +633,16 @@ impl Attachments {
             })
             .await?;
         for (bot, id) in forgotten {
-            // A file that stays goes with the next start.
-            if let Err(error) = self.files.delete_attachment(&bot, &id).await {
-                tracing::warn!(%error, "An unsent attachment could not be deleted");
-            }
+            self.delete_files(&bot, &id).await;
         }
         Ok(())
+    }
+
+    /// For one that nobody waits for. A file that stays goes with the next start.
+    async fn delete_files(&self, bot: &BotId, id: &AttachmentId) {
+        if let Err(error) = self.files.delete_attachment(bot, id).await {
+            tracing::warn!(%error, %id, "The files of an attachment could not be deleted");
+        }
     }
 
     /// Before anything is served: what a crash left behind has no record, and goes.
