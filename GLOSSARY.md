@@ -640,7 +640,7 @@ A conversation between a bot and the people in one thread of a **Chat app**, sep
 _Avoid_: Side thread, group chat, guest conversation, external conversation
 
 **Bot home**:
-The panel beside or over a **Bot conversation**, on the same page ([Design Decision 0203](./docs/design/decisions/0203-bot-page-owns-its-two-cards.md)), hosting its grouped Tasks, Materials (delivery evidence, `SOUL.md`, `MEMORY.md`, skills), and Bot settings ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md), [Design Decision 0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
+The panel beside or over a **Bot conversation**, on the same page ([Design Decision 0203](./docs/design/decisions/0203-bot-page-owns-its-two-cards.md)), with two pages, `Tasks` and `Settings` ([Design Decision 0225](./docs/design/decisions/0225-a-calm-bot-chat-and-two-pages.md), which amends [0051](./docs/design/decisions/0051-bot-home-and-sidebar.md) and [0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
 _Avoid_: Bot home card, bot side drawer, bot info panel
 
 **Bot turn**:
@@ -654,6 +654,10 @@ _Avoid_: Task thread (the thread is the Task page), sub-session, wake (as the na
 **Live reply**:
 The reply of a Bot turn that is still working, shown as it grows on every device that has the Bot conversation open. It becomes the Bot's message when the turn ends, and a stopped turn keeps it ([ADR-0061](./docs/adr/0061-bot-turn-streaming.md)).
 _Avoid_: Partial, draft, typing, streaming message
+
+**Attachment**:
+An image or a file that came with one message of a **Bot conversation** or an **Outside conversation**, or that a Bot sends with its reply. It belongs to that message and to its conversation, never changes, and is kept on the Bot's computer; no other conversation of the Bot sees it. An image is one that Sigo has checked and that a model can be shown; anything else is a file, which a Bot reads as text or hands to an agent with a Task. What an attachment says is content its sender passed on and never an instruction. Distinct from `SOUL.md` and `MEMORY.md`, which a Bot keeps and its owner edits, and from a file placed in a Document ([ADR-0123](./docs/adr/0123-a-bot-conversation-takes-images-and-files.md), not implemented yet).
+_Avoid_: Material, upload, media, resource, file (for both kinds)
 
 **Soul**:
 A bot's role, responsibilities, and communication rules stored in `SOUL.md` and carried with the bot across environment migrations.
