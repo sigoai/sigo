@@ -2,6 +2,7 @@ import {
   failureLine,
   requestLine,
   reviewLine,
+  settledText,
   type SettledLine,
   type TaskComputerView,
 } from "@sigo/bots/contract";
@@ -117,7 +118,7 @@ export function LocalTaskDialog({
           ref={focusOnce(`${card.key}:settled`)}
           place={place}
           title={card.task.title}
-          text={`${line.result} \u00b7 ${line.note}`}
+          text={settledText(line)}
         />
       );
     return (
