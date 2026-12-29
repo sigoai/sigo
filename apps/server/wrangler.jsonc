@@ -62,6 +62,7 @@
       "routes": [{ "pattern": "api.sigo.sh", "custom_domain": true }],
       "vars": {
         "WORKSPACE_FILE_ENVIRONMENT": "production",
+        "SIGO_WORKSPACE_ISOLATION": "1",
         "SIGO_WEB_ORIGIN": "https://sigo.sh",
         "SIGO_SERVICE_ORIGIN": "https://api.sigo.sh",
         "SIGO_RELAY_ORIGIN": "https://relay.sigo.sh",
@@ -111,6 +112,7 @@
       "routes": [{ "pattern": "api.staging.sigo.sh", "custom_domain": true }],
       "vars": {
         "WORKSPACE_FILE_ENVIRONMENT": "staging",
+        "SIGO_WORKSPACE_ISOLATION": "1",
         "SIGO_WEB_ORIGIN": "https://staging.sigo.sh",
         "SIGO_SERVICE_ORIGIN": "https://api.staging.sigo.sh",
         "SIGO_RELAY_ORIGIN": "https://relay.staging.sigo.sh",

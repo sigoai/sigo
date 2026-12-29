@@ -10,6 +10,7 @@ import { queueLateWorkspacePurge, readWorkspaceRosterSnapshot } from "@sigo/work
 
 import { bearerAuthRequest, readBearerToken } from "./account-sync-auth.ts";
 import type { Database } from "./database.ts";
+import { withWorkspaceRequest, type GrantNamespace } from "./workspace-admission.ts";
 import { protectWorkspaceFile, type FileArchive } from "./workspace-files.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import {
@@ -107,6 +108,7 @@ export async function handleWorkspaceAttachmentApi(
   request: Request,
   route: WorkspaceAttachmentRouteMatch,
   deps: {
+    grants: GrantNamespace;
     db: Database;
     accounts: AccountService;
     cloudStorage: R2Bucket;
@@ -139,78 +141,78 @@ export async function handleWorkspaceAttachmentApi(
     return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Workspace not found."));
   }
 
-  if (route.mode === "upload" && request.method === "POST") {
-    const upload = readAttachmentUpload(request);
-    if ("error" in upload) {
-      const { status, error, message } = upload;
-      return cors.apply(
-        request,
-        Response.json({ error, message }, { status, headers: { "Cache-Control": "no-store" } }),
-      );
-    }
+  return withWorkspaceRequest(deps.grants, request, cors, route.workspaceId, async (bindingId) => {
+    if (route.mode === "upload" && request.method === "POST") {
+      const upload = readAttachmentUpload(request);
+      if ("error" in upload) {
+        const { status, error, message } = upload;
+        return cors.apply(
+          request,
+          Response.json({ error, message }, { status, headers: { "Cache-Control": "no-store" } }),
+        );
+      }
 
-    const filename = sanitizeAttachmentFilename(request.headers.get("X-Filename") ?? "");
-    const attachmentId = crypto.randomUUID();
-    const r2Key = workspaceAttachmentR2Key(route.workspaceId, attachmentId);
-    if (workspaceStore) {
-      await workspaceStore
-        .getByName(route.workspaceId)
-        .registerCollabAttachment(route.workspaceId, {
+      const filename = sanitizeAttachmentFilename(request.headers.get("X-Filename") ?? "");
+      const attachmentId = crypto.randomUUID();
+      const r2Key = workspaceAttachmentR2Key(route.workspaceId, attachmentId);
+      if (workspaceStore) {
+        await workspaceStore.getByName(bindingId).registerCollabAttachment(route.workspaceId, {
           attachmentId,
           r2Key,
         });
-    }
-    const stored = await cloudStorage.put(r2Key, upload.body, {
-      onlyIf: { etagDoesNotMatch: "*" },
-      httpMetadata: { contentType: upload.contentType },
-      customMetadata: { filename, uploadedBy: accountId },
-    });
-    if (!stored) throw new Error("Workspace attachment collision");
-    if (await queueLateWorkspacePurge(db, route.workspaceId)) {
-      await cloudStorage.delete(r2Key);
-      return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Workspace not found."));
-    }
-    if (deps.archive) {
-      try {
-        await protectWorkspaceFile(cloudStorage, r2Key, deps.archive);
-      } catch {
-        return cors.apply(
-          request,
-          Response.json(
-            {
-              error: "archive_unavailable",
-              message: "Could not protect this attachment. Retry the upload.",
-            },
-            { status: 503 },
-          ),
-        );
       }
+      const stored = await cloudStorage.put(r2Key, upload.body, {
+        onlyIf: { etagDoesNotMatch: "*" },
+        httpMetadata: { contentType: upload.contentType },
+        customMetadata: { filename, uploadedBy: accountId },
+      });
+      if (!stored) throw new Error("Workspace attachment collision");
+      if (await queueLateWorkspacePurge(db, route.workspaceId)) {
+        await cloudStorage.delete(r2Key);
+        return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Workspace not found."));
+      }
+      if (deps.archive) {
+        try {
+          await protectWorkspaceFile(cloudStorage, r2Key, deps.archive);
+        } catch {
+          return cors.apply(
+            request,
+            Response.json(
+              {
+                error: "archive_unavailable",
+                message: "Could not protect this attachment. Retry the upload.",
+              },
+              { status: 503 },
+            ),
+          );
+        }
+      }
+
+      return cors.apply(
+        request,
+        Response.json(
+          {
+            id: attachmentId,
+            workspaceId: route.workspaceId,
+            url: workspaceAttachmentPath(route.workspaceId, attachmentId),
+            contentType: upload.contentType,
+            byteLength: upload.byteLength,
+            filename,
+          },
+          { status: 201, headers: { "Cache-Control": "no-store" } },
+        ),
+      );
     }
 
-    return cors.apply(
-      request,
-      Response.json(
-        {
-          id: attachmentId,
-          workspaceId: route.workspaceId,
-          url: workspaceAttachmentPath(route.workspaceId, attachmentId),
-          contentType: upload.contentType,
-          byteLength: upload.byteLength,
-          filename,
-        },
-        { status: 201, headers: { "Cache-Control": "no-store" } },
-      ),
-    );
-  }
-
-  if (route.mode === "get" && request.method === "GET") {
-    const r2Key = workspaceAttachmentR2Key(route.workspaceId, route.attachmentId);
-    const object = await cloudStorage.get(r2Key);
-    if (!object) {
-      return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Attachment not found."));
+    if (route.mode === "get" && request.method === "GET") {
+      const r2Key = workspaceAttachmentR2Key(route.workspaceId, route.attachmentId);
+      const object = await cloudStorage.get(r2Key);
+      if (!object) {
+        return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Attachment not found."));
+      }
+      return cors.apply(request, new Response(object.body, { headers: attachmentHeaders(object) }));
     }
-    return cors.apply(request, new Response(object.body, { headers: attachmentHeaders(object) }));
-  }
 
-  return cors.apply(request, new Response(null, { status: 405 }));
+    return cors.apply(request, new Response(null, { status: 405 }));
+  });
 }

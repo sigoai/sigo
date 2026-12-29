@@ -56,6 +56,9 @@ async function clear(storage: DurableObjectStorage) {
   );
 }
 export class DrillStore extends WorkspaceStore {
+  override readonly admitWork = <T>(run: () => Promise<T>): Promise<T> => {
+    return run();
+  };
   protected override async hasPermanentPurge(id: string) {
     return id !== target && id !== control;
   }
@@ -117,6 +120,9 @@ export class DrillStore extends WorkspaceStore {
   }
 }
 export class DrillRoom extends CollabRoom {
+  override readonly admitWork = <T>(run: () => Promise<T>): Promise<T> => {
+    return run();
+  };
   async settle() {
     await this.__unsafe_ensureInitialized();
     await this.snapshots.flushIfDirty(this.now());

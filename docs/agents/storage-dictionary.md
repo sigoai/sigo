@@ -135,6 +135,16 @@ Before serving existing Workspaces, drain old writers and verify the target envi
 
 `evidence(id)` returns the verified head even when D1 is unavailable. A pending intent reports the last confirmed state for investigation only. A missing baseline, interrupted write, broken chain or mismatched registry requires isolation until independently resolved. Automatic purge retry reuses the persisted operation ID and never grants membership. For storage ownership see [ADR-0059](../adr/0059-local-first-workspace-sync.md).
 
+## Workspace recovery routing
+
+Migration 0038 creates one D1 `workspace_routes` row for each existing Workspace and a trigger for new registrations. Logical Workspace IDs and URLs remain stable. Generation 1 uses the original object names. Later bindings use `<workspaceId>~<uuid>` for WorkspaceStore and the same binding followed by `/<roomId>` for CollabRoom. Never derive a replacement route from an absent row. The deployed API must carry `SIGO_WORKSPACE_ISOLATION=1`. The official release controller checks the exact destination version before manual or automatic rollback.
+
+The independent grant journal stores `workspace-route-v1` with the confirmed route, pending conditional update, binding candidate, grant hash and reserved Task number limit. `issued_bindings`, `recovery_operations`, `routed_rooms` and `active_work` are outside content restore. A missing journal, conflicting route, pending grant change or unresolved admission keeps recovery closed. Reusing a binding or clearing an admission on timeout is unsafe. Creation and reviewed baseline initialize routing. A previously verified grant journal needs an independently approved migration before traffic resumes.
+
+Only internal Worker RPC may request a transition. Freeze pins the current binding, generation, grant hash and operation ID. Repeat the same freeze while work drains and the objects record `sealed-operation`. Verify the candidate import before switching. On a lost reply, read status and reconcile the recorded intent before retrying the exact command. The switch changes the store and all rooms together. The smoke phase rejects ordinary traffic. Only open after the operation has passed independent verification. Undo requires a new operation and a higher generation. The permanent purge decision supersedes all phases.
+
+WorkspaceStore migration 13 scopes `ws_mutations` by recovery generation and mutation ID. Original receipts belong to generation 1. The Task allocator reserves ranges of 1024 outside content rollback before synchronous creation. Cold starts may leave gaps. The recovery generation is independent of the sync contract version, change sequence and Yjs compaction generation.
+
 ## Workspace content table naming
 
 WorkspaceStore content tables take the name of the collection they sync ([ADR-0064](../adr/0064-project-lifecycle-and-workspace-content-naming.md)): the primary table is the plural entity (`projects`, `tasks`, `documents`) and dependent tables are `<entity>_<noun>` (`project_events`, `task_events`, `task_statuses`, `comment_threads`, `comments`, `comment_reactions`, `comment_mentions`, `comment_followers`, `comment_update_items`). A module declares its namespace prefix (`project_`) and its `primaryTable`; the startup prefix check accepts both.

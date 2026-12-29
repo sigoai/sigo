@@ -6,7 +6,13 @@ import { z } from "zod";
 
 import { openDatabase } from "./database.ts";
 import { accounts } from "./schema.ts";
-import { digest, readGrants } from "./workspace-grant-state.ts";
+import { digest, readGrants, validChange } from "./workspace-grant-state.ts";
+import {
+  recoverWorkspace,
+  initializeRecovery,
+  type RecoveryBindings,
+  type RecoveryCommand,
+} from "./workspace-recovery.ts";
 
 const recordSchema = z.object({
   seq: z.int().positive(),
@@ -40,9 +46,17 @@ function fingerprint(id: string, previous: string, row: Omit<RecordRow, "hash">)
 /** A separate namespace survives D1 repair and WorkspaceStore or room point-in-time restore.
  * No public fetch handler. Only the Worker may record an intent or confirm its own result.
  */
-export class WorkspaceGrants extends DurableObject<{ DB: D1Database }> {
-  constructor(ctx: DurableObjectState, env: { DB: D1Database }) {
+export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
+  constructor(ctx: DurableObjectState, env: RecoveryBindings) {
     super(ctx, env);
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS issued_bindings(binding TEXT PRIMARY KEY)");
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS active_work(ticket TEXT PRIMARY KEY)");
+    ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS routed_rooms(binding TEXT,room TEXT,PRIMARY KEY(binding,room))",
+    );
+    ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS recovery_operations(operation TEXT PRIMARY KEY)",
+    );
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS grant_log(seq INTEGER PRIMARY KEY,event TEXT NOT NULL,token TEXT NOT NULL,operation TEXT NOT NULL,subject TEXT,actor TEXT,state TEXT NOT NULL,hash TEXT NOT NULL UNIQUE)",
     );
@@ -112,6 +126,31 @@ export class WorkspaceGrants extends DurableObject<{ DB: D1Database }> {
     this.verified = { seq, hash, ...event };
   }
 
+  recovery(id: string, command: RecoveryCommand) {
+    if (this.ctx.id.name !== id) throw new Error("Wrong recovery journal");
+    return this.ctx.blockConcurrencyWhile(() =>
+      recoverWorkspace(this.ctx.storage, this.env, id, command, async () => {
+        const last = await this.latest(id);
+        if (last?.event !== "commit") return null;
+        const grants = await readGrants(this.env.DB, id);
+        if (!grants || JSON.stringify(grants) !== last.state) return null;
+        return { hash: last.hash, version: grants.version, rosterVersion: grants.rosterVersion };
+      }),
+    );
+  }
+
+  async purgeBindings(id: string) {
+    if (!(await this.confirmedPurge(id)))
+      throw new Error("Missing permanent Workspace purge decision");
+    return [
+      id,
+      ...this.ctx.storage.sql
+        .exec<{ binding: string }>("SELECT binding FROM issued_bindings")
+        .toArray()
+        .map((row) => row.binding),
+    ];
+  }
+
   async confirmedPurge(id: string) {
     const last = await this.evidence(id);
     return last?.phase === "commit" && last.operation === "purge" && last.state === "null";
@@ -167,9 +206,24 @@ export class WorkspaceGrants extends DurableObject<{ DB: D1Database }> {
     return state ? { state, digest: await digest(JSON.stringify(state)) } : null;
   }
 
-  begin(id: string, operation: string, actor: string | null, subject?: string) {
+  begin(id: string, operation: string, actor: string | null, subject?: string, observed = "1") {
     return this.ctx.blockConcurrencyWhile(async () => {
       const last = await this.latest(id);
+      if (
+        operation !== "create" &&
+        operation !== "baseline" &&
+        operation !== "purge" &&
+        operation !== "reviewedRepair"
+      ) {
+        const route = await recoverWorkspace(
+          this.ctx.storage,
+          this.env,
+          id,
+          { type: "status" },
+          async () => null,
+        );
+        if (route?.phase !== "open" || String(route.recoveryGeneration) !== observed) return null;
+      }
       if (operation === "purge" && actor) {
         const db = openDatabase(this.env.DB);
         const [account] = await db
@@ -229,161 +283,9 @@ export class WorkspaceGrants extends DurableObject<{ DB: D1Database }> {
       } else if (!applied ? state !== last.state : !validChange(last, grants)) {
         throw new Error("Unexpected Workspace grant change");
       }
+      if (grants && (operation === "baseline" || operation === "create"))
+        await initializeRecovery(this.ctx.storage, id);
       await this.append(id, last, { event: "commit", token, operation, subject, actor, state });
     });
   }
-}
-
-const beforeSchema = z.object({
-  key: z.string(),
-  owner: z.string(),
-  version: z.int(),
-  rosterVersion: z.int(),
-  deletedAt: z.number().nullable(),
-  membersCanInvite: z.boolean(),
-  members: z.array(z.object({ accountId: z.string(), role: z.string() })),
-  invitations: z.array(
-    z.object({
-      id: z.string(),
-      role: z.string(),
-      by: z.string(),
-      expiresAt: z.number(),
-      proof: z.string(),
-    }),
-  ),
-  link: z.object({ proof: z.string(), role: z.string(), enabled: z.boolean() }).nullable(),
-  offers: z.array(z.object({ id: z.string(), from: z.string(), to: z.string() })),
-  pending: z.array(z.object({ id: z.string(), accountId: z.string() })),
-});
-
-const unchanged = (items: readonly unknown[], value: unknown) =>
-  items.some((item) => JSON.stringify(item) === JSON.stringify(value));
-
-function validChange(
-  { operation, actor, subject, state }: RecordRow,
-  next: Awaited<ReturnType<typeof readGrants>>,
-) {
-  // A rollback to the exact pre-image must not silently cancel a successful revocation.
-  if (operation === "purge" && state === JSON.stringify(next)) return true;
-  if (operation === "revokeInvitation" && next?.invitations.some((r) => r.id === subject))
-    return false;
-  if (operation === "deleteWorkspace" && next?.deletedAt === null) return false;
-  if (operation === "restoreWorkspace" && next?.deletedAt !== null) return false;
-  if (operation === "cancelWorkspaceTransfer" && next?.offers.length) return false;
-  if (operation === "create")
-    return (
-      next !== null &&
-      next.owner === actor &&
-      next.members.length === 1 &&
-      !next.invitations.length &&
-      !next.link &&
-      !next.offers.length &&
-      !next.pending.length &&
-      next.version === 1 &&
-      next.rosterVersion === 1 &&
-      !next.deletedAt
-    );
-  const before = beforeSchema.parse(JSON.parse(state));
-  if (!next)
-    return (
-      operation === "purge" && (actor === before.owner || (!actor && before.deletedAt !== null))
-    );
-  if (
-    next.version < before.version ||
-    next.version > before.version + 1 ||
-    next.rosterVersion < before.rosterVersion ||
-    next.rosterVersion > before.rosterVersion + 1
-  )
-    return false;
-  if (
-    next.deletedAt !== before.deletedAt &&
-    (actor !== before.owner ||
-      operation !== (next.deletedAt === null ? "restoreWorkspace" : "deleteWorkspace"))
-  )
-    return false;
-  if (operation === "updateWorkspace" && subject && actor === before.owner) {
-    const [key, canInvite] = z
-      .tuple([z.string().nullable(), z.boolean().nullable()])
-      .parse(JSON.parse(subject));
-    if (
-      next.membersCanInvite !== (canInvite ?? before.membersCanInvite) ||
-      next.key !== (key ?? before.key)
-    )
-      return false;
-  } else if (next.membersCanInvite !== before.membersCanInvite || next.key !== before.key)
-    return false;
-  if (operation === "resetWorkspaceInviteLink" && next.link?.proof === before.link?.proof)
-    return false;
-  if (operation === "setWorkspaceInviteLink" && subject) {
-    const [enabled, role] = z
-      .tuple([z.boolean(), z.string().nullable()])
-      .parse(JSON.parse(subject));
-    if (enabled !== Boolean(next.link?.enabled) || (enabled && role && role !== next.link?.role))
-      return false;
-  }
-
-  if (
-    JSON.stringify(next.link) !== JSON.stringify(before.link) &&
-    !(
-      actor === before.owner &&
-      (operation === "setWorkspaceInviteLink" || operation === "resetWorkspaceInviteLink")
-    )
-  )
-    return false;
-  for (const invite of next.invitations) {
-    if (unchanged(before.invitations, invite)) continue;
-    if (operation === "resendInvitation" && invite.id === subject) continue;
-    if (operation !== "createInvitations" || invite.by !== actor) return false;
-  }
-  if (
-    next.pending.some(
-      (r) =>
-        !unchanged(before.pending, r) &&
-        (operation !== "createAccessRequest" || r.accountId !== actor),
-    )
-  )
-    return false;
-  if (
-    next.offers.some(
-      (r) =>
-        !unchanged(before.offers, r) &&
-        (operation !== "createWorkspaceTransfer" || r.to !== subject || r.from !== actor),
-    )
-  )
-    return false;
-  const expected = new Map(before.members.map((m) => [m.accountId, m.role]));
-  if (
-    operation === "acceptWorkspaceTransfer" &&
-    actor &&
-    before.offers.some((r) => r.from === before.owner && r.to === actor)
-  ) {
-    expected.set(before.owner, "member");
-    expected.set(actor, "owner");
-  }
-  if (operation === "setWorkspaceMemberRole" && subject && actor === before.owner) {
-    const [id, role] = z
-      .tuple([z.string(), z.enum(["member", "guest"])])
-      .parse(JSON.parse(subject));
-    if (expected.has(id)) expected.set(id, role);
-  }
-  if (operation === "removeWorkspaceMember" && subject && actor === before.owner)
-    expected.delete(subject);
-  if ((operation === "leaveWorkspace" || operation === "purge") && actor) expected.delete(actor);
-  if (operation === "approveAccessRequest" && subject) {
-    const [id, role] = z
-      .tuple([z.string(), z.enum(["member", "guest"])])
-      .parse(JSON.parse(subject));
-    const request = before.pending.find((r) => r.id === id);
-    if (request) expected.set(request.accountId, role);
-  }
-  if (operation === "joinByInviteLink" && actor && before.link?.enabled && !expected.has(actor))
-    expected.set(actor, before.link.role);
-  if (operation === "acceptInvitation" && actor && !expected.has(actor)) {
-    const accepted = before.invitations.find((r) => !next.invitations.some((i) => i.id === r.id));
-    if (accepted) expected.set(actor, accepted.role);
-  }
-  return (
-    expected.size === next.members.length &&
-    next.members.every((m) => expected.get(m.accountId) === m.role)
-  );
 }

@@ -1,4 +1,5 @@
 import { and, eq } from "drizzle-orm";
+import { z } from "zod";
 
 import { openDatabase } from "./database.ts";
 import {
@@ -91,4 +92,163 @@ export async function readGrants(binding: D1Database, id: string) {
     offers,
     pending,
   };
+}
+
+const beforeSchema = z.object({
+  key: z.string(),
+  owner: z.string(),
+  version: z.int(),
+  rosterVersion: z.int(),
+  deletedAt: z.number().nullable(),
+  membersCanInvite: z.boolean(),
+  members: z.array(z.object({ accountId: z.string(), role: z.string() })),
+  invitations: z.array(
+    z.object({
+      id: z.string(),
+      role: z.string(),
+      by: z.string(),
+      expiresAt: z.number(),
+      proof: z.string(),
+    }),
+  ),
+  link: z.object({ proof: z.string(), role: z.string(), enabled: z.boolean() }).nullable(),
+  offers: z.array(z.object({ id: z.string(), from: z.string(), to: z.string() })),
+  pending: z.array(z.object({ id: z.string(), accountId: z.string() })),
+});
+
+const unchanged = (items: readonly unknown[], value: unknown) =>
+  items.some((item) => JSON.stringify(item) === JSON.stringify(value));
+
+export function validChange(
+  {
+    operation,
+    actor,
+    subject,
+    state,
+  }: { operation: string; actor: string | null; subject: string | null; state: string },
+  next: Awaited<ReturnType<typeof readGrants>>,
+) {
+  // A rollback to the exact pre-image must not silently cancel a successful revocation.
+  if (operation === "purge" && state === JSON.stringify(next)) return true;
+  if (operation === "revokeInvitation" && next?.invitations.some((r) => r.id === subject))
+    return false;
+  if (operation === "deleteWorkspace" && next?.deletedAt === null) return false;
+  if (operation === "restoreWorkspace" && next?.deletedAt !== null) return false;
+  if (operation === "cancelWorkspaceTransfer" && next?.offers.length) return false;
+  if (operation === "create")
+    return (
+      next !== null &&
+      next.owner === actor &&
+      next.members.length === 1 &&
+      !next.invitations.length &&
+      !next.link &&
+      !next.offers.length &&
+      !next.pending.length &&
+      next.version === 1 &&
+      next.rosterVersion === 1 &&
+      !next.deletedAt
+    );
+  const before = beforeSchema.parse(JSON.parse(state));
+  if (!next)
+    return (
+      operation === "purge" && (actor === before.owner || (!actor && before.deletedAt !== null))
+    );
+  if (
+    next.version < before.version ||
+    next.version > before.version + 1 ||
+    next.rosterVersion < before.rosterVersion ||
+    next.rosterVersion > before.rosterVersion + 1
+  )
+    return false;
+  if (
+    next.deletedAt !== before.deletedAt &&
+    (actor !== before.owner ||
+      operation !== (next.deletedAt === null ? "restoreWorkspace" : "deleteWorkspace"))
+  )
+    return false;
+  if (operation === "updateWorkspace" && subject && actor === before.owner) {
+    const [key, canInvite] = z
+      .tuple([z.string().nullable(), z.boolean().nullable()])
+      .parse(JSON.parse(subject));
+    if (
+      next.membersCanInvite !== (canInvite ?? before.membersCanInvite) ||
+      next.key !== (key ?? before.key)
+    )
+      return false;
+  } else if (next.membersCanInvite !== before.membersCanInvite || next.key !== before.key)
+    return false;
+  if (operation === "resetWorkspaceInviteLink" && next.link?.proof === before.link?.proof)
+    return false;
+  if (operation === "setWorkspaceInviteLink" && subject) {
+    const [enabled, role] = z
+      .tuple([z.boolean(), z.string().nullable()])
+      .parse(JSON.parse(subject));
+    if (enabled !== Boolean(next.link?.enabled) || (enabled && role && role !== next.link?.role))
+      return false;
+  }
+
+  if (
+    JSON.stringify(next.link) !== JSON.stringify(before.link) &&
+    !(
+      actor === before.owner &&
+      (operation === "setWorkspaceInviteLink" || operation === "resetWorkspaceInviteLink")
+    )
+  )
+    return false;
+  for (const invite of next.invitations) {
+    if (unchanged(before.invitations, invite)) continue;
+    if (operation === "resendInvitation" && invite.id === subject) continue;
+    if (operation !== "createInvitations" || invite.by !== actor) return false;
+  }
+  if (
+    next.pending.some(
+      (r) =>
+        !unchanged(before.pending, r) &&
+        (operation !== "createAccessRequest" || r.accountId !== actor),
+    )
+  )
+    return false;
+  if (
+    next.offers.some(
+      (r) =>
+        !unchanged(before.offers, r) &&
+        (operation !== "createWorkspaceTransfer" || r.to !== subject || r.from !== actor),
+    )
+  )
+    return false;
+  const expected = new Map(before.members.map((m) => [m.accountId, m.role]));
+  if (
+    operation === "acceptWorkspaceTransfer" &&
+    actor &&
+    before.offers.some((r) => r.from === before.owner && r.to === actor)
+  ) {
+    expected.set(before.owner, "member");
+    expected.set(actor, "owner");
+  }
+  if (operation === "setWorkspaceMemberRole" && subject && actor === before.owner) {
+    const [id, role] = z
+      .tuple([z.string(), z.enum(["member", "guest"])])
+      .parse(JSON.parse(subject));
+    if (expected.has(id)) expected.set(id, role);
+  }
+  if (operation === "removeWorkspaceMember" && subject && actor === before.owner)
+    expected.delete(subject);
+  if ((operation === "leaveWorkspace" || operation === "purge") && actor) expected.delete(actor);
+  if (operation === "approveAccessRequest" && subject) {
+    const [id, role] = z
+      .tuple([z.string(), z.enum(["member", "guest"])])
+      .parse(JSON.parse(subject));
+    const request = before.pending.find((r) => r.id === id);
+    if (request) expected.set(request.accountId, role);
+  }
+  if (operation === "joinByInviteLink" && actor && before.link?.enabled && !expected.has(actor))
+    expected.set(actor, before.link.role);
+  if (operation === "acceptInvitation" && actor && !expected.has(actor)) {
+    const accepted = before.invitations.find((r) => !next.invitations.some((i) => i.id === r.id));
+    if (accepted) expected.set(actor, accepted.role);
+  }
+  return (
+    expected.size === next.members.length &&
+    next.members.every((m) => expected.get(m.accountId) === m.role)
+  );
 }

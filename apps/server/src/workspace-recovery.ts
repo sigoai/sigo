@@ -1,0 +1,225 @@
+import { z } from "zod";
+
+import type { CollabRoom } from "./collab-room.ts";
+import type { WorkspaceStore } from "./workspace-store.ts";
+
+export interface RecoveryBindings {
+  DB: D1Database;
+  WORKSPACE_STORE: DurableObjectNamespace<WorkspaceStore>;
+  COLLAB_ROOM: DurableObjectNamespace<CollabRoom>;
+}
+
+const routeSchema = z.object({
+  workspaceId: z.string(),
+  bindingId: z.string(),
+  recoveryGeneration: z.int().positive(),
+  operationId: z.uuid().nullable(),
+  phase: z.enum(["open", "freezing", "frozen", "smoke"]),
+});
+export type WorkspaceRoute = Readonly<z.infer<typeof routeSchema>>;
+const stamp = z.object({
+  bindingId: z.string(),
+  recoveryGeneration: z.int().positive(),
+  operationId: z.uuid(),
+});
+const commandSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("admit"), bindingId: z.string(), roomId: z.string().optional() }),
+  z.object({ type: z.literal("release"), ticket: z.uuid() }),
+  z.object({ type: z.literal("status") }),
+  z.object({ type: z.literal("reserve"), bindingId: z.string(), minimum: z.int().nonnegative() }),
+  stamp.extend({ type: z.literal("candidate") }),
+  stamp.extend({ type: z.literal("freeze") }),
+  stamp.extend({ type: z.literal("switch") }),
+  stamp.extend({ type: z.literal("open") }),
+]);
+export type RecoveryCommand = z.input<typeof commandSchema>;
+interface Ledger {
+  route: WorkspaceRoute;
+  pending?: WorkspaceRoute;
+  grantHash?: string;
+  candidate?: string;
+  taskNumberLimit: number;
+}
+const KEY = "workspace-route-v1";
+
+export function initialRoute(id: string): WorkspaceRoute {
+  return {
+    workspaceId: id,
+    bindingId: id,
+    recoveryGeneration: 1,
+    operationId: null,
+    phase: "open",
+  };
+}
+
+export async function initializeRecovery(storage: DurableObjectStorage, id: string) {
+  if (await storage.get(KEY)) throw new Error("Workspace routing already initialized");
+  await storage.put(KEY, { route: initialRoute(id), taskNumberLimit: 0 });
+}
+
+function equal(a: WorkspaceRoute, b: WorkspaceRoute) {
+  return (
+    a.workspaceId === b.workspaceId &&
+    a.bindingId === b.bindingId &&
+    a.operationId === b.operationId &&
+    a.phase === b.phase &&
+    a.recoveryGeneration === b.recoveryGeneration
+  );
+}
+
+async function readRoute(db: D1Database, id: string) {
+  const row = await db
+    .prepare(`SELECT workspace_id workspaceId,binding_id bindingId,recovery_generation recoveryGeneration,
+ operation_id operationId,phase FROM workspace_routes WHERE workspace_id=? AND NOT EXISTS
+ (SELECT 1 FROM workspace_purges WHERE workspace_id=?)`)
+    .bind(id, id)
+    .first();
+  const parsed = routeSchema.safeParse(row);
+  return parsed.success ? parsed.data : null;
+}
+
+// Called inside the grant journal's input gate. Persist the exact CAS intent first so
+// recovery from a lost reply only accepts the previous or the intended next binding.
+export async function recoverWorkspace(
+  storage: DurableObjectStorage,
+  env: RecoveryBindings,
+  id: string,
+  raw: RecoveryCommand,
+  proof: () => Promise<{ hash: string; version: number; rosterVersion: number } | null>,
+) {
+  const command = commandSchema.parse(raw);
+  const sql = storage.sql;
+  if (command.type === "release") {
+    sql.exec("DELETE FROM active_work WHERE ticket=?", command.ticket);
+    return null;
+  }
+  const ledger = await storage.get<Ledger>(KEY);
+  const current = await readRoute(env.DB, id);
+  if (!ledger || !current) return null;
+  if (ledger.pending && equal(ledger.pending, current)) {
+    ledger.route = current;
+    delete ledger.pending;
+    await storage.put(KEY, ledger);
+  }
+  if (!equal(ledger.route, current)) return null;
+  if (command.type === "status") return ledger.pending ? null : current;
+  if (command.type === "admit") {
+    if (ledger.pending || current.phase !== "open" || command.bindingId !== current.bindingId)
+      return null;
+    const ticket = crypto.randomUUID();
+    storage.transactionSync(() => {
+      if (command.roomId)
+        sql.exec(
+          "INSERT OR IGNORE INTO routed_rooms VALUES(?,?)",
+          command.bindingId,
+          command.roomId,
+        );
+      sql.exec("INSERT INTO active_work VALUES(?)", ticket);
+    });
+    return { ...current, ticket };
+  }
+  if (command.type === "reserve") {
+    if (ledger.pending || current.phase !== "open" || current.bindingId !== command.bindingId)
+      return null;
+    const floor = Math.max(ledger.taskNumberLimit, command.minimum);
+    ledger.taskNumberLimit = z
+      .int()
+      .positive()
+      .parse(floor + 1024);
+    await storage.put(KEY, ledger);
+    return { ...current, floor, taskNumberLimit: ledger.taskNumberLimit };
+  }
+  const grants = await proof();
+  if (!grants) return null;
+  const transition = async (next: WorkspaceRoute) => {
+    if (ledger.pending && !equal(next, ledger.pending))
+      throw new Error("Conflicting Workspace transition");
+    ledger.pending = next;
+    await storage.put(KEY, ledger);
+    const result =
+      await env.DB.prepare(`UPDATE workspace_routes SET phase=?,operation_id=?,binding_id=?,recovery_generation=?
+   WHERE workspace_id=? AND phase=? AND operation_id IS ? AND binding_id=? AND recovery_generation=?
+   AND EXISTS(SELECT 1 FROM workspaces WHERE id=? AND version=? AND roster_version=?)
+   AND NOT EXISTS(SELECT 1 FROM workspace_purges WHERE workspace_id=?)`)
+        .bind(
+          next.phase,
+          next.operationId,
+          next.bindingId,
+          next.recoveryGeneration,
+          id,
+          current.phase,
+          current.operationId,
+          current.bindingId,
+          current.recoveryGeneration,
+          id,
+          grants.version,
+          grants.rosterVersion,
+          id,
+        )
+        .run();
+    if (result.meta.changes !== 1) throw new Error("Workspace route changed");
+    ledger.route = next;
+    delete ledger.pending;
+    await storage.put(KEY, ledger);
+    return next;
+  };
+  if (
+    command.type === "switch" &&
+    current.phase === "smoke" &&
+    current.operationId === command.operationId &&
+    current.recoveryGeneration === command.recoveryGeneration + 1 &&
+    current.bindingId === ledger.candidate
+  )
+    return current;
+  if (
+    current.bindingId !== command.bindingId ||
+    command.recoveryGeneration !== current.recoveryGeneration
+  )
+    return null;
+  if (command.type === "freeze" && current.phase === "open") {
+    if (!ledger.pending) {
+      sql.exec("INSERT INTO recovery_operations VALUES(?)", command.operationId);
+      ledger.candidate = id + "~" + crypto.randomUUID();
+      sql.exec("INSERT INTO issued_bindings VALUES(?)", ledger.candidate);
+      ledger.grantHash = grants.hash;
+    }
+    await transition({ ...current, phase: "freezing", operationId: command.operationId });
+    return ledger.route;
+  }
+  if (command.operationId !== current.operationId || ledger.grantHash !== grants.hash) return null;
+  if (command.type === "freeze" && current.phase === "freezing") {
+    if (sql.exec("SELECT 1 FROM active_work LIMIT 1").toArray().length) return current;
+    const store = env.WORKSPACE_STORE.getByName(current.bindingId);
+    const sealed = await store.sealForRecovery(command.operationId);
+    ledger.taskNumberLimit = Math.max(ledger.taskNumberLimit, sealed.taskNumber);
+    for (const room of sealed.rooms)
+      sql.exec("INSERT OR IGNORE INTO routed_rooms VALUES(?,?)", current.bindingId, room);
+    for (const { room } of sql
+      .exec<{ room: string }>("SELECT room FROM routed_rooms WHERE binding=?", current.bindingId)
+      .toArray()) {
+      await env.COLLAB_ROOM.getByName(current.bindingId + "/" + room).sealForRecovery(
+        command.operationId,
+      );
+    }
+    return transition({ ...current, phase: "frozen" });
+  }
+  if (command.type === "freeze" && current.phase === "frozen") return current;
+  if (command.type === "candidate" && current.phase === "frozen" && ledger.candidate)
+    return {
+      ...current,
+      bindingId: ledger.candidate,
+      recoveryGeneration: current.recoveryGeneration + 1,
+      taskNumberLimit: ledger.taskNumberLimit,
+    };
+  if (command.type === "switch" && current.phase === "frozen" && ledger.candidate) {
+    return transition({
+      ...current,
+      phase: "smoke",
+      bindingId: ledger.candidate,
+      recoveryGeneration: z.int().parse(current.recoveryGeneration + 1),
+    });
+  }
+  if (command.type === "open" && current.phase === "smoke")
+    return transition({ ...current, phase: "open" });
+  return null;
+}

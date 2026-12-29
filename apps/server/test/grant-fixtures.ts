@@ -7,11 +7,14 @@ export const grantFixtureWorker = {
   modules: true,
   compatibilityDate: "2026-02-01",
   durableObjects: {
+    STORE: { className: "WorkspaceStore", scriptName: "sigo-server", useSQLite: true },
     GRANTS: { className: "WorkspaceGrants", scriptName: "sigo-server", useSQLite: true },
   },
   script: `export default {async fetch(request,env){
  const {id,operation,token,actor,subject,applied}=await request.json();
  const journal=env.GRANTS.getByName(id);
+ if(operation==="recovery"){try { return Response.json(await journal.recovery(id, JSON.parse(subject))); }catch(error){return new Response(error.message,{status:409});}}
+ if(operation==="rooms"){try{return Response.json(await env.STORE.getByName(id).listRooms());}catch{return new Response("isolated",{status:409});}}
  if(operation==="current")return Response.json(Boolean(await journal.current(id)));
  if(operation==="finish"){
  const proposal=await journal.proposal(id);

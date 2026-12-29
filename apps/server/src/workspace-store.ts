@@ -1,12 +1,16 @@
 import { RPCHandler as FetchRPCHandler } from "@orpc/server/fetch";
 import { HibernationPlugin } from "@orpc/server/hibernation";
 import { RPCHandler as WebSocketRPCHandler } from "@orpc/server/websocket";
+import { fenced } from "@sigo/collab/room";
 import type { CollabRevisionDetail, CollabRevisionSummary } from "@sigo/collab/schema";
 import type { CollabAttachmentRefStore, CollabRevisionStore } from "@sigo/collab/server";
 import { markMentionSummary } from "@sigo/comments/server";
 import { openDurableObjectSqliteStore, type SqliteStore } from "@sigo/sqlite-store";
-import { UPDATE_TASK_MUTATION } from "@sigo/tasks/contract";
-import { readTaskDescriptionConversion } from "@sigo/tasks/server";
+import {
+  CREATE_TASK_MUTATION,
+  CREATE_MANY_TASKS_MUTATION,
+  UPDATE_TASK_MUTATION,
+} from "@sigo/tasks/contract";
 import {
   workspaceSyncProtocol,
   workspaceSyncRpcBasePath,
@@ -19,7 +23,6 @@ import {
   WorkspaceStoreError,
   workspaceSyncRouter,
   type WorkspaceContentModule,
-  type WorkspaceRoomRecord,
   type WorkspaceRosterSnapshot,
   type WorkspaceStoreKernel,
   type WorkspaceSyncRpcContext,
@@ -32,20 +35,18 @@ import {
 import { openDatabase } from "./database.ts";
 import { SyncSocketTransport } from "./sync-socket-transport.ts";
 import { adaptSyncStorage } from "./sync-store-durable-object.ts";
+import { withObjectAdmission, workspaceIdOf } from "./workspace-admission.ts";
 import { workspaceFileArchive } from "./workspace-files.ts";
 import {
   WorkspaceStoreWithBodies,
   executeCollabTaskMutation,
   recordCollabRevisionWithMemberNames,
   ensureRevisionSweep,
-  registerCollabAttachmentUpload,
-  reserveCollabTaskDescriptionWrite,
-  undoCollabDescriptionConversion,
   type NameRevisionInput,
   type RecordCollabRevisionInput,
-  type TaskDescriptionWrite,
 } from "./workspace-store-collab.ts";
 import { applyVerifiedRoster, assertVerifiedRoster } from "./workspace-store-roster.ts";
+import { TaskNumbers } from "./workspace-store-task-numbers.ts";
 import {
   createWorkspaceStoreKernel,
   defaultWorkspaceContentModules,
@@ -70,6 +71,23 @@ import { workspaceSyncAdapter } from "./workspace-sync-steps.ts";
 // member roster mirror, and hibernating WebSocket broadcast hub for one Workspace.
 
 export class WorkspaceStore extends WorkspaceStoreWithBodies {
+  override readonly admitWork = <T>(run: () => Promise<T>): Promise<T> => {
+    return withObjectAdmission(this.ctx, this.env.WORKSPACE_GRANTS, async (route) => {
+      this.recoveryGeneration = route.recoveryGeneration;
+      return run();
+    });
+  };
+  private readonly numbers: TaskNumbers;
+  private recoveryGeneration = 1;
+  async sealForRecovery(operationId: string) {
+    await this.ctx.storage.put("sealed-operation", operationId);
+    for (const socket of this.ctx.getWebSockets()) socket.close(1013, "workspace_recovering");
+    return {
+      taskNumber: this.numbers.taskNumber(),
+      rooms: this.store.all("SELECT room_id FROM ws_rooms").map((row) => String(row["room_id"])),
+    };
+  }
+
   protected readonly kernel: WorkspaceStoreKernel;
   protected readonly store: SqliteStore;
   private readonly sockets: SyncSocketTransport<SocketAttachment>;
@@ -81,7 +99,7 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
   private migratedInInstance = false;
 
   protected contentModules(env: WorkspaceStoreBindings): readonly WorkspaceContentModule[] {
-    return defaultWorkspaceContentModules(env);
+    return defaultWorkspaceContentModules(env, this.ctx.id.name);
   }
 
   protected now(): number {
@@ -92,6 +110,7 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
     super(ctx, env);
     const store = openDurableObjectSqliteStore(adaptSyncStorage(ctx.storage));
     this.store = store;
+    this.numbers = new TaskNumbers(ctx, env.WORKSPACE_GRANTS, store);
     this.sockets = new SyncSocketTransport(ctx, parseAttachment);
     const owner = () => this.kernel.getWorkspaceId();
     const archive = workspaceFileArchive(env);
@@ -101,6 +120,7 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
       ctx,
       store,
       sockets: this.sockets,
+      recoveryGeneration: () => this.recoveryGeneration,
       modules: this.contentModules(env),
       verifyOutgoing: env.SIGO_VERIFY_SYNC_CONTRACT === "1",
       now: () => this.now(),
@@ -119,11 +139,11 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
   }
 
   /** Ensures SQLite migrations run once inside `blockConcurrencyWhile` before any read or write. */
-  private async ensureMigrated(forPurge = false): Promise<void> {
+  protected override async ensureMigrated(forPurge = false): Promise<void> {
     if (!forPurge && this.permanentlyDeleted) throw new Error("Workspace permanently deleted");
     if (this.migratedInInstance) return;
     await this.ctx.blockConcurrencyWhile(async () => {
-      const id = this.ctx.id.name;
+      const id = workspaceIdOf(this.ctx.id.name ?? "");
       if (!forPurge && (this.permanentlyDeleted || (id && (await this.hasPermanentPurge(id)))))
         throw new Error("Workspace permanently deleted");
       if (this.migratedInInstance) return;
@@ -135,7 +155,7 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
   }
 
   protected async verifiedRoster(id: string): Promise<WorkspaceRosterSnapshot> {
-    if (this.ctx.id.name !== id) throw new Error("Wrong Workspace identity");
+    if (workspaceIdOf(this.ctx.id.name ?? "") !== id) throw new Error("Wrong Workspace identity");
     const proof = await this.env.WORKSPACE_GRANTS.getByName(id).roster(id);
     if (!proof) throw new WorkspaceStoreError("NOT_FOUND", "Workspace grants unavailable.");
     return proof;
@@ -150,6 +170,7 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
     assertVerifiedRoster(this.kernel, this.store, current, expectedRosterVersion);
   }
 
+  @fenced
   async refreshMentionSummary(workspaceId: string, accountId: string) {
     await this.ensureReady(workspaceId);
     await this.kernel.writeSystemContent((ctx) => {
@@ -157,13 +178,15 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
     });
   }
 
+  @fenced
   async initWorkspace(snapshot: WorkspaceRosterSnapshot): Promise<void> {
     await this.pushRoster(snapshot);
   }
 
+  @fenced
   async pushRoster(snapshot: WorkspaceRosterSnapshot): Promise<void> {
     if (
-      this.ctx.id.name !== snapshot.workspaceId ||
+      workspaceIdOf(this.ctx.id.name ?? "") !== snapshot.workspaceId ||
       (await this.hasPermanentPurge(snapshot.workspaceId))
     )
       throw new Error("Workspace roster no longer valid");
@@ -172,16 +195,18 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
     await applyVerifiedRoster(this.kernel, this.env.DB, current, snapshot);
   }
 
+  @fenced
   async notifyWorkspaceDeleted(snapshot: WorkspaceRosterSnapshot): Promise<void> {
     await this.pushRoster(snapshot);
   }
 
+  @fenced
   async notifyWorkspaceRestored(snapshot: WorkspaceRosterSnapshot): Promise<void> {
     await this.pushRoster(snapshot);
   }
 
   async notifyWorkspacePurged(): Promise<void> {
-    const id = this.ctx.id.name;
+    const id = workspaceIdOf(this.ctx.id.name ?? "");
     if (
       !id ||
       !(await this.hasPermanentPurge(id)) ||
@@ -197,12 +222,14 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
     });
   }
 
+  @fenced
   async syncRosterFromD1(workspaceId: string): Promise<boolean> {
     await this.ensureMigrated();
     return applyVerifiedRoster(this.kernel, this.env.DB, await this.verifiedRoster(workspaceId));
   }
 
   /** Runs an on-demand module query (e.g. `tasks.resolveByNumber`) in-process from `sigo-server`, returning JSON. */
+  @fenced
   async queryJson(input: {
     readonly workspaceId: string;
     readonly accountId: string;
@@ -225,6 +252,7 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
     }
   }
 
+  @fenced
   async getMemberState(
     workspaceId: string,
     accountId: string,
@@ -236,74 +264,8 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
     return { role, workspaceKey: this.kernel.getWorkspaceKey() };
   }
 
-  async registerRoom(input: {
-    readonly roomId: string;
-    readonly entityType: string;
-    readonly entityId: string;
-    readonly isOpen?: boolean | undefined;
-    readonly generation?: number | undefined;
-  }): Promise<void> {
-    await this.ensureMigrated();
-    this.kernel.registerRoom(input);
-  }
-
-  async setRoomOpen(roomId: string, open: boolean): Promise<void> {
-    await this.ensureMigrated();
-    this.kernel.setRoomOpen(roomId, open);
-  }
-
-  async setRoomGeneration(roomId: string, generation: number): Promise<void> {
-    await this.ensureMigrated();
-    this.kernel.setRoomGeneration(roomId, generation);
-  }
-
-  async unregisterRoom(roomId: string): Promise<void> {
-    await this.ensureMigrated();
-    this.kernel.unregisterRoom(roomId);
-  }
-
-  async listRooms(filter?: {
-    readonly entityType?: string;
-    readonly entityId?: string;
-    readonly openOnly?: boolean;
-  }): Promise<WorkspaceRoomRecord[]> {
-    await this.ensureMigrated();
-    return this.kernel.listRooms(filter);
-  }
-
-  async getTaskDescriptionConversion(workspaceId: string, taskId: string, operationId: string) {
-    await this.ensureReady(workspaceId);
-    return readTaskDescriptionConversion(this.store, taskId, operationId);
-  }
-
-  async undoTaskDescriptionConversion(
-    workspaceId: string,
-    taskId: string,
-    input: { readonly operationId: string; readonly actorId: string },
-  ) {
-    await this.ensureReady(workspaceId);
-    return undoCollabDescriptionConversion(this.store, this.kernel, taskId, input);
-  }
-
-  async reserveTaskDescriptionWrite(workspaceId: string, input: TaskDescriptionWrite) {
-    await this.ensureReady(workspaceId);
-    return reserveCollabTaskDescriptionWrite(this.store, this.kernel, input);
-  }
-
-  /** Registers a newly uploaded Workspace attachment in `collab_attachment_refs` and ensures the weekly sweep alarm is armed. */
-  async registerCollabAttachment(
-    _workspaceId: string,
-    input: { readonly attachmentId: string; readonly r2Key: string; readonly uploadedAt?: number },
-  ): Promise<void> {
-    await this.ensureMigrated();
-    await registerCollabAttachmentUpload(this.kernel, this.attachmentRefs, {
-      attachmentId: input.attachmentId,
-      r2Key: input.r2Key,
-      uploadedAt: input.uploadedAt ?? this.now(),
-    });
-  }
-
   /** Persists a closed Document revision in `collab_revisions` (offloading oversized bodies to R2). */
+  @fenced
   async recordCollabRevision(
     workspaceId: string,
     input: RecordCollabRevisionInput,
@@ -318,18 +280,21 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
     );
   }
 
+  @fenced
   async nameCollabRevision(workspaceId: string, input: NameRevisionInput) {
     await this.ensureReady(workspaceId);
     return this.revisions.nameRevision(input.roomId, input.revisionId, input.name);
   }
 
   /** Lists Document revisions for a room (newest first). */
+  @fenced
   async listCollabRevisions(workspaceId: string, roomId: string, before?: number) {
     await this.ensureReady(workspaceId);
     return this.revisions.listRevisions(roomId, before);
   }
 
   /** Reads a single Document revision (including R2-stored bodies). */
+  @fenced
   async getCollabRevision(
     workspaceId: string,
     revisionId: string,
@@ -339,6 +304,7 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
     return this.revisions.getRevision(revisionId, roomId);
   }
 
+  @fenced
   async hasTaskEditReceipt(
     workspaceId: string,
     mutationId: string,
@@ -348,6 +314,7 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
     return this.kernel.hasMutationReceipt(mutationId, accountId, UPDATE_TASK_MUTATION);
   }
 
+  @fenced
   async commitTaskEdit(
     workspaceId: string,
     input: Parameters<WorkspaceStoreKernel["executeMutation"]>[0],
@@ -364,9 +331,13 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
     }
   }
 
-  private readonly executeMutation: WorkspaceStoreKernel["executeMutation"] = (input) =>
-    executeCollabTaskMutation(this.kernel, this.env.COLLAB_ROOM, input);
+  private readonly executeMutation: WorkspaceStoreKernel["executeMutation"] = async (input) => {
+    if (input.type === CREATE_TASK_MUTATION || input.type === CREATE_MANY_TASKS_MUTATION)
+      await this.numbers.reserveTasks();
+    return executeCollabTaskMutation(this.kernel, this.env.COLLAB_ROOM, input, this.ctx.id.name);
+  };
 
+  @fenced
   override async fetch(request: Request): Promise<Response> {
     const admitted = readStoreRequest(request.headers);
     if (!admitted) return new Response(null, { status: 404 });
@@ -377,6 +348,7 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
     if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
       if (!role) return new Response(null, { status: 404 });
       return this.sockets.open(request, workspaceSyncProtocol(contractVersion), {
+        recoveryGeneration: this.recoveryGeneration,
         socketId: crypto.randomUUID(),
         workspaceId,
         accountId,
@@ -399,9 +371,10 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
     return result.matched ? result.response : new Response(null, { status: 404 });
   }
 
+  @fenced
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     const attachment = parseAttachment(ws);
-    if (!attachment) {
+    if (!attachment || (attachment.recoveryGeneration ?? 1) !== this.recoveryGeneration) {
       ws.close(1008, "invalid_session");
       return;
     }
@@ -441,6 +414,7 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
     this.wsRpcHandler.close(ws);
   }
 
+  @fenced
   override async alarm(): Promise<void> {
     await this.ensureMigrated();
     const workspaceId = this.kernel.getWorkspaceId();

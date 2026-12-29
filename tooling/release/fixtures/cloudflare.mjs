@@ -175,13 +175,19 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       );
       if (version) {
         const [, target, staging, id] = version;
-        const current = readEnvironment(staging ? "staging" : "production")[target];
+        let current = readEnvironment(staging ? "staging" : "production")[target];
+        while (current && current.version !== id) current = current.previous;
         if (current?.version !== id) return new Response(null, { status: 404 });
         return Response.json({
           success: true,
           result: {
             resources: {
-              bindings: [{ name: "SIGO_RELEASE_SHA", type: "plain_text", text: current.sha }],
+              bindings: [
+                { name: "SIGO_RELEASE_SHA", type: "plain_text", text: current.sha },
+                ...(target === "server" && !existsSync(join(directory, "unfenced-" + id))
+                  ? [{ name: "SIGO_WORKSPACE_ISOLATION", type: "plain_text", text: "1" }]
+                  : []),
+              ],
             },
           },
         });

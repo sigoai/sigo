@@ -98,6 +98,11 @@ export class WorkspaceStoreKernel {
     this.sync = new SyncStore({
       store: this.store,
       schema: WORKSPACE_STORE_KERNEL_MIGRATIONS,
+      receiptScope: {
+        generation: options.recoveryGeneration ?? (() => 1),
+        conflict: () =>
+          new WorkspaceStoreError("INVALID_MUTATION", "This mutation ID is already in use."),
+      },
       migrations: this.modules.flatMap((module) => module.migrations ?? []),
       now: this.now,
       alarmScheduler: options.alarmScheduler,

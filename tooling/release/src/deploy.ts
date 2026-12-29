@@ -12,7 +12,12 @@ import {
   type VerifiedVersions,
   type Versions,
 } from "./baseline.ts";
-import { readDeployments, workerName, type Deployments } from "./cloudflare.ts";
+import {
+  requireWorkspaceIsolation,
+  readDeployments,
+  workerName,
+  type Deployments,
+} from "./cloudflare.ts";
 import { observeShas } from "./deployments.ts";
 import { summary, setOutput } from "./output.ts";
 import {
@@ -58,6 +63,8 @@ export async function restoreWorkers(
     summary(`- No verified ${env} Worker versions to restore`);
     return false;
   }
+  if (attempted.some((target) => target.name === "server"))
+    await requireWorkspaceIsolation(env, previous.versions.server);
   for (const target of attempted.toReversed()) {
     try {
       activateVersion(env, target, previous.versions[target.name], message);

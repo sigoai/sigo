@@ -18,6 +18,7 @@ import {
   readWebSocketCredential,
 } from "./account-sync-auth.ts";
 import type { Database } from "./database.ts";
+import { withWorkspaceRequest, type GrantNamespace } from "./workspace-admission.ts";
 import {
   WORKSPACE_STORE_HEADER_ACCOUNT_ID,
   WORKSPACE_STORE_HEADER_CONTRACT_VERSION,
@@ -60,6 +61,7 @@ export async function handleWorkspaceSyncApi(
   request: Request,
   route: { readonly workspaceId: string; readonly mode: "ws" | "rpc" },
   deps: {
+    grants: GrantNamespace;
     db: Database;
     accounts: AccountService;
     config: AccountServiceConfig;
@@ -95,14 +97,23 @@ export async function handleWorkspaceSyncApi(
     const contractVersion = readServedSyncContractVersion(offeredProtocol);
     if (contractVersion === undefined) return rejectSyncSocket(offeredProtocol);
 
-    const forwardHeaders = new Headers(request.headers);
-    forwardHeaders.set(WORKSPACE_STORE_HEADER_WORKSPACE_ID, route.workspaceId);
-    forwardHeaders.set(WORKSPACE_STORE_HEADER_ACCOUNT_ID, accountId);
-    forwardHeaders.set(WORKSPACE_STORE_HEADER_ROSTER_VERSION, String(snapshot.rosterVersion));
-    forwardHeaders.set(WORKSPACE_STORE_HEADER_CONTRACT_VERSION, String(contractVersion));
-    return workspaceStore
-      .getByName(route.workspaceId)
-      .fetch(new Request(request, { headers: forwardHeaders }));
+    return withWorkspaceRequest(
+      deps.grants,
+      request,
+      cors,
+      route.workspaceId,
+      async (bindingId) => {
+        const forwardHeaders = new Headers(request.headers);
+        forwardHeaders.set(WORKSPACE_STORE_HEADER_WORKSPACE_ID, route.workspaceId);
+        forwardHeaders.set(WORKSPACE_STORE_HEADER_ACCOUNT_ID, accountId);
+        forwardHeaders.set(WORKSPACE_STORE_HEADER_ROSTER_VERSION, String(snapshot.rosterVersion));
+        forwardHeaders.set(WORKSPACE_STORE_HEADER_CONTRACT_VERSION, String(contractVersion));
+        return workspaceStore
+          .getByName(bindingId)
+          .fetch(new Request(request, { headers: forwardHeaders }));
+      },
+      contractVersion,
+    );
   }
 
   // HTTP oRPC sync route (`/v1/workspaces/:id/sync/rpc/*`).
@@ -135,15 +146,24 @@ export async function handleWorkspaceSyncApi(
     );
   }
 
-  const forwardHeaders = new Headers(request.headers);
-  forwardHeaders.set(WORKSPACE_STORE_HEADER_WORKSPACE_ID, route.workspaceId);
-  forwardHeaders.set(WORKSPACE_STORE_HEADER_ACCOUNT_ID, accountId);
-  forwardHeaders.set(WORKSPACE_STORE_HEADER_ROSTER_VERSION, String(snapshot.rosterVersion));
-  forwardHeaders.set(WORKSPACE_STORE_HEADER_CONTRACT_VERSION, String(contractVersion));
-  const response = await workspaceStore
-    .getByName(route.workspaceId)
-    .fetch(new Request(request, { headers: forwardHeaders }));
-  const headers = new Headers(response.headers);
-  headers.set("Cache-Control", "no-store");
-  return cors.apply(request, new Response(response.body, { status: response.status, headers }));
+  return withWorkspaceRequest(
+    deps.grants,
+    request,
+    cors,
+    route.workspaceId,
+    async (bindingId) => {
+      const forwardHeaders = new Headers(request.headers);
+      forwardHeaders.set(WORKSPACE_STORE_HEADER_WORKSPACE_ID, route.workspaceId);
+      forwardHeaders.set(WORKSPACE_STORE_HEADER_ACCOUNT_ID, accountId);
+      forwardHeaders.set(WORKSPACE_STORE_HEADER_ROSTER_VERSION, String(snapshot.rosterVersion));
+      forwardHeaders.set(WORKSPACE_STORE_HEADER_CONTRACT_VERSION, String(contractVersion));
+      const response = await workspaceStore
+        .getByName(bindingId)
+        .fetch(new Request(request, { headers: forwardHeaders }));
+      const headers = new Headers(response.headers);
+      headers.set("Cache-Control", "no-store");
+      return cors.apply(request, new Response(response.body, { status: response.status, headers }));
+    },
+    contractVersion,
+  );
 }

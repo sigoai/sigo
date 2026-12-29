@@ -1,0 +1,233 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import {
+  collabRoomPath,
+  formatTaskDescriptionRoomId,
+  workspaceAttachmentUploadPath,
+} from "@sigo/collab/schema";
+import { workspaceSyncPath, WORKSPACE_SYNC_PROTOCOL } from "@sigo/workspaces/contract";
+import {
+  workspaceSyncRpcBasePath,
+  WORKSPACE_SYNC_CONTRACT_HEADER,
+  WORKSPACE_SYNC_CONTRACT_VERSION,
+} from "@sigo/workspaces/contract";
+import { afterEach, expect, test } from "vitest";
+import { z } from "zod";
+
+import { createTestAccount } from "./accounts.ts";
+import { grantRpc } from "./grant-fixtures.ts";
+import { startService, type TestService } from "./service.ts";
+import { createWorkspace } from "./workspace-members-helpers.ts";
+
+let service: TestService | undefined;
+afterEach(async () => {
+  await service?.dispose();
+  service = undefined;
+});
+
+test("freezing drains a pinned writer, isolates one Workspace and reconciles a lost switch response", async () => {
+  service = await startService();
+  const d1 = await service.d1();
+  const owner = await createTestAccount(d1);
+  const id = String((await createWorkspace(service, owner)).id);
+  const control = String((await createWorkspace(service, owner, "CTL")).id);
+  const call = async (workspace: string, command: unknown) =>
+    JSON.parse(
+      await grantRpc(d1, workspace, "recovery", { subject: JSON.stringify(command) }),
+    ) as unknown;
+  const run = (command: unknown) => call(id, command);
+  const op = { operationId: crypto.randomUUID(), recoveryGeneration: 1, bindingId: id };
+  const admit = { type: "admit", bindingId: id };
+  expect(await grantRpc(d1, id, "rooms")).toBe("[]");
+  const writer = await run(admit);
+  expect(writer).toMatchObject({ bindingId: id, recoveryGeneration: 1 });
+  const freeze = { type: "freeze", ...op };
+  expect(await run(freeze)).toMatchObject({ phase: "freezing" });
+  expect(await run(admit)).toBeNull();
+  await expect(grantRpc(d1, id, "rooms")).rejects.toThrow("isolated");
+  expect(await call(control, { type: "admit", bindingId: control })).toMatchObject({
+    bindingId: control,
+  });
+  await run({ type: "release", ticket: (writer as { ticket: string }).ticket });
+  expect(await run(freeze)).toMatchObject({ phase: "frozen" });
+  const swap = { type: "switch", ...op };
+  await run(swap);
+  const actual = await run({ type: "status" });
+  expect(actual).toMatchObject({
+    phase: "smoke",
+    recoveryGeneration: 2,
+    operationId: op.operationId,
+  });
+  expect(await run(swap)).toEqual(actual);
+  expect(await run(admit)).toBeNull();
+  await d1
+    .prepare(
+      "UPDATE workspace_routes SET phase='open',binding_id=?,recovery_generation=1 WHERE workspace_id=?",
+    )
+    .bind(id, id)
+    .run();
+  expect(await run(admit)).toBeNull();
+});
+
+test("freeze closes a live sync socket and rejects uploads before storing bytes", async () => {
+  const svc = await startService();
+  service = svc;
+  const d1 = await svc.d1();
+  const owner = await createTestAccount(d1);
+  const id = String((await createWorkspace(svc, owner)).id);
+  const { webSocket } = await svc.dispatchApi(workspaceSyncPath(id), {
+    headers: {
+      Upgrade: "websocket",
+      "Sec-WebSocket-Protocol": WORKSPACE_SYNC_PROTOCOL + ", " + owner.sessionToken,
+    },
+  });
+  if (!webSocket) throw new Error("Missing socket");
+  webSocket.accept();
+  const closed = new Promise<number>((resolve) =>
+    webSocket.addEventListener("close", (e) => resolve(e.code)),
+  );
+  const auth = { Authorization: "Bearer " + owner.sessionToken };
+  const upload = (generation: string) =>
+    svc.dispatchApi(workspaceAttachmentUploadPath(id), {
+      method: "POST",
+      headers: {
+        ...auth,
+        "Content-Type": "text/plain",
+        "Content-Length": "4",
+        "x-sigo-recovery-generation": generation,
+      },
+      body: "test",
+    });
+  expect((await upload("2")).status).toBe(409);
+  const freeze = {
+    type: "freeze",
+    operationId: crypto.randomUUID(),
+    bindingId: id,
+    recoveryGeneration: 1,
+  };
+  const run = () => grantRpc(d1, id, "recovery", { subject: JSON.stringify(freeze) });
+  await run();
+  await run();
+  expect((await upload("1")).status).toBe(503);
+  await expect(closed).resolves.toBe(1013);
+  const status = await svc.fetch("/v1/workspaces/" + id + "/recovery", { headers: auth });
+  expect(await status.json()).toEqual({ version: 1, phase: "frozen", recoveryGeneration: 1 });
+});
+
+test("the replacement branch skips every Task number reserved before the switch", async () => {
+  const svc = await startService();
+  service = svc;
+  const d1 = await svc.d1();
+  const owner = await createTestAccount(d1);
+  const id = String((await createWorkspace(svc, owner)).id);
+  const run = async (command: unknown) =>
+    JSON.parse(await grantRpc(d1, id, "recovery", { subject: JSON.stringify(command) })) as unknown;
+  const result = await svc.fetch(workspaceSyncRpcBasePath(id) + "/mutate", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + owner.sessionToken,
+      "Content-Type": "application/json",
+      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+    },
+    body: JSON.stringify({
+      json: { mutationId: "m1", type: "tasks.create", payload: { id: "task", title: "One" } },
+    }),
+  });
+  expect(result.status).toBe(200);
+  const roomPath = collabRoomPath(id, formatTaskDescriptionRoomId("task"));
+  const connect = () =>
+    svc.dispatchApi(roomPath, {
+      headers: { Upgrade: "websocket", Authorization: "Bearer " + owner.sessionToken },
+    });
+  const { webSocket } = await connect();
+  if (!webSocket) throw new Error("Missing room socket");
+  webSocket.accept();
+  const roomClosed = new Promise<number>((resolve) =>
+    webSocket.addEventListener("close", (event) => resolve(event.code)),
+  );
+  const op = { operationId: crypto.randomUUID(), bindingId: id, recoveryGeneration: 1 };
+  await run({ ...op, type: "freeze" });
+  await run({ ...op, type: "freeze" });
+  await expect(roomClosed).resolves.toBe(1013);
+  const candidate = z
+    .object({ bindingId: z.string(), taskNumberLimit: z.int().positive() })
+    .parse(await run({ ...op, type: "candidate" }));
+  await run({ ...op, type: "switch" });
+  const switched = { ...op, bindingId: candidate.bindingId, recoveryGeneration: 2 };
+  await run({ ...switched, type: "open" });
+  expect((await connect()).status).toBe(426);
+  const next = await run({ type: "reserve", bindingId: switched.bindingId, minimum: 0 });
+  expect(next).toMatchObject({ floor: candidate.taskNumberLimit });
+  expect(await run({ type: "reserve", bindingId: id, minimum: 0 })).toBeNull();
+  expect(await run({ ...op, type: "freeze" })).toBeNull();
+});
+
+test("a frozen Workspace rejects grant changes while a control Workspace can change", async () => {
+  const svc = await startService();
+  service = svc;
+  const d1 = await svc.d1();
+  const owner = await createTestAccount(d1);
+  const id = String((await createWorkspace(svc, owner)).id);
+  const ctrl = String((await createWorkspace(svc, owner, "CTL")).id);
+  await grantRpc(d1, id, "recovery", {
+    subject: JSON.stringify({
+      type: "freeze",
+      operationId: crypto.randomUUID(),
+      bindingId: id,
+      recoveryGeneration: 1,
+    }),
+  });
+  const rename = (target: string) =>
+    svc.fetch("/v1/workspaces/" + target, {
+      method: "PUT",
+      headers: {
+        Authorization: "Bearer " + owner.sessionToken,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: "New", version: 1 }),
+    });
+  expect((await rename(ctrl)).status).toBe(200);
+  expect((await rename(id)).status).toBe(404);
+});
+
+test("an unresolved admission survives restart without automatic release", async () => {
+  const persistRoot = mkdtempSync(join(tmpdir(), "sigo-freeze-"));
+  try {
+    let svc = await startService({ persistRoot });
+    let d1 = await svc.d1();
+    let id = "";
+    const call = async (command: unknown) =>
+      JSON.parse(
+        await grantRpc(d1, id, "recovery", { subject: JSON.stringify(command) }),
+      ) as unknown;
+    const operationId = crypto.randomUUID();
+    try {
+      const owner = await createTestAccount(d1);
+      id = String((await createWorkspace(svc, owner)).id);
+      await call({ type: "admit", bindingId: id });
+      expect(
+        await call({ type: "freeze", bindingId: id, recoveryGeneration: 1, operationId }),
+      ).toMatchObject({ phase: "freezing" });
+    } finally {
+      await svc.dispose();
+    }
+    svc = await startService({ persistRoot });
+    try {
+      d1 = await svc.d1();
+      expect(
+        await call({ type: "freeze", bindingId: id, recoveryGeneration: 1, operationId }),
+      ).toMatchObject({ phase: "freezing" });
+      expect(await call({ type: "admit", bindingId: id })).toBeNull();
+      expect(
+        await call({ type: "switch", bindingId: id, recoveryGeneration: 1, operationId }),
+      ).toBeNull();
+      await expect(grantRpc(d1, id, "rooms")).rejects.toThrow("isolated");
+    } finally {
+      await svc.dispose();
+    }
+  } finally {
+    rmSync(persistRoot, { recursive: true, force: true });
+  }
+});

@@ -93,6 +93,7 @@ export function createCollabAttachmentRefStore(
 }
 
 export function createCollabRoomsWorkspaceModule(deps: {
+  readonly bindingId?: string | undefined;
   readonly collabRooms: DurableObjectNamespace<CollabRoom>;
   readonly cloudStorage?: R2Bucket | undefined;
   readonly archive?: FileArchive | undefined;
@@ -108,7 +109,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
         await Promise.allSettled(
           rooms.map((room) =>
             collabRooms
-              .getByName(formatCollabRoomObjectName(ctx.workspaceId, room.roomId))
+              .getByName(formatCollabRoomObjectName(deps.bindingId ?? ctx.workspaceId, room.roomId))
               .disconnectMember(event.accountId, "member_removed"),
           ),
         );
@@ -119,7 +120,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
         await Promise.allSettled(
           rooms.map((room) =>
             collabRooms
-              .getByName(formatCollabRoomObjectName(ctx.workspaceId, room.roomId))
+              .getByName(formatCollabRoomObjectName(deps.bindingId ?? ctx.workspaceId, room.roomId))
               .updateMemberRole(event.accountId, event.nextRole),
           ),
         );
@@ -137,7 +138,9 @@ export function createCollabRoomsWorkspaceModule(deps: {
           await Promise.allSettled(
             rooms.map((room) =>
               collabRooms
-                .getByName(formatCollabRoomObjectName(ctx.workspaceId, room.roomId))
+                .getByName(
+                  formatCollabRoomObjectName(deps.bindingId ?? ctx.workspaceId, room.roomId),
+                )
                 .setEntityDeleted(true),
             ),
           );
@@ -146,7 +149,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
         await Promise.allSettled(
           rooms.map((room) =>
             collabRooms
-              .getByName(formatCollabRoomObjectName(ctx.workspaceId, room.roomId))
+              .getByName(formatCollabRoomObjectName(deps.bindingId ?? ctx.workspaceId, room.roomId))
               .closeAllConnections("entity_deleted"),
           ),
         );
@@ -162,7 +165,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
         await Promise.allSettled(
           rooms.map((room) =>
             collabRooms
-              .getByName(formatCollabRoomObjectName(ctx.workspaceId, room.roomId))
+              .getByName(formatCollabRoomObjectName(deps.bindingId ?? ctx.workspaceId, room.roomId))
               .setEntityDeleted(false),
           ),
         );
@@ -176,7 +179,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
         const results = await Promise.allSettled(
           rooms.map(async (room) => {
             await collabRooms
-              .getByName(formatCollabRoomObjectName(ctx.workspaceId, room.roomId))
+              .getByName(formatCollabRoomObjectName(deps.bindingId ?? ctx.workspaceId, room.roomId))
               .purgeStorage();
             ctx.rooms.unregister(room.roomId);
           }),
@@ -208,7 +211,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
         await Promise.allSettled(
           rooms.map((room) =>
             collabRooms
-              .getByName(formatCollabRoomObjectName(ctx.workspaceId, room.roomId))
+              .getByName(formatCollabRoomObjectName(deps.bindingId ?? ctx.workspaceId, room.roomId))
               .closeAllConnections("workspace_deleted"),
           ),
         );
@@ -219,7 +222,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
         const results = await Promise.allSettled(
           rooms.map(async (room) => {
             await collabRooms
-              .getByName(formatCollabRoomObjectName(ctx.workspaceId, room.roomId))
+              .getByName(formatCollabRoomObjectName(deps.bindingId ?? ctx.workspaceId, room.roomId))
               .purgeStorage();
             ctx.rooms.unregister(room.roomId);
           }),

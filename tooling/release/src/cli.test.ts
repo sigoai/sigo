@@ -761,3 +761,17 @@ it("refuses an observation with deployments changing during version probes", () 
   expect(baseline.status).toBe(1);
   expect(baseline.stderr).toContain("Production changed while its baseline was being observed");
 });
+
+it("refuses manual and automatic rollback to an API version without Workspace isolation", () => {
+  const options = stage();
+  writeFileSync(join(directory, "unfenced-old-server"), "");
+  writeFileSync(join(directory, "unhealthy-production-new-web"), "");
+  const deploy = deployArtifact("production", options);
+  expect(deploy.status).toBe(1);
+  expect(deploy.stdout + deploy.stderr).toContain("Workspace isolation");
+  expect(readEvents()).not.toMatch(/rollback production/u);
+  const retry = runRelease("rollback");
+  expect(retry.status).toBe(1);
+  expect(retry.stderr).toContain("Workspace isolation");
+  expect(readEvents()).not.toMatch(/rollback production/u);
+});

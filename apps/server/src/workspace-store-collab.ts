@@ -1,3 +1,4 @@
+import { fenced } from "@sigo/collab/room";
 import type { CollabAdmissionResult, CollabRoomIdentity } from "@sigo/collab/room";
 import {
   COLLAB_ATTACHMENT_SWEEP_INTERVAL_MS,
@@ -28,6 +29,7 @@ import {
   WorkspaceStoreError,
   type WorkspaceEntityBodySnapshotInput,
   type WorkspaceStoreKernel,
+  type WorkspaceRoomRecord,
 } from "@sigo/workspaces/server";
 
 import type { CollabRoom } from "./collab-room.ts";
@@ -44,8 +46,86 @@ import { WorkspaceStoreWithExplainers } from "./workspace-store-explainers.ts";
 export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplainers {
   protected abstract readonly attachmentRefs: CollabAttachmentRefStore;
   protected abstract now(): number;
+  protected abstract ensureMigrated(): Promise<void>;
+
+  @fenced
+  async registerRoom(input: {
+    readonly roomId: string;
+    readonly entityType: string;
+    readonly entityId: string;
+    readonly isOpen?: boolean | undefined;
+    readonly generation?: number | undefined;
+  }): Promise<void> {
+    await this.ensureMigrated();
+    this.kernel.registerRoom(input);
+  }
+
+  @fenced
+  async setRoomOpen(roomId: string, open: boolean): Promise<void> {
+    await this.ensureMigrated();
+    this.kernel.setRoomOpen(roomId, open);
+  }
+
+  @fenced
+  async setRoomGeneration(roomId: string, generation: number): Promise<void> {
+    await this.ensureMigrated();
+    this.kernel.setRoomGeneration(roomId, generation);
+  }
+
+  @fenced
+  async unregisterRoom(roomId: string): Promise<void> {
+    await this.ensureMigrated();
+    this.kernel.unregisterRoom(roomId);
+  }
+
+  @fenced
+  async listRooms(filter?: {
+    readonly entityType?: string;
+    readonly entityId?: string;
+    readonly openOnly?: boolean;
+  }): Promise<WorkspaceRoomRecord[]> {
+    await this.ensureMigrated();
+    return this.kernel.listRooms(filter);
+  }
+
+  @fenced
+  async getTaskDescriptionConversion(workspaceId: string, taskId: string, operationId: string) {
+    await this.ensureReady(workspaceId);
+    return readTaskDescriptionConversion(this.store, taskId, operationId);
+  }
+
+  @fenced
+  async undoTaskDescriptionConversion(
+    workspaceId: string,
+    taskId: string,
+    input: { readonly operationId: string; readonly actorId: string },
+  ) {
+    await this.ensureReady(workspaceId);
+    return undoCollabDescriptionConversion(this.store, this.kernel, taskId, input);
+  }
+
+  @fenced
+  async reserveTaskDescriptionWrite(workspaceId: string, input: TaskDescriptionWrite) {
+    await this.ensureReady(workspaceId);
+    return reserveCollabTaskDescriptionWrite(this.store, this.kernel, input);
+  }
+
+  /** Registers a newly uploaded Workspace attachment in `collab_attachment_refs` and ensures the weekly sweep alarm is armed. */
+  @fenced
+  async registerCollabAttachment(
+    _workspaceId: string,
+    input: { readonly attachmentId: string; readonly r2Key: string; readonly uploadedAt?: number },
+  ): Promise<void> {
+    await this.ensureMigrated();
+    await registerCollabAttachmentUpload(this.kernel, this.attachmentRefs, {
+      attachmentId: input.attachmentId,
+      r2Key: input.r2Key,
+      uploadedAt: input.uploadedAt ?? this.now(),
+    });
+  }
 
   /** Evaluates member role and entity body state for `CollabRoom` self-admission (ADR-0060). */
+  @fenced
   async getCollabAdmission(
     workspaceId: string,
     accountId: string,
@@ -70,6 +150,7 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
   }
 
   /** Reads the optional seed for a cold CollabRoom wake. */
+  @fenced
   async getCollabSeed(identity: CollabRoomIdentity) {
     await this.ensureReady(identity.workspaceId);
     const state = this.kernel.getEntityBodyState(
@@ -81,6 +162,7 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
   }
 
   /** Writes a derived markdown snapshot from `CollabRoom` back to the owning content module and broadcasts it. */
+  @fenced
   async applyBodyMarkdownSnapshot(
     workspaceId: string,
     input: WorkspaceEntityBodySnapshotInput & { readonly entityType: string },
@@ -102,11 +184,13 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
     return { applied, anchors };
   }
 
+  @fenced
   async getDocumentCommentAnchors(workspaceId: string, documentId: string) {
     await this.ensureReady(workspaceId);
     return readDocumentCommentAnchors(this.store, documentId).items;
   }
 
+  @fenced
   async writeDocumentCommentAnchors(
     workspaceId: string,
     documentId: string,
@@ -231,6 +315,7 @@ export async function executeCollabTaskMutation(
   kernel: WorkspaceStoreKernel,
   rooms: DurableObjectNamespace<CollabRoom> | undefined,
   input: Parameters<WorkspaceStoreKernel["executeMutation"]>[0],
+  bindingId?: string,
 ): Promise<WorkspaceMutateOutput> {
   if (input.type !== UPDATE_TASK_MUTATION) return kernel.executeMutation(input);
   const parsed = updateTaskInputSchema
@@ -252,7 +337,10 @@ export async function executeCollabTaskMutation(
   if (!workspaceId || !rooms)
     throw new WorkspaceStoreError("STORE_UNAVAILABLE", "Task descriptions cannot sync yet.");
   const room = rooms.getByName(
-    formatCollabRoomObjectName(workspaceId, formatTaskDescriptionRoomId(parsed.data.id)),
+    formatCollabRoomObjectName(
+      bindingId ?? workspaceId,
+      formatTaskDescriptionRoomId(parsed.data.id),
+    ),
   );
   const edit = await room.editTaskDescription(input, {
     mutationId: input.mutationId,
