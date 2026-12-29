@@ -116,14 +116,13 @@ export function refusedTaskComment(
   return {
     ...written,
     mutationId: rejection.mutationId,
-    taskId:
-      written.anchor
-        ? written.taskId
-        : kind === "task"
-          ? id
-          : gone?.reason === "comment_deleted"
-            ? gone.subject.id
-            : (gone?.taskId ?? null),
+    taskId: written.anchor
+      ? written.taskId
+      : kind === "task"
+        ? id
+        : gone?.reason === "comment_deleted"
+          ? gone.subject.id
+          : (gone?.taskId ?? null),
     problem: problemOf(rejection, target),
   };
 }
