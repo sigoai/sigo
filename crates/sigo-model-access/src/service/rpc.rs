@@ -103,11 +103,7 @@ where
             .map_err(crate::error::invalid_id("Invalid botId."))?;
         let (slots, readiness) = self
             .state
-            .update_slots(
-                bot_id,
-                request.brain.map(TryInto::try_into).transpose(),
-                request.routine_cheap.map(TryInto::try_into).transpose(),
-            )
+            .update_slots(bot_id, request.brain.map(TryInto::try_into).transpose())
             .await?;
         Ok(UpdateSlotsResponse {
             slots: Some(slots.into()),

@@ -38,9 +38,11 @@ body{margin:0}
   <sc-if value="{{compose}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; inset: 0; z-index: 6"><dc-import name="IOSCompose" theme="{{theme}}" platform="ios" state="written" w="951" h="669" hint-size="100%,100%"></dc-import></div></sc-if>
   <sc-if value="{{book}}" hint-placeholder-val="{{ false }}"><!-- Half open: the 40 around the fold hold nothing to read or press. Drawn as a shade -->
     <div aria-hidden="true" style="position: absolute; z-index: 5; left: 455px; top: 0; bottom: 0; width: 40px; background: linear-gradient(90deg, transparent, var(--fill-key-active), transparent)"></div></sc-if>
+  <!-- The window of Settings in two equal halves, so the line between them is the fold -->
+  <sc-if value="{{settings}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; inset: 0; z-index: 6"><dc-import name="IOSSettings" theme="{{theme}}" platform="ios" state="appearance" w="951" h="669" fold="true" hint-size="100%,100%"></dc-import></div></sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["question","book","terminal","whole","bots","tasks","calm","spaces","compose"],"default":"question"},"$preview":{"width":951,"height":669}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["question","book","terminal","whole","bots","tasks","calm","spaces","compose","settings"],"default":"question"},"$preview":{"width":951,"height":669}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -49,7 +51,7 @@ class Component extends DCLogic {
     const list = !is('whole'), left = list ? 475 : 0;
     return {
       theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', list, left, pageW: 867 - left, ground: is('terminal', 'whole') ? 'var(--surface-terminal)' : 'var(--surface-canvas)', terminals: !is('bots', 'tasks'), tasks: is('tasks'), listState: is('calm') ? 'calm' : 'open', open: is('calm') ? '' : 'SIGO-13 wrap-up',
-      chat: is('question', 'book', 'tasks', 'spaces', 'compose'), terminal: is('terminal', 'whole'), bots: is('bots'), calm: is('calm'), quiet: String(is('calm')), column: is('whole') ? 'whole' : 'wide', tab: is('bots', 'tasks') ? state : 'terminals', spaces: is('spaces'), compose: is('compose'), book: is('book')
+      chat: is('question', 'book', 'tasks', 'spaces', 'compose', 'settings'), terminal: is('terminal', 'whole'), bots: is('bots'), calm: is('calm'), quiet: String(is('calm')), column: is('whole') ? 'whole' : 'wide', tab: is('bots', 'tasks') ? state : 'terminals', spaces: is('spaces'), compose: is('compose'), settings: is('settings'), book: is('book')
     };
   }
 }

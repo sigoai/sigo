@@ -51,7 +51,7 @@ body{margin:0}
   </sc-if>
 </main>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["pro","monthly","max","buying","failed","nothingToRestore","noPrices","bought","restored","onPlan","onWeb"],"default":"pro"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["pro","monthly","max","buying","failed","nothingToRestore","noPrices","bought","restored","onWeb"],"default":"pro"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -69,7 +69,6 @@ class Component extends DCLogic {
     const settled = {
       bought: ['You are on Pro', 'You can now have 5 Bots, and they can work on a cloud computer.', [['Create a Bot', filled], ['Not now', plain]]],
       restored: ['Pro is back', 'Apple found your purchase. It renews on December 23, 2027.', [['Close', second]]],
-      onPlan: ['You are on Pro', '$96 a year. It renews on December 23, 2027.', [['Switch to Max', second], ['Manage with Apple', plain]]],
       onWeb: ['You pay for Pro on the web', 'Change or cancel it in Sigo on your computer. Buying it here too would charge you twice.', [['Close', second]]]
     }[state] ?? null;
     const prices = max ? ['$240', '$20 a month', '$25'] : ['$96', '$8 a month', '$10'];

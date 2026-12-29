@@ -1,3 +1,7 @@
+import {
+  DOCUMENT_COMMENT_ANCHORS_COLLECTION,
+  documentCommentAnchorRowSchema,
+} from "@sigo/comments/contract";
 import type { WorkspaceSyncContractPart } from "@sigo/workspaces/contract";
 
 import {
@@ -23,7 +27,10 @@ import {
 
 /** Document rows and mutations in the Workspace sync contract. */
 export const DOCUMENTS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
-  collections: { [DOCUMENTS_COLLECTION]: workspaceDocumentListItemSchema },
+  collections: {
+    [DOCUMENT_COMMENT_ANCHORS_COLLECTION]: documentCommentAnchorRowSchema,
+    [DOCUMENTS_COLLECTION]: workspaceDocumentListItemSchema,
+  },
   mutations: {
     [CREATE_DOCUMENT_MUTATION]: {
       input: createDocumentInputSchema,

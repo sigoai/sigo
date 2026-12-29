@@ -11,6 +11,7 @@ import { chatAppsSummary, useBotChatAccounts } from "@sigo/chat-apps/headless";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import { connectionStateOf, listBotConnections } from "@sigo/connectors/headless";
 import { botComputerName } from "@sigo/model-access/headless";
+import { formatRoutineTrigger, localOffsetMinutes } from "@sigo/routines/headless";
 
 import {
   ConnectorMark,
@@ -20,7 +21,6 @@ import {
   cn,
 } from "../../ui/index.ts";
 import { useBotConnectors } from "../connectors/connectors-api.ts";
-import { formatRoutineTrigger, localOffsetMinutes } from "../routines/routine-schedule.ts";
 import { useBotRoutines } from "../routines/routines-api.ts";
 import { skillNeedsReview } from "../skills/bot-skill-rows.tsx";
 import { useBotSkills } from "../skills/skills-api.ts";
@@ -325,7 +325,7 @@ function RoutinesRow({ environmentId, botId, enabled, onOpen }: PageRowProps) {
     <BotSettingsPageRow
       title={BOT_HOME_TITLES.routines}
       value={value}
-      disabled={!enabled}
+      disabled={!enabled && !data}
       data-slot="bot-routines-row"
       onOpen={() => onOpen({ page: "routines" })}
     />

@@ -1,8 +1,16 @@
 import type { MoveDocumentInput, WorkspaceDocumentListItem } from "@sigo/documents/contract";
-import { Plus, Trash2 } from "lucide-react";
-import { useState, type DragEvent, type MouseEvent } from "react";
+import { List, Plus, Trash2 } from "lucide-react";
+import {
+  createContext,
+  useRef,
+  useState,
+  type ReactNode,
+  type DragEvent,
+  type MouseEvent,
+} from "react";
 
-import { cn } from "../../ui/index.ts";
+import { cn, Popover, PopoverTrigger, PopoverContent } from "../../ui/index.ts";
+import { useIsNarrowDetail } from "../tasks/use-task-detail-layout.ts";
 import { DocumentRowMenu } from "./document-row-menu.tsx";
 import {
   computeDocumentDropTarget,
@@ -13,13 +21,14 @@ import {
 import type { DocumentTreeNode } from "./document-tree-model.ts";
 import { DocumentTreeRow } from "./document-tree-row.tsx";
 
-// Left Document tree column (Decision 0077, DeskWorkspaceDocuments): 240px wide, always visible,
+// Left Document tree column (Decision 0077, DeskWorkspaceDocuments): 240px wide,
 // unlimited depth with 16px indent per level, drag-and-drop reorder/nesting, row context menu,
 // and bottom `New Document` and `Trash` entries.
 
 const DRAG_MIME_TYPE = "application/x-sigo-document-id";
 
 export interface DocumentTreeProps {
+  readonly unread?: ReadonlySet<string>;
   readonly nodes: readonly DocumentTreeNode[];
   readonly activeDocuments: readonly WorkspaceDocumentListItem[];
   readonly selectedDocumentId: string | null;
@@ -51,6 +60,7 @@ interface MenuState {
 }
 
 export function DocumentTree({
+  unread,
   nodes,
   activeDocuments,
   selectedDocumentId,
@@ -233,6 +243,7 @@ export function DocumentTree({
           const isDropRow = dropTarget?.targetId === node.document.id;
           return (
             <DocumentTreeRow
+              unread={unread?.has(node.document.id) ?? false}
               key={node.document.id}
               node={node}
               selected={!trashOpen && node.document.id === selectedDocumentId}
@@ -314,5 +325,69 @@ export function DocumentTree({
         <span>Trash</span>
       </button>
     </nav>
+  );
+}
+
+export const DocumentTreeButton = createContext<ReactNode>(null);
+
+/** The editor keeps its full width when the tree no longer fits beside it. */
+export function DocumentsLayout({
+  documentId,
+  children,
+  ...tree
+}: DocumentTreeProps & {
+  documentId: string | undefined;
+  children: ReactNode;
+}) {
+  const container = useRef<HTMLDivElement>(null);
+  const narrow = useIsNarrowDetail(container, undefined);
+  const [open, setOpen] = useState(false);
+  const overlay = narrow && documentId;
+  const button = overlay && (
+    <Popover key={documentId} open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-capsule px-2 text-label text-fg-muted hover:bg-fill-hover"
+        >
+          <List aria-hidden className="size-3.5" /> All Documents
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        aria-label="All Documents"
+        className="flex h-(--radix-popover-content-available-height) w-60 p-0"
+      >
+        <DocumentTree
+          {...tree}
+          onSelectDocument={(item) => {
+            setOpen(false);
+            tree.onSelectDocument(item);
+          }}
+          onCreateRoot={() => {
+            setOpen(false);
+            tree.onCreateRoot();
+          }}
+          onAddChild={(item) => {
+            setOpen(false);
+            tree.onAddChild(item);
+          }}
+          onToggleTrash={() => {
+            setOpen(false);
+            tree.onToggleTrash();
+          }}
+        />
+      </PopoverContent>
+    </Popover>
+  );
+  return (
+    <div
+      ref={container}
+      data-slot="workspace-documents-view"
+      className="relative flex min-h-0 min-w-0 flex-1"
+    >
+      {!overlay && <DocumentTree {...tree} />}
+      <DocumentTreeButton value={button || null}>{children}</DocumentTreeButton>
+    </div>
   );
 }

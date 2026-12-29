@@ -540,3 +540,50 @@ describe("BotChatScreen (IOSBotChat), Tasks and Settings behind the bar button",
     act(() => root.unmount());
   });
 });
+it("opens the matching Routine report from a push even when Main is empty", async () => {
+  const { createTestQueryClient } = await import("@sigo/state/testing");
+  const { QueryClientProvider } = await import("@tanstack/react-query");
+  const { createFakeRpcClient } = await import("@sigo/daemon-protocol/testing");
+  const { outsideTarget } = await import("../test/bot-outside.ts");
+  const call = vi.fn(() => ({ items: [] }));
+  const target = { ...outsideTarget(sampleBot()), rpc: createFakeRpcClient(call) };
+  const hit = {
+    id: "hit",
+    botId: "iris",
+    routineId: "daily",
+    conversationId: "thread",
+    turnId: "turn",
+    triggerKind: "schedule",
+    triggerSummary: "Every morning",
+    createdAt: 90000,
+    scheduledFor: 90000,
+    manual: false,
+    tainted: false,
+    pushSuppressedReason: null,
+    finishedAt: 92000,
+    state: { kind: "reported", report: "Hello" },
+  } as const;
+  conversation.current = botConversation({
+    outsideTarget: target,
+    routineReports: [
+      { name: "Wrong", hit: { ...hit, botId: "other", conversationId: "wrong" } },
+      { name: "Daily", hit },
+    ],
+  });
+  const cache = createTestQueryClient();
+  const root = render(
+    <QueryClientProvider client={cache}>
+      {chat({ decision: "routine:daily:turn" })}
+    </QueryClientProvider>,
+  );
+  await vi.waitFor(() =>
+    expect(call).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "GetRoutineConversation",
+        input: expect.objectContaining({ botId: "iris", conversationId: "thread" }),
+      }),
+    ),
+  );
+  expect(textOf(root.container)).toContain("Daily");
+  expect(textOf(root.container)).not.toContain("Wrong");
+});

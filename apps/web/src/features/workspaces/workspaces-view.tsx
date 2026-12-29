@@ -19,7 +19,7 @@ import { useEffect, useState } from "react";
 
 import { LimitNotice } from "../../ui/index.ts";
 import { useAccountScope } from "../account/account-transport.ts";
-import { WorkspaceDocumentsView, WorkspaceNewDocumentButton } from "../documents/index.ts";
+import { WorkspaceNewDocumentButton } from "../documents/index.ts";
 import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { WorkspaceExplainerView } from "../explainers/workspace-explainer-view.tsx";
 import { eraseWorkspaceTaskStorage } from "../security/access-scopes.ts";
@@ -32,6 +32,7 @@ import {
   WorkspaceTasksCardContent,
 } from "../tasks/index.ts";
 import { useKnownMembers } from "./known-members.ts";
+import { LinkedWorkspaceDocuments } from "./linked-workspace-documents.tsx";
 import { NewWorkspaceDialog } from "./new-workspace-dialog.tsx";
 import {
   WorkspaceNewProjectButton,
@@ -339,13 +340,10 @@ function SignedInWorkspacesView({
           />
         )}
         {activeWorkspace && showDocuments && (
-          <WorkspaceDocumentsView
+          <LinkedWorkspaceDocuments
             key={activeWorkspace.id}
-            selectedReference={linkedDocument?.id}
-            onOpenDocument={(doc) => void navigate(documentLink(activeWorkspace.id, doc))}
-            onCanonicalizeDocument={(workspaceId, doc) =>
-              void navigate({ ...documentLink(workspaceId, doc), replace: true })
-            }
+            workspaceId={activeWorkspace.id}
+            resource={linkedDocument}
           />
         )}
         {activeWorkspace && showProjects && (

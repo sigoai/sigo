@@ -238,6 +238,56 @@ impl ConnectorsPort for ConnectorsAdapter {
     }
 }
 
+pub(crate) struct RoutineStarter {
+    pub bots: std::sync::Weak<sigo_bots::BotsServiceState>,
+    pub state_dir: std::path::PathBuf,
+}
+
+impl sigo_routines::RoutineTurnPort for RoutineStarter {
+    fn report_text(
+        &self,
+        db: &rusqlite::Connection,
+        bot: &BotId,
+        conversation: &sigo_types::id::ConversationId,
+        turn: &TurnId,
+    ) -> Result<String, StoreError> {
+        sigo_bots::TurnStore::routine_report(db, bot, conversation, turn)
+    }
+
+    fn awaits_decision(
+        &self,
+        db: &rusqlite::Connection,
+        bot: &BotId,
+        turn: &TurnId,
+    ) -> Result<bool, StoreError> {
+        sigo_bots::TurnStore::awaits_decision(db, bot, turn)
+    }
+    fn remove_conversation_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        conversation: &sigo_types::id::ConversationId,
+        deleting: bool,
+    ) -> Result<bool, StoreError> {
+        sigo_bots::TurnStore::remove_routine_conversation_tx(tx, conversation, deleting)
+    }
+    fn require_recovery(&self) -> std::io::Result<()> {
+        sigo_host_state::set_routine_recovery(&self.state_dir, true)
+    }
+
+    fn start(&self, turn: sigo_routines::RoutineTurn) -> BoxFuture<'_, Result<(), DomainError>> {
+        Box::pin(async move {
+            let bots = self.bots.upgrade().ok_or_else(|| {
+                DomainError::new(
+                    sigo_types::error::ErrorKind::Unavailable,
+                    "runtime_unavailable",
+                    "Restart Sigo to resume this Routine.",
+                )
+            })?;
+            bots.turns.start_routine_turn(turn).await
+        })
+    }
+}
+
 /// Adapts `RoutinesServiceState` to the Bots `RoutinesPort`.
 pub(crate) struct RoutinesAdapter {
     state: Arc<RoutinesServiceState>,
@@ -250,6 +300,14 @@ impl RoutinesAdapter {
 }
 
 impl RoutinesPort for RoutinesAdapter {
+    fn recent_reports<'a>(
+        &'a self,
+        bot: &'a BotId,
+        name: Option<String>,
+    ) -> BoxFuture<'a, Result<Vec<sigo_routines::RecentReport>, DomainError>> {
+        Box::pin(self.state.recent_reports(bot, name))
+    }
+
     fn list_routines_for_bot<'a>(
         &'a self,
         bot_id: &'a BotId,

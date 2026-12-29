@@ -62,7 +62,7 @@ They need connectors, so where a board shows them Iris works on MacBook Pro.
 
 ## Conversations of Iris
 
-Besides its Main conversation, zio-314 has five Side conversations with Iris and two archived ones ([0236](../decisions/0236-a-bot-has-more-conversations-with-its-owner.md)). The list has the Main conversation on top and the others by their last message.
+Besides its Main conversation, zio-314 has five Side conversations with Iris and two archived ones ([0238](../decisions/0238-a-bot-has-more-conversations-with-its-owner.md)). The list has the Main conversation on top and the others by their last message.
 
 | Name                                                      | How the newest message begins                                          | At the end of its row                         |
 | --------------------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------- |
@@ -164,6 +164,11 @@ Design Crit has the key `CRIT`; Ana owns it, Leen and zio-314 are members.
 - Description of `PAY-41`: `As support reported it` (Mei, Dec 20).
 - Brief of `Payments v2`: `Before the ledger moved` (Leen, Dec 9).
 - Names being typed: `Before the new checkout`, `Before the Safari 17.2 release`, `Checked with support`.
+
+## Comments and updates
+
+- On `Checkout runbook`, three open threads: Leen asks `Does this cover Apple Pay too?` (2d), Mei `Should going back come first?` (5m) and Mei `@zio-314 can you check this in Safari 17.2?` (20m). That mention waits in Workspaces and in `Updates` until zio-314 opens it here and answers `It works there too.` (now). A guest is not mentioned and sees two; the end of the Document shows two others, whose text is gone.
+- `Updates` has 6: `PAY-41` (12m) and `Checkout runbook` (20m) mention you; `PAY-46` (35m), `PAY-39` (1h), `Incident log` (2h, Ana: `The second outage of Dec 9 is missing.`) and `PAY-38` (3h) are new.
 
 ## Codes, dates and versions
 

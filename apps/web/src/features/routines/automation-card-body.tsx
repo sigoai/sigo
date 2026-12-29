@@ -1,5 +1,5 @@
 import { automationSettingDetailsSchema, formatCooldownLabel } from "@sigo/routines/contract";
-import { formatModelSlotLabel, formatTriggerKindLabel } from "@sigo/routines/headless";
+import { formatTriggerKindLabel } from "@sigo/routines/headless";
 import { Activity, Clock, Webhook } from "lucide-react";
 
 function TriggerKindIcon({ kind }: { readonly kind: "schedule" | "condition" | "webhook" }) {
@@ -50,8 +50,6 @@ export function AutomationCardBody({
       </p>
 
       <div className="flex flex-wrap items-center gap-2 text-label text-fg-subtle">
-        <span>{formatModelSlotLabel(info.modelSlot)}</span>
-        <span>·</span>
         <span>{formatCooldownLabel(info.cooldownMs)}</span>
         {info.expectedVersion !== undefined && (
           <>

@@ -1,4 +1,4 @@
-import type { TaskCommentReaction } from "@sigo/tasks/contract";
+import type { CommentReaction } from "@sigo/comments/contract";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -17,11 +17,11 @@ const TALK = [
   makeComment({ id: "c-2", threadId: "c-1", body: "Confirmed.", createdAt: NOW - 1_800_000 }),
 ];
 
-function reaction(emoji: string, accountId: string, accountName: string): TaskCommentReaction {
+function reaction(emoji: string, accountId: string, accountName: string): CommentReaction {
   const commentId = "c-1";
   return {
     id: `${emoji}:${accountId}:${commentId}`,
-    taskId: "t-1",
+    subject: { kind: "task", id: "t-1" },
     commentId,
     emoji,
     accountId,

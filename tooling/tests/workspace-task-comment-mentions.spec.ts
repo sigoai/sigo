@@ -1,10 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  EDIT_COMMENT_MUTATION,
+  POST_COMMENT_MUTATION,
+} from "../../contexts/comments/src/contract.ts";
+import {
   CREATE_TASK_MUTATION,
   DELETE_TASK_MUTATION,
-  EDIT_TASK_COMMENT_MUTATION,
-  POST_TASK_COMMENT_MUTATION,
   UPDATE_TASK_MUTATION,
 } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
@@ -53,9 +55,9 @@ test("people name each other and link Tasks, and the linked Task says where", as
     const leenSends = sender(fixture, fixture.owner);
     await leenSends(CREATE_TASK_MUTATION, { id: "click", title: CLICK });
     await leenSends(CREATE_TASK_MUTATION, { id: "refund", title: REFUND });
-    await sender(fixture, guest)(POST_TASK_COMMENT_MUTATION, {
+    await sender(fixture, guest)(POST_COMMENT_MUTATION, {
       id: "first",
-      taskId: "click",
+      subject: { kind: "task", id: "click" },
       body: "It fails on my iPad.",
     });
 
@@ -102,9 +104,9 @@ test("people name each other and link Tasks, and the linked Task says where", as
     // The line follows the text of the comment.
     const row = mentions(mei);
     const url = await said.locator("xpath=ancestor::article").getAttribute("data-comment-id");
-    await leenSends(EDIT_TASK_COMMENT_MUTATION, { id: url, body: "Nothing to see" });
+    await leenSends(EDIT_COMMENT_MUTATION, { id: url, body: "Nothing to see" });
     await expect(row).toHaveCount(0);
-    await leenSends(EDIT_TASK_COMMENT_MUTATION, {
+    await leenSends(EDIT_COMMENT_MUTATION, {
       id: url,
       body: "[@Mei](sigo://member/" + fixture.member.accountId + ") [PAY-2](sigo://task/refund)",
     });

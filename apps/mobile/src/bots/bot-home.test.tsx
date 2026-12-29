@@ -92,6 +92,7 @@ function open(props: Partial<BotHomeProps> = {}) {
         documents={[]}
         outsideConversations={[]}
         outsideTarget={undefined}
+        onOpenRoutine={vi.fn()}
         onOpenOutside={vi.fn()}
         onTryAgain={vi.fn()}
         modelReadiness={undefined}
@@ -162,6 +163,59 @@ const delivered: LocalTask = localTask("login", {
 });
 
 describe("BotHome (IOSBotChat), its pages", () => {
+  it("opens Routines from Settings and explains why an offline computer cannot start one", async () => {
+    const { root, header, back } = open({
+      place: {
+        service: new URL("https://relay.example"),
+        environmentId: "env-mac",
+        computerName: "Studio",
+        online: false,
+      },
+    });
+    await press(root, "Settings");
+    act(() => byTestID(root, "bot-routines-open").props.onPress());
+    expect(header()["title"]).toBe("Routines");
+    expect(textOf(root.container)).toContain("Computer offline");
+    back();
+    expect(shows(root, "bot-home-settings")).toBe(true);
+  });
+  it("switches the listed Routine with the version on screen and opens its history", async () => {
+    const routine = {
+      id: "daily",
+      environmentId: "env-mac",
+      botId: "iris",
+      name: "Morning digest",
+      instructions: "Report on changes",
+      trigger: {
+        trigger: { case: "schedule", value: { scheduleKind: "interval", intervalMs: 300000 } },
+      },
+      enabled: true,
+      canEnable: true,
+      version: 7,
+      nextRunAt: 120000,
+    };
+    const call = vi.fn(({ method }: { method: string }) =>
+      method === "ListRoutines" ? { routines: [routine] } : { routine, hits: [] },
+    );
+    const onOpenRoutine = vi.fn();
+    const { root } = open({
+      outsideTarget: { ...outsideTarget(sampleBot()), rpc: createFakeRpcClient(call) },
+      onOpenRoutine,
+    });
+    await press(root, "Settings");
+    act(() => byTestID(root, "bot-routines-open").props.onPress());
+    await vi.waitFor(() => expect(textOf(root.container)).toContain("Morning digest"));
+    expect(textOf(root.container)).toContain("Next");
+    await press(root, "Switch Morning digest");
+    expect(call).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "ToggleRoutine",
+        input: expect.objectContaining({ routineId: "daily", expectedVersion: 7, enabled: false }),
+      }),
+    );
+    await press(root, "Morning digest");
+    expect(onOpenRoutine).toHaveBeenCalledWith(expect.objectContaining({ id: "daily" }));
+  });
   it("goes from Settings to a page behind a row, and back the same way", async () => {
     const { root, header, back } = open();
     await press(root, "Settings");

@@ -1,9 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import {
-  CREATE_TASK_MUTATION,
-  POST_TASK_COMMENT_MUTATION,
-} from "../../contexts/tasks/src/contract.ts";
+import { POST_COMMENT_MUTATION } from "../../contexts/comments/src/contract.ts";
+import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import {
   projectMod,
@@ -55,12 +53,12 @@ async function start(browser: Parameters<typeof startProjectAcceptance>[0]) {
       id: TASK_ID,
       title: "Fix Safari pay click",
     });
-    await send(member.sessionToken, POST_TASK_COMMENT_MUTATION, {
+    await send(member.sessionToken, POST_COMMENT_MUTATION, {
       id: "first",
-      taskId: TASK_ID,
+      subject: { kind: "task", id: TASK_ID },
       body: FIRST,
     });
-    await send(owner.sessionToken, POST_TASK_COMMENT_MUTATION, {
+    await send(owner.sessionToken, POST_COMMENT_MUTATION, {
       id: "answer",
       threadId: "first",
       body: ANSWER,

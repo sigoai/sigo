@@ -1,4 +1,4 @@
-import type { ConditionStateKind, RoutineModelSlot, RoutineTriggerKind } from "../contract.ts";
+import type { ConditionStateKind, RoutineTriggerKind } from "../contract.ts";
 
 /** Human-readable trigger badge label matching canonical Sigo vocabulary. */
 export function formatTriggerKindLabel(kind: RoutineTriggerKind): string {
@@ -24,9 +24,8 @@ export function formatConditionStateLabel(state: ConditionStateKind): string {
   }
 }
 
-/** Human-readable model slot label for routine forms and cards. */
-export function formatModelSlotLabel(slot: RoutineModelSlot): string {
-  return slot === "brain" ? "Main brain model" : "Fast routine model";
-}
-
 export * from "./queries.ts";
+
+export * from "./history.ts";
+export * from "./routine-schedule.ts";
+export * from "./use-history.ts";

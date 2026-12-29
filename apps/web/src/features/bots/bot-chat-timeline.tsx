@@ -12,6 +12,7 @@ import type { ReactNode, RefObject } from "react";
 import { ReplyMarkdown } from "../../ui/code/reply-markdown.tsx";
 import { Button, MessageActions, toast } from "../../ui/index.ts";
 import { copyText } from "../../ui/lib/clipboard.ts";
+import { RoutineReportRow, type RoutineReports } from "../routines/routine-reports.tsx";
 import { ActivitySummaryRow, BotLiveActivity } from "./bot-activity-row.tsx";
 import { BotAskCard } from "./bot-ask-card.tsx";
 import { BotLiveReply } from "./bot-live-reply.tsx";
@@ -22,6 +23,7 @@ interface BotChatTimelineProps {
   readonly linked?: string | undefined;
   readonly timelineRef: RefObject<BotTimelineHandle | null>;
   readonly items: readonly BotConversationItem[];
+  readonly routines?: RoutineReports;
   /** The Local Tasks and their results, below what was said. */
   readonly taskCards: ReactNode;
   readonly activeTurn: ActiveBotTurn | null;
@@ -51,6 +53,7 @@ export function BotChatTimeline({
   linked,
   items,
   taskCards,
+  routines,
   activeTurn,
   conversation,
   bot,
@@ -61,6 +64,20 @@ export function BotChatTimeline({
   onLoadEarlier,
   onOpenOutside,
 }: BotChatTimelineProps) {
+  const timeline = [
+    ...items,
+    ...(routines?.conversations ?? []).flatMap((selection) =>
+      selection.hit.state.kind === "reported"
+        ? [
+            {
+              kind: "report" as const,
+              selection,
+              createdAt: selection.hit.createdAt,
+            },
+          ]
+        : [],
+    ),
+  ].sort((a, b) => a.createdAt - b.createdAt);
   return (
     <BotTimeline ref={timelineRef} linked={linked}>
       {hasEarlierMessages && (
@@ -84,7 +101,17 @@ export function BotChatTimeline({
           </Button>
         </div>
       )}
-      {items.map((item) => {
+      {timeline.map((item) => {
+        if (item.kind === "report")
+          return (
+            routines && (
+              <RoutineReportRow
+                key={item.selection.hit.id}
+                selection={item.selection}
+                reports={routines}
+              />
+            )
+          );
         if (item.kind === "system_notice") {
           if (item.code === "stopped") {
             return (

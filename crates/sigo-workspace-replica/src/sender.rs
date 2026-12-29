@@ -12,7 +12,7 @@ use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-use crate::comments::POST_TASK_COMMENT_MUTATION;
+use crate::comments::POST_COMMENT_MUTATION;
 use crate::error::SyncContractMismatch;
 use crate::mutations::MutationOutcome;
 use crate::store::WorkspaceReplicaStore;
@@ -59,7 +59,7 @@ fn classify_rejection(err: &ServiceError, mutation_type: &str) -> Option<Mutatio
             } else if mutation_type.starts_with("projects.")
                 || matches!(
                     mutation_type,
-                    MOVE_TASK_MUTATION | POST_TASK_COMMENT_MUTATION | "tasks.startWork"
+                    MOVE_TASK_MUTATION | POST_COMMENT_MUTATION | "tasks.startWork"
                 )
             {
                 message
@@ -221,7 +221,7 @@ mod tests {
             other => panic!("expected a rejection, not {other:?}"),
         };
         assert_eq!(
-            told(POST_TASK_COMMENT_MUTATION).as_deref(),
+            told(POST_COMMENT_MUTATION).as_deref(),
             Some("PAY-1 was deleted by Bea")
         );
         assert_eq!(told("tasks.update"), None);

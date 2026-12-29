@@ -90,7 +90,7 @@ function seedBulkComments(
       repliesLeft = threads % 4;
       threads += 1;
       sql.exec(
-        "INSERT INTO task_comment_threads (id, task_id) VALUES (?, ?)",
+        "INSERT INTO comment_threads (id, subject_kind,subject_id) VALUES (?, 'task',?)",
         id,
         bulkTaskId(input.taskOf(threads)),
       );
@@ -98,7 +98,7 @@ function seedBulkComments(
       repliesLeft -= 1;
     }
     sql.exec(
-      `INSERT INTO task_comments (id, thread_id, body, author_id, author_name, via, created_at)
+      `INSERT INTO comments (id, thread_id, body, author_id, author_name, via, created_at)
        VALUES (?, ?, ?, ?, 'Benchmark member', ?, ?)`,
       id,
       threadId,
@@ -113,18 +113,18 @@ function seedBulkComments(
 /** Something new on `count` Tasks for one person: the first comment of the first thread of each. */
 function seedBulkUpdates(sql: DurableObjectStorage["sql"], accountId: string, count: number): void {
   sql.exec(
-    `INSERT INTO task_update_items (account_id, task_id, kind, comment_id, follows, at)
-     SELECT ?, first.task_id, 'comment', c.id, 1, c.created_at
-     FROM (SELECT task_id, min(id) AS id FROM task_comment_threads GROUP BY task_id LIMIT ?) first
-     JOIN task_comments c ON c.id = first.id`,
+    `INSERT INTO comment_update_items (account_id, subject_key, kind, comment_id, follows, at)
+     SELECT ?, 'task:' || first.task_id, 'comment', c.id, 1, c.created_at
+     FROM (SELECT subject_id AS task_id, min(id) AS id FROM comment_threads GROUP BY subject_id LIMIT ?) first
+     JOIN comments c ON c.id = first.id`,
     accountId,
     count,
   );
-  sql.exec("UPDATE task_update_items SET is_mention = 1 WHERE seq % 10 = 0");
-  sql.exec(`INSERT INTO task_comment_mentions (comment_id, kind, target_id, first_at)
-    SELECT comment_id, 'member', account_id, at FROM task_update_items WHERE is_mention = 1`);
-  sql.exec(`UPDATE task_comments SET excerpt = substr(body, 1, 160)
-    WHERE id IN (SELECT comment_id FROM task_update_items)`);
+  sql.exec("UPDATE comment_update_items SET is_mention = 1 WHERE seq % 10 = 0");
+  sql.exec(`INSERT INTO comment_mentions (comment_id, kind, target_id, first_at)
+    SELECT comment_id, 'member', account_id, at FROM comment_update_items WHERE is_mention = 1`);
+  sql.exec(`UPDATE comments SET excerpt = substr(body, 1, 160)
+    WHERE id IN (SELECT comment_id FROM comment_update_items)`);
 }
 
 export class WorkspaceStore extends BaseServerWorkspaceStore {
@@ -278,11 +278,11 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
       });
 
       sql.exec(`
-        INSERT OR IGNORE INTO task_followers (task_id, account_id, following)
-        SELECT id, created_by, 1 FROM tasks
-        UNION SELECT id, json_extract(assignee, '$.accountId'), 1 FROM tasks WHERE json_extract(assignee, '$.kind') = 'member'
-        UNION SELECT t.task_id, c.author_id, 1
-        FROM task_comments c JOIN task_comment_threads t ON t.id = c.thread_id
+        INSERT OR IGNORE INTO comment_followers (subject_key, account_id, following)
+        SELECT 'task:' || id, created_by, 1 FROM tasks
+        UNION SELECT 'task:' || id, json_extract(assignee, '$.accountId'), 1 FROM tasks WHERE json_extract(assignee, '$.kind') = 'member'
+        UNION SELECT t.subject_kind || ':' || t.subject_id, c.author_id, 1
+        FROM comments c JOIN comment_threads t ON t.id = c.thread_id
       `);
       seedBulkUpdates(sql, primaryOwner, input.updates ?? 0);
 

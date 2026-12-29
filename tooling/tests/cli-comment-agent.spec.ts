@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
-import { taskCommentThreadViewSchema } from "../../contexts/tasks/src/contract.ts";
+import { commentThreadViewSchema, commentSchema } from "../../contexts/comments/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
 import { createPaneRunner } from "./agent-pane-fixture.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
@@ -83,8 +83,17 @@ test("a comment posted from a coding agent's terminal names the agent, and a per
       expect(posted.code, posted.stderr + posted.stdout).toBe(0);
     }
 
+    // CLI JSON keeps taskId even when the sync contract uses a subject.
+    const cliComment = z.object({
+      ...commentSchema.shape,
+      subject: z.never().optional(),
+      taskId: z.string(),
+    });
+    const cliThread = commentThreadViewSchema
+      .omit({ subject: true })
+      .extend({ taskId: z.string(), comments: z.array(cliComment) });
     const { commentThreads } = z
-      .object({ commentThreads: z.array(taskCommentThreadViewSchema) })
+      .object({ commentThreads: z.array(cliThread) })
       .parse(JSON.parse(sigo("task", "view", "PAY-1", "--json")));
     expect(
       commentThreads.flatMap(({ comments }) =>

@@ -43,6 +43,7 @@
     "@sigo/model-access": "workspace:*",
     "@sigo/notifications": "workspace:*",
     "@sigo/relay": "workspace:*",
+    "@sigo/routines": "workspace:*",
     "@sigo/secure-channel": "workspace:*",
     "@sigo/state": "workspace:*",
     "@sigo/streaming-render": "workspace:*",

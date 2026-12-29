@@ -15,7 +15,7 @@ use sigo_rpc::{RpcAuthorizer, TerminalOwnerCall, Trailer};
 use sigo_types::error::DomainError;
 use sigo_types::peer::PeerCredentials;
 
-use crate::comments::{POST_TASK_COMMENT_MUTATION, is_agent_name};
+use crate::comments::{POST_COMMENT_MUTATION, is_agent_name};
 use crate::config::CallerAgentPort;
 use crate::error::ReplicaError;
 use crate::manager::{
@@ -74,7 +74,7 @@ impl WorkspaceReplicaRpc {
 
     /// Replaces what the caller says about its agent with what this computer knows.
     async fn attribute(&self, mutation: &mut ReplicaMutation, caller: PeerCredentials) {
-        if mutation.mutation_type != POST_TASK_COMMENT_MUTATION {
+        if mutation.mutation_type != POST_COMMENT_MUTATION {
             return;
         }
         let Some(payload) = mutation.payload.as_object_mut() else {

@@ -1,0 +1,175 @@
+import {
+  botReplyText,
+  formatBotRelativeTime,
+  type BotDecisionCardView,
+  type BotDecisionAnswer,
+} from "@sigo/bots/contract";
+import { useRoutineConversation, type BotActionTarget } from "@sigo/bots/headless";
+import type { RoutineHit } from "@sigo/routines/contract";
+import { clockTime } from "@sigo/routines/headless";
+import { randomUUID } from "expo-crypto";
+import { useState } from "react";
+import { Pressable, ScrollView, Text, View } from "react-native";
+
+import { mobileDeviceLabel } from "../environment/device-label.ts";
+import { BotDecisionCard, Button, WorkingText } from "../ui/index.ts";
+import { ChatBottomCard } from "../ui/patterns/chat-thread/ChatBottomCard.tsx";
+import { ChatField } from "../ui/patterns/chat-thread/ChatField.tsx";
+import { BotMarkdown } from "../ui/patterns/chat-thread/ChatMarkdown.tsx";
+import { BotOwnerMessage } from "./bot-chat-timeline.tsx";
+import { HomeText } from "./bot-home-parts.tsx";
+import { routineTime } from "./bot-routine-list.tsx";
+
+export interface RoutineSelection {
+  readonly hit: RoutineHit;
+  readonly name: string;
+}
+
+export function BotRoutineConversation({
+  target,
+  bot,
+  hit,
+  name,
+  online,
+  now,
+  computer,
+  cards,
+  onShow,
+  onAnswer,
+  answering,
+  blocked,
+  problem,
+}: RoutineSelection & {
+  readonly target: BotActionTarget;
+  readonly bot: { name: string; id: string };
+  readonly computer: string;
+  readonly now: number;
+  readonly online: boolean;
+  readonly cards: readonly BotDecisionCardView[];
+  readonly onShow: () => void;
+  readonly onAnswer: (card: BotDecisionCardView, answer: BotDecisionAnswer) => void;
+  readonly answering: boolean;
+  readonly blocked?: string | undefined;
+  readonly problem?: string | undefined;
+}) {
+  const { conversationId } = hit;
+  const { transcript, send, stop } = useRoutineConversation(
+    target,
+    bot.id,
+    conversationId,
+    online,
+    randomUUID,
+  );
+  const [draft, setDraft] = useState("");
+  const active = transcript.data?.activeTurn;
+  const items = transcript.data?.items ?? [];
+  const thread = cards.filter(
+    (card) => card.botId === bot.id && card.conversationId === conversationId,
+  );
+  const reason = hit.manual
+    ? "Started by you"
+    : hit.createdAt - hit.scheduledFor >= 60000
+      ? "Was due at " + clockTime(hit.scheduledFor)
+      : hit.triggerSummary;
+  const words = draft.trim();
+  const canSend = online && !blocked && !!transcript.data && !send.isPending && !!words;
+  function cardView(card: BotDecisionCardView) {
+    return (
+      <BotDecisionCard
+        key={card.id}
+        card={card}
+        currentDeviceLabel={mobileDeviceLabel().name}
+        when={formatBotRelativeTime(card.settledAt ?? card.createdAt, now)}
+        botName={bot.name}
+        pending={!online || answering}
+        offlineComputer={online ? undefined : computer}
+        onAnswer={(answer) => {
+          if (online && !answering) onAnswer(card, answer);
+        }}
+      />
+    );
+  }
+  return (
+    <View className="flex-1 bg-surface-grouped">
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+        contentContainerClassName="gap-4 p-4"
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={"Open " + name}
+          onPress={onShow}
+          className="min-h-12 justify-center"
+        >
+          <Text className="text-center text-label text-fg-muted">
+            {routineTime(hit.createdAt, now)}
+            {"  "}
+            <Text className="font-semibold">{name}</Text>
+            {"  "}
+            {reason}
+          </Text>
+        </Pressable>
+        {online && transcript.isPending && <WorkingText>Loading the conversation</WorkingText>}
+        {online && transcript.isError && (
+          <Button onPress={() => void transcript.refetch()}>
+            Try loading the conversation again
+          </Button>
+        )}
+        {items.map((item) => {
+          if (item.kind === "user_message")
+            return item.turnId === hit.turnId && !item.steered && !item.replyToCardId ? null : (
+              <BotOwnerMessage key={item.id} item={item} />
+            );
+          if (item.kind === "assistant_message")
+            return <BotMarkdown key={item.id} text={botReplyText(item.parts)} />;
+          if (item.kind === "system_notice") return <HomeText key={item.id}>{item.text}</HomeText>;
+          if (item.kind === "decision_card") {
+            const card = thread.find((c) => c.id === item.cardId);
+            return card ? cardView(card) : null;
+          }
+          return null;
+        })}
+        {thread
+          .filter(
+            (card) =>
+              !items.some((item) => item.kind === "decision_card" && item.cardId === card.id),
+          )
+          .map(cardView)}
+        {active && <WorkingText>{bot.name + " is working on it"}</WorkingText>}
+      </ScrollView>
+      <ChatBottomCard
+        upper={null}
+        problem={
+          !online
+            ? "Computer offline"
+            : (blocked ??
+              problem ??
+              (send.isError
+                ? "Not sent. Check your connection and try again."
+                : stop.isError
+                  ? "Not stopped. Try again."
+                  : undefined))
+        }
+      >
+        <ChatField
+          value={draft}
+          onChangeText={setDraft}
+          placeholder={"Reply to " + bot.name + " about this"}
+          canSend={canSend}
+          onSend={() => {
+            if (canSend)
+              send.mutate(words, {
+                onSuccess: () => setDraft((current) => (current === draft ? "" : current)),
+              });
+          }}
+          onStop={
+            online && active && !words && !stop.isPending
+              ? () => stop.mutate(active.turnId)
+              : undefined
+          }
+        />
+      </ChatBottomCard>
+    </View>
+  );
+}

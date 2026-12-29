@@ -1,4 +1,4 @@
-import { documentsCollectionDescriptor } from "@sigo/documents/client";
+import { DOCUMENT_SYNC_COLLECTIONS } from "@sigo/documents/client";
 import {
   CREATE_DOCUMENT_MUTATION,
   DOCUMENTS_COLLECTION,
@@ -69,7 +69,7 @@ async function createDocumentsSession(
     collections: [
       ...TASK_SYNC_COLLECTIONS,
       projectsCollectionDescriptor,
-      documentsCollectionDescriptor,
+      ...DOCUMENT_SYNC_COLLECTIONS,
     ],
     indexedDB: null,
     broadcastChannel: null,

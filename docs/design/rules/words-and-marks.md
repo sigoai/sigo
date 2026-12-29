@@ -100,7 +100,7 @@ A **Routine** has a page with what happened each time it started ([0233](../deci
 
 ## Conversations of a Bot
 
-A Bot has a **Main conversation** and any number of **Side conversations** with its owner ([0236](../decisions/0236-a-bot-has-more-conversations-with-its-owner.md)). In the UI the first row is `Main conversation`, the list is `Conversations`, and a new one is `New conversation`. Never `thread`, `topic` or `session`: comments and chat apps have threads, and a session is a word of the code. The same words on every platform:
+A Bot has a **Main conversation** and any number of **Side conversations** with its owner ([0238](../decisions/0238-a-bot-has-more-conversations-with-its-owner.md)). In the UI the first row is `Main conversation`, the list is `Conversations`, and a new one is `New conversation`. Never `thread`, `topic` or `session`: comments and chat apps have threads, and a session is a word of the code. The same words on every platform:
 
 | What                            | Words                                                                                                                               |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |

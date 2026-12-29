@@ -15,15 +15,21 @@ import {
 
 /** Create or edit form of one Routine (`DeskBotChat` `panel=settings`, decision 0137). */
 export function RoutineEditorForm({
+  botName,
+  computer,
   form,
   setForm,
+  cronError,
   createPending,
   updatePending,
   onSubmit,
   onDelete,
 }: {
+  readonly botName: string;
+  readonly computer: string;
   readonly form: RoutineFormState;
   readonly setForm: (next: RoutineFormState | null) => void;
+  readonly cronError: string | undefined;
   readonly createPending: boolean;
   readonly updatePending: boolean;
   readonly onSubmit: () => void;
@@ -89,9 +95,13 @@ export function RoutineEditorForm({
         </div>
       </FieldGroup>
 
-      {form.triggerKind === "schedule" && <ScheduleFields form={form} set={set} />}
+      {form.triggerKind === "schedule" && (
+        <ScheduleFields cronError={cronError} form={form} set={set} />
+      )}
       {form.triggerKind === "condition" && <ConditionFields form={form} set={set} />}
-      {form.triggerKind === "webhook" && <WebhookFields form={form} set={set} />}
+      {form.triggerKind === "webhook" && (
+        <WebhookFields botName={botName} computer={computer} form={form} set={set} />
+      )}
 
       <Field label="Instructions">
         <textarea

@@ -32,6 +32,7 @@
   },
   "dependencies": {
     "@sigo/commands": "workspace:*",
+    "@sigo/comments": "workspace:*",
     "@sigo/sqlite-store": "workspace:*",
     "@sigo/tasks": "workspace:*",
     "@sigo/workspaces": "workspace:*",

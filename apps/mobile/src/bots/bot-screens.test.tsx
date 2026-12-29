@@ -226,6 +226,7 @@ function sampleBot(id: string, overrides: Partial<BotSummary> = {}): BotSummary 
   return {
     id,
     ownerConversationId: id,
+    ownerConversationScope: "main" as const,
     environmentId: "env-mac",
     name: id === "iris" ? "Iris" : "PR acceptance",
     preset: "issue-to-pr",

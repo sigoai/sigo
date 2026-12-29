@@ -4259,7 +4259,7 @@
       "board": "IOSSettings",
       "state": {
         "platform": "ios",
-        "state": "open|notifications|notificationsOff|account"
+        "state": "open|account|plan|devices|notifications|notificationsOff|appearance|keyboard|models"
       },
       "platform": "ios",
       "target": {
@@ -4282,7 +4282,7 @@
       "board": "IOSSettings",
       "state": {
         "platform": "android",
-        "state": "open|account|notifications|notificationsOff"
+        "state": "open|account|plan|devices|notifications|notificationsOff|appearance|keyboard|models"
       },
       "platform": "android",
       "target": {
@@ -6212,7 +6212,7 @@
             "state": "guardrail"
           },
           "what": "The title row has `Tasks` and `Settings`, and no `Conversations` before them",
-          "reason": "The list of a Bot's conversations is not built yet (decision 0236)",
+          "reason": "The list of a Bot's conversations is not built yet (decision 0238)",
           "ticket": "SIGO-1479"
         }
       ]
@@ -6237,7 +6237,7 @@
             "state": "guardrail"
           },
           "what": "The title row has `Tasks` and `Settings`, and no `Conversations` before them",
-          "reason": "The list of a Bot's conversations is not built yet (decision 0236)",
+          "reason": "The list of a Bot's conversations is not built yet (decision 0238)",
           "ticket": "SIGO-1479"
         }
       ]
@@ -6334,7 +6334,7 @@
             "state": "guardrail"
           },
           "what": "The title row has `Tasks` and `Settings`, and no `Conversations` before them",
-          "reason": "The list of a Bot's conversations is not built yet (decision 0236)",
+          "reason": "The list of a Bot's conversations is not built yet (decision 0238)",
           "ticket": "SIGO-1479"
         }
       ]
@@ -6359,7 +6359,7 @@
             "state": "guardrail"
           },
           "what": "The title row has `Tasks` and `Settings`, and no `Conversations` before them",
-          "reason": "The list of a Bot's conversations is not built yet (decision 0236)",
+          "reason": "The list of a Bot's conversations is not built yet (decision 0238)",
           "ticket": "SIGO-1479"
         }
       ]
@@ -6974,7 +6974,7 @@
             "state": "guardrail"
           },
           "what": "The bar has one button, and none for the conversations of the Bot",
-          "reason": "The list of a Bot's conversations is not built yet (decision 0236)",
+          "reason": "The list of a Bot's conversations is not built yet (decision 0238)",
           "ticket": "SIGO-1485"
         }
       ]
@@ -7261,7 +7261,7 @@
             "state": "guardrail"
           },
           "what": "The bar has one button, and none for the conversations of the Bot",
-          "reason": "The list of a Bot's conversations is not built yet (decision 0236)",
+          "reason": "The list of a Bot's conversations is not built yet (decision 0238)",
           "ticket": "SIGO-1485"
         }
       ]
@@ -9275,6 +9275,26 @@
           "what": "Rows are 36px high, as in every other Task list, and not 34px.",
           "reason": "`Updates` has the row of the other Task lists of the app.",
           "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "updates",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "Documents are not listed yet. The count and the groups hold Tasks only.",
+          "reason": "Following a Document and its updates are built after the board.",
+          "ticket": "SIGO-1455"
+        },
+        {
+          "state": {
+            "state": "updates-empty",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "The sentence names Tasks only.",
+          "reason": "It names Documents once they can be followed.",
+          "ticket": "SIGO-1455"
         }
       ]
     },
@@ -9311,6 +9331,26 @@
           "what": "Rows are 36px high, as in every other Task list, and not 34px.",
           "reason": "`Updates` has the row of the other Task lists of the app.",
           "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "updates",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "Documents are not listed yet. The count and the groups hold Tasks only.",
+          "reason": "Following a Document and its updates are built after the board.",
+          "ticket": "SIGO-1455"
+        },
+        {
+          "state": {
+            "state": "updates-empty",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "The sentence names Tasks only.",
+          "reason": "It names Documents once they can be followed.",
+          "ticket": "SIGO-1455"
         }
       ]
     },
@@ -12198,12 +12238,79 @@
     {
       "board": "DeskWorkspaceDocuments",
       "state": {
-        "state": "comments|suggestion",
+        "state": "suggestion",
         "platform": "desktop"
       },
       "platform": "desktop",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "comments|comments-select|comments-new",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/documents/document-comment-rail.tsx#DocumentCommentRail"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "comments-selected|comments-menu|comments-offline|comments-resolved|comments-guest|comments-empty",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/documents/document-comment-rail.tsx#DocumentCommentRail"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "comments-end",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/documents/document-comment-rail.tsx#DocumentCommentRail"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "tree-unread",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "comments|comments-selected|comments-new",
+        "platform": "desktop",
+        "width": "narrow"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/documents/document-comment-rail.tsx#DocumentCommentRail"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -12254,12 +12361,79 @@
     {
       "board": "DeskWorkspaceDocuments",
       "state": {
-        "state": "comments|suggestion",
+        "state": "suggestion",
         "platform": "web"
       },
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "comments|comments-select|comments-new",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/documents/document-comment-rail.tsx#DocumentCommentRail"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/workspace-documents-comments.spec.ts#Select words or a block, keep drafts local and see a live Document discussion"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "comments-selected|comments-menu|comments-offline|comments-resolved|comments-guest|comments-empty",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/documents/document-comment-rail.tsx#DocumentCommentRail"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/workspace-document-discussion.spec.ts#Guests manage anchored discussions on a Document they cannot edit"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "comments-end",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/documents/document-comment-rail.tsx#DocumentCommentRail"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-documents-comment-anchors.spec.ts#Document comments follow edits, moves, deletions and Undo for both members"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "tree-unread",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "comments|comments-selected|comments-new",
+        "platform": "web",
+        "width": "narrow"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/documents/document-comment-rail.tsx#DocumentCommentRail"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/workspace-documents-comments.spec.ts#Select words or a block, keep drafts local and see a live Document discussion"
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -14069,7 +14243,7 @@
     {
       "board": "IOSPaywall",
       "state": {
-        "state": "buying|failed|nothingToRestore|noPrices|bought|restored|onPlan"
+        "state": "buying|failed|nothingToRestore|noPrices|bought|restored"
       },
       "platform": "ios",
       "target": {},
@@ -15272,6 +15446,39 @@
     {
       "board": "DeskWorkspaceWaiting",
       "state": {
+        "state": "document-mention",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/waiting-mention-card.tsx#WaitingMentionCard"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "document-mention",
+            "platform": "desktop"
+          },
+          "what": "The card floats over a Task list only. On an open Task and on Projects, Documents and Explainers it stands below the page, which gives it the room",
+          "reason": "Nothing that is read or written may lie under it, and the comment field ends a Task page (P1).",
+          "ticket": "SIGO-1452"
+        },
+        {
+          "state": {
+            "state": "document-mention",
+            "platform": "desktop"
+          },
+          "what": "A mention in a Workspace that is not open ends its first line with the name of that Workspace",
+          "reason": "`Open` leads to another Workspace, so the card says to which.",
+          "ticket": "SIGO-1452"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceWaiting",
+      "state": {
         "state": "mention",
         "platform": "web"
       },
@@ -15299,6 +15506,39 @@
           "what": "A mention in a Workspace that is not open ends its first line with the name of that Workspace",
           "reason": "`Open` leads to another Workspace, so the card says to which.",
           "ticket": "SIGO-1384"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceWaiting",
+      "state": {
+        "state": "document-mention",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/waiting-mention-card.tsx#WaitingMentionCard"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-document-waiting.spec.ts#a Guest opens a Document mention and returns from the linked Task",
+      "exceptions": [
+        {
+          "state": {
+            "state": "document-mention",
+            "platform": "web"
+          },
+          "what": "The card floats over a Task list only. On an open Task and on Projects, Documents and Explainers it stands below the page, which gives it the room",
+          "reason": "Nothing that is read or written may lie under it, and the comment field ends a Task page (P1).",
+          "ticket": "SIGO-1452"
+        },
+        {
+          "state": {
+            "state": "document-mention",
+            "platform": "web"
+          },
+          "what": "A mention in a Workspace that is not open ends its first line with the name of that Workspace",
+          "reason": "`Open` leads to another Workspace, so the card says to which.",
+          "ticket": "SIGO-1452"
         }
       ]
     },
@@ -16317,8 +16557,21 @@
         "view": "reports|working|needsYou|failed|failedRestart|waitsModel|waitsComputer|waitsTurn|late|superseded|empty|condition|webhook|webhookUnsigned|webhookNew|off|offInterval|offFailures|offCondition|long|loading|loadingLong"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/routines/routine-detail.tsx#RoutineDetail"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "view": "failed|offFailures"
+          },
+          "what": "The computer supplies the reason and next step. A failed attempt offers Try again when available.",
+          "reason": "The failure does not identify a connector to reconnect.",
+          "ticket": "SIGO-1467"
+        }
+      ]
     },
     {
       "board": "DeskBotRoutine",
@@ -16337,8 +16590,21 @@
         "view": "reports|working|needsYou|failed|failedRestart|waitsModel|waitsComputer|waitsTurn|late|superseded|empty|condition|webhook|webhookUnsigned|webhookNew|off|offInterval|offFailures|offCondition|long|loading|loadingLong"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/routines/routine-detail.tsx#RoutineDetail"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-web",
+      "exceptions": [
+        {
+          "state": {
+            "view": "failed|offFailures"
+          },
+          "what": "The computer supplies the reason and next step. A failed attempt offers Try again when available.",
+          "reason": "The failure does not identify a connector to reconnect.",
+          "ticket": "SIGO-1467"
+        }
+      ]
     },
     {
       "board": "DeskBotRoutine",
@@ -16375,17 +16641,7 @@
         "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
       },
       "status": "partial",
-      "fixture": "manual:verify-mobile",
-      "exceptions": [
-        {
-          "state": {
-            "state": "settings|settingsFix"
-          },
-          "what": "Settings has no row Routines, and the line under it says that they are set on the computer",
-          "reason": "The phone cannot read or start a Routine yet",
-          "ticket": "SIGO-1469"
-        }
-      ]
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",
@@ -16398,17 +16654,7 @@
         "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
       },
       "status": "partial",
-      "fixture": "manual:verify-mobile",
-      "exceptions": [
-        {
-          "state": {
-            "state": "settings|settingsFix"
-          },
-          "what": "Settings has no row Routines, and the line under it says that they are set on the computer",
-          "reason": "The phone cannot read or start a Routine yet",
-          "ticket": "SIGO-1469"
-        }
-      ]
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "BotDecisionCard",
@@ -16791,7 +17037,8 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskBotChat",
@@ -16806,7 +17053,8 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskBotChat",
@@ -16821,7 +17069,8 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-web"
     },
     {
       "board": "DeskBotChat",
@@ -16836,7 +17085,8 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-web"
     },
     {
       "board": "ChatComposer",
@@ -16896,11 +17146,24 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "tasksMixed|tasksAway|botAsked|botAnswered|botOffline|fromBot|routine|routineOpen|routineWorking|routineReplied|routineAsks|routineFailed|mention"
+        "state": "tasksMixed|tasksAway|botAsked|botAnswered|botOffline|fromBot|mention"
       },
       "platform": "ios",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "routine|routineOpen|routineWorking|routineReplied|routineAsks|routineFailed"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "BotBlocks",
@@ -16951,11 +17214,24 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "android",
-        "state": "tasksMixed|tasksAway|botAsked|botAnswered|botOffline|fromBot|routine|routineOpen|routineWorking|routineReplied|routineAsks|routineFailed|mention"
+        "state": "tasksMixed|tasksAway|botAsked|botAnswered|botOffline|fromBot|mention"
       },
       "platform": "android",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "routine|routineOpen|routineWorking|routineReplied|routineAsks|routineFailed"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",
@@ -16964,8 +17240,11 @@
         "state": "routines|routinesTrouble|routinesEmpty"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-routine-list.tsx#BotRoutineList"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",
@@ -16974,8 +17253,11 @@
         "state": "routines|routinesTrouble|routinesEmpty"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-routine-list.tsx#BotRoutineList"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",
@@ -17044,8 +17326,11 @@
         "view": "reports|working|needsYou|failed|failedRestart|waitsModel|waitsComputer|waitsTurn|late|superseded|empty|condition|webhook|webhookUnsigned|webhookNew|off|offInterval|offFailures|offCondition|long|loading|loadingLong"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-routine-detail.tsx#BotRoutineDetail"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotRoutine",
@@ -17054,8 +17339,11 @@
         "view": "reports|working|needsYou|failed|failedRestart|waitsModel|waitsComputer|waitsTurn|late|superseded|empty|condition|webhook|webhookUnsigned|webhookNew|off|offInterval|offFailures|offCondition|long|loading|loadingLong"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-routine-detail.tsx#BotRoutineDetail"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "AssigneePicker",
@@ -17364,7 +17652,7 @@
     {
       "board": "IPadSplit",
       "state": {
-        "state": "agent|keyboard|terminal|whole|changes|bots|tasks|calm|offline|spaces|compose|search"
+        "state": "agent|keyboard|terminal|whole|changes|bots|tasks|calm|offline|spaces|compose|search|settings|settingsAccount|settingsPlan|settingsModels"
       },
       "platform": "ipad",
       "target": {
@@ -17384,7 +17672,7 @@
     {
       "board": "IPadPortrait",
       "state": {
-        "state": "agent|keyboard|terminal|whole|changes|bots|tasks|calm|offline|spaces|compose|search"
+        "state": "agent|keyboard|terminal|whole|changes|bots|tasks|calm|offline|spaces|compose|search|settings"
       },
       "platform": "ipad",
       "target": {
@@ -17395,7 +17683,7 @@
     {
       "board": "DuoClosed",
       "state": {
-        "state": "terminals|question|terminal|bots|tasks|compose"
+        "state": "terminals|question|terminal|bots|tasks|compose|settings"
       },
       "platform": "ios",
       "target": {},
@@ -17404,7 +17692,7 @@
     {
       "board": "DuoOpen",
       "state": {
-        "state": "question|book|terminal|whole|bots|tasks|calm|spaces|compose"
+        "state": "question|book|terminal|whole|bots|tasks|calm|spaces|compose|settings"
       },
       "platform": "ios",
       "target": {},

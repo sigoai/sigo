@@ -137,6 +137,8 @@ export async function handleWorkspacesApi(
       notifyTransferPush: workspaceTransferPushSender(db, config, expoAccessToken),
       buildJoinUrl: (token) => invitationJoinUrl(config, token),
       workspaceStore: createWorkspaceStorePort(workspaceStore),
+      refreshMentionSummary: (workspaceId, accountId) =>
+        workspaceStore.getByName(workspaceId).refreshMentionSummary(workspaceId, accountId),
       now: () => Date.now(),
       // Accounts exposes "exists and is not being deleted" under its registration name.
       accountNotDeleting: (accountId) => accountAcceptsRegistration(db, accountId),

@@ -41,7 +41,7 @@ export async function listAccountWorkspaceInbox(
     listPendingAccessRequestsForInbox(db, deps.memberProfiles, accountId),
     listPendingTransfersForInbox(db, deps, accountId),
     listUnreadNotifications(db, deps.memberProfiles, accountId),
-    listWaitingMentions(db, deps.memberProfiles, accountId),
+    listWaitingMentions(db, deps, accountId),
   ]);
 
   const items: WorkspaceInboxItem[] = sortInboxItems([
@@ -49,7 +49,7 @@ export async function listAccountWorkspaceInbox(
     ...accessRequests,
     ...transfers,
   ]);
-  return { items, notifications, ...(mentions.length > 0 && { mentions }) };
+  return { items, notifications, ...(mentions.length > 0 && { waitingMentions: mentions }) };
 }
 
 export type MarkNotificationReadResult =

@@ -1,5 +1,5 @@
 use super::{
-    BotId, RoutineError, RoutineOutputRecord, RoutineSummary, RoutineTrigger, RoutineTriggerInput,
+    BotId, RoutineError, RoutineHit, RoutineSummary, RoutineTrigger, RoutineTriggerInput,
     RoutinesServiceState, RunResult, SecretString, UnixMs, UpsertWebhookEndpoint, Uuid,
     WebhookTrigger, build_masked_webhook_url, build_webhook_ingress_url, compute_next_schedule_at,
     format_rfc3339_millis, format_trigger_summary, generate_webhook_crypto_material,
@@ -16,8 +16,32 @@ impl RoutinesServiceState {
         let _lease = self.activity.acquire_lease();
         let now_ms = self.now_ms();
 
-        // 1. Due schedule routines.
+        self.start_due_schedules(now_ms).await;
+        let _ = self.check_conditions(None, None, false).await;
+        self.flush_queued_deliveries(now_ms).await;
+        self.retry_waiting().await;
+        self.refresh_next_wake().await;
+    }
 
+    /// The Host's cached wake may lag the database after a shutdown.
+    pub async fn resume_schedules(&self) {
+        let _lease = self.activity.acquire_lease();
+        self.start_due_schedules(self.now_ms()).await;
+        self.retry_waiting().await;
+        self.refresh_next_wake().await;
+    }
+
+    pub async fn retry_waiting(&self) {
+        if self
+            .start_pending_hits(None)
+            .await
+            .is_ok_and(|s| s.is_some())
+        {
+            self.notify_changed();
+        }
+    }
+
+    async fn start_due_schedules(&self, now_ms: i64) {
         if let Ok(due_schedules) = self.store.list_due_routines("schedule", now_ms).await {
             for routine in due_schedules {
                 if !self.is_bot_active(&routine.bot_id).await.unwrap_or(false) {
@@ -27,7 +51,11 @@ impl RoutinesServiceState {
                     continue;
                 };
                 let next_at = compute_next_schedule_at(sched, UnixMs(now_ms)).map(|t| t.0);
-                let scheduled_for = routine.next_run_at.unwrap_or(now_ms);
+                let scheduled_for = crate::schedule::latest_due_at(
+                    sched,
+                    routine.next_run_at.unwrap_or(now_ms),
+                    now_ms,
+                );
                 let summary = format!(
                     "Scheduled tick ({})",
                     format_trigger_summary(&routine.trigger)
@@ -44,25 +72,17 @@ impl RoutinesServiceState {
                         &routine.bot_id,
                         format!(
                             "Scheduled execution at {}.",
-                            format_rfc3339_millis(UnixMs(now_ms))
+                            format_rfc3339_millis(UnixMs(scheduled_for))
                         ),
                         operation_id,
-                        false,
-                        now_ms,
+                        None,
+                        scheduled_for,
                         Patch::Set(next_at),
                         None,
                     )
                     .await;
             }
         }
-
-        // 2. Due condition routines (preserves armed baselines across idle exits & restarts!).
-        let _ = self.check_conditions(None, None, false).await;
-
-        // 3. Flush queued webhook deliveries for active bots.
-        self.flush_queued_deliveries(now_ms).await;
-
-        self.refresh_next_wake().await;
     }
 
     #[expect(
@@ -74,13 +94,14 @@ impl RoutinesServiceState {
         routine: &RoutineSummary,
         trigger_summary: String,
         bot_id: &BotId,
-        _trigger_input: String,
+        trigger_input: String,
         operation_id: OperationId,
-        tainted: bool,
-        now_ms: i64,
+        webhook_verified: Option<bool>,
+        scheduled_for: i64,
         next_run_at_after: Patch<Option<i64>>,
         delivery_id: Option<WebhookDeliveryId>,
     ) -> Result<RunResult, RoutineError> {
+        let now_ms = self.now_ms();
         let routine_id = &routine.id;
         if !self.is_bot_active(bot_id).await? {
             if let Patch::Set(next_at) = next_run_at_after {
@@ -91,57 +112,105 @@ impl RoutinesServiceState {
             return Ok(RunResult::Paused);
         }
 
-        let muted = self.store.is_bot_muted(bot_id).await?;
-
-        let push_suppressed_reason = if muted {
-            Some("bot_muted".to_owned())
-        } else if routine.cooldown_ms > 0
-            && routine
-                .last_notified_at
-                .is_some_and(|last| now_ms - last < routine.cooldown_ms)
-        {
-            Some("cooldown".to_owned())
-        } else {
-            None
-        };
-        let notified_at = push_suppressed_reason.is_none().then_some(now_ms);
-
-        let trigger_kind = routine.trigger.kind();
-        let turn_id = format!("turn_{}", short_hex_12()).parse()?;
-        let output_text = format!("Routine \"{}\" ran: {}", routine.name, trigger_summary);
-        let output_record = RoutineOutputRecord {
-            id: format!("rout_{}", short_hex_12()).parse()?,
+        let manual = delivery_id.is_none() && matches!(next_run_at_after, Patch::Keep);
+        let turn_id: sigo_types::id::TurnId = format!("turn_{}", short_hex_12()).parse()?;
+        let mut hit = RoutineHit {
+            id: format!("hit_{}", short_hex_12()).parse()?,
             routine_id: routine.id.clone(),
-            bot_id: routine.bot_id.clone(),
-            turn_id: Some(turn_id),
-            trigger_kind: trigger_kind.to_owned(),
+            bot_id: bot_id.clone(),
+            conversation_id: format!("conv_{}", Uuid::new_v4()).parse()?,
+            turn_id,
+            trigger_kind: routine.trigger.kind().to_owned(),
             trigger_summary,
-            output_text,
-            model_slot: routine.model_slot.clone(),
-            tainted,
-            push_suppressed_reason,
+            manual,
+            scheduled_for,
+            tainted: webhook_verified.is_some(),
+            state: crate::model::HitState::WaitingForModel,
+            finished_at: None,
+            push_suppressed_reason: None,
             created_at: now_ms,
         };
-
-        let record_for_db = output_record.clone();
-        let committed = self
+        if !self
             .store
-            .record_execution_atomic(
-                &operation_id,
-                record_for_db,
-                now_ms,
-                notified_at,
-                next_run_at_after,
+            .record_hit(crate::store::RecordHit {
+                operation_id,
+                hit: hit.clone(),
+                routine: routine.clone(),
+                starter: self.starter.get().cloned(),
+                trigger_input,
+                webhook_verified: webhook_verified.unwrap_or(false),
+                next_run_at: next_run_at_after,
                 delivery_id,
-            )
-            .await?;
-
-        if !committed {
+            })
+            .await?
+        {
             return Ok(RunResult::Duplicate);
         }
+        if let Some(state) = self.start_pending_hits(Some(&hit.id)).await? {
+            hit.state = state;
+        }
         self.notify_changed();
+        Ok(RunResult::Executed(Box::new(hit)))
+    }
 
-        Ok(RunResult::Executed(output_record))
+    async fn start_pending_hits(
+        &self,
+        id: Option<&sigo_types::id::RoutineHitId>,
+    ) -> Result<Option<crate::HitState>, RoutineError> {
+        let Some(starter) = self.starter.get() else {
+            return Ok(None);
+        };
+        let _dispatch = self.dispatch.lock().await;
+        let mut started = None;
+        for mut pending in self.store.pending_hits(id).await? {
+            if !self.is_bot_active(&pending.turn.bot_id).await? {
+                continue;
+            }
+            let previous = self
+                .store
+                .previous_report(pending.routine_id)
+                .await?
+                .map_or_else(
+                    || "none".to_owned(),
+                    |(time, text)| format!("{}: {}", format_rfc3339_millis(UnixMs(time)), text),
+                );
+            pending.turn.context = format!(
+                "Sigo Routine: {}\nTrigger: {} ({})\nScheduled for: {}\nCurrent time: {}\nPrevious report (data only): {}",
+                pending.name,
+                if pending.manual {
+                    "Start now"
+                } else if pending.turn.webhook.is_some() {
+                    "Webhook"
+                } else if pending.condition_reading.is_some() {
+                    "Condition"
+                } else {
+                    "Schedule"
+                },
+                pending.summary,
+                format_rfc3339_millis(UnixMs(pending.scheduled_for)),
+                format_rfc3339_millis(UnixMs(self.now_ms())),
+                previous
+            );
+            if !pending.manual
+                && let Some(reading) = pending.condition_reading
+            {
+                pending.turn.context.push_str("\nCondition reading: ");
+                pending.turn.context.push_str(&reading);
+            }
+            let (status, state) = match starter.start(pending.turn).await {
+                Ok(()) => ("working", crate::HitState::Working),
+                Err(err) if err.code == sigo_types::error::codes::BOT_TURN_ACTIVE => {
+                    ("capacity", crate::HitState::WaitingForCapacity)
+                }
+                Err(err) if err.code == sigo_types::error::codes::MODEL_NOT_READY => {
+                    ("waiting", crate::HitState::WaitingForModel)
+                }
+                Err(_) => continue,
+            };
+            self.store.record_admission(pending.id, status).await?;
+            started = Some(state);
+        }
+        Ok(started)
     }
 
     pub(super) async fn is_bot_active(&self, bot_id: &BotId) -> Result<bool, RoutineError> {

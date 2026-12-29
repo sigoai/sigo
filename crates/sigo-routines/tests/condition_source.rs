@@ -117,12 +117,22 @@ impl TestStore {
         })
         .to_string();
         let conn = self.conn();
+        let old_schema = conn
+            .prepare("SELECT model_slot FROM routine_routines LIMIT 0")
+            .is_ok();
+        let (column, value) = if old_schema {
+            ("model_slot,", "'brain',")
+        } else {
+            ("", "")
+        };
         conn.execute(
-            "INSERT INTO routine_routines (
+            &format!(
+                "INSERT INTO routine_routines (
                 id, environment_id, bot_id, name, instructions, trigger_kind, trigger_json,
-                model_slot, enabled, cooldown_ms, next_run_at, version, created_at, updated_at
+                {column} enabled, cooldown_ms, next_run_at, version, created_at, updated_at
              ) VALUES (?1, 'env', 'bot_test1', ?1, 'Look.', 'condition', ?2,
-                'brain', 1, 0, 1, 4, 1, 1)",
+                {value} 1, 0, 1, 4, 1, 1)"
+            ),
             params![id, trigger],
         )
         .unwrap();
@@ -489,4 +499,176 @@ async fn a_moved_bot_brings_a_condition_on_a_service_turned_off() {
     let repository = get(&client, "rtn_repo1").await;
     assert!(repository.enabled);
     assert!(!repository.has_disabled_reason);
+}
+
+#[tokio::test]
+async fn upgraded_schedules_stay_off_until_the_owner_fixes_the_trigger() {
+    let store = TestStore::before_the_removal();
+    for (id, trigger) in [
+        (
+            "rtn_interval",
+            json!({"scheduleKind":"interval","intervalMs":299_999}),
+        ),
+        (
+            "rtn_cron",
+            json!({"scheduleKind":"cron","cron":"1,58 * * * *"}),
+        ),
+        (
+            "rtn_valid",
+            json!({"scheduleKind":"interval","intervalMs":300_000}),
+        ),
+    ] {
+        store.conn().execute(
+            "INSERT INTO routine_routines (
+                id, environment_id, bot_id, name, instructions, trigger_kind, trigger_json,
+                model_slot, enabled, cooldown_ms, next_run_at, version, created_at, updated_at
+             ) VALUES (?1, 'env', 'bot_test1', ?1, 'Look.', 'schedule', json_set(?2, '$.kind', 'schedule'),
+                'brain', 1, 0, 1, 4, 1, 1)",
+            params![id, trigger.to_string()],
+        ).unwrap();
+    }
+    drop(store.open().await);
+    let state = store.open().await;
+    let client = rpc_client(&state);
+    assert!(get(&client, "rtn_valid").await.enabled);
+    for id in ["rtn_interval", "rtn_cron"] {
+        let old = get(&client, id).await;
+        assert!(!old.enabled && !old.has_next_run_at);
+        assert_eq!(old.version, 5);
+        assert!(old.disabled_reason.contains("five minutes"));
+        let toggle = ToggleRoutineRequest {
+            routine_id: id.to_owned(),
+            enabled: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            refusal(
+                client
+                    .toggle_routine(&toggle, RpcCallOptions::default())
+                    .await
+            )
+            .0,
+            codes::INVALID_SCHEDULE
+        );
+        let fixed = client
+            .update_routine(
+                &UpdateRoutineRequest {
+                    routine_id: id.to_owned(),
+                    trigger: Some(hourly()),
+                    ..Default::default()
+                },
+                RpcCallOptions::default(),
+            )
+            .await
+            .unwrap()
+            .routine
+            .unwrap();
+        assert!(!fixed.has_disabled_reason && !fixed.enabled);
+        assert!(
+            client
+                .toggle_routine(&toggle, RpcCallOptions::default())
+                .await
+                .unwrap()
+                .routine
+                .unwrap()
+                .has_next_run_at
+        );
+    }
+}
+
+#[test]
+fn copy_upgrade_removes_placeholder_outputs_and_rejects_hit_schema_drift() {
+    let store = TestStore::new();
+    let plan = sigo_routines::schema_plan();
+    let previous = SchemaPlan {
+        namespace: plan.namespace,
+        migrations: &plan.migrations[..4],
+    };
+    drop(store.sqlite(&previous).unwrap());
+    store.insert_condition("rtn_old", &repository_source());
+    let mut conn = store.conn();
+    conn.execute_batch("INSERT INTO routine_outputs (id, routine_id, bot_id, trigger_kind, trigger_summary, output_text, created_at)
+        VALUES ('old','rtn_old','bot_test1','condition','test','Routine X ran: test', 1);").unwrap();
+    let path = store.dir.join("bots.sqlite");
+    sigo_store::rehearse_and_apply(&path, &mut conn, &plan).unwrap();
+    assert!(conn.prepare("SELECT * FROM routine_outputs").is_err());
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM routine_hits", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        conn.query_row("SELECT id FROM routine_routines", [], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        "rtn_old"
+    );
+    conn.execute("UPDATE schema_migrations SET checksum = 'changed' WHERE namespace = 'routines' AND version = 5",[]).unwrap();
+    assert!(sigo_store::rehearse_and_apply(&path, &mut conn, &plan).is_err());
+}
+
+#[tokio::test]
+async fn the_hit_upgrade_keeps_tainted_reports_private_to_their_bot() {
+    let store = TestStore::new();
+    let plan = sigo_routines::schema_plan();
+    drop(
+        store
+            .sqlite(&SchemaPlan {
+                namespace: plan.namespace,
+                migrations: &plan.migrations[..5],
+            })
+            .unwrap(),
+    );
+    store.insert_condition("rtn_digest", &repository_source());
+    store
+        .conn()
+        .execute_batch(
+            "INSERT INTO routine_hits (
+        id, operation_id, routine_id, bot_id, turn_id, conversation_id, name, instructions,
+        trigger_kind, trigger_summary, trigger_input, manual, scheduled_for, created_at,
+        tainted, status, report, finished_at)
+        VALUES ('hit_digest','op_digest','rtn_digest','bot_test1','turn_digest','conv_digest',
+          'Morning','Review','condition','test','{}',0,1,1,1,'reported','Two changes.\r\nBody',2);",
+        )
+        .unwrap();
+    let service = store.open().await;
+    let bot = "bot_test1".parse().unwrap();
+    let detail = rpc_client(&service)
+        .get_routine(
+            &GetRoutineRequest {
+                routine_id: "rtn_digest".to_owned(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(detail.hits[0].tainted);
+    assert_eq!(
+        detail.hits[0].state,
+        Some(sigo_protocol::routines::v1::routine_hit::State::Reported(
+            "Two changes.".into()
+        ))
+    );
+    // No Bot transcript is attached to this isolated Routines fixture.
+    assert!(
+        service
+            .recent_reports(&bot, Some("Morning".into()))
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        service
+            .recent_reports(&"bot_other".parse().unwrap(), None)
+            .await
+            .unwrap(),
+        []
+    );
+    assert_eq!(
+        service
+            .recent_reports(&bot, Some("Evening".into()))
+            .await
+            .unwrap(),
+        []
+    );
 }

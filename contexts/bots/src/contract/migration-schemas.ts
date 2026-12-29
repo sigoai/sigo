@@ -5,6 +5,7 @@ import {
   hasOwnerItems,
   outsideConversationFields,
   type OutsideConversation,
+  type RoutineWindow,
 } from "./bot-wire-schemas.ts";
 import {
   botConversationItemSchema,
@@ -14,6 +15,7 @@ import {
 } from "./conversation-schemas.ts";
 import {
   botIdSchema,
+  conversationIdSchema,
   botRuntimeTargetSchema,
   BOT_CONVERSATION_PROTOCOL_VERSION,
   type BotRuntimeTarget,
@@ -88,7 +90,20 @@ export const botReadArchivePagePlaintextSchema: z.ZodType<BotReadArchivePagePlai
   items: z.array(botConversationItemSchema),
 });
 
+const routineWindowSchema: z.ZodType<RoutineWindow> = z.object({
+  scope: z.literal("routine"),
+  id: conversationIdSchema,
+  hitId: z.string().min(1).max(128),
+  routineId: z.string().min(1).max(128),
+  turnId: z.string().min(1).max(128),
+  webhookVerified: z.boolean().nullable(),
+  readSeq: z.number().int().nonnegative(),
+  compactedThroughSeq: z.number().int().nonnegative(),
+  items: z.array(botConversationItemSchema),
+});
+
 export interface BotReadSnapshotPlaintext {
+  readonly routineConversations: readonly RoutineWindow[];
   readonly outsideConversations: readonly (OutsideConversation & {
     readonly items: readonly BotConversationItem[];
     readonly compactedThroughSeq: number;
@@ -106,6 +121,7 @@ export interface BotReadSnapshotPlaintext {
 
 export const botReadSnapshotPlaintextSchema: z.ZodType<BotReadSnapshotPlaintext> = z
   .object({
+    routineConversations: z.array(routineWindowSchema),
     outsideConversations: z.array(
       z.object({
         ...outsideConversationFields,
@@ -123,18 +139,50 @@ export const botReadSnapshotPlaintextSchema: z.ZodType<BotReadSnapshotPlaintext>
     documents: z.array(botDocumentSchema),
     decisionCards: z.array(botDecisionCardViewSchema),
   })
-  .refine(
-    (value) =>
-      hasOwnerItems(value) &&
-      value.decisionCards.every((card) => card.botId === value.bot.id) &&
-      value.outsideConversations.every(
-        (outside) =>
-          outside.id !== value.bot.ownerConversationId &&
-          outside.items.every(
-            (item) => item.botId === value.bot.id && item.conversationId === outside.id,
-          ),
-      ),
-  );
+  .refine((value) => {
+    if (!hasOwnerItems(value)) return false;
+    const ids = new Set([value.bot.ownerConversationId]);
+    const hits = new Set<string>();
+    const turns = new Map<string, string>();
+    for (const window of value.routineConversations) {
+      if (hits.has(window.hitId) || turns.has(window.turnId)) return false;
+      hits.add(window.hitId);
+      turns.set(window.turnId, window.id);
+    }
+    const cards = new Map(value.decisionCards.map((card) => [card.id, card.conversationId]));
+    if (cards.size !== value.decisionCards.length) return false;
+    const ownsTurn = (entry: BotConversationItem | BotDecisionCardView) => {
+      if (!("turnId" in entry) || !entry.turnId) return true;
+      const owner = turns.get(entry.turnId);
+      if (owner !== undefined) return owner === entry.conversationId;
+      turns.set(entry.turnId, entry.conversationId);
+      return true;
+    };
+    for (const window of [...value.routineConversations, ...value.outsideConversations]) {
+      if (ids.has(window.id)) return false;
+      ids.add(window.id);
+      if (
+        window.items.some(
+          (item) =>
+            item.botId !== value.bot.id ||
+            item.conversationId !== window.id ||
+            !ownsTurn(item) ||
+            (item.kind === "decision_card" && cards.get(item.cardId) !== window.id),
+        )
+      )
+        return false;
+    }
+    return (
+      value.items.every(
+        (item) =>
+          ownsTurn(item) &&
+          (item.kind !== "decision_card" || cards.get(item.cardId) === item.conversationId),
+      ) &&
+      value.decisionCards.every(
+        (card) => card.botId === value.bot.id && ids.has(card.conversationId) && ownsTurn(card),
+      )
+    );
+  });
 
 export interface PublishBotSnapshotsResponse {
   readonly published: boolean;

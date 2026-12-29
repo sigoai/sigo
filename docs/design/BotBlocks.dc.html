@@ -31,7 +31,7 @@ body{margin:0}
     <div style="{{s.began}}"><time>{{began.when}}</time><sc-if value="{{began.by}}" hint-placeholder-val="{{ true }}"><button type="button" class="bb-quiet" style="{{s.beganBy}}">{{began.by}}</button></sc-if><sc-if value="{{began.how}}" hint-placeholder-val="{{ false }}"><span style="{{s.beganHow}}">{{began.how}}</span></sc-if></div>
   </sc-if>
 
-  <!-- A message of the owner that has to wait (decision 0236): every place where Iris can answer at once is taken. One plain line under the message says what it waits for and that it goes on by itself. Nothing moves, because nothing works yet, and there is nothing to press -->
+  <!-- A message of the owner that has to wait (decision 0238): every place where Iris can answer at once is taken. One plain line under the message says what it waits for and that it goes on by itself. Nothing moves, because nothing works yet, and there is nothing to press -->
   <sc-if value="{{waiting}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.waiting}}">{{waiting}}</p></sc-if>
 
   <!-- One card for all that was given out in this turn. It stays where the work was given out, and its rows change in place: the same row is there when the work starts, when it needs the owner and when it is done. A press opens the Task beside the conversation, or the other Bot -->

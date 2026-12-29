@@ -3,7 +3,7 @@
 # iOS · iPhone Duo open (DuoOpen)
 
 - Source: [DuoOpen.dc.html](../DuoOpen.dc.html)
-- Source hash: `sha256:13bdeb8e79d176d9`
+- Source hash: `sha256:647b86bc9b3a54f2`
 - Page title: iPad · Home and an agent
 - Group: iOS
 - Preview size: 951 × 669
@@ -16,13 +16,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | question / book / terminal / whole / bots / tasks / calm / spaces / compose | "question" |
+| `state` | enum | question / book / terminal / whole / bots / tasks / calm / spaces / compose / settings | "question" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=question / book / terminal / whole / bots / tasks / calm / spaces / compose | ios | not-started | 0 |
+| state=question / book / terminal / whole / bots / tasks / calm / spaces / compose / settings | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render DuoOpen` into `docs/design/export/DuoOpen/`, 2×, not committed):
 
@@ -46,6 +46,8 @@ State screenshots (run `pnpm design:render DuoOpen` into `docs/design/export/Duo
 | state=spaces | light | `DuoOpen/state-spaces.light.png` |
 | state=compose | dark | `DuoOpen/state-compose.dark.png` |
 | state=compose | light | `DuoOpen/state-compose.light.png` |
+| state=settings | dark | `DuoOpen/state-settings.dark.png` |
+| state=settings | light | `DuoOpen/state-settings.light.png` |
 
 ## Shared components
 
@@ -59,6 +61,7 @@ State screenshots (run `pnpm design:render DuoOpen` into `docs/design/export/Duo
 - **DuoColumn** (theme={{theme}}, platform=ios, page={{column}}, tab={{tab}}, calm={{quiet}}, h=669)
 - **IOSSpaces** (theme={{theme}}, platform=ios, state=open, popover=true)
 - **IOSCompose** (theme={{theme}}, platform=ios, state=written, w=951, h=669)
+- **IOSSettings** (theme={{theme}}, platform=ios, state=appearance, w=951, h=669, fold=true)
 
 ## Token
 
@@ -93,6 +96,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - if `{{compose}}`
   - component **IOSCompose**
 - if `{{book}}`
+- if `{{settings}}`
+  - component **IOSSettings**
 
 ## Copy
 

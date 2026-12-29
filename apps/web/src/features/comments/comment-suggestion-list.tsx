@@ -1,9 +1,7 @@
-import type { TaskStatusRow } from "@sigo/tasks/contract";
 import { useEffect, useRef } from "react";
 
 import { cn, OVERLAY_ITEM_CLASS, overlayContentVariants } from "../../ui/index.ts";
 import type { EditorMenuProps } from "../documents/use-editor-menu.ts";
-import { TaskStatusGlyph } from "../tasks/task-glyphs.tsx";
 import type { CommentSuggestion } from "./comment-suggestions.ts";
 
 /** From the edge of the list to the mark of a row, which stands under the sign. */
@@ -11,13 +9,7 @@ export const COMMENT_SUGGESTIONS_INSET = 12;
 /** The greatest height of the list: ten rows, and it scrolls. */
 export const COMMENT_SUGGESTIONS_HEIGHT = 290;
 
-function Suggestion({
-  suggestion,
-  statuses,
-}: {
-  readonly suggestion: CommentSuggestion;
-  readonly statuses: readonly TaskStatusRow[];
-}) {
+function Suggestion({ suggestion }: { readonly suggestion: CommentSuggestion }) {
   if (suggestion.kind === "member") {
     const { name, email, isGuest } = suggestion.person;
     return (
@@ -36,10 +28,10 @@ function Suggestion({
       </>
     );
   }
-  const { task, status } = suggestion;
+  const { task, glyph } = suggestion;
   return (
     <>
-      <TaskStatusGlyph status={status} statuses={statuses} />
+      {glyph}
       {task.identifier && (
         <span className="flex-none text-fg-muted tabular-nums">{task.identifier}</span>
       )}
@@ -52,14 +44,13 @@ function Suggestion({
 export function CommentSuggestionList({
   id,
   items,
-  statuses,
+
   selectedIndex,
   position,
   onSelectIndex,
   onSelectItem,
 }: EditorMenuProps<CommentSuggestion> & {
   readonly id: string;
-  readonly statuses: readonly TaskStatusRow[];
 }) {
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -101,7 +92,7 @@ export function CommentSuggestionList({
             index === selectedIndex ? "bg-fill-strong" : "bg-transparent",
           )}
         >
-          <Suggestion suggestion={suggestion} statuses={statuses} />
+          <Suggestion suggestion={suggestion} />
         </button>
       ))}
     </div>

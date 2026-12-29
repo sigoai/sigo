@@ -1,3 +1,5 @@
+import type { BotSummary } from "@sigo/bots/contract";
+import { ChevronLeft } from "lucide-react";
 import {
   createContext,
   useEffect,
@@ -10,7 +12,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
-import { cn } from "../../ui/index.ts";
+import { BotAvatar, cn } from "../../ui/index.ts";
 import { useShortcut } from "../keyboard/shortcuts.ts";
 import { isComposingKey } from "../keyboard/terminal-keyboard-scope.ts";
 import { CloseBotHomeContext } from "./bot-home-card.tsx";
@@ -249,4 +251,49 @@ function useToastRoom(width: number) {
   useLayoutEffect(() => {
     document.documentElement.style.setProperty("--bot-home-width", `${width}px`);
   }, [width]);
+}
+
+export function BotPageTitle({
+  bot,
+  place,
+  muted,
+  routine,
+  onBack,
+}: {
+  readonly bot: BotSummary;
+  readonly place: string;
+  readonly muted: boolean;
+  readonly routine: string | undefined;
+  readonly onBack: () => void;
+}) {
+  return routine ? (
+    <>
+      <button
+        type="button"
+        className="right-rail-icon-btn"
+        aria-label={"Back to " + bot.name}
+        onClick={onBack}
+      >
+        <ChevronLeft className="size-4" aria-hidden="true" />
+      </button>
+      <h1 className="m-0 truncate text-body font-semibold text-fg">{routine}</h1>
+      <span data-slot="bot-place" className="truncate text-body text-fg-subtle">
+        {bot.name} on {place}
+      </span>
+    </>
+  ) : (
+    <>
+      <BotAvatar
+        seed={bot.avatar.seed}
+        tone={bot.avatar.tone}
+        size="xs"
+        className="size-4.5"
+        muted={muted}
+      />
+      <h1 className="m-0 truncate text-body font-semibold text-fg">{bot.name}</h1>
+      <span data-slot="bot-place" className="truncate text-body text-fg-subtle">
+        {place}
+      </span>
+    </>
+  );
 }

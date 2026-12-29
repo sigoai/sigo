@@ -211,6 +211,8 @@ describe("Y.Doc flattening and room generation compaction storage", () => {
       const result = await compactRoomGeneration(
         {
           getDocument: () => doc,
+          isPurged: () => false,
+          loadCommentPositions: async () => null,
           collabStorage: storage,
           resolveIdentity: () => ({
             workspaceId: "ws-1",

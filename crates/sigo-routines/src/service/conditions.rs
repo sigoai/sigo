@@ -76,7 +76,7 @@ impl RoutinesServiceState {
                         &routine.bot_id,
                         trigger_input,
                         format!("rtn_cond_{}_{}", routine.id, triggered_at).parse()?,
-                        false,
+                        None,
                         now_ms,
                         Patch::Set(Some(next_check_at)),
                         None,

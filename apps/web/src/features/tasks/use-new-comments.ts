@@ -1,4 +1,4 @@
-import type { TaskDiscussionThread } from "@sigo/tasks/client";
+import type { DiscussionThread } from "@sigo/comments/client";
 import { useEffect, useEffectEvent, useLayoutEffect, useState, type RefObject } from "react";
 
 import { commentPosition, scrollerOf } from "./comment-place.ts";
@@ -21,7 +21,7 @@ export function useNewComments({
   accountId,
 }: {
   readonly root: RefObject<HTMLElement | null>;
-  readonly threads: readonly TaskDiscussionThread[];
+  readonly threads: readonly DiscussionThread[];
   readonly known: boolean;
   /** Somebody can see the page. Behind another tab nothing counts as seen. */
   readonly onScreen: boolean;

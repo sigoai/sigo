@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:a8450eb3a8362979`
+- Source hash: `sha256:409216c12e2e7d04`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -72,10 +72,10 @@ Manifest records (`docs/design/manifest.json`):
 | platform=web, panel=closed, state=first / working, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=closed, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / mention, width=wide, fresh=none | web | not-started | 0 |
 | platform=web, panel=task, state=botAnswered, width=wide, fresh=none | web | partial | 1 |
-| platform=desktop, panel=routine, state=routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed, width=wide, fresh=none | desktop | not-started | 0 |
-| platform=desktop, panel=routine, state=routineOpen, width=narrow, fresh=none | desktop | not-started | 0 |
-| platform=web, panel=routine, state=routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed, width=wide, fresh=none | web | not-started | 0 |
-| platform=web, panel=routine, state=routineOpen, width=narrow, fresh=none | web | not-started | 0 |
+| platform=desktop, panel=routine, state=routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed, width=wide, fresh=none | desktop | partial | 0 |
+| platform=desktop, panel=routine, state=routineOpen, width=narrow, fresh=none | desktop | partial | 0 |
+| platform=web, panel=routine, state=routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed, width=wide, fresh=none | web | partial | 0 |
+| platform=web, panel=routine, state=routineOpen, width=narrow, fresh=none | web | partial | 0 |
 | platform=desktop, panel=conversationsOne / conversations / conversationsArchived, state=guardrail, width=wide, fresh=none | desktop | not-started | 0 |
 | platform=desktop, panel=closed / conversationsUnread, state=unread, width=wide, fresh=none | desktop | not-started | 0 |
 | platform=desktop, panel=conversations, state=new / side / sideWaits / sideArchived / sideDelete, width=wide, fresh=none | desktop | not-started | 0 |

@@ -49,14 +49,12 @@ impl SigoModels {
         computer: String,
         bot_id: JsId<BotId>,
         brain: Option<ModelSlotTargetVm>,
-        routine_cheap: Option<ModelSlotTargetVm>,
     ) -> Result<UpdateModelSlotsVm, ShellError> {
         environment_call(&computer, |client| async move {
             client
                 .update_model_slots(&UpdateModelSlotsSpec {
                     bot_id: bot_id.into_inner(),
                     brain: brain.map(Into::into),
-                    routine_cheap: routine_cheap.map(Into::into),
                 })
                 .await
         })

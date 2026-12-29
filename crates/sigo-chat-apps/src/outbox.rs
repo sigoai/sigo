@@ -237,7 +237,7 @@ impl Context {
 
     pub(crate) fn active_notices(&self, bot: &BotId) -> Vec<DecisionNotice> {
         let notices = self.notices.borrow();
-        let active = notices.iter().filter(|notice| notice.bot == *bot);
+        let active = notices.decisions.iter().filter(|notice| notice.bot == *bot);
         active.cloned().collect()
     }
 

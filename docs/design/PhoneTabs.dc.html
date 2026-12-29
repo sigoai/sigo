@@ -35,7 +35,7 @@ class Component extends DCLogic {
     const theme = this.props.theme ?? 'dark';
     const ios = (this.props.platform ?? 'ios') === 'ios';
     const tab = this.props.tab ?? 'terminals';
-    // side = in the column of iPhone Duo, where the system stacks the tabs
+    // side = in the column of iPhone Duo, where the tabs stand one above the other. It is narrow, so only the icons are drawn; the names stay for VoiceOver
     const side = this.props.side === true || this.props.side === 'true';
     // terminals, bots: how many need you there. Tasks has no number: its page is a placeholder until the phone can read Tasks (IOSTasks)
     const counts = { terminals: String(this.props.terminals ?? '2'), bots: String(this.props.bots ?? '1') };
@@ -51,7 +51,7 @@ class Component extends DCLogic {
     ];
     const tabs = defs.map(([id, text, open, chosen]) => {
       const on = id === tab, badge = counts[id] && counts[id] !== '0' ? counts[id] : '';
-      return { text, line: '', fill: '', cut: '', ...(on ? chosen : open), badge, current: on ? 'page' : 'false', label: text + (badge ? ', ' + badge + ' need you' : ''),
+      return { text: side ? '' : text, line: '', fill: '', cut: '', ...(on ? chosen : open), badge, current: on ? 'page' : 'false', label: text + (badge ? ', ' + badge + ' need you' : ''),
         pill: 'position: relative; display: grid; place-items: center;' + (ios ? '' : ' width: 64px; height: 32px; border-radius: 999px; background: ' + (on ? 'var(--accent-dim)' : 'transparent') + ';'),
         look: ios ? 'background: ' + (on ? 'var(--fill-selected)' : 'transparent') + '; font-weight: 600;' : 'color: ' + (on ? 'var(--fg)' : 'var(--fg-muted)') + '; font-weight: ' + (on ? 600 : 500) + ';' };
     });
@@ -61,8 +61,8 @@ class Component extends DCLogic {
       themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'),
       s: {
         root: 'position: relative; box-sizing: border-box; color: var(--fg); -webkit-font-smoothing: antialiased; ' + (ios ? "display: flex; justify-content: center; gap: 10px; " + (side ? "flex-direction: column; align-items: center;" : "padding: 21px; background: linear-gradient(transparent, var(--surface-canvas));") + " font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif;" : 'font-family: Roboto, system-ui, sans-serif;'),
-        bar: ios ? glass + (side ? ' width: 62px; flex-direction: column;' : ' height: 62px;') + ' display: flex; padding: 3px; border-radius: 999px;' : 'height: 80px; box-sizing: border-box; display: flex; align-items: center; padding: 0 8px; background: var(--surface-card);',
-        tab: 'position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0; border: 0; color: inherit; font: inherit; ' + (ios ? (side ? 'height: 58px;' : 'width: 80px;') + ' gap: 2px; border-radius: 999px; font-size: 10px; line-height: 12px;' : 'flex: 1; height: 64px; gap: 4px; background: transparent; font-size: 12px; line-height: 16px;'),
+        bar: ios ? glass + (side ? ' width: 62px; flex-direction: column; gap: 4px;' : ' height: 62px;') + ' display: flex; padding: 3px; border-radius: 999px;' : 'height: 80px; box-sizing: border-box; display: flex; align-items: center; padding: 0 8px; background: var(--surface-card);',
+        tab: 'position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0; border: 0; color: inherit; font: inherit; ' + (ios ? (side ? 'width: 100%; height: 55px;' : 'width: 80px;') + ' gap: 2px; border-radius: 999px; font-size: 10px; line-height: 12px;' : 'flex: 1; height: 64px; gap: 4px; background: transparent; font-size: 12px; line-height: 16px;'),
         search: glass + ' width: 62px; height: 62px; flex: none; display: grid; place-items: center; padding: 0; border-radius: 999px; color: var(--fg);',
         badge: 'position: absolute; top: ' + (ios ? -6 : -2) + 'px; left: ' + (ios ? 19 : 36) + 'px; min-width: ' + (ios ? 20 : 16) + 'px; height: ' + (ios ? 20 : 16) + 'px; box-sizing: border-box; padding: 0 ' + (ios ? 6 : 4) + 'px; border-radius: 999px; background: ' + (ios ? 'var(--fill-badge)' : 'var(--status-attention)') + '; color: var(--fg-on-danger); font-size: ' + (ios ? 13 : 11) + 'px; line-height: ' + (ios ? 20 : 16) + 'px; font-weight: 500; text-align: center;'
       }

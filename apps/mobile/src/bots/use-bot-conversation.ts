@@ -18,15 +18,19 @@ import {
   type BotConversationViewState,
   type FreshStart,
 } from "@sigo/bots/headless";
+import { routinesQueryOptions, useRoutineConversations } from "@sigo/routines/headless";
+import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef } from "react";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
+import type { RoutineSelection } from "./bot-routine-conversation.tsx";
 import { mobileBotTarget } from "./mobile-bot-target.ts";
 import { useBotLocalTasks, type BotLocalTasks } from "./use-bot-local-tasks.ts";
 
 export interface BotConversationActions {
   readonly state: BotConversationViewState;
+  readonly routineReports?: readonly RoutineSelection[];
   readonly outsideTarget?: BotActionTarget | undefined;
   readonly savedOutside?: readonly OutsideWindow[] | undefined;
   /** The Bot as the list shows it, for the page before the conversation is there. */
@@ -68,6 +72,7 @@ export function useBotConversation({
   botId,
   active,
   avoidWake = false,
+  readingMain,
   environmentName,
   now,
 }: {
@@ -75,6 +80,7 @@ export function useBotConversation({
   readonly environmentId: string;
   readonly botId: string;
   readonly active: boolean;
+  readonly readingMain: boolean;
   readonly avoidWake?: boolean | undefined;
   readonly environmentName: string;
   readonly now: number;
@@ -102,8 +108,14 @@ export function useBotConversation({
         : { kind: "own", name: environmentName },
     now,
   });
+  const live = active && readOnlySource === "live" && !!conversation.view.bot;
+  const list = useQuery({
+    ...routinesQueryOptions(target.environmentKey, target.rpc, botId, live),
+    refetchInterval: 15000,
+  });
+  const reports = useRoutineConversations(target, botId, live, list.data?.routines);
   const latestSeq = conversation.view.bot?.lastMessageSeq ?? 0;
-  const unread = Boolean(conversation.view.bot?.unread);
+  const unread = readingMain && latestSeq > (conversation.view.bot?.readSeq ?? 0);
   const failed = conversation.failure !== null;
   const lastMarked = useRef<{ key: string; seq: number } | undefined>(undefined);
   const readKey = JSON.stringify([target.environmentKey, botId]);
@@ -117,6 +129,7 @@ export function useBotConversation({
 
   return {
     state: conversation.view,
+    routineReports: reports.conversations,
     outsideTarget: target,
     savedOutside: snapshot?.snapshot.outsideConversations,
     listedBot,
@@ -145,13 +158,20 @@ export function useBotConversation({
     async stopTurn(turnId) {
       await mutations.stopTurn.mutateAsync(turnId);
     },
-    answerCard: (cardId, expectedVersion, answer) =>
-      mutations.answerDecision.mutateAsync({
+    answerCard: async (cardId, expectedVersion, answer) => {
+      const result = await mutations.answerDecision.mutateAsync({
         cardId,
         expectedVersion,
         answer,
         deviceLabel: mobileDeviceLabel().name,
-      }),
+      });
+      if (
+        result.ok &&
+        conversation.view.decisionCards.some((c) => c.id === cardId && c.kind === "setting")
+      )
+        void list.refetch();
+      return result;
+    },
     async replyCard(cardId, text) {
       await mutations.replyDecision.mutateAsync({ cardId, text: text.trim() });
     },

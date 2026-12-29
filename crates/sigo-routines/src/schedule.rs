@@ -20,8 +20,11 @@ pub const WEBHOOK_DELIVERY_MAX_AGE_MS: i64 = 5 * 60 * 1000;
 /// Default polling interval for deterministic Condition checks (60 seconds).
 pub const DEFAULT_CONDITION_POLL_INTERVAL_MS: i64 = 60_000;
 
-/// Minimum polling/schedule interval accepted at API boundaries (1 second).
+/// Minimum Condition polling interval accepted at API boundaries (1 second).
 pub const MIN_ROUTINE_INTERVAL_MS: i64 = 1_000;
+
+/// Minimum time between two scheduled Bot turns.
+pub const MIN_SCHEDULE_INTERVAL_MS: i64 = 300_000;
 
 /// Maximum interval for schedule routines (30 days).
 pub const MAX_SCHEDULE_INTERVAL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
@@ -160,10 +163,12 @@ pub fn parse_cron_expression(expression: &str) -> Option<ParsedCron> {
 /// Reason a `ScheduleTrigger` is rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum ScheduleError {
-    #[error("Interval schedules require intervalMs between 1000 and 2592000000.")]
+    #[error("Choose an interval between five minutes and 30 days.")]
     Interval,
     #[error("Cron schedule must be a valid 5-field cron expression (minute hour dom month dow).")]
     Cron,
+    #[error("Leave at least five minutes between scheduled times.")]
+    TooFrequent,
     #[error("Schedule trigger requires scheduleKind 'interval' or 'cron'.")]
     Kind,
 }
@@ -183,7 +188,7 @@ pub fn validate_schedule_trigger(trigger: &ScheduleTrigger) -> Result<(), Schedu
     match trigger.schedule_kind.as_str() {
         "interval" => {
             if !trigger.interval_ms.is_some_and(|ms| {
-                (MIN_ROUTINE_INTERVAL_MS..=MAX_SCHEDULE_INTERVAL_MS).contains(&ms)
+                (MIN_SCHEDULE_INTERVAL_MS..=MAX_SCHEDULE_INTERVAL_MS).contains(&ms)
             }) {
                 return Err(ScheduleError::Interval);
             }
@@ -191,14 +196,48 @@ pub fn validate_schedule_trigger(trigger: &ScheduleTrigger) -> Result<(), Schedu
         }
         "cron" => {
             let trimmed = trigger.cron.trim();
-            if trimmed.len() < 9 || trimmed.len() > 120 || parse_cron_expression(trimmed).is_none()
-            {
+            if trimmed.len() < 9 || trimmed.len() > 120 {
                 return Err(ScheduleError::Cron);
+            }
+            let parsed = parse_cron_expression(trimmed).ok_or(ScheduleError::Cron)?;
+            if too_frequent(&parsed) {
+                return Err(ScheduleError::TooFrequent);
             }
             Ok(())
         }
         _ => Err(ScheduleError::Kind),
     }
+}
+
+fn too_frequent(parsed: &ParsedCron) -> bool {
+    let minutes = &parsed.minutes;
+    if minutes
+        .iter()
+        .zip(minutes.iter().skip(1))
+        .any(|(a, b)| b - a < 5)
+    {
+        return true;
+    }
+    let (Some(first), Some(last)) = (minutes.first(), minutes.last()) else {
+        return false;
+    };
+    if 60 + first - last >= 5 {
+        return false;
+    }
+    let hours = &parsed.hours;
+    if hours.iter().any(|hour| hours.contains(&(hour + 1))) {
+        return true;
+    }
+    if !hours.contains(&23) || !hours.contains(&0) {
+        return false;
+    }
+    // Only midnight can still violate the floor. A Gregorian cycle covers every
+    // combination of month length, leap year and weekday, including its last edge.
+    let matches = |days| {
+        let (_, month, dom) = civil_from_days(days);
+        parsed.months.contains(&month) && matches_day(parsed, dom, dow_from_days(days))
+    };
+    (0..146_097).any(|day| matches(day) && matches(day + 1))
 }
 
 fn matches_day(parsed: &ParsedCron, dom: u32, dow: u32) -> bool {
@@ -254,6 +293,34 @@ pub fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
 #[expect(clippy::cast_possible_truncation, reason = "rem_euclid(7) is in 0..=6")]
 fn dow_from_days(days: i64) -> u32 {
     (days + 4).rem_euclid(7) as u32
+}
+
+/// Coalesce downtime without walking every missed occurrence.
+pub(crate) fn latest_due_at(trigger: &ScheduleTrigger, first: i64, now: i64) -> i64 {
+    if let Some(interval) = trigger.interval_ms.filter(|&ms| ms > 0)
+        && trigger.schedule_kind == "interval"
+    {
+        return now - now.saturating_sub(first) % interval;
+    }
+    let Some(parsed) = parse_cron_expression(&trigger.cron) else {
+        return first;
+    };
+    let today = now.div_euclid(86_400_000);
+    for days in (first.div_euclid(86_400_000)..=today).rev() {
+        let (_, month, dom) = civil_from_days(days);
+        if !parsed.months.contains(&month) || !matches_day(&parsed, dom, dow_from_days(days)) {
+            continue;
+        }
+        for &hour in parsed.hours.iter().rev() {
+            for &minute in parsed.minutes.iter().rev() {
+                let at = days * 1_440 + i64::from(hour * 60 + minute);
+                if at <= now.div_euclid(60_000) {
+                    return first.max(at.saturating_mul(60_000));
+                }
+            }
+        }
+    }
+    first
 }
 
 /// Computes the next UTC epoch millisecond strictly after `after_ms` when `trigger` should fire.
@@ -501,14 +568,14 @@ mod tests {
     fn interval_schedule_and_stagger_offset_match_contract() {
         let sched = ScheduleTrigger {
             schedule_kind: "interval".to_owned(),
-            interval_ms: Some(3_500),
+            interval_ms: Some(300_000),
             cron: String::new(),
             timezone: String::new(),
         };
         assert!(validate_schedule_trigger(&sched).is_ok());
         assert_eq!(
             compute_next_schedule_at(&sched, UnixMs(10_000)),
-            Some(UnixMs(13_500))
+            Some(UnixMs(310_000))
         );
 
         let stagger = compute_stagger_offset_ms(&"rtn_abcdef012345".parse().unwrap(), 60_000);

@@ -136,10 +136,14 @@ impl IntoDomainError for TurnContextError {
 /// A turn command rejected before it could complete.
 #[derive(Debug, Error)]
 enum TurnCommandError {
+    #[error("Waiting for a free Bot turn.")]
+    AtCapacity,
     #[error("Bot not found.")]
     BotNotFound,
     #[error("Invalid AnswerDecisionCardRequest.")]
     InvalidAnswer,
+    #[error("Expected the owner's conversation for this Bot.")]
+    WrongConversation,
     #[error(
         "Choose an API model for this Bot. The current model is not verified for Outside conversations."
     )]
@@ -166,6 +170,7 @@ impl store::UserTurnAdmission {
     fn accepted(self) -> Result<store::InsertUserTurnOutcome, TurnCommandError> {
         match self {
             Self::Accepted(outcome) => Ok(*outcome),
+            Self::AtCapacity => Err(TurnCommandError::AtCapacity),
             Self::Paused(name) => Err(TurnCommandError::BotPaused(name)),
             Self::Unavailable => Err(TurnCommandError::BotNotFound),
         }
@@ -177,10 +182,14 @@ impl IntoDomainError for TurnCommandError {
         let (kind, code) = match self {
             Self::BotNotFound => (ErrorKind::NotFound, codes::BOT_NOT_FOUND),
             Self::ModelNotIsolated => (ErrorKind::FailedPrecondition, codes::MODEL_NOT_READY),
-            Self::InvalidAnswer => (ErrorKind::InvalidArgument, codes::INVALID_REQUEST),
+            Self::InvalidAnswer | Self::WrongConversation => {
+                (ErrorKind::InvalidArgument, codes::INVALID_REQUEST)
+            }
             Self::DecisionNotFound => (ErrorKind::NotFound, codes::DECISION_NOT_FOUND),
             Self::BotPaused(_) => (ErrorKind::FailedPrecondition, codes::BOT_PAUSED),
-            Self::TurnActive(_) => (ErrorKind::FailedPrecondition, codes::BOT_TURN_ACTIVE),
+            Self::AtCapacity | Self::TurnActive(_) => {
+                (ErrorKind::FailedPrecondition, codes::BOT_TURN_ACTIVE)
+            }
             Self::ModelNotReady(error) => return error.into_domain_error(),
             Self::Store(_) | Self::Id(_) | Self::Context(_) => (ErrorKind::Internal, ""),
         };
@@ -212,6 +221,8 @@ impl IntoDomainError for ModelNotReady {
 /// A tool call that ended without a saved result. The text is shown to the user or the model.
 #[derive(Debug, Error)]
 enum ToolRunError {
+    #[error("{service} is unavailable to this Bot.")]
+    RoutineConnection { service: String, started_at: i64 },
     #[error("\"{tool}\" did not run because Sigo could not record it first: {reason}")]
     NotRun {
         tool: String,
@@ -419,7 +430,8 @@ pub(crate) fn bot_summary_to_json(bot: &BotSummary) -> Value {
     serde_json::json!({
         "id": bot.id,
         "environmentId": bot.environment_id,
-        "ownerConversationId": sigo_types::id::ConversationId::owner(&bot.id),
+        "ownerConversationId": bot.owner_conversation_id,
+        "ownerConversationScope": crate::OwnerScope::Main,
         "name": bot.name,
         "preset": bot.preset,
         "avatar": {

@@ -9,6 +9,8 @@ date: 2026-12-27
 
 > 2026-12-27, decided on delegation from the owner, with Linear and Multica as references. Completes "Activity and comments" of [0072](./0072-task-properties-relations-subtasks.md). Architecture: [ADR-0112](../../adr/0112-task-comments-threads-and-per-person-updates.md). Boards: [TaskActivity](../TaskActivity.dc.html) (every state of a comment), [DeskTaskDetail](../DeskTaskDetail.dc.html) (`comments`, `comment-writing`, `comments-unread`, `comment-arrived`, `deleted-comment`), [DeskTaskList](../DeskTaskList.dc.html) (`updates`, `updates-empty`) and [DeskWorkspaceWaiting](../DeskWorkspaceWaiting.dc.html) (`mention`).
 
+> 2026-12-29, revised in place: [Being told](#being-told) covers Documents too. Their comments are drawn in [DeskWorkspaceDocuments](../DeskWorkspaceDocuments.dc.html), see [0077](./0077-workspace-documents-screen.md#comments-m2).
+
 ## Background
 
 [0072](./0072-task-properties-relations-subtasks.md) fixed what comments can do: one level of replies, reactions, mentions, attachments, subscriptions, and editing by the author. It left open how a thread ends, what happens to unsent and refused text, how an agent's comment reads, and where a person sees that someone wrote. It also placed mentions in an Inbox that the desktop no longer has ([0179](./0179-tabs-on-top-places-and-agents.md)).
@@ -49,17 +51,21 @@ date: 2026-12-27
 
 ### Being told
 
+One set of rules for Tasks and Documents.
+
 | What happened                                                         | What you see                                                                                                                                |
 | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | Someone mentions you, or your own agent does                          | A red dot on the Workspaces icon, and the card of [DeskWorkspaceWaiting](../DeskWorkspaceWaiting.dc.html) with the text, `Open` and `Later` |
 | A comment, a new status, or a Task given to you, on a Task you follow | The Task's title is bold in every list, and the Task is in `Updates`                                                                        |
+| A comment on a Document you follow                                    | The Document's title is bold in the tree, and the Document is in `Updates`                                                                  |
+| Someone edits, moves or renames a Document you follow                 | Nothing. People and agents write in it all day, and that would bury the rest                                                                |
 | Your own writes                                                       | Nothing                                                                                                                                     |
 
-- `Updates` stands beside `My tasks` and `All tasks`, for Guests too: `Mentions you` first, then `New`, each with the newest on top. A row says what is new where the labels are, and when. `Mark all as read` empties it. It has a count only while there is one, and nothing to filter or arrange.
-- Opening the Task reads it, on every device. A mention is settled by opening it or by replying.
+- `Updates` stands beside `My tasks` and `All tasks`, for Guests too. It lists Tasks and Documents together: `Mentions you` first, then `New`, each with the newest on top. A row says what is new where the labels are, and when. A Document has its icon where a Task has its status, and no number, priority or face. `Mark all as read` empties it for both, and can be undone. It has a count only while there is one, and nothing to filter or arrange.
+- Opening the Task or the Document reads it, on every device, but only while it is on the screen. A Document opens at the first comment not read yet. A mention is settled by opening it or by replying.
 - **A red dot still means that somebody waits for you.** Ordinary updates never get one, and no dot of any color says unread ([0009](./0009-unread-bold-no-dot.md)).
-- The card shows one Task at a time, the longest wait first, and names the Workspace when it is another one. `Later` closes it for this Task on this device, and the next one takes its place; it is back when Sigo starts again or when somebody writes again. It does not come up while the person writes, and it never lies over a Task, a Project or a Document that is open.
-- The Activity header says `Following`, or `Follow`. The person who created the Task follows it too. In words to people it is always follow, never subscribe.
+- The card shows one Task or Document at a time, the longest wait first, and names the Workspace when it is another one. For a Document it says `mentioned you in a Document`, its title and how the comment begins; `Open` leads to that comment. `Later` closes it for this Task or Document on this device, and the next one takes its place; it is back when Sigo starts again or when somebody writes again. It does not come up while the person writes, and it never lies over a Task, a Project or a Document that is open.
+- The Activity header of a Task and the top of the comments of a Document say `Following`, or `Follow`. Who created it, commented on it or was mentioned in it follows it; so does who has the Task. A Document has nobody like that. Who stopped following stays out, whatever happens later, and hears only of a mention. In words to people it is always follow, never subscribe.
 
 ## Rationale
 
@@ -70,7 +76,7 @@ P1 decides most of this. People stop trusting comments when text is lost once, s
 - **Replies to replies.** They read as a tree nobody can follow at 712 px.
 - **`Enter` posts.** It suits a chat. A comment is often a list or has code, and a half-written one would notify people.
 - **A second Inbox page for Workspaces.** 0179 removed such a page. `Updates` is the same Task list with one more view.
-- **Pinned comments, notes on selected text, question cards and AI summaries**, as in Multica and Linear. A conclusion says what a pin would. The rest waits until someone misses it.
+- **Pinned comments, notes on selected text of a Task, question cards and AI summaries**, as in Multica and Linear. A conclusion says what a pin would. The rest waits until someone misses it.
 
 ## Superseded old decisions
 
