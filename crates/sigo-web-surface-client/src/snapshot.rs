@@ -132,6 +132,12 @@ impl Snapshot {
         })
     }
 
+    /// Whether the page that the host shows was opened by who uses the app now.
+    #[must_use]
+    pub fn page_is_of_account(&self) -> bool {
+        self.page_account == self.account()
+    }
+
     #[must_use]
     pub fn focus_target(&self, expected: Option<u64>) -> Option<(u64, TabId, String)> {
         if expected.is_some_and(|epoch| self.navigation_epoch != epoch) {

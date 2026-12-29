@@ -256,7 +256,9 @@ pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminals.v1.TerminalService/Re
 /// - 6: Bot conversations have independent identities, transcripts and turns (ADR-0105).
 /// - 7: Chat apps and Telegram pairing (ADR-0109).
 /// - 8: Tasks and Attempts have their own service, and terminals carry the Task Assignee (ADR-0114).
-pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[8];
+/// - 9: a Bot has a chat account on each chat app, connected with that app's credential (ADR-0119).
+/// - 10: the page of Desktop reports each thing that waits in Workspaces, and no Explainer counts (SIGO-1422).
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[10];
 
 /// Live Bot conversations and sealed read snapshots (contexts/bots/src/contract/core-schemas.ts).
 pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 5;

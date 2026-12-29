@@ -110,13 +110,13 @@ describe("mobile Protobuf daemon protocol", () => {
   it("negotiates hello over local mux cleanly", async () => {
     const pair = await openProtoMuxPair((rpc) => {
       rpc.handleUnary(EnvironmentService.method.hello, () => ({
-        protocolVersion: 8,
+        protocolVersion: 10,
         appVersion: "2.0.0",
         features: [],
         daemon: {
           environmentId: "env-mobile",
           appVersion: "2.0.0",
-          protocolVersions: [8],
+          protocolVersions: [10],
           features: [],
           pid: 888,
           startedAtMs: 1_790_000_000_000,
@@ -129,7 +129,7 @@ describe("mobile Protobuf daemon protocol", () => {
     try {
       await expect(
         negotiateMobileDaemonHello(pair.clientSession, AbortSignal.timeout(5_000)),
-      ).resolves.toEqual({ kind: "compatible", protocolVersion: 8, features: [] });
+      ).resolves.toEqual({ kind: "compatible", protocolVersion: 10, features: [] });
     } finally {
       pair.close();
     }

@@ -4,7 +4,7 @@ status: accepted
 
 # Lark as a Chat App, and One Core for Every Chat App
 
-Date: 2026-12-28. The owner chose the reply display, the limits on approval and the order of work, asked for thread follow-ups without a new mention, and left the remaining decisions to the agent, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Accepted by the owner on 2026-12-28. Not implemented yet. Amends [ADR-0109](./0109-chat-apps.md): how Lark is set up, when a message in a thread is addressed to the Bot, what is shown while a turn works, and when a message is confirmed to the chat app.
+Date: 2026-12-28. The owner chose the reply display, the limits on approval and the order of work, asked for thread follow-ups without a new mention, and left the remaining decisions to the agent, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Accepted by the owner on 2026-12-28. The shared core, its data migration and the new protocol are built, with Telegram on them (SIGO-1411), and so are [Receiving](#receiving-p1-p4) for every chat app (SIGO-1412), [going on in a thread without a mention](#a-thread-the-bot-is-in-needs-no-second-mention-p1) (SIGO-1415), the connection to Lark and the setup up to the pairing (SIGO-1413), the pairing and the direct chat (SIGO-1414), [Decisions](#decisions-p4) there (SIGO-1417), the working card with `Stop` (SIGO-1416), and [what happens after an interruption](#interruptions-and-account-states-in-practice-sigo-1418) (SIGO-1418), and [groups](#groups-in-practice-sigo-1420) (SIGO-1420). Images and files, Feishu and the acceptance with a real app are not. Amends [ADR-0109](./0109-chat-apps.md): how Lark is set up, when a message in a thread is addressed to the Bot, what is shown while a turn works, and when a message is confirmed to the chat app.
 
 ADR-0109 expected Lark to need nothing from the owner but scanning a code. On Lark international that fails today: `larksuite/cli` issues [2873](https://github.com/larksuite/cli/issues/2873) and [2949](https://github.com/larksuite/cli/issues/2949) are open without a maintainer's answer. Telegram is also written into the tables, the protocol and the clients: a Bot can have one chat account in all, and every id is an integer.
 
@@ -59,7 +59,9 @@ The events are `im.message.receive_v1`, `im.chat.member.bot.added_v1` and `im.ch
 - **It knows what others said in that thread.** The last 20 lines written there since its last turn go with the next turn, with names, as untrusted content. They are held in memory only and are lost on a restart.
 - **Everything else is discarded** before it is stored or reaches a model. This needs the permission `im:message.group_msg`, with which Lark sends the computer every message of the Bot's groups. Setup says so.
 - **Without that permission the Bot works, and every message needs a mention.** Settings shows what is missing. Many organizations make an administrator approve it.
-- **The rule is the same on Telegram** in forum topics. A chain of replies outside a topic still needs a reply to the Bot, because Telegram has no thread there.
+- **The rule is the same on Telegram** in forum topics. A chain of replies outside a topic still needs a reply to the Bot, because Telegram has no thread there. So does the General topic, which is the main chat of a forum. A reply to one of the Bot's messages counts as a mention.
+- **The model says whether it answers before it does anything else,** with a tool that takes `reply` or `no_reply`. Until then no other tool runs. So Sigo knows early that a turn will reply, and can show that it works. A turn that ends without that choice ends in silence, and what the model wrote is thrown away. A model that cannot call tools is therefore silent on a message without a mention.
+- **A mention is never left without a word.** When its turn ends without a reply, the Bot says `I could not finish this. My owner can see why in Sigo.` Notices, such as that of the hourly limit, go to a mention only.
 - The hourly limit of a group counts turns that end in silence too, and rises from 20 to 60 turns. The number is a proposal until it is measured.
 
 ### What is shown while the Bot works (P1)
@@ -118,6 +120,91 @@ Today only an API model can answer in a group, because no CLI is proven isolated
 5. Images and files, as work of its own: the Bot conversation has to accept them first, and then Sigo, Telegram and Lark all do. Until then the Bot answers that it can only read text.
 6. Feishu with scan-to-create.
 
+### The long connection in practice (SIGO-1413)
+
+- **`Connect` asks for an access token first**, because the endpoint of the long connection answers an unknown App ID with its code for a busy server. Code 10014 has three meanings, so a credential is called refused only when Lark's words say so.
+- **The connection that `Connect` opened is the one that is used**, so the account exists only once a client is online.
+- **An unpaired Lark account keeps its connection, and with it the Runtime,** until it is removed.
+- **The waits between attempts are Sigo's own**, from a second to a minute with a random share. The server's times are meant for a fleet, and are taken as the longest ones and after it said it is busy.
+- **What the setup check found is held in memory** and read again with each connection, so it needs no table.
+
+### Pairing and the direct chat in practice (SIGO-1414)
+
+- **The code has six digits,** because a person types it, and Lark has no link that writes it into the chat. A person can be wrong five times and everybody together fifty times before the code is worth nothing, so a guess succeeds at most once in 20,000 codes. A new code starts the count again. Nobody is told about a wrong code.
+- **Only while nobody is paired are six digits a code.** After that they are words for the Bot.
+- **The Bot answers the right code with one line,** `Paired. You can talk to me here.`, which shows that sending works.
+- **The key of a send comes from the turn and the part, or from the event it answers,** and not from the words. A card that is refused goes once more as text, and words that are refused become one line that says to read them in Sigo. Each of these forms has a key of its own. Only what the chat itself refuses stays in the queue.
+- **An answer is read and written again before it is sent.** Outside code nothing is left that Lark could take for a tag, so a model cannot mention anybody, and a picture becomes a link. Code, tables and quotes in a list stand between its items, because Lark knows them only at the beginning of a line. A code block is cut only when it does not fit in a card alone, at the end of a line.
+- **The reaction is sent beside the work** and is not tried again.
+- **Lark does not say that a message was forwarded,** so forwarded text counts as the owner's own words. What needs a **Trusted device** still needs one.
+
+### Interruptions and account states in practice (SIGO-1418)
+
+- **Each new connection reads the direct chat back,** from the last 24 hours and not from before the pairing, page by page. A message has the same key there as in its event, so whichever comes first is answered. A page that fails is asked for again as long as the connection lives.
+- **What was missed goes first.** New messages wait for it for two seconds at most, because Lark wants its confirmation within three.
+- **Paired means from the code on.** `paired_at_ms` is the time of the message with the code, by the clock of the chat app. The Bot answers no direct message from before it, however late it arrives.
+- **Replies in threads of the direct chat are read back** when the thread began in the same 24 hours, since Lark lists a chat without them. A reply in an older thread comes with Lark's own repeats only.
+- **Without `im:message:readonly` nothing is read back** and the account stays `Connected`. Lark's repeats bring what was missed, and the page of the account says so.
+- **Sleep is noticed within five seconds of waking,** by comparing the clock on the wall with the time awake, and so is a change of the computer's network addresses. Sigo then sends one ping and gives the connection five seconds to answer. One that lives is kept, and the direct chat is read back. The same signal ends a wait before the next attempt. Both looks are local.
+- **Only words of Lark that name the App Secret make it `App Secret rejected`.** The endpoint of the long connection never decides it: its refusal makes Sigo ask for a new access token, whose refusal has a reason. A code or a text that is not known is `Connecting` or `Turned off in Lark`.
+- **`Turned off in Lark`** is code 10014 without words that name the App Secret, the codes 99991662 and 99991673, `activate_status` 1 of `bot/v3/info`, which is asked before each connection, or an App ID that Lark no longer knows. Sigo looks again every two minutes and goes on by itself. All but the last are from the documentation: no app was turned off to try it. Whether Lark closes an open connection then is not known either; if it does not, the state changes with the next connection.
+- **The credential of another app is refused before Lark is asked,** because a second connection would take messages from whoever uses that app. When only the App Secret is of another app, Lark says no more than that it is wrong.
+
+### Decisions in practice (SIGO-1417)
+
+- **A press names a choice by its place, and nothing else.** Who pressed comes from Lark, which Question it is comes from the saved id of the message, and what the choice says comes from Bots. So a changed button can at most pick another choice of the same open Question, and only for the paired owner.
+- **Bots decides what typing can answer,** in one rule that both a quoted reply and a press go through. The card never has to be trusted for that.
+- **The answer to a press is the changed card.** The same card is also sent as a change, because the Question can be answered anywhere, and a confirmation can be lost. A message whose Question is still open is marked in the database until its card is changed, so a restart goes on with it. That happens for a muted Bot as well: it tells nobody anything.
+- **What the Bot says to an answer goes to the chat that gave it,** after a press and after a quoted reply, on every chat app. A turn answers in the direct chat when any of its messages came from there ([ADR-0109](./0109-chat-apps.md)), and an answer is such a message. A crash between the answer and its record leaves the reply in Sigo only.
+- **A Question is answered by a reply to its message.** Words that quote nothing are for the Bot, as ADR-0109 has it, and the notice says so on every chat app.
+- **A quote of a notice whose message was never saved,** as after a crash, waits up to a minute. The notice is sent again with its key, which tells its message. After that the Bot points to Sigo. It starts no turn, unless Lark says that somebody else wrote the quoted message.
+- **A card that Lark does not change holds up no other one.** Lark also refuses a change while somebody presses a button, so it is tried four times as it is, twice more without the owner's words, and then left alone. Its buttons settle nothing any more.
+- **A Question that ends without an answer loses its buttons too,** and says `This question is no longer open.`
+- **The chat used last is saved with the account:** the time of the owner's last message or press there. An account that needs somebody to act, such as an app that was turned off, is passed over while another one works. A decision is told once, unless the chat that has it was removed.
+- **Only a Question is changed when it is over.** A `Guardrail`, a `Review` or an error keeps its link, which then shows how it ended. So does what an agent asks about a Task, which has no decision card.
+
+### The working card in practice (SIGO-1416)
+
+- **The card and the answer do not know each other.** Both follow the saved turn, each on its own. A card that Lark refuses, limits or never answers for holds up nothing, and an answer never waits for its card.
+- **The card is saved before it is sent and forgotten once it is settled.** After a restart every saved card is brought up to the state of its turn. One whose message id was lost is sent again with the same key, which gives the id back within the hour.
+- **A step is the last tool that the turn called,** in fixed words. No argument, file or connection is named. Steps on one card are at least three seconds apart, and one in between is dropped. The last change waits for nothing but a limit that Lark names.
+- **The group form is a value without room for a step,** and the core learns no step of a turn in a group. A turn that may still stay silent shows nothing.
+- **`Stop` is decided by who pressed it,** as Lark names them, against the owner and the people whose messages the turn answers. The button says only which turn. The press is saved, answered with a toast, and carried out beside that, also after a crash.
+- **What a stopped turn had written is no answer,** on Telegram too. Until now the unfinished text was sent.
+- **The name of who stopped comes from the members of the chat,** because no event has it. Without it the line says `you`, `my owner` or `the person who asked`, and `Stopped in Sigo` when nobody pressed the button. Quitting Sigo during a turn that cannot be repeated counts as that.
+- **In the direct chat a failure is one message,** with a reason in Sigo's words. On Lark the notice of the same failure is left out.
+- **Removing the account settles its cards first,** for two seconds at most, because nobody can change a card without the credential. A turn of the direct chat goes on in Sigo, and its card says `Not finished`.
+- **A card that Lark does not change any more,** after 14 days or because it is gone, is not tried again.
+
+### Groups in practice (SIGO-1420)
+
+- **A thread is known by the message that it is under,** on Lark its `root_id`. That is known when the first mention arrives, while Lark's own `thread_id` exists only after the first answer. So a follow-up, a restart before the answer and a mention inside a thread of people all find their conversation, and nothing has to be bound afterwards.
+- **A quoted message outside of a thread is no thread.** The answer goes under the message with the mention, and that is a conversation of its own.
+- **The message that a new conversation answers goes with its first turn,** read by its id. For a mention in a thread of people that is the message at its top. It is read once, only from the same group, and the turn begins without it when Lark does not give it.
+- **Whom a message is for is read from its mentions,** by the `open_id` of the Bot and never by a name. A mention of everyone is a mention of nobody. What anything but a person wrote is dropped first.
+- **Names are asked for, because no event has them:** the group's and those of its members, up to 500, kept for ten minutes in memory. Without `im:chat.members:read` a speaker is `Lark member`.
+- **A group that nobody announced asks the owner with its first mention,** on every chat app. The event that the Bot was added can be missing from the version, or come before the pairing, and the Bot would otherwise point to an owner who has nothing to answer. If the owner turns out to be who added the Bot, the Question is taken back.
+- **A group without threads gets a plain reply** to the message that asked (codes 230071 and 230072). Every message there needs a mention, and each is a conversation of its own. No other refusal takes an answer out of its thread.
+- **When the message that asked is gone, the answer goes to the top of its thread.**
+- **Each group has its own pause after a failure,** so one that Lark fails to deliver to holds up neither the others nor the direct chat. A direct chat that takes nothing, because the owner blocked the Bot there, holds up no group either. A limit or a lost network counts for the whole account.
+- **Why a group gets no answer is stored until it was said,** such as that the owner has to allow it or that the hour is full, so a limit or a crash does not lose the line. It holds up no other message, and is left out if it is no longer true.
+- **A group made of topics** (`topic_group`) is a group like any other. A kind of chat that is not known is logged by its name and dropped.
+- **What a group can read** is the Bot's answers, `Working` and how it ended, and fixed sentences. Words that Lark refuses become `Lark did not take this message. My owner can read it in Sigo.`
+- **A missing permission is read from the granted ones** with each connection, and every 30 seconds while the owner has the page open. So it goes away by itself once it is allowed. The page names two: `im:message.group_msg` above the groups, and `im:message:readonly`, without which nothing is read back after an interruption, at the account.
+- **To verify with a real app:** the `root_id` in a thread that was opened under a message which itself quotes another one. If Lark names the quoted message there, a follow-up needs one more mention.
+
+### What changed on Telegram
+
+The shared core changed Telegram on purpose in these points, beside the thread follow-ups and the hourly limit above:
+
+- **A stopped turn sends nothing.** Until now what the model had written by then was sent.
+- **A turn in a group that failed says so:** `I could not finish this. My owner can see why in Sigo.` Until now the group got no word.
+- **A group that nobody announced asks the owner** with its first mention, and not only when the event of being added arrives.
+- **The line for a group that is not allowed** is `My owner has to allow this group in Sigo before I can answer here.`
+- **A delivery that keeps failing is tried less often,** from half a second up to a minute. Something new to send or a new connection ends the wait, and each group and the direct chat wait for themselves.
+- **A line that explains why there is no answer is sent until it is out,** where it was tried once.
+- **The notice of a Question says how to answer it:** `Reply to this message with your answer.` What the Bot then says goes there too.
+
 ## What this gives up
 
 - Setting up Lark takes several steps in its console, and publishing may wait for an administrator.
@@ -171,10 +258,10 @@ Tried on 2026-12-28 on Lark international, with a one-off script and no product 
 
 **The console**
 
-- The addresses are `https://open.larksuite.com/app` for the Developer Console and `https://www.larksuite.com/admin` for the administrator. The setup of that tool names the pages `Create Custom App`, `Add Features`, `Permissions & Scopes` and `Credentials & Basic Info`. They were not compared with the console itself, and no address of a single page was recorded. SIGO-1413 checks them when it draws the links.
+- The addresses are `https://open.larksuite.com/app` for the Developer Console and `https://www.larksuite.com/admin` for the administrator. The setup of that tool names the pages `Create Custom App`, `Add Features`, `Permissions & Scopes` and `Credentials & Basic Info`. They were not compared with the console itself, and no address of a single page was recorded. The links of the setup (SIGO-1413) use addresses that no real app has confirmed yet, which is left to the acceptance (SIGO-1421).
 
 **Errors**
 
 - A wrong App Secret: `tenant_access_token` answers code 10014, "app secret invalid", and the long connection endpoint code 1000040345.
 - An App ID that does not exist: code 10014, "app id not exists", and the endpoint code 1000040343, which is also its code for a failure worth retrying.
-- An app turned off by an administrator: not tried, because the app is in use. The app's `status` is 1 while it is on, and the documentation gives 0 for turned off. SIGO-1418 tries it before it builds the state.
+- An app turned off by an administrator: not tried, because the app is in use. The app's `status` is 1 while it is on, and the documentation gives 0 for turned off. SIGO-1418 built the state from the documentation, and trying it is left to the acceptance (SIGO-1421).

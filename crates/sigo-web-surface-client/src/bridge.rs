@@ -9,7 +9,7 @@ use sigo_types::{
     id::{AttemptId, BotId, EnvironmentId, TerminalId},
 };
 
-use crate::{CarrierBridge, Command, Snapshot, WebSurface};
+use crate::{CarrierBridge, Command, WebSurface};
 
 pub struct Preview {
     pub environment_id: EnvironmentId,
@@ -45,6 +45,8 @@ pub trait BridgePort: Send + Sync {
     /// `account` is the one whose page reports.
     fn explainers_available(&self, account: Option<&AccountIdentity>, available: bool);
     fn workspace_inbox(&self, account: &AccountIdentity, inbox: WorkspaceInbox);
+    fn unsynced_changes(&self, changes: u32, sync_stopped: bool) -> BoxFuture<'_, ()>;
+    fn request_update(&self) -> BoxFuture<'_, ()>;
     fn palette_results(
         &self,
         account: Option<&AccountIdentity>,
@@ -169,14 +171,13 @@ impl BridgeRouter {
             frame,
             raw,
         } = incoming;
-        let Snapshot {
-            host_generation,
-            page_account,
-            ..
-        } = self.surface.snapshot();
-        if host_generation != generation {
-            return Ok(None);
-        }
+        let (of_account, page_account) = {
+            let snapshot = self.surface.snapshot();
+            if snapshot.host_generation != generation {
+                return Ok(None);
+            }
+            (snapshot.page_is_of_account(), snapshot.page_account)
+        };
         match frame {
             BridgeIncoming::AccountRequest {
                 request_id,
@@ -301,6 +302,16 @@ impl BridgeRouter {
                     port.workspace_inbox(account, inbox);
                 }
             }
+            BridgeIncoming::ReportUnsyncedChanges {
+                changes,
+                sync_stopped,
+            } => {
+                // The page of the account before counts what this one does not wait for.
+                if of_account {
+                    port.unsynced_changes(changes, sync_stopped).await;
+                }
+            }
+            BridgeIncoming::RequestDesktopUpdate => port.request_update().await,
             BridgeIncoming::PaletteSearchResponse { items, .. } => {
                 port.palette_results(page_account.as_ref(), items);
             }

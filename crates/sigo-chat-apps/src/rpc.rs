@@ -1,19 +1,32 @@
 use sigo_protocol::chat_apps::v1::{
-    ChatAccount, ChatAccountStatus, ChatAppsService, GetPairingLinkRequest, GetPairingLinkResponse,
-    GroupAccess as WireAccess, ListChatAccountsRequest, ListChatAccountsResponse,
-    RemoveChatAccountRequest, RemoveChatAccountResponse, SubmitTelegramTokenRequest,
-    SubmitTelegramTokenResponse, UpdateAllowedGroupRequest, UpdateAllowedGroupResponse,
-    UseHereRequest, UseHereResponse, update_allowed_group_request::Change,
+    ChatAccount, ChatAccountStatus, ChatAppsService, CheckLarkSetupRequest, CheckLarkSetupResponse,
+    ConnectChatAccountRequest, ConnectChatAccountResponse, GetPairingLinkRequest,
+    GetPairingLinkResponse, GroupAccess as WireAccess, LarkAccount, LarkCredential,
+    LarkPermissions, LarkRegion, LarkSetup, LarkVersion, LarkVersionState, ListChatAccountsRequest,
+    ListChatAccountsResponse, RemoveChatAccountRequest, RemoveChatAccountResponse, TelegramAccount,
+    TelegramCredential, UpdateAllowedGroupRequest, UpdateAllowedGroupResponse, UseHereRequest,
+    UseHereResponse, chat_account::App, connect_chat_account_request::Credential as WireCredential,
+    update_allowed_group_request::Change,
 };
 use sigo_rpc::{RpcAuthorizer, Trailer};
 use sigo_types::{error::DomainError, id::BotId, secret::SecretString};
 
-use crate::{ChatApps, Error, Status};
+use crate::{
+    ChatApps, Error,
+    account::{Account, Problem, Profile, Region, Status},
+    lark::{self, AppCredential, Stage, Version},
+    platform::{Credential, Setup},
+    telegram::Conflict,
+};
 
 impl crate::Context {
-    async fn account(&self, account: crate::Account) -> crate::Result<ChatAccount> {
+    async fn account(&self, account: Account) -> crate::Result<ChatAccount> {
         let groups = self.allowed_groups(&account).await?;
-        let mut wire = ChatAccount::from(account);
+        let setup = self.setup(&account.id);
+        let mut wire = ChatAccount::from(account.with_setup(setup.as_ref()));
+        if let (Some(App::Lark(lark)), Some(Setup::Lark(setup))) = (&mut wire.app, setup) {
+            lark.setup = Some(setup.into());
+        }
         wire.groups = groups
             .into_iter()
             .map(|group| sigo_protocol::chat_apps::v1::AllowedGroup {
@@ -31,25 +44,71 @@ impl crate::Context {
     }
 }
 
-impl From<crate::Account> for ChatAccount {
-    fn from(account: crate::Account) -> Self {
+impl From<Status> for ChatAccountStatus {
+    fn from(status: Status) -> Self {
+        match status {
+            Status::NotPaired => Self::NotPaired,
+            Status::Connected => Self::Connected,
+            Status::Connecting => Self::Connecting,
+            Status::CredentialNeeded => Self::CredentialNeeded,
+            Status::CredentialRejected => Self::CredentialRejected,
+            Status::Problem(Problem::Telegram(Conflict::Webhook)) => Self::UsedElsewhereWebhook,
+            Status::Problem(Problem::Telegram(Conflict::Polling)) => Self::UsedElsewherePolling,
+            Status::Problem(Problem::Lark(lark::Problem::TurnedOff)) => Self::TurnedOff,
+            Status::LarkSetup(Stage::Unfinished) => Self::SetupUnfinished,
+            Status::LarkSetup(Stage::WaitingForApproval) => Self::WaitingForApproval,
+        }
+    }
+}
+
+impl From<lark::Setup> for LarkSetup {
+    fn from(setup: lark::Setup) -> Self {
+        let named = |state, name| LarkVersion {
+            state: LarkVersionState::into(state),
+            name,
+            missing_events: Vec::new(),
+        };
+        Self {
+            permissions: setup.missing_permissions.map(|missing| LarkPermissions {
+                missing: missing.into_iter().map(str::to_owned).collect(),
+            }),
+            version: setup.version.map(|version| match version {
+                Version::None => named(LarkVersionState::None, String::new()),
+                Version::Waiting { name } => named(LarkVersionState::Waiting, name),
+                Version::Refused { name } => named(LarkVersionState::Refused, name),
+                Version::Published {
+                    name,
+                    missing_events,
+                } => LarkVersion {
+                    missing_events: missing_events.into_iter().map(str::to_owned).collect(),
+                    ..named(LarkVersionState::Published, name)
+                },
+            }),
+        }
+    }
+}
+
+impl From<Account> for ChatAccount {
+    fn from(account: Account) -> Self {
+        let app_id = account.identity.id.as_ref().to_owned();
         Self {
             id: account.id,
             bot_id: account.bot.to_string(),
-            name: account.name,
-            username: account.username,
-            status: match account.status {
-                Status::NotPaired => ChatAccountStatus::NotPaired,
-                Status::Connected => ChatAccountStatus::Connected,
-                Status::Connecting => ChatAccountStatus::Connecting,
-                Status::TokenNeeded => ChatAccountStatus::TokenNeeded,
-                Status::TokenRejected => ChatAccountStatus::TokenRejected,
-                Status::UsedElsewhereWebhook => ChatAccountStatus::UsedElsewhereWebhook,
-                Status::UsedElsewherePolling => ChatAccountStatus::UsedElsewherePolling,
-            }
-            .into(),
-            app: "telegram".into(),
+            name: account.identity.name,
+            status: ChatAccountStatus::from(account.status).into(),
             groups: Vec::new(),
+            app: Some(match account.identity.profile {
+                Profile::Telegram { username } => App::Telegram(TelegramAccount { username }),
+                Profile::Lark { region } => App::Lark(LarkAccount {
+                    region: match region {
+                        Region::Lark => LarkRegion::Lark,
+                        Region::Feishu => LarkRegion::Feishu,
+                    }
+                    .into(),
+                    app_id,
+                    setup: None,
+                }),
+            }),
         }
     }
 }
@@ -62,6 +121,19 @@ fn bot_id(raw: &str) -> Result<BotId, Trailer> {
 fn account_id(raw: &str) -> Result<uuid::Uuid, Trailer> {
     raw.parse()
         .map_err(|_| DomainError::from(Error::Missing).into())
+}
+
+fn lark_credential(wire: LarkCredential) -> Result<AppCredential, Trailer> {
+    let region = match wire.region() {
+        LarkRegion::Lark => Region::Lark,
+        LarkRegion::Feishu => Region::Feishu,
+        LarkRegion::Unspecified => return Err(DomainError::from(Error::Missing).into()),
+    };
+    Ok(AppCredential {
+        region,
+        app: wire.app_id,
+        secret: SecretString::new(wire.app_secret),
+    })
 }
 
 impl<A: RpcAuthorizer> ChatAppsService<A> for ChatApps {
@@ -89,17 +161,26 @@ impl<A: RpcAuthorizer> ChatAppsService<A> for ChatApps {
         Ok(ListChatAccountsResponse { accounts: result })
     }
 
-    async fn submit_telegram_token(
+    async fn connect_chat_account(
         &self,
         _caller: A::WorkbenchCtx,
-        request: SubmitTelegramTokenRequest,
-    ) -> Result<SubmitTelegramTokenResponse, Trailer> {
+        request: ConnectChatAccountRequest,
+    ) -> Result<ConnectChatAccountResponse, Trailer> {
         let _lease = self.context.host.acquire_lease();
+        let credential = match request.credential {
+            Some(WireCredential::Telegram(TelegramCredential { token })) => Credential::Telegram {
+                token: SecretString::new(token),
+            },
+            Some(WireCredential::Lark(credential)) => {
+                Credential::Lark(lark_credential(credential)?)
+            }
+            None => return Err(DomainError::from(Error::Missing).into()),
+        };
         let account = self
-            .submit(bot_id(&request.bot_id)?, SecretString::new(request.token))
+            .connect(bot_id(&request.bot_id)?, credential)
             .await
             .map_err(DomainError::from)?;
-        Ok(SubmitTelegramTokenResponse {
+        Ok(ConnectChatAccountResponse {
             account: Some(
                 self.context
                     .account(account)
@@ -121,7 +202,28 @@ impl<A: RpcAuthorizer> ChatAppsService<A> for ChatApps {
             .map_err(DomainError::from)?;
         Ok(GetPairingLinkResponse {
             url: link.url,
+            code: link.code.unwrap_or_default(),
             expires_at_ms: link.expires_at_ms,
+        })
+    }
+
+    async fn check_lark_setup(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: CheckLarkSetupRequest,
+    ) -> Result<CheckLarkSetupResponse, Trailer> {
+        let _lease = self.context.host.acquire_lease();
+        let account = self
+            .check_account_setup(account_id(&request.account_id)?)
+            .await
+            .map_err(DomainError::from)?;
+        Ok(CheckLarkSetupResponse {
+            account: Some(
+                self.context
+                    .account(account)
+                    .await
+                    .map_err(DomainError::from)?,
+            ),
         })
     }
 

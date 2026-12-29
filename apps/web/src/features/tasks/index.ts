@@ -151,9 +151,9 @@ export {
   type TaskUndoStack,
 } from "./task-undo-stack.ts";
 export { TaskUndoToast } from "./task-undo-toast.tsx";
+export { WorkspaceOfflineStatus } from "./workspace-sync-status.tsx";
 export {
   WorkspaceNewTaskButton,
-  WorkspaceOfflineStatus,
   WorkspaceTasksCardContent,
 } from "./workspace-task-bar-controls.tsx";
 export {

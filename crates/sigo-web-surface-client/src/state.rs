@@ -85,6 +85,8 @@ pub enum Command {
         jwt: Option<String>,
     },
     Outgoing(BridgeOutgoing),
+    /// How far the next version of Sigo is. Only the latest one counts, so it never queues.
+    DesktopUpdate(BridgeOutgoing),
     /// What the system browser brought back from the sign-in to a connector.
     ConnectorSignInReturned(SecretString),
     Jwt {
@@ -137,6 +139,8 @@ pub(crate) struct State {
     opening_at: Option<u64>,
     /// The navigation that returned to a page of an earlier run, which may be gone.
     returned_at: Option<u64>,
+    /// What a page that loads now has to know about the update.
+    desktop_update: Option<String>,
     next_tab_seq: u64,
     next_search_seq: u64,
 }
@@ -167,6 +171,7 @@ impl State {
             owners: HashMap::new(),
             opening_at: Some(0),
             returned_at: None,
+            desktop_update: None,
             next_tab_seq: 1,
             next_search_seq: 1,
             effects: Vec::new(),
@@ -790,6 +795,9 @@ impl State {
         }
         self.sync_preferences();
         self.enqueue(shortcuts);
+        if let Some(update) = self.desktop_update.clone() {
+            self.effects.push(Effect::Deliver(update));
+        }
         if let Some(jwt) = jwt {
             if self.pending_palette_search.is_some() {
                 self.effects.push(Effect::Deliver(jwt));
@@ -924,6 +932,13 @@ impl State {
                 jwt,
             } => return self.synchronize(generation, &shortcuts, jwt),
             Command::Outgoing(frame) => self.enqueue(&frame),
+            Command::DesktopUpdate(update) => {
+                let frame = BASE64_STD.encode(encode_bridge_outgoing(&update));
+                if self.host.is_ready() {
+                    self.effects.push(Effect::Deliver(frame.clone()));
+                }
+                self.desktop_update = Some(frame);
+            }
             Command::ConnectorSignInReturned(answer) => self.connector_sign_in_returned(&answer),
             Command::Jwt { generation, frame } => {
                 if generation != self.host.generation() {

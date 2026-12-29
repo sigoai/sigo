@@ -3,7 +3,7 @@
 # Desktop · What a Bot sends in Lark (BotLarkCards)
 
 - Source: [BotLarkCards.dc.html](../BotLarkCards.dc.html)
-- Source hash: `sha256:bcf7fc426ea8db83`
+- Source hash: `sha256:ce199d2713d81ac4`
 - Page title: Desktop · What a Bot sends in Lark
 - Group: Desktop / Web
 - Preview size: 680 × 760
@@ -218,10 +218,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “How far back should I look for double receipts?”
 - “Only Friday”
 - “The last 30 days”
-- “Or type your answer.”
+- “Or reply to this message with your answer.”
 - “header, markdown, button (callback) for each choice, markdown”
 - “A Question, answered”
-- “The buttons are gone, wherever it was answered: here, by typing or in Sigo. A late second press finds nothing to press.”
+- “The buttons are gone, wherever it was answered: with a press, with a reply or in Sigo. A late second press finds nothing to press.”
 - “You answered: The last 30 days”
 - “Reading the receipts of 30 days”
 - “header, markdown, markdown; then”

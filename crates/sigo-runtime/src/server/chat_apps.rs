@@ -2,10 +2,14 @@ use super::{
     Arc, BotsServiceState, BotsServices, DomainError, RuntimeActivityTracker, RuntimeHostConfig,
     RuntimeLifecycle, RuntimeStatePublisher, SqliteStore, SystemClock,
 };
-use sigo_bots::{OutsideAccess, OutsideError, OwnerMessages};
+use crate::state_publisher::notices::one_line;
+use sigo_bots::{
+    OutsideAccess, OutsideError, OutsideMessage, OutsideReply, Overheard, OwnerMessages,
+};
 use sigo_chat_apps::{
-    Admission, ChatApps, Error, GroupAccess, GroupHost, GroupRequest, GroupTurn, Host, Proposal,
-    Telegram,
+    Admission, Answer, App, ChatApps, Clients, DirectReply, Error, FailureCause, GroupAccess,
+    GroupHost, GroupReply, GroupRequest, GroupTurn, Host, Lark, Proposal, Question, QuestionKind,
+    QuestionState, Telegram, TurnFailure, Withdrawn,
 };
 use sigo_service_client::RuntimeRelay;
 use sigo_types::id::ConversationId;
@@ -34,6 +38,15 @@ impl Ports {
     }
 }
 
+/// Where an Outside conversation is, within the length that Bots takes for a source.
+fn source_label(title: &str, app: App) -> String {
+    format!(
+        "{} ({})",
+        title.chars().take(74).collect::<String>(),
+        app.label()
+    )
+}
+
 fn access(level: GroupAccess) -> OutsideAccess {
     match level {
         GroupAccess::AnswerOnly => OutsideAccess::AnswerOnly,
@@ -51,6 +64,17 @@ fn outside_error(error: OutsideError) -> Error {
             Error::ModelNotIsolated
         }
         OutsideError::Rejected(e) => Error::Bot(e.kind),
+    }
+}
+
+fn group_reply(reply: OutsideReply) -> GroupReply {
+    match reply {
+        OutsideReply::Undecided => GroupReply::Undecided,
+        OutsideReply::Replying => GroupReply::Replying,
+        OutsideReply::Replied(text) => GroupReply::Replied(text),
+        OutsideReply::Silent => GroupReply::Silent,
+        OutsideReply::Stopped => GroupReply::Stopped,
+        OutsideReply::Unfinished => GroupReply::Unfinished,
     }
 }
 
@@ -74,7 +98,7 @@ impl GroupHost for Ports {
                 .ok_or(Error::Missing)?
                 .name;
             let payload = serde_json::json!({
-                "title":"Telegram group", "prompt":format!("Allow {name} in {}?",request.name),
+                "title":format!("{} group", request.app.label()), "prompt":format!("Allow {name} in {}?",request.name),
                 "answerableOn":"trusted_device","allowFreeText":false,
                 "options":[{"key":"allow","label":"Allow"},{"key":"decline","label":"Decline"}]
             });
@@ -126,13 +150,18 @@ impl GroupHost for Ports {
         &'a self,
         bot: &'a BotId,
         card: &'a DecisionCardId,
+        because: Withdrawn,
         now: i64,
     ) -> BoxFuture<'a, Result<(), Error>> {
         Box::pin(async move {
             let bots = self.bots.as_ref().ok_or(Error::Missing)?;
+            let because = match because {
+                Withdrawn::Left => "The Bot left this group.",
+                Withdrawn::AddedByOwner => "You added the Bot to this group.",
+            };
             bots.turns
                 .turn_store()
-                .mark_decision_card_stale(bot, card, 1, "The Bot left this group.", now)
+                .mark_decision_card_stale(bot, card, 1, because, now)
                 .await
                 .map_err(|_| Error::Storage)?;
             bots.turns.emit_bots_updated().await;
@@ -184,17 +213,13 @@ impl GroupHost for Ports {
     fn open_thread<'a>(
         &'a self,
         bot: &'a BotId,
+        app: App,
         title: &'a str,
         level: GroupAccess,
     ) -> BoxFuture<'a, Result<ConversationId, Error>> {
         Box::pin(async move {
             self.messages()?
-                .open_outside(
-                    bot,
-                    title,
-                    &format!("{} (Telegram)", title.chars().take(74).collect::<String>()),
-                    access(level),
-                )
+                .open_outside(bot, title, &source_label(title, app), access(level))
                 .await
                 .map_err(outside_error)
         })
@@ -225,13 +250,25 @@ impl GroupHost for Ports {
 
     fn send_group<'a>(&'a self, turn: GroupTurn<'a>) -> BoxFuture<'a, Result<TurnId, Error>> {
         Box::pin(async move {
+            let overheard: Vec<_> = turn
+                .overheard
+                .iter()
+                .map(|line| Overheard {
+                    speaker: line.speaker.clone(),
+                    text: line.text.clone(),
+                })
+                .collect();
             self.messages()?
                 .send_outside(
                     turn.bot,
                     turn.conversation,
                     turn.operation,
-                    turn.speaker,
-                    turn.text,
+                    OutsideMessage {
+                        speaker: turn.speaker,
+                        text: turn.text,
+                        mentioned: turn.mentioned,
+                        overheard: &overheard,
+                    },
                 )
                 .await
                 .map_err(outside_error)
@@ -243,12 +280,14 @@ impl GroupHost for Ports {
         bot: &'a BotId,
         thread: &'a ConversationId,
         turn: &'a TurnId,
-    ) -> BoxFuture<'a, Result<Option<String>, Error>> {
+    ) -> BoxFuture<'a, Result<GroupReply, Error>> {
         Box::pin(async move {
-            self.messages()?
+            let reply = self
+                .messages()?
                 .outside_reply(bot, thread, turn)
                 .await
-                .map_err(|e| Error::Bot(e.kind))
+                .map_err(|e| Error::Bot(e.kind))?;
+            Ok(group_reply(reply))
         })
     }
 
@@ -290,14 +329,13 @@ impl GroupHost for Ports {
 }
 
 impl Host for Ports {
-    fn bot_exists<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, bool> {
+    fn bot_exists<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Result<bool, Error>> {
         Box::pin(async move {
             let Some(bots) = self.bots.as_ref() else {
-                return false;
+                return Ok(false);
             };
-            bots.summaries()
-                .await
-                .is_ok_and(|list| list.iter().any(|b| &b.id == bot))
+            let bots = bots.summaries().await?;
+            Ok(bots.iter().any(|b| &b.id == bot))
         })
     }
 
@@ -308,6 +346,7 @@ impl Host for Ports {
     fn send<'a>(
         &'a self,
         bot: &'a BotId,
+        app: App,
         operation: OperationId,
         text: &'a str,
         forwarded: bool,
@@ -325,43 +364,81 @@ impl Host for Ports {
                 (text, None)
             };
             messages
-                .send(bot.clone(), operation, "Telegram", body, quote)
+                .send(bot.clone(), operation, app.label(), body, quote)
                 .await
         })
     }
 
-    fn settled_reply<'a>(
+    fn direct_reply<'a>(
         &'a self,
         bot: &'a BotId,
         turn: &'a TurnId,
-    ) -> BoxFuture<'a, Result<Option<String>, DomainError>> {
+    ) -> BoxFuture<'a, Result<Option<DirectReply>, Error>> {
         Box::pin(async move {
-            let messages = self
-                .bots
-                .as_ref()
-                .ok_or_else(missing_bots)?
-                .turns
-                .owner_messages();
-            messages.settled_reply(bot, turn).await
+            let reply = self
+                .messages()?
+                .direct_reply(bot, turn)
+                .await
+                .map_err(|e| Error::Bot(e.kind))?;
+            Ok(reply.map(|reply| match reply {
+                sigo_bots::DirectReply::Working { step } => DirectReply::Working { step },
+                sigo_bots::DirectReply::Replied(text) => DirectReply::Replied(text),
+                sigo_bots::DirectReply::Stopped => DirectReply::Stopped,
+                sigo_bots::DirectReply::Failed(failure) => DirectReply::Failed(TurnFailure {
+                    cause: match failure.cause {
+                        sigo_bots::FailureCause::NoAnswer => FailureCause::NoAnswer,
+                        sigo_bots::FailureCause::ModelUnavailable => FailureCause::ModelUnavailable,
+                        sigo_bots::FailureCause::Interrupted => FailureCause::Interrupted,
+                    },
+                    card: failure.card,
+                }),
+            }))
         })
+    }
+
+    fn stop<'a>(&'a self, bot: &'a BotId, turn: &'a TurnId) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(async move {
+            self.messages()?
+                .stop(bot, turn)
+                .await
+                .map_err(|e| Error::Bot(e.kind))
+        })
+    }
+
+    fn failed_turn<'a>(
+        &'a self,
+        bot: &'a BotId,
+        card: &'a DecisionCardId,
+    ) -> BoxFuture<'a, Result<Option<TurnId>, Error>> {
+        Box::pin(async move {
+            self.messages()?
+                .failed_turn(bot, card)
+                .await
+                .map_err(|e| Error::Bot(e.kind))
+        })
+    }
+
+    fn bot_link<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Option<String>> {
+        Box::pin(sigo_service_client::bot_link(self.relay.as_ref(), bot))
     }
 
     fn answer<'a>(
         &'a self,
         bot: &'a BotId,
+        app: App,
         card: &'a DecisionCardId,
         version: u32,
         text: &'a str,
-    ) -> BoxFuture<'a, Result<bool, Error>> {
+    ) -> BoxFuture<'a, Result<Answer, Error>> {
         Box::pin(async move {
             let bots = self.bots.as_ref().ok_or(Error::Unavailable)?;
             let result = bots
                 .turns
                 .owner_messages()
-                .answer(bot.clone(), card.clone(), version, "Telegram", text)
+                .answer(bot.clone(), card.clone(), version, app.label(), text)
                 .await;
             match result {
-                Ok(()) => Ok(true),
+                Ok(turn) => Ok(Answer::Taken { turn }),
                 Err(error)
                     if matches!(
                         error.kind,
@@ -369,10 +446,55 @@ impl Host for Ports {
                             | sigo_types::error::ErrorKind::InvalidArgument
                     ) =>
                 {
-                    Ok(false)
+                    Ok(Answer::Declined)
                 }
                 Err(_) => Err(Error::Unavailable),
             }
+        })
+    }
+
+    fn question<'a>(
+        &'a self,
+        bot: &'a BotId,
+        card: &'a DecisionCardId,
+    ) -> BoxFuture<'a, Result<Option<Question>, Error>> {
+        Box::pin(async move {
+            let bots = self.bots.as_ref().ok_or(Error::Unavailable)?;
+            let store = bots.turns.turn_store();
+            let card = store.get_decision_card(card).await?;
+            let Some(card) = card.filter(|card| card.bot_id == *bot && card.kind == "question")
+            else {
+                return Ok(None);
+            };
+            let summaries = bots.summaries().await?;
+            let Some(bot) = summaries.into_iter().find(|summary| summary.id == *bot) else {
+                return Ok(None);
+            };
+            let field = |name: &str| {
+                let text = card.payload.get(name).and_then(serde_json::Value::as_str);
+                text.map(str::to_owned)
+            };
+            let (kind, asked) = if card.payload.get("proposal").is_some() {
+                (QuestionKind::ProposedTask, field("title"))
+            } else if card.takes_typing() {
+                let choices = card.choices().into_iter().map(str::to_owned).collect();
+                (QuestionKind::Typed { choices }, field("prompt"))
+            } else {
+                (QuestionKind::TrustedDevice, field("prompt"))
+            };
+            Ok(Some(Question {
+                bot: bot.name,
+                line: one_line(&asked.or_else(|| field("title"))),
+                version: card.version,
+                kind,
+                state: match card.status.as_str() {
+                    "pending" => QuestionState::Open,
+                    "answered" => card.answer_text().map_or(QuestionState::Closed, |text| {
+                        QuestionState::Answered(text.to_owned())
+                    }),
+                    _ => QuestionState::Closed,
+                },
+            }))
         })
     }
 
@@ -424,25 +546,30 @@ pub(super) async fn open(
         relay,
     };
     let telegram = Telegram::new().map_err(DomainError::from)?;
+    let lark = Lark::new().map_err(DomainError::from)?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     #[cfg(test)]
-    let (telegram, clock) = {
+    let (telegram, lark, clock) = {
         let mut telegram = telegram;
+        let mut lark = lark;
         let mut clock = clock;
         if let Some(client) = &lifecycle.telegram {
             telegram = client.clone();
+        }
+        if let Some(client) = &lifecycle.lark {
+            lark = client.clone();
         }
         if let Some(fake) = &lifecycle.clock {
             let fake = Arc::clone(fake);
             clock = fake;
         }
-        (telegram, clock)
+        (telegram, lark, clock)
     };
     ChatApps::open(
         sqlite,
         &config.state_dir,
         config.environment_id.to_string(),
-        telegram,
+        Clients { telegram, lark },
         clock,
         Arc::new(ports),
         sigo_chat_apps::Lifecycle {
@@ -458,8 +585,8 @@ pub(super) async fn open(
 pub(super) struct Migration(pub tokio::sync::watch::Sender<()>);
 
 impl sigo_bots::MigrationPort for Migration {
-    fn bundle_version(&self, data: &serde_json::Value) -> u32 {
-        if data.get("groups").is_some() { 9 } else { 8 }
+    fn bundle_version(&self) -> u32 {
+        sigo_chat_apps::migration::BUNDLE_VERSION
     }
 
     fn export(
@@ -467,9 +594,12 @@ impl sigo_bots::MigrationPort for Migration {
         conn: &rusqlite::Connection,
         bot: &BotId,
     ) -> Result<Option<serde_json::Value>, sigo_store::StoreError> {
-        sigo_chat_apps::migration::export(conn, bot)?
-            .map(|account| {
-                serde_json::to_value(account).map_err(|_| rusqlite::Error::InvalidQuery.into())
+        let reply = |conversation: &ConversationId, turn: &TurnId| {
+            OwnerMessages::read_outside_reply(conn, bot, conversation, turn).map(group_reply)
+        };
+        sigo_chat_apps::migration::export(conn, bot, &reply)?
+            .map(|accounts| {
+                serde_json::to_value(accounts).map_err(|_| rusqlite::Error::InvalidQuery.into())
             })
             .transpose()
     }
@@ -478,13 +608,14 @@ impl sigo_bots::MigrationPort for Migration {
         &self,
         conn: &rusqlite::Connection,
         bot: &BotId,
+        version: u32,
         data: Option<serde_json::Value>,
     ) -> Result<(), sigo_store::StoreError> {
-        let account = data
-            .map(serde_json::from_value)
+        let accounts = data
+            .map(|data| sigo_chat_apps::migration::ChatAccounts::read(version, data))
             .transpose()
             .map_err(|_| rusqlite::Error::InvalidQuery)?;
-        sigo_chat_apps::migration::import(conn, bot, account.as_ref())
+        sigo_chat_apps::migration::import(conn, bot, accounts.as_ref())
     }
 
     fn remove(

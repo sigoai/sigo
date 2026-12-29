@@ -1,179 +1,69 @@
 //! The Runtime owns the connections. Bots owns the turns.
+//!
+//! One core keeps accounts, pairing, admission, groups, threads and deliveries for every chat app
+//! (ADR-0119). The module of a chat app has its connection, its API calls, its parsing and its
+//! formatting, and `platform.rs` is where the two meet.
 
 #[cfg(feature = "test-support")]
 pub mod test_support;
 
-#[cfg(feature = "test-support")]
-use test_support::Boundary;
-
-mod format;
+mod account;
+mod backoff;
+mod error;
 mod groups;
-mod messages;
+mod host;
+mod http;
+mod ids;
+mod inbox;
+mod lark;
 pub mod migration;
 mod notices;
+mod outbox;
+mod platform;
 mod rpc;
+mod schema;
 mod store;
 mod telegram;
+mod working;
 
-pub use groups::{Admission, GroupAccess, GroupHost, GroupRequest, GroupTurn, Proposal};
-pub use notices::{DecisionNotice, NoticeSource};
+pub use account::App;
+pub use error::Error;
+pub use groups::Overheard;
+pub use host::{
+    Admission, Answer, DirectReply, FailureCause, GroupAccess, GroupHost, GroupReply, GroupRequest,
+    GroupTurn, Host, Proposal, TurnFailure, Withdrawn,
+};
+pub use lark::Lark;
+pub use notices::{
+    DecisionNotice, NoticeKind, NoticeSource, Question, QuestionKind, QuestionState,
+};
+pub use platform::Clients;
+pub use schema::schema_plan;
 pub use telegram::Telegram;
 
-use sigo_store::{Migration, SchemaPlan, SqliteStore};
-use sigo_types::{
-    BoxFuture,
-    error::{DomainError, ErrorKind},
-    id::{BotId, DecisionCardId, OperationId, TurnId},
-    secret::SecretString,
-    time::Clock,
-};
+use account::{Account, ConnectionState, Status};
+use error::Result;
+use ids::MessageId;
+use platform::{Credential, Platform, Setup, Verified};
+use sigo_store::SqliteStore;
+use sigo_types::{error::DomainError, id::BotId, time::Clock};
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
-use store::{Connection, Store};
+use store::{SavedAccount, Store};
 use tokio::{
-    sync::{Mutex, Notify, watch},
+    sync::{Mutex, Notify, RwLock, RwLockReadGuard, watch},
     task::JoinHandle,
+    time::Instant,
 };
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
-#[derive(Clone)]
-struct Account {
-    id: String,
-    bot: BotId,
-    name: String,
-    username: String,
-    paired: bool,
-    status: Status,
-}
-
-#[derive(Clone, Copy)]
-enum Status {
-    NotPaired,
-    Connected,
-    Connecting,
-    TokenNeeded,
-    TokenRejected,
-    UsedElsewhereWebhook,
-    UsedElsewherePolling,
-}
+/// How long a worker that stops waits for the answer to a send.
+const LAST_SEND: Duration = Duration::from_secs(2);
 
 struct PairingLink {
     url: String,
+    /// What the owner sends there, on a chat app whose link cannot carry it.
+    code: Option<String>,
     expires_at_ms: i64,
-}
-pub trait Host: GroupHost + Send + Sync {
-    fn bot_exists<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, bool>;
-    fn acquire_lease(&self) -> Box<dyn Send + Sync>;
-    fn changed(&self);
-    fn answer<'a>(
-        &'a self,
-        bot: &'a BotId,
-        card: &'a DecisionCardId,
-        version: u32,
-        text: &'a str,
-    ) -> BoxFuture<'a, Result<bool>>;
-    fn decision_link<'a>(
-        &'a self,
-        bot: &'a BotId,
-        card: &'a DecisionCardId,
-    ) -> BoxFuture<'a, Option<String>>;
-    fn send<'a>(
-        &'a self,
-        bot: &'a BotId,
-        operation: OperationId,
-        text: &'a str,
-        forwarded: bool,
-    ) -> BoxFuture<'a, std::result::Result<TurnId, DomainError>>;
-    fn settled_reply<'a>(
-        &'a self,
-        bot: &'a BotId,
-        turn: &'a TurnId,
-    ) -> BoxFuture<'a, std::result::Result<Option<String>, DomainError>>;
-}
-
-#[derive(Debug)]
-pub enum Error {
-    Storage,
-    Bot(ErrorKind),
-    Transport(&'static str),
-    Http(u16),
-    Unavailable,
-    RateLimited(Duration),
-    Migrated(i64),
-    MissingReply,
-    ModelNotIsolated,
-    Paused,
-    Rejected,
-    Conflict,
-    Duplicate,
-    Missing,
-}
-
-type Result<T> = std::result::Result<T, Error>;
-
-impl From<sigo_store::StoreError> for Error {
-    fn from(error: sigo_store::StoreError) -> Self {
-        if error.is_sqlite_busy() {
-            Self::Unavailable
-        } else {
-            Self::Storage
-        }
-    }
-}
-
-impl From<Error> for DomainError {
-    fn from(error: Error) -> Self {
-        let (kind, message) = match error {
-            Error::Storage => (
-                ErrorKind::Internal,
-                "Check the computer's chat account storage.",
-            ),
-            Error::Bot(kind) => (kind, "Check the Bot on this computer."),
-            Error::Transport(cause) => {
-                return Self::new(
-                    ErrorKind::Unavailable,
-                    "",
-                    "Telegram is unavailable. Try again.",
-                )
-                .with_detail("transport", cause);
-            }
-            Error::Http(status) => {
-                return Self::new(
-                    ErrorKind::Unavailable,
-                    "",
-                    "Telegram is unavailable. Try again.",
-                )
-                .with_detail("http_status", status.to_string());
-            }
-            Error::Unavailable
-            | Error::RateLimited(_)
-            | Error::Migrated(_)
-            | Error::MissingReply => (
-                ErrorKind::Unavailable,
-                "Telegram is unavailable. Try again.",
-            ),
-            Error::Paused | Error::ModelNotIsolated => (
-                ErrorKind::FailedPrecondition,
-                "Check the Bot's model and status.",
-            ),
-            Error::Conflict => (
-                ErrorKind::FailedPrecondition,
-                "Telegram is used elsewhere. Check Chat apps.",
-            ),
-            Error::Rejected => (
-                ErrorKind::InvalidArgument,
-                "Telegram rejected this token. Enter a token from BotFather.",
-            ),
-            Error::Duplicate => (
-                ErrorKind::AlreadyExists,
-                "Remove the existing Telegram account first.",
-            ),
-            Error::Missing => (
-                ErrorKind::FailedPrecondition,
-                "Check the Bot and its pairing status.",
-            ),
-        };
-        Self::new(kind, "", message)
-    }
 }
 
 pub struct Lifecycle {
@@ -184,18 +74,61 @@ pub struct Lifecycle {
 }
 
 struct Worker {
+    connection: Arc<Connection>,
     cancel: CancellationToken,
     task: JoinHandle<()>,
+}
+
+/// A running account: its saved row, opened with its credential.
+struct Connection {
+    id: String,
+    bot: BotId,
+    app: App,
+    platform: Platform,
+    /// The sealed credential. Work stops once the account has another one.
+    sealed: String,
+    /// When this computer began to work for the account.
+    since_ms: i64,
+    /// An event is stored for the Bot.
+    stored: Notify,
+    /// Something is there to deliver.
+    wake: Notify,
+    /// A turn has begun, of which something may have to show.
+    began: Notify,
+    /// Somebody pressed a button of a working card, or the chat app can be reached again.
+    news: Notify,
+    send_after: Mutex<Instant>,
+    /// Held from a send until it is recorded. A worker that stops lets those that began end, since
+    /// one without its record is sent again.
+    sending: RwLock<()>,
+}
+
+/// A message that the chat app took. Keep it until that is recorded.
+struct Delivered<'a> {
+    id: MessageId,
+    _sending: RwLockReadGuard<'a, ()>,
+}
+
+#[cfg(feature = "test-support")]
+impl Connection {
+    async fn pause(&self, boundary: test_support::Boundary) {
+        self.platform.checkpoints().pause(boundary).await;
+    }
 }
 
 struct Context {
     store: Store,
     groups: Mutex<()>,
-    telegram: Telegram,
+    overheard: groups::Buffer,
+    /// What the last check of each account found, as long as it is connected here.
+    setups: std::sync::Mutex<HashMap<String, Setup>>,
+    clients: Clients,
     clock: Arc<dyn Clock>,
     host: Arc<dyn Host>,
     notices: watch::Receiver<Vec<DecisionNotice>>,
     accounts_changed: watch::Receiver<()>,
+    /// Another account may have to take the notices now.
+    moved: watch::Sender<()>,
     tracker: TaskTracker,
     stop: CancellationToken,
 }
@@ -211,7 +144,7 @@ impl ChatApps {
         sqlite: SqliteStore,
         dir: &Path,
         environment: String,
-        telegram: Telegram,
+        clients: Clients,
         clock: Arc<dyn Clock>,
         host: Arc<dyn Host>,
         lifecycle: Lifecycle,
@@ -220,16 +153,20 @@ impl ChatApps {
         let context = Arc::new(Context {
             store,
             groups: Mutex::new(()),
-            telegram,
+            overheard: groups::Buffer::default(),
+            setups: std::sync::Mutex::default(),
+            clients,
             clock,
             host,
             notices: lifecycle.notices,
             accounts_changed: lifecycle.accounts_changed,
+            moved: watch::channel(()).0,
             tracker: lifecycle.tracker,
             stop: lifecycle.stop,
         });
         let mut workers = HashMap::new();
-        for connection in context.store.connections(context.clock.now().0).await? {
+        for saved in context.store.active(context.clock.now().0).await? {
+            let connection = context.connect(saved)?;
             workers.insert(connection.id.clone(), context.start(connection));
         }
         Ok(Self {
@@ -238,23 +175,50 @@ impl ChatApps {
         })
     }
 
-    async fn stop_worker(workers: &mut HashMap<String, Worker>, id: &str) -> Result<()> {
+    /// Returns the connection that the worker had.
+    async fn stop_worker(
+        &self,
+        workers: &mut HashMap<String, Worker>,
+        id: &str,
+    ) -> Result<Option<Arc<Connection>>> {
+        let mut connection = None;
         if let Some(worker) = workers.remove(id) {
             worker.cancel.cancel();
             worker.task.await.map_err(|_| Error::Storage)?;
+            connection = Some(worker.connection);
         }
-        Ok(())
+        self.context.keep_setup(id, None);
+        Ok(connection)
     }
 
-    async fn submit(&self, bot: BotId, token: SecretString) -> Result<Account> {
-        if !self.context.host.bot_exists(&bot).await {
+    async fn connect(&self, bot: BotId, credential: Credential) -> Result<Account> {
+        if !self.context.host.bot_exists(&bot).await? {
             return Err(Error::Missing);
         }
-        let identity = self.context.telegram.verify(&token).await?;
+        if let Some((app, account)) = credential.names() {
+            // A second connection of an app takes messages from the first.
+            self.context
+                .store
+                .may_connect(bot.clone(), app, account)
+                .await?;
+        }
+        let Verified {
+            identity,
+            secret,
+            socket,
+        } = credential.verify(&self.context.clients).await?;
+        let connects = identity.app().connects_unpaired();
         let mut workers = self.workers.lock().await;
-        let (account, connection) = self.context.store.save(bot, identity, token).await?;
-        Self::stop_worker(&mut workers, &account.id).await?;
-        if account.paired {
+        let (mut account, saved) = self.context.store.save(bot, identity, secret).await?;
+        self.stop_worker(&mut workers, &account.id).await?;
+        if account.paired || connects {
+            let connection = self.context.connect(saved)?;
+            if let Some(socket) = socket {
+                connection.platform.adopt(socket).await;
+                let state = ConnectionState::Connected;
+                self.context.set_state(&connection, state).await?;
+                account.status = Status::of(connection.app, true, state, account.paired);
+            }
             workers.insert(account.id.clone(), self.context.start(connection));
         }
         self.context.host.changed();
@@ -264,18 +228,23 @@ impl ChatApps {
     async fn use_here(&self, id: uuid::Uuid) -> Result<()> {
         let id = id.to_string();
         let mut workers = self.workers.lock().await;
-        let connection = self.context.store.webhook(id.clone()).await?;
-        if !self.context.host.bot_exists(&connection.bot).await {
+        let saved = self.context.store.stopped(id.clone()).await?;
+        let connection = self.context.connect(saved)?;
+        if !self.context.host.bot_exists(&connection.bot).await? {
             return Err(Error::Missing);
         }
-        Self::stop_worker(&mut workers, &id).await?;
-        if let Err(error) = self.context.clear_webhook(&connection).await {
+        self.stop_worker(&mut workers, &id).await?;
+        if let Err(error) = connection.platform.take_over().await {
             if matches!(error, Error::Rejected) {
-                self.context.set_state(&connection, "rejected").await?;
+                self.context
+                    .set_state(&connection, ConnectionState::Rejected)
+                    .await?;
             }
             return Err(error);
         }
-        self.context.set_state(&connection, "connecting").await?;
+        self.context
+            .set_state(&connection, ConnectionState::Connecting(None))
+            .await?;
         if !self
             .context
             .store
@@ -290,57 +259,158 @@ impl ChatApps {
     async fn link(&self, id: uuid::Uuid) -> Result<PairingLink> {
         let id = id.to_string();
         let mut workers = self.workers.lock().await;
-        let (link, connection) = self
+        let saved = self.context.store.unpaired(id.clone()).await?;
+        let connection = self.context.connect(saved)?;
+        let offer = connection.platform.pairing_offer()?;
+        let expires_at_ms = self
             .context
             .store
-            .link(id.clone(), self.context.clock.now().0)
+            .offer_pairing(&connection, offer.code.hash(), self.context.clock.now().0)
             .await?;
-        Self::stop_worker(&mut workers, &id).await?;
-        workers.insert(id, self.context.start(connection));
+        // The connection of an account that has one before it is paired serves every code.
+        let connected = connection.app.connects_unpaired()
+            && workers
+                .get(&id)
+                .is_some_and(|worker| !worker.task.is_finished());
+        if !connected {
+            self.stop_worker(&mut workers, &id).await?;
+            workers.insert(id, self.context.start(connection));
+        }
         self.context.host.changed();
-        Ok(link)
+        Ok(PairingLink {
+            url: offer.url,
+            code: offer.code.typed().map(str::to_owned),
+            expires_at_ms,
+        })
+    }
+
+    /// Reads the setup of an account again, if it is connected.
+    async fn check_account_setup(&self, id: uuid::Uuid) -> Result<Account> {
+        let id = id.to_string();
+        let connection = {
+            let workers = self.workers.lock().await;
+            let running = workers.get(&id).filter(|worker| !worker.task.is_finished());
+            running.map(|worker| Arc::clone(&worker.connection))
+        };
+        if let Some(connection) = connection {
+            self.context.check_setup(&connection).await?;
+        }
+        self.context.store.account(id).await
     }
 
     async fn remove(&self, id: uuid::Uuid) -> Result<()> {
         let id = id.to_string();
         let mut workers = self.workers.lock().await;
-        Self::stop_worker(&mut workers, &id).await?;
+        let connection = self.stop_worker(&mut workers, &id).await?;
         self.context.end_groups(&id).await?;
+        if let Some(connection) = connection {
+            // Nobody can change a card without the credential.
+            self.context.settle_cards(&connection).await;
+        }
         self.context.store.remove(id).await?;
+        self.context.moved.send_replace(());
         self.context.host.changed();
         Ok(())
     }
 }
 
 impl Context {
+    fn connect(&self, saved: SavedAccount) -> Result<Connection> {
+        let app = saved.identity.app();
+        let platform = Platform::open(&self.clients, &saved.identity, saved.credential)?;
+        Ok(Connection {
+            id: saved.id,
+            bot: saved.bot,
+            app,
+            platform,
+            sealed: saved.sealed,
+            since_ms: self.clock.now().0,
+            stored: Notify::new(),
+            wake: Notify::new(),
+            began: Notify::new(),
+            news: Notify::new(),
+            send_after: Mutex::new(Instant::now()),
+            sending: RwLock::new(()),
+        })
+    }
+
+    fn setup(&self, account: &str) -> Option<Setup> {
+        self.setups.lock().ok()?.get(account).cloned()
+    }
+
+    /// Whether this is other than before.
+    fn keep_setup(&self, account: &str, setup: Option<Setup>) -> bool {
+        let Ok(mut setups) = self.setups.lock() else {
+            return false;
+        };
+        match setup {
+            Some(setup) => {
+                setups.insert(account.to_owned(), setup.clone()).as_ref() != Some(&setup)
+            }
+            None => setups.remove(account).is_some(),
+        }
+    }
+
+    async fn check_setup(&self, connection: &Connection) -> Result<()> {
+        let (setup, name) = connection
+            .platform
+            .check_setup()
+            .await
+            .ok_or(Error::Missing)?;
+        // The account can be gone by now, or have another credential.
+        self.store.current(connection).await?;
+        let mut changed = self.keep_setup(&connection.id, Some(setup));
+        if let Some(name) = name {
+            self.store.rename_account(connection, name).await?;
+            changed = true;
+        }
+        if changed {
+            self.host.changed();
+        }
+        Ok(())
+    }
+
     fn start(self: &Arc<Self>, connection: Connection) -> Worker {
+        let connection = Arc::new(connection);
+        let running = Arc::clone(&connection);
         let context = Arc::clone(self);
         let cancel = self.stop.child_token();
         let stop = cancel.clone();
         let lease = self.host.acquire_lease();
         let task = self.tracker.spawn(async move {
             let _lease = lease;
+            let mut run = std::pin::pin!(context.run(&running));
             tokio::select! {
                 biased;
                 () = stop.cancelled() => {}
-                () = context.run(connection) => {}
+                () = &mut run => return,
+            }
+            // Whoever waits to write lets nobody else begin.
+            tokio::select! {
+                biased;
+                _ = running.sending.write() => {}
+                () = &mut run => {}
+                () = tokio::time::sleep(LAST_SEND) => {}
             }
         });
-        Worker { cancel, task }
+        Worker {
+            connection,
+            cancel,
+            task,
+        }
     }
 
-    async fn run(&self, connection: Connection) {
-        let wake = Notify::new();
-        let sender = self.deliver(&connection, &wake);
-        let polls = self.poll(&connection, &wake);
+    async fn run(&self, connection: &Connection) {
         let result = tokio::select! {
             biased;
-            result = self.watch_account(&connection) => result,
-            result = sender => result,
-            result = polls => result,
+            result = self.watch_account(connection) => result,
+            result = self.work(connection) => result,
+            result = self.deliver(connection) => result,
+            result = self.show_work(connection) => result,
+            result = connection.platform.receive(self, connection) => result,
         };
         if matches!(result, Err(Error::Rejected)) {
-            let _ = self.set_state(&connection, "rejected").await;
+            let _ = self.set_state(connection, ConnectionState::Rejected).await;
         }
         self.host.changed();
     }
@@ -352,7 +422,9 @@ impl Context {
             tokio::select! {
                 result = changed.changed() => if result.is_err() { return Ok(()); },
                 () = self.wait_for_expiry(deadline) => {
-                    if self.store.expire_pairing(connection, self.clock.now().0).await? {
+                    if self.store.expire_pairing(connection, self.clock.now().0).await?
+                        && !connection.app.connects_unpaired()
+                    {
                         return Ok(());
                     }
                 }
@@ -369,344 +441,23 @@ impl Context {
         }
     }
 
-    async fn clear_webhook(&self, connection: &Connection) -> Result<()> {
-        if self.telegram.has_webhook(&connection.token).await? {
-            self.telegram.delete_webhook(&connection.token).await?;
-        }
-        Ok(())
+    /// Whether the Bot was deleted, which ends the connection for good. When that cannot be read, the
+    /// connection goes on, and whoever asks finds out later.
+    async fn is_gone(&self, bot: &BotId) -> bool {
+        matches!(self.host.bot_exists(bot).await, Ok(false))
     }
 
-    async fn set_state(&self, connection: &Connection, state: &'static str) -> Result<()> {
+    async fn set_state(&self, connection: &Connection, state: ConnectionState) -> Result<()> {
         self.store.state(connection, state).await?;
+        self.moved.send_replace(());
+        if state == ConnectionState::Connected {
+            // What failed without a network can go now.
+            connection.news.notify_waiters();
+            connection.wake.notify_one();
+            connection.stored.notify_one();
+        }
         self.host.changed();
         Ok(())
-    }
-
-    async fn poll(&self, connection: &Connection, wake: &Notify) -> Result<()> {
-        let mut offset = None;
-        let mut state = "connecting";
-        let mut retry = Duration::from_secs(1);
-        self.set_state(connection, state).await?;
-        loop {
-            if !self.host.bot_exists(&connection.bot).await {
-                return Ok(());
-            }
-            let (next_state, delay) = match self.receive(connection, offset, wake).await {
-                Ok(next) => {
-                    offset = next;
-                    retry = Duration::from_secs(1);
-                    ("connected", Duration::ZERO)
-                }
-                Err(Error::Rejected) => return Err(Error::Rejected),
-                Err(Error::Conflict) => match self.telegram.has_webhook(&connection.token).await {
-                    Ok(true) => {
-                        self.set_state(connection, "webhook").await?;
-                        return Ok(());
-                    }
-                    Ok(false) => ("polling", retry),
-                    Err(Error::Rejected) => return Err(Error::Rejected),
-                    Err(Error::RateLimited(delay)) => ("connecting", delay),
-                    Err(_) => ("connecting", retry),
-                },
-                Err(Error::RateLimited(delay)) => ("connecting", delay),
-                Err(_) => ("connecting", retry),
-            };
-            if state != next_state {
-                self.set_state(connection, next_state).await?;
-                state = next_state;
-            }
-            if !delay.is_zero() {
-                tokio::time::sleep(delay).await;
-                retry = (retry * 2).min(Duration::from_secs(60));
-            }
-        }
-    }
-
-    async fn receive(
-        &self,
-        connection: &Connection,
-        offset: Option<i64>,
-        wake: &Notify,
-    ) -> Result<Option<i64>> {
-        self.store.current(connection).await?;
-        let updates = self.telegram.poll(&connection.token, offset).await?;
-        // Only this batch's last update determines the next acknowledgement. A week
-        // without updates can reset Telegram's sequence, so no high-water mark is stored.
-        let next = updates.last().and_then(|u| u.id.checked_add(1));
-        for update in updates {
-            self.store.current(connection).await?;
-            let now = self.clock.now().0;
-            let owner = self.store.owner(connection.id.clone()).await?;
-            if let Some(owner) = owner
-                && self.receive_group(connection, owner, &update, now).await?
-            {
-                wake.notify_one();
-                continue;
-            }
-            let Some(message) = update
-                .message
-                .and_then(|raw| messages::Inbound::direct(raw, now))
-            else {
-                continue;
-            };
-            let Some(owner) = owner else {
-                if let Some(hash) = message.pairing_hash()
-                    && self
-                        .store
-                        .pair(connection.id.clone(), hash, message.sender, now)
-                        .await?
-                {
-                    self.host.changed();
-                    wake.notify_one();
-                }
-                continue;
-            };
-            if message.sender != owner {
-                self.private_notice(connection, message.sender, now, "This Bot is private.")
-                    .await?;
-                continue;
-            }
-            if message.pairing_hash().is_some()
-                || self.store.seen(connection.id.clone(), update.id).await?
-            {
-                continue;
-            }
-            if self
-                .reply_to_notice(connection, update.id, &message)
-                .await?
-            {
-                continue;
-            }
-            // The Bot records this operation ID with the message itself, including when
-            // it steers an active turn. A crash before the receipt commits replays that turn.
-            let operation = format!("telegram:{}:{}", connection.id, update.id)
-                .parse()
-                .map_err(|_| Error::Storage)?;
-            let turn = match self
-                .host
-                .send(&connection.bot, operation, &message.text, message.forwarded)
-                .await
-            {
-                Ok(turn) => turn,
-                Err(error) if error.code == sigo_types::error::codes::BOT_PAUSED => {
-                    self.store.handled(connection.id.clone(), update.id).await?;
-                    self.private_notice(connection, owner, now, "This Bot is paused.")
-                        .await?;
-                    continue;
-                }
-                Err(error) if error.code == sigo_types::error::codes::MODEL_NOT_READY => {
-                    self.store.handled(connection.id.clone(), update.id).await?;
-                    self.private_notice(
-                        connection,
-                        owner,
-                        now,
-                        "This Bot needs a model. Check Models in Sigo and send your message again.",
-                    )
-                    .await?;
-                    continue;
-                }
-                Err(error) => return Err(Error::Bot(error.kind)),
-            };
-            #[cfg(feature = "test-support")]
-            self.telegram
-                .checkpoints
-                .pause(Boundary::BotCommitted)
-                .await;
-            self.store
-                .accepted(connection.id.clone(), update.id, turn)
-                .await?;
-            wake.notify_one();
-        }
-        Ok(next)
-    }
-    async fn send(&self, connection: &Connection, message: messages::Outbound<'_>) -> Result<i64> {
-        let mut send_after = connection.send_after.lock().await;
-        loop {
-            tokio::time::sleep_until(*send_after).await;
-            self.store.current(connection).await?;
-            match self.telegram.send(&connection.token, message).await {
-                Err(Error::RateLimited(delay)) => *send_after = tokio::time::Instant::now() + delay,
-                result => return result,
-            }
-        }
-    }
-
-    async fn private_notice(
-        &self,
-        connection: &Connection,
-        recipient: i64,
-        now: i64,
-        text: &str,
-    ) -> Result<()> {
-        if !self
-            .store
-            .allow_notice(connection.id.clone(), recipient, now)
-            .await?
-        {
-            return Ok(());
-        }
-        match self
-            .send(
-                connection,
-                messages::Outbound {
-                    reply: None,
-                    topic: None,
-                    recipient,
-                    text,
-                    entities: &[],
-                },
-            )
-            .await
-        {
-            Err(error @ (Error::Rejected | Error::Missing)) => Err(error),
-            // A private refusal is best effort, with one reservation per hour.
-            _ => Ok(()),
-        }
-    }
-
-    async fn deliver(&self, connection: &Connection, wake: &Notify) -> Result<()> {
-        let mut next_typing = tokio::time::Instant::now();
-        let mut notices = self.notices.clone();
-        let mut proposals = self.host.watch_proposals();
-        let mut check_notices = true;
-        loop {
-            if !self.host.bot_exists(&connection.bot).await {
-                return Ok(());
-            }
-            if check_notices || notices.has_changed().unwrap_or(false) {
-                check_notices = false;
-                let active = notices
-                    .borrow_and_update()
-                    .iter()
-                    .filter(|notice| notice.bot == connection.bot)
-                    .cloned()
-                    .collect::<Vec<_>>();
-                if let Err(error) = self.flush_notices(connection, active).await {
-                    check_notices = true;
-                    let delay = match error {
-                        Error::Rejected => return Err(Error::Rejected),
-                        _ => Duration::from_millis(500),
-                    };
-                    tokio::time::sleep(delay).await;
-                    continue;
-                }
-            }
-            match self.flush(connection, &mut next_typing).await {
-                Ok(false) => {
-                    next_typing = tokio::time::Instant::now();
-                    tokio::select! {
-                        () = wake.notified() => check_notices = true,
-                        () = async {
-                            if let Some(rx)=proposals.as_mut() {
-                                if rx.changed().await.is_err() { proposals=None; }
-                            } else {std::future::pending::<()>().await;}
-                        } => {},
-                        changed = notices.changed() => {
-                            if changed.is_err() {
-                                return Ok(());
-                            }
-                            check_notices = true;
-                        }
-                    }
-                }
-                Err(Error::Rejected) => return Err(Error::Rejected),
-                Ok(true) | Err(_) => tokio::time::sleep(Duration::from_millis(500)).await,
-            }
-        }
-    }
-
-    async fn flush(
-        &self,
-        connection: &Connection,
-        next_typing: &mut tokio::time::Instant,
-    ) -> Result<bool> {
-        let mut waiting = false;
-        let group_work = self.flush_groups(connection).await;
-        for pending in self.store.pending(connection.id.clone()).await? {
-            let turn = pending.turn;
-            let parts = if let Some(parts) = pending.parts {
-                parts
-            } else {
-                let text = if let Some(text) = pending.reply {
-                    text
-                } else {
-                    let Some(reply) = self
-                        .host
-                        .settled_reply(&connection.bot, &turn)
-                        .await
-                        .map_err(|_| Error::Storage)?
-                    else {
-                        waiting = true;
-                        continue;
-                    };
-                    reply
-                };
-                let parts = format::render(&text);
-                #[cfg(feature = "test-support")]
-                self.telegram
-                    .checkpoints
-                    .pause(Boundary::BeforeEnqueue)
-                    .await;
-                self.store
-                    .enqueue(connection.id.clone(), turn.clone(), &parts)
-                    .await?;
-                #[cfg(feature = "test-support")]
-                self.telegram.checkpoints.pause(Boundary::Enqueued).await;
-                parts
-            };
-            let recipient = self
-                .store
-                .owner(connection.id.clone())
-                .await?
-                .ok_or(Error::Missing)?;
-            for (index, part) in parts.iter().enumerate().skip(pending.next_part) {
-                self.send(
-                    connection,
-                    messages::Outbound {
-                        reply: None,
-                        topic: None,
-                        recipient,
-                        text: &part.text,
-                        entities: &part.entities,
-                    },
-                )
-                .await?;
-                #[cfg(feature = "test-support")]
-                self.telegram.checkpoints.pause(Boundary::Sent(index)).await;
-                self.store
-                    .confirm(
-                        connection.id.clone(),
-                        turn.clone(),
-                        index,
-                        index + 1 == parts.len(),
-                    )
-                    .await?;
-                #[cfg(feature = "test-support")]
-                self.telegram
-                    .checkpoints
-                    .pause(Boundary::Confirmed(index))
-                    .await;
-            }
-        }
-        if waiting && tokio::time::Instant::now() >= *next_typing {
-            let recipient = self
-                .store
-                .owner(connection.id.clone())
-                .await?
-                .ok_or(Error::Missing)?;
-            self.store.current(connection).await?;
-            *next_typing = tokio::time::Instant::now() + Duration::from_secs(4);
-            // A failed indicator must never hold up a completed reply.
-            if let Ok(Err(Error::RateLimited(delay))) = tokio::time::timeout(
-                Duration::from_secs(1),
-                self.telegram.typing(&connection.token, recipient),
-            )
-            .await
-            {
-                *next_typing = tokio::time::Instant::now() + delay;
-            }
-        }
-        Ok(waiting || group_work?)
     }
 }
 
@@ -714,55 +465,30 @@ impl Context {
 pub struct AccountPresence {
     pub id: String,
     pub bot: BotId,
+    pub app: App,
     pub paired_at_ms: Option<i64>,
-    pub pairing_expires_ms: Option<i64>,
-    pub active: bool,
+    pairing_expires_ms: Option<i64>,
+    active: bool,
+}
+
+impl AccountPresence {
+    /// Whether the account has a connection to keep, which takes a running Runtime.
+    pub fn needs_connection(&self, now_ms: i64) -> bool {
+        self.active
+            && (self.app.connects_unpaired()
+                || self.paired_at_ms.is_some()
+                || self
+                    .pairing_expires_ms
+                    .is_some_and(|expiry| expiry > now_ms))
+    }
 }
 
 pub async fn presence(
     sqlite: &SqliteStore,
 ) -> std::result::Result<Vec<AccountPresence>, sigo_store::StoreError> {
     sqlite.read_async(|db| {
-        let mut query = db.prepare("SELECT id, bot_id, paired_at_ms, pairing_expires_ms, token_envelope IS NOT NULL AND connection_state NOT IN ('rejected', 'webhook') FROM chatapp_accounts ORDER BY id")?;
-        Ok(query.query_map([], |row| Ok(AccountPresence { id: row.get(0)?, bot: sigo_store::row_id(row, 1)?, paired_at_ms: row.get(2)?, pairing_expires_ms: row.get(3)?, active: row.get(4)? }))?
+        let mut query = db.prepare("SELECT id, bot_id, paired_at_ms, pairing_expires_ms, credential_envelope IS NOT NULL AND connection_state IN ('connecting', 'connected'), app FROM chatapp_accounts ORDER BY id")?;
+        Ok(query.query_map([], |row| Ok(AccountPresence { id: row.get(0)?, bot: sigo_store::row_id(row, 1)?, paired_at_ms: row.get(2)?, pairing_expires_ms: row.get(3)?, active: row.get(4)?, app: App::read(row, 5)? }))?
             .collect::<rusqlite::Result<Vec<_>>>()?)
     }).await
-}
-
-pub fn schema_plan() -> SchemaPlan {
-    SchemaPlan {
-        namespace: "chat-apps",
-        migrations: &[
-            Migration {
-                version: 1,
-                name: "telegram_direct_chat",
-                sql: include_str!("schema.sql"),
-            },
-            Migration {
-                version: 2,
-                name: "telegram_reply_parts",
-                sql: include_str!("outbox.sql"),
-            },
-            Migration {
-                version: 3,
-                name: "telegram_decision_notices",
-                sql: include_str!("notices.sql"),
-            },
-            Migration {
-                version: 4,
-                name: "telegram_connection_state",
-                sql: include_str!("connection.sql"),
-            },
-            Migration {
-                version: 5,
-                name: "telegram_groups",
-                sql: include_str!("groups.sql"),
-            },
-            Migration {
-                version: 6,
-                name: "telegram_group_recovery",
-                sql: include_str!("group_recovery.sql"),
-            },
-        ],
-    }
 }

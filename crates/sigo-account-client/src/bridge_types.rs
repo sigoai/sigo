@@ -239,6 +239,11 @@ pub enum BridgeIncoming {
         action: Option<BridgeOwnerAccessAction>,
     },
     ReportWorkspaceInbox(WorkspaceInbox),
+    ReportUnsyncedChanges {
+        changes: u32,
+        sync_stopped: bool,
+    },
+    RequestDesktopUpdate,
     ReportExplainerSummary {
         request_id: Option<OperationId>,
         available: bool,
@@ -251,6 +256,23 @@ pub enum BridgeIncoming {
     Empty {
         request_id: Option<OperationId>,
     },
+}
+
+/// How far this copy of Sigo is on the way to its next version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeUpdatePhase {
+    /// Nothing is known or running.
+    Idle,
+    Checking,
+    Downloading,
+    Preparing,
+    Ready,
+    Restarting,
+    Failed,
+    /// The feed has no newer version.
+    UpToDate,
+    /// Updates are turned off on this computer.
+    Off,
 }
 
 /// Outgoing `NativeToWeb` push or reply encoded by Layer 3 and delivered to `WKWebView`.
@@ -291,6 +313,12 @@ pub enum BridgeOutgoing {
     },
     ToggleRightPanel {
         tab_id: TabId,
+    },
+    SyncDesktopUpdate {
+        phase: BridgeUpdatePhase,
+        /// Empty while no newer version is known.
+        version: String,
+        percent: u32,
     },
     SessionCleared {
         service_origin: String,

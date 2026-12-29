@@ -244,6 +244,9 @@ export const updaterSnapshotSchema = z.object({
   announce: z.boolean(),
   autoCheck: z.boolean(),
   disabled: z.boolean(),
+  unsyncedChanges: z.number(),
+  syncStopped: z.boolean(),
+  restartWaits: z.boolean(),
   menuLabel: z.string(),
   menuEnabled: z.boolean(),
 });

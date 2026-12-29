@@ -5,7 +5,7 @@
 
 mod alerts;
 pub(crate) mod conversion;
-mod notices;
+pub(crate) mod notices;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
@@ -290,11 +290,7 @@ impl RuntimeStatePublisher {
         let mut chat_demand = false;
         for account in accounts {
             if let Some(bot) = bots_by_id.get(&account.bot) {
-                chat_demand |= account.active
-                    && (account.paired_at_ms.is_some()
-                        || account
-                            .pairing_expires_ms
-                            .is_some_and(|expiry| expiry > now_ms));
+                chat_demand |= account.needs_connection(now_ms);
                 if let Some(alert) = alerts::pairing(&self.inner.environment_id, bot, account) {
                     push_alerts.push(alert);
                 }

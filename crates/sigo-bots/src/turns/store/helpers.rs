@@ -559,7 +559,7 @@ pub(crate) fn query_turn_by_id(
     conn.query_row(
         "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                 started_at, finished_at, steering_count, parked_card_id,
-                parked_call_id, prompt_text, updated_at, conversation_id
+                parked_call_id, prompt_text, updated_at, conversation_id, reply
          FROM bot_turns WHERE id = ?1",
         params![turn_id.as_str()],
         map_turn_row,
@@ -576,7 +576,7 @@ pub(crate) fn query_turn_by_op(
     conn.query_row(
         "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                 started_at, finished_at, steering_count, parked_card_id,
-                parked_call_id, prompt_text, updated_at, conversation_id
+                parked_call_id, prompt_text, updated_at, conversation_id, reply
          FROM bot_turns WHERE conversation_id = ?1 AND operation_id = ?2",
         params![conversation_id.as_str(), op_id.as_str()],
         map_turn_row,
@@ -684,6 +684,7 @@ pub(crate) fn map_turn_row(row: &Row<'_>) -> rusqlite::Result<TurnRecord> {
         parked_call_id: row_optional_id(row, 11)?,
         prompt_text: row.get(12)?,
         updated_at: row.get(13)?,
+        reply: row.get(15)?,
     })
 }
 

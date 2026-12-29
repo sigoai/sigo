@@ -22,12 +22,14 @@ import { modelNeededCardEntries } from "./entries/model-needed-card.tsx";
 import { modelsPageEntries } from "./entries/models-page.tsx";
 import { overlayEntries } from "./entries/overlays.tsx";
 import { patternEntries } from "./entries/patterns.tsx";
+import { qrCodeEntries } from "./entries/qr-code.tsx";
 import { reviewCardEntries } from "./entries/review-card.tsx";
 import { statusPickerEntries } from "./entries/status-picker.tsx";
 import { subTaskEntries } from "./entries/sub-tasks.tsx";
 import { taskActivityEntries } from "./entries/task-activity.tsx";
 import { taskListViewEntries } from "./entries/task-list-views.tsx";
 import { workspaceShareEntries } from "./entries/workspace-share.tsx";
+import { workspaceSyncStoppedEntries } from "./entries/workspace-sync-stopped.tsx";
 import type { GalleryEntry } from "./entry.ts";
 
 // Merge all groups into the full registry: every id in catalog must have exactly one page; missing pages fail tsc here.
@@ -53,6 +55,7 @@ export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...modelsPageEntries,
   ...overlayEntries,
   ...patternEntries,
+  ...qrCodeEntries,
   ...reviewCardEntries,
   ...agentRequestEntries,
   ...connectorCardEntries,
@@ -60,5 +63,6 @@ export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...subTaskEntries,
   ...taskActivityEntries,
   ...taskListViewEntries,
+  ...workspaceSyncStoppedEntries,
   ...workspaceShareEntries,
 };

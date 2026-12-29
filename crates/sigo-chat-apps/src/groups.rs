@@ -1,21 +1,27 @@
 mod delivery;
-mod inbound;
+mod overheard;
 mod store;
 
-use crate::{Context, Error, Result, store::Connection, telegram::Update};
-use inbound::{Change, Inbound};
+pub(crate) use delivery::{Held, UNFINISHED};
+pub(crate) use overheard::Buffer;
+pub use overheard::Overheard;
+use overheard::{Line, Taken};
+
+use crate::{
+    Admission, App, Connection, Context, Error, GroupAccess, GroupRequest, GroupTurn, Result,
+    Withdrawn,
+    ids::{ChatId, EventId, MessageId, PersonId, ThreadId},
+    inbox::{
+        Addressee, GroupMessage, PAUSED, TOO_LONG, Verdict, Work, group_is_fresh, operation, quote,
+    },
+    platform::{Outbound, SendKey},
+};
+use serde::{Deserialize, Serialize};
 use sigo_types::{
-    BoxFuture,
-    id::{BotId, ConversationId, DecisionCardId, OperationId, TurnId},
+    error::ErrorKind,
+    id::{BotId, ConversationId, DecisionCardId},
 };
 use store::{Group, State};
-use uuid::Uuid;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GroupAccess {
-    AnswerOnly,
-    Read,
-}
 
 pub(super) struct AllowedGroup {
     pub id: String,
@@ -24,306 +30,482 @@ pub(super) struct AllowedGroup {
     pub change_model: bool,
 }
 
-pub enum Admission {
-    Pending,
-    Granted,
-    Declined,
-}
-
-pub struct GroupRequest<'a> {
-    pub bot: &'a BotId,
-    pub group: &'a str,
-    pub name: &'a str,
-}
-
-pub struct GroupTurn<'a> {
-    pub bot: &'a BotId,
-    pub conversation: &'a ConversationId,
-    pub operation: OperationId,
-    pub speaker: &'a str,
-    pub text: &'a str,
-}
-
-pub struct Proposal {
-    pub id: String,
-    pub turn: TurnId,
-    pub text: String,
-}
-
-pub trait GroupHost {
-    fn watch_proposals(&self) -> Option<tokio::sync::watch::Receiver<()>>;
-    fn ask<'a>(&'a self, request: GroupRequest<'a>) -> BoxFuture<'a, Result<DecisionCardId>>;
-    fn admission<'a>(
-        &'a self,
-        bot: &'a BotId,
-        card: &'a DecisionCardId,
-    ) -> BoxFuture<'a, Result<Admission>>;
-    fn cancel_question<'a>(
-        &'a self,
-        bot: &'a BotId,
-        card: &'a DecisionCardId,
-        now: i64,
-    ) -> BoxFuture<'a, Result<()>>;
-    fn recover_turn<'a>(
-        &'a self,
-        bot: &'a BotId,
-        thread: &'a ConversationId,
-        op: &'a OperationId,
-    ) -> BoxFuture<'a, Result<Option<TurnId>>>;
-    fn can_open<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Result<()>>;
-    fn isolated<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, bool>;
-    fn open_thread<'a>(
-        &'a self,
-        bot: &'a BotId,
-        title: &'a str,
-        access: GroupAccess,
-    ) -> BoxFuture<'a, Result<ConversationId>>;
-    fn set_access(
-        &self,
-        tx: &rusqlite::Transaction<'_>,
-        bot: &BotId,
-        thread: &ConversationId,
-        access: GroupAccess,
-    ) -> Result<()>;
-    fn end_thread<'a>(
-        &'a self,
-        bot: &'a BotId,
-        thread: &'a ConversationId,
-    ) -> BoxFuture<'a, Result<()>>;
-    fn send_group<'a>(&'a self, turn: GroupTurn<'a>) -> BoxFuture<'a, Result<TurnId>>;
-    fn group_reply<'a>(
-        &'a self,
-        bot: &'a BotId,
-        thread: &'a ConversationId,
-        turn: &'a TurnId,
-    ) -> BoxFuture<'a, Result<Option<String>>>;
-    fn proposals<'a>(
-        &'a self,
-        bot: &'a BotId,
-        thread: &'a ConversationId,
-    ) -> BoxFuture<'a, Result<Vec<Proposal>>>;
-    fn confirm_proposal<'a>(
-        &'a self,
-        bot: &'a BotId,
-        thread: &'a ConversationId,
-        id: &'a str,
-    ) -> BoxFuture<'a, Result<()>>;
-}
-
-const TURNS_PER_HOUR: u32 = 20;
+/// Turns that end in silence count too.
+const TURNS_PER_HOUR: u32 = 60;
 const HOUR: i64 = 3_600_000;
 
-#[derive(Clone, Copy)]
-enum Refusal {
+/// Why somebody who spoke to the Bot in a group gets no answer. It is saved until it was said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Refusal {
     OwnerRequired,
     HourlyLimit,
     Model,
     Paused,
+    TooLong,
 }
 
 impl Refusal {
     fn text(self) -> &'static str {
         match self {
-            Self::OwnerRequired => "My owner needs to allow this group in Sigo.",
+            Self::OwnerRequired => {
+                "My owner has to allow this group in Sigo before I can answer here."
+            }
             Self::HourlyLimit => "This group has reached its hourly limit. Try again later.",
             Self::Model => "I cannot answer here with my current model.",
-            Self::Paused => "This Bot is paused.",
+            Self::Paused => PAUSED,
+            Self::TooLong => TOO_LONG,
         }
     }
 }
 
-#[derive(PartialEq, Debug)]
-enum Action {
-    Answer,
-    Refuse,
-    Limited,
-    Ignore,
-}
-
-fn admit(group: &Group, now: i64) -> Action {
-    if group.state != State::Allowed {
-        return if group.warned {
-            Action::Ignore
-        } else {
-            Action::Refuse
-        };
+impl Group {
+    /// Whether the owner still has to be asked, or was asked and no longer has to answer.
+    fn has_question_to_settle(&self) -> bool {
+        match self.state {
+            State::Pending => self.question.is_none(),
+            State::Allowed => self.question.is_some(),
+            State::Blocked => false,
+        }
     }
-    if group.turns >= TURNS_PER_HOUR {
-        return if group
-            .limited_at
-            .is_some_and(|at| at > now.saturating_sub(HOUR))
-        {
-            Action::Ignore
-        } else {
-            Action::Limited
-        };
+
+    fn said_within_the_hour(at: Option<i64>, now: i64) -> bool {
+        at.is_some_and(|at| at > now.saturating_sub(HOUR))
     }
-    Action::Answer
 }
 
-fn operation(account: &str, id: i64) -> Result<OperationId> {
-    format!("telegram:{account}:{id}")
-        .parse()
-        .map_err(|_| Error::Storage)
+/// A stored message that the Bot is to answer.
+#[derive(Clone, Copy)]
+pub(crate) struct Asked<'a> {
+    pub message: &'a GroupMessage,
+    pub from: &'a PersonId,
+    /// Whether it was surely for the Bot.
+    pub mentioned: bool,
 }
 
+/// Where a message was written, and the message itself.
+pub(crate) type Place<'a> = (&'a ChatId, Option<&'a ThreadId>, &'a MessageId);
+
+/// A name that somebody else chose, made fit to show.
+fn label(value: &str) -> Option<String> {
+    let label = value
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '\u{2066}'..='\u{2069}'))
+        .take(80)
+        .collect::<String>();
+    (!label.trim().is_empty()).then_some(label)
+}
+
+fn group_name(app: App, name: Option<&str>) -> String {
+    name.and_then(label)
+        .unwrap_or_else(|| format!("{} group", app.label()))
+}
+
+/// What happens before an event is confirmed to the chat app. Nothing here waits for the lock of the
+/// groups, because it is held while a turn starts and while a message is sent. Each change is one
+/// guarded statement instead.
 impl Context {
-    pub(super) async fn receive_group(
+    pub(super) async fn join_group(
         &self,
         connection: &Connection,
-        owner: i64,
-        update: &Update,
+        chat: &ChatId,
+        name: Option<&str>,
+        by_owner: bool,
         now: i64,
-    ) -> Result<bool> {
-        let id = update.id;
-        if let Some(member) = &update.my_chat_member {
-            let Some(change) = inbound::membership(member.clone(), connection.telegram_id, owner)
-            else {
-                return Ok(true);
-            };
-            let _guard = self.groups.lock().await;
-            if self.store.seen(connection.id.clone(), id).await? {
-                return Ok(true);
-            }
-            match change {
-                Change::Added { chat, by_owner } => {
-                    let state = if by_owner {
-                        State::Allowed
-                    } else {
-                        State::Pending
-                    };
-                    let group = self.store.join(&connection.id, &chat, state, now).await?;
-                    if group.state == State::Pending && group.question.is_none() {
-                        let card = self
-                            .host
-                            .ask(GroupRequest {
-                                bot: &connection.bot,
-                                group: &group.id,
-                                name: &group.name,
-                            })
-                            .await?;
-                        self.store.question(&group.id, card).await?;
-                    }
-                }
-                Change::Left(chat) => {
-                    if let Some(group) = self.store.group(&connection.id, chat, now).await? {
-                        self.revoke(&connection.bot, &group.id).await?;
-                    }
-                }
-            }
-            self.store.handled(connection.id.clone(), id).await?;
-            self.host.changed();
-            return Ok(true);
-        }
-        let Some(raw) = &update.message else {
-            return Ok(false);
+    ) -> Result<Verdict> {
+        let state = if by_owner {
+            State::Allowed
+        } else {
+            State::Pending
         };
-        if let Some((old, new)) = inbound::migration(raw) {
-            let _guard = self.groups.lock().await;
-            self.store.migrate(&connection.id, old, new).await?;
-            return Ok(true);
+        let name = group_name(connection.app, name);
+        let group = self
+            .store
+            .join(&connection.id, chat, name, state, now)
+            .await?;
+        self.host.changed();
+        Ok(if group.has_question_to_settle() {
+            Verdict::work(Work::AskOwner { group: group.id })
+        } else {
+            Verdict::Receipt
+        })
+    }
+
+    /// The chat app gave a group another id. Its access, threads and queued replies stay.
+    pub(super) async fn readdress_group(
+        &self,
+        connection: &Connection,
+        from: &ChatId,
+        to: &ChatId,
+    ) -> Result<()> {
+        self.store.readdress_group(&connection.id, from, to).await
+    }
+
+    /// Only what is for the Bot is kept, and only in an allowed group. Another group is told once whom
+    /// to ask. Nobody may have said that the Bot is in it, so its first mention asks the owner too.
+    pub(super) async fn admit_group(
+        &self,
+        connection: &Connection,
+        from: &PersonId,
+        to: Addressee,
+        message: GroupMessage,
+        now: i64,
+    ) -> Result<Verdict> {
+        if to != Addressee::Bot {
+            return self.follow_thread(connection, from, to, message).await;
         }
-        if raw
-            .pointer("/chat/type")
-            .and_then(serde_json::Value::as_str)
-            == Some("private")
+        let mut group =
+            if let Some(group) = self.store.group(&connection.id, &message.chat, now).await? {
+                group
+            } else {
+                let name = group_name(connection.app, message.name.as_deref());
+                self.store
+                    .join(&connection.id, &message.chat, name, State::Pending, now)
+                    .await?
+            };
+        if let Some(name) = message.name.as_deref() {
+            self.rename_group(connection, &mut group, name).await?;
+        }
+        self.refresh_admission(&connection.bot, &mut group).await?;
+        Ok(if group.state == State::Allowed {
+            // Saved before the message is, so that what follows it at once is admitted too.
+            if let Some(thread) = &message.thread {
+                self.store.take_part(&group.id, thread, from).await?;
+            }
+            Verdict::work(Work::Group {
+                group: group.id,
+                message,
+                from: from.clone(),
+                mentioned: true,
+            })
+        } else if group.warned {
+            Verdict::Receipt
+        } else {
+            Verdict::work(Work::NotAllowed {
+                group: group.id,
+                chat: message.chat,
+                thread: message.thread,
+                message: message.message,
+                sent_at_ms: message.sent_at_ms,
+            })
+        })
+    }
+
+    /// A message that does not mention the Bot. Whoever has mentioned it in this thread may go on
+    /// there. The rest of the thread is remembered for the next turn, and everything else is dropped.
+    async fn follow_thread(
+        &self,
+        connection: &Connection,
+        from: &PersonId,
+        to: Addressee,
+        message: GroupMessage,
+    ) -> Result<Verdict> {
+        let Some(thread) = &message.thread else {
+            return Ok(Verdict::Nothing);
+        };
+        let Some(joined) = self
+            .store
+            .joined_thread(&connection.id, &message.chat, thread, from)
+            .await?
+        else {
+            return Ok(Verdict::Nothing);
+        };
+        if joined.takes_part && to == Addressee::Nobody {
+            return Ok(Verdict::work(Work::Group {
+                group: joined.group,
+                message,
+                from: from.clone(),
+                mentioned: false,
+            }));
+        }
+        let line = Line {
+            from: from.clone(),
+            text: message.prompt(),
+            id: message.message,
+            speaker: message.speaker,
+        };
+        self.overheard.hear(joined.group, thread.clone(), line);
+        Ok(Verdict::Nothing)
+    }
+
+    async fn rename_group(
+        &self,
+        connection: &Connection,
+        group: &mut Group,
+        name: &str,
+    ) -> Result<()> {
+        let name = group_name(connection.app, Some(name));
+        if name != group.name {
+            self.store.rename(&group.id, &name).await?;
+            group.name = name;
+            self.host.changed();
+        }
+        Ok(())
+    }
+}
+
+/// What the chat app has to be asked for, because its messages do not say it.
+impl Context {
+    async fn learn_name(&self, connection: &Connection, group: &mut Group) -> Result<()> {
+        match connection.platform.group_name(&group.chat).await {
+            Some(name) => self.rename_group(connection, group, &name).await,
+            None => Ok(()),
+        }
+    }
+
+    async fn speaker(
+        &self,
+        connection: &Connection,
+        chat: &ChatId,
+        from: &PersonId,
+        said: Option<&str>,
+    ) -> String {
+        if let Some(name) = said.and_then(label) {
+            return name;
+        }
+        let known = connection.platform.person_name(chat, from).await;
+        known
+            .as_deref()
+            .and_then(label)
+            .unwrap_or_else(|| format!("{} member", connection.app.label()))
+    }
+
+    async fn overheard(
+        &self,
+        connection: &Connection,
+        chat: &ChatId,
+        taken: &Taken,
+    ) -> Vec<Overheard> {
+        let mut heard = Vec::new();
+        for line in taken.lines() {
+            let said = line.speaker.as_deref();
+            heard.push(Overheard {
+                speaker: self.speaker(connection, chat, &line.from, said).await,
+                text: line.text.clone(),
+            });
+        }
+        heard
+    }
+
+    /// The words of a message for the model. A conversation that begins has nothing of what was
+    /// said before, so the message that it answers goes along.
+    async fn prompt(
+        &self,
+        connection: &Connection,
+        message: &GroupMessage,
+        begins: bool,
+    ) -> String {
+        let mut prompt = message.prompt();
+        if begins
+            && let Some(quotes) = &message.quotes
+            && let Some(words) = connection.platform.words_of(&message.chat, quotes).await
         {
-            return Ok(false);
+            quote(&mut prompt, &words);
         }
+        prompt
+    }
+}
+
+/// What the stored events of a group ask for, under the lock of the groups.
+impl Context {
+    pub(super) async fn ask_owner(
+        &self,
+        connection: &Connection,
+        event: &EventId,
+        group: &str,
+        now: i64,
+    ) -> Result<()> {
         let _guard = self.groups.lock().await;
-        if self.store.seen(connection.id.clone(), id).await? {
-            return Ok(true);
+        if let Some(mut group) = self.store.group_by_id(group, now).await? {
+            self.settle_question(connection, &mut group, now).await?;
         }
-        if let Some(pending) = self.store.inflight(&connection.id, id).await? {
-            let op = operation(&connection.id, id)?;
+        self.store.finish(&connection.id, event).await?;
+        self.host.changed();
+        Ok(())
+    }
+
+    /// Asks the owner about a group that waits for them, or takes back what is no longer a question.
+    async fn settle_question(
+        &self,
+        connection: &Connection,
+        group: &mut Group,
+        now: i64,
+    ) -> Result<()> {
+        if !group.has_question_to_settle() {
+            return Ok(());
+        }
+        let bot = &connection.bot;
+        if let Some(card) = &group.question {
+            let because = Withdrawn::AddedByOwner;
+            self.host.cancel_question(bot, card, because, now).await?;
+            return self.store.forget_question(&group.id).await;
+        }
+        self.learn_name(connection, group).await?;
+        let card = self
+            .host
+            .ask(GroupRequest {
+                bot,
+                app: connection.app,
+                group: &group.id,
+                name: &group.name,
+            })
+            .await?;
+        if !self.store.question(&group.id, card.clone()).await? {
+            let now_allowed = self.store.group_by_id(&group.id, now).await?;
+            let because = match now_allowed.map(|group| group.state) {
+                Some(State::Allowed) => Withdrawn::AddedByOwner,
+                _ => Withdrawn::Left,
+            };
+            self.host.cancel_question(bot, &card, because, now).await?;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn answer_not_allowed(
+        &self,
+        connection: &Connection,
+        event: &EventId,
+        group: &str,
+        place: Place<'_>,
+        fresh: bool,
+        now: i64,
+    ) -> Result<()> {
+        let _guard = self.groups.lock().await;
+        let mut group = self.store.group_by_id(group, now).await?;
+        if let Some(group) = &mut group {
+            self.settle_question(connection, group, now).await?;
+        }
+        match group {
+            Some(group) if fresh && group.state != State::Allowed && !group.warned => {
+                let because = Refusal::OwnerRequired;
+                self.refuse(connection, event, &group.id, place, because, now)
+                    .await
+            }
+            _ => self.store.finish(&connection.id, event).await,
+        }
+    }
+
+    pub(super) async fn answer_group(
+        &self,
+        connection: &Connection,
+        event: &EventId,
+        group: &str,
+        asked: Asked<'_>,
+        now: i64,
+    ) -> Result<()> {
+        let Asked {
+            message,
+            from,
+            mentioned,
+        } = asked;
+        let _guard = self.groups.lock().await;
+        // A turn that began before a crash is found again, however old its message is by now.
+        let mut opened = None;
+        if let Some(pending) = self.store.inflight(&connection.id, event).await? {
+            let op = operation(connection, event)?;
             if let Some(turn) = self
                 .host
                 .recover_turn(&connection.bot, &pending.thread, &op)
                 .await?
             {
-                self.store
-                    .accept_group(&connection.id, id, &turn, pending)
-                    .await?;
-                return Ok(true);
+                return self
+                    .store
+                    .accept_group(&connection.id, event, &turn, from, pending)
+                    .await;
             }
-            self.store.abandon(&connection.id, id).await?;
+            self.store.abandon(&connection.id, event).await?;
+            opened = Some(pending.thread);
         }
-        let Some(message) = inbound::normalize(
-            raw.clone(),
-            connection.telegram_id,
-            &connection.username,
-            now,
-        ) else {
-            return Ok(true);
-        };
-        let mut group = match self
-            .store
-            .group(&connection.id, message.chat.id, now)
-            .await?
-        {
-            Some(group) => group,
-            None => {
-                self.store
-                    .join(&connection.id, &message.chat, State::Blocked, now)
-                    .await?
+        // The owner may have removed the group since the message was stored.
+        let mut group = match self.store.group_by_id(group, now).await? {
+            Some(group)
+                if group.state == State::Allowed && group_is_fresh(message.sent_at_ms, now) =>
+            {
+                group
             }
+            _ => return self.store.finish(&connection.id, event).await,
         };
-        if let Some(title) = &message.chat.title {
-            let name = inbound::label(title, "Telegram group");
-            if name != group.name {
-                self.store.rename(&group.id, &name).await?;
-                group.name = name;
-                self.host.changed();
-            }
-        }
-        self.refresh_admission(&connection.bot, &mut group).await?;
-        let action = admit(&group, now);
-        let notice = match action {
-            Action::Ignore => None,
-            Action::Refuse => Some(Refusal::OwnerRequired),
-            Action::Limited => Some(Refusal::HourlyLimit),
-            Action::Answer => match self
-                .answer_group(connection, &group, &message, id, now)
+        self.learn_name(connection, &mut group).await?;
+        let refusal = if group.turns >= TURNS_PER_HOUR {
+            (!Group::said_within_the_hour(group.limited_at, now)).then_some(Refusal::HourlyLimit)
+        } else {
+            match self
+                .start_group_turn(connection, &group, opened, asked, event, now)
                 .await
             {
-                Ok(()) => return Ok(true),
-                Err(Error::ModelNotIsolated) if group.model_blocked => None,
-                Err(Error::ModelNotIsolated) => Some(Refusal::Model),
-                Err(Error::Paused)
-                    if group
-                        .paused_at
-                        .is_some_and(|at| at > now.saturating_sub(HOUR)) =>
-                {
-                    None
+                Ok(()) => return Ok(()),
+                Err(Error::ModelNotIsolated) => (!group.model_blocked).then_some(Refusal::Model),
+                Err(Error::Paused) => {
+                    (!Group::said_within_the_hour(group.paused_at, now)).then_some(Refusal::Paused)
                 }
-                Err(Error::Paused) => Some(Refusal::Paused),
+                // The Bot will never take it, so trying again would hold up the group.
+                Err(Error::Bot(ErrorKind::InvalidArgument)) => Some(Refusal::TooLong),
                 Err(error) => return Err(error),
-            },
+            }
+        };
+        // Nobody may have asked the Bot anything, so it does not say why it is silent.
+        let Some(refusal) = refusal.filter(|_| mentioned) else {
+            self.store.abandon(&connection.id, event).await?;
+            return self.store.finish(&connection.id, event).await;
+        };
+        let place = (&message.chat, message.thread.as_ref(), &message.message);
+        self.refuse(connection, event, &group.id, place, refusal, now)
+            .await
+    }
+
+    /// Leaves the event with only its reason to say, which [`Self::explain`] then does.
+    async fn refuse(
+        &self,
+        connection: &Connection,
+        event: &EventId,
+        group: &str,
+        (chat, thread, message): Place<'_>,
+        because: Refusal,
+        now: i64,
+    ) -> Result<()> {
+        let line = Work::NoAnswer {
+            group: group.to_owned(),
+            chat: chat.clone(),
+            thread: thread.cloned(),
+            message: message.clone(),
+            because,
         };
         self.store
-            .finish_refusal(&connection.id, id, &group.id, notice, now)
+            .refuse(&connection.id, event, group, because, line, now)
             .await?;
-        let Some(notice) = notice else {
-            return Ok(true);
-        };
         self.host.changed();
-        let result = self
-            .group_send(
-                connection,
-                message.chat.id,
-                message.topic,
-                Some(message.message),
-                notice.text(),
-                &[],
-            )
-            .await;
-        if matches!(
-            result,
-            Err(Error::Rejected | Error::Missing | Error::Storage)
-        ) {
-            result?;
+        connection.stored.notify_one();
+        Ok(())
+    }
+
+    /// Says why there is no answer, unless that is no longer so.
+    pub(super) async fn explain(
+        &self,
+        connection: &Connection,
+        event: &EventId,
+        group: &str,
+        (chat, thread, message): Place<'_>,
+        because: Refusal,
+        now: i64,
+    ) -> Result<()> {
+        let _guard = self.groups.lock().await;
+        let group = self.store.group_by_id(group, now).await?;
+        let holds = group.is_some_and(|group| {
+            (group.state == State::Allowed) != (because == Refusal::OwnerRequired)
+        });
+        if holds {
+            let part = connection.platform.plain(because.text());
+            let line = Outbound {
+                chat,
+                thread,
+                reply: Some(message),
+                part: &part,
+                key: &SendKey::line(event),
+            };
+            let _sent = self.group_send(connection, line).await?;
         }
-        Ok(true)
+        self.store.finish(&connection.id, event).await
     }
 
     async fn refresh_admission(&self, bot: &BotId, group: &mut Group) -> Result<()> {
@@ -342,50 +524,88 @@ impl Context {
         Ok(())
     }
 
-    async fn answer_group(
+    async fn start_group_turn(
         &self,
         connection: &Connection,
         group: &Group,
-        message: &Inbound,
-        id: i64,
+        opened: Option<ConversationId>,
+        Asked {
+            message,
+            from,
+            mentioned,
+        }: Asked<'_>,
+        event: &EventId,
         now: i64,
     ) -> Result<()> {
         if group.model_blocked && !self.host.isolated(&connection.bot).await {
             return Err(Error::ModelNotIsolated);
         }
-        let thread = if let Some(thread) = self.store.thread(&group.id, message).await? {
+        // A turn that never began may have been the first one.
+        let resumed = opened.is_some();
+        let known = match opened {
+            Some(thread) => Some(thread),
+            None => self.store.thread(&group.id, message).await?,
+        };
+        let begins = resumed || known.is_none();
+        let thread = if let Some(thread) = known {
             thread
         } else {
             self.host.can_open(&connection.bot).await?;
             let thread = self
                 .host
-                .open_thread(&connection.bot, &group.name, group.access)
+                .open_thread(&connection.bot, connection.app, &group.name, group.access)
                 .await?;
-            self.store.bind(&group.id, &thread, message.topic).await?;
+            if !self
+                .store
+                .bind(&group.id, &thread, message.thread.as_ref())
+                .await?
+            {
+                self.end_group(&connection.bot, &[thread], None, now)
+                    .await?;
+                return self.store.finish(&connection.id, event).await;
+            }
             thread
         };
-        let operation = operation(&connection.id, id)?;
+        let operation = operation(connection, event)?;
         let pending = self
             .store
-            .reserve(&connection.id, &thread, id, message, now)
+            .reserve(&connection.id, &thread, event, message, now)
             .await?;
-        let turn = self
+        #[cfg(feature = "test-support")]
+        connection
+            .pause(crate::test_support::Boundary::BeforeTurn)
+            .await;
+        let chat = &message.chat;
+        let said = message.speaker.as_deref();
+        let speaker = self.speaker(connection, chat, from, said).await;
+        let text = self.prompt(connection, message, begins).await;
+        let heard = self.overheard.take(&group.id, message.thread.as_ref());
+        let overheard = self.overheard(connection, chat, &heard).await;
+        let sent = self
             .host
             .send_group(GroupTurn {
                 bot: &connection.bot,
                 conversation: &thread,
                 operation,
-                speaker: &message.speaker,
-                text: &message.text,
+                speaker: &speaker,
+                text: &text,
+                mentioned,
+                overheard: &overheard,
             })
-            .await?;
+            .await;
+        let turn = match sent {
+            Ok(turn) => turn,
+            Err(error) => {
+                self.overheard.put_back(heard);
+                return Err(error);
+            }
+        };
         #[cfg(feature = "test-support")]
-        self.telegram
-            .checkpoints
+        connection
             .pause(crate::test_support::Boundary::BotCommitted)
             .await;
         self.store
-            .accept_group(&connection.id, id, &turn, pending)
+            .accept_group(&connection.id, event, &turn, from, pending)
             .await?;
         if group.model_blocked {
             self.host.changed();
@@ -394,16 +614,34 @@ impl Context {
     }
 
     async fn revoke(&self, bot: &BotId, group: &str) -> Result<()> {
-        if let Some(card) = self.store.pending_question(group).await? {
-            self.host
-                .cancel_question(bot, &card, self.clock.now().0)
-                .await?;
-        }
-        for thread in self.store.threads(group).await? {
-            self.host.end_thread(bot, &thread).await?;
-        }
+        let question = self.store.pending_question(group).await?;
+        let threads = self.store.threads(group).await?;
+        self.end_group(bot, &threads, question.as_ref(), self.clock.now().0)
+            .await?;
         self.store.revoke(group).await?;
+        self.overheard.forget_group(group);
         self.host.changed();
+        Ok(())
+    }
+
+    /// Stops what the group had open in the Bot. It can be repeated.
+    pub(super) async fn end_group(
+        &self,
+        bot: &BotId,
+        threads: &[ConversationId],
+        question: Option<&DecisionCardId>,
+        now: i64,
+    ) -> Result<()> {
+        if let Some(card) = question {
+            let because = Withdrawn::Left;
+            self.host.cancel_question(bot, card, because, now).await?;
+        }
+        for thread in threads {
+            match self.host.end_thread(bot, thread).await {
+                Ok(()) | Err(Error::Bot(ErrorKind::NotFound)) => {}
+                Err(error) => return Err(error),
+            }
+        }
         Ok(())
     }
 }
@@ -418,7 +656,7 @@ impl Context {
         for chat in self.store.chats(&account.id).await? {
             let Some(mut group) = self
                 .store
-                .group(&account.id, chat, self.clock.now().0)
+                .group(&account.id, &chat, self.clock.now().0)
                 .await?
             else {
                 continue;
@@ -457,7 +695,7 @@ impl Context {
     pub(super) async fn end_groups(&self, account: &str) -> Result<()> {
         let _guard = self.groups.lock().await;
         for chat in self.store.chats(account).await? {
-            if let Some(group) = self.store.group(account, chat, self.clock.now().0).await? {
+            if let Some(group) = self.store.group(account, &chat, self.clock.now().0).await? {
                 let bot = self
                     .store
                     .group_bot(account.to_owned(), group.id.clone())

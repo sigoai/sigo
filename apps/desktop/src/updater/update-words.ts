@@ -1,7 +1,7 @@
 import type { UpdaterSnapshot } from "sigo-native";
 
 /** What a press does about the update. */
-export type UpdateAction = "check" | "update" | "restart" | "openPage";
+export type UpdateAction = "check" | "update" | "restart" | "restartNow" | "openPage";
 
 export interface UpdateStatus {
   readonly title: string;
@@ -16,6 +16,7 @@ export interface UpdateStatus {
 }
 
 const RESTART = { label: "Restart", run: "restart", main: true } as const;
+const INSTALL_ANYWAY = { label: "Install anyway", run: "restartNow" } as const;
 const FAILURES = {
   check: {
     description: "Could not check for updates. Check your connection.",
@@ -30,6 +31,25 @@ const FAILURES = {
     run: "update",
   },
 } as const;
+
+/** Whether a ready version waits for changes to sync (ADR-0090). */
+function isHeld({ unsyncedChanges, syncStopped }: UpdaterSnapshot): boolean {
+  return unsyncedChanges > 0 && !syncStopped;
+}
+
+/** What happens to the changes that are not synced, or undefined when all are. */
+export function unsyncedDetail(snapshot: UpdaterSnapshot): string | undefined {
+  const { unsyncedChanges: count } = snapshot;
+  if (count === 0) return undefined;
+  if (isHeld(snapshot)) {
+    return count === 1
+      ? "Waits until 1 change is synced"
+      : `Waits until ${count} changes are synced`;
+  }
+  return count === 1
+    ? "1 change did not sync. You can copy it after the update"
+    : `${count} changes did not sync. You can copy them after the update`;
+}
 
 /** The row in Settings (`DeskSettingsGeneral.dc.html`): where this copy stands, and one action. */
 export function updateStatus(snapshot: UpdaterSnapshot): UpdateStatus {
@@ -48,9 +68,9 @@ export function updateStatus(snapshot: UpdaterSnapshot): UpdateStatus {
     case "ready":
       return {
         title: `Sigo ${state.version} is ready`,
-        description: "Your terminals keep running",
+        description: unsyncedDetail(snapshot) ?? "Your terminals keep running",
         notes: true,
-        action: RESTART,
+        action: isHeld(snapshot) ? INSTALL_ANYWAY : RESTART,
       };
     case "available":
       return {
@@ -79,16 +99,30 @@ export function updateStatus(snapshot: UpdaterSnapshot): UpdateStatus {
   }
 }
 
-export interface RequiredNotice {
+export interface StandingNotice {
   readonly text: string;
   readonly detail: string;
   readonly busy: boolean;
   readonly action?: { readonly label: string; readonly run: UpdateAction };
 }
 
-/** The notice that stays while this version may not go on. Null when it may. */
-export function requiredNotice(snapshot: UpdaterSnapshot): RequiredNotice | null {
-  const { state, requiredVersion } = snapshot;
+/**
+ * The notice that stays: while a restart that was asked for waits for changes to sync, and while this
+ * version may not go on. Null otherwise.
+ */
+export function standingNotice(snapshot: UpdaterSnapshot): StandingNotice | null {
+  const { state, requiredVersion, unsyncedChanges } = snapshot;
+  if (snapshot.restartWaits) {
+    return {
+      text:
+        unsyncedChanges === 1
+          ? "Sigo restarts when 1 change is synced"
+          : `Sigo restarts when ${unsyncedChanges} changes are synced`,
+      detail: `Otherwise you may have to make ${unsyncedChanges === 1 ? "it" : "them"} again`,
+      busy: false,
+      action: INSTALL_ANYWAY,
+    };
+  }
   if (!requiredVersion) return null;
   const text = "This version of Sigo is too old";
   switch (state.kind) {

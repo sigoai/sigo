@@ -7,6 +7,7 @@ const ACTIONS: Readonly<Record<UpdateAction, () => Promise<void>>> = {
   check: () => SigoUpdater.checkForUpdates(),
   update: () => SigoUpdater.updateNow(),
   restart: () => SigoUpdater.installAndRestart(),
+  restartNow: () => SigoUpdater.installAnyway(),
   openPage: () => SigoUpdater.openDownloadPage(),
 };
 
@@ -14,6 +15,7 @@ const FAILURES: Readonly<Record<UpdateAction, string>> = {
   check: "Could not check for updates. Try again.",
   update: "Could not download the update. Try again.",
   restart: "Could not install the update. This version keeps running.",
+  restartNow: "Could not install the update. This version keeps running.",
   openPage: "Could not open the download page. Try again.",
 };
 

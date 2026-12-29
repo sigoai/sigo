@@ -6,12 +6,12 @@ use prost::Message as _;
 use sigo_protocol::desktop_bridge::v1::{
     AccountTokenResponse, AccountTokenStatus, BridgeError, CarrierStreamClosed, CarrierStreamData,
     CarrierStreamOpened, CarrierStreamReset, CloseWebTab, ConnectorSignInReturned,
-    CreatedPersonalAccessTokenResult, DensityPreference, FocusWebSurface, NativeToWeb,
-    NavigateWebSurface, OwnerAccessActionResponse, PaletteSearchItemKind, PaletteSearchRequest,
-    ReportWorkspaceInbox, RightPanelState, SensitiveAccountActionCompleted,
+    CreatedPersonalAccessTokenResult, DensityPreference, DesktopUpdatePhase, FocusWebSurface,
+    NativeToWeb, NavigateWebSurface, OwnerAccessActionResponse, PaletteSearchItemKind,
+    PaletteSearchRequest, ReportWorkspaceInbox, RightPanelState, SensitiveAccountActionCompleted,
     SensitiveAccountActionError, SensitiveAccountActionResponse, SensitiveActionErrorCode,
-    SessionCleared, SyncPreferences, SyncShortcuts, ThemePreference, ToggleRightPanel,
-    WebFocusState, WebToNative, native_to_web, owner_access_action_request,
+    SessionCleared, SyncDesktopUpdate, SyncPreferences, SyncShortcuts, ThemePreference,
+    ToggleRightPanel, WebFocusState, WebToNative, native_to_web, owner_access_action_request,
     owner_access_action_response, sensitive_account_action_request,
     sensitive_account_action_response, web_to_native,
 };
@@ -27,7 +27,7 @@ use sigo_types::secret::SecretString;
 use crate::bridge_types::{
     BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgeOwnerAccessAction,
     BridgePaletteSearchItemKind, BridgePaletteSearchResultItem, BridgePreferences,
-    BridgeRightPanel, BridgeSensitiveErrorCode, BridgeThemePreference,
+    BridgeRightPanel, BridgeSensitiveErrorCode, BridgeThemePreference, BridgeUpdatePhase,
 };
 use crate::client::AccountClient;
 use crate::error::{AccountError, BridgeDecodeError};
@@ -153,6 +153,8 @@ pub(crate) async fn dispatch_bridge_frame(
             | web_to_native::Payload::OwnerAccessAction(_)
             | web_to_native::Payload::ReportExplainerSummary(_)
             | web_to_native::Payload::ReportWorkspaceInbox(_)
+            | web_to_native::Payload::ReportUnsyncedChanges(_)
+            | web_to_native::Payload::RequestDesktopUpdate(_)
             | web_to_native::Payload::PaletteSearchResponse(_)
             | web_to_native::Payload::OpenLivePreview(_)
             | web_to_native::Payload::ReportRightPanel(_),
@@ -482,6 +484,20 @@ pub(crate) fn encode_account_token_push_frame(jwt: &AccountJwt) -> Vec<u8> {
     .encode_to_vec()
 }
 
+const fn to_proto_update_phase(phase: BridgeUpdatePhase) -> DesktopUpdatePhase {
+    match phase {
+        BridgeUpdatePhase::Idle => DesktopUpdatePhase::Idle,
+        BridgeUpdatePhase::Checking => DesktopUpdatePhase::Checking,
+        BridgeUpdatePhase::Downloading => DesktopUpdatePhase::Downloading,
+        BridgeUpdatePhase::Preparing => DesktopUpdatePhase::Preparing,
+        BridgeUpdatePhase::Ready => DesktopUpdatePhase::Ready,
+        BridgeUpdatePhase::Restarting => DesktopUpdatePhase::Restarting,
+        BridgeUpdatePhase::Failed => DesktopUpdatePhase::Failed,
+        BridgeUpdatePhase::UpToDate => DesktopUpdatePhase::UpToDate,
+        BridgeUpdatePhase::Off => DesktopUpdatePhase::Off,
+    }
+}
+
 fn from_proto_theme(raw: i32) -> BridgeThemePreference {
     match ThemePreference::try_from(raw) {
         Ok(ThemePreference::System) => BridgeThemePreference::System,
@@ -710,6 +726,15 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
         Some(web_to_native::Payload::ReportWorkspaceInbox(report)) => {
             BridgeIncoming::ReportWorkspaceInbox(from_proto_workspace_inbox(report)?)
         }
+        Some(web_to_native::Payload::ReportUnsyncedChanges(report)) => {
+            BridgeIncoming::ReportUnsyncedChanges {
+                changes: report.changes,
+                sync_stopped: report.sync_stopped,
+            }
+        }
+        Some(web_to_native::Payload::RequestDesktopUpdate(_)) => {
+            BridgeIncoming::RequestDesktopUpdate
+        }
         Some(web_to_native::Payload::PaletteSearchResponse(resp)) => {
             const MAX_PALETTE_ITEMS: usize = 100;
             const MAX_QUERY_LEN: usize = 512;
@@ -860,6 +885,20 @@ pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
             payload: Some(native_to_web::Payload::ToggleRightPanel(ToggleRightPanel {
                 tab_id: tab_id.to_string(),
             })),
+        },
+        BridgeOutgoing::SyncDesktopUpdate {
+            phase,
+            version,
+            percent,
+        } => NativeToWeb {
+            request_id: String::new(),
+            payload: Some(native_to_web::Payload::SyncDesktopUpdate(
+                SyncDesktopUpdate {
+                    phase: to_proto_update_phase(*phase).into(),
+                    version: version.clone(),
+                    percent: *percent,
+                },
+            )),
         },
         BridgeOutgoing::SessionCleared {
             service_origin,
@@ -1219,6 +1258,19 @@ mod tests {
             Some(native_to_web::Payload::ToggleRightPanel(toggle)) if toggle.tab_id == "tab-1"
         ));
 
+        let update = encode_bridge_outgoing(&BridgeOutgoing::SyncDesktopUpdate {
+            phase: BridgeUpdatePhase::Downloading,
+            version: "0.2.0".into(),
+            percent: 45,
+        });
+        assert!(matches!(
+            NativeToWeb::decode(update.as_slice()).unwrap().payload,
+            Some(native_to_web::Payload::SyncDesktopUpdate(update))
+                if update.phase() == DesktopUpdatePhase::Downloading
+                    && update.version == "0.2.0"
+                    && update.percent == 45
+        ));
+
         let returned =
             encode_connector_sign_in_returned(&"code=one-time&state=s".to_owned().into());
         assert!(matches!(
@@ -1379,6 +1431,24 @@ mod tests {
             BridgeIncoming::ReportExplainerSummary {
                 request_id: None,
                 available: true,
+            }
+        );
+
+        let unsynced_bytes = WebToNative {
+            request_id: String::new(),
+            payload: Some(web_to_native::Payload::ReportUnsyncedChanges(
+                sigo_protocol::desktop_bridge::v1::ReportUnsyncedChanges {
+                    changes: 3,
+                    sync_stopped: true,
+                },
+            )),
+        }
+        .encode_to_vec();
+        assert_eq!(
+            decode_bridge_incoming(&unsynced_bytes).unwrap(),
+            BridgeIncoming::ReportUnsyncedChanges {
+                changes: 3,
+                sync_stopped: true,
             }
         );
 

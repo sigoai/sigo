@@ -40,13 +40,13 @@ describe("web Protobuf daemon protocol", () => {
   it("negotiates hello over local mux", async () => {
     const server = startLocalMuxProtoServer((rpc) => {
       rpc.handleUnary(EnvironmentService.method.hello, (req) => ({
-        protocolVersion: 8,
+        protocolVersion: 10,
         appVersion: "2.0.0",
         features: req.features,
         daemon: {
           environmentId: "env-web-local",
           appVersion: "2.0.0",
-          protocolVersions: [8],
+          protocolVersions: [10],
           features: [],
           pid: 4321,
           startedAtMs: 1_790_000_000_000,
@@ -66,7 +66,7 @@ describe("web Protobuf daemon protocol", () => {
 
     await expect(session.ready()).resolves.toEqual({
       kind: "compatible",
-      protocolVersion: 8,
+      protocolVersion: 10,
       features: [],
     });
     await server.close();

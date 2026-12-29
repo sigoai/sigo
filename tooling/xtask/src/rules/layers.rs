@@ -452,6 +452,7 @@ fn owner_dependency(from: &str, to: &str) -> bool {
             "sigo-platform",
             "sigo-release",
             "sigo-service-client",
+            "sigo-account-client",
             "sigo-environment-client",
         ],
         "sigo-desktop-supervisor" => &[

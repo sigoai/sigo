@@ -259,6 +259,7 @@ impl Computer {
                 taint_source: None,
                 reply_to_card_id: None,
                 reply_to_title: None,
+                reply: crate::turns::TurnReply::Always,
                 now_ms: 2_000,
             })
             .await
@@ -803,7 +804,7 @@ async fn a_moved_bot_keeps_its_context_taint() {
     );
 
     let mut later = source.bundle(&clean).await;
-    later["version"] = json!(10);
+    later["version"] = json!(11);
     assert_eq!(
         target.import(&later, &clean).await,
         Err("invalid_bundle".to_owned())

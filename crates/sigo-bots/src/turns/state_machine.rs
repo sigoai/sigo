@@ -6,7 +6,7 @@ use super::{
     FinishedCliSession, JUDGE_TURN_KIND, MAX_TOOL_STEPS_PER_TURN, McpToolExecutor, ModelToolCall,
     ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent,
     ResolvedBrainTarget, StoreError, ToolCallFlow, ToolRunError, TurnContextError, TurnEngine,
-    TurnMcpToolExecutor, TurnRecord, UnixMs, WAKE_TURN_KIND, compaction_trigger_tokens,
+    TurnMcpToolExecutor, TurnRecord, TurnReply, UnixMs, WAKE_TURN_KIND, compaction_trigger_tokens,
     compute_cli_cursor_prefix_hash, estimate_tokens, invoke_brain_provider, io,
     is_session_resume_failure, mpsc, tool_effect_for_name, wait_at_barrier,
 };
@@ -285,7 +285,15 @@ impl TurnEngine {
     ) {
         let bot = initial_turn.bot_id.clone();
         let conversation = initial_turn.conversation_id.clone();
+        let turn = initial_turn.id.clone();
         Box::pin(self.run_turn(initial_turn, retry_item_id, preapproved_call_id)).await;
+        if self
+            .turn_progress(&turn)
+            .await
+            .is_ok_and(|now| now.finished_at.is_some())
+        {
+            self.overheard.forget(&turn);
+        }
         self.release_slot(&bot, &conversation).await;
         if let Ok(work) = &self.ports.local_tasks {
             work.attempts.look_again();
@@ -333,16 +341,6 @@ impl TurnEngine {
         Some((kind, token, cancel_tx, cancel_rx))
     }
 
-    async fn steering_count(&self, turn_id: &TurnId) -> Option<u32> {
-        self.core
-            .turn_store
-            .get_turn(turn_id)
-            .await
-            .ok()
-            .flatten()
-            .map(|turn| turn.steering_count)
-    }
-
     async fn run_turn(
         &self,
         initial_turn: TurnRecord,
@@ -365,6 +363,9 @@ impl TurnEngine {
         let mut final_reply = String::new();
 
         loop {
+            if self.end_silent_turn(&initial_turn).await {
+                return;
+            }
             step_index += 1;
             if step_index > MAX_TOOL_STEPS_PER_TURN {
                 self.finish_failed(
@@ -395,12 +396,15 @@ impl TurnEngine {
                     return;
                 }
             };
-            let steering_count = self.steering_count(&turn_id).await;
-            let (system_prompt, messages, epoch) = match self
-                .prepare_turn_prompt(&bot_id, conversation, kind, &turn_id)
-                .await
-            {
-                Ok(triple) => triple,
+            let prepared = async {
+                let turn = self.turn_progress(&turn_id).await?;
+                let prompt = self
+                    .prepare_turn_prompt(&bot_id, conversation, kind, &turn)
+                    .await?;
+                Ok::<_, TurnContextError>((turn, prompt))
+            };
+            let (turn, (system_prompt, messages, epoch)) = match prepared.await {
+                Ok(prepared) => prepared,
                 Err(err) => {
                     self.finish_failed(
                         &bot_id,
@@ -434,7 +438,7 @@ impl TurnEngine {
                         target: target.clone(),
                         system_prompt: system_prompt.clone(),
                         messages: messages.clone(),
-                        tools: self.turn_tools(kind),
+                        tools: self.turn_tools(kind, turn.reply),
                         cli_session_id: None,
                         mode_delta: false,
                         mcp_executor,
@@ -470,7 +474,7 @@ impl TurnEngine {
             }
 
             if self
-                .interrupted_inference(&initial_turn, &target, &step_outcome)
+                .interrupted_inference(&initial_turn, &step_outcome)
                 .await
             {
                 self.release_active_turn_for_park(&bot_id, &turn_id).await;
@@ -478,10 +482,12 @@ impl TurnEngine {
             }
 
             // Sigo ends. A turn that no message started stays as after a crash, and the next start runs
-            // it again.
+            // it again. So does an Outside turn, which can only read or propose.
+            let runs_again = matches!(initial_turn.kind.as_str(), WAKE_TURN_KIND | JUDGE_TURN_KIND)
+                || *conversation != sigo_types::id::ConversationId::owner(&bot_id);
             if !rejected_tool
                 && turn_token.is_cancelled()
-                && matches!(initial_turn.kind.as_str(), WAKE_TURN_KIND | JUDGE_TURN_KIND)
+                && runs_again
                 && !matches!(step_outcome, ProviderStepOutcome::Completed { .. })
             {
                 self.release_active_turn_for_park(&bot_id, &turn_id).await;
@@ -523,24 +529,15 @@ impl TurnEngine {
                     }
                     if tool_calls.is_empty() {
                         let admission = self.admission(conversation).lock_owned().await;
-                        if self.steering_count(&turn_id).await != steering_count {
+                        let Some(answers) = self.answers_what_it_saw(&turn).await else {
                             final_reply.clear();
                             continue;
-                        }
-                        let cursor_update = match (&target, cli_session_id) {
-                            (
-                                ResolvedBrainTarget::SubscriptionCli {
-                                    adapter, model_id, ..
-                                },
-                                Some(sid),
-                            ) if !sid.as_str().is_empty() => Some(FinishedCliSession {
-                                adapter,
-                                model_id,
-                                cli_session_id: sid,
-                                compaction_epoch: epoch,
-                            }),
-                            _ => None,
                         };
+                        if !answers {
+                            final_reply.clear();
+                        }
+                        let cursor_update =
+                            finished_session(&target, cli_session_id.filter(|_| answers), epoch);
                         self.finish_done(
                             &bot_id,
                             &turn_id,
@@ -618,12 +615,10 @@ impl TurnEngine {
     async fn interrupted_inference(
         &self,
         turn: &TurnRecord,
-        target: &ResolvedBrainTarget,
         outcome: &ProviderStepOutcome,
     ) -> bool {
         self.active_turns_token.is_cancelled()
             && matches!(outcome, ProviderStepOutcome::Aborted { .. })
-            && matches!(target, ResolvedBrainTarget::HttpApi { .. })
             && turn.kind == "user"
             && self
                 .core
@@ -693,8 +688,9 @@ impl TurnEngine {
         bot_id: &BotId,
         conversation: &sigo_types::id::ConversationId,
         kind: crate::ConversationKind,
-        turn_id: &TurnId,
+        turn: &TurnRecord,
     ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
+        let turn_id = &turn.id;
         let (mut system_prompt, mut messages, mut epoch) = self
             .build_turn_prompt(bot_id, conversation, kind, turn_id)
             .await?;
@@ -715,6 +711,10 @@ impl TurnEngine {
                 .await
         {
             (system_prompt, messages, epoch) = rebuilt;
+        }
+        if turn.reply == TurnReply::Undecided {
+            system_prompt.push_str("\n\n");
+            system_prompt.push_str(super::reply::INSTRUCTIONS);
         }
 
         Ok((system_prompt, messages, epoch))
@@ -948,6 +948,27 @@ impl TurnEngine {
         self.run_recorded_tool(next, &effects).await?;
         Ok(ToolCallFlow::Continue)
     }
+}
+
+/// The Coding plan session that the last step leaves behind.
+fn finished_session(
+    target: &ResolvedBrainTarget,
+    session: Option<CliSessionId>,
+    compaction_epoch: u32,
+) -> Option<FinishedCliSession<'_>> {
+    let ResolvedBrainTarget::SubscriptionCli {
+        adapter, model_id, ..
+    } = target
+    else {
+        return None;
+    };
+    let cli_session_id = session.filter(|session| !session.as_str().is_empty())?;
+    Some(FinishedCliSession {
+        adapter,
+        model_id,
+        cli_session_id,
+        compaction_epoch,
+    })
 }
 
 fn local_failure(code: &str, summary: String) -> ProviderFailure {

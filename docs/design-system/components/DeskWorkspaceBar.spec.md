@@ -29,6 +29,7 @@ The title row of a Workspace page, `Payments / Tasks`: Workspace switcher, the n
 - `primary`: true / false
 - `offline`: true / false (decision 0124: a quiet label before the people, `Offline. 3 changes will be sent later`; no banner)
 - `pending`: true / false (online, but local changes are still on their way: the same quiet label reads `Sending 3 changes…` with an upload cloud; `offline=true` wins)
+- `sync`: fine / update-required / update-downloading / update-ready / server-behind (decision 0228: sync stopped until one side is updated. The quiet label says so with what is pending, and a small gray button beside it is the way out: `Reload` on the web, the next step of the updater on Desktop. `server-behind` has no button and keeps the filled one, because changes are still taken)
 - `guest`: true / false (decision 0124: the viewer is a Guest, so the filled button is left out, never shown disabled)
 - `width`: wide / narrow (narrow = the sidebar is folded, so the row starts after its button and the window controls, and the filled button only says `New`; the name of the page says of what and opens the other pages)
 
@@ -36,23 +37,25 @@ The button of an open menu is `fill-selected` with no shadow. `primary=false` hi
 
 ## Props mapping
 
-| Board          | Code                          | Notes                                                                               |
-| -------------- | ----------------------------- | ----------------------------------------------------------------------------------- |
-| `platform`     | -                             | Desktop and Web share one component.                                                |
-| `tab`          | `WorkspacePageName` `page`    | From the address. `Designs` is not built and not offered.                           |
-| `menu`         | -                             | Each menu keeps its own open state.                                                 |
-| `workspace`    | `WorkspaceSwitcher` `current` | Name, key, color tile.                                                              |
-| `primary`      | -                             | Left out when the page shows its own empty-state action.                            |
-| `offline`      | `WorkspaceOfflineStatus`      | Counts unsent changes.                                                              |
-| `pending`      | `WorkspaceOfflineStatus`      | Online with changes that are not sent yet.                                          |
-| `explainerTab` | `WorkspacePageName` `page`    | Explainers, which has no filled button.                                             |
-| `guest`        | -                             | No filled button for the Workspace role `Guest`.                                    |
-| `width`        | `useListFolded`               | Whether the list beside the page is folded, in the browser and in the native shell. |
+| Board          | Code                          | Notes                                                                                 |
+| -------------- | ----------------------------- | ------------------------------------------------------------------------------------- |
+| `platform`     | -                             | Desktop and Web share one component.                                                  |
+| `tab`          | `WorkspacePageName` `page`    | From the address. `Designs` is not built and not offered.                             |
+| `menu`         | -                             | Each menu keeps its own open state.                                                   |
+| `workspace`    | `WorkspaceSwitcher` `current` | Name, key, color tile.                                                                |
+| `primary`      | -                             | Left out when the page shows its own empty-state action.                              |
+| `offline`      | `WorkspaceOfflineStatus`      | Counts unsent changes.                                                                |
+| `pending`      | `WorkspaceOfflineStatus`      | Online with changes that are not sent yet.                                            |
+| `sync`         | `state`                       | `WorkspaceSyncStatus`: `upgrade-required` with `RequiredUpdate`, or `service-behind`. |
+| `explainerTab` | `WorkspacePageName` `page`    | Explainers, which has no filled button.                                               |
+| `guest`        | -                             | No filled button for the Workspace role `Guest`.                                      |
+| `width`        | `useListFolded`               | Whether the list beside the page is folded, in the browser and in the native shell.   |
 
 ## Tokens
 
 - `surface-pane`: ring around overlapping avatars
 - `fill-selected`: button of an open menu
+- `fill-regular`: button of a stopped sync
 - `fill-strong`: avatar background, `Restore` button
 - `fill-primary`: filled button
 - `fg-on-primary`: its label

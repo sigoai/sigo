@@ -2,6 +2,17 @@
 import type { ReactNode } from "react";
 import { Text, View } from "react-native";
 
+import { SheetScrollView } from "../ui/index.ts";
+
+/** Scrolls one page under the header. Beside a chat on an iPad it is a plain scroll view. */
+export function HomeScroll({ children }: { readonly children: ReactNode }) {
+  return (
+    <SheetScrollView underHeader contentContainerClassName="px-4 pb-10 pt-3">
+      {children}
+    </SheetScrollView>
+  );
+}
+
 /** Says why nothing changed, beside what was pressed. */
 export function HomeProblem({ children }: { readonly children: string }) {
   return (

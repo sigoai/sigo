@@ -29,9 +29,14 @@ impl SigoUpdater {
         updater()?.update_now().await
     }
 
-    /// Installs the ready update and restarts Sigo.
+    /// Installs the ready update and restarts Sigo, once every change is synced.
     pub async fn install_and_restart() -> Result<(), UpdaterError> {
         updater()?.install_and_restart(false).await
+    }
+
+    /// Installs the ready update and restarts Sigo, whatever is not synced yet.
+    pub async fn install_anyway() -> Result<(), UpdaterError> {
+        updater()?.install_anyway().await
     }
 
     /// Remembers that the user was told about the version in the current state.

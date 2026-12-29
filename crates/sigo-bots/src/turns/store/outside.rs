@@ -4,6 +4,7 @@ use super::machine::{apply_effect_tx, load_conversation_state_conn};
 use super::{BotConversationItem, StoreError, TurnStore, map_item_row, short_hex_12};
 use crate::OutsideAccess;
 use crate::turn_machine::{TurnEvent, step};
+use crate::turns::{OutsideReply, TurnReply};
 use rusqlite::Connection;
 use rusqlite::{OptionalExtension, params};
 use sigo_types::id::{BotId, ConversationId, TurnId};
@@ -69,6 +70,52 @@ pub(super) fn reset_marker(
     )?)
 }
 
+/// How far the reply of an Outside turn is. A turn that this computer does not have is `Undecided`.
+pub(in crate::turns) fn outside_reply(
+    conn: &Connection,
+    bot: &BotId,
+    conversation: &ConversationId,
+    turn: &TurnId,
+) -> Result<OutsideReply, StoreError> {
+    let row = conn
+        .query_row(
+            "SELECT t.reply, t.finished_at IS NOT NULL, t.status,
+                (SELECT json_extract(i.payload_json, '$.parts[0].text')
+                   FROM bot_conversation_items i
+                  WHERE i.turn_id = t.id AND i.kind = 'assistant_message'
+                  ORDER BY i.seq DESC LIMIT 1),
+                EXISTS (SELECT 1 FROM bot_decision_cards c
+                   JOIN bot_proposal_lines l ON l.card_id = c.id
+                  WHERE c.conversation_id = t.conversation_id
+                    AND json_extract(c.payload_json, '$.turnId') = t.id)
+             FROM bot_turns t
+             WHERE t.id = ?1 AND t.bot_id = ?2 AND t.conversation_id = ?3",
+            params![turn.as_str(), bot.as_str(), conversation.as_str()],
+            |row| {
+                Ok((
+                    row.get::<_, TurnReply>(0)?,
+                    row.get::<_, bool>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                    row.get::<_, bool>(4)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((reply, finished, status, text, proposed)) = row else {
+        return Ok(OutsideReply::Undecided);
+    };
+    Ok(match (finished, reply.is_known()) {
+        (false, false) => OutsideReply::Undecided,
+        (false, true) => OutsideReply::Replying,
+        (true, false) => OutsideReply::Silent,
+        (true, true) if status == "aborted" => OutsideReply::Stopped,
+        (true, true) if !text.is_empty() => OutsideReply::Replied(text),
+        (true, true) if status == "done" && proposed => OutsideReply::Silent,
+        (true, true) => OutsideReply::Unfinished,
+    })
+}
+
 impl TurnStore {
     pub(crate) async fn expire_idle_outside(
         &self,
@@ -129,6 +176,18 @@ impl TurnStore {
                     )
                     .optional()?)
             })
+            .await
+    }
+
+    pub(crate) async fn outside_reply(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        turn: &TurnId,
+    ) -> Result<OutsideReply, StoreError> {
+        let (bot, conversation, turn) = (bot.clone(), conversation.clone(), turn.clone());
+        self.sqlite
+            .read_async(move |conn| outside_reply(conn, &bot, &conversation, &turn))
             .await
     }
 

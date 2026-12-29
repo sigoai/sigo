@@ -187,7 +187,7 @@
     {
       "board": "DeskUpdateComplete",
       "state": {
-        "state": "updated|ready|available|required|requiredBusy"
+        "state": "updated|ready|available|required|requiredBusy|unsynced|unsyncedOld"
       },
       "platform": "desktop",
       "target": {
@@ -198,7 +198,7 @@
       "exceptions": [
         {
           "state": {
-            "state": "updated|ready|available|required|requiredBusy"
+            "state": "updated|ready|available|required|requiredBusy|unsynced|unsyncedOld"
           },
           "what": "Native Desktop font and icon rasterization",
           "reason": "Desktop notifications use the system font and shared Sonner icons. The board renderer uses a deterministic fallback font and its icon strokes render differently. The content, actions, colors, and layout match.",
@@ -9598,6 +9598,32 @@
       ]
     },
     {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "update-required|update-downloading|update-ready|server-behind",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/workspace-sync-problem.tsx#WorkspaceSyncProblem"
+      },
+      "fixture": "gallery:workspace-sync-stopped",
+      "status": "implemented"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "update-required|server-behind",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/workspace-sync-problem.tsx#WorkspaceSyncProblem"
+      },
+      "fixture": "gallery:workspace-sync-stopped",
+      "status": "implemented"
+    },
+    {
       "board": "DeskNewTask",
       "state": {
         "state": "blank|filled",
@@ -10457,7 +10483,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/tasks/workspace-task-bar-controls.tsx#WorkspaceOfflineStatus"
+        "component": "apps/web/src/features/tasks/workspace-sync-status.tsx#WorkspaceOfflineStatus"
       },
       "fixture": "e2e:tooling/tests/workspace-tasks.spec.ts#two browser contexts sync within 1s, work offline with pending indicator, and revert rejected edits with a toast",
       "status": "partial"
@@ -10476,7 +10502,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/tasks/workspace-task-bar-controls.tsx#WorkspaceOfflineStatus"
+        "component": "apps/web/src/features/tasks/workspace-sync-status.tsx#WorkspaceOfflineStatus"
       },
       "fixture": "e2e:tooling/tests/workspace-tasks.spec.ts#two browser contexts sync within 1s, work offline with pending indicator, and revert rejected edits with a toast",
       "status": "partial"
@@ -10533,7 +10559,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/tasks/workspace-task-bar-controls.tsx#WorkspaceOfflineStatus"
+        "component": "apps/web/src/features/tasks/workspace-sync-status.tsx#WorkspaceOfflineStatus"
       },
       "fixture": "manual:verify-desktop",
       "status": "partial",
@@ -10569,7 +10595,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/tasks/workspace-task-bar-controls.tsx#WorkspaceOfflineStatus"
+        "component": "apps/web/src/features/tasks/workspace-sync-status.tsx#WorkspaceOfflineStatus"
       },
       "fixture": "e2e:tooling/tests/workspace-documents-sync-status.spec.ts#Documents sync status: online pending, offline, non-blocking sync-error + Retry, save-error pause/resume, and 512 KB guards",
       "status": "partial",
@@ -10643,6 +10669,38 @@
       },
       "status": "partial",
       "fixture": "e2e:tooling/tests/desktop-native-navigation.spec.ts#the Places lead back to their pages, and the native lists and the page stay together"
+    },
+    {
+      "board": "DeskWorkspaceBar",
+      "state": {
+        "tab": "tasks",
+        "menu": "closed",
+        "workspace": "payments",
+        "sync": "fine|update-required|update-downloading|update-ready|server-behind",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/workspace-sync-status.tsx#WorkspaceOfflineStatus"
+      },
+      "fixture": "gallery:workspace-sync-stopped",
+      "status": "implemented"
+    },
+    {
+      "board": "DeskWorkspaceBar",
+      "state": {
+        "tab": "tasks",
+        "menu": "closed",
+        "workspace": "payments",
+        "sync": "fine|update-required|server-behind",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/workspace-sync-status.tsx#WorkspaceOfflineStatus"
+      },
+      "fixture": "gallery:workspace-sync-stopped",
+      "status": "implemented"
     },
     {
       "board": "LabelPicker",
@@ -14249,7 +14307,7 @@
     {
       "board": "DeskSettingsGeneral",
       "state": {
-        "view": "default|updateReady|updateCurrent|updateChecking|updateDownloading|updateFailed|attention|degraded|removeConfirm"
+        "view": "default|updateReady|updateUnsynced|updateCurrent|updateChecking|updateDownloading|updateFailed|attention|degraded|removeConfirm"
       },
       "platform": "desktop",
       "target": {
@@ -15796,7 +15854,7 @@
     {
       "board": "DeskBotChatApps",
       "state": {
-        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkAdmin|larkReady|larkPair|larkPaired"
+        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkPermissions|larkAdmin|larkReady|larkPair|larkPaired"
       },
       "platform": "desktop",
       "target": {},
@@ -15869,11 +15927,14 @@
     {
       "board": "WebBotChatApps",
       "state": {
-        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkAdmin|larkReady|larkPair|larkPaired"
+        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkPermissions|larkAdmin|larkReady|larkPair|larkPaired"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/chat-apps-section.tsx#ChatAppsPage"
+      },
+      "fixture": "manual:verify-web",
+      "status": "implemented"
     },
     {
       "board": "WebBotChatApps",
@@ -15881,8 +15942,21 @@
         "view": "lark|larkUnfinished|larkWaiting|larkUnpaired|larkConnecting|larkSlow|larkNeeded|larkReplace|larkRejected|larkDisabled|larkMention|larkOffline|larkAccess|larkRemove|larkRemoved"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/chat-apps-section.tsx#ChatAppsPage"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "view": "larkMention"
+          },
+          "what": "Without im:message:readonly the same words and link stand under the state of the account, which no view shows",
+          "reason": "P1: what was written during an interruption is answered late then, and the owner can change it. The look is that of a missing group permission.",
+          "ticket": "SIGO-1420"
+        }
+      ]
     },
     {
       "board": "IOSBotChatApps",
@@ -15946,11 +16020,23 @@
       "board": "IOSBotChatApps",
       "state": {
         "platform": "ios",
-        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkAdmin|larkReady|larkPair|larkPaired"
+        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkPermissions|larkAdmin|larkReady|larkPair|larkPaired"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/lark-setup.tsx#LarkSetup"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ChatAppsPage",
+      "exceptions": [
+        {
+          "state": {
+            "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkPermissions|larkAdmin|larkReady|larkPair|larkPaired"
+          },
+          "what": "The header is the one of the other pages of Bot settings, with Chat apps in its middle, and Cancel and Finish later have the grays of Button",
+          "reason": "Sheet, SheetHeader and Button are shared by the whole app"
+        }
+      ]
     },
     {
       "board": "IOSBotChatApps",
@@ -15959,8 +16045,28 @@
         "view": "lark|larkUnfinished|larkWaiting|larkUnpaired|larkConnecting|larkSlow|larkNeeded|larkReplace|larkRejected|larkDisabled|larkMention|larkOffline|larkAccess|larkRemove|larkRemoved"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/chat-apps-page.tsx#ChatAppsPage"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ChatAppsPage",
+      "exceptions": [
+        {
+          "state": {
+            "view": "lark|larkUnfinished|larkWaiting|larkUnpaired|larkConnecting|larkSlow|larkNeeded|larkReplace|larkRejected|larkDisabled|larkMention|larkOffline|larkAccess|larkRemove|larkRemoved"
+          },
+          "what": "The header is the one of the other pages of Bot settings, with Chat apps in its middle, and Cancel and Finish later have the grays of Button",
+          "reason": "Sheet, SheetHeader and Button are shared by the whole app"
+        },
+        {
+          "state": {
+            "view": "larkMention"
+          },
+          "what": "Without im:message:readonly the same words and link stand under the state of the account, which no view shows",
+          "reason": "P1: what was written during an interruption is answered late then, and the owner can change it. The look is that of a missing group permission.",
+          "ticket": "SIGO-1420"
+        }
+      ]
     },
     {
       "board": "IOSBotChatApps",
@@ -16024,11 +16130,23 @@
       "board": "IOSBotChatApps",
       "state": {
         "platform": "android",
-        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkAdmin|larkReady|larkPair|larkPaired"
+        "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkPermissions|larkAdmin|larkReady|larkPair|larkPaired"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/lark-setup.tsx#LarkSetup"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ChatAppsPage",
+      "exceptions": [
+        {
+          "state": {
+            "view": "larkCreate|larkCopied|larkChecking|larkRefused|larkUnreachable|larkFinish|larkMissing|larkUnread|larkPermissions|larkAdmin|larkReady|larkPair|larkPaired"
+          },
+          "what": "The header is the one of the other pages of Bot settings, with Chat apps in its middle, and Cancel and Finish later have the grays of Button",
+          "reason": "Sheet, SheetHeader and Button are shared by the whole app"
+        }
+      ]
     },
     {
       "board": "IOSBotChatApps",
@@ -16037,8 +16155,28 @@
         "view": "lark|larkUnfinished|larkWaiting|larkUnpaired|larkConnecting|larkSlow|larkNeeded|larkReplace|larkRejected|larkDisabled|larkMention|larkOffline|larkAccess|larkRemove|larkRemoved"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/chat-apps-page.tsx#ChatAppsPage"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ChatAppsPage",
+      "exceptions": [
+        {
+          "state": {
+            "view": "lark|larkUnfinished|larkWaiting|larkUnpaired|larkConnecting|larkSlow|larkNeeded|larkReplace|larkRejected|larkDisabled|larkMention|larkOffline|larkAccess|larkRemove|larkRemoved"
+          },
+          "what": "The header is the one of the other pages of Bot settings, with Chat apps in its middle, and Cancel and Finish later have the grays of Button",
+          "reason": "Sheet, SheetHeader and Button are shared by the whole app"
+        },
+        {
+          "state": {
+            "view": "larkMention"
+          },
+          "what": "Without im:message:readonly the same words and link stand under the state of the account, which no view shows",
+          "reason": "P1: what was written during an interruption is answered late then, and the owner can change it. The look is that of a missing group permission.",
+          "ticket": "SIGO-1420"
+        }
+      ]
     },
     {
       "board": "BotLarkCards",

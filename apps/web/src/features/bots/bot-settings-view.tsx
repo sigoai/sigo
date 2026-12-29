@@ -7,7 +7,7 @@ import {
   type OutsideConversation,
 } from "@sigo/bots/contract";
 import type { BotActionTarget } from "@sigo/bots/headless";
-import { useBotChatAccounts } from "@sigo/chat-apps/headless";
+import { chatAppsSummary, useBotChatAccounts } from "@sigo/chat-apps/headless";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import { connectionStateOf, listBotConnections } from "@sigo/connectors/headless";
 import { botComputerName } from "@sigo/model-access/headless";
@@ -296,7 +296,7 @@ function ConnectorsRow({
   );
 }
 
-/** The app through which people reach the Bot, with a mark when it needs a hand (decision 0220). */
+/** The apps through which people reach the Bot, with a mark when one needs a hand (decision 0220). */
 function ChatAppsRow({
   target,
   botId,
@@ -305,14 +305,12 @@ function ChatAppsRow({
   onOpen,
 }: PageRowProps & { readonly target: BotActionTarget; readonly disabled: boolean }) {
   const { accounts } = useBotChatAccounts(target.environmentKey, target.rpc, botId, enabled);
-  const account = accounts.data?.[0];
+  const { value, needsYou } = chatAppsSummary(accounts.data);
   return (
     <BotSettingsPageRow
       title={BOT_HOME_TITLES.chatApps}
-      value={accounts.data ? (account ? "Telegram" : "None") : undefined}
-      marker={
-        account && account.status !== "connected" && account.status !== "connecting" && <NeedsYou />
-      }
+      value={value}
+      marker={needsYou && <NeedsYou />}
       disabled={disabled}
       data-slot="bot-chat-apps-row"
       onOpen={() => onOpen({ page: "chatApps" })}

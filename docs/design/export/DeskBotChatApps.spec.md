@@ -3,7 +3,7 @@
 # Desktop · Bot settings · Chat apps (DeskBotChatApps)
 
 - Source: [DeskBotChatApps.dc.html](../DeskBotChatApps.dc.html)
-- Source hash: `sha256:624b6d7119f44835`
+- Source hash: `sha256:ab614e7bb5a79371`
 - Page title: Desktop · Bot settings · Chat apps
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting / connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline / access / canRead / answerOnly / model / remove / removed / long / larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkAdmin / larkReady / larkPair / larkPaired / lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | "connected" |
+| `view` | enum | connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting / connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline / access / canRead / answerOnly / model / remove / removed / long / larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkPermissions / larkAdmin / larkReady / larkPair / larkPaired / lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | "connected" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -25,7 +25,7 @@ Manifest records (`docs/design/manifest.json`):
 | view=connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting | desktop | not-started | 1 |
 | view=connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline | desktop | not-started | 0 |
 | view=access / canRead / answerOnly / model / remove / removed / long | desktop | not-started | 2 |
-| view=larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkAdmin / larkReady / larkPair / larkPaired | desktop | not-started | 0 |
+| view=larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkPermissions / larkAdmin / larkReady / larkPair / larkPaired | desktop | not-started | 0 |
 | view=lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskBotChatApps` into `docs/design/export/DeskBotChatApps/`, 2×, not committed):
@@ -104,6 +104,8 @@ State screenshots (run `pnpm design:render DeskBotChatApps` into `docs/design/ex
 | view=larkMissing | light | `DeskBotChatApps/view-larkMissing.light.png` |
 | view=larkUnread | dark | `DeskBotChatApps/view-larkUnread.dark.png` |
 | view=larkUnread | light | `DeskBotChatApps/view-larkUnread.light.png` |
+| view=larkPermissions | dark | `DeskBotChatApps/view-larkPermissions.dark.png` |
+| view=larkPermissions | light | `DeskBotChatApps/view-larkPermissions.light.png` |
 | view=larkAdmin | dark | `DeskBotChatApps/view-larkAdmin.dark.png` |
 | view=larkAdmin | light | `DeskBotChatApps/view-larkAdmin.light.png` |
 | view=larkReady | dark | `DeskBotChatApps/view-larkReady.dark.png` |
@@ -443,8 +445,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sigo checks every few seconds”
 - “Connecting...”
 - “Sigo cannot read this app yet, so nothing is ticked. That is fine: go on when you have done these.”
+- “Sigo can read only the permissions of this app. That is fine: go on when you have done these.”
 - “Open in Lark”
 - “Waiting for your code”
+- “Import the permissions”
+- “All 11 are granted.”
+- “In Permissions & Scopes.”
+- “Sigo ticks this when the version is published.”
 - “Receive events through persistent connection”
 - “Sigo cannot check this. Your code in step 4 shows that it works.”
 - “Add the missing event”
@@ -452,7 +459,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Then publish a new version.”
 - “All three are in version 1.0.0.”
 - “In Event configuration.”
-- “Sigo ticks this when the version is published.”
 - “Receive callbacks through persistent connection”
 - “Sigo cannot check this. Without it, the buttons in Lark do nothing.”
 - “Publish a version”

@@ -41,14 +41,16 @@ Optional: `R2_UPDATES_BUCKET` (defaults to `sigo-desktop-updates`) and `R2_UPDAT
 
 ### Releases that raise the Workspace sync contract
 
-When `pnpm check:sync-contract` prints `RELEASE-COUPLED`, the Service, Web, Desktop and CLI go out together ([ADR-0090](../adr/0090-versioned-workspace-sync-contract.md)). The Service accepts one version only: once it changes, every installed Desktop and CLI stops syncing until it is updated. Version 3 (Task comments, SIGO-1369) is such a release.
+When a commit raises `WORKSPACE_SYNC_CONTRACT_VERSION`, the Service, Web, Desktop and CLI go out together ([ADR-0090](../adr/0090-versioned-workspace-sync-contract.md)). The Service accepts one version only: once it changes, every installed Desktop and CLI stops syncing until it is updated.
 
-**A push to `main` deploys the Service and Web by itself** as soon as `ci-ok` passes. Desktop and the CLI, which share one signed feed, only go out with a `desktop-vX.Y.Z` tag. So have them ready first:
+**Desktop goes first, and the Release workflow enforces it.** A push to `main` deploys the Service and Web by itself as soon as `ci-ok` passes, but `tooling/check/web-release-hold.mjs` holds the release while the commit has a higher Workspace sync contract or Environment protocol ([ADR-0108](../adr/0108-one-answer-to-compatibility.md)) than the Desktop in the update feed. The `plan` job then shows a warning and nothing is deployed. Every later commit on `main` waits too. Nobody has to set or clear a switch.
 
-1. Set `RELEASE_PAUSED=true` before the push, which holds the automatic deployment. CI still runs.
-2. Push `main`. Wait for `ci-ok`, the macOS checks and the Desktop preview of that exact commit, until the `release-desktop` preflight says `ready`.
-3. Dispatch **Release** with `action=release` and that commit, and push the Desktop tag for the same commit as soon as production serves it. The time until the tagged workflow has published is the time in which installed versions cannot sync.
-4. Check that `updates.sigo.sh` offers the new Desktop and CLI, then remove `RELEASE_PAUSED`.
+1. Push `main`. Wait for `ci-ok`, the macOS checks and the Desktop preview of that exact commit, until the `release-desktop` preflight says `ready`.
+2. Push the Desktop tag for that commit. Desktop and the CLI share one signed feed.
+3. As soon as `updates.sigo.sh` offers the new version, dispatch **Release** with `action=release` and the same commit. A green push to `main` after that point releases as well. Until production serves the commit, a Desktop or CLI that has already updated cannot sync, so do not leave this step for later.
+4. Check that Web, the new Desktop and the CLI sync.
+
+`ahead-of-desktop` skips the hold for an urgent fix. Installed versions then stop syncing until the Desktop release is out.
 
 Neither side can go back alone. A rollback of the Service would refuse the new clients, and Durable Object migrations stay.
 

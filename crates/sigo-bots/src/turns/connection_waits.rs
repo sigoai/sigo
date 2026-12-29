@@ -279,6 +279,7 @@ impl TurnEngine {
             Some(Ok((card, bot))) => CardAnswer::Answered {
                 bot: Box::new(bot),
                 card,
+                turn: None,
             },
             Some(Err(error)) => CardAnswer::Rejected {
                 reason: if matches!(error, TurnError::StaleDecisionVersion { .. }) {

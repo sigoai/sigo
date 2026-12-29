@@ -37,6 +37,7 @@ import {
   registerActiveDesktopHost,
   unregisterActiveDesktopHost,
 } from "./carrier-opener.ts";
+import { createDesktopUpdate, type DesktopUpdate } from "./desktop-update.ts";
 import {
   closeWebTabPool,
   createInitialWebTabPool,
@@ -98,6 +99,7 @@ export interface DesktopHost {
   notifyWebSurfaceReady(route: string, mountedTabs: number): void;
   reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
   reportWorkspaceInbox(input: DesktopBridgeWorkspaceInboxInput): void;
+  readonly update: DesktopUpdate;
   respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput): void;
   onNavigate(listener: (event: DesktopBridgeNavigateEvent) => void): () => void;
   onCloseTab(listener: (tabId: string) => void): () => void;
@@ -216,6 +218,7 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
     }
   });
 
+  const update = createDesktopUpdate(client);
   const unsubscribeReset = client.subscribe(() => {
     if (client.getSnapshot().status === "authenticated") {
       signInRequestedForOrigin = undefined;
@@ -323,13 +326,11 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
     },
     notifyWebSurfaceReady(route, mountedTabs) {
       client.notifyWebSurfaceReady(route, mountedTabs);
+      update.repeatUnsynced();
     },
-    reportExplainerSummary(input) {
-      client.reportExplainerSummary(input);
-    },
-    reportWorkspaceInbox(input) {
-      client.reportWorkspaceInbox(input);
-    },
+    reportExplainerSummary: (input) => client.reportExplainerSummary(input),
+    reportWorkspaceInbox: (input) => client.reportWorkspaceInbox(input),
+    update,
     respondPaletteSearch(input) {
       client.respondPaletteSearch(input);
     },
@@ -408,6 +409,7 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
       offTabClose();
       offFocusSurface();
       offFocusState();
+      update.dispose();
       tabPoolListeners.clear();
       focusSurfaceListeners.clear();
       focusStateListeners.clear();

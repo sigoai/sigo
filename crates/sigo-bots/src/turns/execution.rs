@@ -3,7 +3,7 @@ use super::connector_calls::{CALL_TOOL, SEARCH_TOOLS, connector_tool_specs};
 use super::{
     AsyncMutex, AutomationError, BotConversationItem, BotSummary, BrainMessage, BrainToolSpec,
     DecisionCardView, McpToolCallResult, ModelToolCall, ToolCallFlow, ToolEffect,
-    ToolExecutionResult, ToolIdempotencyRecord, TurnContextError, TurnEngine, Value,
+    ToolExecutionResult, ToolIdempotencyRecord, TurnContextError, TurnEngine, TurnReply, Value,
     bot_item_to_json, builtin_tool_specs, execute_builtin_tool, render_compaction_mirror_section,
     tool_effect_for_name, tools,
 };
@@ -51,6 +51,9 @@ impl TurnEngine {
         tainted: bool,
         kind: ConversationKind,
     ) -> tools::ExecutedToolOutcome {
+        if tool_name == super::reply::DECIDE_REPLY {
+            return self.decide_reply(turn_id, args).await;
+        }
         if tool_name == super::proposals::PROPOSE_TASK {
             return Box::pin(self.propose_task(bot_id, turn_id, args, kind)).await;
         }
@@ -427,7 +430,21 @@ impl TurnEngine {
     }
 
     /// The tools of a turn. Their number does not grow with the services the Bot is connected to.
-    pub(super) fn turn_tools(&self, kind: ConversationKind) -> Vec<BrainToolSpec> {
+    pub(super) fn turn_tools(
+        &self,
+        kind: ConversationKind,
+        reply: TurnReply,
+    ) -> Vec<BrainToolSpec> {
+        let mut specs = self.conversation_tools(kind);
+        // A turn that may stay silent keeps all of them from the start, because a CLI reads its tools
+        // once. What runs is decided at the call.
+        if reply != TurnReply::Always {
+            specs.push(super::reply::tool());
+        }
+        specs
+    }
+
+    fn conversation_tools(&self, kind: ConversationKind) -> Vec<BrainToolSpec> {
         if kind == ConversationKind::Outside(OutsideAccess::AnswerOnly) {
             return vec![super::proposals::tool()];
         }
@@ -638,6 +655,7 @@ impl TurnEngine {
             }
         }
 
+        messages.extend(self.overheard.message(turn_id));
         let turn_msgs = self
             .core
             .turn_store

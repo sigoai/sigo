@@ -7,6 +7,7 @@ import {
   decodeWebToNative,
   DensityPreference,
   DesktopBridgeActionError,
+  DesktopUpdatePhase,
   encodeNativeToWeb,
   RightPanelState,
   SensitiveActionErrorCode,
@@ -18,6 +19,7 @@ import {
   type DesktopBridgePreferences,
   type DesktopBridgeShortcutsSyncEvent,
   type DesktopBridgeTransport,
+  type DesktopBridgeUpdate,
   type NativeToWebInit,
   type WebToNative,
 } from "./index.ts";
@@ -431,6 +433,8 @@ describe("createDesktopBridgeClient", () => {
         },
       ],
     });
+    client.reportUnsyncedChanges({ changes: 3, syncStopped: true });
+    client.requestDesktopUpdate();
 
     deliver({
       requestId: "ps-42",
@@ -444,6 +448,8 @@ describe("createDesktopBridgeClient", () => {
     expect(sent.map((m) => m.payload.case)).toEqual([
       "reportExplainerSummary",
       "reportWorkspaceInbox",
+      "reportUnsyncedChanges",
+      "requestDesktopUpdate",
       "paletteSearchResponse",
     ]);
     expect(sent[0]?.payload).toMatchObject({
@@ -456,7 +462,8 @@ describe("createDesktopBridgeClient", () => {
         mentions: [{ workspaceId: "pay", taskKey: "PAY-1", commentId: "c1", sinceMs: 9n }],
       },
     });
-    expect(sent[2]).toMatchObject({
+    expect(sent[2]?.payload).toMatchObject({ value: { changes: 3, syncStopped: true } });
+    expect(sent[4]).toMatchObject({
       requestId: "ps-42",
       payload: {
         case: "paletteSearchResponse",
@@ -471,5 +478,30 @@ describe("createDesktopBridgeClient", () => {
     });
 
     client.dispose();
+  });
+
+  test("tells how far native is with an update", () => {
+    const { transport, deliver } = createTestTransport();
+    const client = createDesktopBridgeClient(transport);
+    const updates: DesktopBridgeUpdate[] = [];
+    const stop = client.onDesktopUpdate((update) => updates.push(update));
+    const push = (phase: DesktopUpdatePhase, version = "", percent = 0) =>
+      deliver({
+        requestId: "",
+        payload: { case: "syncDesktopUpdate", value: { phase, version, percent } },
+      });
+    push(DesktopUpdatePhase.DOWNLOADING, "0.2.0", 45);
+    push(DesktopUpdatePhase.READY, "0.2.0");
+    push(DesktopUpdatePhase.UP_TO_DATE);
+    // A later native could name a phase that this page does not know.
+    push(DesktopUpdatePhase.UNSPECIFIED);
+    stop();
+    push(DesktopUpdatePhase.OFF);
+    expect(updates).toEqual([
+      { phase: "downloading", version: "0.2.0", percent: 45 },
+      { phase: "ready", version: "0.2.0" },
+      { phase: "up-to-date" },
+      { phase: "idle" },
+    ]);
   });
 });

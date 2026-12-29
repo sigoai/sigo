@@ -3,7 +3,7 @@
 # Web · Bot settings · Chat apps (WebBotChatApps)
 
 - Source: [WebBotChatApps.dc.html](../WebBotChatApps.dc.html)
-- Source hash: `sha256:b19f4299c3e723ef`
+- Source hash: `sha256:802f8d4a326c8e5e`
 - Page title: Web · Bot settings · Chat apps
 - Group: Desktop / Web
 - Preview size: 1080 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting / connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline / access / canRead / answerOnly / model / remove / removed / long / larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkAdmin / larkReady / larkPair / larkPaired / lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | "connected" |
+| `view` | enum | connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting / connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline / access / canRead / answerOnly / model / remove / removed / long / larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkPermissions / larkAdmin / larkReady / larkPair / larkPaired / lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | "connected" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -25,8 +25,8 @@ Manifest records (`docs/design/manifest.json`):
 | view=connected / empty / choose / token / checking / invalid / replace / offlineToken / pair / expired / paired / waiting | web | not-started | 1 |
 | view=connecting / slow / unpaired / needed / rejected / webhook / useHere / polling / offline | web | not-started | 0 |
 | view=access / canRead / answerOnly / model / remove / removed / long | web | not-started | 2 |
-| view=larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkAdmin / larkReady / larkPair / larkPaired | web | not-started | 0 |
-| view=lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | web | not-started | 0 |
+| view=larkCreate / larkCopied / larkChecking / larkRefused / larkUnreachable / larkFinish / larkMissing / larkUnread / larkPermissions / larkAdmin / larkReady / larkPair / larkPaired | web | implemented | 0 |
+| view=lark / larkUnfinished / larkWaiting / larkUnpaired / larkConnecting / larkSlow / larkNeeded / larkReplace / larkRejected / larkDisabled / larkMention / larkOffline / larkAccess / larkRemove / larkRemoved | web | partial | 1 |
 
 State screenshots (run `pnpm design:render WebBotChatApps` into `docs/design/export/WebBotChatApps/`, 2×, not committed):
 
@@ -104,6 +104,8 @@ State screenshots (run `pnpm design:render WebBotChatApps` into `docs/design/exp
 | view=larkMissing | light | `WebBotChatApps/view-larkMissing.light.png` |
 | view=larkUnread | dark | `WebBotChatApps/view-larkUnread.dark.png` |
 | view=larkUnread | light | `WebBotChatApps/view-larkUnread.light.png` |
+| view=larkPermissions | dark | `WebBotChatApps/view-larkPermissions.dark.png` |
+| view=larkPermissions | light | `WebBotChatApps/view-larkPermissions.light.png` |
 | view=larkAdmin | dark | `WebBotChatApps/view-larkAdmin.dark.png` |
 | view=larkAdmin | light | `WebBotChatApps/view-larkAdmin.light.png` |
 | view=larkReady | dark | `WebBotChatApps/view-larkReady.dark.png` |

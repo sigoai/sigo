@@ -122,6 +122,22 @@ export interface DesktopBridgeShortcutsSyncEvent {
   readonly globalKeystrokes: readonly string[];
 }
 
+/** Changes on this device that the Service does not have yet. */
+export interface DesktopBridgeUnsyncedChanges {
+  readonly changes: number;
+  /** This version can no longer sync, so they cannot be waited for. */
+  readonly syncStopped: boolean;
+}
+
+/**
+ * How far this copy of Desktop is on the way to its next version. `ready` waits for the restart, and
+ * `off` means that updates are turned off on this computer.
+ */
+export type DesktopBridgeUpdate =
+  | { readonly phase: "idle" | "checking" | "failed" | "up-to-date" | "off" }
+  | { readonly phase: "preparing" | "ready" | "restarting"; readonly version: string }
+  | { readonly phase: "downloading"; readonly version: string; readonly percent: number };
+
 /** Names a Live Preview for Desktop to open; it never carries a URL or a grant (SIGO-1215). */
 export interface DesktopBridgeOpenLivePreviewInput {
   readonly environmentId: string;
@@ -242,10 +258,15 @@ export interface DesktopBridgeClient {
   reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
   /** All that waits for the person in any Workspace. */
   reportWorkspaceInbox(input: DesktopBridgeWorkspaceInboxInput): void;
+  /** What an update of Desktop would leave behind. */
+  reportUnsyncedChanges(input: DesktopBridgeUnsyncedChanges): void;
+  /** Has native do the next step of its updater: check, download, or install and restart. */
+  requestDesktopUpdate(): void;
   respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput): void;
   onNavigate(listener: (event: DesktopBridgeNavigateEvent) => void): () => void;
   onCloseTab(listener: (tabId: string) => void): () => void;
   onToggleRightPanel(listener: (tabId: string) => void): () => void;
+  onDesktopUpdate(listener: (update: DesktopBridgeUpdate) => void): () => void;
   /** The system browser came back from the sign-in to a connector. */
   onConnectorSignInReturned(listener: (answer: string) => void): () => void;
   onSyncPreferences(listener: (prefs: DesktopBridgePreferences) => void): () => void;

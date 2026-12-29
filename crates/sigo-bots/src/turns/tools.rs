@@ -175,8 +175,14 @@ pub(crate) fn builtin_tool_specs() -> Vec<BrainToolSpec> {
 /// Returns the side-effect class for a registered tool, or `None` if the tool is unknown.
 pub(crate) fn tool_effect_for_name(name: &str) -> Option<ToolEffect> {
     match name {
-        "bot_read_materials" | "bot_read_result" | "bot_read_tasks" | "bot_read_terminals"
-        | "read_skill" | "list_routines" | SEARCH_TOOLS => Some(ToolEffect::Read),
+        "bot_read_materials"
+        | "bot_read_result"
+        | "bot_read_tasks"
+        | "bot_read_terminals"
+        | "read_skill"
+        | "list_routines"
+        | SEARCH_TOOLS
+        | super::reply::DECIDE_REPLY => Some(ToolEffect::Read),
         super::proposals::PROPOSE_TASK
         | "bot_create_task"
         | "bot_dispatch_task"

@@ -19,6 +19,7 @@ import {
   type DesktopBridgeReportWebRouteInput,
   type DesktopBridgeRightPanelState,
   type DesktopBridgeTheme,
+  type DesktopBridgeUnsyncedChanges,
   type DesktopBridgeWorkspaceInboxInput,
   type OwnerAccessActionInit,
 } from "./types.ts";
@@ -37,6 +38,8 @@ export interface DesktopBridgeWebSurfaceSenders {
   notifyWebSurfaceReady(route: string, mountedTabs: number): void;
   reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
   reportWorkspaceInbox(input: DesktopBridgeWorkspaceInboxInput): void;
+  reportUnsyncedChanges(input: DesktopBridgeUnsyncedChanges): void;
+  requestDesktopUpdate(): void;
   respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput): void;
 }
 
@@ -170,6 +173,17 @@ export function createWebSurfaceSenders(
           },
         },
       });
+    },
+    reportUnsyncedChanges({ changes, syncStopped }: DesktopBridgeUnsyncedChanges) {
+      if (isDisposed()) return;
+      sendRaw({
+        requestId: "",
+        payload: { case: "reportUnsyncedChanges", value: { changes, syncStopped } },
+      });
+    },
+    requestDesktopUpdate() {
+      if (isDisposed()) return;
+      sendRaw({ requestId: "", payload: { case: "requestDesktopUpdate", value: {} } });
     },
     respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput) {
       if (isDisposed()) return;

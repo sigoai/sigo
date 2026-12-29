@@ -36,6 +36,8 @@ pub(super) struct Alert {
     pub(super) options: Vec<(String, String)>,
     pub(super) created_at: u64,
     pub(super) resolved: bool,
+    /// The owner muted the Bot. Nothing is sent then, though the decision still waits.
+    pub(super) muted: bool,
     pub(super) expires_at_ms: Option<u64>,
 }
 
@@ -187,11 +189,15 @@ pub(super) fn pairing(
         card_version: 1,
         task_id: None,
         task_number: None,
-        message: "Telegram paired. Remove the account in Sigo if this was not you.".to_owned(),
+        message: format!(
+            "{} paired. Remove the account in Sigo if this was not you.",
+            account.app.label()
+        ),
         tail: Vec::new(),
         options: Vec::new(),
         created_at,
         resolved: false,
+        muted: false,
         expires_at_ms: Some(created_at.saturating_add(PUSH_TTL_MS)),
     })
 }
@@ -233,7 +239,8 @@ pub(super) fn build_alerts(
             tail,
             options: extract_question_options(category, payload),
             created_at: u64::try_from(card.created_at).unwrap_or(0),
-            resolved: bot.notifications_muted || card.status != "pending",
+            resolved: card.status != "pending",
+            muted: bot.notifications_muted,
             expires_at_ms: None,
         });
     }
@@ -266,7 +273,8 @@ pub(super) fn build_alerts(
             tail: vec![tail_line],
             options: Vec::new(),
             created_at,
-            resolved: bot.notifications_muted || bot.status == "paused",
+            resolved: bot.status == "paused",
+            muted: bot.notifications_muted,
             expires_at_ms: Some(created_at.saturating_add(PUSH_TTL_MS)),
         });
     }
@@ -299,7 +307,8 @@ fn build_task_alerts(
                 tail: vec![ask.line.clone()],
                 options: Vec::new(),
                 created_at: u64::try_from(ask.since).unwrap_or(0),
-                resolved: bot.notifications_muted,
+                resolved: false,
+                muted: bot.notifications_muted,
                 expires_at_ms: None,
             });
         }

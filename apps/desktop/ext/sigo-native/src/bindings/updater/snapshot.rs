@@ -69,6 +69,12 @@ pub struct UpdaterSnapshot {
     pub auto_check: bool,
     /// `SIGO_DISABLE_AUTO_UPDATE=1` turned updates off.
     pub disabled: bool,
+    /// How many changes are not synced yet, while an update is ready.
+    pub unsynced_changes: u32,
+    /// They cannot sync with this version, so the update does not wait for them.
+    pub sync_stopped: bool,
+    /// The restart was asked for, and comes once the changes are synced.
+    pub restart_waits: bool,
     /// The item in the Sigo menu.
     pub menu_label: String,
     pub menu_enabled: bool,
@@ -152,6 +158,9 @@ impl From<sigo_desktop_updater::UpdaterSnapshot> for UpdaterSnapshot {
             announce: value.announce,
             auto_check: value.auto_check,
             disabled: value.disabled,
+            unsynced_changes: value.unsynced_changes,
+            sync_stopped: value.sync_stopped,
+            restart_waits: value.restart_waits,
             menu_label: value.menu_label,
             menu_enabled: value.menu_enabled,
         }

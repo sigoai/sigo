@@ -11,6 +11,7 @@ mod feed;
 mod files;
 mod install;
 mod machine;
+mod page;
 mod relaunch;
 mod remote_update;
 mod schedule;
@@ -33,11 +34,13 @@ use files::{consume_matching_handoff, default_app_data_dir, load_preferences};
 #[cfg(any(test, feature = "automation", feature = "test-support"))]
 pub use install::RecordedInstaller;
 pub use install::{AppInstaller, InstallError, PreparedUpdate};
-use machine::{Asked, Machine, WindowContext};
+use machine::{Asked, Machine, WhileUnsynced, WindowContext};
 pub use relaunch::{Relaunch, bundle_of};
 pub use schedule::Attendance;
 use schedule::{STARTUP_CHECK_DELAY, Unattended, UpdateWork};
-pub use snapshot::{UpdateAction, UpdateItem, UpdateState, UpdateStep, UpdaterSnapshot};
+pub use snapshot::{
+    UnsyncedChanges, UpdateAction, UpdateItem, UpdateState, UpdateStep, UpdaterSnapshot,
+};
 
 /// Production official R2 feed URL for Apple Silicon NSH Desktop updates.
 pub const OFFICIAL_UPDATE_FEED_URL: &str = "https://updates.sigo.sh/nsh/stable/latest.json";
@@ -289,14 +292,44 @@ impl UpdaterStore {
             .unwrap_or_else(|_| matches!(self.snapshot().state, UpdateState::Ready { .. }))
     }
 
-    /// Installs the ready update and restarts Sigo.
+    /// Installs the ready update and restarts Sigo, once every change is synced.
     pub async fn install_and_restart(&self, silent: bool) -> Result<(), UpdaterError> {
         let relaunch = if silent {
             Relaunch::Behind
         } else {
             Relaunch::Front
         };
-        self.request(Request::Install { silent, relaunch }).await
+        self.request(Request::Install {
+            silent,
+            relaunch,
+            unsynced: WhileUnsynced::Wait,
+        })
+        .await
+    }
+
+    /// Installs the ready update and restarts Sigo, whatever is not synced yet.
+    pub async fn install_anyway(&self) -> Result<(), UpdaterError> {
+        self.request(Request::Install {
+            silent: false,
+            relaunch: Relaunch::Front,
+            unsynced: WhileUnsynced::Install,
+        })
+        .await
+    }
+
+    /// Does what is next on the way to the newest version, because the user needs it: gets it, or
+    /// installs it once it is ready.
+    pub async fn take_next_step(&self) -> Result<(), UpdaterError> {
+        if matches!(self.snapshot().state, UpdateState::Ready { .. }) {
+            self.install_and_restart(false).await
+        } else {
+            self.update_now().await
+        }
+    }
+
+    /// Takes the number of changes that the Service does not have yet. An update waits for them.
+    pub async fn report_unsynced(&self, changes: UnsyncedChanges) -> Result<(), UpdaterError> {
+        self.request(Request::Unsynced(changes)).await
     }
 
     /// Applies a ready update while the user quits, without starting Sigo again. A failure only
@@ -305,6 +338,7 @@ impl UpdaterStore {
         let install = Request::Install {
             silent: true,
             relaunch: Relaunch::Never,
+            unsynced: WhileUnsynced::Skip,
         };
         match self.request(install).await {
             Ok(()) | Err(UpdaterError::NotReady) => {}
@@ -387,7 +421,8 @@ impl UpdateWork for UpdaterStore {
         let mut snapshots = self.subscribe_snapshots();
         // Without automatic updates, a ready update waits for the user or for a quit.
         let ready = |snapshot: &UpdaterSnapshot| {
-            snapshot.auto_check && matches!(snapshot.state, UpdateState::Ready { .. })
+            let is_held = snapshot.unsynced_changes > 0 && !snapshot.sync_stopped;
+            snapshot.auto_check && !is_held && matches!(snapshot.state, UpdateState::Ready { .. })
         };
         if snapshots.wait_for(ready).await.is_err() {
             std::future::pending::<()>().await;
@@ -401,6 +436,7 @@ impl UpdateWork for UpdaterStore {
                 Unattended::NoWindow => Relaunch::Hidden,
                 Unattended::IdleWindow => Relaunch::Behind,
             },
+            unsynced: WhileUnsynced::Skip,
         };
         if let Err(error) = self.request(install).await {
             tracing::warn!(%error, "could not install the desktop update in the background");

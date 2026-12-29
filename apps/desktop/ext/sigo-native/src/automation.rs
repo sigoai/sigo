@@ -682,6 +682,7 @@ mod tests {
             account.clone(),
             computers.clone(),
             &shortcuts,
+            updater.clone(),
         );
         let scratch = ScratchController::new(
             workbench.clone(),
