@@ -4,7 +4,7 @@ import type { InboxTarget } from "@sigo/notifications/contract";
 import type { InboxRequest, TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { refusalMessages } from "../account/computer-screen.tsx";
+import { refusalMessages } from "../account/refusal-messages.ts";
 import { AccessRefused } from "../environment/join.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
 

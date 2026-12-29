@@ -1,7 +1,7 @@
-// Inbox row actions: connect check, marks, approval decisions, open, quick reply, and show-in-Spaces.
+// What a row can do: open, mark, answer, and decide an approval.
 import type {
   InboxEntry,
-  InboxMarkAction,
+  ExtendedInboxMarkAction,
   InboxRequest,
   OperationApproval,
   OperationApprovalDecision,
@@ -13,7 +13,6 @@ import { relayConnectionFor } from "../environment/relay.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import type { AccountInboxFeed, ComputerInbox } from "./account-inbox-feed.ts";
 import { inboxPlaceOf } from "./inbox-place.ts";
-import type { InlineQuickReply } from "./inbox-screen.tsx";
 import type { useVerification } from "./use-inbox-verification.ts";
 
 export function useInboxActions({
@@ -22,9 +21,6 @@ export function useInboxActions({
   inboxes,
   verification,
   openTerminal,
-  showInSpaces,
-  onInlineReply,
-  computers,
   setReplying,
   setMarkFailed,
 }: {
@@ -37,9 +33,6 @@ export function useInboxActions({
     title?: string,
     place?: TerminalPlace,
   ) => void;
-  readonly showInSpaces: (computer: { id: string; name: string }) => void;
-  readonly onInlineReply: ((reply: InlineQuickReply) => void) | undefined;
-  readonly computers: ReadonlyMap<string, { readonly name: string }>;
   readonly setReplying: (
     reply: { readonly entry: InboxEntry; readonly request: InboxRequest } | undefined,
   ) => void;
@@ -61,7 +54,7 @@ export function useInboxActions({
   }
 
   /** Send a mark once; show a notice on failure without optimistically mutating local style (the computer is source of truth). */
-  function mark(entry: InboxEntry, action: InboxMarkAction, quiet = false) {
+  function mark(entry: InboxEntry, action: ExtendedInboxMarkAction, quiet = false) {
     const token = feed.connectionToken(entry.reference.environmentId);
     if (!token) return;
     setMarkFailed(false);
@@ -104,17 +97,7 @@ export function useInboxActions({
   function quickReply(entry: InboxEntry) {
     if (!entry.request || !isConnected(entry.reference)) return;
     verification.cancel();
-    if (!onInlineReply) return setReplying({ entry, request: entry.request });
-    const computer = computers.get(entry.reference.environmentId);
-    onInlineReply({
-      feed,
-      entry,
-      request: entry.request,
-      computerName: computer?.name ?? "",
-      onMark: (action) => mark(entry, action),
-      onShowInComputers: () =>
-        showInSpaces({ id: entry.reference.environmentId, name: computer?.name ?? "" }),
-    });
+    setReplying({ entry, request: entry.request });
   }
 
   return {

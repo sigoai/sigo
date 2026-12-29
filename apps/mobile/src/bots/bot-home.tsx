@@ -1,5 +1,5 @@
-// Tasks and Settings of a Bot (IOSBotChat board, decision 0225), behind `⋯`: one sheet on a phone, the right column on
-// an iPad. The pages behind their rows open in place, each with a way back.
+// Tasks and Settings of a Bot (IOSBotChat board, decision 0225), behind `⋯`: one sheet. The pages behind
+// their rows open in place, each with a way back.
 import type {
   BotAutonomyLevel,
   BotDocumentKind,
@@ -13,10 +13,8 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 
-import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Segmented, Sheet, SheetHeader } from "../ui/index.ts";
 import { BotAnsweringPage, BotLimitsPage } from "./bot-answering-page.tsx";
-import { botChatStyles } from "./bot-chat-styles.ts";
 import { BotDocumentPage } from "./bot-document-page.tsx";
 import { HomeScroll } from "./bot-home-parts.tsx";
 import {
@@ -44,7 +42,6 @@ const TABS = [
 ] as const;
 
 export interface BotHomeProps extends Omit<BotHomeSettingsProps, "onOpen"> {
-  readonly tablet: boolean;
   readonly home: BotHomeController;
   readonly now: number;
   /** Undefined until they are read. */
@@ -63,8 +60,7 @@ export interface BotHomeProps extends Omit<BotHomeSettingsProps, "onOpen"> {
 }
 
 export function BotHome(props: BotHomeProps) {
-  const { documents, home, onSaveDocument, tablet, tasks } = props;
-  const colors = useThemeColors();
+  const { documents, home, onSaveDocument, tasks } = props;
   const texts = useBotDocuments(documents, onSaveDocument);
   // A Task that is gone leads back to the list.
   const view: BotHomeView =
@@ -81,27 +77,14 @@ export function BotHome(props: BotHomeProps) {
     />
   );
 
-  if (!tablet)
-    return (
-      <Sheet controller={home.sheet} size="two-detent" testID="bot-home-sheet">
-        <View testID="bot-home" className="flex-1">
-          {header}
-          {body}
-          {notice}
-        </View>
-      </Sheet>
-    );
-  if (!home.columnOpen) return null;
   return (
-    <View
-      testID="ipad-bot-home-column"
-      style={[botChatStyles.tabletHomeColumn, { borderLeftColor: colors.lineHair }]}
-      className="bg-surface-sidebar"
-    >
-      {header}
-      {body}
-      {notice}
-    </View>
+    <Sheet controller={home.sheet} size="two-detent" testID="bot-home-sheet">
+      <View testID="bot-home" className="flex-1">
+        {header}
+        {body}
+        {notice}
+      </View>
+    </Sheet>
   );
 }
 

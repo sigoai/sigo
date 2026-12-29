@@ -5,6 +5,8 @@ export interface TabBarItem<Key extends string> {
   readonly key: Key;
   readonly label: string;
   readonly icon: NativeTabsTriggerIconProps;
+  /** iOS: the round button beside the tabs, whose field takes the place of the bar. */
+  readonly role?: "search";
   /** Badge count; hidden when 0. */
   readonly badge?: number;
   /** Screen-reader badge description, e.g. "2 needing you"; defaults to reading the number only. */

@@ -1,11 +1,12 @@
 // The rows of the first page of the iPhone (board PhoneTerminals): who works, the name, the Space, one word or time at
 // the right, and the newest sentence under it.
 import { useChat } from "@sigo/conversations/headless";
-import type {
-  InboxEntry,
-  InboxMarkAction,
-  InboxRow,
-  InboxTerminal,
+import {
+  sameTerminalReference,
+  type InboxEntry,
+  type InboxMarkAction,
+  type InboxRow,
+  type TerminalReference,
 } from "@sigo/terminals/contract";
 import type { ReactNode } from "react";
 import { Pressable, Text, useWindowDimensions, View, type PressableProps } from "react-native";
@@ -13,10 +14,20 @@ import { Pressable, Text, useWindowDimensions, View, type PressableProps } from 
 import { compactElapsed } from "../account/pane-geometry.ts";
 import { chatClientFor } from "../chat-client.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
+import type { TerminalPlace } from "../terminal-link.ts";
 import { AgentMark, SpaceMark, StateMark, SwipeActions, type SwipeAction } from "../ui/index.ts";
-import { entryTestId } from "./inbox-rows.tsx";
+import { entryTestId } from "./inbox-view.ts";
 import { newestSentence } from "./newest-sentence.ts";
 import { rowSpeaker, type Reach, type SpaceOf, type TerminalSpace } from "./terminals-view.ts";
+
+/** A terminal without an agent. */
+export interface ShellItem {
+  readonly reference: TerminalReference;
+  readonly name: string;
+  /** Its folder, or its computer. */
+  readonly line: string;
+  readonly place?: TerminalPlace | undefined;
+}
 
 export interface TerminalRowContext {
   readonly service: URL;
@@ -29,8 +40,10 @@ export interface TerminalRowContext {
   readonly spaceOf: SpaceOf;
   /** One Space is chosen, so its rows leave its name out. */
   readonly inSpace: boolean;
+  /** The terminal that is open beside the list, on a wide screen. */
+  readonly selected: TerminalReference | undefined;
   readonly onOpen: (entry: InboxEntry) => void;
-  readonly onOpenShell: (terminal: InboxTerminal) => void;
+  readonly onOpenShell: (shell: ShellItem) => void;
   readonly onMark: (entry: InboxEntry, action: InboxMarkAction) => void;
   readonly onQuickReply: (entry: InboxEntry) => void;
   readonly onMenu: (entry: InboxEntry) => void;
@@ -54,6 +67,8 @@ interface RowShapeProps extends Pick<
   readonly needs?: boolean;
   /** Its computer cannot be reached. */
   readonly away?: boolean;
+  /** It is open beside the list. */
+  readonly open?: boolean;
   readonly disabled?: boolean;
   readonly space?: TerminalSpace | undefined;
   /** A short time or one word at the right. */
@@ -68,6 +83,7 @@ export function RowShape({
   needs = false,
   away = false,
   disabled = false,
+  open = false,
   space,
   right,
   ...pressable
@@ -85,9 +101,9 @@ export function RowShape({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled, selected: open }}
       disabled={disabled}
-      className="flex-row items-start gap-[14px] bg-surface-canvas px-[20px] py-[10px] active:bg-fill-regular"
+      className={`flex-row items-start gap-[14px] py-[10px] ${open ? "mx-[8px] rounded-[16px] bg-fill-selected px-[12px]" : "bg-surface-canvas px-[20px] active:bg-fill-regular"}`}
       {...pressable}
     >
       <View className="h-[26px] w-[26px]">
@@ -101,7 +117,7 @@ export function RowShape({
         )}
       </View>
       <View className="min-w-0 flex-1">
-        <View className="flex-row items-center gap-[8px]">
+        <View className={`flex-row gap-[8px] ${large ? "items-start" : "items-center"}`}>
           <Text
             numberOfLines={large ? 2 : 1}
             className={`shrink text-title ${light ? "font-medium" : "font-semibold"} ${away ? "text-fg-muted" : "text-fg"}`}
@@ -129,6 +145,10 @@ export function RowShape({
       </View>
     </Pressable>
   );
+}
+
+function isOpen({ selected }: TerminalRowContext, reference: TerminalReference): boolean {
+  return selected !== undefined && sameTerminalReference(selected, reference);
 }
 
 /** Harmless actions only: a swipe never answers (rule A9). */
@@ -200,6 +220,7 @@ export function AgentRow({
         needs={waits && !away}
         away={away}
         disabled={disabled}
+        open={isOpen(context, entry.reference)}
         space={space}
         right={away ? "Offline" : works ? reach === "live" && <StateMark state="working" /> : time}
         accessibilityLabel={[
@@ -228,31 +249,29 @@ export function AgentRow({
   );
 }
 
-/** A terminal without an agent, of a computer that reports none. */
 export function ShellRow({
-  terminal,
-  computer,
+  shell,
   context,
 }: {
-  readonly terminal: InboxTerminal;
-  readonly computer: string;
+  readonly shell: ShellItem;
   readonly context: TerminalRowContext;
 }) {
-  const reach = context.reachOf(terminal.reference.environmentId);
+  const { reference, name, line } = shell;
+  const reach = context.reachOf(reference.environmentId);
+  const away = reach === "away";
   return (
     <RowShape
-      testID={`terminal-row-${terminal.reference.terminalId}`}
-      mark={<AgentMark agent={null} quiet={reach === "away"} size={26} />}
-      name={terminal.title}
-      line={computer}
+      testID={`terminal-row-${reference.terminalId}`}
+      mark={<AgentMark agent={null} quiet={away} size={26} />}
+      name={name}
+      line={line}
       light
-      away={reach === "away"}
+      away={away}
       disabled={context.busy || reach !== "live"}
-      right={reach === "away" ? "Offline" : undefined}
-      accessibilityLabel={[terminal.title, reach === "away" ? "offline" : "", computer]
-        .filter(Boolean)
-        .join(", ")}
-      onPress={() => context.onOpenShell(terminal)}
+      open={isOpen(context, reference)}
+      right={away ? "Offline" : undefined}
+      accessibilityLabel={[name, away && "offline", line].filter(Boolean).join(", ")}
+      onPress={() => context.onOpenShell(shell)}
     />
   );
 }

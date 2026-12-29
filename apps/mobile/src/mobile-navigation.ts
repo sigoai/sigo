@@ -1,11 +1,10 @@
-import { isOutsideTarget, type SpacePageTarget } from "./account/space-target.ts";
 import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import type { HomeTab } from "./home-tabs.tsx";
 import type { MobileDestination, MobileExplainerTarget } from "./mobile-launch.ts";
 import { reuseTerminalLink, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
 
-// UI-decoupled mobile navigation stack (SIGO-615): Root Tabs (Inbox / Bots / Spaces) with
-// pushed Bot, Space, terminal, and Changes detail screens.
+// UI-decoupled mobile navigation stack (SIGO-615): the tabs (Terminals / Bots / Tasks, and Search on iOS) with
+// pushed Bot, terminal, and Changes detail screens.
 // Each detail entry carries a stable `key` so native ScreenStack Push/Pop transitions (SIGO-616)
 // can render `state.stack` directly without reshaping state.
 
@@ -18,19 +17,12 @@ export interface MobileBotDetail {
   readonly name?: string | undefined;
 }
 
-export interface MobileSpaceDetail {
-  readonly kind: "space";
-  readonly key: string;
-  readonly target: SpacePageTarget;
-}
-
 export interface MobileTerminalDetail {
   readonly kind: "terminal";
   readonly key: string;
   readonly link: TerminalLink;
   readonly title: string | undefined;
   readonly place: TerminalPlace | undefined;
-  readonly fromInbox: boolean;
 }
 
 export interface MobileChangesDetail {
@@ -47,7 +39,6 @@ export type MobileExplainerDetail =
 
 export type MobileDetailEntry =
   | MobileBotDetail
-  | MobileSpaceDetail
   | MobileTerminalDetail
   | MobileChangesDetail
   | MobileExplainerDetail;
@@ -57,10 +48,8 @@ export interface MobileNavigationState {
   readonly stack: readonly MobileDetailEntry[];
 }
 
-export interface OpenTerminalFromHomeInput {
+export interface OpenTerminalInput {
   readonly link: TerminalLink;
-  readonly fromInbox: boolean;
-  readonly originTab?: HomeTab | undefined;
   readonly title?: string | undefined;
   readonly place?: TerminalPlace | undefined;
 }
@@ -71,16 +60,10 @@ export interface OpenBotInput {
   readonly name?: string | undefined;
 }
 
-export interface OpenTerminalFromBotInput {
-  readonly link: TerminalLink;
-  readonly title?: string | undefined;
-  readonly place?: TerminalPlace | undefined;
-}
-
 let nextDetailKey = 0;
 
 function allocateDetailKey(
-  prefix: "bot" | "space" | "terminal" | "explainer",
+  prefix: "bot" | "terminal" | "changes" | "explainer",
   identity: string,
 ): string {
   nextDetailKey += 1;
@@ -89,32 +72,6 @@ function allocateDetailKey(
 
 function sameBotRef(a: SelectedBotRef, b: SelectedBotRef): boolean {
   return a.environmentId === b.environmentId && a.botId === b.botId;
-}
-
-function sameSpaceTarget(a: SpacePageTarget, b: SpacePageTarget): boolean {
-  if (a.environmentId !== b.environmentId) return false;
-  if (isOutsideTarget(a) || isOutsideTarget(b)) return isOutsideTarget(a) && isOutsideTarget(b);
-  return a.coreId === b.coreId && a.spaceId === b.spaceId;
-}
-
-function spaceEntry(
-  existing: MobileSpaceDetail | undefined,
-  target: SpacePageTarget,
-): MobileSpaceDetail {
-  const key =
-    existing && sameSpaceTarget(existing.target, target)
-      ? existing.key
-      : allocateDetailKey(
-          "space",
-          isOutsideTarget(target)
-            ? `${target.environmentId}:outside`
-            : `${target.environmentId}:${target.coreId}:${target.spaceId}`,
-        );
-  return {
-    kind: "space",
-    key,
-    target,
-  };
 }
 
 function botEntry(
@@ -137,7 +94,6 @@ function botEntry(
 function terminalEntry(
   existing: MobileTerminalDetail | undefined,
   link: TerminalLink,
-  fromInbox: boolean,
   title: string | undefined,
   place: TerminalPlace | undefined,
 ): MobileTerminalDetail {
@@ -152,7 +108,6 @@ function terminalEntry(
     link: stableLink,
     title,
     place,
-    fromInbox,
   };
 }
 
@@ -166,17 +121,13 @@ function singleBotDetail(state: MobileNavigationState): MobileBotDetail | undefi
   return state.stack.length === 1 && state.stack[0]?.kind === "bot" ? state.stack[0] : undefined;
 }
 
-function singleSpaceDetail(state: MobileNavigationState): MobileSpaceDetail | undefined {
-  return state.stack.length === 1 && state.stack[0]?.kind === "space" ? state.stack[0] : undefined;
-}
-
 export function initialMobileNavigation(
   destination: MobileDestination | undefined,
 ): MobileNavigationState {
   if (destination?.kind === "terminal") {
     return {
       tab: "inbox",
-      stack: [terminalEntry(undefined, destination.link, false, undefined, undefined)],
+      stack: [terminalEntry(undefined, destination.link, undefined, undefined)],
     };
   }
   if (destination?.kind === "lost_connector_sign_in") return { tab: "bots", stack: [] };
@@ -214,17 +165,11 @@ export function selectMobileTab(state: MobileNavigationState, tab: HomeTab): Mob
 
 export function openTerminalFromHome(
   state: MobileNavigationState,
-  input: OpenTerminalFromHomeInput,
+  input: OpenTerminalInput,
 ): MobileNavigationState {
-  const entry = terminalEntry(
-    singleTerminalDetail(state),
-    input.link,
-    input.fromInbox,
-    input.title,
-    input.place,
-  );
+  const entry = terminalEntry(singleTerminalDetail(state), input.link, input.title, input.place);
   return {
-    tab: input.originTab ?? state.tab,
+    tab: state.tab,
     stack: [entry],
   };
 }
@@ -239,42 +184,21 @@ export function openBotFromHome(
   };
 }
 
-export function openSpaceFromHome(
+/** The changed files of a Space, followed through one of its terminals. */
+export function openChangesFromHome(
   state: MobileNavigationState,
-  target: SpacePageTarget,
+  link: TerminalLink,
+  title: string,
 ): MobileNavigationState {
-  return {
-    tab: "spaces",
-    stack: [spaceEntry(singleSpaceDetail(state), target)],
-  };
-}
-
-export function openTerminalFromSpace(
-  state: MobileNavigationState,
-  input: OpenTerminalFromBotInput,
-): MobileNavigationState {
-  const space = state.stack[0]?.kind === "space" ? state.stack[0] : undefined;
-  const existingTerminal = space
-    ? state.stack[1]?.kind === "terminal"
-      ? state.stack[1]
-      : undefined
-    : singleTerminalDetail(state);
-  const entry = terminalEntry(existingTerminal, input.link, false, input.title, input.place);
-  if (space) {
-    return {
-      tab: state.tab,
-      stack: [space, entry],
-    };
-  }
   return {
     tab: state.tab,
-    stack: [entry],
+    stack: [{ kind: "changes", key: allocateDetailKey("changes", link.href), link, title }],
   };
 }
 
 export function openTerminalFromBot(
   state: MobileNavigationState,
-  input: OpenTerminalFromBotInput,
+  input: OpenTerminalInput,
 ): MobileNavigationState {
   const bot = state.stack[0]?.kind === "bot" ? state.stack[0] : undefined;
   const existingTerminal = bot
@@ -282,7 +206,7 @@ export function openTerminalFromBot(
       ? state.stack[1]
       : undefined
     : singleTerminalDetail(state);
-  const entry = terminalEntry(existingTerminal, input.link, false, input.title, input.place);
+  const entry = terminalEntry(existingTerminal, input.link, input.title, input.place);
   if (bot) {
     return {
       tab: state.tab,
@@ -303,9 +227,11 @@ export function popMobileNavigation(state: MobileNavigationState): MobileNavigat
   };
 }
 
+/** `path`: the file to show first. */
 export function openTerminalChanges(
   state: MobileNavigationState,
   title: string,
+  path?: string,
 ): MobileNavigationState {
   const terminal = topMobileDetail(state);
   if (terminal?.kind !== "terminal") return state;
@@ -313,27 +239,21 @@ export function openTerminalChanges(
     ...state,
     stack: [
       ...state.stack,
-      { kind: "changes", key: `${terminal.key}:changes`, link: terminal.link, title },
+      {
+        kind: "changes",
+        key: `${terminal.key}:changes`,
+        link: terminal.link,
+        title,
+        ...(path !== undefined && { path }),
+      },
     ],
   };
-}
-
-export function openTerminalDiff(
-  state: MobileNavigationState,
-  path: string,
-): MobileNavigationState {
-  const changes = topMobileDetail(state);
-  if (changes?.kind !== "changes") return state;
-  const stack = changes.path === undefined ? state.stack : state.stack.slice(0, -1);
-  const list = stack.at(-1);
-  if (list?.kind !== "changes") return state;
-  return { ...state, stack: [...stack, { ...list, key: `${list.key}:file`, path }] };
 }
 
 /** Select another pane without replacing the page that led to the current terminal. */
 export function switchTerminalPane(
   state: MobileNavigationState,
-  input: OpenTerminalFromBotInput,
+  input: OpenTerminalInput,
 ): MobileNavigationState {
   const terminal = topMobileDetail(state);
   if (terminal?.kind !== "terminal") return state;
@@ -341,17 +261,17 @@ export function switchTerminalPane(
     ...state,
     stack: [
       ...state.stack.slice(0, -1),
-      terminalEntry(terminal, input.link, false, input.title, input.place),
+      terminalEntry(terminal, input.link, input.title, input.place),
     ],
   };
 }
 
-/** Reset detail stack to a terminal deep link with Inbox as the pop root. */
+/** Reset detail stack to a terminal deep link with Terminals as the pop root. */
 export function openTerminalDeepLink(
   state: MobileNavigationState,
   link: TerminalLink,
 ): MobileNavigationState {
-  const entry = terminalEntry(singleTerminalDetail(state), link, false, undefined, undefined);
+  const entry = terminalEntry(singleTerminalDetail(state), link, undefined, undefined);
   return {
     tab: "inbox",
     stack: [entry],
@@ -369,7 +289,7 @@ export function openBotFromPush(
   };
 }
 
-/** Clear the detail stack and switch to the target root tab (e.g. Inbox "N more", banner "Back to Spaces", sigo://inbox). */
+/** Clear the detail stack and switch to the target root tab (e.g. the banner "Back to Terminals", sigo://inbox). */
 export function resetMobileNavigationToTab(
   state: MobileNavigationState,
   tab: HomeTab,
@@ -400,7 +320,7 @@ export function clearMobileNavigationService(state: MobileNavigationState): Mobi
   return { tab: "inbox", stack: [] };
 }
 
-/** Remove Bot and Space detail screens for a revoked Environment while leaving TerminalScreen mounted to display its refusal UI. */
+/** Remove the Bot and Changes screens of a revoked Environment while leaving TerminalScreen mounted to display its refusal UI. */
 export function clearMobileNavigationEnvironment(
   state: MobileNavigationState,
   environmentId: string,
@@ -408,7 +328,6 @@ export function clearMobileNavigationEnvironment(
   const next = state.stack.filter(
     (entry) =>
       !(entry.kind === "bot" && entry.ref.environmentId === environmentId) &&
-      !(entry.kind === "space" && entry.target.environmentId === environmentId) &&
       !(entry.kind === "changes" && entry.link.environmentId === environmentId),
   );
   if (next.length === state.stack.length) return state;
@@ -419,10 +338,10 @@ export function clearMobileNavigationEnvironment(
 }
 
 const ROOT_TITLE: Record<HomeTab, string> = {
-  // Only iOS shows a back title, and there the first tab is `Terminals` (decision 0234).
   inbox: "Terminals",
   bots: "Bots",
-  spaces: "Spaces",
+  tasks: "Tasks",
+  search: "Search",
 };
 
 /** Title of the root tab page; native stacks use it as the system back title of the first pushed detail. */

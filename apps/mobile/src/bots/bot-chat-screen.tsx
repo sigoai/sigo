@@ -19,14 +19,14 @@ import {
   useVoiceDictation,
   type VoiceDictationBackend,
 } from "../dictation/voice-dictation.ts";
-import { usePageHeader } from "../page-header/page-header-slot.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { useBotDraft } from "../terminal-drafts.ts";
 import type { FlashListRef } from "../ui/infra/flash-list/FlashList.ts";
+import { AfterAnswer, type ChatNext } from "../ui/patterns/chat-thread/ChatNextStep.tsx";
 import { BotChatComposer } from "./bot-chat-composer.tsx";
 import { BotChatFailure, BotChatLoading } from "./bot-chat-loading.tsx";
 import { BotChatTimeline, botTimelineItems, type BotTimelineItem } from "./bot-chat-timeline.tsx";
-import { BotChatTitle, botPlace } from "./bot-chat-title.tsx";
+import { botPlace, useBotChatBar } from "./bot-chat-title.tsx";
 import type { BotBlock } from "./bot-chat-top.tsx";
 import { BotFirstPage } from "./bot-first-page.tsx";
 import { BotHome } from "./bot-home.tsx";
@@ -62,13 +62,16 @@ export interface BotChatScreenProps {
   readonly botId: string;
   readonly active: boolean;
   /** iPad split layout: Tasks and Settings open in a column on the right instead of a sheet. */
-  readonly tablet?: boolean | undefined;
   readonly now: number;
   readonly onOpenTerminal: (reference: TerminalReference, title?: string) => void;
   readonly onDeleted?: (() => void) | undefined;
   readonly onViewPlans?: (() => void) | undefined;
   readonly onMoveBackToLocal?: (() => void) | undefined;
   readonly onMoveToCloud?: (() => void) | undefined;
+  /** What else waits for the person, offered after an answer; without it the way back to Terminals (rule A11). */
+  readonly next?: ChatNext | undefined;
+  /** Left out where the list stays beside the chat. */
+  readonly onHome?: (() => void) | undefined;
   /** Injectable voice dictation backend for deterministic component tests. */
   readonly voiceBackend?: VoiceDictationBackend | undefined;
 }
@@ -85,22 +88,25 @@ export function BotChatScreen({
   resetTimeLabel,
   botId,
   active,
-  tablet = false,
   now,
   onOpenTerminal,
   onDeleted,
   onViewPlans,
   onMoveBackToLocal,
   onMoveToCloud,
+  next,
+  onHome,
   voiceBackend,
 }: BotChatScreenProps) {
-  const home = useBotHome(tablet);
+  const home = useBotHome();
   const [draft, setDraft] = useBotDraft({ serviceOrigin: service.origin, environmentId, botId });
   /** The Task that the person went to, so what it asks comes first. */
   const [taskId, setTaskId] = useState<string>();
   const [changesTo, setChangesTo] = useState<LocalTaskCard>();
   const [changes, setChanges] = useState<ReviewChangesRef>();
   const [outsideId, setOutsideId] = useState(initialOutside);
+  /** Something was answered here, and no message went out after it. */
+  const [answered, setAnswered] = useState(false);
   const input = useRef<TextInputInstance>(null);
   const list = useRef<FlashListRef<BotTimelineItem>>(null);
   const results = useRef<LocalTaskCardsHandle>(null);
@@ -129,6 +135,13 @@ export function BotChatScreen({
 
   const { liveConversation, localTasks, state } = conv;
   const { activeTurn, bot, decisionCards } = state;
+  const tasks: typeof localTasks = {
+    ...localTasks,
+    answer: (...given) => {
+      setAnswered(true);
+      return localTasks.answer(...given);
+    },
+  };
   const freshNotice = useFreshStartNotice(bot);
   const listed = bot ?? conv.listedBot;
   const name = listed?.name ?? botName;
@@ -165,29 +178,11 @@ export function BotChatScreen({
     onOpenTerminal,
   );
 
-  // Pinned native bar (decision 0126): the narrow stack or the iPad detail column shows a standard bar from the first
-  // frame; this page adds who the Bot is, where it works, and the way to its Tasks and Settings.
-  const { barInset } = usePageHeader({
-    ...(name !== undefined && { title: name }),
-    ...(listed && {
-      titleView: (
-        <BotChatTitle
-          bot={listed}
-          place={botPlace({ bot: listed, environmentName, quotaExhausted, online })}
-        />
-      ),
-    }),
-    ...(bot && {
-      right: [
-        {
-          kind: "button",
-          icon: "ellipsis-horizontal",
-          accessibilityLabel: "Tasks and Settings",
-          testID: "bot-chat-more",
-          onPress: () => (home.columnOpen ? home.close() : home.open({ page: "tasks" })),
-        },
-      ],
-    }),
+  const { barInset } = useBotChatBar({
+    name,
+    bot: listed,
+    place: listed && botPlace({ bot: listed, environmentName, quotaExhausted, online }),
+    onMore: bot && (() => home.open({ page: "tasks" })),
     scrolled,
   });
 
@@ -240,7 +235,7 @@ export function BotChatScreen({
   }
 
   return (
-    <View className="flex-1 flex-row bg-surface-grouped" testID="bot-chat-screen">
+    <View className="flex-1 flex-row bg-surface-canvas" testID="bot-chat-screen">
       <View className="flex-1">
         {!bot ? (
           <BotChatLoading waitingFor={environmentName} onRetry={conv.retry} />
@@ -264,7 +259,7 @@ export function BotChatScreen({
                   botName={bot.name}
                   linked={linked?.key}
                   rows={[...taskHome.now, ...taskHome.notStarted].filter(({ id }) => !lent.has(id))}
-                  tasks={localTasks}
+                  tasks={tasks}
                   onOpenTask={openTask}
                   onOpenPreview={(preview) => void livePreview.open(preview)}
                   onOpenOutside={setOutsideId}
@@ -304,7 +299,10 @@ export function BotChatScreen({
               connectorCards,
               now,
               hasTerminal: localTasks.hasTerminal,
-              onAnswer: (card, answer) => void answerCard(card, answer),
+              onAnswer: (card, answer) => {
+                setAnswered(true);
+                void answerCard(card, answer);
+              },
               onOpenTerminal: (terminal, title) =>
                 onOpenTerminal({ environmentId, ...terminal }, title),
               onOpenSettings: () => home.open({ page: "settings" }),
@@ -321,14 +319,20 @@ export function BotChatScreen({
             }
           }
           asks={asks}
-          tasks={localTasks}
+          tasks={tasks}
           inputRef={input}
           draft={draft}
           onDraftChange={setDraft}
           changesTo={changesTo}
           onChangesTo={setChangesTo}
-          onSend={(words) => void send(words)}
-          onReplyCard={(cardId, words) => void replyCard(cardId, words)}
+          onSend={(words) => {
+            setAnswered(false);
+            void send(words);
+          }}
+          onReplyCard={(cardId, words) => {
+            setAnswered(true);
+            void replyCard(cardId, words);
+          }}
           sending={conv.sending}
           onStop={activeTurn !== null || conv.stopping ? () => void stop() : undefined}
           stopping={conv.stopping}
@@ -336,13 +340,15 @@ export function BotChatScreen({
           connecting={!quotaExhausted && online && !live}
           problem={problemOfAsk ? undefined : problem?.text}
           freshNotice={freshNotice.notice}
+          after={
+            answered && asks.length === 0 ? <AfterAnswer next={next} onHome={onHome} /> : undefined
+          }
           onJump={timeline.atLatest || nobodyWroteYet ? undefined : timeline.jumpToLatest}
         />
       </View>
 
       {bot && (
         <BotHome
-          tablet={tablet}
           home={home}
           place={{ service, environmentId, computerName: environmentName, online }}
           bot={bot}

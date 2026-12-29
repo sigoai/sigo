@@ -1,33 +1,17 @@
-// Mobile detail page descriptors: first-frame native bars and the Space detail host.
-import { useStore } from "@sigo/state/react";
-import type { TerminalReference } from "@sigo/terminals/contract";
-import { SafeAreaView } from "react-native-safe-area-context";
+// Mobile detail page descriptors: first-frame native bars.
+import type { InboxEntry } from "@sigo/terminals/contract";
 
-import { OutsideScreen } from "./account/outside-screen.tsx";
-import { SpaceDetailScreen } from "./account/space-detail-screen.tsx";
-import { spaceDetailPageHeader } from "./account/space-detail.tsx";
-import { isOutsideTarget, OUTSIDE_NAME, type SpacePageTarget } from "./account/space-target.ts";
 import { BotChatScreen, type BotChatScreenProps } from "./bots/bot-chat-screen.tsx";
 import { useBotComputer } from "./bots/bot-computer.ts";
-import { accountInboxesStore } from "./inbox/account-inboxes-store.ts";
-import type { InlineQuickReply } from "./inbox/inbox-screen.tsx";
-import { terminalPlace } from "./inbox/inbox-view.ts";
 import type { MobileDetailEntry } from "./mobile-navigation.ts";
 import { hiddenHeaderConfig } from "./page-header/native-header-config.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
-import { InlineReplyPanel } from "./sigo-terminal-screen.tsx";
 import { terminalPageHeader } from "./split/terminal-page-header.tsx";
-import {
-  terminalLink,
-  terminalPlaceSubtitle,
-  type TerminalLink,
-  type TerminalPlace,
-} from "./terminal-link.ts";
+import { terminalPlaceSubtitle } from "./terminal-link.ts";
+import { useNextWaiting } from "./terminal-next.tsx";
 
 export const HIDDEN_SPLIT_ROOT_HEADER = hiddenHeaderConfig();
 
-/** iPad sidebar column bar: Inbox is the column's main list (the Bots and Spaces sections sit around it). */
-export const SIDEBAR_HEADER: PageHeader = { title: "Inbox", titleMode: "large" };
 /** iPad detail column with nothing selected: an empty pinned bar keeps both column tops aligned. */
 export const EMPTY_DETAIL_HEADER: PageHeader = { title: "", hideBackButton: true };
 
@@ -43,16 +27,10 @@ export function detailPageHeader(entry: MobileDetailEntry): PageHeader {
     };
   if (entry.kind === "bot") return { title: entry.name ?? "Bot" };
   if (entry.kind === "changes")
-    return terminalPageHeader({
-      title: entry.path?.split("/").at(-1) ?? "Changes",
-      subtitle: entry.path ?? entry.title,
-    });
-  if (entry.kind === "space") {
-    if (isOutsideTarget(entry.target))
-      return spaceDetailPageHeader({ title: OUTSIDE_NAME, subtitle: entry.target.computerName });
-    const subtitle = [entry.target.branch, entry.target.computerName].filter(Boolean).join(" · ");
-    return spaceDetailPageHeader({ title: entry.target.spaceName, subtitle });
-  }
+    return {
+      ...terminalPageHeader({ title: entry.title, subtitle: "" }),
+      ground: "grouped",
+    };
   return terminalPageHeader({
     title: entry.title ?? entry.link.reference.terminalId,
     subtitle: terminalPlaceSubtitle(
@@ -63,71 +41,20 @@ export function detailPageHeader(entry: MobileDetailEntry): PageHeader {
   });
 }
 
-export function BotDetailScreenHost(props: Omit<BotChatScreenProps, "environmentName" | "online">) {
+export function BotDetailScreenHost({
+  onNext,
+  ...props
+}: Omit<BotChatScreenProps, "environmentName" | "online" | "next"> & {
+  readonly onNext: (entry: InboxEntry) => void;
+}) {
   const computer = useBotComputer(props.service, props.environmentId);
-  return <BotChatScreen {...props} environmentName={computer.name} online={computer.online} />;
-}
-
-export function SpaceDetailScreenHost({
-  service,
-  target,
-  active,
-  networkEpoch,
-  onBack,
-  onOpenTerminal,
-}: {
-  readonly service: URL;
-  readonly target: SpacePageTarget;
-  readonly active: boolean;
-  readonly networkEpoch: number;
-  readonly onBack: () => void;
-  readonly onOpenTerminal: (
-    reference: TerminalReference,
-    title: string,
-    place?: TerminalPlace,
-  ) => void;
-}) {
-  const inboxes = useStore(accountInboxesStore, (value) => value);
-  const page = { service, inboxes, active, networkEpoch, onOpenTerminal };
-  return isOutsideTarget(target) ? (
-    <OutsideScreen target={target} {...page} />
-  ) : (
-    <SpaceDetailScreen target={target} onBack={onBack} {...page} />
-  );
-}
-
-export function MobileInlineReply({
-  service,
-  reply,
-  onClose,
-  onOpenTerminal,
-}: {
-  service: URL;
-  reply: InlineQuickReply;
-  onClose: () => void;
-  onOpenTerminal: (
-    link: TerminalLink,
-    viaInbox: boolean,
-    title: string,
-    place?: TerminalPlace,
-  ) => void;
-}) {
-  const { reference, title } = reply.entry;
+  const next = useNextWaiting(undefined, onNext);
   return (
-    <SafeAreaView className="flex-1" edges={["top"]}>
-      <InlineReplyPanel
-        service={service}
-        reply={reply}
-        onClose={onClose}
-        onOpenTerminal={() =>
-          onOpenTerminal(
-            terminalLink(service, reference.environmentId, reference),
-            true,
-            title,
-            terminalPlace(reply.entry, reply.computerName),
-          )
-        }
-      />
-    </SafeAreaView>
+    <BotChatScreen
+      {...props}
+      environmentName={computer.name}
+      online={computer.online}
+      next={next}
+    />
   );
 }

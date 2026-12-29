@@ -79,11 +79,13 @@ export function flashListMock() {
 /** The parts of the UI index that the Bot pages take. All but the sheet, whose content is always there, are real. */
 export async function uiMock() {
   const parts = await Promise.all([
+    import("../ui/foundation/columnWidth.ts"),
     import("../ui/infra/confirm-destructive/useConfirmDestructive.ts"),
     import("../ui/infra/sheet/useSheet.ts"),
     import("../ui/patterns/bot-decision-card/BotDecisionCard.tsx"),
     import("../ui/patterns/callout/Callout.tsx"),
     import("../ui/patterns/local-task-rows/LocalTaskRows.tsx"),
+    import("../ui/patterns/page-title/PageTitle.tsx"),
     import("../ui/patterns/review-card/AgentRequestCard.tsx"),
     import("../ui/patterns/review-card/FailedQuestionCard.tsx"),
     import("../ui/patterns/settings-group/SettingsGroup.tsx"),

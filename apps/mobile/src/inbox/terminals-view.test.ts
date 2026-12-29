@@ -8,7 +8,6 @@ import {
   noConnectionNote,
   reachOf,
   rowSpeaker,
-  shownSpaces,
   terminalsView,
   type SpaceOf,
   type TerminalSpace,
@@ -102,7 +101,6 @@ describe("terminalsView", () => {
     const view = terminalsView(inboxes, spaceOf, "s");
     expect(words(view)).toEqual([["attention", ["parent"]]]);
     expect(view.sections[0]?.rows.map((row) => rowSpeaker(row).title)).toEqual(["helper"]);
-    expect(shownSpaces(inboxes, view, spaceOf)).toEqual([space]);
   });
 });
 

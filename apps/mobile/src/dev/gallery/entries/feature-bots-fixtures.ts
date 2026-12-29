@@ -1,3 +1,4 @@
+import type { BotSummary } from "@sigo/bots/contract";
 import type {
   CodingPlanReadiness,
   ModelCredentialSummary,
@@ -57,3 +58,40 @@ export const ANTHROPIC_REJECTED_CREDENTIAL: ModelCredentialSummary = {
   ...ANTHROPIC_OK_CREDENTIAL,
   status: "invalid_key",
 };
+
+export function galleryBot(
+  name: string,
+  tone: BotSummary["avatar"]["tone"],
+  overrides: Partial<BotSummary> = {},
+): BotSummary {
+  return {
+    id: name,
+    ownerConversationId: name,
+    environmentId: "mac-mini",
+    name,
+    preset: "issue-to-pr",
+    avatar: { seed: tone, tone },
+    responsibility: "",
+    runtime: "local",
+    agentDriver: "claude-code",
+    status: "active",
+    createdAt: 0,
+    updatedAt: 0,
+    lastActivityAt: FIXED_NOW - 9 * 60_000,
+    lastMessagePreview: "",
+    lastMessageSeq: 1,
+    readSeq: 1,
+    unread: false,
+    needsYouCount: 0,
+    inProgressCount: 0,
+    pausedAt: null,
+    soulUpdatedAt: 0,
+    soulUpdatedBy: "user",
+    memoryUpdatedAt: 0,
+    memoryUpdatedBy: "user",
+    memoryNoteCount: 0,
+    autonomyLevel: "answer_for_me",
+    guardrails: [],
+    ...overrides,
+  };
+}

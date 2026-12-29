@@ -1,6 +1,5 @@
 // The first page of the iPhone: what each row says, what a lost connection changes, and one chosen Space.
 import type { AccountInboxStore } from "@sigo/environment/client";
-import { queryKeys } from "@sigo/state/react";
 import { createTestQueryClient } from "@sigo/state/testing";
 import type { InboxEntry, TerminalInbox } from "@sigo/terminals/contract";
 import {
@@ -16,6 +15,7 @@ import { chatRow, chatStatus } from "../dev/gallery/chat-states.ts";
 import { chatComputer, chatFull, type ChatComputer } from "../test/chat-computer.ts";
 import { byTestID, press, shows, textOf } from "../test/chat-harness.ts";
 import type { ComputerInbox } from "./account-inbox-feed.ts";
+import { computerSpacesStore, type ComputerRead } from "./computer-spaces-store.ts";
 import type { WorkspaceInboxHandlers } from "./inbox-workspace-rows.tsx";
 import { PersonSheetBody } from "./person-sheet.tsx";
 import { TerminalsScreen, type TerminalsScreenProps } from "./terminals-screen.tsx";
@@ -53,20 +53,27 @@ vi.mock("../page-header/page-stack.tsx", () => ({
     </>
   ),
 }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 vi.mock("../environment/relay.ts", () => ({
   relayConnectionFor: () => fake.computer?.environment,
 }));
 vi.mock("../environment/relay-timing.tsx", () => ({ DevRelayTiming: () => null }));
 vi.mock("../environment-api.ts", () => ({ markInboxEntry: vi.fn(async () => undefined) }));
-vi.mock("../account/use-computer-layouts.ts", () => ({ useComputerLayouts: vi.fn() }));
 vi.mock("../account/no-computer-guide.tsx", () => ({ NoComputerGuide: "NoComputerGuide" }));
 vi.mock("@sigo/workspaces/headless", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   workspaceErrorCode: () => fake.errorCode,
 }));
 vi.mock("../workspaces/storekit-upgrade.ts", () => ({ planPurchase: undefined }));
-vi.mock("./inbox-local-tasks.tsx", () => ({ InboxLocalTasks: "InboxLocalTasks" }));
-vi.mock("./inbox-push-registration.tsx", () => ({ InboxPushRegistration: () => null }));
+vi.mock("./notify-offer.tsx", () => ({ NotifyOffer: () => null }));
+vi.mock("../account/computer-access-body.tsx", () => ({
+  ComputerAccessBody: "ComputerAccessBody",
+}));
+vi.mock("./computer-feeds.tsx", () => ({ ComputerFeeds: () => null }));
+vi.mock("./place-sheets.tsx", () => ({ PlaceSheets: () => null }));
+vi.mock("./space-menu.tsx", () => ({ useSpaceMenu: () => ({ item: undefined, sheet: null }) }));
 vi.mock("./entry-menu.tsx", () => ({ EntryMenu: () => null }));
 vi.mock("./quick-reply.tsx", () => ({ QuickReply: "QuickReply" }));
 vi.mock("./waiting-answer.tsx", () => ({}));
@@ -101,6 +108,7 @@ vi.mock("../ui/index.ts", async () => ({
 
 const NOW = Date.parse("2026-12-29T12:00:00Z");
 const service = new URL("https://sigo.test");
+const LINK = { publicKey: "", linkedAt: new Date(0), latencyMs: null, lastSeenAt: null };
 
 function entry(terminalId: string, over: Partial<InboxEntry> = {}): InboxEntry {
   return {
@@ -166,8 +174,18 @@ async function open(
   view?: object,
 ): Promise<Root> {
   const client = createTestQueryClient();
-  const id = fake.computer?.environment.id ?? "";
-  if (view) client.setQueryData(queryKeys.environment(id, "layout", "core"), view);
+  if (view)
+    computerSpacesStore.setState({
+      env: {
+        kind: "ready",
+        directory: { cores: [{ coreId: "core", name: "default", terminals: [] }] },
+        layouts: [view],
+        failedCoreIds: new Set(),
+        loading: false,
+        trouble: undefined,
+        retry: () => undefined,
+      } as unknown as ComputerRead,
+    });
   renderer = createRoot({ textComponentTypes: ["Text"] });
   await render(
     <QueryClientProvider client={client}>
@@ -180,8 +198,13 @@ async function open(
         readAt={NOW - 2 * 60_000}
         onRetry={vi.fn()}
         openTerminal={vi.fn()}
-        showInSpaces={vi.fn()}
         onSettings={vi.fn()}
+        onNew={vi.fn()}
+        initialVerification={undefined}
+        foreground={undefined}
+        computers={inboxes.map((inbox) => ({ ...inbox.computer, ...LINK }))}
+        networkEpoch={0}
+        onOpenChanges={vi.fn()}
         {...over}
       />
     </QueryClientProvider>,
@@ -209,6 +232,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => renderer.unmount());
   terminalsSpaceStore.setState({ chosen: undefined });
+  computerSpacesStore.setState({}, true);
   vi.useRealTimers();
 });
 
@@ -283,6 +307,15 @@ describe("TerminalsScreen", () => {
     await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)));
     await press(renderer, "Try again");
     expect(onRetry).toHaveBeenCalledWith("env");
+  });
+
+  it("shows in its place what the only computer needs before it opens", async () => {
+    computerSpacesStore.setState({
+      env: { kind: "waiting", layouts: [], failedCoreIds: new Set(), loading: false } as never,
+    });
+    await open([computer([], { inbox: undefined, connected: false })]);
+    expect(drawn("ComputerAccessBody")).toHaveLength(1);
+    expect(shows(renderer, "terminals-blank")).toBe(false);
   });
 
   it("says that nothing runs once every computer has answered", async () => {

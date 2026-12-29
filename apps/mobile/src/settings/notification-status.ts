@@ -1,6 +1,5 @@
 import {
   getPermissionsAsync,
-  IosAllowsPreviews,
   IosAuthorizationStatus,
   requestPermissionsAsync,
   type NotificationPermissionsStatus,
@@ -8,41 +7,38 @@ import {
 import { useEffect, useState } from "react";
 import { AppState, Linking, Platform } from "react-native";
 
-// "Needs you" row: whether to show issue summaries on the lock screen is delegated to the OS (ADR-0007); this only reflects current OS permission and preview settings.
+/** Whether the phone lets Sigo notify: yes, no, or it was never asked. */
+export type NotificationPermission = "allowed" | "denied" | "unasked";
 
-/** Format OS notification settings into a single status line; iOS includes preview settings, Android only granted status. */
-export function notificationStatusText(permissions: NotificationPermissionsStatus): string {
-  const ios = permissions.ios;
-  if (ios) {
-    if (ios.status === IosAuthorizationStatus.DENIED) return "Notifications off";
-    if (ios.status === IosAuthorizationStatus.NOT_DETERMINED)
-      return "Notifications not allowed yet";
-    if (ios.allowsPreviews === IosAllowsPreviews.ALWAYS) return "Show issue summary on lock screen";
-    if (ios.allowsPreviews === IosAllowsPreviews.WHEN_AUTHENTICATED)
-      return "Show issue summary when unlocked";
-    if (ios.allowsPreviews === IosAllowsPreviews.NEVER) return "Don't show issue summaries";
-    return "Notifications enabled";
+export function notificationPermission(
+  permissions: NotificationPermissionsStatus,
+): NotificationPermission {
+  if (permissions.ios) {
+    if (permissions.ios.status === IosAuthorizationStatus.DENIED) return "denied";
+    if (permissions.ios.status === IosAuthorizationStatus.NOT_DETERMINED) return "unasked";
+    return "allowed";
   }
-  if (permissions.granted) return "Notifications enabled";
-  return permissions.canAskAgain ? "Notifications not allowed yet" : "Notifications off";
+  if (permissions.granted) return "allowed";
+  return permissions.canAskAgain ? "unasked" : "denied";
 }
 
-/** Current OS notification status; re-read when returning to foreground (user may have just returned from system settings). Undefined until read. */
-export function useNotificationStatus(): string | undefined {
-  const [status, setStatus] = useState<string>();
+/** The current answer of the phone, read again on return from its settings. Undefined until read. */
+export function useNotificationPermission(): NotificationPermission | undefined {
+  const [permission, setPermission] = useState<NotificationPermission>();
   useEffect(() => {
     let current = true;
     function read() {
       getPermissionsAsync().then(
         (permissions) => {
-          if (current) setStatus(notificationStatusText(permissions));
+          if (current) setPermission(notificationPermission(permissions));
         },
         () => {
-          // Failed to read system status: keep the previous text.
+          // Failed to read the system's answer: keep the previous one.
         },
       );
     }
     read();
+    // The system's own question also makes the app inactive and active again.
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") read();
     });
@@ -51,12 +47,12 @@ export function useNotificationStatus(): string | undefined {
       subscription.remove();
     };
   }, []);
-  return status;
+  return permission;
 }
 
 /**
- * Open Sigo's system notification settings. iOS uses `UIApplicationOpenNotificationSettingsURLString` (iOS 15.4+) to jump directly
- * to notifications; falls back to the app settings page if unsupported (or on Android).
+ * Asks for permission when the phone still lets the app ask, else opens Sigo's notification settings. iOS has a URL for
+ * those (iOS 15.4+); where it is unknown, and on Android, the app's own page in the system settings opens.
  */
 export async function openNotificationSettings(): Promise<void> {
   const permissions = await getPermissionsAsync().catch(() => undefined);

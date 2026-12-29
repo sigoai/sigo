@@ -12,14 +12,19 @@ import { compactElapsed } from "../account/pane-geometry.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Icon, PersonMark } from "../ui/index.ts";
 import { OperationApprovalCard } from "../ui/patterns/request-card/OperationApprovalCard.tsx";
-import { entryKey } from "./inbox-rows.tsx";
-import type { DegradedComputer } from "./inbox-view.ts";
+import { entryKey } from "./inbox-view.ts";
 import {
   workspaceNotificationSummary,
   type WorkspaceInboxHandlers,
 } from "./inbox-workspace-rows.tsx";
 import { notificationName, personAsk } from "./person-ask.ts";
-import { AgentRow, RowShape, ShellRow, type TerminalRowContext } from "./terminal-row.tsx";
+import {
+  AgentRow,
+  RowShape,
+  ShellRow,
+  type ShellItem,
+  type TerminalRowContext,
+} from "./terminal-row.tsx";
 import { GROUP_WORDS, type TerminalsView } from "./terminals-view.ts";
 
 const GROUPS: readonly InboxGroup[] = ["attention", "done", "active", "idle"];
@@ -46,11 +51,8 @@ export function TerminalsGroups({
   readonly onPerson: (item: WorkspaceInboxItem) => void;
   readonly notifications: readonly AccountNotification[];
   readonly handlers: WorkspaceInboxHandlers | undefined;
-  readonly shells: readonly DegradedComputer[];
+  readonly shells: readonly ShellItem[];
 }) {
-  const others = shells.flatMap(({ computer, terminals }) =>
-    terminals.map((terminal) => ({ terminal, computer: computer.name })),
-  );
   return (
     <>
       {GROUPS.map((group) => {
@@ -109,15 +111,10 @@ export function TerminalsGroups({
           </Group>
         );
       })}
-      {others.length > 0 && (
-        <Group name="Other terminals" count={others.length} testID="terminals-group-other">
-          {others.map(({ terminal, computer }) => (
-            <ShellRow
-              key={JSON.stringify(terminal.reference)}
-              terminal={terminal}
-              computer={computer}
-              context={context}
-            />
+      {shells.length > 0 && (
+        <Group name="Other terminals" count={shells.length} testID="terminals-group-other">
+          {shells.map((shell) => (
+            <ShellRow key={JSON.stringify(shell.reference)} shell={shell} context={context} />
           ))}
         </Group>
       )}

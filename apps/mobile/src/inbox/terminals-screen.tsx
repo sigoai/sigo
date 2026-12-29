@@ -1,93 +1,108 @@
-// The first page of the iPhone (board PhoneTerminals, decision 0234): every agent on every computer, in the order of
-// what it waits for. Android and the iPad sidebar still show `InboxScreen`.
-import type { InboxEntry, InboxTerminal } from "@sigo/terminals/contract";
-import type { WorkspaceInboxItem } from "@sigo/workspaces/contract";
+// The first page (board PhoneTerminals, decision 0234): every agent on every computer, in the order of what it waits
+// for. The name in the bar opens the Spaces; with one of them in front, the page is that Space.
+import type { InboxEntry, TerminalReference } from "@sigo/terminals/contract";
+import type { AccountNotification, WorkspaceInboxItem } from "@sigo/workspaces/contract";
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
 
+import { ComputerAccessBody } from "../account/computer-access-body.tsx";
 import { NoComputerGuide } from "../account/no-computer-guide.tsx";
+import type { Computer } from "../account/use-computers.ts";
 import { DevRelayTiming } from "../environment/relay-timing.tsx";
-import { settingsHeaderItem } from "../page-header/page-header.ts";
+import type { PageHeaderItem } from "../page-header/page-header.ts";
+import { PageScroll } from "../page-header/page-scroll.tsx";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
-import {
-  Callout,
-  ChoiceSheet,
-  Sheet,
-  TitleSwitcher,
-  useSheet,
-  useSheetWith,
-  type ChoiceOption,
-} from "../ui/index.ts";
-import { ComputerUnreachable } from "./computer-unreachable.tsx";
+import { useMobilePlatform } from "../platform/theme/themeState.ts";
+import type { TerminalPlace } from "../terminal-link.ts";
+import { Sheet, TitleSwitcher, useSheet, useSheetWith } from "../ui/index.ts";
+import type { AccountInboxFeed, ComputerInbox } from "./account-inbox-feed.ts";
+import { ComputerFeeds } from "./computer-feeds.tsx";
 import { EntryMenu, type EntryMenuChoice } from "./entry-menu.tsx";
-import { InboxLocalTasks } from "./inbox-local-tasks.tsx";
-import { InboxPushRegistration } from "./inbox-push-registration.tsx";
-import type { InboxScreenProps } from "./inbox-screen.tsx";
 import type { InboxComputersState } from "./inbox-visibility.ts";
+import type { WorkspaceInboxHandlers } from "./inbox-workspace-rows.tsx";
+import { NotifyOffer } from "./notify-offer.tsx";
 import { PersonSheetBody } from "./person-sheet.tsx";
+import { PlaceSheets } from "./place-sheets.tsx";
 import { QuickReply } from "./quick-reply.tsx";
+import { useSpaceMenu } from "./space-menu.tsx";
 import type { TerminalRowContext } from "./terminal-row.tsx";
 import { TerminalsGroups } from "./terminals-groups.tsx";
 import { Blank, Loading, Note } from "./terminals-notes.tsx";
-import { terminalsSpaceStore } from "./terminals-space-store.ts";
-import { noConnectionNote } from "./terminals-view.ts";
+import { DeviceRequests, Notices } from "./terminals-notices.tsx";
+import { chooseSpace, showComputer } from "./terminals-space-store.ts";
+import { noConnectionNote, outsideKey } from "./terminals-view.ts";
 import { useInboxActions } from "./use-inbox-actions.ts";
 import { useInboxVerificationState } from "./use-inbox-verification-state.ts";
+import type { InboxVerification } from "./use-inbox-verification.ts";
 import { useNow } from "./use-now.ts";
-import { TerminalLayouts } from "./use-terminal-spaces.tsx";
 import { useTerminals } from "./use-terminals.ts";
 
-const ALL = "all";
 const ALL_SPACES = "All Spaces";
 const NONE: readonly never[] = [];
 
-export type TerminalsScreenProps = Pick<
-  InboxScreenProps,
-  | "service"
-  | "inboxes"
-  | "feed"
-  | "live"
-  | "onRetry"
-  | "initialVerification"
-  | "openTerminal"
-  | "showInSpaces"
-  | "onSettings"
-  | "localTasks"
-  | "onOpenBot"
-  | "workspaceItems"
-  | "workspaceNotifications"
-  | "workspaceHandlers"
-> & {
+export interface TerminalsScreenProps {
+  readonly service: URL;
+  readonly inboxes: readonly ComputerInbox[];
+  readonly feed: AccountInboxFeed;
+  /** The page is on the screen: only then it follows what waits. */
+  readonly live: boolean;
+  readonly onRetry: (environmentId: string) => void;
+  /** What a notification asked for; it is checked before its terminal opens. */
+  readonly initialVerification: InboxVerification | undefined;
+  readonly openTerminal: (
+    reference: TerminalReference,
+    title?: string,
+    place?: TerminalPlace,
+  ) => void;
+  /** The terminal that is open beside the list. */
+  readonly selected?: TerminalReference | undefined;
+  readonly workspaceItems?: readonly WorkspaceInboxItem[] | undefined;
+  readonly workspaceNotifications?: readonly AccountNotification[] | undefined;
+  readonly workspaceHandlers?: WorkspaceInboxHandlers | undefined;
+  readonly computers: readonly Computer[] | undefined;
   readonly computersState: InboxComputersState;
   /** When the list of computers was last read; 0 when it never was. */
   readonly readAt: number;
-};
+  /** The computer that the phone may ask for access. */
+  readonly foreground: string | undefined;
+  readonly networkEpoch: number;
+  readonly onSettings: () => void;
+  /** Starts something new: the `+` in the bar. */
+  readonly onNew: () => void;
+  readonly onOpenChanges: (reference: TerminalReference, title: string) => void;
+  /** Android has Search in the bar; the iPhone has it beside the tabs. */
+  readonly onSearch?: (() => void) | undefined;
+}
 
 export function TerminalsScreen({
   service,
   inboxes,
   feed,
   live,
+  computers: account = NONE,
   computersState,
   readAt,
+  foreground,
+  networkEpoch,
   onRetry,
   initialVerification,
   openTerminal,
-  showInSpaces,
+  onOpenChanges,
   onSettings,
-  localTasks = NONE,
-  onOpenBot,
+  onNew,
+  onSearch,
+  selected,
   workspaceItems = NONE,
   workspaceNotifications = NONE,
   workspaceHandlers,
 }: TerminalsScreenProps) {
   const now = useNow();
-  const { scrollProps } = usePageScrolled();
+  const android = useMobilePlatform() === "android";
+  const { scrolled, scrollProps } = usePageScrolled();
   const [markFailed, setMarkFailed] = useState(false);
   const menu = useSheetWith<InboxEntry, EntryMenuChoice>();
   const person = useSheetWith<WorkspaceInboxItem>();
-  const spaceSheet = useSheet<string>();
+  const spaceSheet = useSheet<() => void>();
   const { verification, replying, setReplying } = useInboxVerificationState({
     service,
     inboxes,
@@ -96,30 +111,39 @@ export function TerminalsScreen({
     openTerminal,
   });
   const terminals = useTerminals({
-    service,
     inboxes,
+    computers: account,
     computersState,
-    localTasks,
     people: workspaceItems,
     notifications: workspaceNotifications,
+    now,
   });
-  const { view, chosen, computers, still, hasRows, loading } = terminals;
+  const { view, chosen, computers, still, hasRows, loading, locked, reachOf } = terminals;
+  const showSpaceOf = (entry: InboxEntry) => {
+    const { environmentId } = entry.reference;
+    chooseSpace(terminals.spaceOf(entry)?.key ?? outsideKey(environmentId), environmentId);
+  };
   const { isConnected, decide, mark, open, quickReply, placeOf } = useInboxActions({
-    service,
     feed,
+    service,
     inboxes,
     verification,
     openTerminal,
-    showInSpaces,
-    onInlineReply: undefined,
-    computers,
     setReplying,
     setMarkFailed,
   });
+  const counted = (group: string) =>
+    view.sections.find((section) => section.group === group)?.rows.length ?? 0;
+  const spaceMenu = useSpaceMenu({
+    service,
+    space: chosen?.space,
+    live: live && !!chosen && reachOf(chosen.environmentId) === "live",
+    working: counted("active"),
+    waiting: counted("attention"),
+    onOpenChanges,
+  });
 
   const nameOf = (environmentId: string) => computers.get(environmentId)?.name ?? "";
-  const showEntryInSpaces = ({ reference: { environmentId } }: InboxEntry) =>
-    showInSpaces({ id: environmentId, name: nameOf(environmentId) });
   const retryAll = () => {
     computersState.onRetry();
     for (const { computer } of inboxes) onRetry(computer.id);
@@ -129,12 +153,13 @@ export function TerminalsScreen({
     now,
     live,
     busy: verification.verifying,
-    reachOf: terminals.reachOf,
+    reachOf,
     spaceOf: terminals.spaceOf,
     inSpace: chosen !== undefined,
+    selected,
     onOpen: open,
-    onOpenShell: ({ reference, title }: InboxTerminal) => {
-      if (isConnected(reference)) openTerminal(reference, title);
+    onOpenShell: ({ reference, name, place }) => {
+      if (isConnected(reference)) openTerminal(reference, name, place);
     },
     onMark: mark,
     onQuickReply: quickReply,
@@ -142,21 +167,16 @@ export function TerminalsScreen({
   };
 
   const place = chosen?.name ?? ALL_SPACES;
-  const options: ChoiceOption<string>[] = [
-    { value: ALL, label: ALL_SPACES },
-    ...terminals.spaces.map(({ key, name, environmentId }, at) => ({
-      value: key,
-      label: name,
-      ...(inboxes.length > 1 && { description: nameOf(environmentId) }),
-      testID: `terminals-space-${at}`,
-    })),
-  ];
   const { accountName, onConfirmDevice } = computersState;
-  const noComputer = !hasRows && !loading && inboxes.length === 0;
+  const noComputer = !hasRows && !loading && account.length === 0;
   const guide =
     noComputer && !computersState.failed && accountName !== undefined && onConfirmDevice
       ? { name: accountName, onConfirmDevice }
       : undefined;
+  // With nothing else to show, what the computer needs is the page itself.
+  const inPage = !hasRows && !loading && !still && !guide && !chosen ? locked : undefined;
+  const oldNote = still ? noConnectionNote(readAt || null, now) : undefined;
+  const awaySpace = chosen && !still && reachOf(chosen.environmentId) === "away";
 
   function empty() {
     if (loading) return <Loading onRetry={retryAll} />;
@@ -169,65 +189,103 @@ export function TerminalsScreen({
         />
       );
     if (guide) return <NoComputerGuide {...guide} />;
+    if (chosen)
+      return awaySpace ? null : (
+        <Blank
+          title={chosen.space ? `Nothing runs in ${chosen.name}` : "Nothing is running"}
+          text="Say what to do, and an agent starts there."
+        />
+      );
+    if (inPage)
+      return (
+        <ComputerAccessBody
+          key={inPage.id}
+          service={service}
+          computer={inPage}
+          active={live}
+          networkEpoch={networkEpoch}
+        />
+      );
     if (terminals.refused.length > 0) return null;
     if (terminals.unreachable)
       return (
         <Blank
           title="No computer can be reached"
-          text="Spaces shows what is wrong with each of them."
+          text="Check that one is on and has Sigo open."
           onRetry={retryAll}
         />
       );
-    return (
-      <Blank
-        art
-        title="Nothing is running"
-        text="Start an agent on your computer, and it shows up here."
-      />
-    );
+    return <Blank art title="Nothing is running" text="Say what to do, and an agent starts." />;
   }
 
-  const awaySpace = chosen && !still && terminals.reachOf(chosen.environmentId) === "away";
+  const switcher = (
+    <TitleSwitcher
+      title={place}
+      accessibilityLabel={[
+        place,
+        terminals.waitsElsewhere && "something needs you in another Space",
+        "choose a Space",
+      ]
+        .filter(Boolean)
+        .join(", ")}
+      waits={terminals.waitsElsewhere}
+      onPress={() =>
+        void spaceSheet
+          .present()
+          .then((outcome) => outcome.status === "confirmed" && outcome.value())
+      }
+      testID="terminals-switcher"
+    />
+  );
+  const right: PageHeaderItem[] = [
+    ...(onSearch
+      ? [
+          {
+            kind: "button",
+            icon: "search",
+            accessibilityLabel: "Search",
+            testID: "terminals-search",
+            glass: false,
+            onPress: onSearch,
+          } as const,
+        ]
+      : []),
+    ...(spaceMenu.item ? [spaceMenu.item] : []),
+    {
+      kind: "button",
+      icon: "add",
+      accessibilityLabel: "New",
+      testID: "terminals-new",
+      glass: false,
+      onPress: onNew,
+    },
+  ];
   return (
     <PageStack
       header={{
         title: "",
-        leadingView: (
-          <TitleSwitcher
-            title={place}
-            accessibilityLabel={[
-              place,
-              terminals.waitsElsewhere && "something needs you in another Space",
-              "choose a Space",
-            ]
-              .filter(Boolean)
-              .join(", ")}
-            waits={terminals.waitsElsewhere}
-            onPress={() => void spaceSheet.present()}
-            testID="terminals-switcher"
-          />
-        ),
-        right: [{ ...settingsHeaderItem(onSettings, "inbox-settings"), glass: false }],
+        ...(android ? { titleView: switcher } : { leadingView: switcher }),
+        right,
+        scrolled,
       }}
     >
-      <ScrollView
+      <PageScroll
         {...(guide && { className: "bg-surface-grouped" })}
         {...scrollProps}
-        contentContainerStyle={{ flexGrow: 1, paddingBottom: 24 }}
         testID="terminals-screen"
       >
-        {still && hasRows && <Note>{noConnectionNote(readAt || null, now)}</Note>}
+        {oldNote !== undefined && hasRows && <Note>{oldNote}</Note>}
         {awaySpace && (
           <Note>{`${nameOf(chosen.environmentId)} is offline. Its agents keep running.`}</Note>
         )}
         <Notices
           notice={verification.notice}
           markFailed={markFailed}
-          refused={terminals.refused}
-          onRetry={onRetry}
+          refused={inPage ? NONE : terminals.refused}
+          onOpenComputer={showComputer}
         />
-        {!chosen && onOpenBot && (
-          <InboxLocalTasks service={service} waiting={localTasks} now={now} onOpenBot={onOpenBot} />
+        {foreground !== undefined && reachOf(foreground) === "live" && (
+          <DeviceRequests service={service} environmentId={foreground} live={live} />
         )}
         {hasRows ? (
           <TerminalsGroups
@@ -239,22 +297,22 @@ export function TerminalsScreen({
             onPerson={(item) => void person.present(item)}
             notifications={chosen ? NONE : workspaceNotifications}
             handlers={workspaceHandlers}
-            shells={chosen ? NONE : terminals.shells}
+            shells={terminals.shells}
           />
         ) : (
           empty()
         )}
-        {inboxes.length > 0 && !loading && (
-          // Its own margin is 16, and the rows of this page start at 20.
-          <View className="px-[4px]">
-            <InboxPushRegistration service={service} inboxes={inboxes} />
-          </View>
-        )}
+        {inboxes.length > 0 && !loading && <NotifyOffer service={service} inboxes={inboxes} />}
         {__DEV__ && inboxes.length === 1 && inboxes[0] && (
           <DevRelayTiming environmentId={inboxes[0].computer.id} />
         )}
-      </ScrollView>
-      <TerminalLayouts service={service} inboxes={inboxes} live={live} />
+      </PageScroll>
+      <ComputerFeeds
+        service={service}
+        computers={account}
+        active={live}
+        networkEpoch={networkEpoch}
+      />
       {/* Outside the ScrollView, which would take the first tap on a sheet while the keyboard is up. */}
       {replying && (
         <QuickReply
@@ -271,27 +329,32 @@ export function TerminalsScreen({
             openTerminal(replying.entry.reference, replying.entry.title, placeOf(replying.entry));
           }}
           onMark={(action) => mark(replying.entry, action)}
-          onShowInComputers={() => showEntryInSpaces(replying.entry)}
+          onShowInComputers={() => showSpaceOf(replying.entry)}
         />
       )}
       <EntryMenu
         controller={menu.controller}
         entry={menu.subject}
         onMark={mark}
-        onShowInComputers={showEntryInSpaces}
+        onShowInComputers={showSpaceOf}
       />
-      <Sheet controller={spaceSheet} testID="terminals-spaces">
-        <ChoiceSheet
-          title="Spaces"
-          testID="terminals-space"
-          value={chosen?.key ?? ALL}
-          options={options}
-          onSelect={(value) => {
-            terminalsSpaceStore.setState({ chosen: value === ALL ? undefined : value });
-            spaceSheet.confirm(value);
-          }}
-        />
-      </Sheet>
+      <PlaceSheets
+        service={service}
+        spaces={spaceSheet}
+        computers={account}
+        groups={terminals.groups}
+        chosen={chosen}
+        loading={!computersState.loaded && !computersState.failed}
+        note={oldNote}
+        live={live}
+        networkEpoch={networkEpoch}
+        accountName={accountName ?? ""}
+        inPage={inPage?.id}
+        onRetry={(id) => (id === undefined ? retryAll() : onRetry(id))}
+        onConfirmDevice={() => onConfirmDevice?.()}
+        onSettings={onSettings}
+      />
+      {spaceMenu.sheet}
       <Sheet controller={person.controller} testID="person-sheet">
         {person.subject && workspaceHandlers && (
           <PersonSheetBody
@@ -304,46 +367,5 @@ export function TerminalsScreen({
         )}
       </Sheet>
     </PageStack>
-  );
-}
-
-function Notices({
-  notice,
-  markFailed,
-  refused,
-  onRetry,
-}: {
-  readonly notice: { readonly text: string; readonly failed: boolean } | undefined;
-  readonly markFailed: boolean;
-  readonly refused: ReturnType<typeof useTerminals>["refused"];
-  readonly onRetry: (environmentId: string) => void;
-}) {
-  if (!notice && !markFailed && refused.length === 0) return null;
-  return (
-    <View className="gap-3 px-[20px] py-[10px]">
-      {notice && (
-        <Callout
-          tone={notice.failed ? "destructive" : "accent"}
-          alert={notice.failed}
-          testID="inbox-notice"
-        >
-          {notice.text}
-        </Callout>
-      )}
-      {markFailed && (
-        <Callout tone="destructive" alert testID="inbox-mark-failed">
-          Could not save. Please try again.
-        </Callout>
-      )}
-      {refused.map(({ computer, reason }) => (
-        <ComputerUnreachable
-          key={computer.id}
-          name={computer.name}
-          reason={reason}
-          onRetry={() => onRetry(computer.id)}
-          testID={`inbox-refused-${computer.id}`}
-        />
-      ))}
-    </View>
   );
 }

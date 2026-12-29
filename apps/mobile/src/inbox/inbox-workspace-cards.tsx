@@ -15,8 +15,11 @@ import { Callout, Icon, InitialTile, Menu, type MenuOption } from "../ui/index.t
 import { planPurchase } from "../workspaces/storekit-upgrade.ts";
 import { roleLabel, workspaceInitial } from "../workspaces/workspace-join-state.ts";
 import { elapsed } from "./inbox-view.ts";
-import { workspaceColorToTileTone, type WorkspaceInboxHandlers } from "./inbox-workspace-rows.tsx";
-import { workspaceInboxStyles as styles } from "./inbox-workspace-styles.ts";
+import type { WorkspaceInboxHandlers } from "./inbox-workspace-rows.tsx";
+import {
+  workspaceColorToTileTone,
+  workspaceInboxStyles as styles,
+} from "./inbox-workspace-styles.ts";
 
 const ROLE_OPTIONS: readonly MenuOption<WorkspaceInviteRole>[] = [
   { value: "member", label: "Member", testID: "workspace-request-role-member" },

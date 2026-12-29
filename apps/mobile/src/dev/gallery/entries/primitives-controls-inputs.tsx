@@ -11,6 +11,7 @@ import {
   PillTabsDemo,
   SegmentedDemo,
   SegmentedIconsDemo,
+  SliderDemo,
   SortControlDemo,
   TimePickerDemo,
   ToggleDemo,
@@ -64,6 +65,7 @@ export const primitiveInputEntries: readonly GalleryEntry[] = [
       { label: "With icons", render: () => <SegmentedIconsDemo /> },
     ],
   },
+  { component: "Slider", states: [{ label: "13 of 10 to 20", render: () => <SliderDemo /> }] },
   {
     component: "SortControl",
     states: [{ label: "Toggleable direction", render: () => <SortControlDemo /> }],

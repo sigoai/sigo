@@ -1,36 +1,69 @@
-// What the first page of the iPhone shows: rows, Spaces, reach, and what it says when there are no rows.
+// What Terminals shows: rows, Spaces, reach, and what it says when there are no rows.
 import { useStore } from "@sigo/state/react";
 import type { AccountNotification, WorkspaceInboxItem } from "@sigo/workspaces/contract";
 
-import type { WaitingLocalTask } from "../bots/use-account-bots.ts";
+import { outsideRows, spaceRows, type SpaceRow } from "../account/space-rows.ts";
+import { OUTSIDE_NAME } from "../account/space-target.ts";
+import type { Computer } from "../account/use-computers.ts";
 import type { ComputerInbox } from "./account-inbox-feed.ts";
+import { computerSpacesStore } from "./computer-spaces-store.ts";
 import { accountInboxView } from "./inbox-view.ts";
 import type { InboxComputersState } from "./inbox-visibility.ts";
+import { accessNote, accountSpaces, spaceList, type AccountSpace } from "./space-list.ts";
+import type { ShellItem } from "./terminal-row.tsx";
 import { terminalsSpaceStore } from "./terminals-space-store.ts";
-import { reachOf, shownSpaces, terminalsView, type Reach } from "./terminals-view.ts";
-import { useTerminalSpaces } from "./use-terminal-spaces.tsx";
+import { outsideKey, reachOf, terminalsView, type Reach } from "./terminals-view.ts";
+
+export interface ChosenPlace {
+  readonly key: string;
+  readonly name: string;
+  readonly environmentId: string;
+  /** Undefined for what no Space shows. */
+  readonly space: AccountSpace | undefined;
+}
+
+/** Agents have their own rows: what is left are plain shells that still run. */
+function shellItems(rows: readonly SpaceRow[]): ShellItem[] {
+  return rows.flatMap(({ name, agent, line = "", target }) =>
+    target && !agent ? [{ reference: target.reference, name, line, place: target.place }] : [],
+  );
+}
 
 export function useTerminals({
-  service,
   inboxes,
+  computers,
   computersState,
-  localTasks,
   people,
   notifications,
+  now,
 }: {
-  readonly service: URL;
   readonly inboxes: readonly ComputerInbox[];
+  readonly computers: readonly Computer[];
   readonly computersState: InboxComputersState;
-  readonly localTasks: readonly WaitingLocalTask[];
   readonly people: readonly WorkspaceInboxItem[];
   readonly notifications: readonly AccountNotification[];
+  readonly now: number;
 }) {
-  const wanted = useStore(terminalsSpaceStore, ({ chosen }) => chosen);
-  const spaceOf = useTerminalSpaces(service, inboxes);
+  const { chosen: wanted, front } = useStore(terminalsSpaceStore, (state) => state);
+  const reads = useStore(computerSpacesStore, (state) => state);
+  const { spaces, spaceOf } = accountSpaces(
+    computers.map(({ id }) => id),
+    reads,
+  );
+  const entriesOf = (id: string) =>
+    inboxes.find(({ computer }) => computer.id === id)?.inbox?.entries ?? [];
+  const groups = spaceList({ computers, reads, entriesOf, now });
+
+  // A Space that was closed elsewhere, or that a restart has not found yet, is not a page of its own.
+  const space = spaces.find(({ key }) => key === wanted);
+  const outside = computers.find(({ id }) => outsideKey(id) === wanted);
+  const chosen: ChosenPlace | undefined = space
+    ? { key: space.key, name: space.name, environmentId: space.environmentId, space }
+    : outside && wanted
+      ? { key: wanted, name: OUTSIDE_NAME, environmentId: outside.id, space: undefined }
+      : undefined;
+
   const all = terminalsView(inboxes, spaceOf, undefined);
-  const spaces = shownSpaces(inboxes, all, spaceOf);
-  // A Space whose last agent is gone, or that a restart has not found yet, is not a page of its own.
-  const chosen = spaces.find(({ key }) => key === wanted);
   const view = chosen ? terminalsView(inboxes, spaceOf, chosen.key) : all;
   const account = accountInboxView(inboxes, { kind: "all" });
   const approvals = inboxes.flatMap(({ inbox, connected }) =>
@@ -42,31 +75,54 @@ export function useTerminals({
   const reach = new Map(inboxes.map((inbox) => [inbox.computer.id, reachOf(inbox)]));
   const reachable = (environmentId: string): Reach =>
     still ? "connecting" : (reach.get(environmentId) ?? "away");
+
+  function shellsOf(place: ChosenPlace): ShellItem[] {
+    const read = reads[place.environmentId];
+    if (!read?.directory) return [];
+    const source = {
+      directory: read.directory,
+      entries: entriesOf(place.environmentId),
+      off: reachable(place.environmentId) === "away",
+      now,
+    };
+    if (!place.space)
+      return shellItems(
+        outsideRows({ ...source, layouts: read.layouts, failedCoreIds: read.failedCoreIds }),
+      );
+    const { coreId, spaceId } = place.space.space;
+    const at = read.directory.cores.findIndex((core) => core.coreId === coreId);
+    return shellItems(spaceRows({ ...source, layout: read.layouts[at], coreId, spaceId }));
+  }
+  const shells: ShellItem[] = chosen
+    ? shellsOf(chosen)
+    : account.degraded.flatMap(({ computer, terminals }) =>
+        terminals.map(({ reference, title }) => ({ reference, name: title, line: computer.name })),
+      );
+
   // A row of a computer that is out of reach has no red dot, so it does not ask from another Space either.
   const waiting = ({ sections }: typeof all) =>
     sections
       .find(({ group }) => group === "attention")
       ?.rows.filter(({ entry }) => reachable(entry.reference.environmentId) !== "away").length ?? 0;
-  const others = localTasks.length + people.length + pending;
-  const hasRows =
-    all.sections.length +
-      all.later.length +
-      account.degraded.length +
-      others +
-      notifications.length +
-      approvals.length >
-    0;
+  const others = people.length + pending;
+  const rows = view.sections.length + view.later.length + shells.length;
+  const hasRows = rows + (chosen ? 0 : others + notifications.length + approvals.length) > 0;
   const asking = inboxes.some(
     (inbox) => !inbox.inbox && !inbox.refused && reachOf(inbox) === "connecting",
   );
+  /** The computer whose way in takes the place of an empty list. */
+  const closed = groups.filter(({ access, machine }) => access !== undefined && !machine);
+  const locked = closed.find(({ computer }) => computer.id === front) ?? closed[0];
   return {
     view,
+    groups,
     spaces,
     spaceOf,
     chosen,
     approvals,
-    shells: account.degraded,
-    refused: account.refused,
+    shells,
+    refused: account.refused.filter(({ computer }) => !accessNote(reads[computer.id]?.kind)),
+    locked: locked?.computer,
     computers: account.computers,
     reachOf: reachable,
     still,
@@ -76,7 +132,9 @@ export function useTerminals({
     /** No computer has answered yet. */
     loading:
       !hasRows &&
+      !chosen &&
       !still &&
+      !locked &&
       ((!computersState.loaded && !computersState.failed && inboxes.length === 0) || asking),
     /** Every computer that has not answered is out of reach. */
     unreachable: inboxes.some((inbox) => !inbox.refused && reachOf(inbox) === "away"),

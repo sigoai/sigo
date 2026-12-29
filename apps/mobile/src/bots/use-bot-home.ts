@@ -52,20 +52,17 @@ export const BOT_HOME_PARENTS: Readonly<
 
 export interface BotHomeController {
   readonly view: BotHomeView;
-  /** The column of an iPad. */
-  readonly columnOpen: boolean;
   readonly sheet: SheetController<void>;
   readonly open: (view: BotHomeView) => void;
   readonly show: (view: BotHomeView) => void;
-  /** `then` runs once the sheet is gone, so what it opens is not behind it. An iPad keeps its column. */
+  /** `then` runs once the sheet is gone, so what it opens is not behind it. */
   readonly leave: (then?: () => void) => void;
   readonly close: () => void;
 }
 
-export function useBotHome(tablet: boolean): BotHomeController {
+export function useBotHome(): BotHomeController {
   const sheet = useSheet();
   const [view, setView] = useState<BotHomeView>({ page: "tasks" });
-  const [columnOpen, setColumnOpen] = useState(false);
   const after = useRef<() => void>(undefined);
 
   async function present() {
@@ -77,22 +74,16 @@ export function useBotHome(tablet: boolean): BotHomeController {
 
   return {
     view,
-    columnOpen,
     sheet,
     show: setView,
     open(next) {
       setView(next);
-      if (tablet) setColumnOpen(true);
-      else void present();
+      void present();
     },
     leave(then) {
-      if (tablet) return then?.();
       after.current = then;
       sheet.cancel();
     },
-    close() {
-      if (tablet) setColumnOpen(false);
-      else sheet.cancel();
-    },
+    close: sheet.cancel,
   };
 }

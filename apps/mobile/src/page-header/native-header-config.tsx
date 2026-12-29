@@ -33,6 +33,8 @@ export interface NativeHeaderEnvironment {
     readonly accent: string;
     readonly surfaceCanvas: string;
     readonly surfaceCard: string;
+    readonly surfaceGrouped: string;
+    readonly surfaceTerminal: string;
   };
 }
 
@@ -40,6 +42,8 @@ export interface NativeHeaderEnvironment {
 export function hiddenHeaderConfig(title?: string): ScreenStackHeaderConfigProps {
   return title === undefined ? { hidden: true } : { hidden: true, title };
 }
+
+const PAD = Platform.OS === "ios" && Platform.isPad;
 
 function iosMenuAction(action: PageHeaderMenuAction): HeaderBarButtonItemMenuAction {
   return {
@@ -64,6 +68,7 @@ function iosBarItem(item: PageHeaderItem, env: NativeHeaderEnvironment): HeaderB
       icon: { type: "sfSymbol" as const, name: ICON_SF_SYMBOLS[item.icon] },
     }),
     ...(item.disabled === true && { disabled: true }),
+    ...(item.glass === false && { hidesSharedBackground: true }),
   };
   if (item.kind === "button") {
     return {
@@ -76,7 +81,6 @@ function iosBarItem(item: PageHeaderItem, env: NativeHeaderEnvironment): HeaderB
         variant: env.liquidGlass ? ("plain" as const) : ("done" as const),
         tintColor: env.colors.accent,
       }),
-      ...(item.glass === false && { hidesSharedBackground: true }),
     };
   }
   const selection = item.actions.some((action) => action.checked !== undefined);
@@ -212,14 +216,24 @@ function headerChildren(header: PageHeader, env: NativeHeaderEnvironment) {
   const android = env.platform === "android";
   return (
     <>
-      {android && header.left !== undefined && header.left.length > 0 && (
+      {android && (header.lead !== undefined || (header.left?.length ?? 0) > 0) && (
         <ScreenStackHeaderLeftView>
-          <AndroidBarItems items={header.left} />
+          <View style={styles.items}>
+            {header.lead}
+            <AndroidBarItems items={header.left ?? []} />
+          </View>
         </ScreenStackHeaderLeftView>
       )}
-      {!android && header.leadingView !== undefined && (
+      {!android && (header.lead ?? header.leadingView) !== undefined && (
         <ScreenStackHeaderLeftView hidesSharedBackground>
-          {header.leadingView}
+          {header.lead === undefined && !PAD ? (
+            header.leadingView
+          ) : (
+            <View style={[styles.items, header.lead === undefined && styles.first]}>
+              {header.lead}
+              {header.leadingView}
+            </View>
+          )}
         </ScreenStackHeaderLeftView>
       )}
       {header.titleView !== undefined && (
@@ -240,9 +254,9 @@ function headerChildren(header: PageHeader, env: NativeHeaderEnvironment) {
               // Android: closing the toolbar search (back arrow) is the cancel gesture.
               onClose: header.search.onCancel,
             })}
-            placement="stacked"
+            placement={header.search.inTabBar ? "automatic" : "stacked"}
             hideWhenScrolling={header.search.hideWhenScrolling ?? true}
-            allowToolbarIntegration={false}
+            allowToolbarIntegration={header.search.inTabBar ?? false}
           />
         </ScreenStackHeaderSearchBarView>
       )}
@@ -253,6 +267,7 @@ function headerChildren(header: PageHeader, env: NativeHeaderEnvironment) {
 function hasChildren(header: PageHeader, env: NativeHeaderEnvironment): boolean {
   return (
     header.titleView !== undefined ||
+    header.lead !== undefined ||
     (env.platform === "ios" && header.leadingView !== undefined) ||
     header.search !== undefined ||
     (env.platform === "android" &&
@@ -260,10 +275,17 @@ function hasChildren(header: PageHeader, env: NativeHeaderEnvironment): boolean 
   );
 }
 
+function groundOf({ ground }: PageHeader, { colors }: NativeHeaderEnvironment) {
+  if (ground === "terminal") return colors.surfaceTerminal;
+  return ground === "grouped" ? colors.surfaceGrouped : colors.surfaceCanvas;
+}
+
 function iosAppearance(header: PageHeader, env: NativeHeaderEnvironment) {
   const large = header.titleMode === "large";
   const behind = header.contentBehindBar ?? true;
-  if (!behind) return { translucent: false };
+  // The bar and the page under it are one ground, without a line between them.
+  if (!behind)
+    return { translucent: false, hideShadow: true, backgroundColor: groundOf(header, env) };
   if (env.liquidGlass) {
     // iOS 26+: no custom bar background, so Liquid Glass and the `automatic` scroll edge effect are system-drawn.
     return {
@@ -296,7 +318,7 @@ export function nativeHeaderConfig(
       translucent: false,
       titleColor: env.colors.fg,
       // M3 top app bar: flat on canvas at rest, elevated (surface-card + shadow) once content scrolls under it.
-      backgroundColor: scrolled ? env.colors.surfaceCard : env.colors.surfaceCanvas,
+      backgroundColor: scrolled ? env.colors.surfaceCard : groundOf(header, env),
       hideShadow: !scrolled,
     };
   }
@@ -304,6 +326,8 @@ export function nativeHeaderConfig(
     ...shared,
     largeTitle: header.titleMode === "large",
     ...(header.backTitleVisible === false && { backTitleVisible: false }),
+    // Without this, a view on the left takes the place of the system back button on a pushed page.
+    ...(header.leadingView !== undefined && { backButtonInCustomView: true }),
     ...iosAppearance(header, env),
     ...(header.left !== undefined &&
       header.left.length > 0 && {
@@ -333,6 +357,8 @@ export function useNativeHeaderConfig(
 
 const styles = StyleSheet.create({
   items: { flexDirection: "row", alignItems: "center", gap: 4 },
+  /** The bar of an iPad keeps 15 free at the left, the one of an iPhone 20. Rows stand at 20 on both. */
+  first: { marginLeft: 5 },
   menuIcon: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
   textButton: { minHeight: 48, justifyContent: "center", paddingHorizontal: 12 },
 });

@@ -18,7 +18,7 @@ import {
   type InboxSnapshotKvStorage,
 } from "../storage/inbox-snapshot-cache.ts";
 import type { ComputerInbox } from "./account-inbox-feed.ts";
-import { accountInboxView, connectionMessage } from "./inbox-view.ts";
+import { accountInboxView } from "./inbox-view.ts";
 
 function entry(environmentId: string, address: string, over: Partial<InboxEntry> = {}): InboxEntry {
   return {
@@ -177,10 +177,7 @@ describe("账号下多台电脑的 Inbox 订阅（SIGO-75）", () => {
       const view = accountInboxView(feed.snapshot(), { kind: "all" });
       expect(view.loading).toBe(0);
       expect(view.offline).toEqual([]);
-      const [failed] = view.unreachable;
-      expect(failed && connectionMessage(failed, Date.now())).toBe(
-        "No previous Inbox state available. Inbox updates automatically once reconnected.",
-      );
+      expect(view.unreachable).toHaveLength(1);
     } finally {
       feed.suspend();
     }

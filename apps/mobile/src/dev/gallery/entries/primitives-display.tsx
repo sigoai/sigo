@@ -75,6 +75,7 @@ export const primitiveDisplayEntries: readonly GalleryEntry[] = [
           <View className="flex-row items-center gap-3">
             <BotAvatar seed={1} tone={1} size="xs" />
             <BotAvatar seed={1} tone={1} size="sm" />
+            <BotAvatar seed={1} tone={1} size="bar" />
             <BotAvatar seed={1} tone={1} size="md" />
             <BotAvatar seed={1} tone={1} size="lg" />
           </View>
@@ -260,7 +261,7 @@ export const primitiveDisplayEntries: readonly GalleryEntry[] = [
   },
   {
     component: "SectionTitle",
-    states: [{ label: "Default", render: () => <SectionTitle>My computers</SectionTitle> }],
+    states: [{ label: "Default", render: () => <SectionTitle>Computers</SectionTitle> }],
   },
   {
     component: "Skeleton",

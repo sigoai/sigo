@@ -1,10 +1,8 @@
 // Account-level Workspace items inside mobile Inbox (board IOSInbox `workspaceItems=true`, decision 0105, ADR-0052).
 // Renders invitation, Access request, and ownership transfer cards under Needs you, plus unread
 // informational notifications under Done. Acting on an item resolves it on every device.
-import type { InitialTileTone } from "@sigo/design-tokens";
 import type {
   AccountNotification,
-  WorkspaceColor,
   WorkspaceInboxAccessRequestItem,
   WorkspaceInboxInvitationItem,
   WorkspaceInboxItem,
@@ -18,20 +16,10 @@ import { Icon, InitialTile } from "../ui/index.ts";
 import { workspaceInitial } from "../workspaces/workspace-join-state.ts";
 import { elapsed } from "./inbox-view.ts";
 import { AccessRequestCard, InvitationCard, TransferCard } from "./inbox-workspace-cards.tsx";
-import { workspaceInboxStyles as styles } from "./inbox-workspace-styles.ts";
-
-export function workspaceColorToTileTone(color: WorkspaceColor): InitialTileTone {
-  switch (color) {
-    case "tile-1":
-      return 1;
-    case "tile-2":
-      return 2;
-    case "tile-3":
-      return 3;
-    case "tile-4":
-      return 4;
-  }
-}
+import {
+  workspaceColorToTileTone,
+  workspaceInboxStyles as styles,
+} from "./inbox-workspace-styles.ts";
 
 export interface WorkspaceInboxHandlers {
   readonly now: number;

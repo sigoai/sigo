@@ -3,17 +3,10 @@ import { describe, expect, test } from "vitest";
 
 import {
   accountInboxView,
-  connectionMessage,
-  effectiveFilter,
   elapsed,
-  entryMeta,
   inboxEntryForReference,
   inboxFallbackForReference,
-  kindLabel,
-  nextWaiting,
-  offlineEntryMeta,
   terminalPlace,
-  tileLetter,
 } from "./inbox-view.ts";
 
 const NOW = Date.parse("2026-11-25T12:00:00Z");
@@ -51,44 +44,12 @@ describe("Mobile Inbox row text (IOSInbox / AndroidInbox)", () => {
     expect(elapsed(null, NOW)).toBe("");
   });
 
-  test("kindLabel maps known kinds, preserves unknown kinds, maps error, and omits non-attention", () => {
-    expect(kindLabel(entry())).toBe("Permission");
-    expect(kindLabel(entry({ kind: "question" }))).toBe("Question");
-    expect(kindLabel(entry({ kind: "confirm" }))).toBe("confirm");
-    expect(kindLabel(entry({ kind: null }))).toBe("Waiting for reply");
-    expect(kindLabel(entry({ state: "error", kind: null }))).toBe("Error");
-    expect(kindLabel(entry({ state: "in_progress", group: "active" }))).toBeUndefined();
-  });
-
-  test("entryMeta joins folder, helper count, computer name, and offline status", () => {
-    expect(entryMeta(entry(), 2, { name: "MacBook Pro", offline: false })).toBe(
-      "sigo · 2 helpers · MacBook Pro",
-    );
-    expect(entryMeta(entry({ cwd: null, progress: 40 }), 0, { name: "vps", offline: true })).toBe(
-      "40% · vps · Offline",
-    );
-  });
-
-  test("offlineEntryMeta prefixes status label without appending a duplicate Offline suffix or trailing dot", () => {
-    expect(offlineEntryMeta(entry(), 1, "vps-tokyo", "Needs you")).toBe(
-      "Needs you · sigo · 1 helper · vps-tokyo",
-    );
-    expect(offlineEntryMeta(entry({ cwd: null, progress: null }), 0, undefined, "Idle")).toBe(
-      "Idle",
-    );
-  });
-
   test("终端页副标题只取真实目录名；没有目录不伪造 Space", () => {
     expect(terminalPlace(entry(), "MacBook Pro")).toEqual({
       folder: "sigo",
       computer: "MacBook Pro",
     });
     expect(terminalPlace(entry({ cwd: null }), "MacBook Pro")).toBeUndefined();
-  });
-
-  test("行首字母取目录名首字符，没有目录用标题", () => {
-    expect(tileLetter(entry())).toBe("S");
-    expect(tileLetter(entry({ cwd: null, title: "审查 MR" }))).toBe("审");
   });
 });
 
@@ -164,29 +125,6 @@ describe("多台电脑合并", () => {
     expect(onlyVps.sections.every(({ rows }) => rows.length === 0)).toBe(true);
   });
 
-  test("after an answer, the next one that waits is on a computer that can be reached, and not muted", () => {
-    const at = (environmentId: string, terminalId: string, over: Partial<InboxEntry> = {}) =>
-      entry({
-        reference: { environmentId, coreId: "core", terminalId },
-        title: terminalId,
-        ...over,
-      });
-    const muted = { read: false, snoozedUntil: null, remindedAt: null, muted: true };
-    const inbox = (computer: typeof mac, ...entries: InboxEntry[]) => ({
-      computer,
-      connected: computer.online,
-      refused: undefined,
-      inbox: { entries, fallback: null },
-    });
-    const here = at("mac", "t1").reference;
-    const inboxes = [
-      inbox({ ...vps, online: false }, at("vps", "away")),
-      inbox(mac, at("mac", "t1"), at("mac", "quiet", { mark: muted }), at("mac", "next")),
-    ];
-    expect(nextWaiting(inboxes, here)?.title).toBe("next");
-    expect(nextWaiting([inbox(mac, at("mac", "t1"))], here)).toBeUndefined();
-  });
-
   test("还没收到首个快照的在线电脑计入加载中；离线的不计", () => {
     const view = accountInboxView(
       [
@@ -201,83 +139,6 @@ describe("多台电脑合并", () => {
       { kind: "all" },
     );
     expect(view.loading).toBe(1);
-  });
-
-  test("connectionMessage reports verifiable last online or disconnect time and missing snapshot", () => {
-    const offline = {
-      computer: { ...vps, online: false },
-      connected: false,
-      refused: undefined,
-      inbox: undefined,
-    };
-    expect(connectionMessage(offline, NOW)).toBe(
-      "No previous Inbox state available. Inbox updates automatically once reconnected.",
-    );
-    expect(
-      connectionMessage(
-        {
-          ...offline,
-          computer: { ...offline.computer, lastSeenAt: new Date(NOW) },
-        },
-        NOW,
-      ),
-    ).toContain("Last online just now.");
-    expect(
-      connectionMessage(
-        {
-          ...offline,
-          computer: { ...offline.computer, lastSeenAt: new Date(NOW - 59_000) },
-        },
-        NOW,
-      ),
-    ).toContain("Last online just now.");
-    expect(
-      connectionMessage(
-        {
-          ...offline,
-          computer: { ...offline.computer, lastSeenAt: new Date(NOW - 180_000) },
-        },
-        NOW,
-      ),
-    ).toContain("Last online 3 min ago.");
-    expect(
-      connectionMessage(
-        {
-          ...offline,
-          computer: { ...offline.computer, lastSeenAt: new Date(NOW - 2 * 3_600_000) },
-        },
-        NOW,
-      ),
-    ).toContain("Last online 2 hr ago.");
-    expect(
-      connectionMessage(
-        {
-          ...offline,
-          computer: vps,
-          failure: { disconnectedAt: NOW - 15_000 },
-        },
-        NOW,
-      ),
-    ).toContain("Disconnected just now.");
-    expect(
-      connectionMessage(
-        {
-          ...offline,
-          computer: vps,
-          failure: { disconnectedAt: NOW - 300_000 },
-        },
-        NOW,
-      ),
-    ).toContain("Disconnected 5 min ago.");
-  });
-
-  test("筛选的电脑移出账号后回到全部", () => {
-    const inboxes = [{ computer: mac, connected: true, refused: undefined, inbox: undefined }];
-    expect(effectiveFilter({ kind: "computer", id: "vps" }, inboxes)).toEqual({ kind: "all" });
-    expect(effectiveFilter({ kind: "computer", id: "mac" }, inboxes)).toEqual({
-      kind: "computer",
-      id: "mac",
-    });
   });
 
   test("接力：取筛选范围内最近离开的在线电脑；离线电脑的不显示", () => {

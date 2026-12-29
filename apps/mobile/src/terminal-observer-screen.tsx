@@ -1,17 +1,20 @@
-// Terminal observer screen: notices, connection banner, alert rows, the input area, and the reading text panel.
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+// Terminal observer screen: alert rows, the terminal with what stands over its end, the input area, and the reading
+// text panel.
+import { useState } from "react";
+import { View } from "react-native";
 
 import { DevRelayTiming } from "./environment/relay-timing.tsx";
-import { TerminalConnectionBanner } from "./terminal-connection-banner.tsx";
+import { useTerminalGround } from "./platform/theme/useTerminalPalette.ts";
 import { TerminalKeyBarArea, TerminalMessageBoxArea } from "./terminal-input-area.tsx";
 import type { ObserverControls } from "./terminal-observer-controls.tsx";
+import { TerminalFoot } from "./terminal-observer-foot.tsx";
 import type { TerminalObserverProps } from "./terminal-observer-props.ts";
 import type { ObserverSession } from "./terminal-observer-session.ts";
 import { terminalObserverStyles as styles } from "./terminal-observer-styles.ts";
 import { TerminalObserverTerminalView } from "./terminal-observer-terminal-view.tsx";
-import { TerminalOtherInput } from "./terminal-other-input.tsx";
+import { TerminalTextPanel } from "./terminal-text-panel.tsx";
 import { TerminalToolsMenu } from "./terminal-tools-menu.tsx";
-import { Button, Callout, Divider } from "./ui/index.ts";
+import { Callout, JumpToLatest } from "./ui/index.ts";
 
 export function TerminalObserverScreen({
   session,
@@ -22,26 +25,24 @@ export function TerminalObserverScreen({
   controls: ObserverControls;
   props: TerminalObserverProps;
 }) {
-  const { headerHidden = false, tablet = false, hint, onRetry, onSpaces, replyUnconfirmed } = props;
+  const { headerHidden = false, replyUnconfirmed } = props;
   const visible = props.visible ?? true;
   const {
-    clipboard,
     status,
     operation,
     pasteNotice,
     operationError,
-    lost,
-    connectionNotice,
-    connectionIssue,
-    lastFrameAt,
-    retryExhausted,
     colors,
     screenText,
     setScreenText,
     readingText,
     terminalColors,
+    scrolledUp,
+    scrollToEnd,
   } = session;
-  const { bannerVisible, inputVisible, messageBoxVisible, tools, notice } = controls;
+  const terminalGround = useTerminalGround();
+  const { inputVisible, messageBoxVisible, tools } = controls;
+  const [covered, setCovered] = useState(0);
 
   return (
     <View style={styles.observer}>
@@ -59,47 +60,9 @@ export function TerminalObserverScreen({
             <TerminalToolsMenu tools={tools} />
           </View>
         ) : (
-          (notice !== undefined || tools.feedback !== null) && (
-            // Content below the native bar: "X just typed" and copy feedback (IOSTerminal note row).
-            <View style={styles.noticeRow}>
-              {notice}
-              {tools.feedback}
-            </View>
-          )
+          tools.feedback !== null && <View style={styles.noticeRow}>{tools.feedback}</View>
         )}
         {tools.sheet}
-        {hint !== undefined && (
-          <View style={styles.hint}>
-            <Text className="text-label text-fg-muted">{hint}</Text>
-          </View>
-        )}
-        {bannerVisible && (
-          <TerminalConnectionBanner
-            issue={
-              connectionIssue ?? {
-                kind:
-                  status === "failed"
-                    ? "failed"
-                    : status === "unavailable"
-                      ? "unavailable"
-                      : "disconnected",
-              }
-            }
-            lastFrameAt={lastFrameAt}
-            reconnecting={connectionNotice === "reconnecting"}
-            retryExhausted={retryExhausted}
-            onRetry={onRetry}
-            onSpaces={
-              tablet
-                ? undefined
-                : onSpaces &&
-                  (() => {
-                    clipboard.current?.cancel();
-                    onSpaces();
-                  })
-            }
-          />
-        )}
         {pasteNotice && (
           <View style={styles.alertRow}>
             <Callout tone="warning" alert testID="terminal-paste-notice">
@@ -122,41 +85,32 @@ export function TerminalObserverScreen({
           </View>
         )}
         <View style={styles.terminalColumn}>
-          <TerminalObserverTerminalView session={session} controls={controls} props={props} />
-          {(lost || messageBoxVisible) && (
-            <View
-              testID="terminal-overlay"
-              pointerEvents="box-none"
-              style={[styles.terminalOverlay, { backgroundColor: colors.surfaceCanvas }]}
-            >
-              {lost && <TerminalOtherInput holder={lost.holder} />}
-              {messageBoxVisible && (
-                <TerminalMessageBoxArea session={session} controls={controls} visible={visible} />
-              )}
-            </View>
-          )}
+          <TerminalObserverTerminalView
+            session={session}
+            controls={controls}
+            props={props}
+            covered={covered}
+          />
+          <View
+            testID="terminal-overlay"
+            pointerEvents="box-none"
+            onLayout={({ nativeEvent }) => setCovered(nativeEvent.layout.height)}
+            style={[
+              styles.terminalOverlay,
+              { backgroundColor: terminalGround ? colors.surfaceTerminal : colors.surfaceCanvas },
+            ]}
+          >
+            {scrolledUp && <JumpToLatest label="Go to the end" onPress={scrollToEnd} />}
+            <TerminalFoot session={session} controls={controls} props={props} />
+            {messageBoxVisible && (
+              <TerminalMessageBoxArea session={session} controls={controls} visible={visible} />
+            )}
+          </View>
         </View>
         {inputVisible && <TerminalKeyBarArea session={session} controls={controls} />}
       </View>
       {readingText && (
-        <View
-          style={[
-            StyleSheet.absoluteFill,
-            styles.textPanel,
-            { backgroundColor: colors.surfaceCanvas },
-          ]}
-          accessibilityViewIsModal
-        >
-          <Button size="regular" variant="secondary" onPress={() => setScreenText(undefined)}>
-            Back to terminal
-          </Button>
-          <Divider />
-          <ScrollView contentContainerStyle={styles.textContent}>
-            <Text selectable style={{ color: colors.fg }}>
-              {screenText || "No text on screen."}
-            </Text>
-          </ScrollView>
-        </View>
+        <TerminalTextPanel text={screenText ?? ""} onClose={() => setScreenText(undefined)} />
       )}
     </View>
   );

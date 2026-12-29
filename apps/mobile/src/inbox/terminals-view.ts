@@ -46,7 +46,12 @@ export interface TerminalsView {
   readonly later: readonly InboxRow[];
 }
 
-/** `chosen` is the key of the one Space to show. A helper is where its agent is. */
+/** The key of what no Space of a computer shows. */
+export function outsideKey(environmentId: string): string {
+  return JSON.stringify([environmentId, "outside"]);
+}
+
+/** `chosen` is the key of the one place to show. A helper is where its agent is. */
 export function terminalsView(
   inboxes: readonly ComputerInbox[],
   spaceOf: SpaceOf,
@@ -55,7 +60,9 @@ export function terminalsView(
   const { entries, snoozed } = partitionSnoozed(
     inboxes.flatMap(({ inbox, refused }) => (refused ? [] : (inbox?.entries ?? []))),
   );
-  const shown = ({ entry }: InboxRow) => chosen === undefined || spaceOf(entry)?.key === chosen;
+  const placeOf = (entry: InboxEntry) =>
+    spaceOf(entry)?.key ?? outsideKey(entry.reference.environmentId);
+  const shown = ({ entry }: InboxRow) => chosen === undefined || placeOf(entry) === chosen;
   return {
     sections: arrangeInbox(entries)
       .map(({ group, rows }) => ({ group, rows: rows.filter(shown) }))
@@ -68,26 +75,6 @@ export function terminalsView(
 export function rowSpeaker({ entry, helpers }: InboxRow): InboxEntry {
   if (entry.group === "attention") return entry;
   return helpers.find(({ group }) => group === "attention") ?? entry;
-}
-
-/** The Spaces that have a row, in the order of the computers and of their tabs. */
-export function shownSpaces(
-  inboxes: readonly ComputerInbox[],
-  view: TerminalsView,
-  spaceOf: SpaceOf,
-): TerminalSpace[] {
-  const rows = [...view.sections.flatMap((section) => section.rows), ...view.later];
-  const spaces = new Map(
-    rows.flatMap(({ entry }) => {
-      const space = spaceOf(entry);
-      return space ? [[space.key, space] as const] : [];
-    }),
-  );
-  return inboxes.flatMap(({ computer }) =>
-    [...spaces.values()]
-      .filter(({ environmentId }) => environmentId === computer.id)
-      .toSorted((a, b) => a.index - b.index),
-  );
 }
 
 const UNITS = { minutes: "minute", hours: "hour", days: "day" } as const;

@@ -4,49 +4,46 @@ component: apps/mobile/src/ui/patterns/home-tab-bar/HomeTabBar.tsx#HomeTabBar
 
 # HomeTabBar
 
-Home screen container and native bottom tab bar for `Inbox` (`Terminals` on iPhone), `Bots`, and `Spaces`, built on native `NativeTabs` per [design decision 0018](../../../../../../docs/design/decisions/0018-platform-visual-style.md) and [design decision 0053](../../../../../../docs/design/decisions/0053-mobile-bots.md).
+The first pages of the app and the system's tab bar under them: `Terminals`, `Bots`, `Tasks` and `Search`. Rule T14, [design decision 0234](../../../../../../docs/design/decisions/0234-the-phone-starts-with-terminals.md), board [PhoneTabs](../../../../../../docs/design/PhoneTabs.dc.html). A wide screen has its tabs in the list column instead (`ColumnHome`, [design decision 0235](../../../../../../docs/design/decisions/0235-wide-screens-put-the-list-beside-what-is-open.md)).
 
 ## Structure
 
-A local `ExpoRoot` hosts the `index` (`Inbox`), `bots` (`Bots`), and `spaces` (`Spaces`) routes with caller-supplied screen contents. `NativeTabs` provides system materials, layout, typography, hit targets, active pill, and transitions. On iOS, tab safe areas include the bottom bar height and scroll content consumes the live inset; on Android, `NativeTabs` handles system bar avoidance without a hardcoded height.
+- A local `ExpoRoot` with the routes `index` (`Terminals`), `bots`, `tasks` and `search`, each with the page that the caller gives.
+- `NativeTabs` draws the bar, its material, its words, the chosen tab and the change between tabs. The icons are the template pictures `apps/mobile/assets/tab-*.png`: a thin line, filled when chosen.
 
 ## Variants
 
-iOS renders native Liquid Glass and SF Symbols (or the system native tab bar on older OS versions). On iPhone `Terminals` and `Bots` have the icons of the board [PhoneTabs](../../../../../../docs/design/PhoneTabs.dc.html) instead ([design decision 0234](../../../../../../docs/design/decisions/0234-the-phone-starts-with-terminals.md)): template pictures in `apps/mobile/assets/tab-*.png`, a thin line and filled when chosen. Android renders Material 3 navigation and Material icons.
+- iOS: Liquid Glass. `Search` is the round button beside the tabs (`role="search"`), and its field takes the place of the bar.
+- Android: the Material 3 bar on `surface-card` with the three tabs. Search opens from the app bar of the list, not from here.
 
 ## States
 
-`selected` toggles between `inbox`, `bots`, and `spaces` (launching on `inbox`) while preserving tab state. `hidden` hides the bottom bar while keeping the container mounted when Settings overlays the home tabs. Badges hide at zero and cap at `99+`.
+- `selected`: one of the four. Each page keeps its state while another one shows.
+- `badge`: how many need the person. No badge at zero, `99+` above 99.
+- `hidden`: no bar, while the pages stay mounted.
 
 ## Props mapping
 
-No standalone component board; implemented per design decisions 0018 and 0053 (`IOSBotsList`).
-
-| Code prop                   | Notes                                                                   |
-| --------------------------- | ----------------------------------------------------------------------- |
-| `items`                     | Tab labels, platform native icons, `Needs you` badge count, a11y labels |
-| `selected`/`onSelect`       | Two-way sync with app shell for push deep links and terminal returns    |
-| `inbox` / `bots` / `spaces` | Screen content for the three home tabs                                  |
-| `hidden`                    | Hides the bottom bar while Settings is open                             |
+| Code prop               | Notes                                                                 |
+| ----------------------- | --------------------------------------------------------------------- |
+| `items`                 | Label, icon, count and what a screen reader says of the count         |
+| `selected` / `onSelect` | Both ways with the shell, for notifications and links that open a tab |
+| `pages`                 | The four pages                                                        |
+| `hidden`                | Hides the bar                                                         |
 
 ## Tokens
 
-- `fg`: native active tint color
-- `surface-canvas`: Android bottom bar and Inbox background
-- `surface-grouped`: Spaces background
-- `fill-regular`: Android neutral active indicator
+- `fg`: the chosen tab. Android: `fg-muted` for the others, `accent-dim` behind the chosen icon, `surface-card` for the bar.
+- `status-attention` with `fg-on-danger`: the badge on Android. iOS has the red of the system.
 
 ## Accessibility
 
-Native tab bar supplies tab roles and selection state; tab accessibility labels include the `Needs you` count. Reduce Transparency and Reduce Motion are respected by native controls.
+- The system gives the role and the selection. The label has the count: `Terminals, 2 need you`.
+- Reduce Transparency and Reduce Motion are the system's.
 
 ## Do not
 
-- Do not hand-draw an active pill or hardcode height, font size, shadow, or glass parameters.
-- On iOS, do not paint an opaque bar background, shrink on scroll, or strip blur at scroll edges.
-- Do not let tab routes intercept scan, terminal, or account deep links; the app shell handles them.
-- Do not reserve bottom space with a hardcoded tab bar height.
-
-## Deviations
-
-Replaces the fixed capsule bar in the earlier `IOSInbox` board per design decision 0018.
+- Do not draw a bar, a capsule or a glass by hand, and do not set its height.
+- On iOS, do not paint the bar, let it shrink on scroll, or take away the blur at its edge.
+- Do not let the routes take links for scan, terminals or the account: the shell handles them.
+- Do not keep room for the bar with a fixed number.

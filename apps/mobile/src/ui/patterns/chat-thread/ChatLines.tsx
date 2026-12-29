@@ -14,7 +14,7 @@ const PLAIN = { row: "", text: "text-fg-muted" };
 export function ChatLines({ lines }: { readonly lines: readonly ChatLine[] }) {
   const plain = lines.every(({ kind, number }) => kind === ChatLineKind.PLAIN && number === 0);
   return (
-    <View className="overflow-hidden rounded-[16px] bg-surface-card py-[12px]">
+    <View className="overflow-hidden rounded-[16px] bg-surface-card-plain py-[12px]">
       {plain ? (
         // One text, so a selection can go over several lines.
         <Text selectable className={`px-[14px] text-fg-muted ${MONO}`}>

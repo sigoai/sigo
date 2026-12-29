@@ -8,6 +8,7 @@ import {
   PersonMark,
   SpaceMark,
   StateMark,
+  TabLight,
 } from "../../../ui/index.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
 
@@ -100,6 +101,19 @@ export const primitiveMarkEntries: readonly GalleryEntry[] = [
     states: [
       { label: "state=needs", render: () => <StateMark state="needs" /> },
       { label: "state=working", render: () => <StateMark state="working" /> },
+    ],
+  },
+  {
+    component: "TabLight",
+    states: [
+      {
+        label: "Over a card",
+        render: () => (
+          <View className="mt-4 h-20 self-stretch rounded-[28px] bg-surface-card">
+            <TabLight />
+          </View>
+        ),
+      },
     ],
   },
 ];

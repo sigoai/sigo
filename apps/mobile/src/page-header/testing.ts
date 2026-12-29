@@ -76,6 +76,11 @@ export function headerSubviews(config: ScreenStackHeaderConfigProps, type: strin
   return out;
 }
 
+/** What a `PageTitle` in a header says, where the test stands in for the component. */
+export function titleIn(element: ReactNode): { title?: string; subtitle?: string } | undefined {
+  return isValidElement<{ title?: string; subtitle?: string }>(element) ? element.props : undefined;
+}
+
 /**
  * `PageHeaderSlotProvider` slots that record each patch a page publishes into `published`, and `undefined` when the
  * page withdraws it (unmount, or an `undefined` patch).

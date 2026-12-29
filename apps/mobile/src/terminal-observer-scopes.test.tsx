@@ -119,7 +119,6 @@ vi.mock("./terminal-tools-menu.tsx", async () => {
   };
 });
 vi.mock("./terminal-other-input.tsx", () => ({
-  holderLabel: () => "Another device",
   TerminalOtherInput: "OtherInput",
 }));
 vi.mock("./terminal-link.ts", () => ({ terminalPlaceSubtitle: () => "place" }));
@@ -130,6 +129,7 @@ vi.mock("./ui/index.ts", async () => {
   const keys = await import("./ui/patterns/terminal-key-bar/terminalKeys.ts");
   return {
     ...keys,
+    ...(await import("./test/terminal-parts.tsx")),
     Button: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) =>
       createElement("Text", props, children),
     TerminalMessageBox: ({
@@ -148,7 +148,6 @@ vi.mock("./ui/index.ts", async () => {
     decodeTerminalModes,
     Divider: "Divider",
     Spinner: "Spinner",
-    StatePanel: "StatePanel",
     Tag: ({ children }: { children?: ReactNode }) => createElement("Text", null, children),
     TerminalKeyBar: "TerminalKeyBar",
     Callout: ({ children, testID }: { children?: ReactNode; testID?: string }) =>
@@ -587,11 +586,11 @@ describe("TerminalObserver SIGO-263 四范围故障与首帧/旧代次门控", (
     expect(textOf(byTestID(renderer, "terminal-connection-banner"))).toContain(
       "Remote machine identity changed",
     );
-    expect(byTestID(renderer, "terminal-connection-banner-button").props.accessibilityLabel).toBe(
-      "Back to Spaces",
+    expect(textOf(byTestID(renderer, "terminal-connection-banner-button"))).toBe(
+      "Back to Terminals",
     );
     const mismatchNotice = textOf(byTestID(renderer, "terminal-draft-notice"));
-    expect(mismatchNotice).toContain("return to Computers");
+    expect(mismatchNotice).toContain("go back to Terminals");
     expect(mismatchNotice).not.toContain("Unsent");
     const mismatchComposer = byTestID(renderer, "terminal-message-box");
     expect(mismatchComposer.props.readOnly).toBe(true);

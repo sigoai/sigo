@@ -7,6 +7,7 @@ import { useEffect, useRef } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 
 import { WorkingText } from "../../primitives/working-text/WorkingText.tsx";
+import { useFloatingCard } from "./ChatBottomCard.tsx";
 import type { ChatCommandPicks } from "./useChatCommands.ts";
 import { useChatLook } from "./useChatLook.ts";
 
@@ -39,11 +40,16 @@ export function ChatCommandPicker({
 }) {
   const { label, typed, groups, status, onTake } = menu;
   const { radius } = useChatLook();
+  const { edge, shadow } = useFloatingCard();
   const list = useRef<FlatList<Line>>(null);
   // The best match is at the top.
   useEffect(() => list.current?.scrollToOffset({ offset: 0, animated: false }), [typed]);
   return (
-    <View testID="chat-commands" className={`overflow-hidden bg-surface-card ${radius}`}>
+    <View
+      testID="chat-commands"
+      className={`overflow-hidden bg-surface-card ${radius} ${edge}`}
+      style={shadow}
+    >
       {status ? (
         <StatusLine {...status} />
       ) : (

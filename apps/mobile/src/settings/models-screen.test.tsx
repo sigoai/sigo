@@ -1,7 +1,6 @@
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { ModelAccessRequestError } from "@sigo/model-access/client";
 import type {
-  CredentialBalanceResult,
   ModelAccessOverviewResponse,
   ModelCredentialSummary,
 } from "@sigo/model-access/contract";
@@ -16,7 +15,6 @@ import type { Computer } from "../account/use-computers.ts";
 const openUrl = vi.fn<(url: string) => Promise<void>>();
 const postRequests: Array<{ envId: string; method: string; body: Record<string, unknown> }> = [];
 const overviewsByEnv = new Map<string, ModelAccessOverviewResponse>();
-const balancesByCredId = new Map<string, CredentialBalanceResult>();
 const sheetPresent = vi.fn();
 let nextReplaceFail = false;
 
@@ -55,6 +53,7 @@ vi.mock("expo-clipboard", () => ({
   getStringAsync: vi.fn().mockResolvedValue(""),
 }));
 
+vi.mock("../platform/theme/themeState.ts", () => ({ useMobilePlatform: () => "ios" }));
 vi.mock("../platform/theme/useThemeColors.ts", () => ({
   useThemeColors: () => ({
     fg: "#ffffff",
@@ -83,17 +82,28 @@ vi.mock("../platform/theme/useThemeColors.ts", () => ({
 }));
 
 vi.mock("../ui/index.ts", async () => {
-  const { createElement: h, useState } = await import("react");
+  const { createElement: h, useEffect, useState } = await import("react");
   const host = (name: string) => (props: Record<string, unknown>) =>
     h(name, props, props.children as never);
+  let mountedSheets = 0;
   return {
+    ActionMenu: host("ActionMenu"),
+    AgentMark: host("AgentMark"),
     Button: host("Button"),
     Callout: host("Callout"),
     FormScrollView: host("FormScrollView"),
     Icon: host("Icon"),
+    Skeleton: host("Skeleton"),
     Spinner: host("Spinner"),
-    Sheet: ({ children, testID }: { children?: ReactNode; testID?: string }) =>
-      h("Sheet", { testID }, children),
+    Sheet: ({ children, testID }: { children?: ReactNode; testID?: string }) => {
+      useEffect(() => {
+        mountedSheets += 1;
+        return () => {
+          mountedSheets -= 1;
+        };
+      }, []);
+      return h("Sheet", { testID }, children);
+    },
     SheetScrollView: host("SheetScrollView"),
     useSheetWith: <S,>() => {
       const [subject, setSubject] = useState<S | null>(null);
@@ -105,6 +115,8 @@ vi.mock("../ui/index.ts", async () => {
           cancel: vi.fn(),
         },
         present: async (next: S) => {
+          // As the native sheet does: one that is not mounted yet does not open.
+          if (mountedSheets === 0) return { status: "failed" as const };
           sheetPresent(next);
           setSubject(next);
           return { status: "cancelled" as const };
@@ -150,14 +162,11 @@ vi.mock("../environment/relay.ts", () => ({
         );
       }
       if (method === "GetCredentialBalance") {
-        const credId = String(body["credentialId"] ?? "");
-        return (
-          balancesByCredId.get(credId) ?? {
-            credentialId: credId,
-            provider: "anthropic",
-            status: "unsupported",
-          }
-        );
+        return {
+          credentialId: String(body["credentialId"] ?? ""),
+          provider: "anthropic",
+          status: "unsupported",
+        };
       }
       if (method === "ReplaceCredential") {
         if (nextReplaceFail) {
@@ -195,7 +204,7 @@ vi.mock("../environment/relay.ts", () => ({
   }),
 }));
 
-const { ModelsScreen, summarizeModelsOverview } = await import("./models-screen.tsx");
+const { ModelsScreen } = await import("./models-screen.tsx");
 
 function collectText(node: { props?: { children?: unknown } }): string {
   const kids = node.props?.children;
@@ -252,6 +261,33 @@ function makeComputer(id: string, name: string, online: boolean): Computer {
   };
 }
 
+async function renderScreen(
+  computers: readonly Computer[] | undefined,
+  onOpenTerminal?: Parameters<typeof ModelsScreen>[0]["onOpenTerminal"],
+) {
+  const root = createRoot();
+  await act(async () => {
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: createTestQueryClient() },
+        createElement(ModelsScreen, {
+          service: new URL("https://sigo.test"),
+          computers,
+          onOpenTerminal,
+        }),
+      ),
+    );
+  });
+  await flush();
+  const all = (id: string) => root.container.queryAll((n) => n.props.testID === id);
+  return {
+    root,
+    all,
+    press: (id: string) => act(async () => all(id)[0]?.props.onPress()),
+  };
+}
+
 const ANTHROPIC_OK: ModelCredentialSummary = {
   id: "cred_anth",
   environmentId: "env_local",
@@ -292,99 +328,52 @@ beforeEach(() => {
   openUrl.mockReset();
   postRequests.length = 0;
   overviewsByEnv.clear();
-  balancesByCredId.clear();
   sheetPresent.mockReset();
   nextReplaceFail = false;
 });
 
-describe("ModelsScreen (IOSModels, SIGO-809)", () => {
-  it("summarizes models without legacy Sigo free model copy", () => {
-    expect(summarizeModelsOverview(undefined)).toBe("Not set up");
-    expect(summarizeModelsOverview(baseOverview())).toBe("Not set up");
-    expect(
-      summarizeModelsOverview(
-        baseOverview({
-          codingPlans: [
-            {
-              codingPlan: "codex",
-              displayName: "Codex",
-              readiness: { state: "ready", fix: null, checkedAt: 1000 },
-            },
-          ],
-        }),
-      ),
-    ).toBe("Codex");
-    expect(
-      summarizeModelsOverview(
-        baseOverview({
-          credentials: [ANTHROPIC_OK],
-        }),
-      ),
-    ).toBe("Anthropic");
-    expect(
-      summarizeModelsOverview(
-        baseOverview({
-          credentials: [ANTHROPIC_OK, OPENROUTER_OK],
-        }),
-      ),
-    ).toBe("2 connected");
-    expect(
-      summarizeModelsOverview(
-        baseOverview({
-          credentials: [{ ...ANTHROPIC_OK, status: "invalid_key" }],
-        }),
-      ),
-    ).toBe("Needs attention");
-  });
-
-  it("renders empty state with 4 quick picks when nothing is connected and removes legacy AddCredentialForm", async () => {
-    const computers = [makeComputer("env_local", "leendeMacBook-Pro", true)];
-    overviewsByEnv.set("env_local", baseOverview());
-
-    const client = createTestQueryClient();
-    const root = createRoot();
-    await act(async () => {
-      root.render(
-        createElement(
-          QueryClientProvider,
-          { client },
-          createElement(ModelsScreen, {
-            service: new URL("https://sigo.test"),
-            computers,
-          }),
-        ),
-      );
-    });
-    await flush();
-
-    const texts = allTexts(root);
-    expect(texts).toContain("Connect a model so your Bots can answer");
-    expect(texts).toContain("Claude Code");
-    expect(texts).toContain("Codex");
-    expect(texts).toContain("Anthropic key");
-    expect(texts).toContain("OpenRouter key");
-    expect(texts).toContain("Add provider");
-    expect(texts.some((t) => t.includes("Sigo free model"))).toBe(false);
-    expect(root.container.queryAll((n) => n.props.testID === "models-add-key-form")).toHaveLength(
-      0,
-    );
-
-    // Tapping Anthropic key quick pick opens AddProviderSheet directly on connect Anthropic.
-    await act(async () => {
-      root.container
-        .queryAll((n) => n.props.testID === "models-quick-pick-anthropic")[0]
-        ?.props.onPress();
-    });
+describe("ModelsScreen (IOSModels)", () => {
+  it("says what to do when no computer has a provider, and adds one", async () => {
+    const { root, press } = await renderScreen([makeComputer("env_local", "MacBook Pro", true)]);
+    expect(allTexts(root)).toContain("Your Bots have nothing to think with yet");
+    await press("models-empty-action");
     expect(sheetPresent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        environmentId: "env_local",
-        initialStep: "connect",
-        initialProviderId: "anthropic",
-      }),
+      expect.objectContaining({ environmentId: "env_local", initialStep: "list" }),
     );
   });
 
-  it("groups connected coding plans and providers per computer, shows live balances and used-by Bots, and hides Add provider for offline computers", async () => {
+  it("names the computer it waits for after a while, and waits anew when asked again", async () => {
+    vi.useFakeTimers();
+    try {
+      overviewsByEnv.set("env_local", new Promise(() => undefined) as never);
+      const root = createRoot();
+      await act(async () => {
+        root.render(
+          createElement(
+            QueryClientProvider,
+            { client: createTestQueryClient() },
+            createElement(ModelsScreen, {
+              service: new URL("https://sigo.test"),
+              computers: [makeComputer("env_local", "MacBook Pro", true)],
+            }),
+          ),
+        );
+      });
+      const all = (id: string) => root.container.queryAll((n) => n.props.testID === id);
+      expect(all("models-loading")).toHaveLength(1);
+      expect(all("models-slow")).toHaveLength(0);
+      await act(async () => vi.advanceTimersByTime(8000));
+      expect(all("models-loading")).toHaveLength(1);
+      expect(allTexts(root)).toContain("Still waiting for MacBook Pro");
+      await act(async () => all("models-slow-action")[0]?.props.onPress());
+      expect(all("models-slow")).toHaveLength(0);
+      await act(async () => root.unmount());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("groups providers by computer, says who uses them, and asks which online computer a new one is for", async () => {
     const computers = [
       makeComputer("env_local", "leendeMacBook-Pro", true),
       makeComputer("env_cloud", "Cloud computer", true),
@@ -508,71 +497,45 @@ describe("ModelsScreen (IOSModels, SIGO-809)", () => {
       }),
     );
 
-    balancesByCredId.set("cred_or", {
-      credentialId: "cred_or",
-      provider: "openrouter",
-      status: "available",
-      currency: "USD",
-      amount: 12.4,
-      formatted: "$12.40 left",
-    });
-    balancesByCredId.set("cred_ds", {
-      credentialId: "cred_ds",
-      provider: "deepseek",
-      status: "available",
-      currency: "CNY",
-      amount: 86.2,
-      formatted: "¥86.20 left",
-    });
-
-    const client = createTestQueryClient();
-    const root = createRoot();
-    await act(async () => {
-      root.render(
-        createElement(
-          QueryClientProvider,
-          { client },
-          createElement(ModelsScreen, {
-            service: new URL("https://sigo.test"),
-            computers,
-          }),
-        ),
-      );
-    });
-    await flush();
-    await flush();
+    const { root, all } = await renderScreen(computers);
 
     const texts = allTexts(root);
     expect(texts).toContain("leendeMacBook-Pro");
-    expect(texts).toContain("Cloud computer");
-    expect(texts).toContain("ziyideMacBook-Pro · offline");
-    expect(texts).toContain("Ready · used by Juno");
-    expect(texts).toContain("Sign in required");
-    expect(texts).toContain("Working · ••••4f2a · Atlas, Iris");
-    expect(texts).toContain("Working · $12.40 left · Nova");
-    expect(texts).toContain("Working · ¥86.20 left · Scout");
-    expect(texts).toContain("Offline. Its providers show when it reconnects.");
+    expect(texts).toContain("ziyideMacBook-Pro");
+    expect(texts).toContain("Used by Juno");
+    expect(texts).toContain("Sign in to use your Claude plan");
+    expect(texts).toContain("Used by Atlas, Iris");
+    expect(texts).toContain("Used by Nova");
+    expect(texts).toContain("Used by Scout");
+    expect(texts).toContain("Offline");
 
-    // A coding plan opens nothing, so its row has no chevron; the three key rows open their key.
-    const chevronRows = root.container
+    // A plan that works opens nothing, so its row has no chevron and is no button.
+    const opening = root.container
       .queryAll((n) => n.type === "Icon" && n.props.name === "chevron-forward")
-      .map((icon) => String(icon.parent?.props.testID));
-    expect(chevronRows).toHaveLength(3);
-    for (const id of chevronRows) expect(id).toMatch(/^models-row-/);
+      .map((icon) => String(icon.parent?.props.testID))
+      .filter((id) => id.startsWith("models-row-"));
+    expect(opening.toSorted()).toEqual([
+      "models-row-trigger-cred:cred_anth",
+      "models-row-trigger-cred:cred_ds",
+      "models-row-trigger-cred:cred_or",
+      "models-row-trigger-plan:claude-code",
+    ]);
+    expect(all("models-row-trigger-plan:codex")[0]?.props.disabled).toBe(true);
 
-    // Online computers have Add provider button; offline computer does NOT.
-    expect(
-      root.container.queryAll((n) => n.props.testID === "models-add-provider-env_local"),
-    ).toHaveLength(1);
-    expect(
-      root.container.queryAll((n) => n.props.testID === "models-add-provider-env_cloud"),
-    ).toHaveLength(1);
-    expect(
-      root.container.queryAll((n) => n.props.testID === "models-add-provider-env_offline"),
-    ).toHaveLength(0);
+    // One button for the page: it asks which of the two computers that are online.
+    const add = all("models-add-provider");
+    expect(add).toHaveLength(1);
+    expect(add[0]?.props.actions).toEqual([
+      { key: "env_local", label: "leendeMacBook-Pro" },
+      { key: "env_cloud", label: "Cloud computer" },
+    ]);
+    act(() => add[0]?.props.onAction("env_cloud"));
+    expect(sheetPresent).toHaveBeenCalledWith(
+      expect.objectContaining({ environmentId: "env_cloud", initialStep: "list" }),
+    );
   });
 
-  it("renders attention repair actions (Replace, Add credit, Sign in) and executes Replace and Disconnect end-to-end", async () => {
+  it("puts what is broken first with the button that fixes it, and replaces and disconnects a key end-to-end", async () => {
     const computers = [makeComputer("env_local", "leendeMacBook-Pro", true)];
     overviewsByEnv.set(
       "env_local",
@@ -621,42 +584,34 @@ describe("ModelsScreen (IOSModels, SIGO-809)", () => {
     );
 
     const onOpenTerminal = vi.fn();
-    const client = createTestQueryClient();
-    const root = createRoot();
-    await act(async () => {
-      root.render(
-        createElement(
-          QueryClientProvider,
-          { client },
-          createElement(ModelsScreen, {
-            service: new URL("https://sigo.test"),
-            computers,
-            onOpenTerminal,
-          }),
-        ),
-      );
-    });
-    await flush();
+    const { root } = await renderScreen(computers, onOpenTerminal);
 
     const texts = allTexts(root);
-    expect(texts).toContain("Key rejected · ••••4f2a");
-    expect(texts).toContain("Replace");
-    expect(texts).toContain("Out of credit · ••••91d0");
-    expect(texts).toContain("Add credit");
-    expect(texts).toContain("Sign in");
+    expect(texts).toContain("Key rejected. Iris can't answer.");
+    expect(texts).toContain("No credit left.");
+    expect(
+      root.container
+        .queryAll((n) => /^models-row-(cred|plan):/.test(String(n.props.testID)))
+        .map((n) => n.props.testID),
+    ).toEqual([
+      "models-row-cred:cred_anth",
+      "models-row-cred:cred_or",
+      "models-row-plan:codex",
+      "models-row-plan:claude-code",
+    ]);
 
     // 1. Add credit opens provider usageUrl.
     await act(async () => {
       root.container
-        .queryAll((n) => n.props.testID === "models-row-action-cred:cred_or")[0]
+        .queryAll((n) => n.props.testID === "models-row-fix-cred:cred_or")[0]
         ?.props.onPress();
     });
     expect(openUrl).toHaveBeenCalledWith(expect.stringContaining("openrouter.ai"));
 
-    // 2. Sign in opens coding plan terminal.
+    // 2. A plan that waits for a sign-in opens the terminal for it.
     await act(async () => {
       root.container
-        .queryAll((n) => n.props.testID === "models-row-action-plan:claude-code")[0]
+        .queryAll((n) => n.props.testID === "models-row-trigger-plan:claude-code")[0]
         ?.props.onPress();
     });
     await flush();
@@ -665,10 +620,10 @@ describe("ModelsScreen (IOSModels, SIGO-809)", () => {
       "Sign in to Claude Code",
     );
 
-    // 3. Tapping Replace opens AddProviderSheet directly in replace step and replaces the key.
+    // 3. Replace key opens AddProviderSheet directly in replace step and replaces the key.
     await act(async () => {
       root.container
-        .queryAll((n) => n.props.testID === "models-row-action-cred:cred_anth")[0]
+        .queryAll((n) => n.props.testID === "models-row-fix-cred:cred_anth")[0]
         ?.props.onPress();
     });
     await act(async () => {

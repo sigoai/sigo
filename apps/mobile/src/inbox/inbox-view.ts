@@ -17,15 +17,15 @@ import type { AccountComputer, ComputerInbox } from "./account-inbox-feed.ts";
 // for group mapping and helper nesting so clients do not re-map), filters by top computer selector, and formats row durations, kinds, and captions.
 
 /** Top filter: all computers or a single computer. */
-export type ComputerFilter = { kind: "all" } | { kind: "computer"; id: string };
+type ComputerFilter = { kind: "all" } | { kind: "computer"; id: string };
 
 /** Degraded fallback for a computer with no agent-reported entries: lists live terminals for direct opening. */
-export interface DegradedComputer {
+interface DegradedComputer {
   computer: AccountComputer;
   terminals: InboxTerminal[];
 }
 
-export interface AccountInboxView {
+interface AccountInboxView {
   sections: InboxSection[];
   offline: OfflineInbox[];
   unreachable: ComputerInbox[];
@@ -52,26 +52,6 @@ interface OfflineInbox {
 
 export function isOffline({ computer, connected, refused }: ComputerInbox): boolean {
   return !computer.online || !connected || !!refused;
-}
-
-export function connectionMessage(
-  { computer, inbox, failure }: ComputerInbox,
-  now: number,
-): string {
-  const seen = !computer.online && computer.lastSeenAt ? computer.lastSeenAt.getTime() : null;
-  const span = elapsedSpan(seen ?? failure?.disconnectedAt ?? null, now);
-  const activity = seen !== null ? "Last online" : "Disconnected";
-  const time = !span
-    ? ""
-    : span.kind === "just-now"
-      ? `${activity} just now. `
-      : `${activity} ${formatElapsedSpan(span)} ago. `;
-  const snapshot = !inbox
-    ? "No previous Inbox state available. "
-    : inbox.entries.length === 0
-      ? "No agent status was reported before disconnecting. "
-      : "";
-  return `${time}${snapshot}Inbox updates automatically once reconnected.`;
 }
 
 function offlineInbox({ computer, inbox }: ComputerInbox): OfflineInbox[] {
@@ -135,16 +115,6 @@ function waitingEntries(inboxes: readonly ComputerInbox[]): InboxEntry[] {
   );
 }
 
-/** What waits for the person after they answered in `current`. */
-export function nextWaiting(
-  inboxes: readonly ComputerInbox[],
-  current: TerminalReference,
-): InboxEntry | undefined {
-  return waitingEntries(inboxes).find(
-    ({ reference }) => !sameTerminalReference(reference, current),
-  );
-}
-
 function latestHandoff(
   inboxes: readonly ComputerInbox[],
 ): { handoff: Handoff; computer: AccountComputer } | undefined {
@@ -158,17 +128,7 @@ function latestHandoff(
   return latest;
 }
 
-/** Reset filter to all computers if the selected computer is no longer in the account. */
-export function effectiveFilter(
-  filter: ComputerFilter,
-  inboxes: readonly ComputerInbox[],
-): ComputerFilter {
-  return filter.kind === "computer" && !inboxes.some(({ computer }) => computer.id === filter.id)
-    ? { kind: "all" }
-    : filter;
-}
-
-export type ElapsedSpan =
+type ElapsedSpan =
   | { readonly kind: "just-now" }
   | { readonly kind: "minutes"; readonly count: number }
   | { readonly kind: "hours"; readonly count: number }
@@ -199,19 +159,6 @@ export function elapsed(since: number | null, now: number): string {
   if (!span) return "";
   if (span.kind === "just-now") return "just now";
   return formatElapsedSpan(span);
-}
-
-const KINDS: Record<string, string> = {
-  permission: "Permission",
-  question: "Question",
-  auth: "Sign-in",
-};
-
-/** Tag for Needs you entries: maps known blocked kinds, keeps unknown kinds verbatim, labels error as Error. */
-export function kindLabel(entry: InboxEntry): string | undefined {
-  if (entry.state === "error") return "Error";
-  if (entry.state !== "needs_you") return undefined;
-  return entry.kind ? (KINDS[entry.kind] ?? entry.kind) : "Waiting for reply";
 }
 
 /** What an entry that needs you asks, with the command it wants to run. */
@@ -267,47 +214,11 @@ export function terminalPlace(
   return { folder, ...(computerName ? { computer: computerName } : {}) };
 }
 
-function entryMetaParts(
-  entry: InboxEntry,
-  helpers: number,
-  computerName: string | undefined,
-): string[] {
-  return [
-    folderName(entry.cwd),
-    helpers > 0 ? (helpers === 1 ? "1 helper" : `${helpers} helpers`) : "",
-    entry.progress === null ? "" : `${entry.progress}%`,
-    computerName ?? "",
-  ];
+/** One row of the list: a new question of the same agent is a new row. */
+export function entryKey(entry: InboxEntry): string {
+  return `${JSON.stringify(entry.reference)}:${entry.turn}:${entry.request?.blockedAt ?? ""}`;
 }
 
-/** Metadata line for an entry: folder · helper count · computer name (with Offline suffix when applicable). */
-export function entryMeta(
-  entry: InboxEntry,
-  helpers: number,
-  computer: { name: string; offline: boolean } | undefined,
-): string {
-  return [...entryMetaParts(entry, helpers, computer?.name), computer?.offline ? "Offline" : ""]
-    .filter(Boolean)
-    .join(" · ");
-}
-
-/** Metadata line for an offline snapshot row inside a computer's offline section: status · folder · helper count · computer name. */
-export function offlineEntryMeta(
-  entry: InboxEntry,
-  helpers: number,
-  computerName: string | undefined,
-  statusLabel: string,
-): string {
-  return [statusLabel, ...entryMetaParts(entry, helpers, computerName)].filter(Boolean).join(" · ");
-}
-
-/** Space represented by the tile: cwd folder name, or title when unavailable; determines both letter and color. */
-export function tileName(entry: InboxEntry): string {
-  return folderName(entry.cwd) || entry.title;
-}
-
-/** Leading tile character: first code point of the folder name (or title); design boards use Space initials, but core has no Space metadata. */
-export function tileLetter(entry: InboxEntry): string {
-  const first = tileName(entry).codePointAt(0);
-  return first === undefined ? "" : String.fromCodePoint(first).toUpperCase();
+export function entryTestId({ reference }: InboxEntry): string {
+  return `inbox-entry-${reference.environmentId}-${reference.terminalId}`;
 }

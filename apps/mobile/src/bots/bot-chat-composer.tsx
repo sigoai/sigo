@@ -12,16 +12,17 @@ import { Pressable, Text, View, type TextInputInstance } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 
 import { formatRecordingElapsed, type useVoiceDictation } from "../dictation/voice-dictation.ts";
+import { Wave } from "../dictation/wave.tsx";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Icon } from "../ui/index.ts";
 import { ChatBottomCard, JumpToLatest } from "../ui/patterns/chat-thread/ChatBottomCard.tsx";
 import { ChatField } from "../ui/patterns/chat-thread/ChatField.tsx";
+import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
 import { botChatTop, type BotChatTopProps } from "./bot-chat-top.tsx";
 import { useMicHold } from "./use-mic-hold.ts";
 
 /** The page already ends above the safe area and the keyboard. */
 const ROOM_BELOW = 8;
-const WAVE = [8, 14, 22, 12, 26, 18, 10, 20, 28, 16, 9, 24, 14, 20] as const;
 
 type Voice = ReturnType<typeof useVoiceDictation>;
 
@@ -50,6 +51,8 @@ export interface BotChatComposerProps {
   /** Says that the Bot forgot what is above, until the next message. */
   readonly freshNotice: string | null;
   readonly onJump: (() => void) | undefined;
+  /** What an answer leads to, once nothing else waits here. */
+  readonly after: ReactNode;
 }
 
 const NO_ANSWER = () => undefined;
@@ -74,6 +77,7 @@ export function BotChatComposer({
   problem,
   freshNotice,
   onJump,
+  after,
 }: BotChatComposerProps) {
   const typing = useKeyboardState((keyboard) => keyboard.isVisible);
   const words = draft.trim();
@@ -101,6 +105,12 @@ export function BotChatComposer({
         (top.modelReadiness !== undefined && top.modelReadiness.state !== "ready")));
   const recording = voice.phase === "recording";
   const stops = words === "" && !answers && top?.live;
+  /** A line above the card, which leaves no room for the light. */
+  const noted =
+    (connecting && top !== undefined) ||
+    freshNotice !== null ||
+    voice.notice !== null ||
+    voice.phase === "transcribed";
 
   function send() {
     voice.clearTranscribedHint();
@@ -114,6 +124,7 @@ export function BotChatComposer({
       jump={onJump && <JumpToLatest onPress={onJump} />}
       over={
         <>
+          {!typing && after}
           {connecting && top && (
             <Line testID="bot-chat-connecting">{`Connecting to ${top.environmentName}\u2026`}</Line>
           )}
@@ -124,6 +135,7 @@ export function BotChatComposer({
           )}
         </>
       }
+      light={ask !== undefined && !noted}
       upper={
         changesTo ? (
           <ChangesTo title={changesTo.task.title} onClear={() => onChangesTo(undefined)} />
@@ -147,7 +159,7 @@ export function BotChatComposer({
         onSend={send}
         onStop={stops && !stopping ? onStop : undefined}
         waiting={stops && stopping ? "Stopping" : undefined}
-        leading={voice.available ? <HoldToTalk voice={voice} disabled={away} /> : undefined}
+        whenEmpty={voice.available && <HoldToTalk voice={voice} disabled={away} />}
         pictures={recording ? <Recording voice={voice} /> : undefined}
       />
     </ChatBottomCard>
@@ -186,6 +198,7 @@ function Line({ testID, children }: { readonly testID: string; readonly children
 function HoldToTalk({ voice, disabled }: { readonly voice: Voice; readonly disabled: boolean }) {
   const colors = useThemeColors();
   const hold = useMicHold(voice);
+  const { field: size } = useChatLook();
   const recording = voice.phase === "recording";
   return (
     <Pressable
@@ -197,12 +210,13 @@ function HoldToTalk({ voice, disabled }: { readonly voice: Voice; readonly disab
       onPressIn={hold.onMicPressIn}
       onResponderMove={hold.onMicMove}
       onPressOut={hold.onMicPressOut}
-      className="size-[50px] items-center justify-center active:opacity-70"
+      className="items-center justify-center active:opacity-70"
+      style={{ width: size, height: size }}
     >
       <Icon
         accessible={false}
         name={recording ? "mic" : "mic-outline"}
-        size={21}
+        size={22}
         color={recording ? colors.accent : colors.fgMuted}
       />
     </Pressable>
@@ -219,14 +233,7 @@ function Recording({ voice }: { readonly voice: Voice }) {
       className="gap-1.5 px-[18px] pt-[14px]"
     >
       <View className="h-7 flex-row items-center gap-[3px]">
-        {WAVE.map((height, index) => (
-          <View
-            // oxlint-disable-next-line react/no-array-index-key -- a fixed drawing
-            key={index}
-            style={{ height }}
-            className={`w-[3px] rounded-full ${canceling ? "bg-danger" : "bg-accent"}`}
-          />
-        ))}
+        <Wave tone={canceling ? "bg-danger" : "bg-accent"} />
         <Text className="flex-1 text-right text-body tabular-nums text-fg-muted">
           {formatRecordingElapsed(voice.elapsedSeconds)}
         </Text>

@@ -48,6 +48,8 @@ const CONTENT_DETENTS = ["auto" as const];
 const LARGE_DETENTS = [1];
 const TWO_DETENTS = [0.55, 1];
 const LARGE_CONTENT_STYLE = { flex: 1 } as const;
+/** On a wide screen a sheet stands in the middle (rule T12). A phone gives it the whole width. */
+const MAX_WIDTH = 560;
 const HEADER_OPTIONS = { position: "absolute" } as const;
 const FOOTER_OPTIONS = { position: "absolute", avoidKeyboard: true } as const;
 const SCROLLABLE_OPTIONS = { topScrollEdgeEffect: "soft" } as const;
@@ -116,7 +118,10 @@ export function Sheet<T>({
     publishHeader: headerSlot.publish,
     publishFooter: footerSlot.publish,
   };
-  const headerBackground = supportsLiquidGlass(Platform) ? "transparent" : colors.surfaceCanvas;
+  // The ground of rule T9: over a dimmed dark page the ground of the page would not be seen to end. A sheet that fills the
+  // screen is a page itself.
+  const ground = size === "content" ? colors.surfaceModal : colors.surfaceCanvas;
+  const headerBackground = supportsLiquidGlass(Platform) ? "transparent" : ground;
 
   const detents =
     size === "two-detent" ? TWO_DETENTS : size === "large" ? LARGE_DETENTS : CONTENT_DETENTS;
@@ -128,6 +133,7 @@ export function Sheet<T>({
       testID={testID}
       dismissible={dismissible}
       detents={detents}
+      maxContentWidth={MAX_WIDTH}
       style={fullHeight ? LARGE_CONTENT_STYLE : undefined}
       scrollableRef={scrollableRef as NonNullable<TrueSheetProps["scrollableRef"]>}
       scrollableOptions={SCROLLABLE_OPTIONS}
@@ -147,11 +153,11 @@ export function Sheet<T>({
         ),
         footerOptions: FOOTER_OPTIONS,
         // The footer reaches under the home indicator, where the content would show through.
-        footerStyle: { backgroundColor: colors.surfaceCanvas },
+        footerStyle: { backgroundColor: ground },
       })}
       grabber={size === "two-detent"}
-      {...(Platform.OS === "android" && { backgroundColor: colors.surfaceCanvas })}
-      backgroundStyle={{ backgroundColor: colors.surfaceCanvas }}
+      {...(Platform.OS === "android" && { backgroundColor: ground })}
+      backgroundStyle={{ backgroundColor: ground }}
       onDidPresent={() => session.nativeDidPresent(host)}
       onWillDismiss={() => session.nativeWillDismiss(host)}
       onDidDismiss={() => session.nativeDidDismiss(host)}
@@ -160,8 +166,10 @@ export function Sheet<T>({
       <SheetScopeContext value={scope}>
         <SheetBodyBoundary key={presentation} onCaught={handleBoundaryError}>
           <View
-            className={fullHeight ? "flex-1 bg-surface-canvas" : "bg-surface-canvas"}
-            style={fullHeight ? undefined : { paddingBottom: SHEET_CONTENT_BOTTOM_PX }}
+            style={[
+              { backgroundColor: ground },
+              fullHeight ? LARGE_CONTENT_STYLE : { paddingBottom: SHEET_CONTENT_BOTTOM_PX },
+            ]}
           >
             {children}
           </View>

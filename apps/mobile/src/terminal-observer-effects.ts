@@ -11,7 +11,7 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from "react";
-import { AccessibilityInfo, AppState, BackHandler } from "react-native";
+import { BackHandler } from "react-native";
 
 import type { TerminalPaneStatus } from "./environment/connection-scope.ts";
 import type { MobileEnvironmentProjectionState } from "./environment/environment-projection.ts";
@@ -23,7 +23,6 @@ import {
   type Operation,
   type Viewer,
 } from "./terminal-observer-surface.ts";
-import { holderLabel } from "./terminal-other-input.tsx";
 import { TerminalRetryDelay } from "./terminal-retry-delay.ts";
 
 /** Everything the observer reacts to after render: timers, upstream transitions, and transient banners. */
@@ -159,13 +158,6 @@ export function useObserverLifecycleEffects(
     const timer = setTimeout(() => resizeToFit(ptyGrid), 150);
     return () => clearTimeout(timer);
   }, [controlling, ptyGrid, operation]);
-
-  useEffect(() => {
-    if (otherInput && AppState.currentState === "active")
-      AccessibilityInfo.announceForAccessibility(
-        `${holderLabel(otherInput.holder)} just typed; layout now follows the other device's size`,
-      );
-  }, [otherInput]);
 
   useEffect(() => {
     if (!otherInput) return;
