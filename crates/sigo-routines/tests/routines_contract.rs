@@ -1242,5 +1242,5 @@ async fn startup_replays_the_recorded_schedule_hit_with_its_original_due_time_on
     assert_eq!(calls[0].instructions, "Check inbox");
     drop(calls);
     drop(restarted);
-    std::fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(root).unwrap();
 }
