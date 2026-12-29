@@ -1,3 +1,4 @@
+import { PICTURE_TYPES } from "@sigo/bots/client";
 import { File as FileIcon, ImagePlus, Plus, X } from "lucide-react";
 import { useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
@@ -16,7 +17,6 @@ import {
   COMPOSER_TEXT_CLASS,
 } from "./lib/composer-look.ts";
 import { isComposingKey } from "./lib/composing-key.ts";
-import { IMAGE_TYPES } from "./lib/image-types.ts";
 import { thinScrollPointer } from "./lib/thin-scroll.ts";
 import { transferFiles } from "./lib/transfer-files.ts";
 import { cn } from "./lib/utils.ts";
@@ -188,7 +188,7 @@ function MessageComposer({
         )}
         {images && (
           <>
-            <FilePicker ref={imagePicker} accept={IMAGE_TYPES.join(",")} onPick={images.onAdd} />
+            <FilePicker ref={imagePicker} accept={PICTURE_TYPES.join(",")} onPick={images.onAdd} />
             <FilePicker ref={filePicker} onPick={images.onAdd} />
           </>
         )}

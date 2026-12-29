@@ -1,4 +1,4 @@
-import { isAttachmentGone } from "@sigo/bots/client";
+import { messageOutcome } from "@sigo/bots/client";
 import {
   lastPictureMessage,
   type BotDecisionAnswer,
@@ -22,7 +22,6 @@ import { BotReplyBody } from "../bots/bot-reply-body.tsx";
 import { BotTimeline } from "../bots/bot-timeline.tsx";
 import { BotUserMessage } from "../bots/bot-user-message.tsx";
 import { MessageSight } from "../bots/message-sight.tsx";
-import type { MessageOutcome } from "../bots/use-message-images.ts";
 import type { OpenRoutine } from "./routine-detail.tsx";
 
 export function RoutineConversation({
@@ -106,16 +105,11 @@ export function RoutineConversation({
       />
     );
   }
-  async function say(message: BotMessageInput): Promise<MessageOutcome> {
-    try {
-      await send.mutateAsync(message);
-      return "sent";
-    } catch (error) {
+  const say = (message: BotMessageInput) =>
+    messageOutcome(send.mutateAsync(message), () => {
       setDraft((current) => current || message.text);
       toast.error("Not sent. Try again.");
-      return isAttachmentGone(error) ? "attachments_gone" : "not_sent";
-    }
-  }
+    });
   return (
     <BotMessageImagesArea
       place={{ target, botId: bot.id, conversationId }}

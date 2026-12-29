@@ -7,6 +7,7 @@ import {
 } from "../contract.ts";
 import { attachmentTrouble } from "./bots-errors.ts";
 import { putBotAttachment, removeBotAttachment } from "./bots-rpc.ts";
+import type { SavedAs, UploadProblem } from "./upload-tray.ts";
 
 /** Ten of 20 MB at once are more than a connection keeps for all that is on its way. */
 const AT_ONCE = 2;
@@ -36,13 +37,7 @@ export interface AttachmentToUpload {
 }
 
 /** The ID of the Attachment, for the message that takes it; or what stands beside it. */
-export type AttachmentUploadResult =
-  | {
-      readonly savedAs: string;
-      /** Of its bytes, which the computer has read. It can be a file with the name of a picture. */
-      readonly isImage: boolean;
-    }
-  | { readonly problem: string; readonly again: boolean };
+export type AttachmentUploadResult = Required<SavedAs> | UploadProblem;
 
 export interface AttachmentUploads {
   /**
@@ -105,8 +100,7 @@ export function attachmentUploads(
       try {
         return await inTurn(() => putAgain(file, signal, operationId));
       } catch (error) {
-        const { text, again } = attachmentTrouble(error, computerName);
-        return { problem: text, again };
+        return attachmentTrouble(error, computerName);
       }
     },
     discard,

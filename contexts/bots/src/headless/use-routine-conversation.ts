@@ -51,7 +51,12 @@ export function useRoutineConversation(
       checkLive();
       return sendBotMessage(
         rpc,
-        { ...message, botId, conversationId, operationId: newOperationId() },
+        {
+          ...message,
+          botId,
+          conversationId,
+          operationId: message.operationId ?? newOperationId(),
+        },
         mutationSignal?.(25000),
       );
     },

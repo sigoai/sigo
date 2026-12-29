@@ -1,10 +1,11 @@
+import { createUploadTray, type SavedItem } from "@sigo/bots/client";
 import type { ChatTerminal } from "@sigo/conversations/client";
 import { terminalImageNotice } from "@sigo/terminals/client";
 import { MAX_TERMINAL_IMAGE_BYTES } from "@sigo/terminals/contract";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { useMessagePictures } from "./message-pictures.tsx";
-import { createPictureTray, type SavedPicture, type TrayPicture } from "./picture-tray.ts";
+import type { PickedPicture, TrayPicture } from "./picture-sources.ts";
 import type { ChatPicture, ChatPictureDraft } from "./ui/index.ts";
 
 const LIMITS = {
@@ -22,7 +23,7 @@ export function useChatPictures({
   readonly enabled: boolean;
   readonly accessSignal: AbortSignal | undefined;
 }): { readonly pictures: ChatPictureDraft | undefined; readonly sheet: ReactNode } {
-  const [tray] = useState(createPictureTray);
+  const [tray] = useState(() => createUploadTray<PickedPicture>());
   useEffect(() => {
     if (accessSignal?.aborted) {
       tray.clear();
@@ -51,10 +52,10 @@ export function useChatPictures({
 
   /** Takes them out for a message, and returns what puts them back. */
   function take() {
-    const batch = items.filter((item): item is SavedPicture => item.state === "saved");
+    const batch = items.filter((item): item is SavedItem<PickedPicture> => item.state === "saved");
     tray.clear();
     return () => {
-      if (tray.pictures.getState().length === 0) tray.restore(batch);
+      if (tray.items.getState().length === 0) tray.restore(batch);
     };
   }
 

@@ -1,4 +1,6 @@
-import { createPictureTray, type PictureTray } from "../picture-tray.ts";
+import { createUploadTray } from "@sigo/bots/client";
+
+import type { PickedPicture, PictureTray } from "../picture-sources.ts";
 import type { BotDraftTarget, TerminalDraftAccessPort } from "../terminal-drafts.ts";
 import { normalizeScope, normalizeScopeCleanup } from "../terminal-pane-key.ts";
 
@@ -39,7 +41,7 @@ export function createBotPictureTrays(): BotPictureTrays {
       const key = JSON.stringify([origin, environmentId, botId, conversationId]);
       const known = kept.get(key);
       if (known) return known.tray;
-      const tray = createPictureTray();
+      const tray = createUploadTray<PickedPicture>();
       kept.set(key, {
         place: { serviceOrigin: origin, environmentId, botId, conversationId },
         tray,

@@ -1,4 +1,4 @@
-import { isAttachmentGone, isModelNotReady } from "@sigo/bots/client";
+import { isModelNotReady, messageOutcome, type MessageOutcome } from "@sigo/bots/client";
 import type {
   BotAutonomyLevel,
   BotDecisionAnswer,
@@ -14,7 +14,6 @@ import { forgetBotWork } from "./bot-drafts.ts";
 import type { SaveBotDocumentFn } from "./bot-materials-import.ts";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
 import type { useBotConversation } from "./bots-api.ts";
-import type { MessageOutcome } from "./use-message-images.ts";
 
 type BotChatController = ReturnType<typeof useBotConversation>;
 type BotChatRoutines = {
@@ -100,16 +99,12 @@ export function useBotChatHandlers({
     );
   }
 
-  async function handleSend(message: BotMessageInput): Promise<MessageOutcome> {
-    try {
-      await conversation.sendMessage.mutateAsync(message);
-      return "sent";
-    } catch (error) {
+  function handleSend(message: BotMessageInput): Promise<MessageOutcome> {
+    return messageOutcome(conversation.sendMessage.mutateAsync(message), (error) => {
       giveBack(message.text);
       // The card at the bottom shows what is missing, from the readiness that the refusal streams (decision 0122).
       if (!isModelNotReady(error)) toast.error("Not sent. Try again.");
-      return isAttachmentGone(error) ? "attachments_gone" : "not_sent";
-    }
+    });
   }
 
   function handleAnswerCard(card: BotDecisionCardView, answer: BotDecisionAnswer) {

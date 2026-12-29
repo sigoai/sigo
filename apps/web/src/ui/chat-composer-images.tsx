@@ -45,7 +45,7 @@ function ComposerImages({
           return (
             <div key={image.id} className="relative size-14 flex-none">
               <FileImage
-                file={image.file}
+                file={image.picked}
                 alt={uploading ? `${name}, uploading` : name}
                 className={cn(
                   "block size-full rounded-row bg-surface-ground object-cover shadow-[inset_0_0_0_0.5px_var(--line-hair)]",
@@ -79,7 +79,7 @@ function ComposerImages({
           <DialogTitle className="sr-only">{`Pasted image ${previewIndex + 1}`}</DialogTitle>
           {preview && (
             <FileImage
-              file={preview.file}
+              file={preview.picked}
               alt={`Pasted image ${previewIndex + 1}, full size`}
               className="block max-h-[80vh] w-full rounded-row object-contain"
             />

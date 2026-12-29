@@ -3,6 +3,7 @@ import { ZodError } from "zod";
 
 import { ATTACHMENT_OVER_SIZE, outOfSpace } from "../contract.ts";
 import { BotConversationError } from "./bot-conversation-protocol.ts";
+import type { UploadProblem } from "./upload-tray.ts";
 
 /** Whether the Runtime refused a message because the Bot's model is not `Ready` (ADR-0057). */
 export function isModelNotReady(error: unknown): boolean {
@@ -40,22 +41,15 @@ export function botConversationReadError(error: unknown): unknown {
   return error;
 }
 
-/** What stands beside an image or a file that was not uploaded (decision 0237). */
-export interface AttachmentTrouble {
-  readonly text: string;
-  /** Another try can go better. */
-  readonly again: boolean;
-}
-
-/** Why an upload did not end with an Attachment. */
-export function attachmentTrouble(error: unknown, computerName: string): AttachmentTrouble {
+/** What stands beside an image or a file whose upload did not end with an Attachment (decision 0237). */
+export function attachmentTrouble(error: unknown, computerName: string): UploadProblem {
   switch (isDaemonRpcError(error) ? error.domainCode : undefined) {
     case DOMAIN_CODES.ATTACHMENT_TOO_LARGE:
-      return { text: ATTACHMENT_OVER_SIZE, again: false };
+      return { problem: ATTACHMENT_OVER_SIZE, again: false };
     case DOMAIN_CODES.ATTACHMENT_NO_ROOM:
-      return { text: outOfSpace(computerName), again: true };
+      return { problem: outOfSpace(computerName), again: true };
     default:
-      return { text: "Not added.", again: true };
+      return { problem: "Not added.", again: true };
   }
 }
 

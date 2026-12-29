@@ -56,11 +56,11 @@ const SAMPLES: readonly Sample[] = [
   { state: "away", title: "The computer is offline", second: "uploading", online: false },
 ];
 
-function image(file: File, index: number, state: State = "saved"): ComposerImage {
+function image(picked: File, index: number, state: State = "saved"): ComposerImage {
   const id = String(index);
-  if (state === "uploading") return { id, file, state };
-  if (state === "saved") return { id, file, state, savedAs: id };
-  return { id, file, state: "unsaved", ...state };
+  if (state === "uploading") return { id, picked, state };
+  if (state === "saved") return { id, picked, state, savedAs: id };
+  return { id, picked, state: "unsaved", ...state };
 }
 
 /** A file of that size without its bytes. */

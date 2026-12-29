@@ -1,27 +1,26 @@
+import { createUploadTray, sendWithAttachments, type MessageOutcome } from "@sigo/bots/client";
 import type { BotMessageInput } from "@sigo/bots/contract";
 import type { AttachmentPlace } from "@sigo/bots/headless";
 import { useBotSeesImages } from "@sigo/model-access/headless";
-import { useEffect, useRef, useState } from "react";
+import { useStore } from "@sigo/state/react";
+import { useEffect, useState } from "react";
 
 import { toast } from "../../ui/index.ts";
-import {
-  imageAnew,
-  isImage,
-  useComposerImages,
-  type ComposerImage,
-} from "../../ui/use-composer-images.ts";
+import { isImage, useComposerImages, type ComposerTray } from "../../ui/use-composer-images.ts";
 import { createBotDrafts, readBotDraft, writeBotDraft, type BotReference } from "./bot-drafts.ts";
-import { botImageDestination } from "./bot-image-destination.ts";
+import { BOT_ATTACHMENTS, botImageDestination } from "./bot-image-destination.ts";
 
-/** Images and files that wait in the field of a conversation, by its ID. In memory only, as in a chat with an agent. */
-const imageDrafts = createBotDrafts<readonly ComposerImage[]>();
+/** What waits in the field of a conversation, by its ID. In memory only, as in a chat with an agent. */
+const trays = createBotDrafts<ComposerTray>();
 
-function keepImages(bot: BotReference, conversationId: string, images: readonly ComposerImage[]) {
-  writeBotDraft(imageDrafts, bot, conversationId, images.length > 0 ? images : undefined);
+/** The same tray for as long as the document lives, so what did not go is there when the conversation opens again. */
+function trayOf(bot: BotReference, conversationId: string): ComposerTray {
+  const known = readBotDraft(trays, bot, conversationId);
+  if (known) return known;
+  const tray = createUploadTray<File>();
+  writeBotDraft(trays, bot, conversationId, tray);
+  return tray;
 }
-
-/** `attachments_gone`: the computer no longer has what was uploaded, so another try uploads it again. */
-export type MessageOutcome = "sent" | "not_sent" | "attachments_gone";
 
 /** The images and files of the next message in one conversation: added, uploaded, kept while they cannot go, and sent. */
 export function useMessageImages({
@@ -38,26 +37,16 @@ export function useMessageImages({
   readonly online: boolean;
 }) {
   const { target, botId, conversationId } = place;
-  const bot = { environmentId, botId };
-  const [kept] = useState(() => readBotDraft(imageDrafts, bot, conversationId) ?? []);
+  const { rpc } = target;
+  const [tray] = useState(() => trayOf({ environmentId, botId }, conversationId));
   const [problem, setProblem] = useState<string>();
-  const [waiting, setWaiting] = useState(false);
-  const tray = useComposerImages(
-    botImageDestination(place, { online, computerName }),
-    kept,
-    setProblem,
-  );
-  const { images } = tray;
+  const waiting = useStore(tray.waiting, (value) => value);
+  const { images, add: addFiles, retry } = useComposerImages(tray, BOT_ATTACHMENTS, setProblem);
   useEffect(() => {
-    keepImages({ environmentId, botId }, conversationId, images);
-  }, [environmentId, botId, conversationId, images]);
-  const shown = useRef(false);
-  useEffect(() => {
-    shown.current = true;
-    return () => {
-      shown.current = false;
-    };
-  }, []);
+    if (!online) return;
+    tray.connect(botImageDestination(rpc, { botId, conversationId }, computerName));
+    return () => tray.connect(undefined);
+  }, [tray, online, rpc, botId, conversationId, computerName]);
   const hasImage = images.some(isImage);
   const seesImages = useBotSeesImages(target.environmentKey, target.rpc, botId, online && hasImage);
 
@@ -65,7 +54,7 @@ export function useMessageImages({
   function add(files: readonly File[], folder = false): boolean {
     if (files.length === 0 && !folder) return false;
     setProblem(folder ? "A folder cannot be added. Choose the files in it." : undefined);
-    tray.add(files);
+    addFiles(files);
     return true;
   }
 
@@ -80,30 +69,17 @@ export function useMessageImages({
     clearWords: () => void,
     say: (message: BotMessageInput) => Promise<MessageOutcome>,
   ): Promise<void> {
-    if (waiting) return;
-    setWaiting(true);
-    const batch = await tray.settle();
-    setWaiting(false);
-    if (typeof batch === "string") {
-      toast.info(`Not sent yet. Your message to ${botName} is still in its field.`);
-      return;
-    }
-    // The only one was not added, and says why.
-    if (!text && batch.length === 0) return;
-    setProblem(undefined);
-    clearWords();
-    const outcome = await say({
+    if (tray.waiting.getState()) return;
+    const outcome = await sendWithAttachments(tray, {
       text,
-      ...(batch.length > 0 && { attachmentIds: batch.map(({ savedAs }) => savedAs) }),
+      onGoing() {
+        setProblem(undefined);
+        clearWords();
+      },
+      say,
     });
-    if (outcome === "sent") return;
-    const back = outcome === "attachments_gone" ? batch.map(imageAnew) : batch;
-    if (shown.current) tray.restore(back);
-    // The conversation is off screen: they are there when it opens again.
-    else {
-      const since = readBotDraft(imageDrafts, bot, conversationId) ?? [];
-      keepImages(bot, conversationId, [...back, ...since]);
-    }
+    if (outcome === "waits")
+      toast.info(`Not sent yet. Your message to ${botName} is still in its field.`);
   }
 
   return {
@@ -115,7 +91,7 @@ export function useMessageImages({
     cannotSee: hasImage && seesImages === false,
     add,
     remove,
-    retry: tray.retry,
+    retry,
     send,
   };
 }

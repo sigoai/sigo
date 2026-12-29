@@ -1,3 +1,4 @@
+import { PICTURE_TYPES, type TrayItem, type UploadTray } from "@sigo/bots/client";
 import * as Clipboard from "expo-clipboard";
 import { getDocumentAsync } from "expo-document-picker";
 import { File } from "expo-file-system";
@@ -6,7 +7,19 @@ import * as ImagePicker from "expo-image-picker";
 import { Platform } from "react-native";
 import { toByteArray } from "react-native-quick-base64";
 
-import { PICTURE_TYPES, type PickedPicture } from "./picture-tray.ts";
+/** A picture, or another file, that the person picked. */
+export interface PickedPicture {
+  /** For the thumbnail. */
+  readonly uri: string;
+  readonly name: string;
+  /** Of the bytes that `read` gives. */
+  readonly mediaType: string;
+  /** Of the bytes that `read` gives. Absent when they are made only then. */
+  readonly size?: number | undefined;
+  readonly read: () => Promise<Uint8Array>;
+}
+export type PictureTray = UploadTray<PickedPicture>;
+export type TrayPicture = TrayItem<PickedPicture>;
 
 /** Where a picture for a message comes from. `file`: any file of the phone. */
 export type PictureWay = "library" | "camera" | "paste" | "file";
@@ -124,7 +137,7 @@ function originals(
   return assets.map((asset) => {
     const { uri, mimeType, fileSize } = asset;
     const name = nameOf(asset);
-    if (mimeType && PICTURE_TYPES.has(mimeType))
+    if (mimeType && PICTURE_TYPES.includes(mimeType))
       return {
         uri,
         name,

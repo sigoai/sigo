@@ -215,6 +215,8 @@ function slow() {
   };
 }
 
+const operationId: unknown = expect.any(String);
+
 test("a picture uploads at once and goes without words", async () => {
   const chat = open();
   expect(chat.canSend()).toBe(false);
@@ -223,7 +225,11 @@ test("a picture uploads at once and goes without words", async () => {
   expect(chat.canSend()).toBe(true);
   await chat.press("Send");
   await settled();
-  expect(chat.said).toHaveBeenCalledExactlyOnceWith({ text: "", attachmentIds: ["pay"] });
+  expect(chat.said).toHaveBeenCalledExactlyOnceWith({
+    text: "",
+    attachmentIds: ["pay"],
+    operationId,
+  });
   expect(chat.tiles()).toEqual([]);
 });
 
@@ -242,6 +248,7 @@ test("one that was not added says so in its own place, and the words and the oth
   expect(chat.said).toHaveBeenCalledExactlyOnceWith({
     text: "Can you look?",
     attachmentIds: ["pay"],
+    operationId,
   });
   expect(chat.field().value).toBe("");
   expect(chat.tiles()).toEqual(["Not added.Try again"]);
@@ -262,7 +269,11 @@ test("a file stands with its name and size, and goes without words", async () =>
   expect(chat.text()).not.toContain("cannot see");
   await chat.press("Send");
   await settled();
-  expect(chat.said).toHaveBeenCalledExactlyOnceWith({ text: "", attachmentIds: ["log"] });
+  expect(chat.said).toHaveBeenCalledExactlyOnceWith({
+    text: "",
+    attachmentIds: ["log"],
+    operationId,
+  });
 });
 
 test("a file has the limits of a picture, and says why in its own place", async () => {
@@ -310,7 +321,11 @@ test("one that is taken out is deleted on the computer", async () => {
   expect(chat.removed).toEqual(["pay"]);
   await chat.press("Send");
   await settled();
-  expect(chat.said).toHaveBeenCalledExactlyOnceWith({ text: "", attachmentIds: ["log"] });
+  expect(chat.said).toHaveBeenCalledExactlyOnceWith({
+    text: "",
+    attachmentIds: ["log"],
+    operationId,
+  });
 });
 
 test("says that one is over 20 MB or that the computer is full, beside it", async () => {
@@ -358,6 +373,7 @@ test("Send can be pressed while one uploads, and the words wait with it", async 
   expect(chat.said).toHaveBeenCalledExactlyOnceWith({
     text: "Can you look?",
     attachmentIds: ["pay", "log"],
+    operationId,
   });
   expect(chat.field()).toMatchObject({ value: "", editable: true });
 });
@@ -373,6 +389,7 @@ test("a message that waits goes also after the person left the page", async () =
   expect(chat.said).toHaveBeenCalledExactlyOnceWith({
     text: "Can you look?",
     attachmentIds: ["pay"],
+    operationId,
   });
   chat.comeBack();
   expect(chat.field().value).toBe("");

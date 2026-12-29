@@ -26,7 +26,7 @@ function threeTrays() {
     trays.of({ ...place, environmentId: "mini" }),
   ];
   for (const tray of all) tray.add([picture]);
-  return { trays, access, counts: () => all.map((tray) => tray.pictures.getState().length) };
+  return { trays, access, counts: () => all.map((tray) => tray.items.getState().length) };
 }
 
 test("each conversation keeps its own pictures, also when its page is left", () => {

@@ -1,5 +1,6 @@
 // The pictures and files above the message field of a Bot (BotAttachments board, decision 0237): each with its own way
 // out, and one in trouble says why in its own place.
+import { isImage } from "@sigo/bots/client";
 import {
   attachmentSize,
   cannotSeeImages,
@@ -11,10 +12,13 @@ import { useBotSeesImages } from "@sigo/model-access/headless";
 import { useEffect, useEffectEvent, useRef, type ReactNode } from "react";
 import { Image, Pressable, ScrollView, Text, View, type ScrollViewInstance } from "react-native";
 
-import { isImage, type TrayPicture } from "../picture-tray.ts";
+import type { TrayPicture } from "../picture-sources.ts";
 import { useElevations } from "../platform/theme/elevation.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Icon, Spinner } from "../ui/index.ts";
+
+/** Its type is what the phone says, until the computer has read its bytes. */
+const isPicture = (item: TrayPicture) => isImage(item, item.picked.mediaType);
 
 /** Space before the first tile; one in trouble comes to rest there. */
 const EDGE = 14;
@@ -47,7 +51,7 @@ export function BotPictureTray({
 }: BotPictureTrayProps) {
   const row = useRef<ScrollViewInstance>(null);
   const uploading = live ? items.filter(({ state }) => state === "uploading") : [];
-  const images = uploading.filter(isImage).length;
+  const images = uploading.filter(isPicture).length;
   const note =
     (!waiting && problem) ||
     (uploading.length > 0
@@ -71,7 +75,7 @@ export function BotPictureTray({
             <TrayTile
               key={item.id}
               item={item}
-              name={item.picked.name || `${isImage(item) ? "Picture" : "File"} ${index + 1}`}
+              name={item.picked.name || `${isPicture(item) ? "Picture" : "File"} ${index + 1}`}
               live={live}
               onRemove={() => onRemove(item.id)}
               onRetry={() => onRetry(item.id)}
@@ -89,7 +93,7 @@ export function BotPictureTray({
           {note}
         </Text>
       )}
-      {items.some(isImage) && sight}
+      {items.some(isPicture) && sight}
     </View>
   );
 }
@@ -123,7 +127,7 @@ function TrayTile({
     if (inTrouble) rest();
   }, [inTrouble]);
   const busy = live && item.state === "uploading";
-  const picture = isImage(item);
+  const picture = isPicture(item);
   const label = busy ? `Uploading ${name}` : name;
   const { size } = item.picked;
   return (

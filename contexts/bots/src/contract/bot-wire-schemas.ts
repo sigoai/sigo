@@ -218,7 +218,10 @@ export interface SendBotMessageRequest {
 }
 
 /** What the owner writes in a conversation: words, Attachments that are staged for it, or both. */
-export type BotMessageInput = Pick<SendBotMessageRequest, "text" | "attachmentIds">;
+export type BotMessageInput = Pick<SendBotMessageRequest, "text" | "attachmentIds"> & {
+  /** For another try of a message that went without an answer. Without it, it is a new one. */
+  readonly operationId?: string | undefined;
+};
 
 export const sendBotMessageRequestSchema: z.ZodType<SendBotMessageRequest> = z
   .object({

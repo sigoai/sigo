@@ -1,3 +1,4 @@
+import type { MessageOutcome } from "@sigo/bots/client";
 import type { BotMessageInput } from "@sigo/bots/contract";
 import { useBotReply, type BotAsk, type LocalTaskCard } from "@sigo/bots/headless";
 import type { SkillSummary } from "@sigo/skills/contract";
@@ -14,7 +15,7 @@ import { SlashSkillMenu } from "../skills/slash-skill-menu.tsx";
 import { BotChatTop, hasBotChatTop, type BotChatTopProps } from "./bot-chat-top.tsx";
 import { messageFieldImages } from "./bot-message-images.tsx";
 import type { BotLocalTasks } from "./bots-api.ts";
-import type { BotMessageImages, MessageOutcome } from "./use-message-images.ts";
+import type { BotMessageImages } from "./use-message-images.ts";
 
 export interface BotChatComposerProps extends Omit<
   BotChatTopProps,

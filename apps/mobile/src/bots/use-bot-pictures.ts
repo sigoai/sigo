@@ -1,4 +1,4 @@
-import { attachmentUploads } from "@sigo/bots/client";
+import { attachmentUploads, sendWithAttachments, type MessageOutcome } from "@sigo/bots/client";
 import {
   ATTACHMENT_OVER_SIZE,
   ATTACHMENTS_NOT_WITH_AN_ANSWER,
@@ -13,7 +13,7 @@ import { useEffect, type ReactNode } from "react";
 import { AppState } from "react-native";
 
 import { useMessagePictures } from "../message-pictures.tsx";
-import type { TrayPicture } from "../picture-tray.ts";
+import type { TrayPicture } from "../picture-sources.ts";
 import { botPictureTrays, type BotPicturePlace } from "./bot-picture-trays.ts";
 
 const LIMITS = {
@@ -21,9 +21,6 @@ const LIMITS = {
   // One that is larger is in the tray, and says so in its own place.
   size: { max: MAX_ATTACHMENT_BYTES },
 };
-
-/** `attachments_gone`: the computer no longer has what was uploaded, so another try uploads it again. */
-export type MessageOutcome = "sent" | "not_sent" | "attachments_gone";
 
 export interface BotPictures {
   readonly items: readonly TrayPicture[];
@@ -101,22 +98,14 @@ export function useBotPictures({
     remove,
     retry: tray.retry,
     async send(text, clearWords, say) {
-      if (tray.waiting.getState()) return;
-      if (items.length === 0) {
-        clearWords();
-        await say({ text });
-        return;
-      }
-      const batch = await tray.settle();
-      // The words stay in the field as well. Without words, its only picture was not added and says why.
-      if (batch === "left" || (!text && batch.length === 0)) return;
-      clearProblem();
-      clearWords();
-      const outcome = await say({
+      await sendWithAttachments(tray, {
         text,
-        ...(batch.length > 0 && { attachmentIds: batch.map(({ savedAs }) => savedAs) }),
+        onGoing() {
+          clearProblem();
+          clearWords();
+        },
+        say,
       });
-      if (outcome !== "sent") tray.restore(batch, outcome === "attachments_gone");
     },
     sheet,
   };

@@ -1,3 +1,4 @@
+import { createUploadTray } from "@sigo/bots/client";
 import * as Clipboard from "expo-clipboard";
 import * as DocumentPicker from "expo-document-picker";
 import { ImageManipulator } from "expo-image-manipulator";
@@ -8,8 +9,7 @@ import { createRoot } from "test-renderer";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { useMessagePictures, type PictureLimits } from "./message-pictures.tsx";
-import type { PictureForm } from "./picture-sources.ts";
-import { createPictureTray, type PickedPicture } from "./picture-tray.ts";
+import type { PickedPicture, PictureForm } from "./picture-sources.ts";
 import { disk } from "./test/expo-files.ts";
 
 vi.mock("react-native", () => ({
@@ -39,7 +39,7 @@ function Field(props: Parameters<typeof useMessagePictures>[0]): ReactNode {
 
 /** A message field, and what it has uploaded. */
 function show(form: PictureForm, limits: PictureLimits) {
-  const tray = createPictureTray();
+  const tray = createUploadTray<PickedPicture>();
   const uploaded: (Pick<PickedPicture, "name" | "mediaType"> & { bytes: number[] })[] = [];
   tray.connect({
     async upload({ name, mediaType, read }, _, id) {

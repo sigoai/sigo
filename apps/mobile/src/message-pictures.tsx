@@ -2,8 +2,13 @@ import { useStore } from "@sigo/state/react";
 import { useRef, useState, type ReactNode } from "react";
 import { ActionSheetIOS, Platform } from "react-native";
 
-import { pickPictures, type PictureForm, type PictureWay } from "./picture-sources.ts";
-import type { PictureTray, TrayPicture } from "./picture-tray.ts";
+import {
+  pickPictures,
+  type PictureForm,
+  type PictureTray,
+  type PictureWay,
+  type TrayPicture,
+} from "./picture-sources.ts";
 import { ChoiceSheet, Sheet, useSheet, type ChoiceOption } from "./ui/index.ts";
 
 const WAYS: readonly ChoiceOption<PictureWay>[] = [
@@ -61,14 +66,14 @@ export function useMessagePictures({
   readonly limits: PictureLimits;
   readonly accessSignal?: AbortSignal | undefined;
 }): MessagePictures {
-  const items = useStore(tray.pictures, (pictures) => pictures);
+  const items = useStore(tray.items, (all) => all);
   const [problem, setProblem] = useState("");
   const sheet = useSheet<PictureWay>();
   const picking = useRef(false);
   const files = form === "original";
   const ways = files ? [...WAYS, FILE] : WAYS;
 
-  const room = () => count.max - tray.pictures.getState().length;
+  const room = () => count.max - tray.items.getState().length;
 
   async function pick(way: PictureWay) {
     try {

@@ -7,7 +7,7 @@ import {
   CannotSeeImages,
   type BotPictureTrayProps,
 } from "../../../bots/bot-picture-tray.tsx";
-import type { TrayPicture } from "../../../picture-tray.ts";
+import type { TrayPicture } from "../../../picture-sources.ts";
 import { ChatBottomCard } from "../../../ui/patterns/chat-thread/ChatBottomCard.tsx";
 import { ChatField, ChatFieldAttach } from "../../../ui/patterns/chat-thread/ChatField.tsx";
 import { noop } from "../fixtures.ts";

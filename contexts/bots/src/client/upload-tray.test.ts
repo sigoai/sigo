@@ -1,18 +1,11 @@
 import { expect, test, vi } from "vitest";
 
-import {
-  createPictureTray,
-  type PickedPicture,
-  type PictureDestination,
-  type PictureUploadResult,
-} from "./picture-tray.ts";
+import { createUploadTray, type UploadDestination, type UploadResult } from "./upload-tray.ts";
 
-const picked = (name: string): PickedPicture => ({
-  uri: `file:///${name}`,
-  name,
-  mediaType: "image/png",
-  read: async () => new Uint8Array(1),
-});
+interface Picked {
+  readonly name: string;
+}
+const picked = (name: string): Picked => ({ name });
 const FAILED = { problem: "Not added.", again: true };
 
 /** Answers each upload when the test says so. */
@@ -21,10 +14,10 @@ function computer() {
     readonly name: string;
     readonly id: string;
     readonly signal: AbortSignal;
-    readonly answer: (result: PictureUploadResult) => Promise<void>;
+    readonly answer: (result: UploadResult) => Promise<void>;
   }[] = [];
   const discard = vi.fn();
-  const destination: PictureDestination = {
+  const destination: UploadDestination<Picked> = {
     discard,
     upload: ({ name }, signal, id) =>
       new Promise((resolve) =>
@@ -43,20 +36,20 @@ function computer() {
   return { uploads, discard, destination };
 }
 
-function trayOf(destination?: PictureDestination) {
-  const tray = createPictureTray();
+function trayOf(destination?: UploadDestination<Picked>) {
+  const tray = createUploadTray<Picked>();
   tray.connect(destination);
-  const states = () => tray.pictures.getState().map(({ picked: { name }, state }) => [name, state]);
+  const states = () => tray.items.getState().map(({ picked: { name }, state }) => [name, state]);
   return { ...tray, states };
 }
 
-test("a failed picture stays with its reason, can be tried again as the same one, and holds back no other", async () => {
+test("a failed item stays with its reason, can be tried again as the same one, and holds back no other", async () => {
   const { uploads, destination } = computer();
   const tray = trayOf(destination);
   tray.add([picked("a"), picked("b")]);
   await uploads[0]?.answer(FAILED);
   await uploads[1]?.answer({ savedAs: "att_b" });
-  expect(tray.pictures.getState()[0]).toMatchObject(FAILED);
+  expect(tray.items.getState()[0]).toMatchObject(FAILED);
   tray.retry(uploads[0]?.id ?? "");
   expect(uploads[2]).toMatchObject({ name: "a", id: uploads[0]?.id });
   await uploads[2]?.answer(FAILED);
@@ -74,7 +67,7 @@ test("one that no other try can help is not uploaded again", async () => {
   expect(uploads).toHaveLength(1);
 });
 
-test("a message waits for its pictures, without one that is taken out or added meanwhile", async () => {
+test("a message waits for its items, without one that is taken out or added meanwhile", async () => {
   const { uploads, discard, destination } = computer();
   const tray = trayOf(destination);
   tray.add([picked("a"), picked("b")]);
@@ -102,7 +95,7 @@ test("one that is taken out after it was saved is deleted there", async () => {
   expect(tray.states()).toEqual([]);
 });
 
-test("pictures wait while the computer is away, also when it goes in the middle of an upload", async () => {
+test("items wait while the computer is away, also when it goes in the middle of an upload", async () => {
   const { uploads, destination } = computer();
   const tray = trayOf();
   tray.add([picked("a")]);
@@ -120,13 +113,13 @@ test("pictures wait while the computer is away, also when it goes in the middle 
   expect(tray.states()).toEqual([["a", "saved"]]);
 });
 
-test("pictures of a message that did not go come back first, and upload anew when they are gone there", async () => {
+test("items of a message that did not go come back first, and upload anew when they are gone there", async () => {
   const { uploads, destination } = computer();
   const tray = trayOf(destination);
   tray.add([picked("a")]);
   await uploads[0]?.answer({ savedAs: "att_a" });
   const batch = await tray.settle();
-  if (batch === "left") throw new Error("the computer is there");
+  if (typeof batch === "string") throw new Error("the computer is there");
   tray.add([picked("b")]);
   tray.restore(batch);
   expect(tray.states()).toEqual([
@@ -140,7 +133,7 @@ test("pictures of a message that did not go come back first, and upload anew whe
   expect(uploads[2]?.id).not.toBe(uploads[0]?.id);
 });
 
-test("only one message waits for the pictures at a time", async () => {
+test("only one message waits for the items at a time", async () => {
   const { uploads, destination } = computer();
   const tray = trayOf(destination);
   tray.add([picked("a")]);
@@ -150,4 +143,34 @@ test("only one message waits for the pictures at a time", async () => {
   await uploads[0]?.answer({ savedAs: "att_a" });
   await expect(first).resolves.toHaveLength(1);
   expect(tray.waiting.getState()).toBe(false);
+});
+
+test("where one that fails leaves, its reason is told, and the message keeps all the others", async () => {
+  const { uploads, destination } = computer();
+  const onLeave = vi.fn();
+  const tray = trayOf({ ...destination, onLeave });
+  tray.add([picked("a"), picked("b")]);
+  const message = tray.settle();
+  await uploads[0]?.answer({ savedAs: "att_a" });
+  await uploads[1]?.answer(FAILED);
+  await expect(message).resolves.toBe("unsaved");
+  expect(onLeave).toHaveBeenCalledExactlyOnceWith("Not added.");
+  expect(tray.states()).toEqual([["a", "saved"]]);
+});
+
+test("one that is refused is never uploaded and stays with its reason", async () => {
+  const { uploads, destination } = computer();
+  const tray = trayOf(destination);
+  tray.add([picked("a"), picked("b")], ({ name }) =>
+    name === "a" ? { problem: "This is over 20 MB. Choose a smaller one." } : undefined,
+  );
+  expect(uploads.map(({ name }) => name)).toEqual(["b"]);
+  expect(tray.states()).toEqual([
+    ["a", "unsaved"],
+    ["b", "uploading"],
+  ]);
+});
+
+test("words alone go also while there is no computer to upload to", async () => {
+  await expect(trayOf().settle()).resolves.toEqual([]);
 });

@@ -1,4 +1,4 @@
-import { isAttachmentGone } from "@sigo/bots/client";
+import { messageOutcome } from "@sigo/bots/client";
 import {
   botReplyText,
   formatBotRelativeTime,
@@ -30,8 +30,8 @@ import { BotOwnerMessage } from "./bot-chat-timeline.tsx";
 import { HomeText } from "./bot-home-parts.tsx";
 import { BotPictureTray, BotSight } from "./bot-picture-tray.tsx";
 import { routineTime } from "./bot-routine-list.tsx";
-import { MESSAGE_NOT_SENT } from "./use-bot-chat-handlers.ts";
-import { useBotPictures, type MessageOutcome } from "./use-bot-pictures.ts";
+import { messageNotSent } from "./use-bot-chat-handlers.ts";
+import { useBotPictures } from "./use-bot-pictures.ts";
 
 export interface RoutineSelection {
   readonly hit: RoutineHit;
@@ -101,17 +101,11 @@ export function BotRoutineConversation({
     !pictures.waiting &&
     (words !== "" || pictures.some);
 
-  async function say(message: BotMessageInput): Promise<MessageOutcome> {
-    try {
-      await send.mutateAsync(message);
-      return "sent";
-    } catch (error) {
+  const say = (message: BotMessageInput) =>
+    messageOutcome(send.mutateAsync(message), (error) => {
       setDraft((current) => current || message.text);
-      const gone = isAttachmentGone(error);
-      setNotSent(gone ? "Not sent. Try again." : MESSAGE_NOT_SENT);
-      return gone ? "attachments_gone" : "not_sent";
-    }
-  }
+      setNotSent(messageNotSent(error));
+    });
 
   function cardView(card: BotDecisionCardView) {
     return (

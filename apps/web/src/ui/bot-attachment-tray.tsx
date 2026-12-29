@@ -105,7 +105,7 @@ function TrayItem({
   readonly onRetry: () => void;
 }) {
   const picture = isImage(image);
-  const name = image.file.name || (picture ? "image" : "file");
+  const name = image.picked.name || (picture ? "image" : "file");
   // It is tried again by itself when the computer is back.
   const trouble = image.state === "unsaved" && (online || !image.again) ? image : undefined;
   const busy = online && image.state === "uploading";
@@ -120,7 +120,7 @@ function TrayItem({
       {picture ? (
         <span className="relative block size-14 flex-none overflow-hidden rounded-row bg-surface-ground ring-[0.5px] ring-line">
           <FileImage
-            file={image.file}
+            file={image.picked}
             alt={name}
             className={cn(
               "block size-full object-cover object-top",
@@ -163,7 +163,7 @@ function TrayItem({
         <span title={name} className="flex min-w-0 flex-1 flex-col pr-5">
           <bdi className="truncate text-body text-fg">{cutAttachmentName(name, NAME)}</bdi>
           <span className="truncate text-label text-fg-muted">
-            {attachmentSize(image.file.size)}
+            {attachmentSize(image.picked.size)}
           </span>
         </span>
       )}

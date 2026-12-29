@@ -166,14 +166,14 @@ test("an upload that failed says why, and offers another try only where one can 
   const refused = (code: string) => new DaemonRpcError(StatusCode.INTERNAL, code, "No.");
   const trouble = (error: unknown) => attachmentTrouble(error, "MacBook Pro");
   expect(trouble(refused("attachment_no_room"))).toEqual({
-    text: "MacBook Pro is out of space.",
+    problem: "MacBook Pro is out of space.",
     again: true,
   });
   expect(trouble(refused("attachment_too_large"))).toEqual({
-    text: "This is over 20 MB. Choose a smaller one.",
+    problem: "This is over 20 MB. Choose a smaller one.",
     again: false,
   });
-  expect(trouble(new TypeError("offline"))).toEqual({ text: "Not added.", again: true });
+  expect(trouble(new TypeError("offline"))).toEqual({ problem: "Not added.", again: true });
   expect(isAttachmentGone(refused("attachment_not_found"))).toBe(true);
   expect(isAttachmentGone(refused("bot_paused"))).toBe(false);
 });

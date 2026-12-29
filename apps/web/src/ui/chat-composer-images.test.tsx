@@ -1,11 +1,13 @@
+import { createUploadTray, type UploadResult } from "@sigo/bots/client";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { ComposerImages } from "./chat-composer-images.tsx";
 import {
+  AGENT_IMAGES,
   useComposerImages,
+  type ComposerLimits,
   type ImageDestination,
-  type ImageUploadResult,
 } from "./use-composer-images.ts";
 
 beforeEach(() => {
@@ -15,17 +17,17 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const leaves = { unsaved: "leaves", reachable: true } as const;
-const image = (name: string, size = 1, type = "image/png") =>
-  new File(["x".repeat(size)], name, { type });
+const image = (name: string, type = "image/png") => new File(["x"], name, { type });
 
 /** A field with only the tray in it: a drop adds files, and Send hands the images over. */
-function showTray(destination: ImageDestination) {
+function showTray(upload: ImageDestination["upload"], limits: ComposerLimits = AGENT_IMAGES) {
   const onProblem = vi.fn();
+  const waiting = createUploadTray<File>();
+  waiting.connect({ upload, onLeave: onProblem });
   const onSend = vi.fn();
   const onIgnored = vi.fn();
   function Field() {
-    const tray = useComposerImages(destination, [], onProblem);
+    const tray = useComposerImages(waiting, limits, onProblem);
     return (
       <div
         data-testid="field"
@@ -34,7 +36,7 @@ function showTray(destination: ImageDestination) {
         }}
       >
         <ComposerImages images={tray.images} onRemove={tray.remove} />
-        <button type="button" onClick={() => void tray.settle().then(onSend)}>
+        <button type="button" onClick={() => void waiting.settle().then(onSend)}>
           Send
         </button>
       </div>
@@ -48,7 +50,7 @@ function showTray(destination: ImageDestination) {
 
 test("uploads through the function it is given, and hands over what that returned", async () => {
   const upload = vi.fn(async (file: File) => ({ savedAs: `attachment-of-${file.name}` }));
-  const { drop, onSend } = showTray({ ...leaves, upload, limits: { types: ["image/png"] } });
+  const { drop, onSend } = showTray(upload);
   drop(image("a.png"), image("b.png"));
   expect(upload.mock.calls.map(([file]) => file.name)).toEqual(["a.png", "b.png"]);
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -62,13 +64,13 @@ test("uploads through the function it is given, and hands over what that returne
 
 test("a refused upload leaves with its reason, and removing an image stops its upload", async () => {
   const signals: AbortSignal[] = [];
-  const upload = (file: File, signal: AbortSignal): Promise<ImageUploadResult> => {
+  const upload = (file: File, signal: AbortSignal): Promise<UploadResult> => {
     signals.push(signal);
     return file.name === "bad.png"
       ? Promise.resolve({ problem: "The disk is full." })
       : new Promise(() => undefined);
   };
-  const { drop, onProblem } = showTray({ ...leaves, upload, limits: { types: ["image/png"] } });
+  const { drop, onProblem } = showTray(upload);
   drop(image("bad.png"), image("slow.png"));
   await waitFor(() => expect(onProblem).toHaveBeenCalledWith("The disk is full."));
   await screen.findByRole("group", { name: "1 image attached" });
@@ -79,20 +81,14 @@ test("a refused upload leaves with its reason, and removing an image stops its u
 
 test("takes only what the given limits allow, and says which one was passed", () => {
   const upload = vi.fn(async () => ({ savedAs: "id" }));
-  const { drop, onProblem, onIgnored } = showTray({
-    ...leaves,
-    upload,
-    limits: {
-      types: ["image/png"],
-      size: { max: 4, problem: "Too large." },
-      count: { max: 2, problem: "Too many." },
-    },
+  const { drop, onProblem, onIgnored } = showTray(upload, {
+    types: ["image/png"],
+    count: { max: 2, problem: "Too many." },
   });
-  drop(image("a.gif", 1, "image/gif"));
+  drop(image("a.gif", "image/gif"));
   expect(onIgnored).toHaveBeenCalledOnce();
   expect(onProblem).not.toHaveBeenCalled();
-  drop(image("large.png", 5), image("fits.png", 4));
-  expect(onProblem).toHaveBeenLastCalledWith("Too large.");
+  drop(image("a.png"));
   drop(image("b.png"), image("c.png"));
   expect(onProblem).toHaveBeenLastCalledWith("Too many.");
   expect(screen.getByRole("group", { name: "2 images attached" })).toBeInTheDocument();
@@ -102,9 +98,9 @@ test("takes only what the given limits allow, and says which one was passed", ()
 });
 
 test("a message does not go without an image that was refused while it waited", async () => {
-  let refuse: (result: ImageUploadResult) => void = () => undefined;
-  const upload = () => new Promise<ImageUploadResult>((resolve) => (refuse = resolve));
-  const { drop, onSend } = showTray({ ...leaves, upload, limits: { types: ["image/png"] } });
+  let refuse: (result: UploadResult) => void = () => undefined;
+  const upload = () => new Promise<UploadResult>((resolve) => (refuse = resolve));
+  const { drop, onSend } = showTray(upload);
   drop(image("a.png"));
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   refuse({ problem: "The disk is full." });

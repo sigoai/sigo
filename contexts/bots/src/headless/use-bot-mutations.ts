@@ -107,7 +107,7 @@ export function useBotMutations(
             ...message,
             botId,
             conversationId: ownerConversationId(),
-            operationId: operationId(),
+            operationId: message.operationId ?? operationId(),
           },
           mutationSignal?.(25_000),
         );
