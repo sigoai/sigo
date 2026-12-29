@@ -156,7 +156,7 @@ test("DeskShell says on the sidebar button that a mention waits, only while the 
   await app.press("id:btn-mention");
   await app.waitFor(dot);
   await app.press("id:workbench-sidebar-toggle");
-  await app.waitFor("id:sidebar-workspaces-dot");
+  await app.waitFor("id:sidebar-tasks-dot");
   expect(app.shows(dot)).toBe(false);
 });
 

@@ -94,6 +94,32 @@ it("sends a deletion with the same sequence for a row the older version cannot s
   });
 });
 
+it("renames a collection and its ids, also in a deletion, and converts a query result", () => {
+  const adapter = createWorkspaceSyncAdapter(1, [
+    {
+      from: 1,
+      collections: {
+        entries: {
+          olderName: "notes",
+          entityIdToOlder: (id) => id.replace("note:", ""),
+          toOlder: (row) => ({ name: v2.parse(row).title }),
+          examples: [{ title: "A" }],
+        },
+      },
+      mutations: {},
+      queries: { "notes.get": { resultToOlder: (row) => ({ name: v2.parse(row).title }) } },
+    },
+  ]);
+  const change = { ...upsert({ title: "A" }, "entries"), entityId: "note:n1" };
+  expect(adapter.change(change)).toEqual(upsert({ name: "A" }));
+  expect(adapter.change({ ...change, op: "delete", payload: null })).toEqual({
+    ...upsert(null),
+    op: "delete",
+  });
+  expect(adapter.queryResult("notes.get", { title: "A" })).toEqual({ name: "A" });
+  expect(adapter.queryResult("notes.list", { title: "A" })).toEqual({ title: "A" });
+});
+
 it("answers an old client in its own shapes while the store sees current ones", async () => {
   const executeMutation = vi.fn(async () => ({
     mutationId: "m1",

@@ -11,6 +11,10 @@ import type {
 type NonEmpty<T> = readonly [T, ...T[]];
 
 export interface SyncCollectionStep {
+  /** The collection that holds these rows in the older version, when it is another one. */
+  readonly olderName?: string | undefined;
+  /** The id of a row in the older version, when it is another one. A deletion carries only the id. */
+  readonly entityIdToOlder?: ((entityId: string) => string) | undefined;
   /** The row as the older version reads it; null when that version cannot show it. */
   readonly toOlder: (row: unknown) => unknown;
   /** Rows of the newer version. `pnpm check:sync-contract` checks what `toOlder` makes of them. */
@@ -28,20 +32,41 @@ export interface SyncMutationStep {
   readonly examples: NonEmpty<{ readonly payload: unknown; readonly result: unknown }>;
 }
 
+/**
+ * A query result as the older version reads it. Queries are outside the exported contract, so
+ * `pnpm check:sync-contract` cannot say that one is missing.
+ */
+export interface SyncQueryStep {
+  readonly resultToOlder: (result: unknown) => unknown;
+}
+
 /** Everything that differs between contract version `from` and the next one. */
 export interface SyncContractStep {
   readonly from: number;
+  /** Keyed by the collection of the newer version. */
   readonly collections: Readonly<Record<string, SyncCollectionStep>>;
   /** Keyed by the mutation type that version `from` sends. */
   readonly mutations: Readonly<Record<string, SyncMutationStep>>;
+  /** Keyed by the query type, which both versions share. */
+  readonly queries?: Readonly<Record<string, SyncQueryStep>> | undefined;
 }
 
 export interface WorkspaceSyncAdapter {
   readonly mutation: (input: WorkspaceMutateInput) => WorkspaceMutateInput;
   /** `type` is the mutation type that the client sent. */
   readonly mutationOutput: (type: string, output: WorkspaceMutateOutput) => WorkspaceMutateOutput;
+  readonly queryResult: (type: string, result: unknown) => unknown;
   readonly change: (change: WorkspaceChangeRecord) => WorkspaceChangeRecord;
   readonly pullOutput: (output: WorkspacePullOutput) => WorkspacePullOutput;
+}
+
+function rowToOlder(path: readonly SyncCollectionStep[], row: unknown): unknown {
+  let older = row;
+  for (const { toOlder } of path) {
+    older = toOlder(older);
+    if (older === null) return null;
+  }
+  return older;
 }
 
 /** The adapter of a client that speaks `version`; `steps` lead from the oldest version to the current one. */
@@ -65,22 +90,28 @@ export function createWorkspaceSyncAdapter(
     return path;
   };
 
-  const rowToOlder = (collection: string, row: unknown): unknown => {
-    let older = row;
+  /** The conversions a row of `collection` passes on its way down; its collection can change at each. */
+  const collectionSteps = (collection: string) => {
+    const path: SyncCollectionStep[] = [];
+    let current = collection;
     for (const step of down) {
-      const convert = step.collections[collection];
+      const convert = step.collections[current];
       if (!convert) continue;
-      older = convert.toOlder(older);
-      if (older === null) return null;
+      current = convert.olderName ?? current;
+      path.push(convert);
     }
-    return older;
+    return { name: current, path };
   };
 
   const change = (record: WorkspaceChangeRecord): WorkspaceChangeRecord => {
-    if (record.op === "delete") return record;
-    const payload = rowToOlder(record.collection, record.payload);
+    const { name: collection, path } = collectionSteps(record.collection);
+    let { entityId } = record;
+    for (const { entityIdToOlder } of path) entityId = entityIdToOlder?.(entityId) ?? entityId;
+    const older = { ...record, collection, entityId };
+    if (record.op === "delete") return older;
+    const payload = rowToOlder(path, record.payload);
     // A deletion keeps the sequence whole, and removes a row that the client could show before.
-    return payload === null ? { ...record, op: "delete", payload: null } : { ...record, payload };
+    return payload === null ? { ...older, op: "delete", payload: null } : { ...older, payload };
   };
 
   return {
@@ -100,17 +131,23 @@ export function createWorkspaceSyncAdapter(
       }
       return { ...output, result, changes: output.changes.map(change) };
     },
+    queryResult: (type, result) => {
+      let older = result;
+      for (const step of down) older = step.queries?.[type]?.resultToOlder(older) ?? older;
+      return older;
+    },
     pullOutput: (output) =>
       output.mode === "delta"
         ? { ...output, changes: output.changes.map(change) }
         : {
             ...output,
-            collections: output.collections.map((entry) => ({
-              ...entry,
-              items: entry.items
-                .map((row) => rowToOlder(entry.collection, row))
-                .filter((row) => row !== null),
-            })),
+            collections: output.collections.map((entry) => {
+              const { name: collection, path } = collectionSteps(entry.collection);
+              const items = entry.items
+                .map((row) => rowToOlder(path, row))
+                .filter((row) => row !== null);
+              return { ...entry, collection, items };
+            }),
           },
   };
 }

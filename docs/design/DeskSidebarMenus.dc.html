@@ -23,7 +23,6 @@
               <sc-if value="{{r.icon}}" hint-placeholder-val="{{ true }}"><svg width="{{r.iconSize}}" height="{{r.iconSize}}" viewBox="0 0 24 24" fill="none" stroke="var(--fg-muted)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin: 0 {{r.iconGap}}"><path d="{{r.icon}}"></path></svg></sc-if>
               <sc-if value="{{r.dots}}" hint-placeholder-val="{{ false }}"><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; margin: 0 -0.5px"><path d="{{r.dots}}" style="fill: {{r.color}}"></path></svg></sc-if>
               <sc-if value="{{r.img}}" hint-placeholder-val="{{ false }}"><img src="{{r.img}}" alt="" aria-hidden="true" width="16" height="16" style="width: 16px; height: 16px; flex: none; display: block"></sc-if>
-              <sc-if value="{{r.letter}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="width: 20px; height: 20px; margin: 0 -2px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-strong); font-size: 10px; font-weight: 600">{{r.letter}}</span></sc-if>
               <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.name}}<span style="margin-left: 6px; font-weight: 400; color: var(--fg-subtle)">{{r.count}}</span></span>
               <span style="flex: none; font-size: 12px; font-weight: 400; color: var(--fg-subtle)">{{r.extra}}</span>
               <sc-if value="{{r.ends}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 8px; height: 14px; margin: 0 3px"><dc-import name="StateMark" theme="{{theme}}" state="{{r.ends}}" hint-size="8px,14px"></dc-import></span></sc-if>
@@ -124,7 +123,7 @@ class Component extends DCLogic {
       const r = Math.min(2.5 * (0.14 + 0.18 * (wave + blob)), 11 - away);
       return r > 0.12 ? 'M' + (x - r).toFixed(2) + ' ' + y.toFixed(2) + 'a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (2 * r).toFixed(2) + ' 0a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (-2 * r).toFixed(2) + ' 0Z' : '';
     })).join('');
-    const row = (name, o = {}) => ({ name, icon: o.icon ?? '', iconSize: o.computer ? 14 : 16, iconGap: o.computer ? '1px' : '0', img: o.img ?? '', letter: o.letter ?? '', extra: o.extra ?? '', add: !!o.add, end: o.end ? I.trash : '', count: o.count ?? '', ends: o.ends ?? '', choose: o.choose ? I[o.choose] : '', dots: o.bot ? face(o.bot) : o.space === undefined ? '' : mark(typeof o.space === 'string' ? o.space : o.space ? 'top right' : 'bottom left'), color: o.color ?? (o.bot ? ['var(--fg-bot-1)', 'var(--fg-bot-2)', 'var(--fg-bot-3)'][o.bot - 1] : o.space ? 'var(--label-violet)' : 'var(--label-blue)'),
+    const row = (name, o = {}) => ({ name, icon: o.icon ?? '', iconSize: o.computer ? 14 : 16, iconGap: o.computer ? '1px' : '0', img: o.img ?? '', extra: o.extra ?? '', add: !!o.add, end: o.end ? I.trash : '', count: o.count ?? '', ends: o.ends ?? '', choose: o.choose ? I[o.choose] : '', dots: o.bot ? face(o.bot) : o.space === undefined ? '' : mark(typeof o.space === 'string' ? o.space : o.space ? 'top right' : 'bottom left'), color: o.color ?? (o.bot ? ['var(--fg-bot-1)', 'var(--fg-bot-2)', 'var(--fg-bot-3)'][o.bot - 1] : o.space ? 'var(--label-violet)' : 'var(--label-blue)'),
       style: 'position: relative; height: ' + (o.computer || o.head ? 26 : 30) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 9px; padding: 0 10px 0 ' + (o.nested ? 34 : 9) + 'px; border-radius: var(--radius-row); text-decoration: none; '
         + (o.head ? 'font-size: 12px; ' + (o.group ? 'font-weight: 400; color: var(--fg-subtle);' : 'font-weight: 600; color: var(--fg-muted);') : o.computer ? 'font-size: 11px; color: var(--fg-subtle);' : 'color: ' + (o.off ? 'var(--fg-subtle)' : 'var(--fg)') + ';') + (o.on ? ' background: var(--fill-hover);' : '') });
     // A row says why it is off, or what it means, in brackets after its name: a native menu has one text for each row, and no red
@@ -208,11 +207,6 @@ class Component extends DCLogic {
         ], [92, 72], [
           item('plus', 'New Bot', { on: true }), item('hide', 'Hide from sidebar'), sep, item('trash', 'Delete\u2026')
         ], '', '', { ask: 'Delete Iris?', askWhy: 'Its Tasks are assigned to you. Work in progress continues. Its conversation and memory are deleted.', askDo: 'Delete Bot' }),
-        cell('Account', 'Click. Signed out, the row is Sign in with Settings beside it', [
-          row('zio-314', { letter: 'Z', on: true })
-        ], [0, 86], [
-          item('gear', 'Settings', { note: '⌘,', on: true }), item('phone', 'Add phone…'), item('page', 'Explainers'), sep, item('out', 'Sign out')
-        ]),
         cell('A computer that is too old', 'The footer says where to update; a click on the row tries again too', [
           row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Needs an update', on: true })
         ], [92, 72], [

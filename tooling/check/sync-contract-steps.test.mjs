@@ -86,6 +86,21 @@ describe("the versions the Service serves", () => {
     ]);
   });
 
+  test("follow a collection that the newer version renamed", () => {
+    const next = contract(3, "title");
+    next.collections = { items: next.collections.tasks, labels: next.collections.labels };
+    const renamed = (olderName) => {
+      const { tasks } = step().collections;
+      return { ...step(), collections: { items: { ...tasks, olderName } } };
+    };
+    const contracts = { 3: next };
+    expect(check({ contracts, steps: [renamed("tasks")] })).toEqual([]);
+    expect(check({ contracts, steps: [renamed(undefined)] })).toEqual([
+      "The step from v2 does not convert collections.tasks.",
+      "The step from v2 names collection items, which v2 does not have.",
+    ]);
+  });
+
   test("allow a row that the older version cannot show", () => {
     const hiding = step();
     hiding.collections.tasks.toOlder = () => null;

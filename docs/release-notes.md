@@ -4,9 +4,9 @@
 
 Select text or a block to start a Document thread. Guests can reply, react and resolve threads without editing the page. Follow a Document to see new comments in Updates alongside Task activity. Editing the page alone sends no update.
 
-### Coordinated upgrade
+### Older clients
 
-Release Service, Web, Desktop and CLI together. Workspace sync moves from v4 to v5. Older clients receive an update requirement. Keep the release blocked while the latest published Desktop still speaks v4. Check with `pnpm check:sync-contract` before rollout.
+Workspace sync moves from v4 to v5. The Service still serves v4, so Desktop 0.1.36 and its `sigo` CLI keep syncing and can discuss Tasks. They do not show Document comments. Release the Service first: a Desktop release waits until production serves v5.
 
 ### Workspace migration
 

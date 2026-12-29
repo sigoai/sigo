@@ -3,7 +3,7 @@
 # Component · Sidebar and title menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:aed80175d86dbbfa`
+- Source hash: `sha256:abe056b31635e019`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
 - Preview size: 1904 × 2560
@@ -56,7 +56,6 @@ Only semantic elements, control flow (if / each) and component references are ke
             - svg
           - if `{{r.img}}`
             - img
-          - if `{{r.letter}}` “{{r.letter}}”
           - “{{r.name}}”
           - “{{r.count}}”
           - “{{r.extra}}”
@@ -269,13 +268,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Delete Iris?”
 - “Its Tasks are assigned to you. Work in progress continues. Its conversation and memory are deleted.”
 - “Delete Bot”
-- “Account”
-- “Click. Signed out, the row is Sign in with Settings beside it”
-- “Z”
-- “Settings”
-- “Add phone…”
-- “Explainers”
-- “Sign out”
 - “A computer that is too old”
 - “The footer says where to update; a click on the row tries again too”
 - “Needs an update”
