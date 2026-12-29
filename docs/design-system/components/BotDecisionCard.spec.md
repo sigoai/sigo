@@ -31,13 +31,13 @@ In code the board is several components, on Web and on the phone: `BotDecisionCa
 
 - `platform`: desk / ios / android
 - `kind`: question / guardrail / setting / reconnect / connect / turnOn / agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal / agentAnswers / proposal
-- `state`: open / longOptions / longText / outsideText / note / confirm / notSent / signingIn / notSignedIn / offline / resolved / resolvedElsewhere / declined / stale
+- `state`: open / longOptions / longText / outsideText / note / confirm / notSent / signingIn / notSignedIn / offline / files / resolved / resolvedElsewhere / declined / stale
 - `cause`: none / worktree / gaveUp / lost / model / interrupted
 - `asked`: true / false
 - `focused`: true / false
 - `bare`: true / false
 
-A `proposal` is a Task that the Bot proposes because someone asked for it in an **Outside conversation**; `declined` is its `Don't start`. `asked` puts `Asked by Mei in #eng (Telegram)` under the title of any other card, and a proposal always has it ([decision 0219](../../design/decisions/0219-outside-conversations-are-read-in-bot-home.md)).
+A `proposal` is a Task that the Bot proposes because someone asked for it in an **Outside conversation**; `declined` is its `Don't start`, and `files` names the images and files that came with the request, each with its whole name and its size, or why it is not there. They are handed over with `Start` and not before. `asked` puts `Asked by Mei in #eng (Telegram)` under the title of any other card, and a proposal always has it ([decision 0219](../../design/decisions/0219-outside-conversations-are-read-in-bot-home.md)).
 
 `cause` belongs to a question and makes it a failure: `worktree`, `gaveUp` and `lost` are about a Task, `model` and `interrupted` about an answer of the Bot. `confirm` and `offline` belong to the first three. `longOptions` belongs to a question without a cause, `longText` to a guardrail.
 

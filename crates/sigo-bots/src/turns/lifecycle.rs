@@ -73,7 +73,7 @@ impl TurnEngine {
             );
         }
         for card in &started.cards {
-            self.emit_card_updated(card, &started.bot);
+            self.core.emit_card_updated(card, &started.bot);
         }
         if !started.cards.is_empty() {
             self.emit_bots_updated().await;

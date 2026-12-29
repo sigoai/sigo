@@ -58,8 +58,35 @@ pub(crate) fn conversation_of_turn(
         .optional()?)
 }
 
-/// Has `task` name exactly `ids`, in the transaction that creates or changes it. Each has to have come
-/// with a message of `conversation`.
+/// `ids` without repeats, when a Task can name them: each came with a message of `conversation`.
+pub(crate) fn nameable(
+    conn: &Connection,
+    conversation: &ConversationId,
+    ids: &[AttachmentId],
+) -> Result<Vec<AttachmentId>, NotNamed> {
+    let mut named: Vec<AttachmentId> = Vec::new();
+    for id in ids {
+        if named.contains(id) {
+            continue;
+        }
+        if named.len() == MAX_TASK_ATTACHMENTS {
+            return Err(NotNamed::TooMany);
+        }
+        let came_here: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM bot_attachments
+             WHERE id = ?1 AND conversation_id = ?2 AND item_id IS NOT NULL)",
+            [id.as_str(), conversation.as_str()],
+            |row| row.get(0),
+        )?;
+        if !came_here {
+            return Err(NotNamed::Unknown(id.clone()));
+        }
+        named.push(id.clone());
+    }
+    Ok(named)
+}
+
+/// Has `task` name exactly `ids`, in the transaction that creates or changes it. See [`nameable`].
 pub(crate) fn name_for_task_tx(
     tx: &Transaction<'_>,
     task: &TaskId,
@@ -70,25 +97,11 @@ pub(crate) fn name_for_task_tx(
         "DELETE FROM bot_task_attachments WHERE task_id = ?1",
         [task.as_str()],
     )?;
-    let mut named: Vec<&AttachmentId> = Vec::new();
-    for id in ids {
-        if named.contains(&id) {
-            continue;
-        }
-        if named.len() == MAX_TASK_ATTACHMENTS {
-            return Err(NotNamed::TooMany);
-        }
-        let position = i64::try_from(named.len()).unwrap_or(i64::MAX);
-        let added = tx.execute(
-            "INSERT INTO bot_task_attachments (task_id, position, attachment_id)
-             SELECT ?1, ?2, id FROM bot_attachments
-             WHERE id = ?3 AND conversation_id = ?4 AND item_id IS NOT NULL",
-            params![task.as_str(), position, id.as_str(), conversation.as_str()],
+    for (position, id) in (0_u32..).zip(nameable(tx, conversation, ids)?) {
+        tx.execute(
+            "INSERT INTO bot_task_attachments (task_id, position, attachment_id) VALUES (?1, ?2, ?3)",
+            params![task.as_str(), position, id.as_str()],
         )?;
-        if added != 1 {
-            return Err(NotNamed::Unknown(id.clone()));
-        }
-        named.push(id);
     }
     Ok(())
 }

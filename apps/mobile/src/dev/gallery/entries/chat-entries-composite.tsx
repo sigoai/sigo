@@ -1,4 +1,5 @@
 // Gallery: chat composite cards and the thread surface.
+import type { BotAttachment, BotDecisionCardView } from "@sigo/bots/contract";
 import type { OperationApproval, OperationApprovalState } from "@sigo/terminals/contract";
 import { Text, View } from "react-native";
 
@@ -28,6 +29,63 @@ const DECISION = {
   onOpenBotSettings: noop,
 } as const;
 
+const PROPOSAL: BotDecisionCardView = {
+  id: "proposal",
+  botId: "bot-iris",
+  conversationId: "bot-iris",
+  kind: "question",
+  status: "pending",
+  version: 1,
+  createdAt: 1000,
+  updatedAt: 1000,
+  origin: {
+    conversationId: "group",
+    title: "Payout export",
+    speaker: "Mei",
+    sourceLabel: "#eng (Telegram)",
+  },
+  payload: {
+    title: "Make the payout export faster",
+    prompt: "Proposed Task",
+    answerableOn: "trusted_device",
+    allowFreeText: false,
+    options: [
+      { key: "start", label: "Start" },
+      { key: "decline", label: "Don't start" },
+    ],
+    proposal: {
+      description:
+        "The export builds the whole file before it sends anything, so it times out for merchants with many payouts. Send it in parts instead.",
+      checklist: [
+        "A month with 200,000 payouts downloads without a timeout",
+        "The file has the same columns and order as today",
+        "The export tests pass",
+      ],
+    },
+  },
+};
+
+const PROPOSAL_FILES: readonly BotAttachment[] = [
+  {
+    id: "shot",
+    name: "export-timeout.png",
+    mediaType: "image/png",
+    size: 421_888,
+    kind: { type: "image", width: 1440, height: 900 },
+    bytes: { state: "kept" },
+    quoted: false,
+  },
+  {
+    id: "gone",
+    name: "merchants.csv",
+    mediaType: "text/csv",
+    size: 84_000,
+    kind: { type: "file" },
+    bytes: { state: "removed", reason: "by_owner" },
+    quoted: false,
+  },
+];
+
 export const chatCompositeEntries: readonly GalleryEntry[] = [
   {
     component: "BotDecisionCard",
@@ -36,41 +94,20 @@ export const chatCompositeEntries: readonly GalleryEntry[] = [
         label: "platform=ios, kind=proposal, state=open",
         render: () => (
           <BotDecisionCard
-            card={{
-              id: "proposal",
-              botId: "bot-iris",
-              conversationId: "bot-iris",
-              kind: "question",
-              status: "pending",
-              version: 1,
-              createdAt: 1000,
-              updatedAt: 1000,
-              origin: {
-                conversationId: "group",
-                title: "Payout export",
-                speaker: "Mei",
-                sourceLabel: "#eng (Telegram)",
-              },
-              payload: {
-                title: "Make the payout export faster",
-                prompt: "Proposed Task",
-                answerableOn: "trusted_device",
-                allowFreeText: false,
-                options: [
-                  { key: "start", label: "Start" },
-                  { key: "decline", label: "Don't start" },
-                ],
-                proposal: {
-                  description:
-                    "The export builds the whole file before it sends anything, so it times out for merchants with many payouts. Send it in parts instead.",
-                  checklist: [
-                    "A month with 200,000 payouts downloads without a timeout",
-                    "The file has the same columns and order as today",
-                    "The export tests pass",
-                  ],
-                },
-              },
-            }}
+            card={PROPOSAL}
+            botName="Iris"
+            currentDeviceLabel="iPhone"
+            when="2m"
+            onOpenOutside={noop}
+            onAnswer={noop}
+          />
+        ),
+      },
+      {
+        label: "platform=ios, kind=proposal, state=files",
+        render: () => (
+          <BotDecisionCard
+            card={{ ...PROPOSAL, attachments: PROPOSAL_FILES }}
             botName="Iris"
             currentDeviceLabel="iPhone"
             when="2m"

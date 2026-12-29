@@ -47,6 +47,40 @@ const captured = {
 
 const context = { agent: "claude-code", now } as const;
 
+test("a Task that has not started says which files it waits for", () => {
+  const file = (name: string, state: "awaited" | "kept") => ({
+    conversationId: "conv_1",
+    attachment: {
+      id: name,
+      name,
+      mediaType: "text/csv",
+      size: 1,
+      kind: { type: "file" as const },
+      bytes:
+        state === "kept"
+          ? { state }
+          : { state, environmentId: "env_old", computerName: "MacBook Pro" },
+      quoted: false,
+    },
+  });
+  const line = (state: TaskAttempt["state"], ...attachments: ReturnType<typeof file>[]) =>
+    localTaskHome(
+      [task("t", { state: "working", attempts: [{ ...attempt, state }], attachments })],
+      {
+        ...context,
+      },
+    ).now[0]?.line;
+  const kept = file("a.png", "kept");
+  expect(line("queued", kept, file("receipts.csv", "awaited"))).toBe(
+    "Waits for \u2068receipts.csv\u2069",
+  );
+  expect(line("queued", file("b", "awaited"), kept, file("c", "awaited"))).toBe(
+    "Waits for 2 files",
+  );
+  expect(line("queued", kept)).toBe("Starts next");
+  expect(line("running", file("b", "awaited"))).toBe("Claude Code is working on it");
+});
+
 test("what goes on comes first, what needs the owner before the rest, each with one sentence", () => {
   const home = localTaskHome(
     [

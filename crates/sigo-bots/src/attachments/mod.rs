@@ -14,7 +14,7 @@ use unicode_general_category::{GeneralCategory, get_general_category};
 pub(crate) use error::AttachmentError;
 pub(crate) use for_tasks::{
     AttachedFiles, MAX_TASK_ATTACHMENTS, Named, NotNamed, conversation_of_turn, name_for_task_tx,
-    named_by_task,
+    nameable, named_by_task,
 };
 pub(crate) use moved::{BytesHere, MovedAttachment};
 pub(crate) use picture::ProgramPictures;
@@ -24,8 +24,8 @@ pub use picture::{
 };
 pub use storage::StageAttachment;
 pub(crate) use storage::{
-    Attachments, ModelPicture, PicturesSeen, attach_tx, item_attachments_column, named_attachments,
-    read_item_attachments,
+    Attachments, ModelPicture, PicturesSeen, attach_tx, card_attachments_column,
+    item_attachments_column, named_attachments, read_attachments_column,
 };
 
 /// What one message takes.

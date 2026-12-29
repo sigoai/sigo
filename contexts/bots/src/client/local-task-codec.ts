@@ -46,6 +46,7 @@ import type {
   TaskDeliveryRevision,
 } from "../contract.ts";
 import { BotConversationError } from "./bot-conversation-protocol.ts";
+import { decodeBotAttachment } from "./bots-codec.ts";
 import { decodeLentWork } from "./lending-codec.ts";
 
 const TASK_STATES: ReadonlyMap<ProtoTaskState, LocalTaskState> = new Map([
@@ -307,6 +308,12 @@ export function decodeLocalTask(reply: ProtoLocalTask | undefined): LocalTask {
     requirementsVersion: proto.requirementsVersion,
     state: known(TASK_STATES.get(proto.state)),
     ...(proto.acceptedRevision !== undefined && { acceptedRevision: proto.acceptedRevision }),
+    ...(proto.attachments.length > 0 && {
+      attachments: proto.attachments.map(({ conversationId, attachment }) => ({
+        conversationId,
+        attachment: decodeBotAttachment(known(attachment)),
+      })),
+    }),
     attempts: proto.attempts.map(decodeAttempt),
     revisions: proto.revisions.map(decodeRevision),
     openDecisions: proto.openDecisions.map(decodeDecision),

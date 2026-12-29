@@ -1192,6 +1192,16 @@ async fn a_move_carries_the_records_of_attachments_and_the_read_snapshot_shows_t
     ]);
     let named = json!([{"task_id": "task_1", "position": 0, "attachment_id": "att_1"}]);
     bundle["core"]["work"]["bot_task_attachments"] = named.clone();
+    bundle["core"]["decisionCards"] = json!([{
+        "id":"proposal","botId":bot,"conversationId":"group_1","turnId":"turn_group_1",
+        "kind":"question","status":"pending","version":1,
+        "origin":{"conversationId":"group_1","speaker":"Mei","sourceLabel":"#eng","title":"Engineering"},
+        "payload":{"title":"Fix login","prompt":"Proposed Task",
+            "proposal":{"description":"Fix redirect","checklist":["Sign in"],"attachmentIds":["att_3","att_1"]},
+            "answerableOn":"trusted_device","allowFreeText":false,
+            "options":[{"key":"start","label":"Start"},{"key":"decline","label":"Don't start"}]},
+        "createdAt":110,"updatedAt":110,
+    }]);
     target.import(&bundle, &bot).await.unwrap();
 
     let not_moved = json!({"state": "removed", "reason": "not_moved"});
@@ -1203,6 +1213,13 @@ async fn a_move_carries_the_records_of_attachments_and_the_read_snapshot_shows_t
     let moved = target.bundle(&bot).await;
     assert_eq!(moved["core"]["attachments"], json!(arrived));
     assert_eq!(moved["core"]["work"]["bot_task_attachments"], named);
+    // A proposal that waits names them on the new computer too, and the bundle has each record once.
+    let card = &moved["core"]["decisionCards"][0];
+    assert_eq!(
+        card["payload"]["proposal"]["attachmentIds"],
+        json!(["att_3", "att_1"])
+    );
+    assert!(card.get("attachments").is_none());
 
     let service = Service::default();
     let env = target.host.link(&service.start().await);
@@ -1217,6 +1234,10 @@ async fn a_move_carries_the_records_of_attachments_and_the_read_snapshot_shows_t
     assert_eq!(
         snapshot["outsideConversations"][0]["items"][0]["attachments"],
         json!(records)
+    );
+    assert_eq!(
+        snapshot["decisionCards"][0]["attachments"],
+        json!([records[2], records[0]])
     );
 }
 

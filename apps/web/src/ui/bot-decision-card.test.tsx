@@ -1,5 +1,5 @@
-import type { BotDecisionCardView } from "@sigo/bots/contract";
-import { fireEvent, render, screen } from "@testing-library/react";
+import type { BotAttachment, BotDecisionCardView } from "@sigo/bots/contract";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 
 import { BotDecisionCard, type BotDecisionCardProps } from "./bot-decision-card.tsx";
@@ -103,6 +103,67 @@ describe("BotDecisionCard", () => {
       label: "Start",
       fullTextOpened: true,
     });
+  });
+
+  test("a proposal names what its agent gets, whole, and why one is not there", () => {
+    const long = `receipts-${"x".repeat(120)}.csv`;
+    const file = (id: string, name: string, bytes: BotAttachment["bytes"]): BotAttachment => ({
+      id,
+      name,
+      mediaType: "text/csv",
+      size: 1_258_291,
+      kind: { type: "file" },
+      bytes,
+      quoted: false,
+    });
+    const card: BotDecisionCardView = {
+      id: "card_1",
+      botId: "iris",
+      conversationId: "group_1",
+      status: "pending",
+      version: 1,
+      createdAt: 1000,
+      updatedAt: 1000,
+      kind: "question",
+      payload: {
+        title: "Speed up the payout export",
+        prompt: "Proposed Task",
+        answerableOn: "trusted_device",
+        allowFreeText: false,
+        options: [
+          { key: "start", label: "Start" },
+          { key: "decline", label: "Don't start" },
+        ],
+        proposal: { description: "Export in parts", checklist: ["Keep the same totals"] },
+      },
+      attachments: [
+        file("a", long, { state: "kept" }),
+        file("b", "merchants.csv", { state: "removed", reason: "by_owner" }),
+      ],
+    };
+    const { rerender } = render(<Card card={card} />);
+    const files = () =>
+      within(screen.getByRole("list", { name: "Files for the agent" }))
+        .getAllByRole("listitem")
+        .map((row) => row.textContent);
+    expect(files()).toEqual([`${long} 1.2 MB`, "merchants.csv Removed by you"]);
+    expect(button("Start")).toBeEnabled();
+    // Once settled it is one line, and the names are there when it is opened.
+    const answer = { kind: "option", optionKey: "decline", label: "Don't start" } as const;
+    rerender(
+      <Card
+        card={{
+          ...card,
+          status: "answered",
+          answer: { ...answer, source: { kind: "trusted_device" } },
+        }}
+      />,
+    );
+    expect(screen.queryByText("merchants.csv")).toBeNull();
+    fireEvent.click(button(/Don't start/));
+    expect(files()).toHaveLength(2);
+    rerender(<Card card={{ ...card, attachments: undefined }} />);
+    expect(screen.queryByText("Files for the agent")).toBeNull();
   });
 
   test("a Guardrail caused by text from outside says so in plain words and leads to Settings", () => {
