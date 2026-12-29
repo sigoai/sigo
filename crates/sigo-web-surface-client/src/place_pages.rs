@@ -301,7 +301,7 @@ mod tests {
             serde_json::json!(WORKSPACE_CONTENT)
         );
         let routes = table["routes"].as_array().unwrap();
-        assert!(!routes.is_empty());
+        assert_ne!(routes.len(), 0);
         for row in routes {
             let route = row["route"].as_str().unwrap();
             assert_eq!(serde_json::json!(place_of(route)), row["place"], "{route}");

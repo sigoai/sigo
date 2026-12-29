@@ -467,7 +467,7 @@ mod bots_projection_tests {
         .unwrap();
         let env: EnvironmentId = "env-local".parse().unwrap();
         let rows = table["bots"].as_array().unwrap();
-        assert!(!rows.is_empty());
+        assert_ne!(rows.len(), 0);
         for row in rows {
             let text = |name: &str| row[name].as_str().unwrap();
             let proj = WorkbenchProjection::new();
