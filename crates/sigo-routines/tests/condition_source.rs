@@ -507,7 +507,7 @@ async fn upgraded_schedules_stay_off_until_the_owner_fixes_the_trigger() {
     for (id, trigger) in [
         (
             "rtn_interval",
-            json!({"scheduleKind":"interval","intervalMs":299999}),
+            json!({"scheduleKind":"interval","intervalMs":299_999}),
         ),
         (
             "rtn_cron",
@@ -515,7 +515,7 @@ async fn upgraded_schedules_stay_off_until_the_owner_fixes_the_trigger() {
         ),
         (
             "rtn_valid",
-            json!({"scheduleKind":"interval","intervalMs":300000}),
+            json!({"scheduleKind":"interval","intervalMs":300_000}),
         ),
     ] {
         store.conn().execute(
