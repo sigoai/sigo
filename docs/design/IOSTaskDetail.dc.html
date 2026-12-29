@@ -21,6 +21,9 @@ body{margin:0}
     <strong>PAY-41</strong>
   </header>
   <main style="flex:1;overflow:auto;padding:8px 20px">
+    <sc-if value="{{offline}}" hint-placeholder-val="{{false}}">
+      <div style="font-size:15px;color:var(--fg-muted)">Offline · Last read Dec 30, 10:42</div>
+    </sc-if>
     <sc-if value="{{ready}}" hint-placeholder-val="{{true}}">
       <h1 style="font-size:28px;line-height:34px;margin:0 0 12px">Fix Safari pay click</h1>
       <div style="font-size:15px;color:var(--fg-muted)">In review · Iris</div>
@@ -32,13 +35,18 @@ body{margin:0}
     </sc-if>
     <section style="{{comment}}">
       <strong>Mei</strong>
-      <div style="margin-top:4px">@Leen can you check this in Safari 17.2?</div>
+      <div style="margin-top:4px">{{sentence}}</div>
     </section>
     <sc-if value="{{sending}}" hint-placeholder-val="{{false}}">
       <section style="margin:20px 0 0 20px">
-        <strong>Leen</strong> <span style="font-size:15px;color:var(--fg-muted)">Sending</span>
+        <strong>Leen</strong> <span style="font-size:15px;color:var(--fg-muted)">{{delivery}}</span>
         <div style="margin-top:4px">It works there too.</div>
       </section>
+    </sc-if>
+    <sc-if value="{{removed}}" hint-placeholder-val="{{false}}">
+      <sc-if value="{{notice}}" hint-placeholder-val="{{false}}"><p>{{notice}}</p></sc-if>
+      <p>It works there too.</p>
+      <button style="{{button}}">Copy text</button>
     </sc-if>
     <sc-if value="{{loading}}" hint-placeholder-val="{{false}}"><p style="color:var(--fg-muted)">Loading Task...</p></sc-if>
     <sc-if value="{{update}}" hint-placeholder-val="{{false}}">
@@ -56,21 +64,29 @@ body{margin:0}
         <div style="flex:1;padding:11px 14px;border-radius:22px;background:var(--fill-strong);color:{{inputColor}}">{{draft}}</div>
         <button style="{{button}}">Reply</button>
       </div>
-      <sc-if value="{{refused}}" hint-placeholder-val="{{false}}"><div style="color:var(--fg-muted);margin-top:8px">Could not send. Check your connection and try again.</div></sc-if>
+      <sc-if value="{{refused}}" hint-placeholder-val="{{false}}"><div style="color:var(--fg-muted);margin-top:8px">This reply is too long.</div></sc-if>
     </footer>
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["mention","loading","sending","refused","unavailable","update"],"default":"mention"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["mention","loading","sending","offline","refused","unavailable","commentDeleted","taskDeleted","memberRemoved","update"],"default":"mention"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const state = this.props.state ?? 'mention';
     const loading = state === 'loading', unavailable = state === 'unavailable', refused = state === 'refused';
     const update = state === 'update';
-    const ready = !loading && !unavailable && !update;
+    const offline = state === 'offline';
+    const notice = {
+      taskDeleted: 'This Task was deleted.',
+      memberRemoved: 'You are no longer a member of this Workspace.'
+    }[state];
+    const removed = Boolean(notice) || state === 'commentDeleted';
+    const ready = !loading && !unavailable && !update && !removed;
     return {
       themeClass: this.props.theme === 'light' ? 'si-light' : 'si-dark',
-      ready, loading, unavailable, update, refused, sending: state === 'sending',
+      ready, loading, unavailable, update, refused, offline, notice: notice ?? '', removed, sending: state === 'sending' || offline,
+      delivery: offline ? 'Sends when you are online' : 'Sending',
+      sentence: state === 'commentDeleted' ? 'This comment was deleted.' : '@Leen can you check this in Safari 17.2?',
       draft: refused ? 'It works there too.' : 'Leave a reply...',
       inputColor: refused ? 'var(--fg)' : 'var(--fg-muted)',
       comment: 'margin: ' + (ready ? '0 0 0 20px' : '0') + ';padding-left:12px;border-left:2px solid var(--accent)',

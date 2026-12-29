@@ -19,9 +19,9 @@ import { decodePush } from "../push-notifications.ts";
 import { Button, useCopy } from "../ui/index.ts";
 import { TaskOpenError } from "./task-open-error.tsx";
 import { needsUpdate, workspaceClient, type TaskOutbox } from "./task-outbox.ts";
+import { markTaskRead } from "./task-read.ts";
 import { Reply } from "./task-reply.tsx";
 import { readTask, restore, saveTask } from "./task-storage.ts";
-import { markTaskRead } from "./task-read.ts";
 import { mobileWorkspacesApi } from "./workspaces-api.ts";
 
 type Target = NonNullable<PushInbox["task"]>;
@@ -196,6 +196,7 @@ export function TaskDetail({
     .filter(Boolean)
     .join("\n\n");
   const owner = task?.assignee;
+  const author = members.find(({ you }) => you)?.name;
   const assignee =
     owner?.kind === "member"
       ? members.find(({ accountId }) => accountId === owner.accountId)?.name
@@ -276,20 +277,40 @@ export function TaskDetail({
                       {comment.via && " via " + comment.via}
                     </Text>
                     <Text className="mt-1 text-body text-fg">
-                      {comment.body ? visibleText(comment.body) : "Comment deleted"}
+                      {comment.body
+                        ? visibleText(comment.body)
+                        : selected
+                          ? "This comment was deleted."
+                          : "Comment deleted"}
                     </Text>
                   </View>
                 </View>
               );
             }),
           )}
+          {!updateRequired &&
+            !unavailable &&
+            drafts.map(({ reply, thread: item, sending }) =>
+              item.threadId === thread?.id && reply.pending ? (
+                <View key={reply.pending.id} className="ml-5 pb-5">
+                  <Text className="text-body font-semibold text-fg">
+                    {author}
+                    <Text className="text-callout text-fg-muted">
+                      {author && " "}
+                      {sending ? "Sending" : "Sends when you are online"}
+                    </Text>
+                  </Text>
+                  <Text className="mt-1 text-body text-fg">{reply.pending.draft.text}</Text>
+                </View>
+              ) : null,
+            )}
           {query.isPending && !offline && !context && (
             <Text className="mt-4 text-body text-fg-muted">Loading Task...</Text>
           )}
           {(updateRequired || (offline && !context && !removed)) && (
             <TaskOpenError updateRequired={updateRequired} retry={() => void query.refetch()} />
           )}
-          {(removed || context === null || deleted) && !updateRequired && (
+          {(removed || context === null || (deleted && !thread)) && !updateRequired && (
             <Text accessibilityRole="alert" className="text-body text-fg">
               {removed
                 ? "You are no longer a member of this Workspace."

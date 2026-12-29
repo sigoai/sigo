@@ -90,11 +90,6 @@ export function Reply({
           {failed ? "Could not save this reply. Copy your text before closing." : reply.reason}
         </Text>
       )}
-      {reply.pending && !updateRequired && (
-        <Text className="text-body text-fg">
-          {reply.pending.draft.text} {entry?.sending ? "Sending" : "Sends when you are online"}
-        </Text>
-      )}
     </View>
   );
 }

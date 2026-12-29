@@ -349,7 +349,12 @@ it("restores an offline Task with its time, and queues a reply without marking i
   const calls: unknown[] = [];
   vi.stubGlobal("fetch", async (request: Request) => {
     if (request.url.endsWith("/query")) return Response.json({ json: { result } });
-    calls.push(await request.json());
+    const { json } = await request.json();
+    calls.push(json);
+    if (json.type === "comments.post") {
+      const comment = { ...result.commentThreads[0]?.comments[0], ...json.payload };
+      return Response.json({ json: { seq: 10, result: { comment } } });
+    }
     return Response.json({ json: { seq: 9, result: null } });
   });
   const service = new URL(target.service);
@@ -396,6 +401,9 @@ it("restores an offline Task with its time, and queues a reply without marking i
     await act(async () => byId("reply-send")?.props.onPress());
     await vi.waitFor(() => expect(text()).toContain("Sends when you are online"));
     expect(calls).toEqual([]);
+    await act(async () => onlineManager.setOnline(true));
+    await vi.waitFor(() => expect(text()).not.toContain("Sends when you are online"));
+    expect(calls).toMatchObject([{ type: "comments.post", payload: { body: "可以" } }]);
   } finally {
     act(() => root.unmount());
     onlineManager.setOnline(true);

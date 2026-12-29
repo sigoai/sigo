@@ -11,7 +11,9 @@ date: 2026-12-30
 
 A tap opens the named Task. The first frame shows the sender, key and whole sentence. The description and discussion fill in around that comment. Its thread takes the reply. The field stays at the bottom, above the keyboard. A tap on Reply sends. Return makes a new line, including during composition.
 
-The reply appears at once with Sending in place of the time. A refusal puts the words back in the field with a reason. If the Task cannot be read, the sentence stays and the person can try again. Only a fresh answer shown on screen counts as read.
+The phone keeps a draft for each thread. A reply appears at once with Sending in place of the time. Offline, the page shows the last Task it read and when. A reply says `Sends when you are online` until it goes out, even after the app starts again. A refusal puts the words back in the field before anything typed since, with the reason underneath.
+
+If the phone has never read the Task, the sentence stays and the person can try again. Only a fresh answer shown on screen counts as read. When the comment or Task is deleted or the person has left the Workspace, the page says what happened and offers `Copy text` for the unsent words.
 
 When the phone needs an update, the sentence stays. The page says `Update Sigo to open this Task` and the button opens the store. A reply stays in its field for the person to send after updating.
 

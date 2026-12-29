@@ -77,10 +77,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   /** Expanded state of the Spaces section on wide windows (iPad); collapsing stops layout polling (SIGO-195 review A9). */
   const [spacesOpen, setSpacesOpen] = useState(true);
   const [verification, setVerification] = useState<InboxVerification>();
-  const [activeWorkspace, setActiveWorkspace] = useState<{
-    readonly id: string;
-    readonly name: string;
-  }>();
+  const [activeWorkspace, setActiveWorkspace] = useState<Readonly<{ id: string; name: string }>>();
   const [viewerInfo, setViewerInfo] = useState<{
     readonly viewer?: MobileJoinViewerSummary;
     readonly signOut: () => Promise<void>;
