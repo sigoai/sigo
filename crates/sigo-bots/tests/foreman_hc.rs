@@ -105,6 +105,7 @@ impl Office {
             text: text.to_owned(),
             operation_id: format!("op-{text}"),
             untrusted_source: String::new(),
+            opens_conversation: false,
         };
         let sent = self.client.send_bot_message(&request, options()).await;
         sent.unwrap();
@@ -1425,6 +1426,7 @@ fn a_bot_gets_the_owners_checkout_only_when_the_owner_named_it() {
                 text: format!("Somebody opened an issue about {path}"),
                 operation_id: "op-issue".to_owned(),
                 untrusted_source: "webhook:github".to_owned(),
+                opens_conversation: false,
             };
             office
                 .client

@@ -54,6 +54,53 @@ pub(crate) struct OutsideConversation {
     pub ended: bool,
 }
 
+/// Where the title of a Side conversation came from. The Bot names a conversation only while
+/// its title is still the beginning of the first message, and never replaces a name by the owner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TitleSource {
+    FirstWords,
+    Bot,
+    Owner,
+}
+
+impl TitleSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::FirstWords => "first_words",
+            Self::Bot => "bot",
+            Self::Owner => "owner",
+        }
+    }
+
+    pub fn parse(stored: &str) -> Option<Self> {
+        match stored {
+            "first_words" => Some(Self::FirstWords),
+            "bot" => Some(Self::Bot),
+            "owner" => Some(Self::Owner),
+            _ => None,
+        }
+    }
+}
+
+/// One conversation of a Bot with its owner as a list shows it: Main or a Side conversation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotConversationSummary {
+    pub id: ConversationId,
+    pub scope: crate::turn_machine::OwnerScope,
+    /// Empty for Main.
+    pub title: String,
+    /// `None` for Main.
+    pub title_source: Option<TitleSource>,
+    pub last_message_preview: String,
+    pub last_message_seq: u32,
+    pub read_seq: u32,
+    pub unread: bool,
+    pub last_activity_at: i64,
+    pub archived_at: Option<i64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BotDocument {
     pub kind: String,

@@ -3,8 +3,10 @@
 //! Uses private directory (`0700`) and file (`0600`) permissions with atomic temp-file renames.
 use sigo_types::id::BotId;
 
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use tokio::fs::{self, OpenOptions};
 use tokio::io::AsyncWriteExt;
 
@@ -19,11 +21,17 @@ use crate::presets::document_file_name;
 #[derive(Debug, Clone)]
 pub(crate) struct BotFileStore {
     root_dir: PathBuf,
+    /// One lock per Bot for the notes that its conversations add to `MEMORY.md`: an append reads
+    /// the file and writes it whole, so two at once would lose a note.
+    memory_appends: Arc<Mutex<HashMap<BotId, Arc<tokio::sync::Mutex<()>>>>>,
 }
 
 impl BotFileStore {
     pub(crate) fn new(root_dir: PathBuf) -> Self {
-        Self { root_dir }
+        Self {
+            root_dir,
+            memory_appends: Arc::default(),
+        }
     }
 
     fn bot_directory(&self, bot_id: &BotId) -> PathBuf {
@@ -83,6 +91,14 @@ impl BotFileStore {
         } else {
             format!("- {trimmed}")
         };
+        let lock = Arc::clone(
+            self.memory_appends
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .entry(bot_id.clone())
+                .or_default(),
+        );
+        let _appending = lock.lock().await;
         let existing = self
             .read_document(bot_id, "memory")
             .await?
@@ -110,6 +126,10 @@ impl BotFileStore {
     }
 
     pub(crate) async fn delete_bot_files(&self, bot_id: &BotId) -> io::Result<()> {
+        self.memory_appends
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(bot_id);
         let dir = self.bot_directory(bot_id);
         match fs::remove_dir_all(&dir).await {
             Ok(()) => Ok(()),
@@ -183,6 +203,50 @@ mod tests {
         store.delete_bot_files(&bot_id).await.unwrap();
         assert_eq!(store.read_document(&bot_id, "soul").await.unwrap(), None);
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn two_conversations_that_write_memory_at_once_both_keep_their_notes() {
+        let root = std::env::temp_dir().join(format!("sigo-bot-files-{}", Uuid::new_v4()));
+        let store = BotFileStore::new(root.clone());
+        let bot_id: BotId = "bot_abc123".parse().unwrap();
+        let writers = ["main", "side"].map(|conversation| {
+            let (store, bot_id) = (store.clone(), bot_id.clone());
+            tokio::spawn(async move {
+                for note in 0..25 {
+                    store
+                        .append_memory_entry(&bot_id, &format!("{conversation} note {note}"))
+                        .await
+                        .unwrap();
+                }
+            })
+        });
+        for writer in writers {
+            writer.await.unwrap();
+        }
+        let memory = store
+            .read_document(&bot_id, "memory")
+            .await
+            .unwrap()
+            .unwrap();
+        let notes: Vec<&str> = memory
+            .lines()
+            .filter(|line| line.starts_with("- "))
+            .collect();
+        assert_eq!(notes.len(), 50, "{memory}");
+        for conversation in ["main", "side"] {
+            // Each conversation finds its own notes in the order in which it wrote them.
+            let own: Vec<&str> = notes
+                .iter()
+                .copied()
+                .filter(|line| line.starts_with(&format!("- {conversation} ")))
+                .collect();
+            let expected: Vec<String> = (0..25)
+                .map(|note| format!("- {conversation} note {note}"))
+                .collect();
+            assert_eq!(own, expected);
+        }
         let _ = fs::remove_dir_all(&root);
     }
 }

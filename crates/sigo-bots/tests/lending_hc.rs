@@ -499,6 +499,7 @@ impl Office {
             text: text.to_owned(),
             operation_id: format!("op-{text}"),
             untrusted_source: String::new(),
+            opens_conversation: false,
         };
         let sent = self.client.send_bot_message(&request, options()).await;
         sent.unwrap();

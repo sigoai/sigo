@@ -479,6 +479,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
                     operation_id: format!("op_{}_1", case.trace_prefix),
                     text: secret_turn1.clone(),
                     untrusted_source: String::new(),
+                    opens_conversation: false,
                 },
                 RpcCallOptions::default(),
             )
@@ -556,6 +557,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
                     operation_id: format!("op_{}_2", case.trace_prefix),
                     text: turn2_text.clone(),
                     untrusted_source: String::new(),
+                    opens_conversation: false,
                 },
                 RpcCallOptions::default(),
             )
@@ -738,6 +740,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
                 operation_id: "inv_op_1".to_owned(),
                 text: "MUST: Always keep latency below 5ms".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
             },
             RpcCallOptions::default(),
         )
@@ -760,6 +763,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
                 operation_id: "inv_op_2".to_owned(),
                 text: "After model switch".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
             },
             RpcCallOptions::default(),
         )
@@ -802,6 +806,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
                 operation_id: "inv_op_3".to_owned(),
                 text: "After soul edit".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
             },
             RpcCallOptions::default(),
         )
@@ -842,6 +847,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
                 operation_id: "inv_op_4".to_owned(),
                 text: "After compaction".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
             },
             RpcCallOptions::default(),
         )
@@ -868,6 +874,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
                 operation_id: "inv_op_5".to_owned(),
                 text: "Trigger resume fallback".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
             },
             RpcCallOptions::default(),
         )
@@ -1204,6 +1211,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
                 operation_id: "mcp_op_1".to_owned(),
                 text: "Check release notes and remember them".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
             },
             RpcCallOptions::default(),
         )
@@ -1331,6 +1339,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
                 operation_id: "mcp_op_2".to_owned(),
                 text: "Look the notes up".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
             },
             RpcCallOptions::default(),
         )
@@ -1362,6 +1371,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
                 operation_id: "mcp_op_3".to_owned(),
                 text: "Check release notes again".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
             },
             RpcCallOptions::default(),
         )
@@ -1500,6 +1510,7 @@ exit 1
                 operation_id: "sup_op_1".to_owned(),
                 text: "Hang please".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
             },
             RpcCallOptions::default(),
         )
@@ -1538,6 +1549,7 @@ exit 1
                 operation_id: "sup_op_2".to_owned(),
                 text: "Hit quota limit".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
             },
             RpcCallOptions::default(),
         )

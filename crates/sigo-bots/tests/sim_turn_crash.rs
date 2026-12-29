@@ -12,7 +12,10 @@
 //! 5. terminal immutability;
 //! 6. one open card for each connection, and no turn that waits on a settled card;
 //! 7. SQLite / oracle parity (`needs_you_count`, Decision card CAS version, partial unique index);
-//! 8. one Routine hit has at most one conversation and one report.
+//! 8. one Routine hit has at most one conversation and one report;
+//! 9. a conversation has at most one turn that runs. Admission keeps this, and the random traces
+//!    start turns without it, so the Side boundaries check it where admission left the turns;
+//! 10. one operation creates at most one conversation.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -2079,6 +2082,7 @@ proptest! {
         }
         driver.assert_terminal_rejects_transitions().await;
         driver.assert_parity().await;
+        driver.assert_one_conversation_for_each_operation();
         for count in driver.sink.values() {
             prop_assert!(*count <= 1, "silent double execution count {}", count);
         }
@@ -2208,3 +2212,5 @@ async fn outside_crash_boundaries_reconcile_independently_with_equal_call_ids() 
 
 #[path = "sim_turn_crash/routine.rs"]
 mod routine;
+#[path = "sim_turn_crash/side.rs"]
+mod side;

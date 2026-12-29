@@ -1,0 +1,227 @@
+import { BotsService } from "@sigo/daemon-protocol";
+import { serveTestRpc } from "@sigo/daemon-protocol/testing";
+import { expect, test } from "vitest";
+
+import {
+  BotConversationError,
+  createBotConversationStore,
+  listBotConversations,
+  sendBotMessage,
+} from "../client.ts";
+import {
+  botConversationSummarySchema,
+  botStreamEventSchema,
+  type BotConversationSummary,
+  type BotSummary,
+} from "../contract.ts";
+
+const botId = "bot_123456abcdef";
+const mainId = botId;
+
+function protoSummary(fields: { id: string; scope: string; lastActivityAt: number }) {
+  const side = fields.scope === "side";
+  return {
+    ...fields,
+    title: side ? `Topic ${fields.id}` : "",
+    titleSource: side ? "first_words" : "",
+    lastMessagePreview: "Done.",
+    lastMessageSeq: 4,
+    readSeq: 2,
+    unread: true,
+  };
+}
+
+function summary(
+  id: string,
+  lastActivityAt: number,
+  more: Partial<BotConversationSummary> = {},
+): BotConversationSummary {
+  return {
+    id,
+    scope: "side",
+    title: `Topic ${id}`,
+    titleSource: "first_words",
+    lastMessagePreview: "Done.",
+    lastMessageSeq: 4,
+    readSeq: 2,
+    unread: true,
+    lastActivityAt,
+    archivedAt: null,
+    ...more,
+  };
+}
+
+const mainSummary = summary(mainId, 1, { scope: "main", title: "", titleSource: null });
+
+const bot: BotSummary = {
+  id: botId,
+  ownerConversationId: mainId,
+  ownerConversationScope: "main",
+  environmentId: "env",
+  name: "Nova",
+  preset: "blank",
+  avatar: { seed: 1, tone: 1 },
+  responsibility: "",
+  runtime: "local",
+  agentDriver: "claude-code",
+  status: "active",
+  createdAt: 1,
+  updatedAt: 2,
+  lastActivityAt: 2,
+  lastMessagePreview: "",
+  lastMessageSeq: 0,
+  readSeq: 0,
+  unread: false,
+  needsYouCount: 0,
+  inProgressCount: 0,
+  pausedAt: null,
+  soulUpdatedAt: 1,
+  soulUpdatedBy: "user",
+  memoryUpdatedAt: 1,
+  memoryUpdatedBy: "user",
+  memoryNoteCount: 0,
+  autonomyLevel: "answer_for_me",
+  guardrails: [],
+};
+
+function protoBot() {
+  return { ...bot, hasPausedAt: false, pausedAt: 0, guardrails: [] };
+}
+
+test("lists the conversations of a Bot with its owner as the Runtime orders them", async () => {
+  const asked: string[] = [];
+  const rpc = await serveTestRpc((server) => {
+    server.handleUnary(BotsService.method.listBotConversations, async (request) => {
+      asked.push(request.botId);
+      return {
+        conversations: [
+          protoSummary({ id: mainId, scope: "main", lastActivityAt: 1 }),
+          protoSummary({ id: "side_new", scope: "side", lastActivityAt: 9 }),
+          { ...protoSummary({ id: "side_old", scope: "side", lastActivityAt: 3 }), archivedAt: 5 },
+        ],
+      };
+    });
+  });
+  expect(await listBotConversations(rpc, botId)).toEqual([
+    mainSummary,
+    summary("side_new", 9),
+    summary("side_old", 3, { archivedAt: 5 }),
+  ]);
+  expect(asked).toEqual([botId]);
+});
+
+test("refuses a list without Main first or with a Side conversation that has no title", async () => {
+  let conversations = [protoSummary({ id: "side_new", scope: "side", lastActivityAt: 9 })];
+  const rpc = await serveTestRpc((server) => {
+    server.handleUnary(BotsService.method.listBotConversations, async () => ({ conversations }));
+  });
+  await expect(listBotConversations(rpc, botId)).rejects.toBeInstanceOf(BotConversationError);
+  conversations = [
+    protoSummary({ id: mainId, scope: "main", lastActivityAt: 1 }),
+    { ...protoSummary({ id: "side_new", scope: "side", lastActivityAt: 9 }), title: "" },
+  ];
+  await expect(listBotConversations(rpc, botId)).rejects.toBeInstanceOf(BotConversationError);
+  expect(botConversationSummarySchema.safeParse({ ...mainSummary, archivedAt: 3 }).success).toBe(
+    false,
+  );
+});
+
+test("a first message says that it opens its conversation, and may be answered by the one it opened before", async () => {
+  const requests: { conversationId: string; opensConversation: boolean }[] = [];
+  const rpc = await serveTestRpc((server) => {
+    server.handleUnary(BotsService.method.sendBotMessage, async (request) => {
+      requests.push({
+        conversationId: request.conversationId,
+        opensConversation: request.opensConversation,
+      });
+      return {
+        conversationId: "side_first",
+        bot: protoBot(),
+        turnId: "turn_1",
+        steered: false,
+        userItem: {
+          kind: "user_message",
+          id: "item_1",
+          botId,
+          conversationId: "side_first",
+          seq: 1,
+          turnId: "turn_1",
+          text: "Plan the week",
+          parts: [],
+          createdAt: 3,
+          payloadJson: JSON.stringify({
+            turnId: "turn_1",
+            text: "Plan the week",
+            source: { kind: "trusted_device" },
+          }),
+        },
+      };
+    });
+  });
+  const message = { botId, text: "Plan the week", operationId: "op_1" };
+  const opened = await sendBotMessage(rpc, {
+    ...message,
+    conversationId: "side_retry",
+    opensConversation: true,
+  });
+  expect(opened.conversationId).toBe("side_first");
+  // A message to a conversation that exists must come back from that conversation.
+  await expect(
+    sendBotMessage(rpc, { ...message, conversationId: "side_retry" }),
+  ).rejects.toBeInstanceOf(BotConversationError);
+  expect(requests).toEqual([
+    { conversationId: "side_retry", opensConversation: true },
+    { conversationId: "side_retry", opensConversation: false },
+  ]);
+});
+
+test("the stream keeps the list of conversations in order as each of them changes", () => {
+  const conversation = createBotConversationStore(botId);
+  const list = () => conversation.store.getState().live.conversationList.map(({ id }) => id);
+  const updated = (changed: BotConversationSummary) =>
+    conversation.apply(
+      botStreamEventSchema.parse({
+        kind: "conversation_updated",
+        revision: 2,
+        botId,
+        conversation: changed,
+      }),
+    );
+  expect(list()).toEqual([]);
+  conversation.apply({
+    kind: "snapshot",
+    revision: 1,
+    environmentId: "env",
+    bots: [bot],
+    conversation: {
+      bot,
+      outsideConversations: [],
+      documents: [],
+      decisionCards: [],
+      activeTurns: [],
+      conversations: [mainSummary, summary("side_b", 7), summary("side_a", 5)],
+    },
+  });
+  expect(list()).toEqual([mainId, "side_b", "side_a"]);
+
+  // A new message moves its conversation up, and a conversation that is new here appears.
+  updated(summary("side_a", 9, { unread: false, readSeq: 4 }));
+  updated(summary("side_c", 8));
+  expect(list()).toEqual([mainId, "side_a", "side_c", "side_b"]);
+  expect(conversation.store.getState().live.conversationList[1]).toMatchObject({
+    unread: false,
+    readSeq: 4,
+  });
+
+  // Main stays first whatever its time, an archived conversation goes last, and the event of
+  // another Bot changes nothing.
+  updated({ ...mainSummary, lastActivityAt: 0, unread: false });
+  updated(summary("side_a", 9, { archivedAt: 10 }));
+  conversation.apply({
+    kind: "conversation_updated",
+    revision: 3,
+    botId: "bot_other0000001",
+    conversation: summary("side_z", 99),
+  });
+  expect(list()).toEqual([mainId, "side_c", "side_b", "side_a"]);
+});

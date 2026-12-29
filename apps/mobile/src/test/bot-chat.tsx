@@ -267,6 +267,7 @@ export function botConversation({
       items: [],
       documents: [],
       outsideConversations: [],
+      conversationList: [],
       decisionCards: [],
       activeTurn: null,
       deleted: false,

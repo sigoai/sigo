@@ -129,7 +129,7 @@ impl TurnEngine {
                     tool: call.name.clone(),
                     reason,
                 })?;
-            if state.conversation_kind != crate::ConversationKind::MAIN {
+            if !state.conversation_kind.owner_talks() {
                 let turn =
                     self.turn_progress(turn_id)
                         .await

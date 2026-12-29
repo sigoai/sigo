@@ -2,6 +2,10 @@ import { z } from "zod";
 
 import { botSummarySchema, type BotSummary } from "./bot-summary-schemas.ts";
 import {
+  botConversationListSchema,
+  type BotConversationSummary,
+} from "./conversation-list-schemas.ts";
+import {
   activeBotTurnSchema,
   botConversationItemSchema,
   botDocumentSchema,
@@ -176,6 +180,8 @@ export interface GetBotResponse {
 export interface BotStreamSnapshotBot extends GetBotResponse {
   /** Every turn that runs for the Bot. Each names its conversation, and the part events that follow change it. */
   readonly activeTurns: readonly ActiveBotTurn[];
+  /** Main and the Side conversations as a list shows them. `conversation_updated` follows each change. */
+  readonly conversations: readonly BotConversationSummary[];
 }
 
 export function hasOwnerItems(value: Pick<CreateBotResponse, "bot" | "items">): boolean {
@@ -213,10 +219,15 @@ export const getBotResponseSchema: z.ZodType<GetBotResponse> = z
   .refine(ownsItsParts);
 
 export const botStreamSnapshotBotSchema: z.ZodType<BotStreamSnapshotBot> = z
-  .object({ ...getBotResponseFields, activeTurns: z.array(activeBotTurnSchema) })
+  .object({
+    ...getBotResponseFields,
+    activeTurns: z.array(activeBotTurnSchema),
+    conversations: botConversationListSchema,
+  })
   .refine(
     (value) =>
       ownsItsParts(value) &&
+      value.conversations[0]?.id === value.bot.ownerConversationId &&
       new Set(value.activeTurns.map((turn) => turn.conversationId)).size ===
         value.activeTurns.length,
   );
@@ -228,6 +239,12 @@ export interface SendBotMessageRequest {
   readonly operationId: string;
   /** Optional untrusted external source label (e.g., `"github:issue"`, `"webhook:sentry"`): wraps text in randomized nonce fence and marks turn tainted. */
   readonly untrustedSource?: string | undefined;
+  /**
+   * The message is the first of a Side conversation: `conversationId` is an ID that this client
+   * made, and the conversation is stored together with the message. Sent again with the same
+   * `operationId`, it is the same message in the conversation that it created.
+   */
+  readonly opensConversation?: boolean | undefined;
 }
 
 export const sendBotMessageRequestSchema: z.ZodType<SendBotMessageRequest> = z.object({
@@ -236,6 +253,7 @@ export const sendBotMessageRequestSchema: z.ZodType<SendBotMessageRequest> = z.o
   text: z.string().trim().min(1).max(32_000),
   operationId: z.string().min(1).max(128),
   untrustedSource: z.string().trim().min(1).max(160).optional(),
+  opensConversation: z.boolean().optional(),
 });
 
 export interface SendBotMessageResponse {

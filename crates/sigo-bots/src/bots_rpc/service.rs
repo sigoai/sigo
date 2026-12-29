@@ -3,8 +3,9 @@
 use sigo_protocol::bots::v1::{
     CreateBotRequest, CreateBotResponse, DeleteBotRequest, DeleteBotResponse,
     GetBotConversationRequest, GetBotConversationResponse, GetBotDocumentRequest,
-    GetBotDocumentResponse, GetBotRequest, GetBotResponse, ListBotsResponse,
-    SaveBotDocumentRequest, SaveBotDocumentResponse, UpdateBotRequest, UpdateBotResponse,
+    GetBotDocumentResponse, GetBotRequest, GetBotResponse, ListBotConversationsRequest,
+    ListBotConversationsResponse, ListBotsResponse, SaveBotDocumentRequest,
+    SaveBotDocumentResponse, UpdateBotRequest, UpdateBotResponse,
 };
 use sigo_rpc::Trailer;
 use sigo_types::error::IntoDomainError;
@@ -130,6 +131,27 @@ impl BotsServiceState {
             active_turn_json: self
                 .turns
                 .active_conversation_json(&bot_id, &conversation_id),
+        })
+    }
+
+    /// Lists the conversations of the Bot with its owner: Main and the Side conversations.
+    pub async fn list_bot_conversations(
+        &self,
+        request: &ListBotConversationsRequest,
+    ) -> Result<ListBotConversationsResponse, Trailer> {
+        let bot_id = parse_bot_id(&request.bot_id, "Invalid botId.")?;
+        let conversations = self
+            .core
+            .turn_store
+            .owner_conversations(&bot_id)
+            .await
+            .map_err(BotError::from)
+            .map_err(trailer)?;
+        if conversations.is_empty() {
+            return Err(trailer(BotError::NotFound));
+        }
+        Ok(ListBotConversationsResponse {
+            conversations: conversations.into_iter().map(Into::into).collect(),
         })
     }
 

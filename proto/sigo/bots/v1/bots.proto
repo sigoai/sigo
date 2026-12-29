@@ -12,8 +12,11 @@ service BotsService {
   rpc CreateBot(CreateBotRequest) returns (CreateBotResponse);
   // The Bot without the content of any conversation.
   rpc GetBot(GetBotRequest) returns (GetBotResponse);
-  // The one read of a Bot conversation of any kind: Main, Routine or Outside.
+  // The one read of a Bot conversation of any kind: Main, Side, Routine or Outside.
   rpc GetBotConversation(GetBotConversationRequest) returns (GetBotConversationResponse);
+  // The conversations of a Bot with its owner that a list shows: Main first, then the Side
+  // conversations by their last message, the archived ones at the end.
+  rpc ListBotConversations(ListBotConversationsRequest) returns (ListBotConversationsResponse);
   rpc UpdateBot(UpdateBotRequest) returns (UpdateBotResponse);
   rpc DeleteBot(DeleteBotRequest) returns (DeleteBotResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
@@ -99,6 +102,8 @@ message BotSummary {
   string last_message_preview = 13;
   uint32 last_message_seq = 14;
   uint32 read_seq = 15;
+  // Whether any conversation with the owner that is not archived holds an unread message: Main,
+  // a Side conversation or a Routine conversation.
   bool unread = 16;
   uint32 needs_you_count = 17;
   uint32 in_progress_count = 18;
@@ -212,6 +217,34 @@ message GetBotConversationResponse {
   uint32 compacted_through_seq = 3;
 }
 
+message ListBotConversationsRequest {
+  string bot_id = 1;
+}
+
+message ListBotConversationsResponse {
+  repeated BotConversationSummary conversations = 1;
+}
+
+// One conversation of a Bot with its owner as a list shows it: Main or a Side conversation.
+message BotConversationSummary {
+  string id = 1;
+  // `main` or `side`.
+  string scope = 2;
+  // Empty for Main.
+  string title = 3;
+  // Where the title came from: `first_words`, `bot` or `owner`. Empty for Main.
+  string title_source = 4;
+  string last_message_preview = 5;
+  uint32 last_message_seq = 6;
+  uint32 read_seq = 7;
+  // Whether this conversation holds a message that its owner did not read.
+  bool unread = 8;
+  // When its last message was stored.
+  int64 last_activity_at = 9 [jstype = JS_NUMBER];
+  // When the owner archived it. Absent while it is in the list. A new message clears it.
+  optional int64 archived_at = 10 [jstype = JS_NUMBER];
+}
+
 message UpdateBotRequest {
   string bot_id = 1;
   string action = 2;
@@ -256,7 +289,13 @@ message SendBotMessageRequest {
   string text = 2;
   string operation_id = 3;
   string untrusted_source = 4;
+  // The conversation the message is for.
   string conversation_id = 5;
+  // The message is the first of a Side conversation: `conversation_id` is an ID that the client
+  // made, and the conversation is stored together with the message. No call only creates a
+  // conversation. Sent again with the same `operation_id`, it is the same message in the same
+  // conversation, whatever ID it names.
+  bool opens_conversation = 6;
 }
 
 message SendBotMessageResponse {

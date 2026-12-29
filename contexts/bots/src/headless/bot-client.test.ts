@@ -121,6 +121,7 @@ const snapshot: BotReadSnapshotPlaintext = {
     autonomyLevel: "answer_for_me",
     guardrails: [],
   },
+  sideConversations: [],
   routineConversations: [],
   outsideConversations: [],
   items: [item(4), item(5)],
@@ -418,7 +419,7 @@ test("keeps a Settings card conflict typed, applies the authoritative version, a
     environmentId,
     revision: 1,
     bots: [response.bot],
-    conversation: { ...response, activeTurns: [] },
+    conversation: { ...response, activeTurns: [], conversations: [] },
   });
   conversation.apply({
     kind: "decision_card_updated",
@@ -565,6 +566,40 @@ test("keeps the unsigned webhook transcript and its decisions in their own snaps
   ).toThrow(BotConversationError);
 });
 
+test("keeps each Side conversation of a read snapshot in a window of its own", () => {
+  const id = "side_week";
+  const window = {
+    id,
+    scope: "side",
+    title: "Plan the week",
+    titleSource: "first_words",
+    lastMessagePreview: "Planned.",
+    lastMessageSeq: 2,
+    readSeq: 1,
+    unread: true,
+    lastActivityAt: 7,
+    archivedAt: null,
+    compactedThroughSeq: 0,
+    items: [{ ...item(1), conversationId: id, turnId: "turn_week" }],
+  };
+  const raw = { ...snapshot, sideConversations: [window] };
+  expect(parseBotReadSnapshot(raw)).toEqual(raw);
+  for (const broken of [
+    { ...window, items: snapshot.items },
+    { ...window, id: botId, items: [] },
+    { ...window, title: "" },
+    { ...window, scope: "main" },
+  ]) {
+    expect(() => parseBotReadSnapshot({ ...snapshot, sideConversations: [broken] })).toThrow(
+      BotConversationError,
+    );
+  }
+  // A snapshot from before Side conversations has another version and is refused whole.
+  const { sideConversations: _, ...earlier } = snapshot;
+  expect(() => parseBotReadSnapshot({ ...earlier, version: 7 })).toThrow(BotConversationError);
+  expect(() => parseBotReadSnapshot(earlier)).toThrow(BotConversationError);
+});
+
 test("reads the Bot and its Main conversation together once the list names that conversation", async () => {
   const order: string[] = [];
   const open = (listed: boolean) => {
@@ -619,7 +654,7 @@ test("a write lands in the conversation that it names, here and in the saved rea
     environmentId,
     revision: 1,
     bots: [snapshot.bot],
-    conversation: { ...snapshot, activeTurns: [] },
+    conversation: { ...snapshot, activeTurns: [], conversations: [] },
   });
   const said = (conversationId: string, seq: number) => ({
     bot: snapshot.bot,

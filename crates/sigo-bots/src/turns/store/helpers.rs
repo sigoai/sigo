@@ -40,7 +40,8 @@ pub(crate) fn format_worked_duration(duration_ms: i64) -> String {
     }
 }
 
-/// Only a visible message advances the unread position. Activity alone still updates the Bot.
+/// Only a visible message advances the unread position, and with it the time by which the owner's
+/// conversations are listed. Activity alone still updates the Bot.
 pub(super) fn update_conversation_activity(
     conn: &Connection,
     bot_id: &BotId,
@@ -62,9 +63,10 @@ pub(super) fn update_conversation_activity(
             "UPDATE bot_conversations
              SET last_message_seq = ?1,
                  read_seq = CASE WHEN ?2 THEN MAX(read_seq, ?1) ELSE read_seq END,
-                 last_message_preview = COALESCE(?3, last_message_preview)
+                 last_message_preview = COALESCE(?3, last_message_preview),
+                 last_activity_at = MAX(last_activity_at, ?5)
              WHERE id = ?4",
-            params![seq, mark_read, preview, conversation.as_str()],
+            params![seq, mark_read, preview, conversation.as_str(), now],
         )?;
     }
     conn.execute(
@@ -332,7 +334,8 @@ pub(crate) fn expire_stale_turn_error_cards_tx(
     answered_turn_id: &TurnId,
     now_ms: i64,
 ) -> Result<Vec<DecisionCardView>, StoreError> {
-    let cards = query_cards_by_conversation(conn, &crate::store::main_conversation(conn, bot_id)?)?;
+    let cards =
+        query_cards_by_conversation(conn, &turn_conversation(conn, bot_id, answered_turn_id)?)?;
     let mut expired = Vec::new();
     for card in cards {
         if card.status != "pending" || card.kind != "error" {
@@ -685,9 +688,7 @@ pub(crate) fn query_compaction_mirror(
             extract_constraint_candidates, owner_text, verify_constraint_candidates,
         };
         record.constraints.clear();
-        if super::machine::kind_for(conn, &record.bot_id, conversation_id)?
-            == crate::ConversationKind::MAIN
-        {
+        if super::machine::kind_for(conn, &record.bot_id, conversation_id)?.owner_talks() {
             let mut stmt = conn.prepare(
                 "SELECT payload_json FROM bot_conversation_items
                 WHERE conversation_id=?1 AND seq<=?2 AND kind='user_message'",

@@ -6,6 +6,7 @@ import {
   deleteBot,
   getBotConversation,
   getBotDocument,
+  listBotConversations,
   listBotInbox,
   listBots,
   markBotRead,
@@ -13,6 +14,7 @@ import {
   replyDecisionCard,
   saveBotDocument,
   sendBotMessage,
+  startCleanBotContext,
   stopBotTurn,
   streamBots,
   updateBot,
@@ -58,6 +60,12 @@ const BOT_ROUTES = {
     (rpc, { botId, conversationId }, signal) =>
       getBotConversation(rpc, botId, conversationId, signal),
   ),
+  [BOT_API_PATHS.conversations]: typedRoute(
+    z.object({ botId: z.string() }),
+    async (rpc, { botId }, signal) => ({
+      conversations: await listBotConversations(rpc, botId, signal),
+    }),
+  ),
   [BOT_API_PATHS.list]: typedRoute(anyBody, (rpc, _body, signal) => listBots(rpc, signal)),
   [BOT_API_PATHS.create]: typedRoute(createBotRequestSchema, createBot),
   // The product always asks for its own version, so a spec that probes another one calls the RPC.
@@ -91,6 +99,13 @@ const BOT_ROUTES = {
     markBotReadRequestSchema,
     (rpc, { botId, conversationId, readSeq }, signal) =>
       markBotRead(rpc, botId, conversationId, readSeq, signal),
+  ),
+  [BOT_API_PATHS.startFresh]: typedRoute(
+    z.object({ botId: z.string(), conversationId: z.string() }),
+    async (rpc, { botId, conversationId }, signal) => {
+      await startCleanBotContext(rpc, botId, conversationId, signal);
+      return {};
+    },
   ),
   [BOT_API_PATHS.answerDecision]: typedRoute(answerDecisionCardRequestSchema, answerDecisionCard),
   [BOT_API_PATHS.replyDecision]: typedRoute(replyDecisionCardRequestSchema, replyDecisionCard),

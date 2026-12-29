@@ -8,6 +8,10 @@ import type {
   BotSummary,
   GetBotResponse,
 } from "../contract.ts";
+import {
+  upsertBotConversation,
+  type BotConversationSummary,
+} from "../contract/conversation-list-schemas.ts";
 
 /** What a client holds of one Bot conversation: its items in order and the turn that runs in it. */
 export interface BotConversationContent {
@@ -19,6 +23,11 @@ interface BotState {
   readonly bot: BotSummary | undefined;
   readonly routineConversations?: GetBotResponse["routineConversations"];
   readonly outsideConversations: GetBotResponse["outsideConversations"];
+  /**
+   * Main and the Side conversations in the order of the list, each with its own unread. Empty
+   * until a stream snapshot or `listBotConversations` brought them.
+   */
+  readonly conversationList: readonly BotConversationSummary[];
   readonly documents: readonly BotDocument[];
   readonly decisionCards: readonly BotDecisionCardView[];
   /** The Bot's Model readiness; absent until Host daemon reports it. */
@@ -96,6 +105,7 @@ export function initialBotConversationsState(initial?: GetBotResponse): BotConve
     return {
       bot: undefined,
       outsideConversations: [],
+      conversationList: [],
       documents: [],
       decisionCards: [],
       deleted: false,
@@ -106,6 +116,7 @@ export function initialBotConversationsState(initial?: GetBotResponse): BotConve
     bot: initial.bot,
     ...(initial.routineConversations && { routineConversations: initial.routineConversations }),
     outsideConversations: initial.outsideConversations,
+    conversationList: [],
     documents: initial.documents,
     decisionCards: initial.decisionCards,
     ...(initial.modelReadiness !== undefined && { modelReadiness: initial.modelReadiness }),
@@ -147,7 +158,11 @@ export function applyBotConversationEvent(
             activeTurn: turn,
           };
         }
-        return { ...initialBotConversationsState(snapshot), conversations };
+        return {
+          ...initialBotConversationsState(snapshot),
+          conversationList: snapshot.conversations,
+          conversations,
+        };
       }
       const matched = event.bots.find((item) => item.id === botId);
       if (!matched) return state;
@@ -177,6 +192,13 @@ export function applyBotConversationEvent(
         ...current,
         items: [...current.items, event.item].sort((a, b) => a.seq - b.seq),
       });
+    }
+    case "conversation_updated": {
+      if (event.botId !== botId) return state;
+      return {
+        ...state,
+        conversationList: upsertBotConversation(state.conversationList, event.conversation),
+      };
     }
     case "part_started": {
       if (event.botId !== botId) return state;

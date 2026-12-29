@@ -151,6 +151,7 @@ test("a private Routine shows the reply and its question with a scoped reply fie
         documents: [],
         decisionCards: [],
         activeTurns: [],
+        conversations: [],
       },
     });
     conversation.apply(said(scope.conversationId, 3, "The second one is merged."));

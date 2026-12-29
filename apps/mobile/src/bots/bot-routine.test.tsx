@@ -225,6 +225,7 @@ it("reads and replies in the original hit without sending a draft after reconnec
         documents: [],
         decisionCards: [],
         activeTurns: [],
+        conversations: [],
       },
     });
     conversation.apply(said("thread", "And today's changes"));

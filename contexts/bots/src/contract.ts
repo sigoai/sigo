@@ -278,6 +278,7 @@ export {
   type BotReadArchivePagePlaintext,
   type BotReadArchivePageRef,
   type BotReadSnapshotPlaintext,
+  type SideConversationWindow,
   type BotRuntimeTarget,
   type BotSnapshotKeyResponse,
   type BotStatus,
@@ -350,5 +351,16 @@ export {
   type FilePatch,
 } from "./contract/review-diff.ts";
 
+export {
+  BOT_CONVERSATION_TITLE_SOURCES,
+  botConversationListSchema,
+  botConversationSummarySchema,
+  listBotConversationsResponseSchema,
+  sortBotConversations,
+  upsertBotConversation,
+  type BotConversationSummary,
+  type BotConversationTitleSource,
+  type ListBotConversationsResponse,
+} from "./contract/conversation-list-schemas.ts";
 export type { MessageSource } from "./contract/message-source.ts";
 export { outsideMessages, type OutsideMessage } from "./contract/outside-messages.ts";

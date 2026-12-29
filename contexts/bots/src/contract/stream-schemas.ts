@@ -9,6 +9,10 @@ import {
 } from "./bot-summary-schemas.ts";
 import { botStreamSnapshotBotSchema, type BotStreamSnapshotBot } from "./bot-wire-schemas.ts";
 import {
+  botConversationSummarySchema,
+  type BotConversationSummary,
+} from "./conversation-list-schemas.ts";
+import {
   botConversationItemSchema,
   botDocumentSchema,
   type BotConversationItem,
@@ -54,6 +58,13 @@ export type BotStreamEvent =
       readonly revision: number;
       readonly botId: string;
       readonly item: BotConversationItem;
+    }
+  | {
+      /** What the list of the owner's conversations now shows of one of them. */
+      readonly kind: "conversation_updated";
+      readonly revision: number;
+      readonly botId: string;
+      readonly conversation: BotConversationSummary;
     }
   | (BotPartEventTarget & {
       readonly kind: "part_started";
@@ -140,6 +151,12 @@ export const botStreamEventSchema: z.ZodType<BotStreamEvent> = z.discriminatedUn
       (event) =>
         event.item.botId === event.botId && event.item.conversationId === event.conversationId,
     ),
+  z.object({
+    kind: z.literal("conversation_updated"),
+    revision: z.number().int().nonnegative(),
+    botId: botIdSchema,
+    conversation: botConversationSummarySchema,
+  }),
   z.object({
     kind: z.literal("part_started"),
     ...botPartEventTargetSchema,

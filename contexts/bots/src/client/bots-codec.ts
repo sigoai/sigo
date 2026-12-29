@@ -1,5 +1,6 @@
 import type {
   BotConversationItem as ProtoBotConversationItem,
+  BotConversationSummary as ProtoBotConversationSummary,
   BotDocument as ProtoBotDocument,
   BotSummary as ProtoBotSummary,
   AnswerDecisionCardResponse as ProtoAnswerDecisionCardResponse,
@@ -20,6 +21,7 @@ import type {
 import {
   answerDecisionCardResponseSchema,
   botConversationItemSchema,
+  botConversationSummarySchema,
   botDecisionCardViewSchema,
   botDocumentSchema,
   botModelReadinessSchema,
@@ -31,6 +33,7 @@ import {
   stopBotTurnResponseSchema,
   type AnswerDecisionCardResponse,
   type BotConversationItem,
+  type BotConversationSummary,
   type BotDocument,
   type BotStreamEvent,
   type BotSummary,
@@ -96,6 +99,23 @@ export function decodeBotSummary(proto: ProtoBotSummary): BotSummary {
       nonDelegable: rule.nonDelegable,
       ...(rule.pattern.length > 0 && { pattern: rule.pattern }),
     })),
+  });
+}
+
+export function decodeBotConversationSummary(
+  proto: ProtoBotConversationSummary,
+): BotConversationSummary {
+  return botConversationSummarySchema.parse({
+    id: proto.id,
+    scope: proto.scope,
+    title: proto.title,
+    titleSource: proto.titleSource || null,
+    lastMessagePreview: proto.lastMessagePreview,
+    lastMessageSeq: proto.lastMessageSeq,
+    readSeq: proto.readSeq,
+    unread: proto.unread,
+    lastActivityAt: proto.lastActivityAt,
+    archivedAt: proto.archivedAt ?? null,
   });
 }
 

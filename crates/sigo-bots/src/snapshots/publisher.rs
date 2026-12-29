@@ -109,6 +109,7 @@ enum Summary {
         read_seq: u32,
         webhook_verified: Option<bool>,
     },
+    Side(crate::records::BotConversationSummary),
 }
 
 impl Summary {
@@ -116,6 +117,7 @@ impl Summary {
         match self {
             Self::Outside(summary) => &summary.id,
             Self::Routine { id, .. } => id,
+            Self::Side(summary) => &summary.id,
         }
     }
 }
@@ -181,12 +183,23 @@ fn add_conversation_windows(
             },
         )?);
     }
+    drop(rows);
+    let side_from = windows.len();
+    for summary in crate::turns::store::owner_conversations_conn(conn, bot_id)? {
+        if summary.scope == crate::OwnerScope::Side {
+            windows.push(Window::new(conn, Summary::Side(summary))?);
+        }
+    }
     let save_windows = |snapshot: &mut Value, windows: &[Window]| -> Result<(), StoreError> {
-        let (outside, routine) = windows
+        let (rest, side) = windows
+            .split_at_checked(side_from)
+            .ok_or(rusqlite::Error::InvalidQuery)?;
+        let (outside, routine) = rest
             .split_at_checked(outside_count)
             .ok_or(rusqlite::Error::InvalidQuery)?;
         snapshot["outsideConversations"] = json!(outside);
         snapshot["routineConversations"] = json!(routine);
+        snapshot["sideConversations"] = json!(side);
         Ok(())
     };
     save_windows(snapshot, &windows)?;
@@ -843,10 +856,10 @@ mod tests {
         assert_eq!(res.hot_items[0]["seq"], 6);
         assert_eq!(res.hot_items[1]["seq"], 7);
         assert_eq!(res.archive_chunks.len(), 3);
-        assert_eq!(res.archive_chunks[0].page_id.as_str(), "v7-page-1-2");
+        assert_eq!(res.archive_chunks[0].page_id.as_str(), "v8-page-1-2");
         assert_eq!(res.archive_chunks[0].from_seq, 1);
         assert_eq!(res.archive_chunks[0].to_seq, 2);
-        assert_eq!(res.archive_chunks[1].page_id.as_str(), "v7-page-3-4");
-        assert_eq!(res.archive_chunks[2].page_id.as_str(), "v7-page-5-5");
+        assert_eq!(res.archive_chunks[1].page_id.as_str(), "v8-page-3-4");
+        assert_eq!(res.archive_chunks[2].page_id.as_str(), "v8-page-5-5");
     }
 }

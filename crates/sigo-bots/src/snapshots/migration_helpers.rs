@@ -352,6 +352,14 @@ fn import_bot_history(
         insert_context(tx, bot_id, id, &thread.context, seq, timestamp)?;
     }
 
+    for side in core.side_conversations.iter().flatten() {
+        let last_seq = side.restore(tx, bot_id)?;
+        for item in &side.items {
+            insert_history_item(tx, bot_id, &side.id, item, timestamp)?;
+        }
+        insert_context(tx, bot_id, &side.id, &side.context, last_seq, timestamp)?;
+    }
+
     for card in &core.decision_cards {
         let card_id = json_str(card, "id", "");
         let mut payload = card
