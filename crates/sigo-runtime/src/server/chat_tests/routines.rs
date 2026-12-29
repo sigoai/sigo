@@ -69,7 +69,20 @@ async fn telegram_receives_the_full_report_once_and_can_quote_it_after_a_move() 
         telegram.sent().await,
         [json!({"chat_id":9,"text":"Morning brief\n\nTwo changes.\nThe second change is ready."})]
     );
-    let bundle = runtime.check_migration(&bot).await;
+    // Telegram sees the request before it returns the message ID. A move
+    // carries confirmed deliveries, so wait for that ID in the export.
+    let bundle = tokio::time::timeout(PATIENCE, async {
+        loop {
+            let bundle = runtime.check_migration(&bot).await;
+            let exported = carried::open_bundle(&bundle);
+            if exported["extensions"]["accounts"][0]["reports"][0]["message"] == "1" {
+                return bundle;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the migration never included the confirmed report");
     runtime.stop().await;
     let destination = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
     let runtime = Runtime::start_on(
