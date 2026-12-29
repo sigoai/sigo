@@ -133,7 +133,7 @@ impl RoutinesServiceState {
         name: Option<String>,
     ) -> Result<Vec<crate::RecentReport>, DomainError> {
         self.store
-            .recent_reports(bot.clone(), name)
+            .recent_reports(bot.clone(), name, self.starter.get().cloned())
             .await
             .map_err(|err| RoutineError::from(err).into_domain_error())
     }

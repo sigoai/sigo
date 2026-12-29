@@ -245,9 +245,9 @@ Main reserves one Bot turn slot. Routine and Outside conversations share the oth
 
 A turn waiting for an owner decision releases its slot. Admission of a newer Schedule or Condition hit supersedes earlier unanswered cards for that Routine and ends the corresponding first turns. Webhook cards remain independent. Each Routine keeps its latest 100 hits and conversations plus those with a pending decision or an owner reply. Deleting the Routine removes the retained conversations too (P1, P2).
 
-The `routines` context owns each Routine hit, its operation ID, due time, instructions and report. It reserves the first turn and conversation IDs in the same transaction that advances the schedule. A repeated wake for the same scheduled time finds the existing operation. After downtime, Sigo advances from the current time and tells the Bot when the hit was originally due.
+The `routines` context owns each Routine hit, its operation ID, due time, instructions and report preview. It reserves the first turn and conversation IDs in the same transaction that advances the schedule. A repeated wake for the same scheduled time finds the existing operation. After downtime, Sigo advances from the current time and tells the Bot when the hit was originally due.
 
-The Runtime implements `RoutineTurnPort` by calling `bots`, which owns the private Routine conversation and its turns. The first turn uses the Bot model. The transaction that ends this turn records the final reply as the report and evaluates push suppression. A report marks the Bot unread without creating a decision. See [ADR-0122](./adr/0122-routine-conversations.md) (P2, P4).
+The Runtime implements `RoutineTurnPort` by calling `bots`, which owns the private Routine conversation and its turns. The first turn uses the Bot model. The transaction that ends this turn stores the full report as the final assistant message, saves its first line (up to 160 characters) on the hit and evaluates push suppression. Main reads reports through the same port, keyed by Bot, conversation and first turn so owner replies cannot replace the report. A report marks the Bot unread without creating a decision. See [ADR-0122](./adr/0122-routine-conversations.md) (P2, P4).
 
 ## 4. Consistency boundaries
 

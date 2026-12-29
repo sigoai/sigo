@@ -33,6 +33,10 @@ pub struct MovedHit {
 }
 
 impl MovedHit {
+    pub fn matches_report(&self, text: &str) -> bool {
+        self.report.as_ref() == Some(&crate::store::report_preview(text))
+    }
+
     pub fn read_all(conn: &Connection, bot: &BotId) -> Result<Vec<Self>, StoreError> {
         let mut stmt = conn.prepare("SELECT id, operation_id, routine_id, bot_id, turn_id, conversation_id,
             name, instructions, trigger_kind, trigger_summary, trigger_input, manual, scheduled_for, created_at,

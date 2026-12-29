@@ -160,9 +160,15 @@ pub(super) fn validate(
                 first["kind"] == "user_message" && first["turnId"] == hit.turn_id.as_str()
             })
             || hit.status == "reported"
-                && !thread.items.iter().any(|item| {
-                    item["kind"] == "assistant_message" && item["turnId"] == hit.turn_id.as_str()
-                })
+                && !thread
+                    .items
+                    .iter()
+                    .rfind(|item| {
+                        item["kind"] == "assistant_message"
+                            && item["turnId"] == hit.turn_id.as_str()
+                    })
+                    .and_then(|item| item["parts"][0]["text"].as_str())
+                    .is_some_and(|text| hit.matches_report(text))
         {
             return Err(MigrationError::BundleMismatch);
         }

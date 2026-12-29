@@ -47,6 +47,15 @@ pub struct WebhookCall {
 pub trait RoutineTurnPort: Send + Sync {
     /// Called on the SQLite writer before committing a new hit.
     fn require_recovery(&self) -> std::io::Result<()>;
+    /// Read the original assistant item in the same snapshot as the reported hit.
+    fn report_text(
+        &self,
+        db: &rusqlite::Connection,
+        bot: &BotId,
+        conversation: &sigo_types::id::ConversationId,
+        turn: &sigo_types::id::TurnId,
+    ) -> Result<String, sigo_store::StoreError>;
+
     fn awaits_decision(
         &self,
         db: &rusqlite::Connection,

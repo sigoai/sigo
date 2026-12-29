@@ -23,6 +23,24 @@ pub(super) fn parked_decision(
 }
 
 impl super::TurnStore {
+    /// A transferred transcript retains the item and its turn ID even without a live turn.
+    pub fn routine_report(
+        db: &rusqlite::Connection,
+        bot: &BotId,
+        conversation: &sigo_types::id::ConversationId,
+        turn: &TurnId,
+    ) -> Result<String, StoreError> {
+        Ok(db.query_row(
+            "SELECT json_extract(i.payload_json, '$.parts[0].text')
+             FROM bot_conversation_items i JOIN bot_conversations c ON c.id = i.conversation_id
+             WHERE c.scope = 'routine' AND c.bot_id = ?1 AND i.bot_id = ?1
+               AND i.conversation_id = ?2 AND i.turn_id = ?3 AND i.kind = 'assistant_message'
+             ORDER BY i.seq DESC LIMIT 1",
+            params![bot.as_str(), conversation.as_str(), turn.as_str()],
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn awaits_decision(
         db: &rusqlite::Connection,
         bot: &BotId,

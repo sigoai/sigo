@@ -35,6 +35,13 @@ use rows::{
     query_condition_state, query_routine_by_id, query_webhook_endpoint, upsert_webhook_tx,
 };
 
+pub(crate) fn report_preview(text: &str) -> String {
+    text.chars()
+        .take(160)
+        .take_while(|c| !matches!(c, '\r' | '\n' | '\0'))
+        .collect()
+}
+
 /// Called in the Bots transaction that appends the final reply. A later reply
 /// in the same conversation cannot replace the first turn's report.
 pub fn report_turn_tx(
@@ -53,7 +60,7 @@ pub fn report_turn_tx(
            WHEN EXISTS (SELECT 1 FROM routine_routines r WHERE r.id = h.routine_id AND cooldown_ms > 0 AND ?2 - last_notified_at < cooldown_ms) THEN 'cooldown'
          END
          WHERE turn_id = ?3 AND bot_id = ?4 AND status IN ('working','waiting')",
-        params![text, at, turn.as_str(), bot.as_str(), tainted],
+        params![text.map(report_preview), at, turn.as_str(), bot.as_str(), tainted],
     )?;
     if changed == 1 {
         tx.execute("UPDATE routine_routines SET consecutive_failures = 0,
@@ -333,6 +340,16 @@ const ROUTINES_MIGRATIONS: &[Migration] = &[
         version: 8,
         name: "webhook_authority",
         sql: include_str!("webhook_authority.sql"),
+    },
+    Migration {
+        version: 9,
+        name: "report_preview",
+        sql: "
+            UPDATE routine_hits SET report = substr(report, 1,
+                min(160, instr(report || char(10), char(10)) - 1,
+                         instr(report || char(13), char(13)) - 1))
+            WHERE status = 'reported';
+        ",
     },
 ];
 

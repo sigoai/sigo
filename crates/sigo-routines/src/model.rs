@@ -209,8 +209,12 @@ pub enum HitState {
     WaitingForDecision,
     Superseded,
     NothingToReport,
+    /// First-line preview for hit lists and notifications. Bots owns the full reply.
     Reported(String),
-    Failed { reason: String, next_step: String },
+    Failed {
+        reason: String,
+        next_step: String,
+    },
 }
 
 pub(crate) struct CreateRoutine {

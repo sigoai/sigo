@@ -1651,6 +1651,10 @@ async fn a_move_preserves_the_private_hit_and_publishes_a_bounded_offline_window
         ("/core/routineHits/0/hit/routineId", json!("rtn_other")),
         ("/core/routineHits/0/hit/turnId", json!("turn_b")),
         (
+            "/core/routineHits/0/hit/report",
+            json!("All clear\nDetails"),
+        ),
+        (
             "/core/routineHits/0/conversation/webhookVerified",
             json!(true),
         ),
@@ -1701,6 +1705,22 @@ async fn a_move_preserves_the_private_hit_and_publishes_a_bounded_offline_window
     assert_eq!(window["items"][0]["parts"][0]["text"], "All clear\nDetails");
     assert_eq!(window["items"][1]["turnId"], "turn_b");
     assert!(!snapshot["items"].to_string().contains("All clear"));
+
+    let db = Connection::open(target.dir.join("bots.sqlite")).unwrap();
+    let conversation = thread.parse().unwrap();
+    let turn = "turn_a".parse().unwrap();
+    assert_eq!(
+        crate::TurnStore::routine_report(&db, &bot, &conversation, &turn).unwrap(),
+        "All clear\nDetails"
+    );
+    assert!(
+        crate::TurnStore::routine_report(&db, &bot, &conversation, &"turn_b".parse().unwrap())
+            .is_err()
+    );
+    assert!(
+        crate::TurnStore::routine_report(&db, &"bot_other".parse().unwrap(), &conversation, &turn)
+            .is_err()
+    );
 }
 
 #[tokio::test]

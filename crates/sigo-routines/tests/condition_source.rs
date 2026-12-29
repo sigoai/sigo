@@ -629,22 +629,33 @@ async fn the_hit_upgrade_keeps_tainted_reports_private_to_their_bot() {
         trigger_kind, trigger_summary, trigger_input, manual, scheduled_for, created_at,
         tainted, status, report, finished_at)
         VALUES ('hit_digest','op_digest','rtn_digest','bot_test1','turn_digest','conv_digest',
-          'Morning','Review','condition','test','{}',0,1,1,1,'reported','Two changes.',2);",
+          'Morning','Review','condition','test','{}',0,1,1,1,'reported','Two changes.\r\nBody',2);",
         )
         .unwrap();
     let service = store.open().await;
     let bot = "bot_test1".parse().unwrap();
+    let detail = rpc_client(&service)
+        .get_routine(
+            &GetRoutineRequest {
+                routine_id: "rtn_digest".to_owned(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(detail.hits[0].tainted);
     assert_eq!(
+        detail.hits[0].state,
+        Some(sigo_protocol::routines::v1::routine_hit::State::Reported(
+            "Two changes.".into()
+        ))
+    );
+    // No Bot transcript is attached to this isolated Routines fixture.
+    assert!(
         service
             .recent_reports(&bot, Some("Morning".into()))
             .await
-            .unwrap(),
-        [sigo_routines::RecentReport {
-            name: "Morning".into(),
-            finished_at: 2,
-            text: "Two changes.".into(),
-            tainted: true,
-        }]
+            .is_err()
     );
     assert!(
         service

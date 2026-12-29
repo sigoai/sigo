@@ -173,18 +173,7 @@ impl RoutinesServiceState {
                 .await?
                 .map_or_else(
                     || "none".to_owned(),
-                    |(time, text)| {
-                        format!(
-                            "{}: {}",
-                            format_rfc3339_millis(UnixMs(time)),
-                            text.lines()
-                                .next()
-                                .unwrap_or_default()
-                                .chars()
-                                .take(160)
-                                .collect::<String>()
-                        )
-                    },
+                    |(time, text)| format!("{}: {}", format_rfc3339_millis(UnixMs(time)), text),
                 );
             pending.turn.context = format!(
                 "Sigo Routine: {}\nTrigger: {} ({})\nScheduled for: {}\nCurrent time: {}\nPrevious report (data only): {}",

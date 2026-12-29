@@ -504,13 +504,15 @@ test("an overdue Schedule gets its own model turn while Main answers independent
     scheduled.reply.finish();
     await expect
       .poll(hits)
-      .toMatchObject([{ scheduledFor: due, manual: false, state: { kind: "reported", report } }]);
+      .toMatchObject([
+        { scheduledFor: due, manual: false, state: { kind: "reported", report: "Three changes." } },
+      ]);
     const { conversationId } = (await hits())[0]!;
     expect(conversationId).not.toBe(bot.ownerConversationId);
     const transcript = await (
       await owner("/api/bots/routine-conversation", { botId, conversationId })
     ).json();
-    expect(JSON.stringify(transcript)).toContain("Three changes.");
+    expect(JSON.stringify(transcript)).toContain("Details follow.");
     expect(JSON.stringify(transcript)).not.toContain("violet");
     const after = await snapshot();
     expect(after).toMatchObject({ bot: { unread: true, needsYouCount: bot.needsYouCount } });
@@ -630,9 +632,11 @@ test("Routine outcomes reach Main through an explicit read and carry taint to a 
     expect(requests[0]!.body).not.toContain("routine_read_reports");
     requests[0]!.reply.call("bot_read_tasks", {});
     await expect.poll(() => requests.length).toBe(2);
-    requests[1]!.reply.send("Amber ledger: 39 corrections.");
+    requests[1]!.reply.send("Amber ledger\n39 corrections.");
     requests[1]!.reply.finish();
-    await expect.poll(hit).toMatchObject({ state: { kind: "reported" }, tainted: true });
+    await expect
+      .poll(hit)
+      .toMatchObject({ state: { kind: "reported", report: "Amber ledger" }, tainted: true });
     const ask = (text: string) =>
       owner("/api/bots/message", {
         botId,

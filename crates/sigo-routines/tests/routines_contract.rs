@@ -746,16 +746,9 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
             .pushable_reports,
         []
     );
+    let report = format!("{}\nBody", "界".repeat(161));
     let tx = connection.transaction().unwrap();
-    sigo_routines::report_turn_tx(
-        &tx,
-        &bot,
-        &id,
-        Some("Committed reply"),
-        false,
-        clock.now().0,
-    )
-    .unwrap();
+    sigo_routines::report_turn_tx(&tx, &bot, &id, Some(&report), false, clock.now().0).unwrap();
     sigo_routines::report_turn_tx(&tx, &bot, &id, Some("Duplicate"), false, clock.now().0).unwrap();
     tx.commit().unwrap();
     let reports = restarted
@@ -763,7 +756,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         .await
         .pushable_reports;
     assert_eq!(reports.len(), 1);
-    assert_eq!(reports[0].report, "Committed reply");
+    assert_eq!(reports[0].report, "界".repeat(160));
     assert_eq!(reports[0].turn_id, id);
     for index in 0..7 {
         clock.set(UnixMs(
@@ -1248,6 +1241,16 @@ struct FakeStarter(
 );
 
 impl sigo_routines::RoutineTurnPort for FakeStarter {
+    fn report_text(
+        &self,
+        _db: &rusqlite::Connection,
+        _bot: &BotId,
+        _conversation: &sigo_types::id::ConversationId,
+        _turn: &sigo_types::id::TurnId,
+    ) -> Result<String, sigo_store::StoreError> {
+        unreachable!("no Bot transcript in this fixture")
+    }
+
     fn awaits_decision(
         &self,
         _db: &rusqlite::Connection,
@@ -1422,6 +1425,16 @@ struct ScriptedTurns {
 }
 
 impl sigo_routines::RoutineTurnPort for ScriptedTurns {
+    fn report_text(
+        &self,
+        _db: &rusqlite::Connection,
+        _bot: &BotId,
+        _conversation: &sigo_types::id::ConversationId,
+        _turn: &sigo_types::id::TurnId,
+    ) -> Result<String, sigo_store::StoreError> {
+        unreachable!("no Bot transcript in this fixture")
+    }
+
     fn awaits_decision(
         &self,
         _db: &rusqlite::Connection,

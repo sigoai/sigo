@@ -559,24 +559,36 @@ impl RoutineStore {
         &self,
         bot: BotId,
         name: Option<String>,
+        starter: Option<std::sync::Arc<dyn crate::RoutineTurnPort>>,
     ) -> Result<Vec<crate::RecentReport>, StoreError> {
         self.sqlite
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
-                    "SELECT name, finished_at, substr(report,1,8192), tainted
+                    "SELECT name, finished_at, conversation_id, turn_id, tainted
                 FROM routine_hits WHERE bot_id = ?1 AND status = 'reported'
                   AND (?2 IS NULL OR name = ?2 COLLATE NOCASE)
                 ORDER BY finished_at DESC, rowid DESC LIMIT 10",
                 )?;
-                let reports = stmt.query_map(params![bot.as_str(), name], |row| {
-                    Ok(crate::RecentReport {
+                let mut rows = stmt.query(params![bot.as_str(), name])?;
+                let mut reports = Vec::new();
+                while let Some(row) = rows.next()? {
+                    let port = starter
+                        .as_ref()
+                        .ok_or_else(|| std::io::Error::other("Routine transcript unavailable"))?;
+                    let text = port.report_text(
+                        conn,
+                        &bot,
+                        &sigo_store::row_id(row, 2)?,
+                        &sigo_store::row_id(row, 3)?,
+                    )?;
+                    reports.push(crate::RecentReport {
                         name: row.get(0)?,
                         finished_at: row.get(1)?,
-                        text: row.get(2)?,
-                        tainted: row.get(3)?,
-                    })
-                })?;
-                Ok(reports.collect::<Result<_, _>>()?)
+                        text: text.chars().take(8192).collect(),
+                        tainted: row.get(4)?,
+                    });
+                }
+                Ok(reports)
             })
             .await
     }

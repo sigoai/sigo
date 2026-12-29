@@ -244,6 +244,16 @@ pub(crate) struct RoutineStarter {
 }
 
 impl sigo_routines::RoutineTurnPort for RoutineStarter {
+    fn report_text(
+        &self,
+        db: &rusqlite::Connection,
+        bot: &BotId,
+        conversation: &sigo_types::id::ConversationId,
+        turn: &TurnId,
+    ) -> Result<String, StoreError> {
+        sigo_bots::TurnStore::routine_report(db, bot, conversation, turn)
+    }
+
     fn awaits_decision(
         &self,
         db: &rusqlite::Connection,
