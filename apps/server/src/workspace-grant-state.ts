@@ -94,7 +94,7 @@ export async function readGrants(binding: D1Database, id: string) {
   };
 }
 
-const beforeSchema = z.object({
+export const beforeSchema = z.object({
   key: z.string(),
   owner: z.string(),
   version: z.int(),

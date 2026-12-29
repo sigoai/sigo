@@ -64,3 +64,61 @@ export function assertVerifiedRoster(
   )
     throw new WorkspaceStoreError("NOT_FOUND", "Workspace roster differs from current grants.");
 }
+
+// No old roster or initialization hooks on an imported candidate. A retry after a
+// lost RPC reply must still validate the mirror and finish the assignment sweep.
+export async function installCandidateRoster(
+  kernel: WorkspaceStoreKernel,
+  store: SqliteStore,
+  db: D1Database,
+  snapshot: WorkspaceRosterSnapshot,
+) {
+  if (kernel.getRosterVersion() === 0) {
+    if (store.all("SELECT 1 FROM ws_roster LIMIT 1").length)
+      throw new Error("Historical candidate roster");
+    const profiles = await readAccountProfiles(
+      openDatabase(db),
+      snapshot.members.map((m) => m.accountId),
+    );
+    const names = new Map(profiles.map((p) => [p.id, p.name]));
+    if (names.size !== snapshot.members.length) throw new Error("Missing candidate accounts");
+    await kernel.applyRosterSnapshot(
+      {
+        ...snapshot,
+        members: snapshot.members.map((m) => ({ ...m, name: names.get(m.accountId) })),
+      },
+      { init: false },
+    );
+  }
+  assertVerifiedRoster(kernel, store, snapshot);
+  store.transaction((tx) => {
+    tx.run(`UPDATE tasks SET assignee=NULL WHERE assignee IS NOT NULL AND
+ (json_extract(assignee,'$.kind') IS NOT 'member' OR NOT EXISTS
+ (SELECT 1 FROM ws_roster WHERE account_id=json_extract(tasks.assignee,'$.accountId') AND role IN ('owner','member')))`);
+    tx.run(
+      "UPDATE projects SET lead_account_id=NULL WHERE lead_account_id NOT IN (SELECT account_id FROM ws_roster WHERE role IN ('owner','member'))",
+    );
+    tx.run(
+      "DELETE FROM comment_followers WHERE account_id NOT IN (SELECT account_id FROM ws_roster)",
+    );
+    tx.run(
+      "DELETE FROM comment_update_items WHERE account_id NOT IN (SELECT account_id FROM ws_roster)",
+    );
+  });
+}
+
+export async function verifiedCandidate(
+  ctx: DurableObjectState,
+  operationId: string,
+  digest: string,
+  id: string,
+) {
+  const marker = await ctx.storage.get<{ operationId: string; digest: string }>(
+    "verified-candidate",
+  );
+  return (
+    marker?.operationId === operationId &&
+    marker.digest === digest &&
+    ctx.id.name?.startsWith(id + "~")
+  );
+}
