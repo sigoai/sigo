@@ -395,7 +395,7 @@ impl TurnEngine {
     pub(super) async fn require_ready_model(
         &self,
         bot_id: &BotId,
-        bot: &BotSummary,
+        name: &str,
     ) -> Result<(), ModelNotReady> {
         let Some(ref ma) = self.ports.model_access else {
             return Ok(());
@@ -417,7 +417,7 @@ impl TurnEngine {
             return Ok(());
         }
         Err(ModelNotReady {
-            name: bot.name.clone(),
+            name: name.to_owned(),
             readiness: Box::new(readiness),
         })
     }

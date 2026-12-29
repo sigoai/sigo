@@ -129,7 +129,7 @@ impl IntoDomainError for TurnContextError {
 
 /// A turn command rejected before it could complete.
 #[derive(Debug, Error)]
-enum TurnCommandError {
+pub(crate) enum TurnCommandError {
     #[error("Bot not found.")]
     BotNotFound,
     #[error("Invalid AnswerDecisionCardRequest.")]

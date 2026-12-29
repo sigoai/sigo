@@ -64,17 +64,24 @@ impl BotsServiceState {
             agent_driver: String::new(),
             imports: None,
         };
-        let (bot, _) = self.make(draft).await.map_err(trailer)?;
+        let bot = self.prepare(draft).await.map_err(trailer)?;
+        let id = bot.id.clone();
         if let Some(models) = &self.core.model_access {
-            models.assign_first_bot_model(&bot.id).await;
+            models.assign_first_bot_model(&id).await;
         }
-        let sent = self.send_to(&bot.id, text, &operation).await;
-        if sent.is_err()
-            && let Err(error) = self.delete(&bot.id).await
-        {
-            tracing::warn!(bot_id = %bot.id, %error, "A first Bot without a message stays");
+        match self.turns.submit_first_message(bot, operation, text).await {
+            Ok(sent) => Ok(SendFirstBotMessageResponse {
+                bot: Some(sent.bot.into()),
+                turn_id: sent.turn_id.into_inner(),
+                user_item: Some(sent.user_item.into()),
+            }),
+            Err(error) => {
+                let _ = self.core.files.delete_bot_files(&id).await;
+                // Open clients show the first Bot as it is now.
+                self.core.emit_bots_updated().await;
+                Err(error.into_domain_error().into())
+            }
         }
-        sent
     }
 
     async fn send_to(

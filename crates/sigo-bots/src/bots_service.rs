@@ -254,11 +254,8 @@ impl BotsServiceState {
         })
     }
 
-    /// Makes a Bot without a model and without telling the clients.
-    pub(crate) async fn make(
-        &self,
-        req: BotDraft,
-    ) -> Result<(BotSummary, Vec<BotConversationItem>), BotError> {
+    /// Checks a new Bot and writes its documents. It exists once the record is stored.
+    pub(crate) async fn prepare(&self, req: BotDraft) -> Result<InsertBotRecord, BotError> {
         let name = req.name.trim();
         let name_len = name.chars().count();
         if name_len == 0 || name_len > MAX_BOT_NAME_CHARS {
@@ -344,7 +341,7 @@ impl BotsServiceState {
         let created_notice_text =
             format_bot_created_notice(runtime, self.core.environment_name.as_deref());
 
-        let record = InsertBotRecord {
+        Ok(InsertBotRecord {
             id: bot_id.clone(),
             environment_id: self.core.environment_id.clone(),
             name: name.to_owned(),
@@ -362,8 +359,16 @@ impl BotsServiceState {
             opening_turn_id: format!("turn_{}", short_hex_12()).parse()?,
             opening_text,
             opening_preview,
-        };
+        })
+    }
 
+    /// Makes a Bot without a model and without telling the clients.
+    async fn make(
+        &self,
+        req: BotDraft,
+    ) -> Result<(BotSummary, Vec<BotConversationItem>), BotError> {
+        let record = self.prepare(req).await?;
+        let bot_id = record.id.clone();
         let (bot, items) = match self.core.bot_store.insert_bot_with_opening(record).await {
             Ok(pair) => pair,
             Err(err) => {
