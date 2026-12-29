@@ -46,7 +46,7 @@ None.
 | `text`        | `compose.value`                     |                                                                                                                                                                     |
 | `part`        | -                                   | The field and the settings row are components of their own: `ChatField` and `ChatSettingsRow`                                                                       |
 | `ticked`      | `answers.ticked`                    | `Send 2`                                                                                                                                                            |
-| `attached`    | —                                   | Only a Bot: images or files stand above the field ([BotAttachments](../../../../docs/design-system/components/BotAttachments.spec.md)), so Send works without words |
+| `attached`    | -                                   | Only a Bot: images or files stand above the field ([BotAttachments](../../../../docs/design-system/components/BotAttachments.spec.md)), so Send works without words |
 | `limit`       | `status.limits`                     | `ChatLimits`                                                                                                                                                        |
 | `textSize`    | -                                   | Desktop has no text size for Chat                                                                                                                                   |
 
