@@ -20,7 +20,9 @@ use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_coding_plans::StoredModelFacts;
-use sigo_model_access::{ModelReadiness, ModelTargetError, ResolvedModelTarget};
+use sigo_model_access::{
+    ModelReadiness, ModelReadinessState, ModelTargetError, ResolvedModelTarget,
+};
 use sigo_protocol::bots::v1::{BotsServiceClient, BotsServiceServer};
 use sigo_protocol::tasks::v1::{TasksServiceClient, TasksServiceServer};
 use sigo_rpc::{
@@ -354,7 +356,7 @@ impl ModelAccessPort for CliModelAccess {
     fn first_bot_model(&self) -> BoxFuture<'_, Option<ModelReadiness>> {
         Box::pin(async {
             Some(ModelReadiness {
-                state: "ready".to_owned(),
+                state: ModelReadinessState::Ready,
                 ..Default::default()
             })
         })
@@ -371,13 +373,13 @@ impl ModelAccessPort for CliModelAccess {
     fn model_readiness<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ModelReadiness> {
         // As after a sign-out: what a test takes away is not there.
         let state = if self.executable.exists() {
-            "ready"
+            ModelReadinessState::Ready
         } else {
-            "needs_attention"
+            ModelReadinessState::NotFound
         };
         Box::pin(async move {
             ModelReadiness {
-                state: state.to_owned(),
+                state,
                 ..Default::default()
             }
         })
@@ -481,7 +483,7 @@ impl ModelAccessPort for HttpModelAccess {
     fn first_bot_model(&self) -> BoxFuture<'_, Option<ModelReadiness>> {
         Box::pin(async {
             Some(ModelReadiness {
-                state: "ready".to_owned(),
+                state: ModelReadinessState::Ready,
                 ..Default::default()
             })
         })
@@ -498,7 +500,7 @@ impl ModelAccessPort for HttpModelAccess {
     fn model_readiness<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ModelReadiness> {
         Box::pin(async move {
             ModelReadiness {
-                state: "ready".to_owned(),
+                state: ModelReadinessState::Ready,
                 ..Default::default()
             }
         })

@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crate::catalog::DetectedCliAgent;
 use crate::store::QuotaWindowState;
 use serde::{Deserialize, Serialize};
-pub use sigo_coding_plans::{ModelReadiness, ModelReadinessFix};
+pub use sigo_coding_plans::{ModelReadiness, ModelReadinessFix, ModelReadinessState};
 use sigo_coding_plans::{coding_plan_fix, plan_problem};
 
 use super::catalog::{
@@ -46,7 +46,7 @@ fn resolve_slot_error(
     discovery: &[DetectedCliAgent],
     credentials: &[StoredCredential],
     exhausted_subscriptions: &HashSet<String>,
-) -> Option<&'static str> {
+) -> Option<ModelReadinessState> {
     match target.mode.as_str() {
         "byok_api" | "custom_https" => {
             let credential = if target.credential_id.is_none() {
@@ -59,11 +59,11 @@ fn resolve_slot_error(
                     .find(|c| Some(&c.id) == target.credential_id.as_ref())
             };
             let Some(cred) = credential else {
-                return Some("credential_rejected");
+                return Some(ModelReadinessState::CredentialRejected);
             };
             match cred.status.as_str() {
-                "out_of_credit" => Some("limit_reached"),
-                "invalid_key" => Some("credential_rejected"),
+                "out_of_credit" => Some(ModelReadinessState::LimitReached),
+                "invalid_key" => Some(ModelReadinessState::CredentialRejected),
                 _ => None,
             }
         }
@@ -72,25 +72,27 @@ fn resolve_slot_error(
             let limited = exhausted_subscriptions.contains(&subscription_key_for_cli(cli_kind));
             plan_problem(cli_kind, discovery, limited)
         }
-        _ => Some("no_model"),
+        _ => Some(ModelReadinessState::NoModel),
     }
 }
 
 fn fix_for(
-    state: &str,
+    state: ModelReadinessState,
     target: &StoredSlotTarget,
     quota_windows: &[QuotaWindowState],
     credentials: &[StoredCredential],
 ) -> Option<ModelReadinessFix> {
-    if state == "ready" {
+    if state == ModelReadinessState::Ready {
         return None;
     }
-    if state == "credential_rejected" {
+    if state == ModelReadinessState::CredentialRejected {
         return Some(ModelReadinessFix::ReplaceKey {
             credential_id: target.credential_id.clone(),
         });
     }
-    if state == "limit_reached" && (target.mode == "byok_api" || target.mode == "custom_https") {
+    if state == ModelReadinessState::LimitReached
+        && (target.mode == "byok_api" || target.mode == "custom_https")
+    {
         let credential = if target.credential_id.is_none() {
             credentials
                 .iter()
@@ -114,7 +116,7 @@ fn fix_for(
                 .to_owned(),
         });
     }
-    if target.mode != "subscription_cli" || state == "no_model" {
+    if target.mode != "subscription_cli" || state == ModelReadinessState::NoModel {
         return Some(ModelReadinessFix::OpenModelSettings);
     }
     let coding_plan = target.cli_kind.as_deref().unwrap_or("claude-code");
@@ -136,7 +138,7 @@ pub(crate) fn bot_model_readiness(
     let checked_at = checked_at_of(discovery);
     let Some(target) = selection else {
         return ModelReadiness {
-            state: "no_model".to_owned(),
+            state: ModelReadinessState::NoModel,
             coding_plan: String::new(),
             credential_id: None,
             fix: Some(ModelReadinessFix::OpenModelSettings),
@@ -150,7 +152,8 @@ pub(crate) fn bot_model_readiness(
         .map(|w| w.subscription_key.clone())
         .collect();
 
-    let state = resolve_slot_error(target, discovery, credentials, &exhausted).unwrap_or("ready");
+    let state = resolve_slot_error(target, discovery, credentials, &exhausted)
+        .unwrap_or(ModelReadinessState::Ready);
 
     let coding_plan = if target.mode == "subscription_cli" {
         target
@@ -167,7 +170,7 @@ pub(crate) fn bot_model_readiness(
     };
 
     ModelReadiness {
-        state: state.to_owned(),
+        state,
         coding_plan,
         credential_id,
         fix: fix_for(state, target, quota_windows, credentials),

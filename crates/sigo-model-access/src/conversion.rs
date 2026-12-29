@@ -111,7 +111,7 @@ pub(crate) fn detected_agent_to_wire(value: DetectedCliAgent) -> wire::DetectedC
 
 pub(crate) fn readiness_to_wire(value: ModelReadiness) -> wire::ModelReadiness {
     wire::ModelReadiness {
-        state: value.state,
+        state: value.state.as_str().to_owned(),
         coding_plan: value.coding_plan,
         credential_id: value
             .credential_id

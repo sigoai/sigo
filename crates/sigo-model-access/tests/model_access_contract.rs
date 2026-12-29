@@ -358,7 +358,7 @@ async fn overview_slots_quota_and_activity_ports_follow_fake_clock() {
         .state
         .model_readiness(&BotId::from_static("bot_alpha"))
         .await;
-    assert_eq!(readiness.state, "not_found");
+    assert_eq!(readiness.state.as_str(), "not_found");
     let resolved = fixture
         .state
         .resolve_model_target(&BotId::from_static("bot_alpha"))

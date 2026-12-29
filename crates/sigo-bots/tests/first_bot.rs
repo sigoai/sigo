@@ -11,7 +11,9 @@ use common::{FakeActivity, HttpModelAccess, SavedSocket, clock, open_state_with_
 use serde_json::{Value, json};
 use sigo_bots::{BOT_CONVERSATION_PROTOCOL_VERSION, BotsServiceState, ModelAccessPort};
 use sigo_coding_plans::StoredModelFacts;
-use sigo_model_access::{ModelReadiness, ModelReadinessFix, ModelTargetError, ResolvedModelTarget};
+use sigo_model_access::{
+    ModelReadiness, ModelReadinessFix, ModelReadinessState, ModelTargetError, ResolvedModelTarget,
+};
 use sigo_protocol::bots::v1::{
     BotsServiceClient, DeleteBotRequest, GetBotRequest, ListBotsRequest, ListBotsResponse,
     SendFirstBotMessageRequest, SendFirstBotMessageResponse, StreamBotsRequest,
@@ -40,7 +42,7 @@ struct Models {
 
 fn no_model() -> ModelReadiness {
     ModelReadiness {
-        state: "no_model".to_owned(),
+        state: ModelReadinessState::NoModel,
         fix: Some(ModelReadinessFix::OpenModelSettings),
         ..Default::default()
     }
@@ -49,7 +51,7 @@ fn no_model() -> ModelReadiness {
 fn readiness(ready: bool) -> ModelReadiness {
     if ready {
         ModelReadiness {
-            state: "ready".to_owned(),
+            state: ModelReadinessState::Ready,
             ..Default::default()
         }
     } else {
