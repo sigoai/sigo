@@ -4,8 +4,8 @@ use super::*;
 use std::sync::Mutex;
 
 /// Kim, who writes most messages, Bob, and Lee.
-const KIM: i64 = 7;
-const BOB: i64 = 8;
+pub(super) const KIM: i64 = 7;
+pub(super) const BOB: i64 = 8;
 const LEE: i64 = 6;
 
 /// A model that answers each request as the test says, and keeps them.
@@ -16,7 +16,14 @@ pub(super) struct Brain {
 }
 
 impl Brain {
-    pub(super) async fn start(mut script: impl FnMut(&Value) -> Value + Send + 'static) -> Self {
+    pub(super) async fn start(script: impl FnMut(&Value) -> Value + Send + 'static) -> Self {
+        Self::with_sight(false, script).await
+    }
+
+    async fn with_sight(
+        sees_images: bool,
+        mut script: impl FnMut(&Value) -> Value + Send + 'static,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base_url = format!("http://{}", listener.local_addr().unwrap());
         let requests = Arc::new(Mutex::new(Vec::new()));
@@ -31,7 +38,7 @@ impl Brain {
         });
         Self {
             model: Arc::new(HttpModelAccess {
-                sees_images: false,
+                sees_images,
                 protocol: "openai-completions",
                 base_url,
             }),
@@ -42,20 +49,26 @@ impl Brain {
 
     /// Answers a mention at once. Any other turn ends as the newest message asks for.
     pub(super) async fn obedient() -> Self {
-        Self::start(|request| {
-            if !is_undecided(request) {
-                return says("Hello from Ada.");
-            }
-            let newest = newest_message(request);
-            if newest.contains("not for you") {
-                decides(&json!({"outcome": "no_reply"}))
-            } else if newest.contains("forget the tool") {
-                says("A stray thought.")
-            } else {
-                decides(&json!({"outcome": "reply"}))
-            }
-        })
-        .await
+        Self::with_sight(false, Self::obey).await
+    }
+
+    /// The same, and it sees images.
+    pub(super) async fn seeing() -> Self {
+        Self::with_sight(true, Self::obey).await
+    }
+
+    fn obey(request: &Value) -> Value {
+        if !is_undecided(request) {
+            return says("Hello from Ada.");
+        }
+        let newest = newest_message(request);
+        if newest.contains("not for you") {
+            decides(&json!({"outcome": "no_reply"}))
+        } else if newest.contains("forget the tool") {
+            says("A stray thought.")
+        } else {
+            decides(&json!({"outcome": "reply"}))
+        }
     }
 
     pub(super) fn requests(&self) -> Vec<Value> {
@@ -83,7 +96,7 @@ fn decides(arguments: &Value) -> Value {
     }]}}]})
 }
 
-fn in_topic(id: i64, person: i64, text: &str) -> Value {
+pub(super) fn in_topic(id: i64, person: i64, text: &str) -> Value {
     let name = match person {
         KIM => "Kim",
         BOB => "Bob",
@@ -103,18 +116,18 @@ fn in_topic(id: i64, person: i64, text: &str) -> Value {
     }})
 }
 
-struct Topic {
-    telegram: FakeTelegram,
+pub(super) struct Topic {
+    pub(super) telegram: FakeTelegram,
     dir: PathBuf,
     clock: Arc<FakeClock>,
-    brain: Brain,
-    runtime: Runtime,
-    bot: String,
+    pub(super) brain: Brain,
+    pub(super) runtime: Runtime,
+    pub(super) bot: String,
 }
 
 impl Topic {
     /// An allowed group whose owner is person 9.
-    async fn open(brain: Brain) -> Self {
+    pub(super) async fn open(brain: Brain) -> Self {
         let telegram = FakeTelegram::start().await;
         let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
         let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
@@ -133,12 +146,12 @@ impl Topic {
     }
 
     /// Pushes the message, and waits until no turn works any more.
-    async fn say(&self, update: Value) {
+    pub(super) async fn say(&self, update: Value) {
         self.telegram.push(update).await;
         self.quiet().await;
     }
 
-    async fn quiet(&self) {
+    pub(super) async fn quiet(&self) {
         self.runtime.settled(&self.telegram).await;
         tokio::time::timeout(PATIENCE, async {
             while self
@@ -168,7 +181,7 @@ impl Topic {
     }
 
     /// Whether the text is anywhere in the files of the Runtime, its log included.
-    fn on_disk(&self, text: &str) -> bool {
+    pub(super) fn on_disk(&self, text: &str) -> bool {
         let mut folders = vec![self.dir.clone()];
         while let Some(folder) = folders.pop() {
             for entry in std::fs::read_dir(folder).unwrap() {
@@ -187,7 +200,7 @@ impl Topic {
         false
     }
 
-    async fn end(self) {
+    pub(super) async fn end(self) {
         self.runtime.stop().await;
         self.brain.task.abort();
         std::fs::remove_dir_all(self.dir).unwrap();

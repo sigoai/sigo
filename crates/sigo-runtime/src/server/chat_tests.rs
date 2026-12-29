@@ -2,6 +2,7 @@ mod apart;
 mod attachments;
 mod carried;
 mod follow_ups;
+mod group_pictures;
 mod groups;
 mod inbox;
 mod lark;

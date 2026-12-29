@@ -29,6 +29,8 @@ pub struct BrainMessage {
     /// What came with the message, in its order.
     pub attachments: Vec<Attachment>,
     pub skipped_attachments: Vec<SkippedAttachment>,
+    /// It was said in an Outside conversation, where nothing is the owner's.
+    pub outside: bool,
     /// Decided for all messages of a request at once, by `request_images::choose`.
     pub sight: Sight,
 }
@@ -42,6 +44,7 @@ impl BrainMessage {
             tool_call_id: None,
             attachments: Vec::new(),
             skipped_attachments: Vec::new(),
+            outside: false,
             sight: Sight::Blind,
         }
     }
@@ -53,6 +56,7 @@ impl BrainMessage {
             &self.attachments,
             &self.skipped_attachments,
             &self.sight,
+            self.outside,
         )
     }
 }
@@ -245,6 +249,7 @@ impl ProviderInvokeRequest {
             &message.attachments,
             &message.skipped_attachments,
             &sight,
+            message.outside,
         );
         ShownMessage { text, pictures }
     }

@@ -11,7 +11,7 @@ use sigo_protocol::chat_apps::v1::{
 
 pub(super) const TEAM: &str = "oc_team";
 pub(super) const MEI: &str = "ou_mei";
-const BOB: &str = "ou_bob";
+pub(super) const BOB: &str = "ou_bob";
 const UNFINISHED: &str = "I could not finish this. My owner can see why in Sigo.";
 pub(super) const NOT_ALLOWED: &str =
     "My owner has to allow this group in Sigo before I can answer here.";
@@ -28,19 +28,19 @@ pub(super) fn mei<'a>(id: &'a str, text: &'a str) -> InGroup<'a> {
     }
 }
 
-fn under<'a>(thread: &'a str, said: InGroup<'a>) -> InGroup<'a> {
+pub(super) fn under<'a>(thread: &'a str, said: InGroup<'a>) -> InGroup<'a> {
     InGroup {
         thread: Some(thread),
         ..said
     }
 }
 
-fn by<'a>(person: &'a str, said: InGroup<'a>) -> InGroup<'a> {
+pub(super) fn by<'a>(person: &'a str, said: InGroup<'a>) -> InGroup<'a> {
     InGroup { person, ..said }
 }
 
 pub(super) struct Team {
-    brain: Brain,
+    pub(super) brain: Brain,
     pub(super) paired: Paired,
 }
 
@@ -67,7 +67,7 @@ impl Team {
         team
     }
 
-    async fn say(&self, said: InGroup<'_>) {
+    pub(super) async fn say(&self, said: InGroup<'_>) {
         self.paired.lark().say_in_group(said).await;
         self.quiet().await;
     }
@@ -84,7 +84,7 @@ impl Team {
         .expect("a turn never ended");
     }
 
-    async fn conversations(&self) -> Vec<sigo_protocol::bots::v1::OutsideConversation> {
+    pub(super) async fn conversations(&self) -> Vec<sigo_protocol::bots::v1::OutsideConversation> {
         let bot = self.paired.runtime.bot(&self.paired.bot).await;
         bot.outside_conversations
     }

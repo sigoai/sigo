@@ -291,7 +291,7 @@ impl GroupHost for Ports {
                         text: turn.text,
                         mentioned: turn.mentioned,
                         overheard: &overheard,
-                        attachments: &MessageAttachments::default(),
+                        attachments: &message_attachments(turn.attached),
                     },
                 )
                 .await
