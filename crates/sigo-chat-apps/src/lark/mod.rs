@@ -6,6 +6,7 @@
 
 mod api;
 mod card;
+mod files;
 mod frame;
 mod inbound;
 mod markdown;

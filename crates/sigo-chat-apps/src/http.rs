@@ -30,13 +30,22 @@ pub(crate) fn client(tls: ClientConfig, timeout: Duration) -> Result<reqwest::Cl
         .map_err(|error| transport(&error))
 }
 
+/// No connection came about. It says nothing about what was asked for.
+const OFFLINE: &str = "connection";
+
+impl Error {
+    pub(crate) fn is_offline(&self) -> bool {
+        matches!(self, Self::Transport(OFFLINE))
+    }
+}
+
 /// The kind of a failure. The request, its URL and the answer never leave the module of the chat
 /// app, since any of them can hold a credential.
 pub(crate) fn transport(error: &reqwest::Error) -> Error {
     let cause = if error.is_timeout() {
         "timeout"
     } else if error.is_connect() {
-        "connection"
+        OFFLINE
     } else if error.is_body() {
         "body"
     } else {
@@ -46,13 +55,23 @@ pub(crate) fn transport(error: &reqwest::Error) -> Error {
 }
 
 /// The body of a response, within `limit` bytes.
-pub(crate) async fn body(mut response: reqwest::Response, limit: usize) -> Result<Vec<u8>> {
+pub(crate) async fn body(response: reqwest::Response, limit: usize) -> Result<Vec<u8>> {
+    body_within(response, limit)
+        .await?
+        .ok_or(Error::Unavailable)
+}
+
+/// `None` when the body has more than `limit` bytes. No more than that is read of it.
+pub(crate) async fn body_within(
+    mut response: reqwest::Response,
+    limit: usize,
+) -> Result<Option<Vec<u8>>> {
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|error| transport(&error))? {
         if bytes.len().saturating_add(chunk.len()) > limit {
-            return Err(Error::Unavailable);
+            return Ok(None);
         }
         bytes.extend_from_slice(&chunk);
     }
-    Ok(bytes)
+    Ok(Some(bytes))
 }

@@ -5,11 +5,13 @@ use std::{collections::HashSet, time::Duration};
 
 use sigo_types::error::{ErrorKind, codes};
 
-use super::{PAUSED, TOO_LONG, Words, Work, direct_is_fresh, group_is_fresh, operation};
+use super::{
+    PAUSED, TOO_LONG, Words, Work, direct_is_fresh, files::Wanted, group_is_fresh, operation,
+};
 #[cfg(feature = "test-support")]
 use crate::test_support::Boundary;
 use crate::{
-    Connection, Context, Error, Result,
+    Attached, Connection, Context, Error, Result,
     backoff::Backoff,
     groups::Asked,
     ids::{ChatId, EventId},
@@ -187,16 +189,20 @@ impl Context {
             .await?
             .ok_or(Error::Missing)?;
         let conversation = self.quoted_report(connection, &owner, words).await?;
-        if !direct_is_fresh(words.sent_at_ms, now) {
-            // Too late to begin, but a turn that began before a crash still has its reply.
+        let fresh = direct_is_fresh(words.sent_at_ms, now);
+        if !fresh || !words.files.is_empty() {
+            // A turn that began before a crash still has its reply. It needs no second download,
+            // and is not too late.
             let begun = self
                 .host
                 .recover_turn(&connection.bot, conversation.as_ref(), &operation)
                 .await?;
-            return match begun {
-                Some(turn) => self.store.begun(&connection.id, event, turn).await,
-                None => self.store.finish(&connection.id, event).await,
-            };
+            if let Some(turn) = begun {
+                return self.store.begun(&connection.id, event, turn).await;
+            }
+        }
+        if !fresh {
+            return self.store.finish(&connection.id, event).await;
         }
         if conversation.is_none()
             && self
@@ -204,6 +210,26 @@ impl Context {
                 .await?
         {
             return Ok(());
+        }
+        let attached = if words.files.is_empty() {
+            Attached::default()
+        } else {
+            let files = words.files.iter().map(|file| Wanted {
+                file,
+                quoted: words.forwarded,
+            });
+            self.fetch(connection, conversation.as_ref(), &operation, files)
+                .await?
+        };
+        let missing = attached.missing(connection.app);
+        if let Some(missing) = &missing
+            && attached.kept.is_empty()
+            && words.text.trim().is_empty()
+        {
+            // Nothing is left that a turn could answer.
+            return self
+                .answer_line(connection, event, &owner.chat, missing)
+                .await;
         }
         #[cfg(feature = "test-support")]
         connection.pause(Boundary::BeforeTurn).await;
@@ -216,6 +242,7 @@ impl Context {
                 connection.app,
                 operation,
                 &words.text,
+                attached,
                 match &conversation {
                     Some(id) => crate::DirectSource::Report(id),
                     None if words.forwarded => crate::DirectSource::Forwarded,
@@ -227,7 +254,11 @@ impl Context {
             Ok(turn) => {
                 #[cfg(feature = "test-support")]
                 connection.pause(Boundary::BotCommitted).await;
-                return self.store.begun(&connection.id, event, turn).await;
+                self.store.begun(&connection.id, event, turn).await?;
+                return match missing {
+                    Some(missing) => self.tell(connection, &owner.chat, &missing, event).await,
+                    None => Ok(()),
+                };
             }
             Err(error) if error.code == codes::BOT_PAUSED => PAUSED,
             Err(error) if error.code == codes::MODEL_NOT_READY => {
