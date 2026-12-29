@@ -662,17 +662,27 @@ fn says(text: &str) -> Value {
     json!({"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": text}}]})
 }
 
-async fn read_request(stream: &mut tokio::net::TcpStream) -> Value {
+/// The next request that arrives whole. A Runtime that stops can cut one off, which asks for nothing.
+async fn next_request(listener: &TcpListener) -> (tokio::net::TcpStream, Value) {
+    loop {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        if let Some(request) = read_request(&mut stream).await {
+            return (stream, request);
+        }
+    }
+}
+
+/// `None` when the connection ends before the request does.
+async fn read_request(stream: &mut tokio::net::TcpStream) -> Option<Value> {
     let mut received = Vec::new();
     let mut chunk = vec![0u8; 8192];
     loop {
-        let n = stream.read(&mut chunk).await.unwrap();
-        assert_ne!(n, 0, "the request ended early");
+        let n = stream.read(&mut chunk).await.ok().filter(|n| *n > 0)?;
         received.extend_from_slice(&chunk[..n]);
         if let Some(end) = received.windows(4).position(|w| w == b"\r\n\r\n")
             && let Ok(body) = serde_json::from_slice(&received[end + 4..])
         {
-            return body;
+            return Some(body);
         }
     }
 }
@@ -702,8 +712,7 @@ async fn brain_after(
     let base_url = format!("http://{}", listener.local_addr().unwrap());
     let task = tokio::spawn(async move {
         loop {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let received = read_request(&mut stream).await;
+            let (mut stream, received) = next_request(&listener).await;
             if let Some(sender) = &capture {
                 let _ = sender.send(received);
             }

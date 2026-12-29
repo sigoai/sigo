@@ -23,8 +23,7 @@ impl Brain {
         let kept = Arc::clone(&requests);
         let task = tokio::spawn(async move {
             loop {
-                let (mut stream, _) = listener.accept().await.unwrap();
-                let request = read_request(&mut stream).await;
+                let (mut stream, request) = next_request(&listener).await;
                 let answer = script(&request);
                 kept.lock().unwrap().push(request);
                 respond(&mut stream, &answer).await;

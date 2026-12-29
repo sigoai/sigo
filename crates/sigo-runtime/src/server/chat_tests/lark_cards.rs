@@ -27,8 +27,7 @@ impl Model {
         setup.brain.abort();
         setup.brain = tokio::spawn(async move {
             loop {
-                let (mut stream, _) = listener.accept().await.unwrap();
-                read_request(&mut stream).await;
+                let (mut stream, _) = next_request(&listener).await;
                 match next.recv().await.unwrap() {
                     Next::Answer(answer) => respond(&mut stream, &answer).await,
                     Next::Failure => {
