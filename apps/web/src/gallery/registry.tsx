@@ -29,6 +29,7 @@ import { statusPickerEntries } from "./entries/status-picker.tsx";
 import { subTaskEntries } from "./entries/sub-tasks.tsx";
 import { taskActivityEntries } from "./entries/task-activity.tsx";
 import { taskListViewEntries } from "./entries/task-list-views.tsx";
+import { versionPreviewEntries } from "./entries/version-preview.tsx";
 import { workspaceShareEntries } from "./entries/workspace-share.tsx";
 import { workspaceSyncStoppedEntries } from "./entries/workspace-sync-stopped.tsx";
 import type { GalleryEntry } from "./entry.ts";
@@ -66,5 +67,6 @@ export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...taskActivityEntries,
   ...taskListViewEntries,
   ...workspaceSyncStoppedEntries,
+  ...versionPreviewEntries,
   ...workspaceShareEntries,
 };

@@ -28,10 +28,10 @@ Manifest records (`docs/design/manifest.json`):
 | state=planned / blocked / running / failed / reviewer / teammate / changes / accepted / offline / menu, platform=web, width=wide | web | partial | 1 |
 | state=deleted / guest, platform=desktop, width=wide | desktop | partial | 1 |
 | state=co-editing / slash / uploading, platform=desktop, width=wide | desktop | partial | 1 |
-| state=history, platform=desktop, width=wide | desktop | implemented | 0 |
+| state=history, platform=desktop, width=wide | desktop | implemented | 1 |
 | state=deleted / guest, platform=web, width=wide | web | partial | 1 |
 | state=co-editing / slash / uploading, platform=web, width=wide | web | partial | 1 |
-| state=history, platform=web, width=wide | web | implemented | 0 |
+| state=history, platform=web, width=wide | web | implemented | 1 |
 | state=reviewer / running / planned, platform=desktop, width=narrow | desktop | partial | 1 |
 | state=all-done / closed, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=paste-preview / paste-created, width=wide / narrow, platform=desktop | desktop | partial | 2 |

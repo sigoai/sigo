@@ -405,16 +405,17 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
       await meiPage.keyboard.press("End");
 
       await revisionOptions.first().getByRole("button", { name: /^Now/ }).press("ArrowDown");
-      await expect(page.getByRole("document", { name: "Version preview" })).toContainText(
-        "Second revision marker",
-      );
+      const preview = page.getByRole("document", { name: "Version preview" });
+      await expect(
+        preview.getByRole("insertion").filter({ hasText: "Second revision marker" }),
+      ).toBeVisible();
       await page.getByRole("button", { name: "Back to now" }).click();
       await expect(leenEditor).toBeVisible();
       await revisionOptions.last().getByRole("button").first().click();
       const previewBanner = page.getByRole("region", { name: "Selected version" });
       await expect(previewBanner).toContainText("This is how it was");
-      const preview = page.getByRole("document", { name: "Version preview" });
       await expect(preview).toHaveAttribute("contenteditable", "false");
+      await expect(preview.locator("ins, del")).toHaveCount(0);
       await expect(preview.getByRole("checkbox").first()).toBeChecked();
       await expect(preview.locator('img[data-slot="task-attachment-image"]')).toBeVisible();
       await expect(preview).not.toContainText("Second revision marker");
