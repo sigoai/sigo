@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { crc32 } from "node:zlib";
+import { crc32, deflateSync } from "node:zlib";
 
 import { expect, type Locator } from "@playwright/test";
 
@@ -49,4 +49,31 @@ export function pastedPath(before: string, after: string) {
   ).trimEnd();
   expect(path).toContain("core 终端");
   return path;
+}
+
+/** A PNG of one color: every row starts with its filter byte. */
+export function solidPng(
+  width: number,
+  height: number,
+  color: readonly [number, number, number] = [200, 40, 40],
+): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, sum]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, Buffer.from(color))]);
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(Buffer.concat(Array.from({ length: height }, () => row)))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
 }

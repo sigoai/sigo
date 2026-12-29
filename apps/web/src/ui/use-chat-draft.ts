@@ -8,10 +8,10 @@ import {
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
-import { useComposerImages } from "./chat-composer-images.tsx";
 import { collapsed, expanded } from "./chat-composer-paste.ts";
 import { withTextBack, type ChatDraftSlot, type ReturnedMessage } from "./chat-drafts.ts";
 import { chatImageDestination } from "./chat-image-destination.ts";
+import { useComposerImages } from "./use-composer-images.ts";
 
 /**
  * What is written in the message field, and why the last thing sent from it did not go in. It is kept for the next
@@ -83,13 +83,12 @@ export function useChatDraft(
     const batch = await images.settle();
     setWaiting(false);
     // Without one of its images the message would say something else. A failed upload has said why.
-    if (batch === "failed") return setText((current) => withTextBack(current, words));
+    if (batch === "unsaved") return setText((current) => withTextBack(current, words));
     if (batch === "left") return giveBack({ text: words, refusal: notSent(CLOSED_TOO_EARLY) });
     const paths = batch.map(({ savedAs }) => savedAs);
     const refused = await chat.send({ text: words, images: paths, replaceDraft });
     if (refused) return giveBack({ text: words, images: batch, refusal: refused });
     setReplaces(false);
-    for (const { url } of batch) URL.revokeObjectURL(url);
   }
 
   async function runCommand(command: string) {
