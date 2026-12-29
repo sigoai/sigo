@@ -1,4 +1,4 @@
--- An image or a file that came with one message (ADR-0123). The bytes are files beside the
+-- An image or a file that came with one message (ADR-0124). The bytes are files beside the
 -- documents of the Bot, never in here.
 CREATE TABLE bot_attachments (
     id TEXT PRIMARY KEY NOT NULL,

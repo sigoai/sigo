@@ -1,4 +1,4 @@
-//! A picture that the owner sends in Lark's direct chat (SIGO-1491, ADR-0123).
+//! A picture that the owner sends in Lark's direct chat (SIGO-1491, ADR-0124).
 
 use sigo_chat_apps::test_support::direct_message;
 use sigo_protocol::bots::v1::{

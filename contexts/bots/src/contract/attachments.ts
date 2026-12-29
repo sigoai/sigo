@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** What one message takes (ADR-0123). The Runtime holds to the same numbers. */
+/** What one message takes (ADR-0124). The Runtime holds to the same numbers. */
 export const MAX_MESSAGE_ATTACHMENTS = 10;
 export const MAX_ATTACHMENT_BYTES: number = 20 * 1024 * 1024;
 

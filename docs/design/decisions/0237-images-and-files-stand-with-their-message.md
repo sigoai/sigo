@@ -7,7 +7,7 @@ date: 2026-12-29
 
 # 0237 Images and files stand with their message, and what went wrong is said in their place
 
-> 2026-12-29, SIGO-1487. Decided by the agent on delegation; the owner has not reviewed it yet. [ADR-0123](../../adr/0123-a-bot-conversation-takes-images-and-files.md) says what an attachment is and the words when something fails; this decision says how it looks. Boards: [`BotAttachments`](../BotAttachments.dc.html), mounted by [`DeskBotChat`](../DeskBotChat.dc.html), [`IOSBotChat`](../IOSBotChat.dc.html) and [`OutsideConversation`](../OutsideConversation.dc.html).
+> 2026-12-29, SIGO-1487. Decided by the agent on delegation; the owner has not reviewed it yet. [ADR-0124](../../adr/0124-a-bot-conversation-takes-images-and-files.md) says what an attachment is and the words when something fails; this decision says how it looks. Boards: [`BotAttachments`](../BotAttachments.dc.html), mounted by [`DeskBotChat`](../DeskBotChat.dc.html), [`IOSBotChat`](../IOSBotChat.dc.html) and [`OutsideConversation`](../OutsideConversation.dc.html).
 
 ## Background
 

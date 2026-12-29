@@ -1,4 +1,4 @@
--- A stored message names its files (ADR-0123). None that waits now has any.
+-- A stored message names its files (ADR-0124). None that waits now has any.
 UPDATE chatapp_events SET work = json_set(work, '$.files', json('[]'))
 WHERE work IS NOT NULL AND json_extract(work, '$.kind') = 'direct';
 

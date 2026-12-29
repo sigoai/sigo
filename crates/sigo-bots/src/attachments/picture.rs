@@ -2,7 +2,7 @@
 //!
 //! Anybody in an allowed group can send one, and a release build aborts on a panic. So the Runtime
 //! never decodes: it starts `sigo` once for each picture, one at a time, and a decoder that panics,
-//! hangs or takes too much ends only that program (ADR-0123).
+//! hangs or takes too much ends only that program (ADR-0124).
 
 use std::io::{Cursor, Read, Write};
 use std::path::PathBuf;

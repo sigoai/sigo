@@ -4,7 +4,7 @@ board: BotAttachments
 
 # BotAttachments
 
-The images and files of one message with a Bot: in the text of a Bot conversation or an Outside conversation, and above the message field while the message is written. Board [BotAttachments](../../design/BotAttachments.dc.html), mounted by [DeskBotChat](../../design/DeskBotChat.dc.html), [IOSBotChat](../../design/IOSBotChat.dc.html) and [OutsideConversation](../../design/OutsideConversation.dc.html), [decision 0237](../../design/decisions/0237-images-and-files-stand-with-their-message.md), [ADR-0123](../../adr/0123-a-bot-conversation-takes-images-and-files.md).
+The images and files of one message with a Bot: in the text of a Bot conversation or an Outside conversation, and above the message field while the message is written. Board [BotAttachments](../../design/BotAttachments.dc.html), mounted by [DeskBotChat](../../design/DeskBotChat.dc.html), [IOSBotChat](../../design/IOSBotChat.dc.html) and [OutsideConversation](../../design/OutsideConversation.dc.html), [decision 0237](../../design/decisions/0237-images-and-files-stand-with-their-message.md), [ADR-0124](../../adr/0124-a-bot-conversation-takes-images-and-files.md).
 
 In code, Web and Desktop have what is in the text and has its bytes: `apps/web/src/ui/bot-attachments.tsx`, read by `apps/web/src/features/bots/bot-message-attachments.tsx`. The words, sizes and kept reads for every device are in `@sigo/bots` (`attachment-view.ts`, `bot-attachments.ts`).
 
