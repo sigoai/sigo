@@ -17,9 +17,20 @@ private final class ObserveTerminalView: TerminalView {
   override var canBecomeFirstResponder: Bool {
     !readOnly && super.canBecomeFirstResponder
   }
+
+  override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+    isInsideTerminal(point)
+  }
 }
 
-class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate {
+private extension UIView {
+  /// The page keeps a margin beside the text. A thumb at the edge of the screen scrolls all the same.
+  func isInsideTerminal(_ point: CGPoint) -> Bool {
+    bounds.insetBy(dx: -16, dy: 0).contains(point)
+  }
+}
+
+class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate, TerminalSurfaceScrollDelegate {
   private let terminalView = ObserveTerminalView(frame: .zero)
   private let predictedCursor = UIView()
   var readOnly: Bool {
@@ -52,6 +63,11 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate 
   /// syntax; nil clears back to the defaults.
   func applyTheme(_ theme: TerminalThemeRecord?) {
     var config = TerminalConfiguration().windowPaddingX(0).windowPaddingY(0)
+    // Half, the default, leaves the dim lines of an agent too light to read on a light ground.
+    config = config.custom("faint-opacity", "0.7")
+    // A program that draws for the light computer puts light grounds under the light text of a dark phone, or the other
+    // way round. Low enough to leave the grays that programs choose alone.
+    config = config.minimumContrast(1.6)
     if let theme {
       if let value = theme.background { config = config.background(value) }
       if let value = theme.foreground { config = config.foreground(value) }
@@ -87,6 +103,8 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate 
   let onTextSelection = EventDispatcher()
   let onTerminalModes = EventDispatcher()
   let onContentRows = EventDispatcher()
+  let onScrolledUp = EventDispatcher()
+  private var scrolledUp = false
   private var reportedContentRows: Int?
   private var reportedInputModes: UInt32?
 
@@ -105,6 +123,26 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate 
 
   func terminalDidRequestTextSelection(_ request: TerminalTextSelectionRequest) {
     onTextSelection(["text": request.text])
+  }
+
+  override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+    isInsideTerminal(point)
+  }
+
+  func terminalDidScroll(rowsBelow: UInt64) {
+    guard scrolledUp != (rowsBelow > 0) else { return }
+    scrolledUp = rowsBelow > 0
+    onScrolledUp(["scrolledUp": scrolledUp])
+  }
+
+  func scrollToEnd() {
+    terminalView.performBindingAction("scroll_to_bottom")
+  }
+
+  /// Whether a drag may go on to a full-screen program, which this device then controls.
+  var scrollsProgram: Bool {
+    get { terminalView.scrollsProgram }
+    set { terminalView.scrollsProgram = newValue }
   }
 
   func viewportText() -> String {
@@ -149,10 +187,12 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate 
     let session = InMemoryTerminalSession(
       write: { [weak self] data in
         DispatchQueue.main.async { [weak self] in
-          guard let self, !self.readOnly else { return }
+          // Without the keyboard only a drag writes, for the program to scroll.
+          guard let self, !self.readOnly || self.scrollsProgram else { return }
           self.onInput([
             "data": data.base64EncodedString(),
             "text": String(decoding: data, as: UTF8.self),
+            "scroll": self.readOnly,
           ])
         }
       },

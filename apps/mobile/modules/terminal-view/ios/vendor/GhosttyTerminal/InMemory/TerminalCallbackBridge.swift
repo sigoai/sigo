@@ -51,6 +51,12 @@ final class TerminalCallbackBridge {
             (delegate as? any TerminalSurfaceBellDelegate)?
                 .terminalDidRingBell()
 
+        case GHOSTTY_ACTION_SCROLLBAR:
+            let scrollbar = action.action.scrollbar
+            let seen = scrollbar.offset + scrollbar.len
+            (delegate as? any TerminalSurfaceScrollDelegate)?
+                .terminalDidScroll(rowsBelow: scrollbar.total > seen ? scrollbar.total - seen : 0)
+
         case GHOSTTY_ACTION_RENDER:
             TerminalDebugLog.log(.render, "callback action=render")
             onRenderRequest?()
