@@ -827,6 +827,44 @@ async fn a_compaction_drops_the_images_and_lists_what_it_left_behind() {
 }
 
 #[tokio::test]
+async fn a_deleted_routine_takes_its_files_and_an_open_task_still_names_them() {
+    let setup = Setup::new().await;
+    let runtime = setup.start();
+    let bot = runtime.create_bot().await;
+    start_routine(&runtime, &bot).await;
+    let put = runtime.put_in(&bot, "routine_1", "up-1", "spec.pdf", b"%PDF-1.7".to_vec());
+    let spec = put.await.unwrap().id;
+    let sent = runtime
+        .say_in(&bot, "routine_1", "op-1", "Do it", &[&spec])
+        .await;
+    sent.unwrap();
+    setup.change(&format!(
+        "INSERT INTO task_tasks (id, assignee_bot, requirements_version, outcome, created_at, updated_at)
+             VALUES ('task_1', '{bot}', 1, 'open', 1, 1);
+         INSERT INTO bot_task_attachments VALUES ('task_1', 0, '{spec}', 'spec.pdf');"
+    ));
+    assert_eq!(runtime.attachment_files(&bot), [spec]);
+
+    let routines = sigo_protocol::routines::v1::RoutinesServiceClient::new(runtime.rpc.clone());
+    let request = sigo_protocol::routines::v1::DeleteRoutineRequest {
+        routine_id: "rtn_1".into(),
+        ..Default::default()
+    };
+    let deleted = routines.delete_routine(&request, RpcCallOptions::default());
+    deleted.await.unwrap();
+    // At once, and not with the next start.
+    assert_eq!(runtime.attachment_files(&bot), Vec::<String>::new());
+    let db = rusqlite::Connection::open(setup.dir.join("bots.sqlite")).unwrap();
+    let named: String = db
+        .query_row("SELECT name FROM bot_task_attachments", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(named, "spec.pdf");
+    setup.end(runtime).await;
+}
+
+#[tokio::test]
 async fn an_image_that_the_owner_removes_leaves_its_name_and_the_reason() {
     let mut setup = Setup::with_model("openai-completions", true).await;
     let runtime = setup.start();
@@ -963,9 +1001,9 @@ async fn the_oldest_images_make_room_except_what_an_open_task_needs() {
     setup.change(&format!(
         "INSERT INTO task_tasks (id, requirements_version, outcome, created_at, updated_at)
              VALUES ('task_1', 1, 'open', 1, 1);
-         INSERT INTO bot_task_attachments VALUES ('task_1', 0, '{task}');
+         INSERT INTO bot_task_attachments VALUES ('task_1', 0, '{task}', 'task');
          -- A Workspace Task on which nobody works here.
-         INSERT INTO bot_task_attachments VALUES ('task_2', 0, '{old}');"
+         INSERT INTO bot_task_attachments VALUES ('task_2', 0, '{old}', 'old');"
     ));
     // Exactly at the bound nothing goes, and the next one is over it.
     for id in [&unsent, &task, &old, &new] {

@@ -240,26 +240,34 @@ fn the_files_go_however_an_attempt_ends_and_the_next_one_gets_its_own() {
             let mut office = Office::new(&bench).await;
             let picture = office.put("shot.png", png(1)).await;
             let gone = office.put("old \"one\".png", png(2)).await;
-            office.shows(&bench, &[&picture, &gone]).await;
+            let lost = office.put("lost.png", png(3)).await;
+            office.shows(&bench, &[&picture, &gone, &lost]).await;
             office.remove(&gone).await;
             let agents: Vec<_> = (0..4)
                 .map(|_| bench.next_agent([Step::ReadFiles, Step::Stop]))
                 .collect();
-            bench.brain_replies(&creates_with(&bench.repo("app"), &[&gone, &picture]));
+            let named = [gone.as_str(), &picture, &lost];
+            bench.brain_replies(&creates_with(&bench.repo("app"), &named));
             bench.brain_replies(&restarts("its agent gave up."));
             bench.brain_replies(&Reply::when(" has ended: it was lost.").say("Your turn."));
             office.says("Fix the login page").await;
 
             // One that was removed does not hold up the agent, which is told of it.
-            assert_eq!(read(&agents[0], 1).await.len(), 1);
+            assert_eq!(read(&agents[0], 1).await.len(), 2);
             let prompt = agents[0].event("started").await["prompt"].to_string();
             assert!(prompt.contains("so you do not have them"), "{prompt}");
             assert!(prompt.contains(r"\n- old one.png\n"), "{prompt}");
             let mut seen = vec![copies(&bench)];
 
-            // It gives up.
+            // It gives up. The conversation of one is deleted meanwhile, and its record with it.
+            change(
+                &bench,
+                &format!("DELETE FROM bot_attachments WHERE id = '{lost}'"),
+            );
             office.report(&agents[0], GAVE_UP, "No access").await;
             assert_eq!(read(&agents[1], 1).await.len(), 1);
+            let prompt = agents[1].event("started").await["prompt"].to_string();
+            assert!(prompt.contains(r"\n- lost.png\n"), "{prompt}");
             let mut only_new = async |what: &str| {
                 eventually(what, async || {
                     let now = copies(&bench);
@@ -459,7 +467,7 @@ fn the_files_of_a_workspace_task_stay_on_the_computer() {
                 &bench,
                 &format!(
                     "INSERT INTO bot_task_attachments
-                     SELECT task_id, 0, '{picture}' FROM attempt_workspace_tasks"
+                     SELECT task_id, 0, '{picture}', 'private.png' FROM attempt_workspace_tasks"
                 ),
             );
             let task = attempts

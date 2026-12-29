@@ -116,6 +116,12 @@ pub(super) fn import_bot_core_tx(
 
     let bytes_here = BytesHere::read(tx, bot_id)?;
     tx.execute(
+        "DELETE FROM bot_task_attachments
+         WHERE task_id IN (SELECT id FROM task_tasks WHERE assignee_bot = ?1)
+            OR attachment_id IN (SELECT id FROM bot_attachments WHERE bot_id = ?1)",
+        [bot_id.as_str()],
+    )?;
+    tx.execute(
         "DELETE FROM task_tasks WHERE assignee_bot = ?1",
         params![bot_id.as_str()],
     )?;

@@ -23,6 +23,7 @@ use sigo_types::report_command::ReportOutcome;
 use super::agent_requests::show_requests;
 use super::lending::{proposals_in, show_loan};
 use super::{invalid_request, trailer};
+use crate::attachments::{Named, named_by_task};
 use crate::attempt_machine::{
     Attempt, AttemptEnd, AttemptId, AttemptInput, AttemptOrigin, AttemptStatus, AttemptTerminal,
     EventId, Feedback, LossReason, OwnerCommand, OwnerDecision, RequestId, ReviewStatus,
@@ -257,11 +258,19 @@ impl LocalTaskWork {
             ResultBranch::Missing(problem) => Branch::ResultBranchProblem(problem),
         });
         Ok(LocalTask {
-            attachments: crate::attachments::named_by_task(conn, id)?
+            attachments: named_by_task(conn, id)?
                 .into_iter()
-                .map(|named| sigo_protocol::bots::v1::TaskAttachment {
-                    conversation_id: named.conversation.into_inner(),
-                    attachment: Some(named.attachment.into()),
+                .filter_map(|named| match named {
+                    Named::Known {
+                        conversation,
+                        attachment,
+                        ..
+                    } => Some(sigo_protocol::bots::v1::TaskAttachment {
+                        conversation_id: conversation.into_inner(),
+                        attachment: Some(attachment.into()),
+                    }),
+                    // The owner deleted its conversation, and there is nothing to show of it.
+                    Named::Forgotten { .. } => None,
                 })
                 .collect(),
             id: id.to_string(),

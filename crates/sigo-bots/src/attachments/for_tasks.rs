@@ -17,11 +17,16 @@ pub(crate) const MAX_TASK_ATTACHMENTS: usize = super::MAX_MESSAGE_ATTACHMENTS;
 
 const MAX_EXTENSION: usize = 10;
 
-/// An Attachment that a Task names, and where it came in.
-pub(crate) struct Named {
-    pub bot: BotId,
-    pub conversation: ConversationId,
-    pub attachment: Attachment,
+/// What a Task names.
+pub(crate) enum Named {
+    Known {
+        bot: BotId,
+        /// Where it came in.
+        conversation: ConversationId,
+        attachment: Attachment,
+    },
+    /// Its conversation was deleted, and only the name is left.
+    Forgotten { name: String },
 }
 
 /// Why a Task cannot name what it was asked to. The texts are for the model.
@@ -99,7 +104,8 @@ pub(crate) fn name_for_task_tx(
     )?;
     for (position, id) in (0_u32..).zip(nameable(tx, conversation, ids)?) {
         tx.execute(
-            "INSERT INTO bot_task_attachments (task_id, position, attachment_id) VALUES (?1, ?2, ?3)",
+            "INSERT INTO bot_task_attachments (task_id, position, attachment_id, name)
+             SELECT ?1, ?2, id, name FROM bot_attachments WHERE id = ?3",
             params![task.as_str(), position, id.as_str()],
         )?;
     }
@@ -108,25 +114,23 @@ pub(crate) fn name_for_task_tx(
 
 /// What `task` names, in order.
 pub(crate) fn named_by_task(conn: &Connection, task: &TaskId) -> Result<Vec<Named>, StoreError> {
-    let rows: Vec<(BotId, ConversationId, String)> = conn
-        .prepare_cached(&format!(
-            "SELECT bot_id, conversation_id, json_array(json({RECORD})) FROM bot_task_attachments
-             JOIN bot_attachments ON id = attachment_id
-             WHERE task_id = ?1 ORDER BY bot_task_attachments.position"
-        ))?
-        .query_map([task.as_str()], |row| {
-            Ok((row_id(row, 0)?, row_id(row, 1)?, row.get(2)?))
-        })?
-        .collect::<Result<_, _>>()?;
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT named.name, a.bot_id, a.conversation_id,
+             (SELECT json_group_array({RECORD}) FROM bot_attachments WHERE id = named.attachment_id)
+         FROM bot_task_attachments AS named LEFT JOIN bot_attachments AS a ON a.id = named.attachment_id
+         WHERE named.task_id = ?1 ORDER BY named.position"
+    ))?;
+    let mut rows = stmt.query([task.as_str()])?;
     let mut named = Vec::new();
-    for (bot, conversation, record) in rows {
-        for attachment in read_records(&record)? {
-            named.push(Named {
-                bot: bot.clone(),
-                conversation: conversation.clone(),
+    while let Some(row) = rows.next()? {
+        named.push(match read_records(&row.get::<_, String>(3)?)?.pop() {
+            Some(attachment) => Named::Known {
+                bot: row_id(row, 1)?,
+                conversation: row_id(row, 2)?,
                 attachment,
-            });
-        }
+            },
+            None => Named::Forgotten { name: row.get(0)? },
+        });
     }
     Ok(named)
 }
@@ -147,10 +151,10 @@ impl TaskFiles for AttachedFiles {
                 .await?;
             Ok(named
                 .into_iter()
-                .map(
-                    |Named {
-                         bot, attachment, ..
-                     }| TaskFile {
+                .map(|named| match named {
+                    Named::Known {
+                        bot, attachment, ..
+                    } => TaskFile {
                         name: attachment.file_name(),
                         bytes: match attachment.bytes {
                             AttachmentBytes::Kept => FileBytes::Here(self.files.attachment_path(
@@ -162,23 +166,33 @@ impl TaskFiles for AttachedFiles {
                             AttachmentBytes::Removed { .. } => FileBytes::Gone,
                         },
                     },
-                )
+                    Named::Forgotten { name } => TaskFile {
+                        name: plain_name(&name),
+                        bytes: FileBytes::Gone,
+                    },
+                })
                 .collect())
         })
     }
 }
 
+/// A name that the sender chose, for an agent, which types it into a shell and reads it in a message,
+/// where `@` names a file.
+fn plain_name(given: &str) -> String {
+    let mut name = String::new();
+    for ch in super::spoken(given).chars() {
+        let is_word_start = name.chars().next_back().is_none_or(char::is_whitespace);
+        let is_more = r"$`\/'|&;!*?#~^%:".contains(ch) || (ch == '@' && is_word_start);
+        name.push(if is_more { '_' } else { ch });
+    }
+    name
+}
+
 impl Attachment {
-    /// The name of a copy for an agent. The sender chose it, and an agent types it into a shell and
-    /// reads it in a message, where `@` names a file. An image gets the extension of what it is,
-    /// because an agent goes by that.
+    /// The name of a copy for an agent. An image gets the extension of what it is, because an agent
+    /// goes by that.
     fn file_name(&self) -> String {
-        let mut name = String::new();
-        for ch in self.spoken_name().chars() {
-            let is_word_start = name.chars().next_back().is_none_or(char::is_whitespace);
-            let is_more = r"$`\/'|&;!*?#~^%:".contains(ch) || (ch == '@' && is_word_start);
-            name.push(if is_more { '_' } else { ch });
-        }
+        let mut name = plain_name(&self.name);
         let extension = |name: &str| {
             let (_, last) = name.rsplit_once('.')?;
             let is_one = (1..=MAX_EXTENSION).contains(&last.len())

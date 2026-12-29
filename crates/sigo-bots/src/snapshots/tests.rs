@@ -1190,7 +1190,8 @@ async fn a_move_carries_the_records_of_attachments_and_the_read_snapshot_shows_t
         moved_picture("att_2", 1, &awaited),
         moved_picture("att_3", 2, &no_room),
     ]);
-    let named = json!([{"task_id": "task_1", "position": 0, "attachment_id": "att_1"}]);
+    let named = json!([{"task_id": "task_1", "position": 0, "attachment_id": "att_1",
+        "name": "error.png"}]);
     bundle["core"]["work"]["bot_task_attachments"] = named.clone();
     bundle["core"]["decisionCards"] = json!([{
         "id":"proposal","botId":bot,"conversationId":"group_1","turnId":"turn_group_1",
@@ -1267,10 +1268,6 @@ async fn a_record_without_its_message_does_not_arrive() {
         let refused = target.import(&invalid, &bot).await;
         assert_eq!(refused, Err("invalid_bundle".to_owned()));
     }
-    // A Task can only name one that came along.
-    bundle["core"]["work"]["bot_task_attachments"] =
-        json!([{"task_id": "task_1", "position": 0, "attachment_id": "att_2"}]);
-    assert!(target.import(&bundle, &bot).await.is_err());
     assert_eq!(
         target.bots.core.bot_store.get_bot(&bot).await.unwrap(),
         None

@@ -24,7 +24,8 @@ const OF_ATTEMPT: &str = "attempt_id IN (SELECT id FROM attempt_history
     WHERE task_id IN (SELECT id FROM task_tasks WHERE assignee_bot = ?1))";
 
 const OF_ATTACHMENT: &str = "attachment_id IN (SELECT id FROM bot_attachments
-    WHERE bot_id = ?1 AND item_id IS NOT NULL)";
+    WHERE bot_id = ?1 AND item_id IS NOT NULL)
+    OR task_id IN (SELECT id FROM task_tasks WHERE assignee_bot = ?1)";
 
 /// The encrypted bundle names these collections after their original tables. Keep the wire
 /// names stable across the ownership transfer. The local reviewer is always the computer owner.
@@ -202,15 +203,16 @@ pub(super) fn write_moved_rows(
                 }
             }
             if table == "bot_task_attachments" {
-                let own: bool = conn.query_row(
-                    "SELECT EXISTS (SELECT 1 FROM bot_attachments WHERE id = ?1 AND bot_id = ?2)",
+                // One whose conversation was deleted has no record any more, and moves as a name.
+                let foreign: bool = conn.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM bot_attachments WHERE id = ?1 AND bot_id <> ?2)",
                     [
                         row.get("attachment_id").and_then(Value::as_str),
                         Some(bot_id.as_str()),
                     ],
                     |row| row.get(0),
                 )?;
-                if !own {
+                if foreign {
                     return Err(unknown("Attachment of a Task"));
                 }
             }

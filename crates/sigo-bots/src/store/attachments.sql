@@ -36,11 +36,14 @@ CREATE UNIQUE INDEX bot_attachments_item_idx
 CREATE INDEX bot_attachments_staged_idx ON bot_attachments (created_at) WHERE item_id IS NULL;
 CREATE INDEX bot_attachments_kept_idx ON bot_attachments (bot_id, created_at) WHERE bytes = 'kept';
 
--- What a Task names for its agents, in order. A Task keeps ids and no bytes.
+-- What a Task names for its agents, in order. A Task keeps ids and names, and no bytes. A record goes
+-- with its conversation, as when the owner deletes a Routine, and the Task then still says what it is
+-- missing.
 CREATE TABLE bot_task_attachments (
     task_id TEXT NOT NULL,
     position INTEGER NOT NULL,
-    attachment_id TEXT NOT NULL REFERENCES bot_attachments(id) ON DELETE CASCADE,
+    attachment_id TEXT NOT NULL,
+    name TEXT NOT NULL,
     PRIMARY KEY (task_id, position),
     UNIQUE (task_id, attachment_id)
 );

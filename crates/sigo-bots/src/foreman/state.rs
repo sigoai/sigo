@@ -8,7 +8,7 @@ use rusqlite::Connection;
 use sigo_types::id::{BotId, TaskId};
 
 use super::requests::Records;
-use crate::attachments::{AttachmentBytes, Named, named_by_task};
+use crate::attachments::{AttachmentBytes, Named, named_by_task, spoken};
 use crate::attempt_machine::{
     AskedOf, Attempt, AttemptEnd, AttemptStatus, AttemptTerminal, LossReason, RequestStatus,
     ReviewStatus, TaskDisplay, TaskOutcome, TaskWork, WorkDirectory,
@@ -153,15 +153,23 @@ fn write_task(
 /// What the agents are handed. Without the ids: a Task can name only what came to the conversation of
 /// the turn, and this may have come to another one.
 fn write_files(text: &mut String, conn: &Connection, task: &TaskId) -> Result<(), AttemptsError> {
-    for Named { attachment, .. } in named_by_task(conn, task)? {
-        let state = match &attachment.bytes {
-            AttachmentBytes::Kept => "its agents get a copy".to_owned(),
-            AttachmentBytes::Awaited { computer_name, .. } => format!(
-                "on its way from {computer_name}, and no agent starts before it is here or skipped"
-            ),
-            AttachmentBytes::Removed { .. } => "removed, so its agents go without it".to_owned(),
+    for named in named_by_task(conn, task)? {
+        const REMOVED: &str = "removed, so its agents go without it";
+        let (name, state) = match &named {
+            Named::Known { attachment, .. } => {
+                let state = match &attachment.bytes {
+                    AttachmentBytes::Kept => "its agents get a copy".to_owned(),
+                    AttachmentBytes::Awaited { computer_name, .. } => format!(
+                        "on its way from {computer_name}, and no agent starts before it is here or \
+                         skipped"
+                    ),
+                    AttachmentBytes::Removed { .. } => REMOVED.to_owned(),
+                };
+                (&attachment.name, state)
+            }
+            Named::Forgotten { name } => (name, REMOVED.to_owned()),
         };
-        let _ = writeln!(text, "File \"{}\": {state}", attachment.spoken_name());
+        let _ = writeln!(text, "File \"{}\": {state}", spoken(name));
     }
     Ok(())
 }

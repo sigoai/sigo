@@ -152,8 +152,7 @@ impl MessageAttachments {
 }
 
 impl Attachment {
-    /// The name as Sigo repeats it to a model. It is the sender's, so nothing in it can end the line
-    /// or the brackets that Sigo writes around it.
+    /// See [`spoken`].
     pub fn spoken_name(&self) -> String {
         spoken(&self.name)
     }
@@ -259,7 +258,9 @@ fn cut(text: &str, bytes: usize) -> &str {
     text.get(..text.floor_char_boundary(bytes)).unwrap_or(text)
 }
 
-fn spoken(name: &str) -> String {
+/// A name as Sigo repeats it to a model. It is the sender's, so nothing in it can end the line or the
+/// brackets that Sigo writes around it.
+pub(crate) fn spoken(name: &str) -> String {
     let clean: String = name
         .chars()
         .filter(|&c| {

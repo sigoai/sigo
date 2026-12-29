@@ -153,6 +153,13 @@ impl BotsServiceState {
         })
     }
 
+    /// Deletes what conversations that are gone left on the disk. The next start does it otherwise.
+    pub async fn forget_deleted_conversations(&self) {
+        if let Err(error) = self.core.attachments.delete_unrecorded().await {
+            tracing::warn!(%error, "Files of deleted conversations could not be deleted");
+        }
+    }
+
     pub async fn close(&self) {
         self.core.store.close().await;
     }
