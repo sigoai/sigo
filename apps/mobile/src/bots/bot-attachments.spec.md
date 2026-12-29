@@ -27,7 +27,7 @@ The images and files of one message with a Bot, in a Bot conversation, the conve
 
 - Built: picture, pictures, picturesTen, file, skipped, viaLark, cannotSee, outside, outsideFile, removedByYou, removedForRoom, notMoved, away, and the states above the field with pictures only (files: SIGO-1508).
 - Not built yet: onItsWay (its words are there, nothing makes the state yet).
-- Above the field, not on the board: `Images do not go with an answer. They wait for your next message.`, and `This could not be opened. Choose another one.` in the place of a picture.
+- Above the field, not on the board: `Images do not go with an answer. They wait for your next message.`
 - Not on the board: a picture that did not load shows its name and `Try again`, and a press reads it again. A file that was not saved says so in the place of its size.
 
 ## Props mapping
