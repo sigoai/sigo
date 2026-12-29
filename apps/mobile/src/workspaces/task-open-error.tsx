@@ -1,5 +1,6 @@
-import { Linking, Platform, Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 
+import { openLink } from "../platform/open-link.ts";
 import { Button } from "../ui/index.ts";
 
 const storeUrl =
@@ -27,7 +28,7 @@ export function TaskOpenError({
         <Button
           testID="task-update"
           variant="secondary"
-          onPress={() => void Linking.openURL(storeUrl)}
+          onPress={() => void openLink(storeUrl)}
         >
           Update Sigo
         </Button>
