@@ -18,11 +18,11 @@ vi.mock("expo-secure-store", () => ({
 }));
 vi.mock("expo-task-manager", () => ({ defineTask: vi.fn() }));
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
-vi.mock("./account/account-client.ts", () => ({}));
-vi.mock("./environment/relay.ts", () => ({}));
-vi.mock("./live-activity-key.ts", () => ({}));
-vi.mock("./push-credential.ts", () => ({}));
-vi.mock("./settings/preferences.ts", () => ({}));
+vi.mock("../account/account-client.ts", () => ({}));
+vi.mock("../environment/relay.ts", () => ({}));
+vi.mock("../live-activity-key.ts", () => ({}));
+vi.mock("../push-credential.ts", () => ({}));
+vi.mock("../settings/preferences.ts", () => ({}));
 vi.mock("expo-crypto", () => ({
   AESSealedData: {
     fromCombined: (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0)),
@@ -101,13 +101,24 @@ beforeEach(async () => {
 it("clears only absent Tasks from a fresh complete Inbox and leaves everything on an unavailable Inbox", async () => {
   await clearStaleWorkspacePresented(service, undefined);
   expect(os.dismiss).not.toHaveBeenCalled();
-  const item = { subject: { kind: "task", id: "live" } };
+  const workspace = { id: "pay", name: "Payments", color: "tile-1" as const };
+  const item = {
+    workspace,
+    subject: { kind: "task" as const, id: "live", key: "PAY-1", title: "Pay" },
+    reason: "mention" as const,
+    commentId: "comment",
+    actorName: "Mei",
+    via: null,
+    excerpt: "Check",
+    at: 1,
+    since: 1,
+  };
   await clearStaleWorkspacePresented(service, {
     items: [],
     notifications: [],
     waiting: [
-      { workspace: { id: "pay" }, total: 1, items: [item] },
-      { workspace: { id: "limited" }, total: 2, items: [item] },
+      { workspace, total: 1, items: [item] },
+      { workspace: { ...workspace, id: "limited" }, total: 2, items: [item] },
     ],
   });
   expect(os.dismiss.mock.calls).toEqual([["stale"]]);

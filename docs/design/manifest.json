@@ -3195,7 +3195,7 @@
     {
       "board": "IOSInbox",
       "state": {
-        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
+        "state": "open|idleOpen|calm|people|mentions|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
         "scroll": "top"
       },
       "platform": "ios",
@@ -4469,7 +4469,7 @@
     {
       "board": "AndroidInbox",
       "state": {
-        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
+        "state": "open|idleOpen|calm|people|mentions|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
         "scroll": "top"
       },
       "platform": "android",
@@ -17606,7 +17606,7 @@
       "board": "PhoneTerminals",
       "state": {
         "platform": "ios",
-        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
+        "state": "open|idleOpen|calm|people|mentions|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
         "scroll": "top|scrolled"
       },
       "platform": "ios",
@@ -17617,7 +17617,7 @@
       "board": "PhoneTerminals",
       "state": {
         "platform": "android",
-        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
+        "state": "open|idleOpen|calm|people|mentions|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|long",
         "scroll": "top|scrolled"
       },
       "platform": "android",

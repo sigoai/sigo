@@ -22,7 +22,7 @@ import type { InboxVerification, InlineQuickReply } from "./inbox/inbox-screen.t
 import { useNow } from "./inbox/use-now.ts";
 import { LendingHost } from "./lending/lending-host.tsx";
 import { useMobileBack } from "./mobile-back.ts";
-import { readMobileLink, resolveMobileLaunch, type MobileDestination } from "./mobile-launch.ts";
+import { readMobileLink, resolveMobileLaunch } from "./mobile-launch.ts";
 import {
   clearMobileNavigationEnvironment,
   openBotFromPush,
@@ -107,9 +107,9 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   );
 
   const serviceOrigin = service?.origin;
-  const [pendingDecision, setPendingDecision] = useState<
-    Extract<MobileDestination, { kind: "decision" }> | undefined
-  >(destination?.kind === "decision" ? destination : undefined);
+  const [pendingDecision, setPendingDecision] = useState(
+    destination?.kind === "decision" ? destination : undefined,
+  );
   useEffect(() => {
     if (!signedIn || !serviceOrigin || !pendingDecision) return;
     const controller = new AbortController();
@@ -283,6 +283,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         setActiveWorkspace(undefined);
         join.open({ kind: "removed", workspaceName: containerName });
       }}
+      onOpenTask={task.openTask}
       onOpenBot={selectBotFromHome}
       onOpenSpace={selectSpaceFromHome}
       onOpenTerminal={(reference, viaInbox, title, place) =>

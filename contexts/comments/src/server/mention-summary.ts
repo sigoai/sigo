@@ -1,5 +1,5 @@
 import type { SqliteExecutor } from "@sigo/sqlite-store";
-import type { WaitingMention } from "@sigo/workspaces/contract";
+import type { WaitingMention, WaitingSummary } from "@sigo/workspaces/contract";
 import type { WorkspaceHookContext } from "@sigo/workspaces/server";
 import { z } from "zod";
 
@@ -23,8 +23,7 @@ type DescribeSubject = (
 export interface MentionSummary {
   readonly accountId: string;
   readonly revision: number;
-  /** The one that waits longest. Null when nobody waits. */
-  readonly mention: WaitingMention | null;
+  readonly waiting: WaitingSummary | null;
 }
 
 export type PublishMentionSummaries = (
@@ -42,19 +41,18 @@ export async function markAllMentionSummaries(ctx: WorkspaceHookContext): Promis
   });
 }
 
-function readWaitingMention(
+function readWaitingSummary(
   tx: SqliteExecutor,
   accountId: string,
   describe: DescribeSubject,
-): WaitingMention | null {
-  let longest: WaitingMention | null = null;
+): WaitingSummary | null {
+  const items: WaitingMention[] = [];
   for (const { subject, mentionedAt, news, at } of readUpdates(tx, accountId)) {
     if (mentionedAt === null || news.kind !== "comment") continue;
-    if (longest && longest.since <= mentionedAt) continue;
     const { actorId, via, commentId, excerpt } = news;
     const display = describe(tx, subject);
     if (!display) continue;
-    longest = {
+    items.push({
       subject: display,
       commentId,
       actorId,
@@ -62,9 +60,10 @@ function readWaitingMention(
       excerpt,
       at,
       since: mentionedAt,
-    };
+    });
   }
-  return longest;
+  items.sort((a, b) => a.since - b.since);
+  return items.length ? { total: items.length, items: items.slice(0, 50) } : null;
 }
 
 /** Publishes what is out of date. What fails stays noted, and the alarm rings again. */
@@ -80,7 +79,7 @@ export async function publishMentionSummaries(
   const summaries = noted.map(({ account_id: accountId, revision }) => ({
     accountId,
     revision,
-    mention: readWaitingMention(ctx.store, accountId, describe),
+    waiting: readWaitingSummary(ctx.store, accountId, describe),
   }));
   // Before the write, so that it is also there when this object stops in the middle of it.
   await ctx.scheduleAlarm(MENTION_SUMMARY_ALARM, ctx.now + RETRY_MS);

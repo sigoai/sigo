@@ -4,11 +4,13 @@ import { Text, View } from "react-native";
 
 import { Inset } from "../ui/index.ts";
 import { OperationApprovalCard } from "../ui/patterns/request-card/OperationApprovalCard.tsx";
+import type { TaskMentions } from "../workspaces/task-mentions.ts";
 import { GroupSection, InboxRows, type RowContext } from "./inbox-rows.tsx";
 import type { AccountInboxView } from "./inbox-view.ts";
 import {
   WorkspaceInboxDoneRows,
   WorkspaceInboxNeedsYouCards,
+  WorkspaceMentionRows,
   type WorkspaceInboxHandlers,
 } from "./inbox-workspace-rows.tsx";
 
@@ -24,6 +26,7 @@ export function InboxSections({
   workspaceItems = EMPTY_WORKSPACE_ITEMS,
   workspaceNotifications = EMPTY_WORKSPACE_NOTIFICATIONS,
   workspaceHandlers,
+  workspaceMentions,
 }: {
   view: AccountInboxView;
   context: RowContext;
@@ -34,6 +37,7 @@ export function InboxSections({
   ) => Promise<OperationApproval>;
   workspaceItems?: readonly WorkspaceInboxItem[] | undefined;
   workspaceNotifications?: readonly AccountNotification[] | undefined;
+  workspaceMentions?: TaskMentions | undefined;
   workspaceHandlers?: WorkspaceInboxHandlers | undefined;
 }) {
   const later = view.snoozed.length
@@ -50,7 +54,7 @@ export function InboxSections({
           const isAttention = section.group === "attention";
           const isDone = section.group === "done";
           const extraCount = isAttention
-            ? workspaceItems.length + approvals.length
+            ? workspaceItems.length + approvals.length + (workspaceMentions?.count ?? 0)
             : isDone
               ? workspaceNotifications.length
               : 0;
@@ -69,6 +73,14 @@ export function InboxSections({
                     />
                   ))}
                 </Inset>
+              )}
+              {workspaceMentions && workspaceHandlers?.onOpenTask && (
+                <WorkspaceMentionRows
+                  waiting={workspaceMentions}
+                  service={context.service}
+                  now={workspaceHandlers.now}
+                  onOpen={workspaceHandlers.onOpenTask}
+                />
               )}
               {workspaceItems.length > 0 && workspaceHandlers && (
                 <WorkspaceInboxNeedsYouCards items={workspaceItems} handlers={workspaceHandlers} />

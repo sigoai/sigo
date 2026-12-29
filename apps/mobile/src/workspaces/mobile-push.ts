@@ -87,5 +87,5 @@ export function useTaskPush() {
       }),
     );
   }
-  return { open, page };
+  return { open, openTask: setTarget, page };
 }

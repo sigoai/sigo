@@ -39,6 +39,7 @@ import type { BackAction } from "./page-header/page-header.ts";
 import { useAccountPushSync } from "./push-notifications.ts";
 import { usePushPreferenceSync } from "./settings/use-push-preference-sync.ts";
 import type { TerminalPlace } from "./terminal-link.ts";
+import type { TaskTarget } from "./workspaces/task-mentions.ts";
 import { useContainerInbox } from "./workspaces/use-container-inbox.ts";
 import type { MobileWorkspaceJoinTarget } from "./workspaces/workspace-join-state.ts";
 
@@ -77,6 +78,7 @@ export function HomeTabs({
   onExpired,
   activeWorkspace,
   onWorkspaceJoined,
+  onOpenTask,
   onOpenWorkspaceJoin,
   onActiveWorkspaceRemoved,
 }: {
@@ -127,6 +129,7 @@ export function HomeTabs({
   /** Currently active Workspace in this mobile session; triggers removed state when access is revoked. */
   activeWorkspace?: { readonly id: string; readonly name: string } | undefined;
   onWorkspaceJoined?: ((workspace: Workspace) => void) | undefined;
+  onOpenTask?: ((target: TaskTarget) => void) | undefined;
   onOpenWorkspaceJoin?: ((target: MobileWorkspaceJoinTarget) => void) | undefined;
   onActiveWorkspaceRemoved?: ((workspaceName: string) => void) | undefined;
 }) {
@@ -175,6 +178,7 @@ export function HomeTabs({
   const now = useNow();
   const {
     items: workspaceItems,
+    mentions,
     notifications: workspaceNotifications,
     handlers: workspaceHandlers,
     refetch: refetchContainers,
@@ -184,6 +188,7 @@ export function HomeTabs({
     now,
     activeContainer: activeWorkspace,
     onJoined: onWorkspaceJoined,
+    onOpenTask,
     onOpenJoin: onOpenWorkspaceJoin,
     onRemoved: onActiveWorkspaceRemoved,
   });
@@ -197,7 +202,8 @@ export function HomeTabs({
   const attention =
     accountInboxView(inboxes, { kind: "all" }).attention +
     accountBots.localTasks.length +
-    workspaceItems.length;
+    workspaceItems.length +
+    mentions.count;
   /** Settings sheet is open (presented over the mounted tabs). */
   const [settings, setSettings] = useState(false);
   const [newBotOpen, setNewBotOpen] = useState(false);
@@ -280,6 +286,7 @@ export function HomeTabs({
       onOpenBot={openBot}
       onOpenQueue={() => setQueueOpen(true)}
       workspaceItems={workspaceItems}
+      workspaceMentions={mentions}
       workspaceNotifications={workspaceNotifications}
       workspaceHandlers={workspaceHandlers}
     />

@@ -2,7 +2,7 @@ import { pushEnvelopeSchema, type WorkspacePushTarget } from "@sigo/notification
 import type { WorkspaceInboxOutput } from "@sigo/workspaces/contract";
 import { dismissNotificationAsync, getPresentedNotificationsAsync } from "expo-notifications";
 
-import { decodePush, findEnvelope, readAccountPushDevice } from "./push-notifications.ts";
+import { decodePush, findEnvelope, readAccountPushDevice } from "../push-notifications.ts";
 
 /** Only inspect the current phone's direct account pushes. Computer reminders have their own Inbox. */
 async function dismissWorkspacePresented(
@@ -42,15 +42,7 @@ export function dismissReadTask(
 /** An older Service or a truncated Workspace cannot tell us which alerts are stale. */
 export async function clearStaleWorkspacePresented(
   service: URL,
-  inbox:
-    | (WorkspaceInboxOutput & {
-        waiting?: readonly {
-          workspace: { id: string };
-          total: number;
-          items: readonly { subject: { kind: string; id: string } }[];
-        }[];
-      })
-    | undefined,
+  inbox: WorkspaceInboxOutput | undefined,
 ): Promise<void> {
   if (!inbox?.waiting) return;
   const groups = new Map(inbox.waiting.map((group) => [group.workspace.id, group]));

@@ -16,7 +16,7 @@ vi.mock("../push-notifications.ts", () => ({
   decodePush: vi.fn(),
   readAccountPushDevice: () => Promise.resolve(deviceId),
 }));
-vi.mock("../workspace-notifications.ts", () => ({ dismissReadTask: dismiss }));
+vi.mock("./workspace-notifications.ts", () => ({ dismissReadTask: dismiss }));
 vi.mock("expo-notifications", () => ({
   addNotificationReceivedListener: () => ({ remove: vi.fn() }),
 }));

@@ -94,13 +94,32 @@ test("tells a person on every device who waits in each Workspace, and nobody els
   await s.send(bea, crit.id, "tasks.create", { id: "task", title: "Pick a color" });
   await s.mention(ada, crit.id, "second", { via: "Codex" });
 
+  await s.send(bea, payments.id, "tasks.create", { id: "other", title: "Check invoice" });
+  await s.mention(ada, payments.id, "third", { subject: { kind: "task", id: "other" } });
+
   const phone = await createTestSession(s.d1, ada.accountId);
   await expect.poll(async () => (await s.inbox(phone)).waitingMentions?.length).toBe(2);
+  await expect.poll(async () => (await s.inbox(phone)).waiting?.[0]?.total).toBe(2);
   const said = await s.inbox(phone);
+  expect(said.waiting).toMatchObject([
+    {
+      workspace: { id: payments.id },
+      total: 2,
+      items: [
+        { reason: "mention", commentId: "first", actorName: "Bea", subject: { key: "PAY-1" } },
+        {
+          reason: "mention",
+          commentId: "third",
+          subject: { key: "PAY-2", title: "Check invoice" },
+        },
+      ],
+    },
+    { workspace: { id: crit.id }, total: 1, items: [{ commentId: "second" }] },
+  ]);
   expect(said).not.toHaveProperty("mentions");
   const { items, waitingMentions } = said;
   // An installed app that does not know them still reads the rest.
-  const installed = workspaceInboxOutputSchema.omit({ waitingMentions: true });
+  const installed = workspaceInboxOutputSchema.omit({ waitingMentions: true, waiting: true });
   expect(installed.parse(said)).toEqual({ items: [], notifications: [] });
   expect(items).toEqual([]);
   expect(waitingMentions).toMatchObject([
@@ -115,7 +134,11 @@ test("tells a person on every device who waits in each Workspace, and nobody els
     { workspace: { name: "Design Crit" }, subject: { key: "CRIT-1" }, via: "Codex" },
   ]);
   for (const other of [bea, cem])
-    expect(await s.inbox(other.sessionToken)).toEqual({ items: [], notifications: [] });
+    expect(await s.inbox(other.sessionToken)).toEqual({
+      items: [],
+      notifications: [],
+      waiting: [],
+    });
 
   // Reading on one device settles it on all.
   await s.send(ada, payments.id, "comments.markUpdatesRead", {
@@ -128,7 +151,8 @@ test("tells a person on every device who waits in each Workspace, and nobody els
         subject.kind === "task" ? subject.key : null,
       ),
     )
-    .toEqual(["CRIT-1"]);
+    .toEqual(["CRIT-1", "PAY-2"]);
+  await s.send(ada, payments.id, "comments.post", { id: "answer", threadId: "third", body: "Yes" });
   await s.send(ada, crit.id, "comments.post", { id: "reply", threadId: "second", body: "Red" });
   await expect.poll(async () => (await s.inbox(phone)).waitingMentions).toBeUndefined();
   expect(await s.stored()).not.toContain(SECRET);
@@ -143,7 +167,7 @@ test("republishes an unreadable Inbox summary without opening its Workspace", as
     .prepare("UPDATE workspace_mention_summaries SET mention = '{}' WHERE account_id = ?")
     .bind(ada.accountId)
     .run();
-  expect(await waiting()).toBeUndefined();
+  expect((await inbox(ada.sessionToken)).waiting).toBeUndefined();
   await expect.poll(waiting).toBe("first");
 });
 
@@ -378,7 +402,8 @@ test("retries only the failed phone, replaces each Task alert and skips the phon
   expect(messages.slice(0, 5).every((m) => m.sound === "default")).toBe(true);
 
   const worker = await s.service.miniflare.getWorker();
-  const sweep = (time: number) => worker.scheduled({ cron: "*/5 * * * *", scheduledTime: time });
+  const sweep = (time: number) =>
+    worker.scheduled({ cron: "*/5 * * * *", scheduledTime: new Date(time) });
   await sweep(Date.now());
   expect(receipts).toEqual([]);
   await sweep(Date.now() + 16 * 60_000);

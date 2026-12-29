@@ -310,7 +310,7 @@ describe("Workspace ownership transfer API", () => {
 
     assert.deepEqual(
       await json(await svc.fetch("/v1/workspaces/inbox", { headers: headers(mei.sessionToken) })),
-      { items: [], notifications: [] },
+      { items: [], notifications: [], waiting: [] },
     );
 
     // Owner creates a second transfer to Ken -> Ken declines -> Leen gets `transfer_declined` notification.
@@ -479,7 +479,7 @@ describe("Workspace ownership transfer API", () => {
     );
     assert.deepEqual(
       await json(await svc.fetch("/v1/workspaces/inbox", { headers: headers(mei.sessionToken) })),
-      { items: [], notifications: [] },
+      { items: [], notifications: [], waiting: [] },
     );
 
     // Transfer to Ken -> Ken leaves -> pending transfer cancels.

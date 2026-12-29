@@ -1,8 +1,4 @@
-import {
-  MARK_UPDATES_READ_MUTATION,
-  POST_COMMENT_MUTATION,
-  postCommentResultSchema,
-} from "@sigo/comments/contract";
+import { POST_COMMENT_MUTATION, postCommentResultSchema } from "@sigo/comments/contract";
 import { GET_TASK_CONTEXT_QUERY, taskContextSchema } from "@sigo/tasks/task-context";
 import { createWorkspaceHttpClient, SyncUpgradeRequiredError } from "@sigo/workspaces/client";
 import { WORKSPACE_SYNC_CONTRACT_VERSION } from "@sigo/workspaces/contract";
@@ -23,10 +19,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { readBearer } from "../account/account-client.ts";
 import type { PushInbox } from "../app-signals.ts";
-import { decodePush, readAccountPushDevice } from "../push-notifications.ts";
+import { decodePush } from "../push-notifications.ts";
 import { Button, Input } from "../ui/index.ts";
-import { dismissReadTask } from "../workspace-notifications.ts";
 import { TaskOpenError } from "./task-open-error.tsx";
+import { markTaskRead } from "./task-read.ts";
 import { mobileWorkspacesApi } from "./workspaces-api.ts";
 
 type Target = NonNullable<PushInbox["task"]>;
@@ -110,29 +106,13 @@ function useTask(service: URL, target: Target, active: boolean, visible: Readonl
   useEffect(() => {
     if (!active || updateRequired || !through || !visible.size) return;
     const http = workspaceClient(service, workspaceId);
-    let current = true;
-    void readAccountPushDevice()
-      .catch(() => undefined)
-      .then(async (deviceId) => {
-        if (!current) return;
-        await http.mutate({
-          type: MARK_UPDATES_READ_MUTATION,
-          mutationId: randomUUID(),
-          payload: {
-            subjects: [{ kind: "task", id: taskId }],
-            through,
-            ...(deviceId && { deviceId }),
-          },
-        });
-        void dismissReadTask(service, workspaceId, taskId, through).catch(() => undefined);
-        await cache.invalidateQueries({ queryKey: workspacesQueryKeys.inbox(service.origin) });
-      })
+    const controller = new AbortController();
+    void markTaskRead(http, service, workspaceId, taskId, through, controller.signal)
+      .then(() => cache.invalidateQueries({ queryKey: workspacesQueryKeys.inbox(service.origin) }))
       .catch((error: unknown) => {
         if (needsUpdate(error)) setRefused(true);
       });
-    return () => {
-      current = false;
-    };
+    return () => controller.abort();
   }, [active, through, taskId, workspaceId, service, cache, visible.size, updateRequired]);
   return {
     query,

@@ -258,7 +258,7 @@ const inboxSubject: z.ZodDiscriminatedUnion<
   "kind"
 > = z.discriminatedUnion("kind", [mentionTask.extend({ key: z.string().min(1) }), mentionDocument]);
 
-/** The comment that names the person and has waited longest in one Workspace (ADR-0112). */
+/** The mention shown for one subject (ADR-0112). */
 export const waitingMentionSchema: z.ZodObject<{
   subject: typeof storedSubject;
   commentId: z.ZodString;
@@ -303,13 +303,41 @@ export const workspaceInboxMentionSchema: z.ZodObject<{
 });
 export type WorkspaceInboxMention = z.infer<typeof workspaceInboxMentionSchema>;
 
+/** A bounded copy of the person's waiting subjects in one Workspace (ADR-0125). */
+export const waitingSummarySchema: z.ZodObject<{
+  total: z.ZodNumber;
+  items: z.ZodArray<typeof waitingMentionSchema>;
+}> = z.object({
+  total: z.number().int().positive(),
+  items: z.array(waitingMentionSchema).min(1).max(50),
+});
+export type WaitingSummary = z.infer<typeof waitingSummarySchema>;
+
+const waitingItemSchema: z.ZodObject<
+  typeof workspaceInboxMentionSchema.shape & { reason: z.ZodLiteral<"mention"> }
+> = workspaceInboxMentionSchema.extend({ reason: z.literal("mention") });
+
+export const workspaceInboxWaitingSchema: z.ZodObject<{
+  workspace: typeof workspaceInboxWorkspaceSchema;
+  total: z.ZodNumber;
+  items: z.ZodArray<typeof waitingItemSchema>;
+}> = z.object({
+  workspace: workspaceInboxWorkspaceSchema,
+  total: z.number().int().positive(),
+  items: z.array(waitingItemSchema).min(1).max(50),
+});
+export type WorkspaceInboxWaiting = z.infer<typeof workspaceInboxWaitingSchema>;
+
 export const workspaceInboxOutputSchema: z.ZodObject<{
   items: z.ZodArray<typeof workspaceInboxItemSchema>;
   notifications: z.ZodArray<typeof accountNotificationSchema>;
+  waiting: z.ZodOptional<z.ZodArray<typeof workspaceInboxWaitingSchema>>;
   waitingMentions: z.ZodOptional<z.ZodArray<typeof workspaceInboxMentionSchema>>;
 }> = z.object({
   items: z.array(workspaceInboxItemSchema),
   notifications: z.array(accountNotificationSchema),
+  /** Oldest first, including the total before the per-Workspace limit. Absent on older Services and while summaries rebuild. */
+  waiting: z.array(workspaceInboxWaitingSchema).optional(),
   // A field of its own: installed clients refuse the whole Inbox for a `kind` that they do not know.
   /** One for each Workspace where somebody waits, the longest wait first. Absent when nobody does. */
   waitingMentions: z.array(workspaceInboxMentionSchema).optional(),
