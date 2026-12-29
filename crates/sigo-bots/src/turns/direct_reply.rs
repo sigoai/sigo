@@ -3,7 +3,7 @@
 use rusqlite::{OptionalExtension, params};
 use sigo_types::{
     error::{DomainError, IntoDomainError},
-    id::{BotId, ConversationId, DecisionCardId, TurnId},
+    id::{BotId, DecisionCardId, TurnId},
 };
 
 use super::{
@@ -146,12 +146,11 @@ impl OwnerMessages {
                          FROM bot_turns t LEFT JOIN bot_decision_cards c
                            ON c.conversation_id = t.conversation_id AND c.kind = 'error'
                           AND json_extract(c.payload_json, '$.turnId') = t.id
-                         WHERE t.id = ?1 AND t.bot_id = ?2 AND t.conversation_id = ?3
+                         WHERE t.id = ?1 AND t.bot_id = ?2 AND t.conversation_id IN (SELECT id FROM bot_conversations WHERE scope = 'main')
                          LIMIT 1",
                         params![
                             turn.as_str(),
-                            bot.as_str(),
-                            ConversationId::owner(&bot).as_str()
+                            bot.as_str()
                         ],
                         |row| {
                             let card = sigo_store::row_optional_id(row, 3)?;

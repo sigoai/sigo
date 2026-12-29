@@ -284,7 +284,7 @@ impl Computer {
             .build_turn_prompt(
                 bot_id,
                 &sigo_types::id::ConversationId::owner(bot_id),
-                crate::ConversationKind::Owner,
+                crate::ConversationKind::MAIN,
                 &"turn_next".parse().unwrap(),
             )
             .await
@@ -411,6 +411,10 @@ impl Service {
 fn make_earlier(bundle: &mut Value, version: u32) {
     bundle["version"] = json!(version);
     let core = bundle["core"].as_object_mut().unwrap();
+    core["bot"]
+        .as_object_mut()
+        .unwrap()
+        .remove("ownerConversationScope");
     core.remove("work");
     core.remove("outsideConversations");
     core.insert("nextTaskNumber".to_owned(), json!(3));
@@ -837,6 +841,28 @@ fn outside_conversation(bot: &BotId) -> Value {
 }
 
 #[tokio::test]
+async fn a_move_keeps_an_independently_identified_main_conversation() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let mut bundle = source.bundle(&bot).await;
+    bundle["core"]["bot"]["ownerConversationId"] = json!("separate_main");
+    for item in bundle["core"]["items"].as_array_mut().unwrap() {
+        item["conversationId"] = json!("separate_main");
+    }
+    target.import(&bundle, &bot).await.unwrap();
+    let moved = target.bundle(&bot).await;
+    assert_eq!(moved["core"]["bot"]["ownerConversationId"], "separate_main");
+    assert!(
+        moved["core"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["conversationId"] == "separate_main")
+    );
+}
+
+#[tokio::test]
 async fn a_move_rejects_wrong_owner_and_unattributed_outside_messages_before_import() {
     let source = Computer::new(&"env-source".parse().unwrap()).await;
     let target = Computer::new(&"env-target".parse().unwrap()).await;
@@ -846,6 +872,9 @@ async fn a_move_rejects_wrong_owner_and_unattributed_outside_messages_before_imp
     let before = target.bundle(&bot).await;
     bundle["core"]["outsideConversations"] = json!([outside_conversation(&bot)]);
 
+    assert_eq!(bundle["core"]["bot"]["ownerConversationScope"], "main");
+    let mut wrong_scope = bundle.clone();
+    wrong_scope["core"]["bot"]["ownerConversationScope"] = json!("unknown");
     let mut wrong_owner = bundle.clone();
     wrong_owner["core"]["bot"]["ownerConversationId"] = json!("group_1");
     let mut missing_source = bundle.clone();
@@ -861,7 +890,13 @@ async fn a_move_rejects_wrong_owner_and_unattributed_outside_messages_before_imp
         .as_object_mut()
         .unwrap()
         .remove("speaker");
-    for invalid in [wrong_owner, missing_source, trusted_source, missing_speaker] {
+    for invalid in [
+        wrong_scope,
+        wrong_owner,
+        missing_source,
+        trusted_source,
+        missing_speaker,
+    ] {
         assert_eq!(
             target.import(&invalid, &bot).await.unwrap_err(),
             "invalid_bundle"
@@ -981,6 +1016,7 @@ async fn published_outside_windows(
     )
     .unwrap();
     // The destination appends its own migration receipt to the original history.
+    assert_eq!(snapshot["bot"]["ownerConversationScope"], "main");
     let owner = snapshot["items"].as_array().unwrap();
     assert!(owner.starts_with(owner_items.as_array().unwrap()));
     assert_eq!(owner.last().unwrap()["kind"], "activity_summary");

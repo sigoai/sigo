@@ -44,7 +44,7 @@ pub(crate) fn compaction_input(
         span.1 = item.seq;
         let (owner, text) = match item.kind.as_str() {
             "user_message" => {
-                let trusted = state.conversation_kind == ConversationKind::Owner
+                let trusted = state.conversation_kind == ConversationKind::MAIN
                     && crate::turns::compaction::owner_text(&item.payload).is_some();
                 let text = item
                     .payload

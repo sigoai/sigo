@@ -106,7 +106,7 @@ fn upgrading_keeps_every_row_in_its_bots_only_owner_conversation() {
         rows(
             db,
             "SELECT bot_id, last_message_seq, read_seq FROM bot_conversations
-        WHERE kind = 'owner' ORDER BY bot_id"
+        WHERE kind = 'owner' AND scope = 'main' ORDER BY bot_id"
         ),
         read
     );
@@ -263,7 +263,7 @@ async fn owner_history_stays_separate_while_outside_decisions_reach_the_owner() 
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].id.as_str(), "i3");
     let state = turns.load_bot_durable_state(&bot).await.unwrap().unwrap();
-    assert_eq!(state.conversation_kind, ConversationKind::Owner);
+    assert_eq!(state.conversation_kind, ConversationKind::MAIN);
     assert!(!state.context_tainted());
     assert_eq!(state.turns, []);
     assert_eq!(state.cli_cursors, []);
@@ -297,6 +297,77 @@ async fn owner_history_stays_separate_while_outside_decisions_reach_the_owner() 
             .await
             .unwrap()
             .contains(&card)
+    );
+    store.close().await;
+}
+
+#[test]
+fn scope_upgrade_preserves_outside_history_and_rejects_drift() {
+    let mut sample = Sample::new();
+    let db = &mut sample.db;
+    let previous = SchemaPlan {
+        namespace: "bots",
+        migrations: &schema_plan().migrations[..31],
+    };
+    rehearse_and_apply(&sample.path, db, &previous).unwrap();
+    db.execute_batch("
+        INSERT INTO bot_conversations (id,bot_id,kind,access_level,read_seq) VALUES ('room','aa','outside','read',7);
+        INSERT INTO bot_proposal_lines (card_id,position,kind) VALUES ('q',1,'asked');
+    ").unwrap();
+    assert!(rehearse_bots(&sample.path).unwrap().is_none());
+    assert_eq!(
+        rows(
+            db,
+            "SELECT read_seq FROM bot_conversations WHERE scope IS NULL AND kind='outside' AND id='room'"
+        ),
+        vec![vec![Value::Integer(7)]]
+    );
+    assert_eq!(
+        rows(db, "SELECT card_id FROM bot_proposal_lines"),
+        vec![vec![Value::Text("q".into())]]
+    );
+    for sql in [
+        "UPDATE bot_conversations SET scope = 'main' WHERE id = 'room'",
+        "UPDATE bot_conversations SET scope = NULL WHERE id = 'aa'",
+        "INSERT INTO bot_conversations (id,bot_id,kind,scope) VALUES ('second','aa','owner','main')",
+    ] {
+        assert_eq!(
+            db.execute(sql, []).unwrap_err().sqlite_error_code(),
+            Some(rusqlite::ErrorCode::ConstraintViolation)
+        );
+    }
+    db.execute("UPDATE schema_migrations SET checksum = 'changed' WHERE namespace = 'bots' AND version = 32", []).unwrap();
+    assert!(rehearse_bots(&sample.path).unwrap().is_some());
+}
+
+#[tokio::test]
+async fn main_is_selected_by_scope_even_when_an_outside_conversation_has_the_bot_id() {
+    let sample = Sample::new();
+    rehearse_bots(&sample.path).unwrap();
+    sample.db.execute_batch("
+        UPDATE bot_conversations SET id='main_cc' WHERE bot_id='cc';
+        INSERT INTO bot_conversations (id,bot_id,kind,access_level) VALUES ('cc','cc','outside','read');
+        INSERT INTO bot_conversation_items (bot_id,conversation_id,seq,id,kind,payload_json,created_at)
+            VALUES ('cc','cc',1,'private','system_notice','{}',1);
+        INSERT INTO bot_turns (id,bot_id,conversation_id,operation_id,kind,status,started_at)
+            VALUES ('main-turn','cc','main_cc','op','user','running',1);
+    ").unwrap();
+    let store = BotStore::open_path(sample.path.clone()).await.unwrap();
+    let turns = TurnStore::new(store.sqlite().clone());
+    let bot = "cc".parse().unwrap();
+    assert!(store.list_items(&bot).await.unwrap().is_empty());
+    let state = turns.load_bot_durable_state(&bot).await.unwrap().unwrap();
+    assert_eq!(state.conversation_id.as_str(), "main_cc");
+    assert!(!state.context_tainted());
+    assert_eq!(
+        turns
+            .get_running_or_parked_turn(&bot)
+            .await
+            .unwrap()
+            .unwrap()
+            .id
+            .as_str(),
+        "main-turn"
     );
     store.close().await;
 }

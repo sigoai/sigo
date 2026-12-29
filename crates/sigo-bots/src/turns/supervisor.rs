@@ -20,6 +20,7 @@ type TurnViewMap = HashMap<ConversationId, ActiveTurnView>;
 
 #[derive(Debug, Clone)]
 struct ActiveTurnView {
+    kind: crate::ConversationKind,
     bot_id: BotId,
     conversation_id: ConversationId,
     turn_id: TurnId,
@@ -90,6 +91,7 @@ pub(crate) struct TurnFinishSnapshot {
 
 enum TurnCommand {
     Register {
+        kind: crate::ConversationKind,
         bot_id: BotId,
         conversation_id: ConversationId,
         turn_id: TurnId,
@@ -192,6 +194,7 @@ impl TurnSupervisor {
         &self,
         bot_id: &BotId,
         conversation_id: &ConversationId,
+        kind: crate::ConversationKind,
         turn_id: &TurnId,
         started_at: i64,
         cancelled: bool,
@@ -200,6 +203,7 @@ impl TurnSupervisor {
         let _ = self
             .tx
             .send(TurnCommand::Register {
+                kind,
                 conversation_id: conversation_id.clone(),
                 bot_id: bot_id.to_owned(),
                 turn_id: turn_id.to_owned(),
@@ -370,7 +374,8 @@ impl TurnSupervisor {
     pub(crate) fn active_turn_value(&self, bot_id: &BotId) -> Value {
         let guard = self.view_rx.borrow();
         guard
-            .get(&ConversationId::owner(bot_id))
+            .values()
+            .find(|view| &view.bot_id == bot_id && view.kind == crate::ConversationKind::MAIN)
             .map_or(Value::Null, ActiveTurnView::snapshot_json)
     }
 
@@ -389,7 +394,8 @@ impl TurnSupervisor {
     pub(crate) fn owner_turn_id(&self, bot_id: &BotId) -> Option<TurnId> {
         self.view_rx
             .borrow()
-            .get(&ConversationId::owner(bot_id))
+            .values()
+            .find(|view| &view.bot_id == bot_id && view.kind == crate::ConversationKind::MAIN)
             .map(|view| view.turn_id.clone())
     }
 
@@ -479,6 +485,7 @@ impl TurnSupervisorActor {
             };
             match command {
                 TurnCommand::Register {
+                    kind,
                     bot_id,
                     conversation_id,
                     turn_id,
@@ -489,6 +496,7 @@ impl TurnSupervisorActor {
                     let (cancel_tx, _) = watch::channel(cancelled);
                     let state = ActiveTurnState {
                         view: ActiveTurnView {
+                            kind,
                             bot_id: bot_id.clone(),
                             conversation_id,
                             turn_id,
@@ -837,12 +845,26 @@ mod tests {
             ("turn_1".parse().unwrap(), "turn_2".parse().unwrap());
 
         supervisor
-            .register(&bot, &ConversationId::owner(&bot), &first, 1, false)
+            .register(
+                &bot,
+                &ConversationId::owner(&bot),
+                crate::ConversationKind::MAIN,
+                &first,
+                1,
+                false,
+            )
             .await;
         let waits = supervisor.active_run(&bot, None).await.unwrap();
         // The owner steers: the second run is shown, and the first one goes on.
         supervisor
-            .register(&bot, &ConversationId::owner(&bot), &second, 2, false)
+            .register(
+                &bot,
+                &ConversationId::owner(&bot),
+                crate::ConversationKind::MAIN,
+                &second,
+                2,
+                false,
+            )
             .await;
         let ended = supervisor.finish_snapshot(&bot, &first).await;
         ended.expect("the first run has a session").done.cancel();
@@ -851,7 +873,14 @@ mod tests {
 
         // And the other way round: the one that is still at work is shown again.
         supervisor
-            .register(&bot, &ConversationId::owner(&bot), &first, 3, false)
+            .register(
+                &bot,
+                &ConversationId::owner(&bot),
+                crate::ConversationKind::MAIN,
+                &first,
+                3,
+                false,
+            )
             .await;
         supervisor.take_parked(&bot, &first).await.unwrap().cancel();
         assert_eq!(supervisor.owner_turn_id(&bot), Some(second.clone()));

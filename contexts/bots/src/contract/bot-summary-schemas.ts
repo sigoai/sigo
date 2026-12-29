@@ -24,6 +24,7 @@ import {
 export interface BotSummary {
   readonly id: string;
   readonly ownerConversationId: string;
+  readonly ownerConversationScope: "main";
   readonly environmentId: string;
   readonly name: string;
   readonly preset: BotPresetId;
@@ -54,6 +55,8 @@ export interface BotSummary {
 export const botSummarySchema: z.ZodType<BotSummary> = z.object({
   id: botIdSchema,
   ownerConversationId: conversationIdSchema,
+  // Encrypted snapshots written before scopes contain only the Main owner conversation.
+  ownerConversationScope: z.literal("main").default("main"),
   environmentId: z.string().min(1).max(128),
   name: z.string().min(1).max(80),
   preset: botPresetIdSchema,

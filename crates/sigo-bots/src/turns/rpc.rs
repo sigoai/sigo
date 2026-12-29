@@ -8,21 +8,12 @@ use sigo_protocol::bots::v1::{
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::{IntoDomainError, codes};
-use sigo_types::id::{BotId, ConversationId, DecisionCardId, OperationId, TurnId};
+use sigo_types::id::{BotId, DecisionCardId, OperationId, TurnId};
 
 use super::{TurnEngine, decisions::CardAnswer, messaging::StopOutcome};
 
 fn invalid_request(message: &'static str) -> Trailer {
     Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
-}
-
-fn require_owner(bot_id: &BotId, conversation_id: &str) -> Result<(), Trailer> {
-    if ConversationId::owner(bot_id).as_str() != conversation_id {
-        return Err(invalid_request(
-            "Expected the owner's conversation for this Bot.",
-        ));
-    }
-    Ok(())
 }
 
 impl TurnEngine {
@@ -35,7 +26,6 @@ impl TurnEngine {
             .trim()
             .parse()
             .map_err(|_| invalid_request("Invalid SendBotMessageRequest."))?;
-        require_owner(&bot_id, &req.conversation_id)?;
         let text = req.text.trim();
         let op_id: OperationId = req
             .operation_id
@@ -62,8 +52,7 @@ impl TurnEngine {
                         label: untrusted_source.to_owned(),
                     }
                 },
-                None,
-                None,
+                super::messaging::MessageTarget::Main(&req.conversation_id),
             )
             .await
             .map_err(|error| Trailer::from(error.into_domain_error()))?;

@@ -138,6 +138,7 @@ describe("Bot snapshot codecs", () => {
       importedRoutinesCount: 1,
       importedTasksCount: 2,
     });
+    expect(imported.bot.ownerConversationScope).toBe("main");
     expect(imported.bot.runtime).toBe("cloud");
     expect(imported.webhookRoutesToRepoint).toHaveLength(1);
     expect(imported.importedRoutinesCount).toBe(1);

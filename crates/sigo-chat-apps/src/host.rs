@@ -173,7 +173,7 @@ pub trait GroupHost {
     fn recover_turn<'a>(
         &'a self,
         bot: &'a BotId,
-        thread: &'a ConversationId,
+        thread: Option<&'a ConversationId>,
         op: &'a OperationId,
     ) -> BoxFuture<'a, Result<Option<TurnId>>>;
     fn can_open<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Result<()>>;

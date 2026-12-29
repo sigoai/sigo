@@ -219,18 +219,44 @@ fn load_turn_messages(
     Ok(out)
 }
 
-fn conversation_kind(row: &rusqlite::Row<'_>, column: usize) -> rusqlite::Result<ConversationKind> {
+pub(super) fn conversation_kind(
+    row: &rusqlite::Row<'_>,
+    column: usize,
+) -> rusqlite::Result<ConversationKind> {
     match (
         row.get::<_, String>(column)?.as_str(),
         row.get::<_, Option<String>>(column + 1)?.as_deref(),
+        row.get::<_, Option<String>>(column + 2)?.as_deref(),
     ) {
-        ("owner", None) => Ok(ConversationKind::Owner),
-        ("outside", Some("answer_only")) => {
+        ("owner", None, Some("main")) => Ok(ConversationKind::MAIN),
+        ("outside", Some("answer_only"), None) => {
             Ok(ConversationKind::Outside(OutsideAccess::AnswerOnly))
         }
-        ("outside", Some("read")) => Ok(ConversationKind::Outside(OutsideAccess::Read)),
+        ("outside", Some("read"), None) => Ok(ConversationKind::Outside(OutsideAccess::Read)),
         _ => Err(rusqlite::Error::InvalidQuery),
     }
+}
+
+pub(super) fn kind_for(
+    conn: &Connection,
+    bot: &BotId,
+    conversation: &ConversationId,
+) -> Result<ConversationKind, StoreError> {
+    Ok(conn.query_row(
+        "SELECT kind, access_level, scope FROM bot_conversations WHERE bot_id = ?1 AND id = ?2",
+        [bot.as_str(), conversation.as_str()],
+        |row| conversation_kind(row, 0),
+    )?)
+}
+
+pub(super) fn load_main_state(
+    conn: &Connection,
+    bot: &BotId,
+) -> Result<Option<BotDurableState>, StoreError> {
+    let Some(main) = crate::store::main_conversation(conn, bot).optional()? else {
+        return Ok(None);
+    };
+    load_conversation_state_conn(conn, &main, "")
 }
 
 /// Loads one conversation's complete durable state from an open connection (for pure machine decisions).
@@ -241,7 +267,7 @@ pub(crate) fn load_conversation_state_conn(
 ) -> Result<Option<BotDurableState>, StoreError> {
     let conversation = conn
         .query_row(
-            "SELECT b.id, b.name, b.status, b.needs_you_count, c.kind, c.access_level
+            "SELECT b.id, b.name, b.status, b.needs_you_count, c.kind, c.access_level, c.scope
          FROM bot_conversations c JOIN bot_bots b ON b.id = c.bot_id
          WHERE c.id = ?1",
             [conversation_id.as_str()],
@@ -316,7 +342,7 @@ fn insert_item_tx(
 ) -> Result<(), StoreError> {
     let conversation = match &item.turn_id {
         Some(turn) => super::turn_conversation(conn, &item.bot_id, turn)?,
-        None => ConversationId::owner(&item.bot_id),
+        None => crate::store::main_conversation(conn, &item.bot_id)?,
     };
     let payload_json = json_string(&item.payload)?;
     conn.execute(
@@ -382,7 +408,7 @@ fn insert_turn_row_tx(conn: &Connection, turn: &TurnState) -> Result<(), StoreEr
             id, bot_id, conversation_id, operation_id, kind, status, tainted, taint_source,
             started_at, finished_at, steering_count, parked_card_id, parked_call_id,
             prompt_text, updated_at
-         ) VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+         ) VALUES (?1, ?2, (SELECT id FROM bot_conversations WHERE bot_id = ?2 AND scope = 'main'), ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         params![
             turn.progress.id.as_str(),
             turn.progress.bot_id.as_str(),
@@ -495,7 +521,7 @@ fn insert_card_tx(conn: &Connection, card: &DecisionCardState) -> Result<(), Sto
             id, scope_id, conversation_id, kind, intent_hash, status, version, payload_json, answer_json,
             answered_by, superseded_by, stale_reason, created_at, updated_at, expires_at,
             settled_at
-         ) VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+         ) VALUES (?1, ?2, (SELECT id FROM bot_conversations WHERE bot_id = ?2 AND scope = 'main'), ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         params![
             card.id.as_str(),
             card.bot_id.as_str(),
@@ -560,8 +586,7 @@ pub(super) fn expire_card_tx(
     card_id: &DecisionCardId,
     now_ms: i64,
 ) -> Result<(), StoreError> {
-    let Some(state) = load_conversation_state_conn(conn, &ConversationId::owner(bot_id), "")?
-    else {
+    let Some(state) = load_main_state(conn, bot_id)? else {
         return Ok(());
     };
     let Some(card) = state.card(card_id) else {
@@ -836,7 +861,7 @@ impl TurnStore {
             .read_async(move |conn| {
                 Ok(conn
                     .query_row(
-                        "SELECT kind, access_level FROM bot_conversations WHERE id = ?1",
+                        "SELECT kind, access_level, scope FROM bot_conversations WHERE id = ?1",
                         [conversation.as_str()],
                         |row| conversation_kind(row, 0),
                     )
@@ -850,7 +875,9 @@ impl TurnStore {
         &self,
         bot_id: &BotId,
     ) -> Result<Option<BotDurableState>, StoreError> {
-        self.load_conversation_state(&ConversationId::owner(bot_id))
+        let bot = bot_id.clone();
+        self.sqlite
+            .read_async(move |conn| load_main_state(conn, &bot))
             .await
     }
 
@@ -886,7 +913,7 @@ impl TurnStore {
                     "INSERT INTO bot_cli_cursors (
                     bot_id, conversation_id, adapter, compaction_epoch, cli_session_id,
                     synced_message_count, prefix_hash, updated_at
-                 ) VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ) VALUES (?1, (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND scope = 'main'), ?2, ?3, ?4, ?5, ?6, ?7)
                  ON CONFLICT (conversation_id, adapter, compaction_epoch) DO UPDATE SET
                     cli_session_id = excluded.cli_session_id,
                     synced_message_count = excluded.synced_message_count,

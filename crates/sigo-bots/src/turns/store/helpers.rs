@@ -50,7 +50,7 @@ pub(super) fn update_conversation_activity(
     mark_read: bool,
     now: i64,
 ) -> Result<(), StoreError> {
-    if conversation != &ConversationId::owner(bot_id) {
+    if super::machine::kind_for(conn, bot_id, conversation)? != crate::ConversationKind::MAIN {
         conn.execute(
              "UPDATE bot_conversations SET last_activity_at = MAX(last_activity_at, ?1) WHERE id = ?2",
              params![now, conversation.as_str()],
@@ -64,12 +64,7 @@ pub(super) fn update_conversation_activity(
                  read_seq = CASE WHEN ?2 THEN MAX(read_seq, ?1) ELSE read_seq END,
                  last_message_preview = COALESCE(?3, last_message_preview)
              WHERE id = ?4",
-            params![
-                seq,
-                mark_read,
-                preview,
-                ConversationId::owner(bot_id).as_str()
-            ],
+            params![seq, mark_read, preview, conversation.as_str()],
         )?;
     }
     conn.execute(
@@ -118,7 +113,7 @@ pub(super) fn append_item_with_id_tx(
 ) -> Result<(BotConversationItem, BotSummary), StoreError> {
     let conversation = match turn_id {
         Some(turn) => turn_conversation(conn, bot_id, turn)?,
-        None => ConversationId::owner(bot_id),
+        None => crate::store::main_conversation(conn, bot_id)?,
     };
     let next_seq: u32 = conn.query_row(
         "SELECT COALESCE(MAX(seq), 0) + 1 FROM bot_conversation_items WHERE conversation_id = ?1",
@@ -337,7 +332,7 @@ pub(crate) fn expire_stale_turn_error_cards_tx(
     answered_turn_id: &TurnId,
     now_ms: i64,
 ) -> Result<Vec<DecisionCardView>, StoreError> {
-    let cards = query_cards_by_conversation(conn, &ConversationId::owner(bot_id))?;
+    let cards = query_cards_by_conversation(conn, &crate::store::main_conversation(conn, bot_id)?)?;
     let mut expired = Vec::new();
     for card in cards {
         if card.status != "pending" || card.kind != "error" {
@@ -677,7 +672,9 @@ pub(crate) fn query_compaction_mirror(
             extract_constraint_candidates, owner_text, verify_constraint_candidates,
         };
         record.constraints.clear();
-        if *conversation_id == ConversationId::owner(&record.bot_id) {
+        if super::machine::kind_for(conn, &record.bot_id, conversation_id)?
+            == crate::ConversationKind::MAIN
+        {
             let mut stmt = conn.prepare(
                 "SELECT payload_json FROM bot_conversation_items
                 WHERE conversation_id=?1 AND seq<=?2 AND kind='user_message'",

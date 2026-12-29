@@ -193,6 +193,12 @@ pub(super) fn import_bot_core_tx(
         ],
     )?;
 
+    if let Some(owner) = b.get("ownerConversationId").and_then(Value::as_str) {
+        tx.execute(
+            "UPDATE bot_conversations SET id = ?1 WHERE bot_id = ?2 AND scope = 'main'",
+            [owner, bot_id.as_str()],
+        )?;
+    }
     let max_seq = import_bot_history(tx, bot_id, core, timestamp)?;
 
     // Append migration activity receipt item matching TS `bot-service-migration.ts`.
@@ -235,7 +241,7 @@ pub(super) fn import_bot_core_tx(
         .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
     tx.execute(
         "INSERT INTO bot_conversation_items (bot_id, conversation_id, seq, id, kind, turn_id, payload_json, created_at)
-         VALUES (?1, ?1, ?2, ?3, 'activity_summary', ?4, ?5, ?6)",
+         VALUES (?1, (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND scope = 'main'), ?2, ?3, 'activity_summary', ?4, ?5, ?6)",
         params![
             bot_id.as_str(),
             next_seq,
@@ -249,7 +255,7 @@ pub(super) fn import_bot_core_tx(
     tx.execute(
         "UPDATE bot_conversations
          SET last_message_seq = ?1, last_message_preview = ?2, read_seq = ?3
-         WHERE id = ?4",
+         WHERE bot_id = ?4 AND scope = 'main'",
         params![
             next_seq,
             preview,
@@ -270,7 +276,7 @@ fn import_bot_history(
     timestamp: i64,
 ) -> Result<i64, StoreError> {
     let b = &core.bot;
-    let owner = ConversationId::owner(bot_id);
+    let owner = crate::store::main_conversation(tx, bot_id)?;
     let mut max_seq: i64 = json_i64(b, "lastMessageSeq", 0);
     for item in &core.items {
         let seq = json_i64(item, "seq", 0);
@@ -375,7 +381,7 @@ fn import_bot_history(
                 } else {
                     json_opt_i64(card, "settledAt")
                 },
-                json_str(card, "conversationId", bot_id.as_str()),
+                json_str(card, "conversationId", owner.as_str()),
             ],
         )?;
     }

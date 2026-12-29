@@ -372,18 +372,6 @@ impl TurnEngine {
         if current.status != "running" {
             return None;
         }
-        let token = self.active_turns_token.child_token();
-        let (cancel_tx, cancel_rx) = self
-            .supervisor
-            .register(
-                &turn.bot_id,
-                &turn.conversation_id,
-                &turn.id,
-                turn.started_at,
-                token.is_cancelled(),
-            )
-            .await;
-        self.emit_turn_started(turn);
         let Ok(Some(kind)) = store.conversation_kind(&turn.conversation_id).await else {
             self.finish_failed(
                 &turn.bot_id,
@@ -395,6 +383,19 @@ impl TurnEngine {
             .await;
             return None;
         };
+        let token = self.active_turns_token.child_token();
+        let (cancel_tx, cancel_rx) = self
+            .supervisor
+            .register(
+                &turn.bot_id,
+                &turn.conversation_id,
+                kind,
+                &turn.id,
+                turn.started_at,
+                token.is_cancelled(),
+            )
+            .await;
+        self.emit_turn_started(turn);
         Some((kind, token, cancel_tx, cancel_rx))
     }
 
@@ -502,7 +503,7 @@ impl TurnEngine {
                         mcp_executor,
                     },
                     epoch,
-                    &initial_turn,
+                    (&initial_turn, kind),
                     &turn_token,
                     &cancel_tx,
                     &cancel_rx,
@@ -542,7 +543,7 @@ impl TurnEngine {
             // Sigo ends. A turn that no message started stays as after a crash, and the next start runs
             // it again. So does an Outside turn, which can only read or propose.
             let runs_again = matches!(initial_turn.kind.as_str(), WAKE_TURN_KIND | JUDGE_TURN_KIND)
-                || *conversation != sigo_types::id::ConversationId::owner(&bot_id);
+                || kind.is_outside();
             if !rejected_tool
                 && turn_token.is_cancelled()
                 && runs_again
@@ -799,7 +800,7 @@ impl TurnEngine {
         &self,
         mut request: ProviderInvokeRequest,
         epoch: u32,
-        turn: &TurnRecord,
+        (turn, kind): (&TurnRecord, crate::ConversationKind),
         turn_token: &tokio_util::sync::CancellationToken,
         cancel_tx: &tokio::sync::watch::Sender<bool>,
         cancel_rx: &tokio::sync::watch::Receiver<bool>,
@@ -822,7 +823,7 @@ impl TurnEngine {
             _ = cancelled.wait_for(|stop| *stop) => return ProviderStepOutcome::Aborted { partial_text: String::new() },
         };
         if turn.kind == "user"
-            && conversation == &sigo_types::id::ConversationId::owner(bot_id)
+            && kind == crate::ConversationKind::MAIN
             && let Err(error) = self
                 .core
                 .turn_store

@@ -3,10 +3,7 @@
 
 use std::{collections::HashSet, time::Duration};
 
-use sigo_types::{
-    error::{ErrorKind, codes},
-    id::ConversationId,
-};
+use sigo_types::error::{ErrorKind, codes};
 
 use super::{PAUSED, TOO_LONG, Words, Work, direct_is_fresh, group_is_fresh, operation};
 #[cfg(feature = "test-support")]
@@ -186,10 +183,9 @@ impl Context {
         let operation = operation(connection, event)?;
         if !direct_is_fresh(words.sent_at_ms, now) {
             // Too late to begin, but a turn that began before a crash still has its reply.
-            let conversation = ConversationId::owner(&connection.bot);
             let begun = self
                 .host
-                .recover_turn(&connection.bot, &conversation, &operation)
+                .recover_turn(&connection.bot, None, &operation)
                 .await?;
             return match begun {
                 Some(turn) => self.store.begun(&connection.id, event, turn).await,

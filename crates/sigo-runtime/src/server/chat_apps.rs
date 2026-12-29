@@ -171,12 +171,12 @@ impl GroupHost for Ports {
     fn recover_turn<'a>(
         &'a self,
         bot: &'a BotId,
-        thread: &'a ConversationId,
+        thread: Option<&'a ConversationId>,
         op: &'a OperationId,
     ) -> BoxFuture<'a, Result<Option<TurnId>, Error>> {
         Box::pin(async move {
             self.messages()?
-                .recover_outside(bot, thread, op)
+                .recover_turn(bot, thread, op)
                 .await
                 .map_err(|e| Error::Bot(e.kind))
         })

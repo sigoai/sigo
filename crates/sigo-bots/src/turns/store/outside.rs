@@ -299,7 +299,7 @@ pub(super) fn start_proposal(
     super::open_card_tx(
         tx,
         &card.bot_id,
-        &ConversationId::owner(&card.bot_id),
+        &crate::store::main_conversation(tx, &card.bot_id)?,
         "question",
         &intent,
         &payload,
