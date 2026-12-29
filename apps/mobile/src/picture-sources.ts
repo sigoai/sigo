@@ -87,7 +87,8 @@ async function fromFiles(): Promise<readonly PickedPicture[] | undefined> {
     uri,
     name,
     mediaType: mimeType ?? "application/octet-stream",
-    size,
+    // Not every app that offers files says it, and one of any size would be read whole.
+    size: size ?? (new File(uri).size || undefined),
     read: () => new File(uri).bytes(),
   }));
 }
