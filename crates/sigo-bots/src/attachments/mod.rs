@@ -25,6 +25,11 @@ pub(crate) use storage::{
 pub const MAX_MESSAGE_ATTACHMENTS: usize = 10;
 pub const MAX_ATTACHMENT_BYTES: usize = 20 * 1024 * 1024;
 
+/// What the Attachments of one Bot take on the disk, with their smaller forms. Proposals until they
+/// are measured. The two are apart so that a group cannot push out what the owner sent.
+pub const MAX_OWNER_STORED_BYTES: i64 = 4 * 1024 * 1024 * 1024;
+pub const MAX_OUTSIDE_STORED_BYTES: i64 = 1024 * 1024 * 1024;
+
 const MAX_NAME_BYTES: usize = 255;
 /// How much of a name stands in Sigo's voice before a model.
 const MAX_SPOKEN_NAME_BYTES: usize = 200;

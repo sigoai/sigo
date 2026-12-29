@@ -742,7 +742,9 @@ async fn an_image_that_the_owner_removes_leaves_its_name_and_the_reason() {
     let again = runtime.remove_in(&bot, &bot, &gone.id).await.unwrap();
     assert_eq!(again, std::slice::from_ref(&removed));
 
-    // It stays that way, and the model reads the name only.
+    // It stays that way, and the model reads the name only. A crash can leave a file behind.
+    let dir = setup.dir.join("bots").join(&bot).join("attachments");
+    std::fs::write(dir.join(&gone.id), "left").unwrap();
     runtime.stop().await;
     let runtime = setup.start();
     let messages = runtime.owner_messages(&bot).await;
@@ -783,5 +785,133 @@ async fn an_unsent_image_is_deleted_and_one_of_another_conversation_is_not() {
     // The same picture can be added again.
     let put = runtime.put(&ada, "up-1", "a.png", png(4, 4)).await;
     assert_eq!(put.unwrap().id, id);
+    setup.end(runtime).await;
+}
+
+const GIB: i64 = 1024 * 1024 * 1024;
+
+impl Setup {
+    fn change(&self, sql: &str) {
+        let db = rusqlite::Connection::open(self.dir.join("bots.sqlite")).unwrap();
+        db.busy_timeout(PATIENCE).unwrap();
+        db.execute_batch(sql).unwrap();
+    }
+
+    /// As if its files took this much.
+    fn weigh(&self, id: &str, size: i64) {
+        self.change(&format!(
+            "UPDATE bot_attachments SET stored_size = {size} WHERE id = '{id}'"
+        ));
+    }
+}
+
+#[tokio::test]
+async fn the_oldest_images_make_room_except_what_an_open_task_needs() {
+    let setup = Setup::new().await;
+    let runtime = setup.start();
+    let bot = runtime.create_bot().await;
+    let mut ids = Vec::new();
+    for name in ["unsent", "task", "old", "new"] {
+        let put = runtime.put(&bot, name, name, png(4, 4)).await;
+        ids.push(put.unwrap().id);
+    }
+    let [unsent, task, old, new] = ids.try_into().unwrap();
+    runtime.say(&bot, "op-1", "", &[&task, &old]).await.unwrap();
+    runtime.say(&bot, "op-2", "", &[&new]).await.unwrap();
+    setup.change(&format!(
+        "INSERT INTO task_tasks (id, requirements_version, outcome, created_at, updated_at)
+             VALUES ('task_1', 1, 'open', 1, 1);
+         INSERT INTO bot_task_attachments VALUES ('task_1', 0, '{task}');"
+    ));
+    // Exactly at the bound nothing goes, and the next one is over it.
+    for id in [&unsent, &task, &old, &new] {
+        setup.weigh(id, sigo_bots::MAX_OWNER_STORED_BYTES / 4);
+    }
+    let kept = async || {
+        let messages = runtime.owner_messages(&bot).await;
+        let attachments = messages.into_iter().flat_map(|item| item.attachments);
+        attachments
+            .map(|one| match one.bytes.unwrap() {
+                Bytes::Removed(removed) => {
+                    assert_eq!(removed.reason(), BotAttachmentRemovedReason::NoRoom);
+                    false
+                }
+                _ => true,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(kept().await, [true, true, true]);
+    runtime.put(&bot, "more", "a.png", png(5, 5)).await.unwrap();
+    assert_eq!(kept().await, [true, false, true]);
+    let files = runtime.attachment_files(&bot);
+    assert!(files.iter().all(|file| !file.starts_with(&old)));
+    assert_eq!(files.len(), 4 * 3);
+
+    // The Task is finished, so what it named is the oldest now.
+    setup.change("UPDATE task_tasks SET outcome = 'canceled', closed_at = 2");
+    setup.weigh(&new, 2 * GIB);
+    runtime.put(&bot, "last", "b.png", png(6, 6)).await.unwrap();
+    assert_eq!(kept().await, [false, false, true]);
+    // What waits in a composer is still there.
+    runtime.say(&bot, "op-3", "", &[&unsent]).await.unwrap();
+    setup.end(runtime).await;
+}
+
+#[tokio::test]
+async fn a_group_never_pushes_out_what_the_owner_sent() {
+    let setup = Setup::new().await;
+    let runtime = setup.start();
+    let bot = runtime.create_bot().await;
+    let mine = runtime.put(&bot, "up-1", "mine.png", png(4, 4)).await;
+    let mine = mine.unwrap().id;
+    runtime.say(&bot, "op-1", "", &[&mine]).await.unwrap();
+    setup.weigh(&mine, sigo_bots::MAX_OWNER_STORED_BYTES);
+    setup.change(&format!(
+        "INSERT INTO bot_conversations (id, bot_id, kind, access_level, title, source_label)
+             VALUES ('group_1', '{bot}', 'outside', 'answer_only', 'Group', 'Lark')"
+    ));
+    let mut sent = Vec::new();
+    for n in 1..=3 {
+        let operation = format!("up-{n}");
+        let put = runtime.put_in(&bot, "group_1", &operation, "g.png", png(4, 4));
+        let id = put.await.unwrap().id;
+        setup.change(&format!(
+            "INSERT INTO bot_conversation_items (bot_id, conversation_id, seq, id, kind, payload_json, created_at)
+                 VALUES ('{bot}', 'group_1', {n}, 'item_g{n}', 'user_message', '{{}}', {n});
+             UPDATE bot_attachments SET item_id = 'item_g{n}', position = 0 WHERE id = '{id}'"
+        ));
+        setup.weigh(&id, sigo_bots::MAX_OUTSIDE_STORED_BYTES);
+        sent.push(id);
+    }
+    let form = BotAttachmentForm::Preview;
+    for gone in &sent[..2] {
+        let read = runtime.read_in(&bot, "group_1", gone, form).await;
+        assert_eq!(refusal(read), codes::ATTACHMENT_NOT_KEPT);
+    }
+    let last = runtime.read_in(&bot, "group_1", &sent[2], form).await;
+    last.unwrap();
+    runtime.read(&bot, &mine, form).await.unwrap();
+    // Nor does the owner push out a group's.
+    runtime.put(&bot, "up-2", "b.png", png(5, 5)).await.unwrap();
+    let last = runtime.read_in(&bot, "group_1", &sent[2], form).await;
+    last.unwrap();
+    let mine = runtime.read(&bot, &mine, form).await;
+    assert_eq!(refusal(mine), codes::ATTACHMENT_NOT_KEPT);
+    setup.end(runtime).await;
+}
+
+#[tokio::test]
+async fn an_image_that_cannot_be_written_leaves_nothing_and_can_be_sent_again() {
+    let setup = Setup::new().await;
+    let runtime = setup.start();
+    let bot = runtime.create_bot().await;
+    let dir = setup.dir.join("bots").join(&bot).join("attachments");
+    // No file can be written below a file.
+    std::fs::write(&dir, "").unwrap();
+    let put = runtime.put(&bot, "up-1", "a.png", png(4, 4)).await;
+    assert_eq!(refusal(put), codes::ATTACHMENT_NOT_SAVED);
+    std::fs::remove_file(&dir).unwrap();
+    runtime.put(&bot, "up-1", "a.png", png(4, 4)).await.unwrap();
+    assert_eq!(runtime.attachment_files(&bot).len(), 3);
     setup.end(runtime).await;
 }
