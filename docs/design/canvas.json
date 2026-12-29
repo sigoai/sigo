@@ -1108,6 +1108,13 @@
       "h": 740,
       "title": "Component · Lent terminal card"
     },
+    "BotProposalCard.dc.html": {
+      "x": 22300,
+      "y": -3600,
+      "w": 680,
+      "h": 760,
+      "title": "Component · Bot proposal card"
+    },
     "DeskLend.dc.html": {
       "x": 74160,
       "y": 0,
@@ -1514,6 +1521,7 @@
     "BrandField.dc.html",
     "LendDialog.dc.html",
     "BotLendCard.dc.html",
+    "BotProposalCard.dc.html",
     "DeskLend.dc.html",
     "IOSLend.dc.html",
     "ReviewCard.dc.html",
