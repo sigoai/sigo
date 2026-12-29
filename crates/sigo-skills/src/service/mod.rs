@@ -159,6 +159,19 @@ impl SkillsServiceState {
         }
     }
 
+    /// Bind the preset Skill in the transaction that creates the Bot.
+    pub fn bind_preset_official_skill_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot_id: &BotId,
+        preset: &str,
+    ) -> Result<(), sigo_store::StoreError> {
+        if let Some(def) = official_skill_for_preset(preset) {
+            crate::store::set_bot_binding_conn(tx, bot_id, def.id, true, self.now_ms())?;
+        }
+        Ok(())
+    }
+
     /// Removes Bot-scoped bindings and turn taint lineage when a Bot is deleted.
     pub async fn delete_bot_bindings(&self, bot_id: &BotId) {
         self.turn_taint_lineage.lock_unpoisoned().remove(bot_id);

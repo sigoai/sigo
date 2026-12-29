@@ -1620,8 +1620,13 @@ impl SkillsPort for SlowSkills {
         Box::pin(async { None })
     }
 
-    fn bind_preset_official_skill<'a>(&'a self, _: &'a BotId, _: &'a str) -> BoxFuture<'a, ()> {
-        Box::pin(async {})
+    fn bind_preset_official_skill_tx(
+        &self,
+        _: &rusqlite::Transaction<'_>,
+        _: &BotId,
+        _: &str,
+    ) -> Result<(), sigo_store::StoreError> {
+        Ok(())
     }
 
     fn delete_bot_bindings<'a>(&'a self, _: &'a BotId) -> BoxFuture<'a, ()> {

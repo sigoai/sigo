@@ -144,12 +144,13 @@ impl SkillsAdapter {
 }
 
 impl SkillsPort for SkillsAdapter {
-    fn bind_preset_official_skill<'a>(
-        &'a self,
-        bot_id: &'a BotId,
-        preset: &'a str,
-    ) -> BoxFuture<'a, ()> {
-        Box::pin(self.state.bind_preset_official_skill(bot_id, preset))
+    fn bind_preset_official_skill_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot_id: &BotId,
+        preset: &str,
+    ) -> Result<(), StoreError> {
+        self.state.bind_preset_official_skill_tx(tx, bot_id, preset)
     }
 
     fn delete_bot_bindings<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ()> {

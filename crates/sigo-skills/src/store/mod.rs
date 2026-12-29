@@ -607,7 +607,7 @@ fn list_versions_conn(
     Ok(rows)
 }
 
-fn set_bot_binding_conn(
+pub(crate) fn set_bot_binding_conn(
     conn: &Connection,
     bot_id: &BotId,
     skill_ref: &str,

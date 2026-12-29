@@ -78,11 +78,13 @@ pub trait ModelAccessPort: Send + Sync + 'static {
 
 /// Narrow port for Skill bindings, message preprocessing, and skill tool execution.
 pub trait SkillsPort: Send + Sync + 'static {
-    fn bind_preset_official_skill<'a>(
-        &'a self,
-        bot_id: &'a BotId,
-        preset: &'a str,
-    ) -> BoxFuture<'a, ()>;
+    fn bind_preset_official_skill_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot_id: &BotId,
+        preset: &str,
+    ) -> Result<(), StoreError>;
+
     fn delete_bot_bindings<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ()>;
     fn preprocess_user_message<'a>(
         &'a self,
