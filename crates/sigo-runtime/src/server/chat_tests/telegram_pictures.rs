@@ -1,7 +1,7 @@
 //! Pictures that the owner sends in Telegram's direct chat (SIGO-1501, ADR-0124).
 
 use sigo_protocol::bots::v1::{
-    BotAttachmentForm, BotConversationItem, BotImage, bot_attachment::Kind,
+    BotAttachmentForm, BotConversationItem, BotFile, BotImage, bot_attachment::Kind,
 };
 
 use super::attachments::png;
@@ -11,7 +11,7 @@ use super::*;
 
 const ANSWER: &str = "Hello from Ada.";
 const NOT_ACCEPTED: &str =
-    "I can read text and pictures. I cannot listen to voice messages or watch videos.";
+    "I can read text, pictures and files. I cannot listen to voice messages or watch videos.";
 const TOO_LARGE: &str = "That one is over 20 MB. Send a smaller one.";
 const NOT_DOWNLOADED: &str = "I could not get that from Telegram. Send it again.";
 
@@ -141,7 +141,7 @@ async fn the_caption_is_the_words_of_the_message() {
 }
 
 #[tokio::test]
-async fn a_document_is_a_picture_when_its_bytes_are_one() {
+async fn a_document_is_a_picture_when_its_bytes_are_one_and_a_file_otherwise() {
     let paired = Paired::new().await;
     let telegram = paired.telegram();
     telegram.keep_file("doc_1", png(8, 6)).await;
@@ -158,8 +158,14 @@ async fn a_document_is_a_picture_when_its_bytes_are_one() {
 
     telegram.keep_file("doc_2", b"%PDF-1.7".to_vec()).await;
     telegram.push(document(702, "doc_2", "plan.pdf", 8)).await;
-    assert_eq!(paired.said(2).await, [ANSWER, NOT_ACCEPTED]);
-    assert_eq!(paired.messages().await.len(), 1);
+    assert_eq!(paired.said(2).await, [ANSWER, ANSWER]);
+    let messages = paired.messages().await;
+    assert_eq!(messages.len(), 2);
+    let file = &messages[1].attachments[0];
+    assert_eq!(
+        (file.kind, file.name.as_str(), file.size),
+        (Some(Kind::File(BotFile {})), "plan.pdf", 8)
+    );
     paired.end().await;
 }
 

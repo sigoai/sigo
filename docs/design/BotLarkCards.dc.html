@@ -148,7 +148,7 @@ class Component extends DCLogic {
         card({ title: 'Iris has a question', parts: [{ say: 'How far back should I look for double receipts?' }], grey: 'You answered: The last 30 days' }),
         card(line('time', 'Reading the receipts of 30 days', { stop: true }))
       ], 'header, markdown, markdown; then ' + status],
-      textOnly: ['Neither text nor a picture', 'For voice, video, stickers and forwarded chats, and for files until Iris can read them.', direct, [ask('', { voice: '0:08' }), say('I can read text and pictures. I cannot listen to voice messages or watch videos.')], 'text'],
+      textOnly: ['Something Iris does not take', 'For voice, video, stickers and forwarded chats.', direct, [ask('', { voice: '0:08' }), say('I can read text, pictures and files. I cannot listen to voice messages or watch videos.')], 'text'],
       private: ['Somebody else, direct chat', 'At most once an hour. It does not say who the owner is.', direct, [{ who: 'Priya', letter: 'P', text: 'Hi, can you look up an order for me?' }, say('This Bot is private.')], 'text'],
       notAllowed: ['A group that is not allowed', 'Once in each group, after the first mention. Then nothing.', 'Design Crit', [mei('Can you summarize this?', { at: '@Iris for Payments' }), say('My owner has to allow this group in Sigo before I can answer here.', { reply: 'reply' })], 'text']
     }[moment];

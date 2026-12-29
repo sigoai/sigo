@@ -80,7 +80,6 @@ fn message_attachments(attached: Attached) -> MessageAttachments {
                 SkipReason::TooMany => SkippedReason::TooMany,
                 SkipReason::NotPermitted { .. } => SkippedReason::NotPermitted,
                 SkipReason::NotDownloaded => SkippedReason::NotDownloaded,
-                SkipReason::NotReadable => SkippedReason::NotReadable,
                 SkipReason::NotSaved => SkippedReason::NotSaved,
             },
         });

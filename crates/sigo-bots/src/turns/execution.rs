@@ -1,3 +1,4 @@
+use super::attachment_text::{self, READ_ATTACHMENT};
 use super::connection_waits::REQUEST_CONNECTION;
 use super::connector_calls::{CALL_TOOL, SEARCH_TOOLS, connector_tool_specs};
 use super::{
@@ -97,6 +98,9 @@ impl TurnEngine {
         }
         if tool_name == super::reply::DECIDE_REPLY {
             return self.decide_reply(turn_id, args).await;
+        }
+        if tool_name == READ_ATTACHMENT {
+            return self.read_attachment(bot_id, turn_id, args).await;
         }
         if tool_name == super::proposals::PROPOSE_TASK {
             return Box::pin(self.propose_task(bot_id, turn_id, args, kind)).await;
@@ -532,7 +536,8 @@ impl TurnEngine {
 
     fn conversation_tools(&self, kind: ConversationKind) -> Vec<BrainToolSpec> {
         if kind == ConversationKind::Outside(OutsideAccess::AnswerOnly) {
-            return vec![super::proposals::tool()];
+            // What came with its own messages tells the group nothing new.
+            return vec![attachment_text::tool(), super::proposals::tool()];
         }
         let mut specs = builtin_tool_specs();
         if kind.is_routine() {
@@ -545,7 +550,8 @@ impl TurnEngine {
             specs.retain(|spec| {
                 matches!(
                     spec.name.as_str(),
-                    "bot_read_tasks"
+                    READ_ATTACHMENT
+                        | "bot_read_tasks"
                         | "bot_read_result"
                         | "list_routines"
                         | "read_skill"

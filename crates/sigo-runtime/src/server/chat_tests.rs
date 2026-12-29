@@ -1,6 +1,7 @@
 mod apart;
 mod attachments;
 mod carried;
+mod files;
 mod follow_ups;
 mod group_pictures;
 mod groups;

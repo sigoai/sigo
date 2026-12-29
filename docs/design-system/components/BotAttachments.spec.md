@@ -26,7 +26,7 @@ In code, Web and Desktop have what is in the text and has its bytes (`apps/web/s
 
 `picture` to `outsideFile` are in the text, `attached` to `attachedCannotSee` above the field. The opened picture, `Remove…`, the menu of `+` and the drop belong to the conversation boards.
 
-Above the field on Web and Desktop, while the words answer something: `Images do not go with an answer. They wait for your next message.` A file of another type that is dropped or chosen: `Iris does not take this type.` An image that cannot be opened: `This could not be opened. Choose another one.`
+Above the field on Web and Desktop, while the words answer something: `Images do not go with an answer. They wait for your next message.` A file of another type that is dropped or chosen: `Iris does not take this type.` An image that cannot be opened is a file once it is sent.
 
 Not on the board: a picture that was not read yet has its name in its place, and one that did not load says `Did not load. Try again` there. A file says `Saving…`, or `Not saved. Try again`, in the place of its size.
 

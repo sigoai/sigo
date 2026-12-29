@@ -173,10 +173,6 @@ test("an upload that failed says why, and offers another try only where one can 
     text: "This is over 20 MB. Choose a smaller one.",
     again: false,
   });
-  expect(trouble(refused("attachment_not_readable"))).toEqual({
-    text: "This could not be opened. Choose another one.",
-    again: false,
-  });
   expect(trouble(new TypeError("offline"))).toEqual({ text: "Not added.", again: true });
   expect(isAttachmentGone(refused("attachment_not_found"))).toBe(true);
   expect(isAttachmentGone(refused("bot_paused"))).toBe(false);

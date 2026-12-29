@@ -41,6 +41,27 @@ impl FakeLark {
         path
     }
 
+    /// Somebody sends a file in the direct chat with the Bot. Returns the path of its bytes.
+    pub async fn send_file(
+        &self,
+        message: &str,
+        person: &str,
+        name: &str,
+        bytes: Vec<u8>,
+    ) -> String {
+        let key = format!("file_v3_{message}-g");
+        let content = json!({"file_key": key, "file_name": name});
+        let path = resource(message, &key);
+        self.api.state.lock().await.files.push(File {
+            message: message.to_owned(),
+            key,
+            bytes,
+        });
+        let event = direct_message(message, person, "file", &content);
+        self.push("im.message.receive_v1", event).await;
+        path
+    }
+
     /// Somebody sends a formatted message in the direct chat. An `img` whose key ends with a number
     /// has the picture at that place. Returns the paths of their bytes.
     pub async fn send_post(
@@ -159,11 +180,19 @@ impl FakeLark {
 impl State {
     /// The bytes that a request is for, if it asks as Lark wants it.
     pub(super) fn file(&self, target: &str) -> Option<Vec<u8>> {
-        let path = target.strip_suffix("?type=image")?;
+        let (path, kind) = target.split_once("?type=")?;
         let file = self
             .files
             .iter()
             .find(|file| resource(&file.message, &file.key) == path)?;
+        let wanted = if file.key.starts_with("file_") {
+            "file"
+        } else {
+            "image"
+        };
+        if kind != wanted {
+            return None;
+        }
         Some(file.bytes.clone())
     }
 }

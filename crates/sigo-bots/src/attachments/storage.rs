@@ -25,6 +25,9 @@ use crate::turns::taint::sha256_hex;
 /// How long an Attachment waits for the message it was uploaded for.
 const STAGED_MS: i64 = 86_400_000;
 
+/// Nothing opens a file by its type, and what its sender called it proves nothing.
+const FILE_MEDIA_TYPE: &str = "application/octet-stream";
+
 /// The record of an [`Attachment`] as one JSON object, from a row of `bot_attachments`.
 pub(super) const RECORD: &str =
     "json_object('id', id, 'name', name, 'mediaType', media_type, 'size', size,
@@ -359,34 +362,43 @@ impl Attachments {
         if !self.has_conversation(bot, conversation).await? {
             return Err(AttachmentError::NotFound);
         }
-        let picture = self.pictures.read(&new.bytes).await?;
+        // What is no picture that Sigo can open is a file, whatever it was called.
+        let picture = self.pictures.read(&new.bytes).await.ok();
 
         let _storing = self.storing.lock().await;
         self.forget_unsent(now_ms).await?;
         if let Some(known) = self.stored_before(conversation, &id, &sha256).await? {
             return Ok((known, Vec::new()));
         }
-        let forms = [
-            (AttachmentForm::Original, new.bytes.as_slice()),
-            (AttachmentForm::Preview, picture.preview.0.as_slice()),
-            (AttachmentForm::Model, picture.for_model.0.as_slice()),
-        ];
-        for (form, bytes) in forms {
+        let mut forms = vec![(AttachmentForm::Original, new.bytes.as_slice())];
+        if let Some(picture) = &picture {
+            forms.push((AttachmentForm::Preview, &picture.preview.0));
+            forms.push((AttachmentForm::Model, &picture.for_model.0));
+        }
+        for &(form, bytes) in &forms {
             if let Err(error) = self.files.write_attachment(bot, &id, form, bytes).await {
                 // A full disk must not keep half of it until the next start.
                 self.delete_files(bot, &id).await;
                 return Err(AttachmentError::from_write(error));
             }
         }
+        let (unnamed, media_type, kind) = match &picture {
+            Some(picture) => (
+                format!("image.{}", picture.format.extension()),
+                picture.format.media_type(),
+                AttachmentKind::Image {
+                    width: picture.width,
+                    height: picture.height,
+                },
+            ),
+            None => ("file".to_owned(), FILE_MEDIA_TYPE, AttachmentKind::File),
+        };
         let attachment = Attachment {
             id,
-            name: kept_name(new.name, picture.format.extension()),
-            media_type: picture.format.media_type().to_owned(),
+            name: kept_name(new.name, unnamed),
+            media_type: media_type.to_owned(),
             size: new.bytes.len() as u64,
-            kind: AttachmentKind::Image {
-                width: picture.width,
-                height: picture.height,
-            },
+            kind,
             bytes: AttachmentBytes::Kept,
             quoted: new.quoted,
         };
@@ -514,25 +526,11 @@ impl Attachments {
         id: &AttachmentId,
         form: AttachmentForm,
     ) -> Result<(Vec<u8>, String), AttachmentError> {
-        // An id says nothing about the Bot, and the files are found by it.
-        if !self.has_conversation(bot, conversation).await? {
-            return Err(AttachmentError::NotFound);
-        }
-        let Some(Known { attachment, .. }) = self.known(conversation, id).await? else {
-            return Err(AttachmentError::NotFound);
-        };
-        if attachment.bytes != AttachmentBytes::Kept {
-            return Err(AttachmentError::NotKept);
-        }
+        let attachment = self.kept(bot, conversation, id).await?;
         if form != AttachmentForm::Original && attachment.kind == AttachmentKind::File {
             return Err(AttachmentError::NoPreview);
         }
-        let bytes = self
-            .files
-            .read_attachment(bot, id, form)
-            .await
-            .map_err(StoreError::Io)?
-            .ok_or(AttachmentError::NotKept)?;
+        let bytes = self.bytes_of(bot, id, form).await?;
         let media_type = match form {
             AttachmentForm::Original => attachment.media_type,
             AttachmentForm::Preview | AttachmentForm::Model => ImageHeader::read(&bytes)
@@ -542,6 +540,48 @@ impl Attachments {
                 .to_owned(),
         };
         Ok((bytes, media_type))
+    }
+
+    /// The record of an Attachment of this conversation and its bytes as they came.
+    pub(crate) async fn read_original(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        id: &AttachmentId,
+    ) -> Result<(Attachment, Vec<u8>), AttachmentError> {
+        let attachment = self.kept(bot, conversation, id).await?;
+        let bytes = self.bytes_of(bot, id, AttachmentForm::Original).await?;
+        Ok((attachment, bytes))
+    }
+
+    async fn kept(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        id: &AttachmentId,
+    ) -> Result<Attachment, AttachmentError> {
+        // An id says nothing about the Bot, and the files are found by it.
+        if !self.has_conversation(bot, conversation).await? {
+            return Err(AttachmentError::NotFound);
+        }
+        let known = self.known(conversation, id).await?;
+        let Known { attachment, .. } = known.ok_or(AttachmentError::NotFound)?;
+        if attachment.bytes != AttachmentBytes::Kept {
+            return Err(AttachmentError::NotKept);
+        }
+        Ok(attachment)
+    }
+
+    async fn bytes_of(
+        &self,
+        bot: &BotId,
+        id: &AttachmentId,
+        form: AttachmentForm,
+    ) -> Result<Vec<u8>, AttachmentError> {
+        let bytes = self.files.read_attachment(bot, id, form).await;
+        bytes
+            .map_err(StoreError::Io)?
+            .ok_or(AttachmentError::NotKept)
     }
 
     /// How many bytes [`Self::load_for_model`] would load.

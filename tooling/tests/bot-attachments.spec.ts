@@ -164,6 +164,56 @@ test("a picture that came with a message shows in the conversation, opens in ful
   });
 });
 
+test("a file that came with a message is a row, and a press saves the bytes that the computer stored", async ({
+  browser,
+  page,
+}) => {
+  await withIris(browser, page, async ({ bot, state }) => {
+    const daemon = await connectProtoLocalDaemon(state);
+    try {
+      const place = { botId: bot.id, conversationId: bot.id };
+      // A page that would run if anything opened it, a log, and a picture that is broken.
+      const files = [
+        ["report.html", Buffer.from("<script>document.title = 'opened'</script>")],
+        ["app.log", Buffer.from(Array.from({ length: 2000 }, (_, n) => `entry ${n}\n`).join(""))],
+        ["shot.png", solidPng(400, 300, [200, 40, 40]).subarray(0, 60)],
+      ] as const;
+      const attachmentIds: string[] = [];
+      for (const [name, data] of files) {
+        const put = await putBotAttachment(daemon.rpc, {
+          ...place,
+          operationId: `put_${name}`,
+          name,
+          data,
+        });
+        expect(put.kind).toEqual({ type: "file" });
+        attachmentIds.push(put.id);
+      }
+      await sendBotMessage(daemon.rpc, {
+        ...place,
+        text: "Read these",
+        operationId: "say_files",
+        attachmentIds,
+      });
+      const rows = page.locator('[data-slot="message-file"]');
+      await expect(rows).toHaveCount(files.length);
+      // Only the bytes as they came: nothing smaller is made of a file.
+      expect([...kept(state, bot.id)].sort()).toEqual([...attachmentIds].sort());
+      for (const [name, data] of files) {
+        const saving = page.waitForEvent("download");
+        await page.getByRole("button", { name: `Save ${name}` }).click();
+        const saved = await saving;
+        expect(saved.suggestedFilename()).toBe(name);
+        expect(readFileSync(await saved.path()).equals(data)).toBe(true);
+      }
+      expect(await page.title()).not.toBe("opened");
+      await expect(page.getByRole("img", { name: "shot.png" })).toHaveCount(0);
+    } finally {
+      daemon.close();
+    }
+  });
+});
+
 test("pictures are pasted, dropped and picked in the message field, and go when Send is pressed", async ({
   browser,
   page,

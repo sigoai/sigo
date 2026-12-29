@@ -59,7 +59,10 @@ impl Brain {
 
     fn obey(request: &Value) -> Value {
         if !is_undecided(request) {
-            return says("Hello from Ada.");
+            return match named_in(&newest_message(request)) {
+                Some(id) => asks("bot_read_attachment", &json!({"attachmentId": id})),
+                None => says("Hello from Ada."),
+            };
         }
         let newest = newest_message(request);
         if newest.contains("not for you") {
@@ -88,6 +91,21 @@ fn is_undecided(request: &Value) -> bool {
 fn newest_message(request: &Value) -> String {
     let messages = request["messages"].as_array().unwrap();
     messages.last().unwrap()["content"].to_string()
+}
+
+/// The id in "read att_1", which asks for the tool that reads an Attachment.
+fn named_in(words: &str) -> Option<&str> {
+    let start = words.find("read att_")? + "read ".len();
+    let rest = words.get(start..)?;
+    let end = rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+    rest.get(..end.unwrap_or(rest.len()))
+}
+
+/// A model that calls a tool of its turn.
+pub(super) fn asks(tool: &str, arguments: &Value) -> Value {
+    json!({"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[{
+        "id":"call_1","type":"function","function":{"name":tool,"arguments":arguments.to_string()}
+    }]}}]})
 }
 
 fn decides(arguments: &Value) -> Value {

@@ -4,13 +4,12 @@ use std::time::Duration;
 
 use sigo_cli::daemon_rpc::CliDaemonClient;
 use sigo_protocol::bots::v1::{
-    BotAttachmentForm, BotAttachmentRef, BotAvatar, BotImage, BotsServiceClient, CreateBotRequest,
-    ListBotsRequest, NewBotAttachment, PutBotAttachmentRequest, ReadBotAttachmentRequest,
-    bot_attachment::Kind, put_bot_attachment_request::Target,
+    BotAttachmentForm, BotAttachmentRef, BotAvatar, BotFile, BotImage, BotsServiceClient,
+    CreateBotRequest, ListBotsRequest, NewBotAttachment, PutBotAttachmentRequest,
+    ReadBotAttachmentRequest, bot_attachment::Kind, put_bot_attachment_request::Target,
 };
-use sigo_rpc::{RpcCallOptions, RpcError};
+use sigo_rpc::RpcCallOptions;
 use sigo_store::ensure_private_dir;
-use sigo_types::error::codes;
 
 use crate::runtime_host::{SpawnedDaemon, runtime_child_pids, temp_dir};
 
@@ -76,12 +75,8 @@ async fn a_large_image_and_a_broken_one_go_through_the_real_program() {
         bots.list_bots(&ListBotsRequest {}, RpcCallOptions::default()),
     );
     assert_eq!(listed.unwrap().bots.len(), 1);
-    match broken.unwrap_err() {
-        RpcError::Status { domain_code, .. } => {
-            assert_eq!(domain_code, codes::ATTACHMENT_NOT_READABLE);
-        }
-        other => panic!("{other:?}"),
-    }
+    let broken = broken.unwrap().attachment.unwrap();
+    assert_eq!(broken.kind, Some(Kind::File(BotFile {})));
     let attachment = large.unwrap().attachment.unwrap();
     let size = BotImage {
         width: 2200,

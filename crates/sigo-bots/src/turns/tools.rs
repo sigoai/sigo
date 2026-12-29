@@ -24,8 +24,8 @@ use crate::store::BotStore;
 /// `during_compaction`). When unset (all production runs), `wait_at_barrier` is a zero-cost no-op.
 pub(crate) const ENV_TURN_BARRIER_DIR: &str = "SIGO_RUNTIME_BARRIER_DIR";
 
-const MAX_TOOL_OUTPUT_BYTES: usize = 32_768;
-const MAX_TOOL_OUTPUT_LINES: usize = 500;
+pub(super) const MAX_TOOL_OUTPUT_BYTES: usize = 32_768;
+pub(super) const MAX_TOOL_OUTPUT_LINES: usize = 500;
 
 /// Synchronizes with an external test harness when `SIGO_RUNTIME_BARRIER_DIR` is configured:
 /// creates `<dir>/<stage>.ready` and waits for `<dir>/<stage>.release` (or process `SIGKILL`).
@@ -166,6 +166,7 @@ pub(crate) fn builtin_tool_specs() -> Vec<BrainToolSpec> {
             }),
         },
     ];
+    specs.push(super::attachment_text::tool());
     specs.extend(crate::foreman::tool_specs());
     specs
 }
@@ -174,6 +175,7 @@ pub(crate) fn builtin_tool_specs() -> Vec<BrainToolSpec> {
 pub(crate) fn tool_effect_for_name(name: &str) -> Option<ToolEffect> {
     match name {
         "bot_read_materials"
+        | super::attachment_text::READ_ATTACHMENT
         | "bot_read_result"
         | "bot_read_tasks"
         | "bot_read_terminals"

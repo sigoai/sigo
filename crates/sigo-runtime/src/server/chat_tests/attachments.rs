@@ -377,33 +377,15 @@ async fn the_next_turn_still_reads_that_the_image_came() {
 }
 
 #[tokio::test]
-async fn what_is_no_image_or_no_message_is_refused_and_the_rest_goes_on() {
+async fn what_is_too_large_or_no_message_is_refused_and_the_rest_goes_on() {
     let setup = Setup::new().await;
     let runtime = setup.start();
     let bot = runtime.create_bot().await;
-    let mut huge = png(8, 8);
-    huge[16..24].copy_from_slice(&[0, 0, 0x20, 0, 0, 0, 0x20, 0]);
-    let half = png(64, 64);
-    for (data, code) in [
-        (
-            b"%PDF-1.7 renamed to a.png".to_vec(),
-            codes::ATTACHMENT_NOT_READABLE,
-        ),
-        (huge, codes::ATTACHMENT_NOT_READABLE),
-        (
-            half[..half.len() / 2].to_vec(),
-            codes::ATTACHMENT_NOT_READABLE,
-        ),
-        (
-            vec![0; sigo_bots::MAX_ATTACHMENT_BYTES + 1],
-            codes::ATTACHMENT_TOO_LARGE,
-        ),
-    ] {
-        assert_eq!(
-            refusal(runtime.put(&bot, "up-1", "a.png", data).await),
-            code
-        );
-    }
+    let large = vec![0; sigo_bots::MAX_ATTACHMENT_BYTES + 1];
+    assert_eq!(
+        refusal(runtime.put(&bot, "up-1", "a.png", large).await),
+        codes::ATTACHMENT_TOO_LARGE
+    );
     assert_eq!(runtime.attachment_files(&bot), Vec::<String>::new());
     assert_eq!(
         refusal(runtime.say(&bot, "op-1", " ", &[]).await),
@@ -461,14 +443,10 @@ async fn an_attachment_of_another_conversation_is_refused() {
     setup.end(runtime).await;
 }
 
-/// A Routine conversation is the owner's too, and still another one than Main.
-#[tokio::test]
-async fn main_and_a_routine_conversation_keep_their_attachments_apart() {
-    let setup = Setup::new().await;
-    let runtime = setup.start();
-    let bot = runtime.create_bot().await;
+/// Starts a hit of a Routine, whose conversation is `routine_1`.
+pub(super) async fn start_routine(runtime: &Runtime, bot: &str) {
     let turns = runtime.lifecycle.turns.get().unwrap().clone();
-    let owner = bot.clone();
+    let owner = bot.to_owned();
     turns
         .turn_store()
         .sqlite()
@@ -503,6 +481,15 @@ async fn main_and_a_routine_conversation_keep_their_attachments_apart() {
         })
         .await
         .unwrap();
+}
+
+/// A Routine conversation is the owner's too, and still another one than Main.
+#[tokio::test]
+async fn main_and_a_routine_conversation_keep_their_attachments_apart() {
+    let setup = Setup::new().await;
+    let runtime = setup.start();
+    let bot = runtime.create_bot().await;
+    start_routine(&runtime, &bot).await;
     let original = png(4, 4);
     let put = runtime.put_in(&bot, "routine_1", "up-1", "hit.png", original.clone());
     let there = put.await.unwrap().id;
