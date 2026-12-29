@@ -49,7 +49,8 @@ impl CommandHold {
         }
     }
 
-    /// A key went down.
+    /// A key went down. Only macOS watches the keyboard.
+    #[cfg(any(target_os = "macos", test))]
     pub(crate) fn key_pressed(&self) {
         if *self.0.hold.borrow() != 0 {
             self.publish_next();
