@@ -9,6 +9,7 @@ import {
   DeskOverlayRoot,
   resolveMainStageSlots,
   resolveRightRailSlot,
+  resolveTabStrip,
 } from "./desktop-shell-slots.tsx";
 import { behindFile, type FilesView, FilesViewButtons, watchChangesSheet } from "./files/index.ts";
 import { openNextWaiting } from "./inbox/next-waiting.ts";
@@ -49,7 +50,7 @@ import { DeskSidebar } from "./sidebar/index.ts";
 import { nativeSidebarActions } from "./sidebar/sidebar-actions.ts";
 import { pageInFront, stageKind } from "./web-surface/index.ts";
 import type { ScratchStageBounds } from "./workbench/scratch/scratch-sheet-model.ts";
-import { type StripFiles, TabStrip } from "./workbench/tabs/index.ts";
+import type { StripFiles } from "./workbench/tabs/index.ts";
 
 /**
  * Single persistent native `DeskShell` (`DeskShell.dc.html`, decisions 0058, 0159, 0168 and 0179,
@@ -286,17 +287,11 @@ export function DesktopShell(props: DesktopShellProps) {
     corePhase,
     sidebarSpaces: props.sidebarSpaces,
     tabs: () =>
-      props.tabBar ? (
-        <TabStrip
-          tabBar={props.tabBar}
-          leadInset={() => resolveTabInset(listInline())}
-          onOpenNewTerminal={handleOpenNewTerminal}
-          {...(props.layout ? { layout: props.layout } : {})}
-          {...(props.scratch ? { scratch: props.scratch } : {})}
-          {...(props.sidebarInbox ? { inbox: props.sidebarInbox } : {})}
-          {...stripFiles}
-        />
-      ) : null,
+      resolveTabStrip(props, {
+        leadInset: () => resolveTabInset(listInline()),
+        onOpenNewTerminal: handleOpenNewTerminal,
+        ...stripFiles,
+      }),
     ...stripFiles,
     onNewSpace: () =>
       nativeSidebarActions.createSpace(props.windowChrome?.().activeEnvironmentId || "local"),

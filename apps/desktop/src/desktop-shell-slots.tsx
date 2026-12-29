@@ -20,6 +20,7 @@ import {
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
+import type { DesktopShellProps } from "./desktop-shell-props.ts";
 import { FilePeekOverlay, FilesRail, focusTerminal, insertTargetName } from "./files/index.ts";
 import { RequestCardHost } from "./inbox/index.ts";
 import { botRoute, LendDialogHost } from "./lending/index.ts";
@@ -48,6 +49,8 @@ import {
   createAgentAvailabilityCache,
   startInSpace,
   type StripFiles,
+  TabStrip,
+  type TabStripProps,
 } from "./workbench/tabs/index.ts";
 
 export interface ResolveMainStageSlotsInput {
@@ -63,6 +66,23 @@ export interface ResolveMainStageSlotsInput {
   readonly files?: StripFiles | undefined;
   readonly onNewSpace: () => void;
   readonly onOpenSettings: () => void;
+}
+
+/** The tabs of the Space in front, once the native side says which they are. */
+export function resolveTabStrip(
+  { tabBar, layout, scratch, sidebarInbox, tabKeys }: DesktopShellProps,
+  strip: Pick<TabStripProps, "leadInset" | "onOpenNewTerminal" | "files">,
+): JSX.Element {
+  return tabBar ? (
+    <TabStrip
+      {...strip}
+      tabBar={tabBar}
+      {...(layout && { layout })}
+      {...(scratch && { scratch })}
+      {...(sidebarInbox && { inbox: sidebarInbox })}
+      {...(tabKeys && { keys: tabKeys })}
+    />
+  ) : null;
 }
 
 export function resolveMainStageSlots(input: ResolveMainStageSlotsInput): DeskShellMainStageSlots {

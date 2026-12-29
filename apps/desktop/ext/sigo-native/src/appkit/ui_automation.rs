@@ -300,10 +300,31 @@ pub(crate) async fn press_key(
     key_code: u16,
     modifiers: NSEventModifierFlags,
 ) -> bool {
+    send_key(test_id, NSEventType::KeyDown, text, key_code, modifiers).await
+}
+
+/// Changes the modifier keys held in that window to `modifiers`.
+pub(crate) async fn change_modifiers(
+    test_id: TestSelector,
+    modifiers: NSEventModifierFlags,
+) -> bool {
+    /// The left Command key.
+    const KEY_CODE: u16 = 55;
+    let kind = NSEventType::FlagsChanged;
+    send_key(test_id, kind, String::new(), KEY_CODE, modifiers).await
+}
+
+async fn send_key(
+    test_id: TestSelector,
+    kind: NSEventType,
+    text: String,
+    key_code: u16,
+    modifiers: NSEventModifierFlags,
+) -> bool {
     on_main(move || {
         let window = view_with_test_id(&test_id)?.window()?;
         let event = super::pane::automation::key_event(
-            NSEventType::KeyDown,
+            kind,
             &text,
             modifiers,
             window.windowNumber(),

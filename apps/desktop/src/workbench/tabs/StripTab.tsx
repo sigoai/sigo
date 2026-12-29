@@ -1,4 +1,4 @@
-import { type Accessor, computed, type Point, signal, View } from "nsh";
+import { type Accessor, computed, type Point, signal, Text, View } from "nsh";
 import { Button as NshButton, Input, Tab as NshTab } from "nsh/base";
 import type { TabItemSliceVm } from "sigo-native";
 
@@ -39,6 +39,8 @@ export interface StripTabProps {
   /** So many tabs are open that all of them have at least the smallest width. */
   readonly crowded: Accessor<boolean>;
   readonly renaming: Accessor<boolean>;
+  /** The key that goes to it, while Command is held. */
+  readonly shortcutKey: Accessor<string | null>;
   readonly onSelect: () => void;
   readonly onClose: () => void;
   readonly onStartRename: () => void;
@@ -87,6 +89,8 @@ export function StripTab(props: StripTabProps) {
   const nameCut = signal(false);
   const dropSide = signal<"before" | "after" | null>(null);
   const mark = computed(() => tabMark(props.tab()));
+  // It reads all the tabs, and most of their changes leave the key and so the icon as they are.
+  const shortcutKey = computed(() => props.shortcutKey());
   const closable = computed(() => (front() || hovered()) && !props.renaming());
   // The mark and the close button have one place, so a tab is as wide behind as in front and nothing
   // moves when another one comes to the front. Only the front one that works shows both.
@@ -161,11 +165,26 @@ export function StripTab(props: StripTabProps) {
             else if (!front()) props.onSelect();
           }}
         >
-          <AgentMark
-            agent={props.tab().program.programKey ?? null}
-            fallback={props.tab().program.isAgent ? "agent" : "shell"}
-            size="sm"
-          />
+          {/* The key takes the place of the icon, so no tab moves and the state stays in view. */}
+          {() => {
+            const key = shortcutKey();
+            return key ? (
+              <View class="w-3.5 h-4 shrink-0 items-center justify-center">
+                <Text
+                  testID={`tab-key-${props.tab().id}`}
+                  class="text-(--text-label) font-semibold tabular-nums text-fg"
+                >
+                  {key}
+                </Text>
+              </View>
+            ) : (
+              <AgentMark
+                agent={props.tab().program.programKey ?? null}
+                fallback={props.tab().program.isAgent ? "agent" : "shell"}
+                size="sm"
+              />
+            );
+          }}
           <CutText
             text={props.tab().title}
             class={`min-w-0 flex-1 truncate text-(--text-label) font-medium ${nameColor()} ${props.renaming() ? "opacity-0" : ""}`}

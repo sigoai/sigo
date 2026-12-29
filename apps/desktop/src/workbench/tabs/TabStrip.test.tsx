@@ -1,4 +1,4 @@
-import { expect, open, test } from "nsh/test";
+import { type App, expect, open, test } from "nsh/test";
 
 const SIZE = { width: 1168, height: 160 } as const;
 
@@ -10,6 +10,8 @@ function openStrip(state: Readonly<Record<string, unknown>> = {}, width: number 
     storage: { sigo_fixture_state: JSON.stringify(state) },
   });
 }
+
+const tabKey = (app: App, id: string) => app.accessibility(`id:tab-key-${id}`)?.name;
 
 test("a tab says its name and state, and the front one has the close button and the light", async () => {
   const app = await openStrip();
@@ -182,4 +184,41 @@ test("a tab comes to the front as the button goes down", async () => {
   await app.drag("id:tab-tab-2", { y: 90 });
   expect(app.shows("id:tab-close-tab-2")).toBe(true);
   expect(app.shows("id:tab-close-tab-1")).toBe(false);
+});
+
+test("while Command is held the icons are keys, and nothing else changes", async () => {
+  const app = await openStrip();
+  const places = () =>
+    ["tab-1", "tab-2", "tab-3", "tab-4"].map((id) => app.layout(`id:tab-slot-${id}`));
+  const before = places();
+  await app.press("id:btn-command-down");
+  // A quick shortcut is over before the keys come.
+  expect(app.shows("id:tab-key-tab-1")).toBe(false);
+  await app.waitFor("id:tab-key-tab-1");
+  expect(tabKey(app, "tab-4")).toBe("4");
+  expect(places()).toEqual(before);
+  expect(app.shows("id:tab-mark-tab-2")).toBe(true);
+  expect(app.shows("id:tab-close-tab-1")).toBe(true);
+  expect(app.shows("label:Audit terminal shortcuts, done")).toBe(true);
+
+  // They stay for the next key of the same hold.
+  await app.press("id:btn-command-down");
+  expect(app.shows("id:tab-key-tab-1")).toBe(true);
+  // The Command palette takes the keys for its rows.
+  await app.press("id:btn-palette");
+  expect(app.shows("id:tab-key-tab-1")).toBe(false);
+  await app.press("id:btn-palette");
+  expect(app.shows("id:tab-key-tab-1")).toBe(true);
+  await app.press("id:btn-command-up");
+  expect(app.shows("id:tab-key-tab-1")).toBe(false);
+});
+
+test("the key of a tab is its place among all tabs, also when others are out of view", async () => {
+  const app = await openStrip({ tabs: "many" });
+  await app.press("id:tab-more");
+  await app.press("id:pick-tab-tab-8");
+  await app.press("id:btn-command-down");
+  await app.waitFor("id:tab-key-tab-8");
+  expect(tabKey(app, "tab-5")).toBe("5");
+  expect(tabKey(app, "tab-8")).toBe("8");
 });

@@ -23,6 +23,7 @@ mod bindings;
 use sigo_desktop_supervisor::bundled_runtime;
 pub mod carrier_bridge;
 pub mod chat;
+mod command_hold;
 mod composition;
 mod computer_watch;
 pub mod computers;

@@ -45,7 +45,7 @@ The one main window ([DeskShell.dc.html](../../../docs/design/DeskShell.dc.html)
 - `tucked`: true / false
 - `width`: wide / medium / narrow
 - `sidebarOver`: true / false
-- `keys`: none / sidebar / list
+- `keys`: none / sidebar / list / command
 
 Full screen has no window controls, and nothing else moves. `tabCreateOpen` is the menu of the `+` of the tabs: Terminal, the agents of this computer, New terminal…, Scratch and worktrees.
 
@@ -58,7 +58,7 @@ Full screen has no window controls, and nothing else moves. `tabCreateOpen` is t
 | `sidebarCollapsed` | `sidebarChrome().sidebarCollapsed` and `resolveNarrowWindowLayout`        | Collapses by itself under 820px, which never changes the stored choice          |
 | `width`            | `resolveNarrowWindowLayout`                                               | Breakpoints 1080px and 820px; one pane under 1080px                             |
 | `sidebarOver`      | `DeskSidebarDrawer` and `PageVeil`                                        | The sidebar opens over the page under 820px                                     |
-| `keys`             | Focus outline of the rows                                                 | Not drawn from the board yet                                                    |
+| `keys`             | Focus outline of the rows; the keys of the tabs (`command`)               | Only `command` is drawn, by `TabStrip` (decision 0232)                          |
 | `focus`            | `SplitTree` / `PaneChrome`                                                | Focused pane slice                                                              |
 | `claudeView`       | `PaneChrome` / `ChatPane`                                                 | View mode of each pane                                                          |
 | `requestMode`      | `ChatRequestCard`                                                         | Owned by Chat                                                                   |
