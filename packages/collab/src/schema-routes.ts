@@ -5,11 +5,13 @@ import {
   INLINE_ATTACHMENT_TYPES,
   COLLAB_MAX_STATE_BYTES,
   COLLAB_SIZE_WARNING_THRESHOLD_BYTES,
-  type CollabRoomRouteMatch,
-  type ParsedCollabRoomId,
-  type ParsedCollabRoomObjectName,
-  type WorkspaceAttachmentRouteMatch,
-} from "./schema.ts";
+} from "./schema-limits.ts";
+import type {
+  CollabRoomRouteMatch,
+  ParsedCollabRoomId,
+  ParsedCollabRoomObjectName,
+  WorkspaceAttachmentRouteMatch,
+} from "./schema-types.ts";
 
 const WORKSPACES_BASE_PATH = "/v1/workspaces";
 

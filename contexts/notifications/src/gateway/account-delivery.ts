@@ -1,4 +1,5 @@
 import { and, eq, getTableColumns, isNotNull, lt, lte, sql } from "drizzle-orm";
+import type { z } from "zod";
 
 import {
   accountGatewayCredentialSchema,
@@ -24,7 +25,12 @@ export interface AccountPushOptions {
 
 type Phone = { token: string; gatewayCredential: string | null };
 
-async function forward(credential: string, action: "send" | "receipts", body: object) {
+async function forward<T>(
+  credential: string,
+  action: "send" | "receipts",
+  body: object,
+  schema: z.ZodType<T>,
+): Promise<T | null> {
   const route = parse(accountGatewayCredentialSchema, credential);
   if (!route) throw new Error("Invalid Account push route.");
   const response = await fetch(new URL(pushCredentialPath(action), route.gateway), {
@@ -38,7 +44,7 @@ async function forward(credential: string, action: "send" | "receipts", body: ob
     signal: AbortSignal.timeout(5000),
   });
   const result: unknown = await response.json();
-  if (response.ok) return result;
+  if (response.ok) return schema.parse(result);
   if (
     response.status === 401 &&
     pushGatewayErrorSchema.safeParse(result).data?.error === "invalid_credential"
@@ -57,11 +63,16 @@ export async function deliverAccountAlert(
     const result = await expo("send", { ...message, to: phone.token }, accessToken);
     return sendResponseSchema.parse(result).data;
   }
-  const result = await forward(phone.gatewayCredential, "send", {
-    id: crypto.randomUUID(),
-    message,
-  });
-  return result === null ? null : sendResponseSchema.parse(result).data;
+  const result = await forward(
+    phone.gatewayCredential,
+    "send",
+    {
+      id: crypto.randomUUID(),
+      message,
+    },
+    sendResponseSchema,
+  );
+  return result?.data ?? null;
 }
 
 async function accountReceipts(
@@ -69,11 +80,12 @@ async function accountReceipts(
   ids: string[],
   accessToken: string | undefined,
 ): Promise<Record<string, ExpoTicket>> {
-  const result =
-    credential === null
-      ? await expo("getReceipts", { ids }, accessToken)
-      : await forward(credential, "receipts", { ids });
-  return credential !== null && result === null ? {} : receiptsResponseSchema.parse(result).data;
+  if (credential === null) {
+    const result = await expo("getReceipts", { ids }, accessToken);
+    return receiptsResponseSchema.parse(result).data;
+  }
+  const result = await forward(credential, "receipts", { ids }, receiptsResponseSchema);
+  return result?.data ?? {};
 }
 
 export async function removeInvalidPhone(
@@ -97,10 +109,7 @@ export async function removeInvalidPhone(
     );
 }
 
-const deliveryKey = (row: { accountId: string; alertId: string; device: string }) =>
-  JSON.stringify([row.accountId, row.alertId, row.device]);
-
-/** Claim each ticket once after Expo has had 15 minutes to process it. */
+/** Check each ticket after Expo has had 15 minutes to process it. */
 export async function sweepAccountPushReceipts(options: AccountPushOptions): Promise<void> {
   const { db } = options;
   const now = options.now?.() ?? Date.now();
@@ -128,36 +137,32 @@ export async function sweepAccountPushReceipts(options: AccountPushOptions): Pro
       ),
     )
     .limit(1000);
-  const ids = due.flatMap((row) => (row.ticket ? [row.ticket] : []));
-  if (!ids.length) return;
-  const claimed = await db
-    .update(accountPushDeliveries)
-    .set({ ticket: null })
-    // D1 limits bound parameters per statement. Send the batch as one JSON value.
-    .where(
-      sql`${accountPushDeliveries.ticket} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`,
-    )
-    .returning({
-      accountId: accountPushDeliveries.accountId,
-      device: accountPushDeliveries.device,
-      alertId: accountPushDeliveries.alertId,
-    });
-  if (!claimed.length) return;
-  const claimedKeys = new Set(claimed.map(deliveryKey));
   // A gateway credential can read only its own tickets. Direct phones share one Expo batch.
   const batches = new Map<string | null, typeof due>();
   for (const row of due) {
-    if (!claimedKeys.has(deliveryKey(row))) continue;
     const batch = batches.get(row.gatewayCredential);
     if (batch) batch.push(row);
     else batches.set(row.gatewayCredential, [row]);
   }
+  let failed = false;
   for (const [credential, batch] of batches) {
     const ids = batch.flatMap((row) => (row.ticket ? [row.ticket] : []));
-    const data = await accountReceipts(credential, ids, options.expoAccessToken);
-    for (const row of batch) {
-      if (row.ticket && data[row.ticket]?.details?.error === "DeviceNotRegistered")
-        await removeInvalidPhone(db, row);
+    try {
+      const data = await accountReceipts(credential, ids, options.expoAccessToken);
+      for (const row of batch) {
+        if (row.ticket && data[row.ticket]?.details?.error === "DeviceNotRegistered")
+          await removeInvalidPhone(db, row);
+      }
+      // A failed route keeps its tickets for the next sweep. D1 limits bound parameters.
+      await db
+        .update(accountPushDeliveries)
+        .set({ ticket: null })
+        .where(
+          sql`${accountPushDeliveries.ticket} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`,
+        );
+    } catch {
+      failed = true;
     }
   }
+  if (failed) throw new Error("Some Account push receipts could not be checked.");
 }

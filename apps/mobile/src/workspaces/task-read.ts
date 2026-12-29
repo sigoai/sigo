@@ -13,6 +13,7 @@ export async function markTaskRead(
   commentIds: string[] | undefined,
   through: number,
   signal: AbortSignal,
+  heading: boolean,
 ): Promise<void> {
   const deviceId = await readAccountPushDevice().catch(() => undefined);
   if (signal.aborted) return;
@@ -22,9 +23,12 @@ export async function markTaskRead(
     payload: {
       subjects: [subject],
       ...(commentIds && { commentIds }),
+      ...(heading && { heading }),
       through,
       ...(deviceId && { deviceId }),
     },
   });
-  void dismissReadTask(service, workspaceId, subject, through, commentIds).catch(() => undefined);
+  void dismissReadTask(service, workspaceId, subject, through, commentIds, heading).catch(
+    () => undefined,
+  );
 }

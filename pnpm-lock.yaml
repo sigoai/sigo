@@ -171,6 +171,9 @@ importers:
       '@sigo/cloud-environments':
         specifier: workspace:*
         version: link:../../contexts/cloud-environments
+      '@sigo/collab':
+        specifier: workspace:*
+        version: link:../../packages/collab
       '@sigo/commands':
         specifier: workspace:*
         version: link:../../packages/commands

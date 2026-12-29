@@ -38,13 +38,16 @@ export function dismissReadTask(
   subject: CommentSubject,
   through: number,
   commentIds?: readonly string[],
+  heading = false,
 ): Promise<void> {
   return dismissWorkspacePresented(
     service,
     (target) =>
       target.workspaceId === workspaceId &&
       (subject.kind === "task" ? target.taskId : target.documentId) === subject.id &&
-      (!commentIds || (target.commentId !== null && commentIds.includes(target.commentId))) &&
+      (target.commentId === null
+        ? heading || !commentIds
+        : (commentIds?.includes(target.commentId) ?? !heading)) &&
       target.through !== undefined &&
       target.through <= through,
   );

@@ -382,6 +382,37 @@ it("returns the caller's read boundary and leaves later comments unread", async 
   expect(await read("ada")).toMatchObject({ unread: { firstCommentId: "later" } });
 });
 
+it("marks a later assignment and a shown mention while the earlier comment stays unread", async () => {
+  const w = await openWorkspace();
+  const subject = { kind: "task", id: "task" };
+  const read = async () =>
+    taskContextSchema.parse(
+      await w.kernel.query({
+        accountId: "ada",
+        type: "tasks.getContext",
+        payload: { taskId: "task" },
+      }),
+    ).unread;
+  await w.send("bea", "comments.post", { id: "first", subject, body: NAMES_ADA });
+  await w.send("bea", "tasks.update", {
+    id: "task",
+    assignee: { kind: "member", accountId: "ada" },
+  });
+  await w.send("bea", "comments.post", { id: "later", subject, body: NAMES_ADA });
+  const shown = await read();
+  await w.send("ada", "comments.markUpdatesRead", {
+    subjects: [subject],
+    through: shown?.through,
+    heading: true,
+    commentIds: ["later"],
+  });
+  expect(await read()).toEqual({
+    firstCommentId: "first",
+    comments: [expect.objectContaining({ id: "first" })],
+    through: shown?.comments[0]?.through,
+  });
+});
+
 it("alerts only newly named people, even after unfollowing, including for their own agent", async () => {
   const w = await openWorkspace();
   const subject = { kind: "task", id: "task" };
@@ -545,6 +576,38 @@ it("rings once for twelve due assignments, separately for mentions, and withdraw
   await w.ring();
   expect(w.alerts).toHaveLength(4);
   expect(w.alerts.at(-1)).toMatchObject({ state: "handled", taskId: null, reason: "assignment" });
+});
+
+it("withdraws both the shared assignment and the later mention on the last waiting Task", async () => {
+  const w = await openWorkspace();
+  const subjects = ["first", "second"].map((id) => ({ kind: "task", id }));
+  const tasks = subjects.map(({ id }) => ({
+    id,
+    title: id,
+    assignee: { kind: "member", accountId: "ada" },
+  }));
+  await w.send("bea", "tasks.createMany", { tasks });
+  await w.ring(10_000);
+  const bundle = w.alerts[0];
+  expect(bundle).toMatchObject({ state: "blocked", taskId: null, reason: "assignment" });
+  await w.send("ada", "comments.markUpdatesRead", { subjects: subjects.slice(0, 1), through: 100 });
+  await w.ring();
+  await w.send("bea", "comments.post", { id: "mention", subject: subjects[1], body: NAMES_ADA });
+  await w.ring(10_000);
+  expect(w.alerts).toHaveLength(2);
+  await w.send("ada", "comments.markUpdatesRead", { subjects: subjects.slice(1), through: 100 });
+  await w.ring();
+  expect(w.alerts.slice(2)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ state: "handled", taskId: "second", commentId: "mention" }),
+      expect.objectContaining({
+        state: "handled",
+        taskId: null,
+        reason: "assignment",
+        through: bundle?.through,
+      }),
+    ]),
+  );
 });
 
 it("does not alert for a person's own handover or their agent taking work", async () => {

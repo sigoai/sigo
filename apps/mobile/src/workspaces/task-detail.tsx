@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button, IconButton, useCopy } from "../ui/index.ts";
+import { CommentBody } from "./comment-body.tsx";
 import { DocumentHeader } from "./document-header.tsx";
 import { TaskOpenError } from "./task-open-error.tsx";
 import type { TaskOutbox } from "./task-outbox.ts";
@@ -42,8 +43,18 @@ export function TaskDetail({
   outbox: TaskOutbox;
 }) {
   const [visible, setVisible] = useState<ReadonlySet<string | null>>(() => new Set());
-  const { query, context, offline, stale, savedAt, removed, drafts, members, updateRequired } =
-    useDiscussion(service, target, subject, active, visible, outbox);
+  const {
+    scope,
+    query,
+    context,
+    offline,
+    stale,
+    savedAt,
+    removed,
+    drafts,
+    members,
+    updateRequired,
+  } = useDiscussion(service, target, subject, active, visible, outbox);
   const positions = useRef(new Map<string | null, { y: number; height: number }>());
   const viewport = useRef({ y: 0, height: 0 });
   function updateVisible() {
@@ -52,6 +63,8 @@ export function TaskDetail({
     if (!height) return;
     const seen = new Set<string | null>();
     for (const [id, layout] of positions.current) {
+      // A mention opens at its comment. Wait for the first scroll before counting the heading.
+      if (id === null && !starting && !positioned.current) continue;
       if (layout.y < y + height && layout.y + layout.height > y) seen.add(id);
     }
     setVisible(seen);
@@ -138,7 +151,6 @@ export function TaskDetail({
               className="gap-3 py-2"
               testID="task-heading"
               onLayout={({ nativeEvent }) => {
-                if (!starting) return;
                 positions.current.set(null, nativeEvent.layout);
                 updateVisible();
               }}
@@ -175,6 +187,7 @@ export function TaskDetail({
                     positions.current.set(comment.id, layout);
                     if (selected && !positioned.current) {
                       positioned.current = true;
+                      viewport.current.y = layout.y;
                       scroll.current?.scrollTo({ y: layout.y, animated: false });
                     }
                     updateVisible();
@@ -185,13 +198,17 @@ export function TaskDetail({
                       {comment.authorName}
                       {comment.via && " via " + comment.via}
                     </Text>
-                    <Text className="mt-1 text-body text-fg">
-                      {comment.body
-                        ? visibleText(comment.body)
-                        : selected
-                          ? "This comment was deleted."
-                          : "Comment deleted"}
-                    </Text>
+                    {comment.body ? (
+                      <CommentBody
+                        body={comment.body}
+                        workspaceId={target.workspaceId}
+                        scope={scope}
+                      />
+                    ) : (
+                      <Text className="mt-1 text-body text-fg">
+                        {selected ? "This comment was deleted." : "Comment deleted"}
+                      </Text>
+                    )}
                   </View>
                 </View>
               );

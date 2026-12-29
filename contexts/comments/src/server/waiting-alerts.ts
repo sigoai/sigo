@@ -110,6 +110,11 @@ export async function stopWorkspaceAlerts(ctx: WorkspaceHookContext): Promise<vo
   });
 }
 
+const bundleSchema = z.object({
+  through: z.number(),
+  title: z.string(),
+  author: z.string(),
+});
 const announcementSchema = z.union([
   z
     .object({ key: z.string(), commentId: z.string(), author: z.string() })
@@ -118,15 +123,23 @@ const announcementSchema = z.union([
       reason: "mention" as const,
       author,
       commentId,
-      batchThrough: undefined,
+      bundle: undefined,
     })),
-  z.object({
-    title: z.string(),
-    reason: z.enum(["mention", "assignment"]),
-    author: z.string(),
-    commentId: z.string().nullable(),
-    batchThrough: z.number().optional(),
-  }),
+  z
+    .object({
+      title: z.string(),
+      reason: z.enum(["mention", "assignment"]),
+      author: z.string(),
+      commentId: z.string().nullable(),
+      batchThrough: z.number().optional(),
+      bundle: bundleSchema.optional(),
+    })
+    .transform(({ batchThrough, bundle, ...target }) => ({
+      ...target,
+      bundle: batchThrough
+        ? { through: batchThrough, title: target.title, author: target.author }
+        : bundle,
+    })),
 ]);
 const pendingSchema = z.object({
   account_id: z.string(),
@@ -199,35 +212,50 @@ function pushTarget(subject: CommentSubject | null) {
     : { taskId: subject?.id ?? null };
 }
 
+function previousTarget(row: Pending) {
+  return row.announced ? announcementSchema.parse(JSON.parse(row.announced)) : undefined;
+}
+
 function retryTarget(row: Pending) {
-  return row.attempts && row.announced
-    ? announcementSchema.parse(JSON.parse(row.announced))
-    : undefined;
+  return row.attempts ? previousTarget(row) : undefined;
 }
 
 async function withdraw(ctx: WorkspaceHookContext, send: SendAlert, row: Pending) {
-  if (!row.announced) return;
-  const { batchThrough, ...previous } = announcementSchema.parse(JSON.parse(row.announced));
-  // Only the last subject in the bundle can withdraw the shared notification.
-  if (
-    batchThrough &&
-    ctx.store.get(
-      `SELECT 1 FROM waiting_alerts WHERE account_id=? AND withdrawal_device IS NULL
-     AND json_extract(announced,'$.batchThrough') IS NOT NULL LIMIT 1`,
-      row.account_id,
-    )
-  )
-    return;
-  await send({
+  const previous = previousTarget(row);
+  if (!previous) return;
+  const { bundle, ...target } = previous;
+  const handled = {
     workspaceId: ctx.workspaceId,
     accountId: row.account_id,
-    ...pushTarget(batchThrough ? null : subjectFromKey(row.subject_key)),
-    through: batchThrough ?? row.through,
-    ...previous,
-    state: "handled",
+    state: "handled" as const,
     text: "",
     ...(row.withdrawal_device && { deviceId: row.withdrawal_device }),
-  }).catch(() => undefined);
+  };
+  if (target.reason === "mention" || !bundle) {
+    await send({
+      ...handled,
+      ...pushTarget(subjectFromKey(row.subject_key)),
+      through: row.through,
+      ...target,
+    }).catch(() => undefined);
+  }
+  // Only the last subject in the bundle can withdraw the shared notification.
+  if (
+    bundle &&
+    !ctx.store.get(
+      `SELECT 1 FROM waiting_alerts WHERE account_id=? AND withdrawal_device IS NULL
+     AND (json_extract(announced,'$.batchThrough') IS NOT NULL OR json_extract(announced,'$.bundle') IS NOT NULL) LIMIT 1`,
+      row.account_id,
+    )
+  ) {
+    await send({
+      ...handled,
+      ...bundle,
+      taskId: null,
+      reason: "assignment",
+      commentId: null,
+    }).catch(() => undefined);
+  }
 }
 
 async function deliver(ctx: WorkspaceHookContext, send: SendAlert, group: Due[]) {
@@ -237,7 +265,7 @@ async function deliver(ctx: WorkspaceHookContext, send: SendAlert, group: Due[])
   const previous = retryTarget(row);
   // A retry keeps the original identity even when some subjects have been read.
   const batchThrough =
-    previous?.batchThrough ??
+    (previous?.reason === "assignment" ? previous.bundle?.through : undefined) ??
     (group.length > 1 ? Math.max(...group.map(({ alert }) => alert.through)) : undefined);
   const batch = batchThrough !== undefined;
   const authors = new Set(group.map(({ alert }) => alert.announcement.author));
@@ -246,10 +274,7 @@ async function deliver(ctx: WorkspaceHookContext, send: SendAlert, group: Due[])
     ? {
         ...alert.announcement,
         author,
-        title: previous?.batchThrough
-          ? previous.title
-          : author + " gave you " + group.length + " Tasks",
-        batchThrough,
+        title: previous?.bundle ? previous.title : author + " gave you " + group.length + " Tasks",
       }
     : alert.announcement;
   // Persist the target before crossing the network. A read during an in-flight
@@ -260,7 +285,13 @@ async function deliver(ctx: WorkspaceHookContext, send: SendAlert, group: Due[])
         `UPDATE waiting_alerts SET announced=?
        WHERE account_id=? AND subject_key=? AND through=? AND withdrawal_device IS NULL
        RETURNING through`,
-        JSON.stringify(announcement),
+        JSON.stringify({
+          ...announcement,
+          // A later mention has its own collapse key. Keep the assignment's target as well.
+          bundle: batch
+            ? { through: batchThrough, title: announcement.title, author }
+            : previousTarget(row)?.bundle,
+        }),
         row.account_id,
         row.subject_key,
         row.through,
@@ -344,8 +375,8 @@ export async function sendDueAlerts(
       const previous = retryTarget(row);
       const key = JSON.stringify([
         row.account_id,
-        previous?.batchThrough,
-        previous && !previous.batchThrough ? row.subject_key : null,
+        previous?.bundle?.through,
+        previous && !previous.bundle ? row.subject_key : null,
       ]);
       const group = assignments.get(key) ?? [];
       group.push({ row, alert });

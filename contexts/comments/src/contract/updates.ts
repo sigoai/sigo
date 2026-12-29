@@ -148,12 +148,15 @@ export const markUpdatesReadInputSchema: z.ZodObject<
   {
     subjects: z.ZodArray<typeof commentSubjectInputSchema>;
     through: z.ZodNumber;
+    heading: z.ZodOptional<z.ZodBoolean>;
     commentIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
     deviceId: z.ZodOptional<z.ZodUUID>;
   },
   z.core.$strict
 > = z.strictObject({
   subjects: z.array(commentSubjectInputSchema).min(1).max(MAX_UPDATES_READ_AT_ONCE),
+  /** Read status and assignment updates alongside only the displayed comments. */
+  heading: z.boolean().optional(),
   /** When only a selection was shown, leave other comments unread. */
   commentIds: z.array(commentIdSchema).min(1).optional(),
   /** The phone that dismissed its own notification. */

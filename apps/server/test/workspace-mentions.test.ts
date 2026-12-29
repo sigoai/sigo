@@ -572,7 +572,7 @@ test("a self-hosted Service sends and withdraws a sealed Task alert through the 
     const body = await request.text();
     if (url.pathname === pushCredentialPath("send")) {
       forwards.push(body);
-      if (routes.length === 1) return Response.json({ error: "rate_limited" }, { status: 429 });
+      if (routes.length === 1) return Response.json(null);
     }
     return gateway.fetch(url.pathname, {
       method: "POST",
@@ -642,6 +642,62 @@ function openNotification(message: unknown, key: Buffer) {
   const plaintext = Buffer.concat([cipher.update(bytes.subarray(12, -16)), cipher.final()]);
   return pushContentSchema.parse(JSON.parse(plaintext.toString()));
 }
+
+test("a failed receipt lookup leaves other phones eligible for expiry and retries only the failed route", async () => {
+  const tickets = [randomUUID(), randomUUID(), randomUUID()];
+  const checked: string[] = [];
+  const sent: string[] = [];
+  const s = await setup(async (request) => {
+    if (request.url.endsWith("/receipts")) {
+      const { ids } = z.object({ ids: z.array(z.string()) }).parse(await request.json());
+      checked.push(...ids);
+      if (checked.length === 1) return new Response(null, { status: 503 });
+      return Response.json({
+        data: Object.fromEntries(
+          ids.map((id) => [id, { status: "error", details: { error: "DeviceNotRegistered" } }]),
+        ),
+      });
+    }
+    const { message } = pushCredentialSendSchema.parse(await request.json());
+    sent.push(message.data.registration);
+    return Response.json({ data: { status: "ok", id: tickets[sent.length - 1] } });
+  });
+  for (const device of [randomUUID(), randomUUID()]) {
+    const response = await s.request(s.ada, "PUT", accountPushDevicePath(device), {
+      token: "ExpoPushToken[" + device + "]",
+      platform: "ios",
+      encryptionKey: randomBytes(32).toString("base64"),
+      gatewayCredential: {
+        gateway: "https://api.sigo.sh",
+        credential: randomBytes(32).toString("base64url"),
+      },
+    });
+    expect(response.status).toBe(200);
+  }
+  await s.mention(s.ada, s.payments.id, "first");
+  await expect.poll(() => sent.length).toBe(2);
+  const worker = await s.service.miniflare.getWorker();
+  const sweep = () =>
+    worker.scheduled({ cron: "*/5 * * * *", scheduledTime: new Date(Date.now() + 16 * 60_000) });
+  await sweep();
+  expect(checked).toHaveLength(2);
+  expect(checked).toEqual(expect.arrayContaining(tickets.slice(0, 2)));
+  await sweep();
+  expect(checked).toEqual([checked[0], checked[1], checked[0]]);
+  const current = randomUUID();
+  const registration = await s.request(s.ada, "PUT", accountPushDevicePath(current), {
+    token: "ExpoPushToken[" + current + "]",
+    platform: "ios",
+    encryptionKey: randomBytes(32).toString("base64"),
+    gatewayCredential: {
+      gateway: "https://api.sigo.sh",
+      credential: randomBytes(32).toString("base64url"),
+    },
+  });
+  expect(registration.status).toBe(200);
+  await s.mention(s.ada, s.payments.id, "next");
+  await expect.poll(() => sent.slice(2)).toEqual([current]);
+}, 40_000);
 
 test("retries only the failed phone, replaces each Task alert and skips the phone that read it", async () => {
   const first = randomUUID();

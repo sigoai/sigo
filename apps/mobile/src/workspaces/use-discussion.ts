@@ -120,21 +120,14 @@ export function useDiscussion(
   }, [active, service, workspaceId, subject, refetch, updateRequired]);
   const unread =
     query.isFetchedAfterMount && !offline && query.isSuccess ? query.data?.unread : undefined;
-  const unseen = unread?.comments.findIndex(({ id }) => !visible.has(id));
-  const through =
-    unseen === undefined || unseen === -1
-      ? unread?.through
-      : unseen === 0 && visible.has(null)
-        ? (unread?.comments[0]?.through ?? 1) - 1
-        : unread?.comments[unseen - 1]?.through;
-  // A mention can be below an unseen earlier reply. Read the visible comments independently.
+  // A mention can be below an unseen earlier reply. Only the heading can
+  // advance the unscoped boundary, which includes assignments and status.
   useEffect(() => {
-    const shown =
-      subject.kind === "document"
-        ? unread?.comments.filter(({ id }) => visible.has(id))
-        : undefined;
-    const boundary = shown ? shown.at(-1)?.through : through;
-    if (!scope || !active || updateRequired || !boundary || !visible.size) return;
+    if (!scope || !active || updateRequired || !unread || !visible.size) return;
+    const heading = visible.has(null);
+    const shown = unread.comments.filter(({ id }) => visible.has(id));
+    const boundary = heading ? unread.through : shown.at(-1)?.through;
+    if (!boundary) return;
     const http = workspaceClient(service, workspaceId, scope.session);
     const controller = new AbortController();
     void markTaskRead(
@@ -142,28 +135,19 @@ export function useDiscussion(
       service,
       workspaceId,
       subject,
-      shown?.map(({ id }) => id),
+      shown.length ? shown.map(({ id }) => id) : undefined,
       boundary,
       controller.signal,
+      heading,
     )
       .then(() => cache.invalidateQueries({ queryKey: workspacesQueryKeys.inbox(service.origin) }))
       .catch((error: unknown) => {
         if (needsUpdate(error)) setRefused(true);
       });
     return () => controller.abort();
-  }, [
-    active,
-    through,
-    unread,
-    subject,
-    workspaceId,
-    service,
-    cache,
-    visible,
-    updateRequired,
-    scope,
-  ]);
+  }, [active, unread, subject, workspaceId, service, cache, visible, updateRequired, scope]);
   return {
+    scope: active && !offline && query.isSuccess ? scope : undefined,
     query,
     context,
     offline,

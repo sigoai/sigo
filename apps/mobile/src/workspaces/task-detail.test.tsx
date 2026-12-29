@@ -12,8 +12,18 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { eraseMobileOfflineSnapshots } from "../storage/offline-snapshot-db.ts";
 import { useTaskPush } from "./mobile-push.ts";
-import { TaskSession } from "./task-session.tsx";
-
+import {
+  Page,
+  target,
+  subject,
+  result,
+  documentResult,
+  documentSubject,
+  documentTarget,
+  DocumentNotification,
+} from "./testing/task-detail-fixture.tsx";
+const dismiss = vi.hoisted(() => vi.fn());
+const platform = vi.hoisted(() => ({ OS: "ios" }));
 const database = new DatabaseSync(":memory:");
 beforeEach(() => {
   if (database.prepare("SELECT 1 FROM sqlite_master WHERE name = 'task_reply'").get())
@@ -46,7 +56,6 @@ vi.mock("../security/access-scopes.ts", () => ({
 }));
 vi.mock("../environment/relay.ts", () => ({ prewarmMobileNotification: vi.fn() }));
 const deviceId = crypto.randomUUID();
-const dismiss = vi.hoisted(() => vi.fn());
 vi.mock("../push-notifications.ts", () => ({
   decodePush: vi.fn(),
   readAccountPushDevice: () => Promise.resolve(deviceId),
@@ -55,7 +64,9 @@ vi.mock("./workspace-notifications.ts", () => ({ dismissReadTask: dismiss }));
 vi.mock("expo-notifications", () => ({
   addNotificationReceivedListener: () => ({ remove: vi.fn() }),
 }));
-const platform = vi.hoisted(() => ({ OS: "ios" }));
+vi.mock("react-native-quick-base64", () => ({
+  fromByteArray: (bytes: Uint8Array) => Buffer.from(bytes).toString("base64"),
+}));
 vi.mock("react-native", async () => {
   const { createElement, useImperativeHandle } = await import("react");
   const host = (name: string) => (props: Record<string, unknown>) =>
@@ -64,6 +75,7 @@ vi.mock("react-native", async () => {
     Linking: { openURL: vi.fn() },
     Platform: platform,
     View: host("View"),
+    Image: host("Image"),
     Modal: host("Modal"),
     ScrollView: ({ ref, ...props }: { ref: Ref<{ scrollTo: () => void }> }) => {
       useImperativeHandle(ref, () => ({ scrollTo: () => undefined }));
@@ -100,106 +112,6 @@ vi.mock("./workspaces-api.ts", () => ({
     },
   }),
 }));
-
-function Page({ commentId = target.commentId }: { commentId?: string | null }) {
-  const service = new URL(target.service);
-  return (
-    <TaskSession
-      service={service}
-      target={{
-        ...target,
-        commentId,
-        ...(commentId === null && {
-          reason: "assignment",
-          title: "Bea gave you PAY-1",
-          message: "Pay suppliers",
-        }),
-      }}
-      active
-      onClose={() => undefined}
-    />
-  );
-}
-
-const subject = { kind: "task", id: "task" };
-const target = {
-  workspaceId: "payments",
-  taskId: "task",
-  commentId: "mention",
-  reason: "mention",
-  service: "https://sigo.example",
-  title: "Bea in PAY-1",
-  message: "@Ada Check this",
-};
-const result = {
-  task: {
-    id: "task",
-    identifier: "PAY-1",
-    title: "Pay suppliers",
-    number: 1,
-    statusId: "todo",
-    priority: "none",
-    assignee: { kind: "member", accountId: "bea" },
-    dueDate: null,
-    descriptionMarkdown: "Check payments",
-    descriptionSource: "markdown",
-    projectId: null,
-    parentTaskId: null,
-    subTaskOrderKey: null,
-    manualOrderKey: "a",
-    createdBy: "bea",
-    createdAt: 1,
-    updatedAt: 1,
-    deletedAt: null,
-    deletedBy: null,
-  },
-  status: null,
-  contentTrust: "untrusted",
-  project: null,
-  unread: {
-    firstCommentId: "mention",
-    through: 9,
-    comments: [
-      { id: "mention", through: 8 },
-      { id: "later", through: 9 },
-    ],
-  },
-  commentThreads: [
-    {
-      id: "thread",
-      subject,
-      resolution: null,
-      comments: [
-        {
-          id: "mention",
-          subject,
-          threadId: "thread",
-          authorId: "bea",
-          authorName: "Bea",
-          body: "[@Ada](sigo://member/ada) Check this",
-          via: null,
-          createdAt: 1,
-          editedAt: null,
-          deletedAt: null,
-          deletedBy: null,
-        },
-        {
-          id: "later",
-          subject,
-          threadId: "thread",
-          authorId: "bea",
-          authorName: "Bea",
-          body: "[@Ada](sigo://member/ada) Check this",
-          via: null,
-          createdAt: 1,
-          editedAt: null,
-          deletedAt: null,
-          deletedBy: null,
-        },
-      ],
-    },
-  ],
-};
 
 it("opens at the mention, reads only the shown boundary and retries the same reply after a lost answer", async () => {
   const calls: unknown[] = [];
@@ -265,7 +177,7 @@ it("opens at the mention, reads only the shown boundary and retries the same rep
       expect(calls).toMatchObject([
         {
           type: "comments.markUpdatesRead",
-          payload: { subjects: [subject], through: 8, deviceId },
+          payload: { subjects: [subject], through: 8, deviceId, commentIds: ["mention"] },
         },
       ]),
     );
@@ -274,7 +186,8 @@ it("opens at the mention, reads only the shown boundary and retries the same rep
       "payments",
       subject,
       8,
-      undefined,
+      ["mention"],
+      false,
     );
     act(() => byId("reply-input")?.props.onChangeText("可以"));
     await act(async () => byId("reply-send")?.props.onPress());
@@ -442,67 +355,6 @@ it("returns from the Android Task to the same page and queues a reply offline", 
   }
 });
 
-const documentTarget = {
-  ...target,
-  taskId: null,
-  documentId: "01989fac-12ab-7abc-8def-1234567890ab",
-  commentId: "later",
-  title: "Bea in Payment terms",
-};
-const documentSubject = { kind: "document", id: documentTarget.documentId };
-const documentResult = {
-  document: { id: documentTarget.documentId, title: "Payment terms" },
-  anchor: { quote: "Within 30 days", state: "text_removed" },
-  commentThreads: result.commentThreads.map((thread) => ({
-    ...thread,
-    subject: documentSubject,
-    comments: thread.comments.map((comment) => ({
-      ...comment,
-      subject: documentSubject,
-      body: comment.id === "mention" ? "Can we shorten this?" : comment.body,
-    })),
-  })),
-  unread: {
-    firstCommentId: "mention",
-    through: 9,
-    comments: [
-      { id: "mention", through: 8 },
-      { id: "later", through: 9 },
-    ],
-  },
-};
-
-function DocumentNotification() {
-  const service = new URL(documentTarget.service);
-  const route = useTaskPush(service, true);
-  const content = pushContentSchema.parse({
-    title: documentTarget.title,
-    message: documentTarget.message,
-    workspace: documentTarget,
-    deliveryId: crypto.randomUUID(),
-    state: "blocked",
-    thread: "thread",
-    tail: [],
-  });
-  return (
-    <>
-      {createElement("Button", {
-        testID: "tap-document",
-        onPress: () =>
-          route.open(
-            {
-              service,
-              task: { ...documentTarget, ...content.workspace },
-            },
-            service,
-            () => false,
-          ),
-      })}
-      {route.page()}
-    </>
-  );
-}
-
 function taskPage(commentId: string | null = target.commentId, document = false) {
   const root = createRoot();
   const client = createTestQueryClient();
@@ -515,6 +367,7 @@ function taskPage(commentId: string | null = target.commentId, document = false)
   return {
     byId,
     text,
+    nodes: root.container,
     async open() {
       await act(async () =>
         root.render(
@@ -537,9 +390,131 @@ function taskPage(commentId: string | null = target.commentId, document = false)
   };
 }
 
+it("renders authorized Workspace images and opens only safe links", async () => {
+  const path = "/v1/workspaces/payments/attachments/image123";
+  const body = [
+    "[@Ada](sigo://member/ada) [Review](https://example.com/review) [Unsafe](javascript:alert(1))",
+    "![Receipt](" + path + ")",
+    "![Tracker](https://tracker.example/image.png)",
+    "![Other](/v1/workspaces/other/attachments/image123)",
+    "![Vector](/v1/workspaces/payments/attachments/vector123)",
+  ].join("\n\n");
+  const context = structuredClone(result);
+  for (const comment of context.commentThreads[0]?.comments ?? []) {
+    if (comment.id === "mention") comment.body = body;
+  }
+  const images: string[] = [];
+  vi.stubGlobal("fetch", async (request: Request | string, init?: RequestInit) => {
+    if (typeof request !== "string") return Response.json({ json: { result: context } });
+    images.push(request);
+    expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer bearer");
+    return request.endsWith("vector123")
+      ? new Response("<svg/>", { headers: { "Content-Type": "image/svg+xml" } })
+      : new Response("png", { headers: { "Content-Type": "image/png" } });
+  });
+  const page = taskPage();
+  try {
+    await page.open();
+    const pictures = () => page.nodes.queryAll((node) => node.type === "Image");
+    await vi.waitFor(() => expect(pictures()).toHaveLength(1));
+    expect(pictures()[0]?.props).toMatchObject({
+      accessibilityLabel: "Receipt",
+      source: { uri: "data:image/png;base64,cG5n" },
+    });
+    expect(images.sort()).toEqual([
+      target.service + path,
+      target.service + path.replace("image123", "vector123"),
+    ]);
+    expect(page.text()).toContain("@Ada");
+    const links = page.nodes.queryAll((node) => node.props.accessibilityRole === "link");
+    expect(links.map((node) => node.children.join(""))).toEqual(["Review", "Tracker"]);
+    await act(async () => links[0]?.props.onPress());
+    expect(Linking.openURL).toHaveBeenCalledWith("https://example.com/review");
+  } finally {
+    page.close();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("reads a visible Task mention across a gap without reading the earlier comment or assignment", async () => {
+  const sent: unknown[] = [];
+  const unread = {
+    ...result.unread,
+    firstCommentId: "first",
+    comments: [{ id: "first", through: 6 }, ...result.unread.comments],
+  };
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (request.url.endsWith("/query"))
+      return Response.json({ json: { result: { ...result, unread } } });
+    sent.push(await request.json());
+    return Response.json({ json: { seq: 9, result: null } });
+  });
+  const page = taskPage();
+  try {
+    await page.open();
+    await vi.waitFor(() => expect(page.byId("mentioned-comment")).toBeDefined());
+    act(() => {
+      page.byId("task-heading")?.props.onLayout({ nativeEvent: { layout: { y: 0, height: 90 } } });
+      page.byId("task-scroll")?.props.onLayout({ nativeEvent: { layout: { height: 200 } } });
+      page
+        .byId("mentioned-comment")
+        ?.props.onLayout({ nativeEvent: { layout: { y: 250, height: 50 } } });
+      page.byId("task-scroll")?.props.onScroll({ nativeEvent: { contentOffset: { y: 250 } } });
+    });
+    await vi.waitFor(() =>
+      expect(sent).toMatchObject([
+        {
+          json: {
+            type: "comments.markUpdatesRead",
+            payload: { subjects: [subject], through: 8, commentIds: ["mention"] },
+          },
+        },
+      ]),
+    );
+    act(() =>
+      page.byId("task-scroll")?.props.onScroll({ nativeEvent: { contentOffset: { y: 0 } } }),
+    );
+    await vi.waitFor(() =>
+      expect(sent[1]).toMatchObject({
+        json: { type: "comments.markUpdatesRead", payload: { heading: true, through: 9 } },
+      }),
+    );
+  } finally {
+    page.close();
+    vi.unstubAllGlobals();
+  }
+});
+
 function refusal(code: string, status: number, message: string) {
   return Response.json({ json: { defined: true, code, status, message } }, { status });
 }
+
+it.each(["workspace", "thread"])(
+  "blocks a queued reply with a malformed %s key after restart",
+  async (column) => {
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", async (request: Request) => {
+      if (request.url.endsWith("/query")) return Response.json({ json: { result } });
+      sent.push(await request.json());
+      return new Promise<Response>(() => undefined);
+    });
+    const first = taskPage();
+    const restarted = taskPage();
+    try {
+      await first.open();
+      await first.send("Keep my words");
+      await vi.waitFor(() => expect(sent).toHaveLength(1));
+      first.close();
+      database.exec(`UPDATE task_reply SET ${column} = zeroblob(1)`);
+      await restarted.open();
+      await vi.waitFor(() => expect(restarted.text()).toContain("Could not save this reply"));
+      expect(sent).toHaveLength(1);
+    } finally {
+      restarted.close();
+      vi.unstubAllGlobals();
+    }
+  },
+);
 
 it("resends the same comment and mutation after restart and accepts an expired receipt conflict", async () => {
   const sent: unknown[] = [];
@@ -796,7 +771,7 @@ it("opens an assignment at the description and posts the first comment of a new 
     });
     await vi.waitFor(() =>
       expect(sent).toMatchObject([
-        { json: { type: "comments.markUpdatesRead", payload: { through: 7 } } },
+        { json: { type: "comments.markUpdatesRead", payload: { through: 9, heading: true } } },
       ]),
     );
     await page.send("Which account?");

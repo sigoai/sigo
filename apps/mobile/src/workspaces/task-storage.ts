@@ -1,4 +1,5 @@
 import {
+  commentIdSchema,
   documentThreadSchema,
   subjectFromKey,
   subjectKey,
@@ -7,7 +8,7 @@ import {
 } from "@sigo/comments/contract";
 import { offlineSnapshotTtl } from "@sigo/state";
 import { taskContextSchema, type TaskContext } from "@sigo/tasks/task-context";
-import { WORKSPACE_SYNC_CONTRACT_VERSION } from "@sigo/workspaces/contract";
+import { WORKSPACE_SYNC_CONTRACT_VERSION, workspaceIdSchema } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
 import { withTaskStorage } from "../storage/offline-snapshot-db.ts";
@@ -38,6 +39,13 @@ const replySchema = z.object({
     })
     .optional(),
 });
+const replyRowSchema = z.object({
+  workspaceId: workspaceIdSchema,
+  subject: z.string(),
+  threadId: z.union([commentIdSchema, z.literal("")]),
+  encoded: z.string(),
+});
+const snapshotRowSchema = z.object({ encoded: z.string(), saved: z.int().nonnegative() });
 export type Draft = z.infer<typeof draftSchema>;
 export type Reply = z.infer<typeof replySchema>;
 export const emptyReply: Reply = { draft: { text: "", mentions: [] } };
@@ -63,17 +71,13 @@ export function restore(reply: Reply, reason: string): Reply {
 
 export function loadReplies(scope: Scope) {
   return withTaskStorage(false, async (db) => {
-    const rows = await db.getAllAsync<{
-      workspaceId: string;
-      subject: string;
-      threadId: string;
-      encoded: string;
-    }>(
+    const rows = await db.getAllAsync<unknown>(
       "SELECT workspace AS workspaceId, task AS subject, thread AS threadId, encoded FROM task_reply WHERE origin = ? AND session = ?",
       scope.origin,
       scope.session,
     );
-    return rows.map(({ encoded, ...thread }) => {
+    return rows.map((row) => {
+      const { encoded, ...thread } = replyRowSchema.parse(row);
       const reply = replySchema.parse(JSON.parse(encoded));
       return {
         thread: {
@@ -120,14 +124,16 @@ function snapshotKey({ subject, commentId }: Snapshot) {
 
 export function readTask(scope: Scope, task: Snapshot) {
   return withTaskStorage(false, async (db) => {
-    const row = await db.getFirstAsync<{ encoded: string; saved: number }>(
+    const raw = await db.getFirstAsync<unknown>(
       "SELECT encoded, saved FROM task_snapshot WHERE origin = ? AND session = ? AND workspace = ? AND task = ?",
       scope.origin,
       scope.session,
       task.workspaceId,
       snapshotKey(task),
     );
-    if (!row || Date.now() - row.saved >= offlineSnapshotTtl) return;
+    if (!raw) return;
+    const row = snapshotRowSchema.parse(raw);
+    if (Date.now() - row.saved >= offlineSnapshotTtl) return;
     const context =
       task.subject.kind === "document"
         ? documentThreadSchema.parse(JSON.parse(row.encoded))
