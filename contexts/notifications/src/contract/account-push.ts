@@ -129,15 +129,13 @@ export const accountPushRegistrationSchema: z.ZodObject<{
   token: z.ZodString;
   platform: z.ZodEnum<{ ios: "ios"; android: "android" }>;
   development: z.ZodDefault<z.ZodBoolean>;
-  encryptionKey: z.ZodOptional<z.ZodString>;
+  encryptionKey: z.ZodString;
   gatewayCredential: z.ZodOptional<typeof accountGatewayCredentialSchema>;
-}> = pushGatewayRegistrationSchema
-  .extend({
-    development: z.boolean().default(false),
-    encryptionKey: pushRegistrationSchema.shape.encryptionKey.optional(),
-    gatewayCredential: accountGatewayCredentialSchema.optional(),
-  })
-  .refine((value) => !value.gatewayCredential || value.encryptionKey !== undefined);
+}> = pushGatewayRegistrationSchema.extend({
+  development: z.boolean().default(false),
+  encryptionKey: pushRegistrationSchema.shape.encryptionKey,
+  gatewayCredential: accountGatewayCredentialSchema.optional(),
+});
 export type AccountPushRegistration = z.input<typeof accountPushRegistrationSchema>;
 
 /** Push registration extended with Live Activity registration and an official gateway credential; older Host daemons ignore both fields. */

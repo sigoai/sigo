@@ -61,7 +61,6 @@ vi.mock("./push-actions.ts", () => ({ isBotQuestionAction: vi.fn(), pushActionIn
 vi.mock("./push-notifications.ts", () => ({
   CONFIRM_ACTIONS_IN_APP: true,
   decodePush: vi.fn(),
-  decodeWorkspacePush: vi.fn(),
 }));
 
 const offline = { isConnected: false, isInternetReachable: false };

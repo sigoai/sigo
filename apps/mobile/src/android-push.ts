@@ -47,7 +47,7 @@ export async function prepareAndroidPush() {
 }
 
 function categoryFor(content: PushContent | undefined) {
-  if (!content || content.workspace || content.state === "handled") return;
+  if (!content || content.workspace || content.membership || content.state === "handled") return;
   if (content.bot)
     return content.bot.category === "question" ? PUSH_BOT_QUESTION_CATEGORY : undefined;
   if (content.state === "blocked") return PUSH_REQUEST_CATEGORY;
@@ -58,8 +58,9 @@ export async function displayAndroidPush(
   content: PushContent | undefined,
 ) {
   const categoryIdentifier = categoryFor(content);
-  const silent = content?.workspace && content.state === "handled";
-  const channelId = silent ? HANDLED_CHANNEL : content?.workspace ? WORKSPACE_CHANNEL : "inbox";
+  const workspace = content?.workspace || content?.membership;
+  const silent = workspace && content.state === "handled";
+  const channelId = silent ? HANDLED_CHANNEL : workspace ? WORKSPACE_CHANNEL : "inbox";
   // Use the same tag for a Task and its withdrawal, even when the channel changes.
   await scheduleNotificationAsync({
     ...(content?.collapse && { identifier: content.collapse }),

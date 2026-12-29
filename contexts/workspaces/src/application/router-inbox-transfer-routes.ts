@@ -65,14 +65,19 @@ export const inboxAndTransferRoutes: Pick<
         context.memberProfiles,
         context.write,
         input,
-        context.notifyTransferPush,
       );
-      if (result.ok) return result.transfer;
+      if (result.ok) {
+        await context.wakeMembershipAlerts?.(input.id);
+        return result.transfer;
+      }
       throw refusalError(result, errors);
     }),
     cancel: writer.transfer.cancel.handler(async ({ input, context, errors }) => {
       const result = await cancelWorkspaceTransfer(context.db, context.write, input.id);
-      if (result.ok) return { canceled: result.canceled };
+      if (result.ok) {
+        await context.wakeMembershipAlerts?.(input.id);
+        return { canceled: result.canceled };
+      }
       throw refusalError(result, errors);
     }),
     accept: writer.transfer.accept.handler(async ({ input, context, errors }) => {
@@ -84,6 +89,7 @@ export const inboxAndTransferRoutes: Pick<
       );
       if (result.ok) {
         await syncStoreSnapshot(context, result.workspace.id, "roster");
+        await context.wakeMembershipAlerts?.(input.id);
         return { workspace: result.workspace };
       }
       throw refusalError(result, errors);
@@ -100,7 +106,10 @@ export const inboxAndTransferRoutes: Pick<
         },
         input,
       );
-      if (result.ok) return { declined: true as const };
+      if (result.ok) {
+        await context.wakeMembershipAlerts?.(input.id);
+        return { declined: true as const };
+      }
       throw refusalError(result, errors);
     }),
   },
