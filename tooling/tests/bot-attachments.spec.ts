@@ -1,52 +1,26 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { deflateSync, crc32 } from "node:zlib";
 
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 
 import { putBotAttachment, sendBotMessage } from "../../contexts/bots/src/client.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
+import { solidPng } from "./clipboard-image-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { connectProtoLocalDaemon } from "./proto-backend/index.ts";
 
-/** A PNG of one color: every row starts with its filter byte. */
-function png(width: number, height: number, color: readonly [number, number, number]): Buffer {
-  const chunk = (type: string, data: Buffer) => {
-    const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
-    const length = Buffer.alloc(4);
-    length.writeUInt32BE(data.length);
-    const sum = Buffer.alloc(4);
-    sum.writeUInt32BE(crc32(body));
-    return Buffer.concat([length, body, sum]);
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header.set([8, 2, 0, 0, 0], 8);
-  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, Buffer.from(color))]);
-  return Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    chunk("IHDR", header),
-    chunk("IDAT", deflateSync(Buffer.concat(Array.from({ length: height }, () => row)))),
-    chunk("IEND", Buffer.alloc(0)),
-  ]);
-}
-
 test.setTimeout(120_000);
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
 
-type Pictures = readonly (readonly [string, Buffer])[];
+interface Iris {
+  readonly environment: BrowserBotEnvironment;
+  readonly bot: { readonly id: string };
+  readonly state: string;
+}
 
-/** A Bot whose conversation is open, on a computer that takes a message with pictures from another client. */
-async function withBot(
-  { browser, page }: { readonly browser: Browser; readonly page: Page },
-  run: (bot: {
-    readonly href: string;
-    readonly files: () => readonly string[];
-    readonly say: (text: string, pictures: Pictures) => Promise<void>;
-  }) => Promise<void>,
-) {
+/** The page of a new Bot on a linked computer with a core of its own. */
+async function withIris(browser: Browser, page: Page, run: (iris: Iris) => Promise<void>) {
   const root = mkdtempSync("/tmp/sigo-attachments-e2e-");
   const core = await startCore(join(root, "core"), "attachments-e2e");
   let environment: BrowserBotEnvironment | undefined;
@@ -69,9 +43,62 @@ async function withBot(
     await environment.signIn(page);
     await page.goto(href, { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("textbox", { name: "Message Iris" })).toBeVisible();
+    await run({ environment, bot, state: join(root, "state") });
+  } finally {
+    await environment?.dispose();
+    await core.stop();
+    rmSync(root, { recursive: true, force: true });
+  }
+}
 
-    // The composer takes no picture yet (SIGO-1499), so the message comes from another client of the computer.
-    const daemon = await connectProtoLocalDaemon(join(root, "state"));
+const shoot = (page: Page, state: string) =>
+  recordDesignShot(page, {
+    board: "DeskBotChat",
+    state: { platform: "desktop", panel: "closed", state },
+    theme: "light",
+  });
+
+/** Pastes or drops files as the browser does: the clipboard and the drag of the machine stay as they are. */
+async function hand(
+  target: Locator,
+  how: "paste" | "dragover" | "drop",
+  files: readonly { readonly name: string; readonly type: string; readonly data: Buffer }[],
+) {
+  await target.evaluate(
+    (element, { how, files }) => {
+      const held = new DataTransfer();
+      for (const { name, type, base64 } of files) {
+        const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+        held.items.add(new File([bytes], name, { type }));
+      }
+      const options = { bubbles: true, cancelable: true };
+      element.dispatchEvent(
+        how === "paste"
+          ? new ClipboardEvent(how, { ...options, clipboardData: held })
+          : new DragEvent(how, { ...options, dataTransfer: held }),
+      );
+    },
+    {
+      how,
+      files: files.map(({ name, type, data }) => ({ name, type, base64: data.toString("base64") })),
+    },
+  );
+}
+
+/** The files that the computer keeps for the Attachments of a Bot. */
+function kept(state: string, botId: string): readonly string[] {
+  const directory = join(state, "bots", botId, "attachments");
+  return existsSync(directory) ? readdirSync(directory) : [];
+}
+
+test("a picture that came with a message shows in the conversation, opens in full and is saved", async ({
+  browser,
+  page,
+}) => {
+  await withIris(browser, page, async ({ bot, state }) => {
+    // The message comes from another client of the computer.
+    const original = solidPng(1440, 900, [200, 40, 40]);
+    const daemon = await connectProtoLocalDaemon(state);
     try {
       const place = { botId: bot.id, conversationId: bot.id };
       const say = async (text: string, pictures: Pictures) => {
@@ -88,68 +115,122 @@ async function withBot(
           attachmentIds,
         });
       };
-      const files = () => readdirSync(join(root, "state", "bots", bot.id, "attachments"));
-      await run({ href, files, say });
+      await say("Can you look?", [["safari-pay.png", original]]);
+      const one = page.getByRole("group", { name: "1 picture" });
+      const thumbnail = one.getByRole("button", { name: "Open safari-pay.png" });
+      await expect(thumbnail).toBeVisible();
+      await expect(page.locator('[data-slot="bot-user-message"]')).toContainText("Can you look?");
+      const box = await one.locator('[data-slot="message-picture"]').boundingBox();
+      expect([box?.width, box?.height]).toEqual([320, 200]);
+      // The preview is what is drawn, not the original.
+      await expect
+        .poll(() =>
+          thumbnail.locator("img").evaluate((image: HTMLImageElement) => image.naturalWidth),
+        )
+        .toBe(512);
+      await shoot(page, "picture");
+
+      await thumbnail.click();
+      const viewer = page.getByRole("dialog", { name: "safari-pay.png" });
+      const full = viewer.getByRole("img", { name: "safari-pay.png" });
+      await expect
+        .poll(() => full.evaluate((image: HTMLImageElement) => image.naturalWidth))
+        .toBe(1440);
+      const saving = page.waitForEvent("download");
+      await viewer.getByRole("button", { name: "Save" }).click();
+      const saved = await saving;
+      expect(saved.suggestedFilename()).toBe("safari-pay.png");
+      expect(readFileSync(await saved.path()).equals(original)).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect(viewer).toBeHidden();
+      await expect(thumbnail).toBeFocused();
+
+      await say("And these.", [
+        ["a.png", solidPng(300, 900, [40, 200, 40])],
+        ["b.png", solidPng(900, 300, [40, 40, 200])],
+      ]);
+      const several = page.getByRole("group", { name: "2 pictures" });
+      await expect(several.getByRole("button")).toHaveCount(2);
+      const sizes = await several
+        .locator('[data-slot="message-picture"]')
+        .evaluateAll((tiles) => tiles.map((tile) => [tile.clientWidth, tile.clientHeight]));
+      expect(sizes).toEqual([
+        [132, 132],
+        [132, 132],
+      ]);
     } finally {
       daemon.close();
     }
-  } finally {
-    await environment?.dispose();
-    await core.stop();
-    rmSync(root, { recursive: true, force: true });
-  }
-}
+  });
+});
 
-const RED = png(1440, 900, [200, 40, 40]);
-
-test("a picture that came with a message shows in the conversation, opens in full and is saved", async ({
+test("pictures are pasted, dropped and picked in the message field, and go when Send is pressed", async ({
   browser,
   page,
 }) => {
-  await withBot({ browser, page }, async ({ say }) => {
-    await say("Can you look?", [["safari-pay.png", RED]]);
-    const one = page.getByRole("group", { name: "1 picture" });
-    const thumbnail = one.getByRole("button", { name: "Open safari-pay.png" });
-    await expect(thumbnail).toBeVisible();
-    await expect(page.locator('[data-slot="bot-user-message"]')).toContainText("Can you look?");
-    const box = await one.locator('[data-slot="message-picture"]').boundingBox();
-    expect([box?.width, box?.height]).toEqual([320, 200]);
-    // The preview is what is drawn, not the original.
-    await expect
-      .poll(() =>
-        thumbnail.locator("img").evaluate((image: HTMLImageElement) => image.naturalWidth),
-      )
-      .toBe(512);
-    await recordDesignShot(page, { board: "DeskBotChat", state: "picture", theme: "light" });
+  await withIris(browser, page, async ({ environment, bot, state }) => {
+    const field = page.getByRole("textbox", { name: "Message Iris" });
+    const send = page.getByRole("button", { name: "Send", exact: true });
+    const tray = page.locator('[data-slot="bot-attachment-tray"]');
+    const uploading = tray.getByText(/^Uploading/);
+    const image = (name: string, color: readonly [number, number, number]) => ({
+      name,
+      type: "image/png",
+      data: solidPng(1440, 900, color),
+    });
 
-    await thumbnail.click();
-    const viewer = page.getByRole("dialog", { name: "safari-pay.png" });
-    const full = viewer.getByRole("img", { name: "safari-pay.png" });
-    await expect
-      .poll(() => full.evaluate((image: HTMLImageElement) => image.naturalWidth))
-      .toBe(1440);
-    const saving = page.waitForEvent("download");
-    await viewer.getByRole("button", { name: "Save" }).click();
-    const saved = await saving;
-    expect(saved.suggestedFilename()).toBe("safari-pay.png");
-    expect(readFileSync(await saved.path()).equals(RED)).toBe(true);
-    await page.keyboard.press("Escape");
-    await expect(viewer).toBeHidden();
-    await expect(thumbnail).toBeFocused();
+    // Without a word.
+    await hand(field, "paste", [image("safari-pay.png", [200, 40, 40])]);
+    await expect(tray.getByRole("img", { name: "safari-pay.png" })).toBeVisible();
+    await send.click();
+    await expect(page.getByRole("button", { name: "Open safari-pay.png" })).toBeVisible();
+    await expect(tray).toBeHidden();
 
-    await say("And these.", [
-      ["a.png", png(300, 900, [40, 200, 40])],
-      ["b.png", png(900, 300, [40, 40, 200])],
-    ]);
-    const several = page.getByRole("group", { name: "2 pictures" });
-    await expect(several.getByRole("button")).toHaveCount(2);
-    const sizes = await several
-      .locator('[data-slot="message-picture"]')
-      .evaluateAll((tiles) => tiles.map((tile) => [tile.clientWidth, tile.clientHeight]));
-    expect(sizes).toEqual([
-      [132, 132],
-      [132, 132],
-    ]);
+    // Dropped on the text, far from the field; the second one is taken out again.
+    const conversation = page.locator('[data-slot="attachment-drop-area"]');
+    const dropped = [image("a.png", [40, 200, 40]), image("b.png", [40, 40, 200])];
+    await hand(conversation, "dragover", dropped);
+    const notice = page.getByText("Drop to add to your message");
+    await expect(notice).toBeVisible();
+    await shoot(page, "drop");
+    await hand(notice, "drop", dropped);
+    await expect(notice).toBeHidden();
+    await expect(tray.getByRole("group", { name: "2 attachments" })).toBeVisible();
+    await expect(uploading).toBeHidden();
+    await shoot(page, "attached");
+    // Three files for each: the original, and what the text and the model get.
+    await expect.poll(() => kept(state, bot.id).length).toBe(9);
+    await tray.getByRole("button", { name: "Remove b.png" }).click();
+    await expect.poll(() => kept(state, bot.id).length).toBe(6);
+
+    // The computer goes away: words and pictures stay, also one that is added now.
+    await environment.linked.hostDaemon.stop();
+    await expect(page.getByRole("status", { name: /is offline$/ })).toBeVisible({
+      timeout: 60_000,
+    });
+    await field.fill("Look at both");
+    await page.getByRole("button", { name: "Message actions" }).click();
+    await shoot(page, "plus");
+    const choosing = page.waitForEvent("filechooser");
+    await page.getByRole("menuitem", { name: "Add image\u2026" }).click();
+    const chooser = await choosing;
+    expect(chooser.isMultiple()).toBe(true);
+    const { name, type, data } = image("c.png", [200, 200, 40]);
+    await chooser.setFiles({ name, mimeType: type, buffer: data });
+    await expect(tray.getByRole("group", { name: "2 attachments" })).toBeVisible();
+    await expect(uploading).toBeHidden();
+    await expect(send).toBeDisabled();
+
+    await environment.linked.restartHostDaemon();
+    await expect(send).toBeEnabled({ timeout: 60_000 });
+    await expect(field).toHaveValue("Look at both");
+    await send.click();
+    const pictures = page.getByRole("group", { name: "2 pictures" });
+    await expect(pictures.getByRole("button", { name: "Open a.png" })).toBeVisible();
+    await expect(pictures.getByRole("button", { name: "Open c.png" })).toBeVisible();
+    await expect(page.locator('[data-slot="bot-user-message"]')).toContainText("Look at both");
+    await expect(field).toHaveValue("");
+    await expect(tray).toBeHidden();
   });
 });
 
@@ -157,16 +238,19 @@ test("a picture that the owner removes leaves its place with the reason on every
   browser,
   page,
 }) => {
-  await withBot({ browser, page }, async ({ href, files, say }) => {
-    await say("Can you look?", [
-      ["safari-pay.png", RED],
-      ["safari-console.png", png(900, 600, [40, 40, 200])],
+  await withIris(browser, page, async ({ environment, bot, state }) => {
+    const field = page.getByRole("textbox", { name: "Message Iris" });
+    await hand(field, "paste", [
+      { name: "safari-pay.png", type: "image/png", data: solidPng(1440, 900, [200, 40, 40]) },
+      { name: "safari-console.png", type: "image/png", data: solidPng(900, 600, [40, 40, 200]) },
     ]);
+    await page.getByRole("button", { name: "Send", exact: true }).click();
     const other = await page.context().newPage();
-    await other.goto(href, { waitUntil: "domcontentloaded" });
+    await other.goto(environment.botHref(bot.id), { waitUntil: "domcontentloaded" });
     const open = (on: Page) => on.getByRole("button", { name: "Open safari-pay.png" });
     await expect(open(other)).toBeVisible();
-    expect(files()).toHaveLength(6);
+    // The original, the preview and the form for a model, of each.
+    expect(kept(state, bot.id)).toHaveLength(6);
 
     await open(page).click();
     await page.getByRole("dialog").getByRole("button", { name: "Remove\u2026" }).click();
@@ -174,10 +258,10 @@ test("a picture that the owner removes leaves its place with the reason on every
     await expect(question).toContainText("Your message stays.");
     // This browser can be on another computer.
     await expect(question).not.toContainText("this computer");
-    await recordDesignShot(page, { board: "DeskBotChat", state: "pictureRemove", theme: "light" });
+    await shoot(page, "pictureRemove");
     await question.getByRole("button", { name: "Cancel" }).click();
     await expect(question).toBeHidden();
-    expect(files()).toHaveLength(6);
+    expect(kept(state, bot.id)).toHaveLength(6);
 
     await page.getByRole("dialog").getByRole("button", { name: "Remove\u2026" }).click();
     await question.getByRole("button", { name: "Remove" }).click();
@@ -188,8 +272,7 @@ test("a picture that the owner removes leaves its place with the reason on every
       await expect(open(device)).toBeHidden();
       await expect(device.getByRole("button", { name: "Open safari-console.png" })).toBeVisible();
     }
-    // The original, the preview and the form for a model.
-    expect(files()).toHaveLength(3);
+    expect(kept(state, bot.id)).toHaveLength(3);
     await page.reload();
     await expect(page.getByRole("img", { name: "safari-pay.png. Removed by you" })).toBeVisible();
   });

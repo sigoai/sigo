@@ -1,6 +1,7 @@
 import { DOMAIN_CODES, isDaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 import { ZodError } from "zod";
 
+import { ATTACHMENT_OVER_SIZE, outOfSpace } from "../contract.ts";
 import { BotConversationError } from "./bot-conversation-protocol.ts";
 
 /** Whether the Runtime refused a message because the Bot's model is not `Ready` (ADR-0057). */
@@ -37,4 +38,30 @@ export function botConversationReadError(error: unknown): unknown {
   if (error instanceof ZodError || error instanceof SyntaxError)
     return new BotConversationError("invalid_response", error);
   return error;
+}
+
+/** What stands beside an image or a file that was not uploaded (decision 0237). */
+export interface AttachmentTrouble {
+  readonly text: string;
+  /** Another try can go better. */
+  readonly again: boolean;
+}
+
+/** Why an upload did not end with an Attachment. */
+export function attachmentTrouble(error: unknown, computerName: string): AttachmentTrouble {
+  switch (isDaemonRpcError(error) ? error.domainCode : undefined) {
+    case DOMAIN_CODES.ATTACHMENT_TOO_LARGE:
+      return { text: ATTACHMENT_OVER_SIZE, again: false };
+    case DOMAIN_CODES.ATTACHMENT_NOT_READABLE:
+      return { text: "This could not be opened. Choose another one.", again: false };
+    case DOMAIN_CODES.ATTACHMENT_NO_ROOM:
+      return { text: outOfSpace(computerName), again: true };
+    default:
+      return { text: "Not added.", again: true };
+  }
+}
+
+/** A message named an Attachment that waited for longer than a day, so it has to be uploaded again. */
+export function isAttachmentGone(error: unknown): boolean {
+  return isDaemonRpcError(error) && error.domainCode === DOMAIN_CODES.ATTACHMENT_NOT_FOUND;
 }

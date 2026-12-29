@@ -186,9 +186,10 @@ export function BotRoutineConversation({
             canSend={canSend}
             onSend={() => {
               if (canSend)
-                send.mutate(words, {
-                  onSuccess: () => setDraft((current) => (current === draft ? "" : current)),
-                });
+                send.mutate(
+                  { text: words },
+                  { onSuccess: () => setDraft((current) => (current === draft ? "" : current)) },
+                );
             }}
             onStop={
               online && active && !words && !stop.isPending

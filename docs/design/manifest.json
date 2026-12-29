@@ -16816,7 +16816,7 @@
       "board": "BotAttachments",
       "state": {
         "platform": "desk",
-        "state": "cannotSee|onItsWay|away|attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+        "state": "cannotSee|onItsWay|away"
       },
       "platform": "desktop",
       "target": {},
@@ -16834,6 +16834,29 @@
       },
       "status": "partial",
       "fixture": "gallery:bot-attachments-gone"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "desk",
+        "state": "attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/bot-attachment-tray.tsx#BotAttachmentTray"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-attachment-tray",
+      "exceptions": [
+        {
+          "state": {
+            "state": "uploading|tooBig"
+          },
+          "what": "The file beside the pictures is a picture",
+          "reason": "The message field takes images only until files are built",
+          "ticket": "SIGO-1508"
+        }
+      ]
     },
     {
       "board": "BotAttachments",
@@ -16951,11 +16974,46 @@
       "state": {
         "platform": "desktop",
         "panel": "closed",
-        "state": "attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee|plus|drop"
+        "state": "attached|plus|drop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-message-images.tsx#BotMessageImagesArea"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/bot-attachments.spec.ts#pictures are pasted, dropped and picked in the message field, and go when Send is pressed",
+      "exceptions": [
+        {
+          "state": {
+            "state": "plus"
+          },
+          "what": "Add file… is left out, and the skills of the Bot stand under a line",
+          "reason": "Files are built with SIGO-1508 (decision 0237); the menu has offered the skills since before the board",
+          "ticket": "SIGO-1508"
+        },
+        {
+          "state": {
+            "state": "drop"
+          },
+          "what": "The second line says images, not images and files; the first is 18px, not 17px",
+          "reason": "Until files are built (decision 0237). 18px is the nearest text size of the tokens",
+          "ticket": "SIGO-1508"
+        }
+      ]
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-message-images.tsx#BotMessageImagesArea"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-attachment-tray"
     },
     {
       "board": "DeskBotChat",

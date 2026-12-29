@@ -73,6 +73,18 @@ export interface SkippedAttachmentLine {
   readonly text: string;
 }
 
+const MEGABYTES = String(MAX_ATTACHMENT_BYTES / (1024 * 1024));
+
+/** Beside one that was not uploaded. */
+export const ATTACHMENT_OVER_SIZE: string = `This is over ${MEGABYTES} MB. Choose a smaller one.`;
+/** Under all of them. */
+export const TOO_MANY_ATTACHMENTS: string = `A message takes up to ${String(MAX_MESSAGE_ATTACHMENTS)} attachments.`;
+
+/** Under a message with images, and above the message field before they are sent. */
+export function cannotSeeImages(botName: string): string {
+  return `${botName}\u2019s model cannot see images.`;
+}
+
 const VIDEO = /\.(?:3gp|avi|m4v|mkv|mov|mp4|mpe?g|webm|wmv)$/i;
 const SOUND = /\.(?:aac|amr|flac|m4a|mp3|oga|ogg|opus|wav)$/i;
 
@@ -83,7 +95,10 @@ const COMPUTERS: Readonly<Record<string, string>> = {
 };
 const inSentence = (computer: string): string => COMPUTERS[computer] ?? computer;
 
-/** The sentence for `attachment_not_saved`, wherever an Attachment could not be kept. */
+/**
+ * For `attachment_no_room`, and for the note of a chat app about what was not saved, which does not say more: a full
+ * disk is the one cause that the owner can end.
+ */
 export function outOfSpace(computerName: string): string {
   const name = computerName === "Cloud computer" ? "The Cloud computer" : computerName;
   return `${name} is out of space.`;
@@ -138,9 +153,9 @@ function skippedReason(
       return `${botName} does not take ${type}.`;
     }
     case "too_large":
-      return `It is over ${String(MAX_ATTACHMENT_BYTES / (1024 * 1024))} MB.`;
+      return `It is over ${MEGABYTES} MB.`;
     case "too_many":
-      return `A message takes up to ${String(MAX_MESSAGE_ATTACHMENTS)} attachments.`;
+      return TOO_MANY_ATTACHMENTS;
     case "not_downloaded":
       return `${chatApp} did not send it.`;
     case "not_permitted":

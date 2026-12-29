@@ -112,6 +112,10 @@ const skipped: readonly SkippedAttachment[] = [
   { name: "safari-trace.zip", reason: "too_large" },
 ];
 
+/** The same pictures as files that the person chose. */
+export const chosenFiles = (...names: readonly (keyof typeof NAMED)[]): readonly File[] =>
+  names.map((name) => new File([new Uint8Array(draw(NAMED[name][1]))], NAMED[name][0]));
+
 interface SampleMessage {
   readonly state: string;
   readonly title: string;

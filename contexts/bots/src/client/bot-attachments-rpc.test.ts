@@ -2,13 +2,17 @@ import {
   BotAttachmentForm,
   BotAttachmentRemovedReason,
   BotsService,
+  DaemonRpcError,
+  StatusCode,
   SkippedBotAttachmentReason,
 } from "@sigo/daemon-protocol";
 import { serveTestRpc } from "@sigo/daemon-protocol/testing";
 import { expect, test } from "vitest";
 
 import {
+  attachmentTrouble,
   getOutsideConversation,
+  isAttachmentGone,
   putBotAttachment,
   readBotAttachment,
   removeBotAttachment,
@@ -156,4 +160,24 @@ test("a message needs words or an attachment", () => {
   expect(accepts(["att_1"])).toBe(true);
   const many = Array.from({ length: MAX_MESSAGE_ATTACHMENTS + 1 }, (_, n) => `att_${n}`);
   expect(accepts(many)).toBe(false);
+});
+
+test("an upload that failed says why, and offers another try only where one can help", () => {
+  const refused = (code: string) => new DaemonRpcError(StatusCode.INTERNAL, code, "No.");
+  const trouble = (error: unknown) => attachmentTrouble(error, "MacBook Pro");
+  expect(trouble(refused("attachment_no_room"))).toEqual({
+    text: "MacBook Pro is out of space.",
+    again: true,
+  });
+  expect(trouble(refused("attachment_too_large"))).toEqual({
+    text: "This is over 20 MB. Choose a smaller one.",
+    again: false,
+  });
+  expect(trouble(refused("attachment_not_readable"))).toEqual({
+    text: "This could not be opened. Choose another one.",
+    again: false,
+  });
+  expect(trouble(new TypeError("offline"))).toEqual({ text: "Not added.", again: true });
+  expect(isAttachmentGone(refused("attachment_not_found"))).toBe(true);
+  expect(isAttachmentGone(refused("bot_paused"))).toBe(false);
 });

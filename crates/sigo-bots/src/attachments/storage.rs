@@ -356,7 +356,7 @@ impl Attachments {
             if let Err(error) = self.files.write_attachment(bot, &id, form, bytes).await {
                 // A full disk must not keep half of it until the next start.
                 self.delete_files(bot, &id).await;
-                return Err(AttachmentError::NotSaved(error));
+                return Err(AttachmentError::from_write(error));
             }
         }
         let attachment = Attachment {

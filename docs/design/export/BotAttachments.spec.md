@@ -27,8 +27,9 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | platform=desk, state=picture / pictures / file / skipped / viaLark | desktop | partial | 0 |
 | platform=desk, state=picturesTen / outside / outsideFile | desktop | partial | 0 |
-| platform=desk, state=cannotSee / onItsWay / away / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee | desktop | not-started | 0 |
+| platform=desk, state=cannotSee / onItsWay / away | desktop | not-started | 0 |
 | platform=desk, state=removedByYou / removedForRoom / notMoved | desktop | partial | 0 |
+| platform=desk, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee | desktop | partial | 1 |
 | platform=ios, state=picture / pictures / picturesTen / file / skipped / viaLark / outside / outsideFile | ios | partial | 0 |
 | platform=ios, state=cannotSee / onItsWay / away / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee | ios | not-started | 0 |
 | platform=ios, state=removedByYou / removedForRoom / notMoved | ios | partial | 0 |
@@ -62,6 +63,12 @@ State screenshots (run `pnpm design:render BotAttachments` into `docs/design/exp
 | platform=desk, state=onItsWay | light | `BotAttachments/platform-desk__state-onItsWay.light.png` |
 | platform=desk, state=away | dark | `BotAttachments/platform-desk__state-away.dark.png` |
 | platform=desk, state=away | light | `BotAttachments/platform-desk__state-away.light.png` |
+| platform=desk, state=removedByYou | dark | `BotAttachments/platform-desk__state-removedByYou.dark.png` |
+| platform=desk, state=removedByYou | light | `BotAttachments/platform-desk__state-removedByYou.light.png` |
+| platform=desk, state=removedForRoom | dark | `BotAttachments/platform-desk__state-removedForRoom.dark.png` |
+| platform=desk, state=removedForRoom | light | `BotAttachments/platform-desk__state-removedForRoom.light.png` |
+| platform=desk, state=notMoved | dark | `BotAttachments/platform-desk__state-notMoved.dark.png` |
+| platform=desk, state=notMoved | light | `BotAttachments/platform-desk__state-notMoved.light.png` |
 | platform=desk, state=attached | dark | `BotAttachments/platform-desk__state-attached.dark.png` |
 | platform=desk, state=attached | light | `BotAttachments/platform-desk__state-attached.light.png` |
 | platform=desk, state=uploading | dark | `BotAttachments/platform-desk__state-uploading.dark.png` |
@@ -78,12 +85,6 @@ State screenshots (run `pnpm design:render BotAttachments` into `docs/design/exp
 | platform=desk, state=noSpace | light | `BotAttachments/platform-desk__state-noSpace.light.png` |
 | platform=desk, state=attachedCannotSee | dark | `BotAttachments/platform-desk__state-attachedCannotSee.dark.png` |
 | platform=desk, state=attachedCannotSee | light | `BotAttachments/platform-desk__state-attachedCannotSee.light.png` |
-| platform=desk, state=removedByYou | dark | `BotAttachments/platform-desk__state-removedByYou.dark.png` |
-| platform=desk, state=removedByYou | light | `BotAttachments/platform-desk__state-removedByYou.light.png` |
-| platform=desk, state=removedForRoom | dark | `BotAttachments/platform-desk__state-removedForRoom.dark.png` |
-| platform=desk, state=removedForRoom | light | `BotAttachments/platform-desk__state-removedForRoom.light.png` |
-| platform=desk, state=notMoved | dark | `BotAttachments/platform-desk__state-notMoved.dark.png` |
-| platform=desk, state=notMoved | light | `BotAttachments/platform-desk__state-notMoved.light.png` |
 | platform=ios, state=picture | dark | `BotAttachments/platform-ios__state-picture.dark.png` |
 | platform=ios, state=picture | light | `BotAttachments/platform-ios__state-picture.light.png` |
 | platform=ios, state=pictures | dark | `BotAttachments/platform-ios__state-pictures.dark.png` |

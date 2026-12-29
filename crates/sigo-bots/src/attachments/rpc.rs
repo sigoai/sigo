@@ -18,7 +18,7 @@ fn invalid(message: &'static str) -> Trailer {
 
 fn trailer(error: AttachmentError) -> Trailer {
     match &error {
-        AttachmentError::NotSaved(source) => {
+        AttachmentError::NoRoom(source) | AttachmentError::NotSaved(source) => {
             tracing::warn!(error = %source, "An attachment could not be saved");
         }
         AttachmentError::NotDeleted(source) => {

@@ -1,8 +1,14 @@
-import { Plus, X } from "lucide-react";
+import { ImagePlus, Plus, X } from "lucide-react";
 import { useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
 import { ComposerSendButton, ComposerStopButton } from "./chat-composer-buttons.tsx";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "./dropdown-menu.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "./dropdown-menu.tsx";
 import {
   COMPOSER_BOX_CLASS,
   COMPOSER_FIELD_CLASS,
@@ -12,6 +18,20 @@ import {
 import { isComposingKey } from "./lib/composing-key.ts";
 import { thinScrollPointer } from "./lib/thin-scroll.ts";
 import { cn } from "./lib/utils.ts";
+
+/** Images that go with the words. */
+type MessageImages = {
+  /** They stand above the field. */
+  tray: ReactNode;
+  /** There is one to send, so Send works without words. */
+  some: boolean;
+  /** Send was pressed, and the message waits for them: its words stay as they are until it goes. */
+  waiting: boolean;
+  /** For the file picker. */
+  accept: string;
+  /** Pasted or picked; returns whether there was an image. */
+  onAdd: (files: readonly File[]) => boolean;
+};
 
 type MessageComposerProps = {
   /** Who reads the message; it names the field and the stop button. */
@@ -27,13 +47,15 @@ type MessageComposerProps = {
   value?: string;
   /** Called on every draft change when used in controlled mode. */
   onValueChange?: (next: string) => void;
-  /** Sends the trimmed draft; a blank one only together with ticked answers. */
-  onSend: (text: string) => void;
+  /**
+   * Sends the trimmed draft; a blank one only together with ticked answers or images. `waits`: the words stay in the
+   * field, and the caller takes them out when they go.
+   */
+  onSend: (text: string) => void | "waits";
   onStop?: (() => void) | undefined;
   stopping?: boolean;
-  /** Shows the leading "+" button (add attachment) only when provided. */
-  onAttach?: () => void;
-  /** Menu items for the leading "+" button, in place of a direct attachment action. */
+  images?: MessageImages | undefined;
+  /** More items for the menu of the leading "+", which is there only when it has something to offer. */
   actions?: ReactNode;
   disabled?: boolean;
   /** Keeps the draft editable but disables Send (for example while the Bot model is not ready). */
@@ -59,7 +81,7 @@ function MessageComposer({
   onSend,
   onStop,
   stopping = false,
-  onAttach,
+  images,
   actions,
   disabled = false,
   sendDisabled = false,
@@ -68,18 +90,22 @@ function MessageComposer({
 }: MessageComposerProps) {
   const [internalDraft, setInternalDraft] = useState("");
   const ownRef = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const input = inputRef ?? ownRef;
   const isControlled = value !== undefined;
   const draft = isControlled ? value : internalDraft;
+  const waiting = images?.waiting === true;
+  const off = disabled || sendDisabled || waiting;
+  /** Without words there is nothing to send. */
+  const nothingElse = ticked === 0 && !images?.some;
   function updateDraft(next: string) {
     if (!isControlled) setInternalDraft(next);
     onValueChange?.(next);
   }
   function send() {
     const text = draft.trim();
-    if ((!text && ticked === 0) || disabled || sendDisabled) return;
-    onSend(text);
-    updateDraft("");
+    if ((!text && nothingElse) || off) return;
+    if (onSend(text) !== "waits") updateDraft("");
   }
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== "Enter" || event.shiftKey || isComposingKey(event)) return;
@@ -119,13 +145,14 @@ function MessageComposer({
           </button>
         </div>
       )}
+      {images?.tray}
       {/* `+` and Send stay on the draft's last line as it grows. */}
       <div className="flex flex-none items-end gap-1 p-2">
-        {actions ? (
+        {(actions || images) && (
           <DropdownMenu>
             <DropdownMenuTrigger
               aria-label="Message actions"
-              disabled={disabled}
+              disabled={disabled || waiting}
               className={COMPOSER_PLUS_CLASS}
             >
               <Plus aria-hidden="true" className="size-4" strokeWidth={1.5} />
@@ -133,25 +160,38 @@ function MessageComposer({
             <DropdownMenuContent
               side="top"
               align="start"
+              sideOffset={14}
+              alignOffset={-8}
+              className="min-w-56"
               onCloseAutoFocus={(event) => {
                 event.preventDefault();
                 input.current?.focus();
               }}
             >
+              {images && (
+                <DropdownMenuItem onSelect={() => picker.current?.click()}>
+                  <ImagePlus aria-hidden="true" strokeWidth={1.5} />
+                  Add image…
+                </DropdownMenuItem>
+              )}
+              {images && actions && <DropdownMenuSeparator />}
               {actions}
             </DropdownMenuContent>
           </DropdownMenu>
-        ) : onAttach ? (
-          <button
-            type="button"
-            aria-label="Add attachment"
-            disabled={disabled}
-            onClick={onAttach}
-            className={COMPOSER_PLUS_CLASS}
-          >
-            <Plus aria-hidden="true" className="size-4" strokeWidth={1.5} />
-          </button>
-        ) : null}
+        )}
+        {images && (
+          <input
+            ref={picker}
+            type="file"
+            accept={images.accept}
+            multiple
+            hidden
+            onChange={({ target }) => {
+              images.onAdd([...(target.files ?? [])]);
+              target.value = "";
+            }}
+          />
+        )}
         <label className={COMPOSER_FIELD_CLASS}>
           <span className="sr-only">{`Message ${name}`}</span>
           <textarea
@@ -159,6 +199,10 @@ function MessageComposer({
             rows={1}
             value={draft}
             disabled={disabled}
+            readOnly={waiting}
+            onPaste={(event) => {
+              if (!waiting && images?.onAdd([...event.clipboardData.files])) event.preventDefault();
+            }}
             onChange={(event) => updateDraft(event.target.value)}
             onKeyDown={onKeyDown}
             placeholder={placeholder ?? `Message ${name}`}
@@ -166,12 +210,12 @@ function MessageComposer({
             className={cn("thin-scroll", COMPOSER_TEXT_CLASS)}
           />
         </label>
-        {onStop && blank && ticked === 0 ? (
+        {onStop && blank && nothingElse ? (
           <ComposerStopButton agentName={name} disabled={disabled || stopping} onClick={onStop} />
         ) : (
           <ComposerSendButton
             answers={ticked > 0 ? ticked + (blank ? 0 : 1) : 0}
-            disabled={disabled || sendDisabled || (blank && ticked === 0)}
+            disabled={off || (blank && nothingElse)}
             onClick={send}
           />
         )}
@@ -181,4 +225,4 @@ function MessageComposer({
 }
 
 export { MessageComposer };
-export type { MessageComposerProps };
+export type { MessageComposerProps, MessageImages };

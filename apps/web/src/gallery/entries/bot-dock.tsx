@@ -1,6 +1,15 @@
 import type { ReactNode } from "react";
 
-import { MessageComposer } from "../../ui/index.ts";
+import { MessageComposer, type MessageImages } from "../../ui/index.ts";
+
+/** The field takes images, and there are none. */
+export const NO_IMAGES: MessageImages = {
+  tray: null,
+  some: false,
+  waiting: false,
+  accept: "image/png",
+  onAdd: () => false,
+};
 
 const noop = () => undefined;
 
@@ -19,7 +28,7 @@ export function BotDock({
         top={children}
         placeholder={placeholder}
         onSend={noop}
-        onAttach={noop}
+        images={NO_IMAGES}
       />
     </div>
   );

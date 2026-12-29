@@ -28,6 +28,8 @@ export const GALLERY_ENTRIES = [
   { id: "bot-attachments-more", title: "Attachments of a message: More" },
   { id: "bot-attachments-gone", title: "Attachments of a message: Gone" },
   { id: "bot-picture-open", title: "PictureViewer" },
+  { id: "bot-attachment-tray", title: "Attachments above the field" },
+  { id: "bot-attachment-drop", title: "Attachments held over a conversation" },
   { id: "bot-avatar", title: "BotAvatar" },
   { id: "bot-blocks", title: "LocalTaskRows" },
   { id: "bot-decision-card", title: "BotDecisionCard" },

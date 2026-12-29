@@ -57,6 +57,12 @@ export {
   type FileSaving,
   type MessageSide,
 } from "./bot-attachments.tsx";
+export {
+  AttachmentDropArea,
+  BotAttachmentTray,
+  DropNotice,
+  type BotAttachmentTrayProps,
+} from "./bot-attachment-tray.tsx";
 export { BotIdeas, LocalTaskRows, NobodyMark, TaskSign } from "./bot-blocks.tsx";
 export { DecisionCardNote } from "./decision-card-note.tsx";
 export type { DecisionCardPlace, NeedsYouPlace } from "./decision-card-parts.tsx";

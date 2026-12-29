@@ -1,9 +1,10 @@
-import { isModelNotReady } from "@sigo/bots/client";
+import { isAttachmentGone, isModelNotReady } from "@sigo/bots/client";
 import type {
   BotAutonomyLevel,
   BotDecisionAnswer,
   BotDecisionCardView,
   BotDocumentKind,
+  BotMessageInput,
   BotSummary,
 } from "@sigo/bots/contract";
 import type { useNavigate } from "@tanstack/react-router";
@@ -13,6 +14,7 @@ import { forgetBotWork } from "./bot-drafts.ts";
 import type { SaveBotDocumentFn } from "./bot-materials-import.ts";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
 import type { useBotConversation } from "./bots-api.ts";
+import type { MessageOutcome } from "./use-message-images.ts";
 
 type BotChatController = ReturnType<typeof useBotConversation>;
 type BotChatRoutines = {
@@ -45,7 +47,8 @@ interface UseBotChatHandlersOptions {
 
 export interface BotChatHandlers {
   readonly handleStop: () => void;
-  readonly handleSend: (text: string) => void;
+  /** Says itself that a message did not go in, and gives its words back. */
+  readonly handleSend: (message: BotMessageInput) => Promise<MessageOutcome>;
   /** Answers the question of the Bot with words. */
   readonly handleReplyCard: (cardId: string, text: string) => void;
   readonly handleAnswerCard: (card: BotDecisionCardView, answer: BotDecisionAnswer) => void;
@@ -97,14 +100,16 @@ export function useBotChatHandlers({
     );
   }
 
-  function handleSend(text: string) {
-    conversation.sendMessage.mutate(text, {
-      onError(error) {
-        giveBack(text);
-        // The card at the bottom shows what is missing, from the readiness that the refusal streams (decision 0122).
-        if (!isModelNotReady(error)) toast.error("Not sent. Try again.");
-      },
-    });
+  async function handleSend(message: BotMessageInput): Promise<MessageOutcome> {
+    try {
+      await conversation.sendMessage.mutateAsync(message);
+      return "sent";
+    } catch (error) {
+      giveBack(message.text);
+      // The card at the bottom shows what is missing, from the readiness that the refusal streams (decision 0122).
+      if (!isModelNotReady(error)) toast.error("Not sent. Try again.");
+      return isAttachmentGone(error) ? "attachments_gone" : "not_sent";
+    }
   }
 
   function handleAnswerCard(card: BotDecisionCardView, answer: BotDecisionAnswer) {
