@@ -5,7 +5,10 @@ use serde_json::Value;
 
 use crate::{
     ids::{ChatId, EventId, MessageId, PersonId, ThreadId},
-    inbox::{Addressee, DirectMessage, GroupMessage, Incoming, Quote, Said, Words},
+    inbox::{
+        Addressee, DirectMessage, GroupMessage, Incoming, Quote, Said, SentFile, SentFileKind,
+        Words,
+    },
     platform::PairingCode,
     store::Owner,
 };
@@ -282,14 +285,17 @@ fn direct(event: MessageEvent) -> Option<Received> {
     }
     let MessageEvent { sender, message } = event;
     let sent_at_ms = message.create_time.parse().ok()?;
-    let said = match message.kind.as_str() {
-        // Lark wrote it, such as that somebody joined.
-        "system" => return None,
-        kind => text(kind, &message.content, &message.mentions),
-    };
-    let said = match said {
-        Some(text) => Said::Words(Words {
-            text,
+    // Lark wrote it, such as that somebody joined.
+    if message.kind == "system" {
+        return None;
+    }
+    let text = text(&message.kind, &message.content, &message.mentions);
+    let files: Vec<_> = picture(&message).into_iter().collect();
+    let said = if text.is_none() && files.is_empty() {
+        Said::NotText { sent_at_ms }
+    } else {
+        Said::Words(Words {
+            text: text.unwrap_or_default(),
             sent_at_ms,
             // Lark does not say that a message was forwarded.
             forwarded: false,
@@ -299,9 +305,8 @@ fn direct(event: MessageEvent) -> Option<Received> {
                 text: None,
                 files: Vec::new(),
             }),
-            files: Vec::new(),
-        }),
-        None => Said::NotText { sent_at_ms },
+            files,
+        })
     };
     let pairing_code = match &said {
         Said::Words(words) => typed_code(&words.text),
@@ -396,6 +401,25 @@ fn typed_code(text: &str) -> Option<PairingCode> {
     let digits: String = text.chars().filter(|c| !c.is_whitespace()).collect();
     (digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_digit()))
         .then_some(PairingCode::Typed(digits))
+}
+
+/// The picture that a message is, if it is one.
+fn picture(message: &Message) -> Option<SentFile> {
+    #[derive(Deserialize)]
+    struct Picture {
+        image_key: String,
+    }
+    if message.kind != "image" {
+        return None;
+    }
+    let Picture { image_key } = serde_json::from_str(&message.content).ok()?;
+    is_id(&image_key).then(|| SentFile {
+        kind: SentFileKind::Image,
+        key: image_key,
+        message: message.id.clone(),
+        name: None,
+        size: None,
+    })
 }
 
 /// `None` when nothing in the message can be read.
