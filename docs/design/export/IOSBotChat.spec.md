@@ -48,14 +48,16 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, state=viaTelegram | ios | partial | 0 |
 | platform=android, state=proposal / outside / outsideEmpty / outsideOffline | android | partial | 0 |
 | platform=android, state=viaTelegram | android | partial | 0 |
-| platform=ios, state=longText / outsideText / agentAsks / agentGuardrail / agentTerminal / paused / asleep / outOfTime / tasksEmpty / settings / settingsFix / knowledge / limits / rules | ios | partial | 1 |
-| platform=android, state=longText / outsideText / agentAsks / agentGuardrail / agentTerminal / paused / asleep / outOfTime / tasksEmpty / settings / settingsFix / knowledge / limits / rules | android | partial | 1 |
+| platform=ios, state=longText / outsideText / agentAsks / agentGuardrail / agentTerminal / paused / asleep / outOfTime / tasksEmpty / settings / settingsFix / knowledge / limits / rules | ios | partial | 0 |
+| platform=android, state=longText / outsideText / agentAsks / agentGuardrail / agentTerminal / paused / asleep / outOfTime / tasksEmpty / settings / settingsFix / knowledge / limits / rules | android | partial | 0 |
 | platform=ios, state=task | ios | partial | 0 |
-| platform=ios, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / mention | ios | not-started | 0 |
+| platform=ios, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / mention | ios | not-started | 0 |
+| platform=ios, state=routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed | ios | partial | 0 |
 | platform=android, state=task | android | partial | 0 |
-| platform=android, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / mention | android | not-started | 0 |
-| platform=ios, state=routines / routinesTrouble / routinesEmpty | ios | not-started | 0 |
-| platform=android, state=routines / routinesTrouble / routinesEmpty | android | not-started | 0 |
+| platform=android, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / mention | android | not-started | 0 |
+| platform=android, state=routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed | android | partial | 0 |
+| platform=ios, state=routines / routinesTrouble / routinesEmpty | ios | partial | 0 |
+| platform=android, state=routines / routinesTrouble / routinesEmpty | android | partial | 0 |
 | platform=android, state=answered / answeredElsewhere / tasks / taskDetails / loading / loadingSlow / connecting / offline / failed / update / gone / notSent / working / typing / modelError / interrupted / first / reconnectWaiting / reconnectNotSignedIn / reconnected / turnedOn | android | not-started | 0 |
 | platform=android, state=noModel / signIn / limitReached / keyRejected | android | not-started | 0 |
 | platform=android, state=model / modelProblem | android | not-started | 0 |
@@ -282,6 +284,8 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=botOffline | light | `IOSBotChat/platform-ios__state-botOffline.light.png` |
 | platform=ios, state=fromBot | dark | `IOSBotChat/platform-ios__state-fromBot.dark.png` |
 | platform=ios, state=fromBot | light | `IOSBotChat/platform-ios__state-fromBot.light.png` |
+| platform=ios, state=mention | dark | `IOSBotChat/platform-ios__state-mention.dark.png` |
+| platform=ios, state=mention | light | `IOSBotChat/platform-ios__state-mention.light.png` |
 | platform=ios, state=routine | dark | `IOSBotChat/platform-ios__state-routine.dark.png` |
 | platform=ios, state=routine | light | `IOSBotChat/platform-ios__state-routine.light.png` |
 | platform=ios, state=routineOpen | dark | `IOSBotChat/platform-ios__state-routineOpen.dark.png` |
@@ -294,8 +298,6 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=routineAsks | light | `IOSBotChat/platform-ios__state-routineAsks.light.png` |
 | platform=ios, state=routineFailed | dark | `IOSBotChat/platform-ios__state-routineFailed.dark.png` |
 | platform=ios, state=routineFailed | light | `IOSBotChat/platform-ios__state-routineFailed.light.png` |
-| platform=ios, state=mention | dark | `IOSBotChat/platform-ios__state-mention.dark.png` |
-| platform=ios, state=mention | light | `IOSBotChat/platform-ios__state-mention.light.png` |
 | platform=android, state=task | dark | `IOSBotChat/platform-android__state-task.dark.png` |
 | platform=android, state=task | light | `IOSBotChat/platform-android__state-task.light.png` |
 | platform=android, state=tasksMixed | dark | `IOSBotChat/platform-android__state-tasksMixed.dark.png` |
@@ -310,6 +312,8 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=android, state=botOffline | light | `IOSBotChat/platform-android__state-botOffline.light.png` |
 | platform=android, state=fromBot | dark | `IOSBotChat/platform-android__state-fromBot.dark.png` |
 | platform=android, state=fromBot | light | `IOSBotChat/platform-android__state-fromBot.light.png` |
+| platform=android, state=mention | dark | `IOSBotChat/platform-android__state-mention.dark.png` |
+| platform=android, state=mention | light | `IOSBotChat/platform-android__state-mention.light.png` |
 | platform=android, state=routine | dark | `IOSBotChat/platform-android__state-routine.dark.png` |
 | platform=android, state=routine | light | `IOSBotChat/platform-android__state-routine.light.png` |
 | platform=android, state=routineOpen | dark | `IOSBotChat/platform-android__state-routineOpen.dark.png` |
@@ -322,8 +326,6 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=android, state=routineAsks | light | `IOSBotChat/platform-android__state-routineAsks.light.png` |
 | platform=android, state=routineFailed | dark | `IOSBotChat/platform-android__state-routineFailed.dark.png` |
 | platform=android, state=routineFailed | light | `IOSBotChat/platform-android__state-routineFailed.light.png` |
-| platform=android, state=mention | dark | `IOSBotChat/platform-android__state-mention.dark.png` |
-| platform=android, state=mention | light | `IOSBotChat/platform-android__state-mention.light.png` |
 | platform=ios, state=routines | dark | `IOSBotChat/platform-ios__state-routines.dark.png` |
 | platform=ios, state=routines | light | `IOSBotChat/platform-ios__state-routines.light.png` |
 | platform=ios, state=routinesTrouble | dark | `IOSBotChat/platform-ios__state-routinesTrouble.dark.png` |

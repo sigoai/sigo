@@ -8,13 +8,12 @@ import {
   type RoutineTriggerInput,
   type RoutineTriggerKind,
 } from "@sigo/routines/contract";
-
 import {
   localOffsetMinutes,
   presetToUtcCron,
   utcCronToPreset,
   type SchedulePreset,
-} from "./routine-schedule.ts";
+} from "@sigo/routines/headless";
 
 /** How a schedule repeats in the form: a local-time preset, an interval, or a raw UTC cron. */
 export type RoutineRepeat = SchedulePreset | "interval" | "cron";

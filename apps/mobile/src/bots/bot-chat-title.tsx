@@ -2,7 +2,9 @@
 import type { BotSummary } from "@sigo/bots/contract";
 import { Text, View } from "react-native";
 
+import { usePageHeader } from "../page-header/page-header-slot.tsx";
 import { BotAvatar } from "../ui/index.ts";
+import type { BotHomeController } from "./use-bot-home.ts";
 
 export function BotChatTitle({
   bot,
@@ -49,4 +51,33 @@ export function botPlace({
   if (bot.status === "paused") return "Paused";
   // A Cloud computer that sleeps wakes up by itself.
   return online || bot.runtime === "cloud" ? where : `${where} · offline`;
+}
+
+export function useBotChatHeader(
+  name: string | undefined,
+  listed: BotSummary | undefined,
+  place: Omit<Parameters<typeof botPlace>[0], "bot">,
+  home: BotHomeController | undefined,
+  scrolled: boolean,
+) {
+  // Pinned native bar (decision 0126): the narrow stack or the iPad detail column shows a standard bar from the first
+  // frame; this page adds who the Bot is, where it works, and the way to its Tasks and Settings.
+  return usePageHeader({
+    ...(name !== undefined && { title: name }),
+    ...(listed && {
+      titleView: <BotChatTitle bot={listed} place={botPlace({ bot: listed, ...place })} />,
+    }),
+    ...(home && {
+      right: [
+        {
+          kind: "button",
+          icon: "ellipsis-horizontal",
+          accessibilityLabel: "Tasks and Settings",
+          testID: "bot-chat-more",
+          onPress: () => (home.columnOpen ? home.close() : home.open({ page: "tasks" })),
+        },
+      ],
+    }),
+    scrolled,
+  });
 }
