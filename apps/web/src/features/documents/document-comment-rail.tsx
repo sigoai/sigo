@@ -39,6 +39,17 @@ function DocumentThread({
   const actions = useTaskThreadResolution(reader.canPost);
   const root = thread?.comments[0];
   const toggle = thread && root && actions(root, thread)[0];
+  const control = toggle && (
+    <button
+      type="button"
+      aria-label={toggle.label}
+      title={toggle.label}
+      className="ml-auto flex h-6 min-w-6 cursor-pointer items-center justify-center rounded-capsule text-fg-muted hover:bg-fill-hover"
+      onClick={toggle.onSelect}
+    >
+      {thread?.resolution ? "Reopen" : <Check className="size-3.5" />}
+    </button>
+  );
   return (
     <section
       aria-label={
@@ -60,20 +71,16 @@ function DocumentThread({
           These words are gone: {card.anchor.quote}
         </div>
       )}
-      {toggle && (
+      {thread?.resolution && (
         <div className="flex items-center justify-between text-label text-fg-subtle">
-          {thread?.resolution && (
-            <span>Resolved by {thread.resolution.resolvedByName ?? "Member"}</span>
-          )}
-          <button
-            type="button"
-            aria-label={toggle.label}
-            title={toggle.label}
-            className="ml-auto flex h-6 min-w-6 cursor-pointer items-center justify-center rounded-capsule text-fg-muted hover:bg-fill-hover"
-            onClick={toggle.onSelect}
-          >
-            {thread?.resolution ? "Reopen" : <Check className="size-3.5" />}
-          </button>
+          <span>
+            Resolved by {thread.resolution.resolvedByName ?? "Member"},{" "}
+            {new Date(thread.resolution.resolvedAt).toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+            })}
+          </span>
+          {control}
         </div>
       )}
       {thread?.comments.map((comment) => (
@@ -83,6 +90,7 @@ function DocumentThread({
           thread={thread}
           reader={reader}
           pointed={undefined}
+          resolve={!thread.resolution && comment === root && control}
           settledBy={
             thread.resolution?.conclusionId === comment.id
               ? (thread.resolution.resolvedByName ?? "Member")

@@ -12245,22 +12245,40 @@
         "component": "apps/web/src/features/documents/document-comment-rail.tsx#DocumentCommentRail"
       },
       "status": "partial",
-      "fixture": "manual:verify-desktop",
-      "exceptions": [
-        {
-          "state": {
-            "state": "comments"
-          },
-          "what": "The rail currently shows open discussions and a reply field",
-          "reason": "The thread actions and resolved view land with the shared comment controls.",
-          "ticket": "SIGO-1450"
-        }
-      ]
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskWorkspaceDocuments",
       "state": {
-        "state": "comments-selected|comments-menu|comments-offline|comments-resolved|comments-end|comments-guest|comments-empty|tree-unread",
+        "state": "comments-selected|comments-menu|comments-offline|comments-resolved|comments-guest|comments-empty",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/documents/document-comment-rail.tsx#DocumentCommentRail"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "comments-end",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/documents/document-comment-rail.tsx#DocumentCommentRail"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "tree-unread",
         "platform": "desktop",
         "width": "wide"
       },
@@ -12346,23 +12364,41 @@
       "target": {
         "component": "apps/web/src/features/documents/document-comment-rail.tsx#DocumentCommentRail"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-documents-comments.spec.ts#Select words or a block, keep drafts local and see a live Document discussion",
-      "exceptions": [
-        {
-          "state": {
-            "state": "comments"
-          },
-          "what": "The rail currently shows open discussions and a reply field",
-          "reason": "The thread actions and resolved view land with the shared comment controls.",
-          "ticket": "SIGO-1450"
-        }
-      ]
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/workspace-documents-comments.spec.ts#Select words or a block, keep drafts local and see a live Document discussion"
     },
     {
       "board": "DeskWorkspaceDocuments",
       "state": {
-        "state": "comments-selected|comments-menu|comments-offline|comments-resolved|comments-end|comments-guest|comments-empty|tree-unread",
+        "state": "comments-selected|comments-menu|comments-offline|comments-resolved|comments-guest|comments-empty",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/documents/document-comment-rail.tsx#DocumentCommentRail"
+      },
+      "status": "implemented",
+      "fixture": "e2e:tooling/tests/workspace-document-discussion.spec.ts#Guests manage anchored discussions on a Document they cannot edit"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "comments-end",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/documents/document-comment-rail.tsx#DocumentCommentRail"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-documents-comment-anchors.spec.ts#Document comments follow edits, moves, deletions and Undo for both members"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "tree-unread",
         "platform": "web",
         "width": "wide"
       },

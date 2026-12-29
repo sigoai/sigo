@@ -1,7 +1,7 @@
 import type { DiscussionThread } from "@sigo/comments/client";
 import type { CommentRow } from "@sigo/comments/contract";
 import { Check } from "lucide-react";
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
 import { cn } from "../../ui/index.ts";
@@ -35,6 +35,7 @@ export function TaskCommentArticle({
   reader,
   pointed,
   settledBy,
+  resolve,
 }: {
   readonly comment: CommentRow;
   readonly thread: DiscussionThread;
@@ -42,6 +43,7 @@ export function TaskCommentArticle({
   /** The page leads to this comment. */
   readonly pointed: PointedComment | undefined;
   /** It is the conclusion of its thread, which this person resolved. */
+  readonly resolve?: ReactNode;
   readonly settledBy?: string | undefined;
 }) {
   const { roster, accountId, now, editing, drafts } = reader;
@@ -85,6 +87,7 @@ export function TaskCommentArticle({
         />
         <span className="flex-1">Comment deleted</span>
         {time}
+        {resolve}
       </div>
     );
 
@@ -117,17 +120,13 @@ export function TaskCommentArticle({
         <div
           className={cn(
             "flex items-center gap-2 text-body leading-5",
-            compact ? "flex-wrap gap-y-0.5" : "h-5",
+            compact ? "flex-wrap gap-x-1 gap-y-0.5" : "h-5",
           )}
         >
-          <span
-            className={cn(
-              "min-w-0 truncate font-medium text-fg",
-              compact && "max-w-full flex-auto",
-            )}
-          >
+          <span className={cn("min-w-0 truncate font-medium text-fg", compact && "max-w-full")}>
             {author.name}
           </span>
+          {compact && !waits && time}
           {via && (
             <span
               title={`Written by ${via} for ${author.name}`}
@@ -148,7 +147,13 @@ export function TaskCommentArticle({
           )}
           <span className="flex-1" />
           {!edit && (
-            <span className="flex flex-none gap-0.5">
+            <span
+              className={cn(
+                "flex flex-none gap-0.5",
+                compact &&
+                  "absolute -top-1 right-10 rounded-row bg-surface-popover opacity-0 group-hover/comment:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 pointer-coarse:static pointer-coarse:opacity-100",
+              )}
+            >
               {onReact && <ReactToComment author={author.name} mine={mine} onReact={onReact} />}
               <TaskCommentMenu author={author.name} actions={reader.actionsFor(comment, thread)} />
             </span>
@@ -161,7 +166,8 @@ export function TaskCommentArticle({
               Edited
             </span>
           )}
-          {time}
+          {resolve}
+          {(!compact || waits) && time}
         </div>
         {edit ? (
           <TaskCommentEditField

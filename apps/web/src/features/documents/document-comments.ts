@@ -94,7 +94,6 @@ export function useDocumentComments(scope: DocumentCommentScope, documentId: str
     selected,
     select,
     start,
-
     toggle,
     send,
     open: local.open ?? (threads.length > 0 || cards.length > 0),
