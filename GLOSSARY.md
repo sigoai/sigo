@@ -624,7 +624,7 @@ A persistent digital teammate owned by one account, with a name, avatar, soul (`
 _Avoid_: Local bot, cloud bot (as distinct bot types), robot, owner bot
 
 **Bot conversation**:
-A conversation between a bot and its owner. A Bot has one **Main conversation**, a **Task conversation** for each Task assigned to it, and any number of **Side conversations**. Each keeps its own context and runs its own turns, and none waits for another. A Bot conversation need not belong to a Task, but work always does: in every one of them the Bot causes work only by creating, changing or assigning a Task. Other people talk to the bot in **Outside conversations** ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet: today a Bot has a single conversation with its owner, and the decisions about every Task appear in it).
+A conversation between a bot and its owner. A Bot has one **Main conversation**, a **Task conversation** for each Task assigned to it, any number of **Side conversations**, and a **Routine conversation** for each **Routine hit**. Each keeps its own context and runs its own turns, and none waits for another. A Bot conversation need not belong to a Task, but work always does: in every one of them the Bot causes work only by creating, changing or assigning a Task. Other people talk to the bot in **Outside conversations** ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet: today a Bot has a single conversation with its owner, and the decisions about every Task appear in it).
 _Avoid_: Thread (comments and chat apps have threads), bot session, chat room, home conversation (**Bot home** is the panel beside it)
 
 **Main conversation**:
@@ -668,7 +668,7 @@ Facts, preferences, and project conventions maintained per bot in `MEMORY.md`, s
 _Avoid_: Owner profile, shared profile
 
 **Bot model**:
-The model a Bot thinks with, chosen per Bot: a coding plan, or a model from a model provider connected on the Bot's environment. A new Bot starts with the best ready coding plan on its environment. Routines use the same model unless the owner picks another ([ADR-0057](./docs/adr/0057-bots-answer-only-with-a-real-model.md), [ADR-0070](./docs/adr/0070-model-providers-and-verified-api-keys.md)).
+The model a Bot thinks with, chosen per Bot: a coding plan, or a model from a model provider connected on the Bot's environment. A new Bot starts with the best ready coding plan on its environment. A **Routine turn** uses it too ([ADR-0057](./docs/adr/0057-bots-answer-only-with-a-real-model.md), [ADR-0070](./docs/adr/0070-model-providers-and-verified-api-keys.md), [ADR-0121](./docs/adr/0121-a-routine-hit-starts-its-own-conversation.md)).
 _Avoid_: Brain slot (in UI)
 
 **Model provider**:
@@ -743,12 +743,24 @@ The compact index of enabled skill names and descriptions included in a bot's pr
 _Avoid_: Skill list
 
 **Routine**:
-A standing job owned by a bot pairing one trigger with natural-language instructions for the bot to evaluate and act on when the trigger fires. User-facing settings group these under **`Triggers and automations`** ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md)).
-_Avoid_: Cron job, strategy, background script
+A standing instruction of a Bot's owner, paired with one **Trigger**: at each **Routine hit** the Bot reads it in a new **Routine conversation** and reports there. A Routine starts no agent by itself; work it leads to is a Task. User-facing settings group these under **`Triggers and automations`** ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md); [ADR-0121](./docs/adr/0121-a-routine-hit-starts-its-own-conversation.md), not implemented yet: today a hit is recorded and the Bot does nothing).
+_Avoid_: Cron job, strategy, background script, scheduled task
 
 **Trigger**:
 The event source that wakes a routine: a `Schedule`, a deterministic `Condition` (evaluated without calling a model and armed with hysteresis), or an inbound `Webhook`.
 _Avoid_: Watcher, listener
+
+**Routine hit**:
+One firing of a Routine's **Trigger**, counted once however often it is delivered. Until it can start it waits, and it ends in exactly one way: it reported, had nothing to report, failed, or was superseded by a newer hit ([ADR-0121](./docs/adr/0121-a-routine-hit-starts-its-own-conversation.md), not implemented yet).
+_Avoid_: Run, execution, job, tick, fire (as a noun)
+
+**Routine conversation**:
+The **Bot conversation** that one **Routine hit** starts, with a clean context and seen by the Bot's owner only, who can answer in it. What the Bot may do there follows the Trigger: a `Webhook` call is always untrusted, and one without a signature check can only propose a Task ([ADR-0121](./docs/adr/0121-a-routine-hit-starts-its-own-conversation.md), not implemented yet).
+_Avoid_: Run log, run session, automation thread
+
+**Routine turn**:
+The **Bot turn** that a **Routine hit** starts, the first of its **Routine conversation**. Its last reply is what the hit reported ([ADR-0121](./docs/adr/0121-a-routine-hit-starts-its-own-conversation.md), not implemented yet).
+_Avoid_: Run, wake (as the name of the turn), background run
 
 **Connector**:
 The definition of an external service type integrated with bots (such as GitHub, Linear, Sentry, or an owner-added remote MCP server), declaring its authentication flow, tool manifest, and each tool's effect class (`read`, `secret read`, `own write`, or `external send`).

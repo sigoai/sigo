@@ -189,7 +189,7 @@ The first services tried are those the owner has accounts for: GitHub, Linear, S
 
 ## Open
 
-- **A Routine does not run its Bot.** Found on 2026-12-27 (SIGO-1363): `sigo-routines` records an output for each hit and starts no turn, so nothing of a Routine can meet a broken connection, and the push once in 24 hours is not built. It belongs to the work that lets a Routine run a turn.
+- **A Routine does not run its Bot.** Found on 2026-12-27 (SIGO-1363): `sigo-routines` records an output for each hit and starts no turn, so nothing of a Routine can meet a broken connection, and the push once in 24 hours is not built. It belongs to the work that lets a Routine run a turn, decided in [ADR-0121](./0121-a-routine-hit-starts-its-own-conversation.md).
 - **Tried with a fake service only:** the redirect through the account service (SIGO-1356).
 - **Tried with the owner on 2026-12-26 (SIGO-1367):** GitHub's MCP server takes a token from the device flow of a GitHub App, also after a refresh without a client secret. A refresh ends the old access token at once.
 - **Tried with the owner on 2026-12-26 (SIGO-1366):** Sentry, Notion, Vercel and Cloudflare sign in through the account service with a registration of their own and no code for one service. Each listed its tools and answered one read-only call.
