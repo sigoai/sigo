@@ -7,6 +7,8 @@ date: 2026-12-03
 
 # 0050 Bot chat: body text plus one kind of decision card
 
+> Amended by [0236](./0236-a-bot-has-more-conversations-with-its-owner.md) (2026-12-29): "the Bot session" is each Bot conversation. A card stands in the conversation where it was asked, and the list of conversations shows the red dot on that one.
+
 > Amended by [0225](./0225-a-calm-bot-chat-and-two-pages.md) (2026-12-28): questions, guardrails and errors stand in the one card at the bottom of the conversation, and `Decline with note…` is gone: the message field takes the words.
 
 > Amended by [0208](./0208-one-review-card-and-the-failed-question.md) (2026-12-26): a delivery is the Review card, and an error is a Question in the error style.
@@ -19,7 +21,7 @@ date: 2026-12-03
 
 ## Background
 
-The Bot's reports, questions, guardrail approvals, and delivery acceptance all happen inside the Bot session ([0049](./0049-bot-model.md)). The PRD's original plan added a "Decisions / Evidence" segment to the card header of a Run. To keep the interface simple, this decision moves that content into cards within the session.
+The Bot's reports, questions, guardrail approvals, and delivery acceptance all happen inside the Bot session ([0049](./0049-bot-model.md); amended by [0236](./0236-a-bot-has-more-conversations-with-its-owner.md): inside each Bot conversation, the Main one and every Side conversation alike). The PRD's original plan added a "Decisions / Evidence" segment to the card header of a Run. To keep the interface simple, this decision moves that content into cards within the session.
 
 ## Decision
 
@@ -28,7 +30,7 @@ The Bot's reports, questions, guardrail approvals, and delivery acceptance all h
   - activity lines, for example "started `safari-pay-click`" or "linked PR";
   - delegated-answer records, with a "Correct" entry point;
   - memory receipts.
-- **The decision card is one component with four variants.** The same card appears in three places: the Bot session, the stack on Home ([0169](./0169-one-main-line-and-home.md); on mobile, queue mode, [0037](./0037-queue-mode.md)), and the phone's full-screen card page.
+- **The decision card is one component with four variants.** The same card appears in three places: the Bot session (amended by [0236](./0236-a-bot-has-more-conversations-with-its-owner.md): the Bot conversation it was asked in), the stack on Home ([0169](./0169-one-main-line-and-home.md); on mobile, queue mode, [0037](./0037-queue-mode.md)), and the phone's full-screen card page.
   - **Question**: quick options 1–3, plus free-text reply. Follows the option pattern of [0031](./0031-chat-request-card.md).
   - **Guardrail**: amber outline ([0024](./0024-pane-needs-attention-ring.md)), stating the rule that triggered it and the action to be executed as written. Buttons are "Open terminal", "Reject and explain", and "Approve". Approval requires an explicit click: on desktop it is `⌘⏎`, and a bare `⏎` does not approve. On the phone, approval cannot be done by swiping ([0014](./0014-swipe-harmless-actions-only.md)).
   - **Delivery (pending acceptance)**:

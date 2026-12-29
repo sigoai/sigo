@@ -7,6 +7,8 @@ date: 2026-12-28
 
 # 0225 A Bot chats like any agent, and shows its Tasks and the other Bots: one plain sentence for each, one card at the bottom, and Tasks and Settings beside it
 
+> Amended by [0236](./0236-a-bot-has-more-conversations-with-its-owner.md) (2026-12-29): the title row has three words, `Conversations`, `Tasks` and `Settings`, and on the phone the bar of the Main conversation has a second button, for the conversations.
+
 > 2026-12-28, asked for by the owner: "light, little to decide and little to press". The look was approved on 2026-12-26 for the Bot of that time; this decision draws it again for the Bot of [ADR-0104](../../adr/0104-bot-as-foreman-attempts-on-the-computer.md) and [ADR-0110](../../adr/0110-connectors.md). The look, the places and some words change. What a Bot has and no other chat (below) was added the same day, when the owner saw that the first draw had made a Bot too much like a plain session. The third draw, also the same day, answers "not intuitive enough, less to do and less to understand, and more refined": what is below is that one. The owner said yes to it the same day, and it is in the code of Web, Desktop (which shows the same pages) and the phone, without the parts that have nothing behind them yet ("Not covered"). Boards: [`DeskBotChat`](../DeskBotChat.dc.html), [`DeskBotMaterials`](../DeskBotMaterials.dc.html), [`DeskBotNew`](../DeskBotNew.dc.html), [`IOSBotChat`](../IOSBotChat.dc.html), [`BotBlocks`](../BotBlocks.dc.html), [`BotDecisionCard`](../BotDecisionCard.dc.html), [`ReviewCard`](../ReviewCard.dc.html), [`BotLendCard`](../BotLendCard.dc.html), [`ModelNeededCard`](../ModelNeededCard.dc.html).
 
 > Amended by [0233](./0233-a-routine-has-a-page-and-each-time-a-conversation.md) (2026-12-29): a Routine no longer begins a turn in this conversation. It leaves one line here, which opens a conversation of its own, not the Routine. On the phone, Settings has a row `Routines`.
@@ -60,7 +62,7 @@ How Bots work together, as far as the boards need it:
 
 ### Tasks and Settings
 
-- **Two words at the right of the title row, `Tasks` and `Settings`.** Each opens beside the conversation and closes with a second press. No icon for a panel, no tabs and no `⋯` menu.
+- **Two words at the right of the title row, `Tasks` and `Settings`** (amended by [0236](./0236-a-bot-has-more-conversations-with-its-owner.md): three words, with `Conversations` first). Each opens beside the conversation and closes with a second press. No icon for a panel, no tabs and no `⋯` menu.
 - **Tasks** has the rows of the Task card: what goes on now, `Not started`, and `Done` with ticks.
 - **Settings is seven rows, and three things to do with the Bot.** Every row shows its answer, so nothing has to be opened to know it.
   1. `Computer`, `Model`
@@ -79,7 +81,7 @@ How Bots work together, as far as the boards need it:
 ### The phone
 
 - **The same cards and rows, with the phone's sizes.** `Approve` and `Decline` share a row.
-- **The bar has the name with its computer under it, and one button** (rule T7). It opens one sheet with `Tasks` and `Settings` side by side; there is no menu in between.
+- **The bar has the name with its computer under it, and one button** (rule T7; amended by [0236](./0236-a-bot-has-more-conversations-with-its-owner.md): the Main conversation has one button more, before it, for the conversations). It opens one sheet with `Tasks` and `Settings` side by side; there is no menu in between.
 - **Settings has what the phone can change**, in the order of the desk. One line says what is set on the computer.
 
 ## Rationale
