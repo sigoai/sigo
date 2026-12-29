@@ -376,6 +376,7 @@ export abstract class BaseCollabRoom<
       registerRoomWithWorkspace: (identity: CollabRoomIdentity, gen?: number) =>
         this.registerRoomWithWorkspace(identity, gen),
       currentGeneration: () => this.roomGeneration,
+      closePendingRevision: (now) => this.snapshots.closePendingRevision(now),
       maxStateBytes: () => this.maxStateBytes(),
       now: () => this.now(),
       scheduleAlarm: (now: number) => this.snapshots.scheduleAlarmForPendingWork(now),

@@ -275,6 +275,7 @@ export function useEarlierVersions(
     );
   }
   return {
+    open,
     panel,
     preview,
     card,

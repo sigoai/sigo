@@ -245,7 +245,7 @@ export async function handleCollabRoomApi(
   }
 
   if (
-    parsedRoom.entityType !== "task" ||
+    (parsedRoom.entityType !== "task" && parsedRoom.entityType !== "document") ||
     (route.mode !== "list_revisions" &&
       route.mode !== "get_revision" &&
       route.mode !== "restore_revision")
