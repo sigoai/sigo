@@ -2,9 +2,10 @@
 //! on (SIGO-1418).
 
 use super::lark_direct::{MESSAGE, OWNER, Paired, Setup, words};
+use super::lark_topics::said;
 use super::*;
 use sigo_chat_apps::test_support::{
-    APP_ID, APP_SECRET, FakeLark, NEW_APP_SECRET, direct_message, listed,
+    APP_ID, APP_SECRET, FakeLark, NEW_APP_SECRET, direct_message, in_thread, listed, thread_of,
 };
 use sigo_protocol::bots::v1::BotSnapshotsServiceClient;
 
@@ -121,24 +122,60 @@ async fn a_message_from_before_the_pairing_is_not_answered_when_its_event_is_lat
 }
 
 #[tokio::test]
-async fn a_reply_in_a_thread_is_read_back_too() {
+async fn a_reply_in_a_thread_is_read_back_into_the_conversation_of_its_topic() {
     let paired = Setup::paired(None).await;
     let app = paired.lark();
     paired.away().await;
+    // Lark lists the chat without the replies in its threads, and each thread on its top message.
     let mut root = listed("om_root", OWNER, "Root", PAIRED);
-    root["thread_id"] = json!("omt_1");
-    let mut reply = listed("om_reply", OWNER, "Reply", PAIRED + 1);
-    for (key, value) in [
-        ("root_id", "om_root"),
-        ("parent_id", "om_root"),
-        ("thread_id", "omt_1"),
-    ] {
-        reply[key] = json!(value);
-    }
+    root["thread_id"] = json!(thread_of("om_root"));
     app.keep(root).await;
-    app.keep(reply).await;
+    let reply = listed("om_reply", OWNER, "Reply", PAIRED + 1);
+    app.keep(in_thread(reply, "om_root")).await;
+    let more = listed("om_more", OWNER, "More", PAIRED + 2);
+    app.keep(in_thread(more, "om_root")).await;
     app.set_reachable(true).await;
-    paired.has_heard(&["Root", "Reply"]).await;
+    // The message at the top is one of the chat, also where the thread lists it once more.
+    paired.has_heard(&["Root"]).await;
+
+    until("the topic has no conversation", async || {
+        paired.topics().await.len() == 1
+    })
+    .await;
+    let topic = paired.topics().await.remove(0).id;
+    until("a reply in the thread was not read", async || {
+        paired.talk(&topic).await.contains(&said("owner", "More"))
+    })
+    .await;
+    paired.settled().await;
+    let by_owner = paired.talk(&topic).await.into_iter();
+    let by_owner: Vec<_> = by_owner.filter(|(by, _)| by == "owner").collect();
+    assert_eq!(by_owner, [said("owner", "Reply"), said("owner", "More")]);
+    // The second reply can reach the Bot while it answers the first, which is then one answer.
+    paired.answered(&topic, 1).await;
+    let sent = app.wait_until_sent(3).await;
+    assert_eq!((&sent[1].thread, &sent[1].answers), (&None, &None));
+    assert_eq!(sent[2].thread.as_deref(), Some("om_root"));
+    paired.end().await;
+}
+
+#[tokio::test]
+async fn a_reply_in_a_thread_under_a_message_of_the_bot_is_read_back_into_its_conversation() {
+    let paired = Setup::paired(None).await;
+    let app = paired.lark();
+    app.say("om_1", OWNER, "Is it up?").await;
+    let answer = app.wait_until_sent(2).await.remove(1).id;
+    paired.knows_its_messages(1).await;
+    paired.away().await;
+    let reply = listed("om_2", OWNER, "Since when?", PAIRED + 1);
+    app.keep(in_thread(reply, &answer)).await;
+    app.set_reachable(true).await;
+    // It goes where the message at the top came from, as its event would have.
+    paired.has_heard(&["Is it up?", "Since when?"]).await;
+    let sent = app.wait_until_sent(3).await;
+    assert_eq!(sent[2].thread.as_deref(), Some(answer.as_str()));
+    assert_eq!(sent[2].answers.as_deref(), Some("om_2"));
+    assert_eq!(paired.topics().await.len(), 0);
     paired.end().await;
 }
 

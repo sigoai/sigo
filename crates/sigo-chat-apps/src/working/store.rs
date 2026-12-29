@@ -4,7 +4,8 @@ use sigo_types::id::{ConversationId, TurnId};
 use super::{Card, Place, Turn};
 use crate::{
     Result,
-    ids::{MessageId, PersonId},
+    ids::{MessageId, PersonId, ThreadId},
+    inbox::Topic,
     store::Store,
 };
 
@@ -28,7 +29,14 @@ fn turn(row: &Row<'_>) -> rusqlite::Result<Turn> {
         id: sigo_store::row_id(row, 0)?,
         chat: row.get(1)?,
         place: match thread {
-            None => Place::Direct,
+            None => {
+                let thread: Option<ThreadId> = row.get(3)?;
+                let message: Option<MessageId> = row.get(4)?;
+                let topic = thread.zip(message);
+                Place::Direct {
+                    topic: topic.map(|(thread, message)| Topic { thread, message }),
+                }
+            }
             Some(conversation) => Place::Group {
                 conversation,
                 chat_thread: row.get(3)?,
@@ -48,7 +56,7 @@ impl Store {
             .read_async(move |db| {
                 let mut query = db.prepare(
                     "WITH turns (turn, chat, thread, chat_thread, answers) AS (
-                         SELECT r.turn_id, a.owner_chat, NULL, NULL, NULL
+                         SELECT r.turn_id, a.owner_chat, NULL, r.chat_thread, r.answers
                            FROM chatapp_replies r JOIN chatapp_accounts a ON a.id = r.account_id
                           WHERE a.id = ?1 AND a.owner IS NOT NULL AND r.sent = 0
                             AND r.parts IS NULL AND r.reply IS NULL
@@ -81,7 +89,7 @@ impl Store {
         let account = account.to_owned();
         let (id, chat) = (turn.id.clone(), turn.chat.clone());
         let thread = match &turn.place {
-            Place::Direct => None,
+            Place::Direct { .. } => None,
             Place::Group { conversation, .. } => Some(conversation.clone()),
         };
         self.sqlite

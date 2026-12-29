@@ -219,6 +219,8 @@ fn direct(m: TextMessage, forwarded: bool, bot: i64) -> Option<Incoming> {
             }),
             text: m.text,
             forwarded,
+            // The topics of a private chat are not read yet (removed by SIGO-1483).
+            topic: None,
         }),
     }))
 }

@@ -496,3 +496,22 @@ async fn in_a_group_whoever_asked_and_the_owner_can_stop() {
     assert_no_details(&paired).await;
     paired.end().await;
 }
+
+#[tokio::test]
+async fn the_card_of_a_turn_in_a_topic_is_in_that_topic_with_the_answer() {
+    let (model, paired) = Model::paired().await;
+    let app = paired.lark();
+    app.say_in_topic("om_1", OWNER, "Why twice?", "om_pair")
+        .await;
+    let sent = app.wait_until_sent(2).await;
+    let card = &sent[1];
+    assert_eq!(card.status().0, "Thinking");
+    let place = |sent: &Sent| (sent.thread.clone(), sent.answers.clone());
+    let topic = (Some("om_pair".to_owned()), Some("om_1".to_owned()));
+    assert_eq!(place(card), topic);
+    model.says("The webhook was slow.");
+    let sent = app.wait_until_sent(3).await;
+    assert_eq!(sent[2].words(), "The webhook was slow.");
+    assert_eq!(place(&sent[2]), topic);
+    paired.end().await;
+}
