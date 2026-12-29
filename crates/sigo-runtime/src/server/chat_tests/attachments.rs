@@ -134,7 +134,7 @@ impl Runtime {
             .await
     }
 
-    async fn owner_messages(&self, bot: &str) -> Vec<BotConversationItem> {
+    pub(super) async fn owner_messages(&self, bot: &str) -> Vec<BotConversationItem> {
         let mut items = self.bot(bot).await.items;
         items.retain(|item| item.kind == "user_message");
         items
@@ -159,7 +159,7 @@ impl Runtime {
     }
 
     /// The names of the files of a Bot's Attachments.
-    fn attachment_files(&self, bot: &str) -> Vec<String> {
+    pub(super) fn attachment_files(&self, bot: &str) -> Vec<String> {
         let dir = self.dir.join("bots").join(bot).join("attachments");
         let mut names: Vec<_> = std::fs::read_dir(dir)
             .into_iter()

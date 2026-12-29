@@ -243,7 +243,7 @@ impl Context {
     }
 
     /// Takes a reply that quotes a notice. `false` when it quotes something else, or nothing, and is
-    /// for the Bot.
+    /// for the Bot. So is a picture alone: it answers no decision, and the Bot can look at it.
     pub(super) async fn reply_to_notice(
         &self,
         connection: &Connection,
@@ -251,7 +251,7 @@ impl Context {
         words: &Words,
         owner: &Owner,
     ) -> Result<bool> {
-        let Some(quote) = &words.quote else {
+        let Some(quote) = words.quote.as_ref().filter(|_| !words.text.is_empty()) else {
             return Ok(false);
         };
         let quoted = self

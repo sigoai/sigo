@@ -359,11 +359,11 @@ async fn others_are_told_once_an_hour_and_other_bots_never() {
 }
 
 #[tokio::test]
-async fn what_is_not_text_is_said_to_be_unreadable() {
+async fn what_the_bot_cannot_take_is_said_to_be_unreadable() {
     let paired = Setup::paired(None).await;
     let app = paired.lark();
     for (message, kind, content) in [
-        ("om_1", "image", json!({"image_key": "img_1"})),
+        ("om_1", "audio", json!({"file_key": "file_2"})),
         (
             "om_2",
             "file",

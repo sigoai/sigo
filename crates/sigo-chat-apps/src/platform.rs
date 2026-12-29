@@ -11,9 +11,10 @@ use sigo_types::{
 };
 
 use crate::{
-    Connection, Context, Error, FailureCause, Result,
+    Connection, Context, Error, FailureCause, Result, SkipReason,
     account::{Account, App, Identity, Profile, Status},
     ids::{AppAccountId, ChatId, EventId, MessageId, PersonId, ThreadId},
+    inbox::SentFile,
     lark::{self, AppCredential, Lark},
     notices::{DecisionNotice, Question, REPLY},
     store::Store,
@@ -115,6 +116,18 @@ pub(crate) struct Outbound<'a> {
     pub reply: Option<&'a MessageId>,
     pub part: &'a Part,
     pub key: &'a SendKey,
+}
+
+/// How long all files of one message may take to arrive.
+pub(crate) const DOWNLOAD_TIME: Duration = Duration::from_secs(60);
+/// What a Bot takes. No more is read of a file whose size nobody says.
+pub(crate) const LARGEST_FILE: usize = 20 * 1024 * 1024;
+
+/// What became of asking for a file. An error is worth another try.
+pub(crate) enum Download {
+    Bytes(Vec<u8>),
+    /// Asking again changes nothing.
+    Never(SkipReason),
 }
 
 /// What one message is sent for, in terms that are saved. Sending again has the same key, so a chat
@@ -415,6 +428,15 @@ impl Platform {
         match self {
             Self::Telegram(_) => None,
             Self::Lark(session) => session.words_of(chat, message).await,
+        }
+    }
+
+    /// The bytes of a file that came with a message. [`Context::fetch`] is the one that asks.
+    pub(crate) async fn download(&self, file: &SentFile) -> Result<Download> {
+        match self {
+            // No message from there names a file yet.
+            Self::Telegram(_) => Ok(Download::Never(SkipReason::NotAccepted)),
+            Self::Lark(session) => session.download(file).await,
         }
     }
 

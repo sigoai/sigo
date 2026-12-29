@@ -3,16 +3,27 @@
 
 use std::{sync::Arc, time::Duration};
 
-use reqwest::{Method, Response, header::HeaderMap};
+use reqwest::{
+    Method, Response, StatusCode,
+    header::{CONTENT_DISPOSITION, HeaderMap},
+};
 use rustls::ClientConfig;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sigo_types::secret::SecretString;
 
 use super::{Config, Session};
-use crate::{Error, account::Region, http, ids::PersonId};
+use crate::{
+    Error,
+    account::Region,
+    http,
+    ids::PersonId,
+    platform::{DOWNLOAD_TIME, LARGEST_FILE},
+};
 
 const LARGEST_ANSWER: usize = 8 * 1024 * 1024;
+/// How Lark says that a file is larger than a bot may download.
+pub(super) const TOO_LARGE: i64 = 234_037;
 const QUOTA_PAUSE: Duration = Duration::from_secs(3600);
 
 /// How to reach Lark and Feishu from this computer.
@@ -164,6 +175,29 @@ async fn read(response: Response) -> Result<Vec<u8>> {
     let http = response.status();
     let wait = wait_time(response.headers());
     let bytes = http::body(response, LARGEST_ANSWER).await?;
+    judge(http, wait, bytes)
+}
+
+/// The bytes of a picture or a file. An error can come in their place, also with HTTP 200.
+async fn read_file(response: Response) -> Result<Vec<u8>> {
+    let http = response.status();
+    let wait = wait_time(response.headers());
+    let is_named = response.headers().contains_key(CONTENT_DISPOSITION);
+    let Some(bytes) = http::body_within(response, LARGEST_FILE).await? else {
+        return Err(Failure::Refused(TOO_LARGE));
+    };
+    let is_error = || serde_json::from_slice::<Status>(&bytes).is_ok_and(|said| said.code != 0);
+    if http == StatusCode::PAYLOAD_TOO_LARGE {
+        Err(Failure::Refused(TOO_LARGE))
+    } else if http.is_success() && (is_named || !is_error()) {
+        Ok(bytes)
+    } else {
+        judge(http, wait, bytes)
+    }
+}
+
+/// Tells the answers apart by what Lark says in them.
+fn judge(http: StatusCode, wait: Duration, bytes: Vec<u8>) -> Result<Vec<u8>> {
     let status = serde_json::from_slice::<Status>(&bytes);
     match status.as_ref().map(|status| status.code) {
         // Too often, or the same message is on its way already.
@@ -198,6 +232,8 @@ pub(super) struct Call<'a> {
     path: &'a str,
     query: &'a [(&'a str, &'a str)],
     body: Option<&'a Value>,
+    /// Whether the answer is a file and no JSON.
+    file: bool,
 }
 
 impl<'a> Call<'a> {
@@ -207,6 +243,7 @@ impl<'a> Call<'a> {
             path,
             query: &[],
             body: None,
+            file: false,
         }
     }
 
@@ -219,6 +256,10 @@ impl<'a> Call<'a> {
             body: Some(body),
             ..self
         }
+    }
+
+    pub(super) fn file(self) -> Self {
+        Self { file: true, ..self }
     }
 }
 
@@ -333,11 +374,18 @@ impl Lark {
         if let Some(body) = call.body {
             request = request.json(body);
         }
+        if call.file {
+            request = request.timeout(DOWNLOAD_TIME);
+        }
         let response = request
             .send()
             .await
             .map_err(|error| http::transport(&error))?;
-        read(response).await
+        if call.file {
+            read_file(response).await
+        } else {
+            read(response).await
+        }
     }
 }
 
