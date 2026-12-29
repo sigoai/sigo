@@ -162,7 +162,7 @@ The Routine turn uses the Bot model and Main tools, including ordinary Task crea
 
 Only the initial turn offers `routine_nothing_to_report`. It records the silent reply choice and ends without an assistant message, unread change or push. The words in a reply never select this outcome. Main can explicitly call `routine_read_reports` for the Bot's recent reports. A report retains the turn's taint. Reading a tainted report fences its text and taints the Main turn before any further tool calls.
 
-A failed initial turn records a reason and next step on its hit. A missing connection follows this path instead of parking the unattended turn. Failure notifications have a separate 24-hour window for each Routine. The fifth consecutive failure turns the Routine off. A report, quiet hit or explicit re-enable resets the count. Waiting leaves it unchanged.
+A failed initial turn records a reason and next step on its hit. A missing connection follows this path instead of parking the unattended turn. Failure notifications have a separate 24-hour window for each Routine, even when reports are muted. The fifth consecutive failure turns the Routine off. A report, quiet hit or explicit re-enable resets the count. Waiting leaves it unchanged.
 
 ### Outside conversation turns
 

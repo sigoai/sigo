@@ -103,6 +103,7 @@ pub struct PushableRoutineReport {
     pub turn_id: TurnId,
     pub routine_name: String,
     pub report: String,
+    pub is_failure: bool,
     pub created_at: i64,
 }
 

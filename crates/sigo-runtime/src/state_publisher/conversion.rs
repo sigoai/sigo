@@ -384,6 +384,7 @@ mod tests {
             turn_id: "turn_1".parse().unwrap(),
             routine_name: "Morning brief".to_owned(),
             report: "Three changes.\nDetails follow.".to_owned(),
+            is_failure: false,
             created_at: 42,
         };
         let alerts = build_alerts(&"env".parse().unwrap(), &bots, &[], &[], &[report]);
@@ -391,6 +392,30 @@ mod tests {
         assert_eq!(alert.card_id, "routine:rtn_1:turn_1");
         assert_eq!(alert.message, "Morning brief");
         assert_eq!(alert.tail, ["Three changes."]);
+    }
+
+    #[test]
+    fn a_routine_failure_reaches_the_owner_even_when_reports_are_muted() {
+        let bot = Bot {
+            id: "bot1".parse().unwrap(),
+            name: "Iris".to_owned(),
+            status: "active".to_owned(),
+            notifications_muted: true,
+        };
+        let bots = HashMap::from([(&bot.id, &bot)]);
+        let failure = sigo_routines::PushableRoutineReport {
+            routine_id: "rtn_1".parse().unwrap(),
+            bot_id: bot.id.clone(),
+            turn_id: "turn_2".parse().unwrap(),
+            routine_name: "Morning brief".to_owned(),
+            report: "Linear is unavailable. Open Connectors.".to_owned(),
+            is_failure: true,
+            created_at: 42,
+        };
+        let alerts = build_alerts(&"env".parse().unwrap(), &bots, &[], &[], &[failure]);
+        let alert = RuntimeBotPushAlert::from(&alerts[0]);
+        assert!(!alert.resolved);
+        assert_eq!(alert.tail, ["Linear is unavailable. Open Connectors."]);
     }
 
     struct Outside;

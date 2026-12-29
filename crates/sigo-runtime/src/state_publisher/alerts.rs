@@ -269,7 +269,7 @@ pub(super) fn build_alerts(
             options: Vec::new(),
             created_at,
             resolved: bot.status == "paused",
-            muted: bot.notifications_muted,
+            muted: !output.is_failure && bot.notifications_muted,
             expires_at_ms: Some(created_at.saturating_add(PUSH_TTL_MS)),
         });
     }
