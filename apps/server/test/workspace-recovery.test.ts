@@ -77,7 +77,7 @@ test("freeze closes a live sync socket and rejects uploads before storing bytes"
   const d1 = await svc.d1();
   const owner = await createTestAccount(d1);
   const id = String((await createWorkspace(svc, owner)).id);
-  const { webSocket } = await svc.dispatchApi(workspaceSyncPath(id), {
+  const { webSocket } = await svc.dispatchApi(workspaceSyncPath(id) + "?recoveryGeneration=1", {
     headers: {
       Upgrade: "websocket",
       "Sec-WebSocket-Protocol": WORKSPACE_SYNC_PROTOCOL + ", " + owner.sessionToken,
@@ -129,13 +129,32 @@ test("the replacement branch skips every Task number reserved before the switch"
     headers: {
       Authorization: "Bearer " + owner.sessionToken,
       "Content-Type": "application/json",
-      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+      [WORKSPACE_SYNC_CONTRACT_HEADER]: "6",
+      "x-sigo-recovery-generation": "1",
     },
     body: JSON.stringify({
-      json: { mutationId: "m1", type: "tasks.create", payload: { id: "task", title: "One" } },
+      json: {
+        recoveryGeneration: 1,
+        mutationId: "m1",
+        type: "tasks.create",
+        payload: { id: "task", title: "One" },
+      },
     }),
   });
   expect(result.status).toBe(200);
+  expect(await result.json()).toMatchObject({ json: { recoveryGeneration: 1 } });
+  const pull = (version: number, generation?: number) =>
+    svc.fetch(workspaceSyncRpcBasePath(id) + "/pull", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + owner.sessionToken,
+        "Content-Type": "application/json",
+        [WORKSPACE_SYNC_CONTRACT_HEADER]: String(version),
+        ...(generation && { "x-sigo-recovery-generation": String(generation) }),
+      },
+      body: JSON.stringify({ json: { sinceSeq: 0, recoveryGeneration: generation } }),
+    });
+  for (const version of [4, 5]) expect((await pull(version)).status).toBe(200);
   const roomPath = collabRoomPath(id, formatTaskDescriptionRoomId("task"));
   const connect = () =>
     svc.dispatchApi(roomPath, {
@@ -158,6 +177,15 @@ test("the replacement branch skips every Task number reserved before the switch"
   const switched = { ...op, bindingId: candidate.bindingId, recoveryGeneration: 2 };
   await run({ ...switched, type: "open" });
   expect((await connect()).status).toBe(426);
+  for (const version of [4, 5]) {
+    const refused = await pull(version, 2);
+    expect(refused.status).toBe(426);
+    expect(await refused.json()).toEqual({
+      type: "upgrade_required",
+      requiredVersion: WORKSPACE_SYNC_CONTRACT_VERSION,
+    });
+  }
+  expect((await pull(6, 1)).status).toBe(409);
   const next = await run({ type: "reserve", bindingId: switched.bindingId, minimum: 0 });
   expect(next).toMatchObject({ floor: candidate.taskNumberLimit });
   expect(await run({ type: "reserve", bindingId: id, minimum: 0 })).toBeNull();

@@ -38,6 +38,7 @@ async function setup() {
         Origin: "https://web.test",
         Authorization: `Bearer ${account.sessionToken}`,
         "Content-Type": "application/json",
+        "x-sigo-recovery-generation": "1",
         [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
       },
       ...(body && { body: JSON.stringify(body) }),
@@ -48,7 +49,7 @@ async function setup() {
       account,
       "POST",
       `${workspaceSyncRpcBasePath(workspaceId)}/mutate`,
-      { json: { mutationId, type, payload } },
+      { json: { recoveryGeneration: 1, mutationId, type, payload } },
     );
     expect(response.status).toBe(200);
   };

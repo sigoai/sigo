@@ -142,6 +142,7 @@ export function createWorkspaceStoreKernel(input: {
         const adapter = workspaceSyncAdapter(contractVersion);
         return changes.map((change) => ({
           type: "delta",
+          ...(contractVersion >= 6 && { recoveryGeneration: input.recoveryGeneration() }),
           change: adapter.change(syncChangeFor(change, accountId)),
         }));
       }, excludeSocketId);
@@ -156,6 +157,9 @@ export function createWorkspaceStoreKernel(input: {
           ws.send(
             encodeHibernationRPCEvent(attachment.syncStreamId, {
               type: "roster_updated",
+              ...(attachment.contractVersion >= 6 && {
+                recoveryGeneration: input.recoveryGeneration(),
+              }),
               workspaceKey: event.workspaceKey,
               role: event.role,
             }),

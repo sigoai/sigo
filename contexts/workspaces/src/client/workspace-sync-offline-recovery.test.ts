@@ -391,3 +391,78 @@ describe("WorkspaceSyncClient snapshot, multi-tab, and revocation recovery", () 
     }
   });
 });
+
+it.each([40, 92, 101])(
+  "rebuilds after recovery with an old cursor at %i even after the sequence catches up",
+  async (seq) => {
+    const harness = createTestHarness({ recoveryGeneration: 2 });
+    const options = {
+      workspaceId: "recovered",
+      serviceOrigin: "https://api.test",
+      accountId: "alice",
+      indexedDB: new IDBFactory(),
+      collections: [itemsDescriptor],
+      getToken: () => "alice",
+      reconnectBaseDelayMs: 5,
+      connectWebSocket: harness.connectAs("alice"),
+      fetch: harness.fetchAs("alice"),
+    };
+    await harness.kernel.applyRosterSnapshot(
+      {
+        workspaceId: options.workspaceId,
+        workspaceKey: "PAY",
+        rosterVersion: 1,
+        deletedAt: null,
+        members: [{ accountId: "alice", role: "owner" }],
+      },
+      { init: true },
+    );
+    const create = (i: number) =>
+      harness.kernel.executeMutation({
+        accountId: "alice",
+        mutationId: String(i),
+        type: "items.create",
+        payload: { id: String(i), title: "Recovered" },
+      });
+    for (let i = 1; i <= 70; i++) await create(i);
+    const seed = createIndexedDbWorkspaceStorage(options);
+    await seed.saveSnapshot({
+      workspaceKey: "PAY",
+      seq,
+      collections: {
+        items: [{ id: "old", title: "Old", closed: false, number: 1, identifier: "PAY-1" }],
+      },
+    });
+    seed.close();
+    harness.setOnline(false);
+    const a = openWorkspaceSyncSession(options);
+    const b = openWorkspaceSyncSession(options);
+    try {
+      await Promise.all([a.localReady, b.localReady]);
+      void a
+        .mutate({
+          mutationId: "draft",
+          type: "items.create",
+          payload: { id: "draft", title: "Offline" },
+        })
+        .catch(() => undefined);
+      await expect.poll(() => a.getPendingCount()).toBe(1);
+      harness.setOnline(true);
+      await expect.poll(() => [a.getSeq(), b.getSeq()]).toEqual([70, 70]);
+      for (let i = 71; i <= 92; i++) await create(i);
+      await expect.poll(() => [a.getSeq(), b.getSeq()]).toEqual([92, 92]);
+      for (const tab of [a, b]) {
+        await expect.poll(() => tab.getCollection(itemsDescriptor).list().length).toBe(92);
+        expect(await tab.listArchivedMutations?.()).toMatchObject([
+          { mutationId: "draft", payload: { title: "Offline" } },
+        ]);
+      }
+      expect(harness.sentMutationCounts.get("draft")).toBeUndefined();
+    } finally {
+      a.close();
+      b.close();
+      harness.close();
+    }
+  },
+  30000,
+);

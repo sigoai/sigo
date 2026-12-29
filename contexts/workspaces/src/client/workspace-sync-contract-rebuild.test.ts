@@ -73,7 +73,11 @@ async function databaseNames(indexedDB: IDBFactory): Promise<(string | undefined
 }
 
 it.each([
-  ["the unowned v1 replica", unownedDb, undefined],
+  [
+    "the account-scoped v5 replica",
+    `sigo-workspace-sync:v5:${encodeURIComponent(serviceOrigin)}:alice:${workspaceId}`,
+    5,
+  ],
   ["the account replica without a version", syncDbName(scope), undefined],
   ["a replica that recorded its version", syncDbName(scope), 1],
 ])(
@@ -160,38 +164,43 @@ it("names the replica by contract version and Account", () => {
   );
 });
 
-it("leaves an unowned replica that another Account already claimed", async () => {
-  const indexedDB = new IDBFactory();
-  await writeOldReplica(indexedDB, unownedDb, undefined);
-  const claim = indexedDB.open(unownedDb);
-  await new Promise<void>((resolve) => {
-    claim.addEventListener("success", () => {
-      const tx = claim.result.transaction("meta", "readwrite");
-      tx.objectStore("meta").put({ key: "replica_owner", accountId: "alice" });
-      tx.addEventListener("complete", () => {
-        claim.result.close();
-        resolve();
+it.each([false, true])(
+  "never adopts an unscoped database (previously claimed: %s)",
+  async (claimed) => {
+    const indexedDB = new IDBFactory();
+    await writeOldReplica(indexedDB, unownedDb, undefined);
+    if (claimed) {
+      const claim = indexedDB.open(unownedDb);
+      await new Promise<void>((resolve) => {
+        claim.addEventListener("success", () => {
+          const tx = claim.result.transaction("meta", "readwrite");
+          tx.objectStore("meta").put({ key: "replica_owner", accountId: "alice" });
+          tx.addEventListener("complete", () => {
+            claim.result.close();
+            resolve();
+          });
+        });
       });
+    }
+    const rejected: WorkspaceMutationRejection[] = [];
+    const bob = openWorkspaceSyncSession({
+      workspaceId,
+      serviceOrigin,
+      accountId: "bob",
+      getToken: () => "tok-bob",
+      collections: [itemsDescriptor],
+      indexedDB,
+      broadcastChannel: null,
+      autoReconnect: false,
+      connectWebSocket: () => Promise.reject(new Error("Offline")),
+      onMutationRejected: (rejection) => rejected.push(rejection),
     });
-  });
-  const rejected: WorkspaceMutationRejection[] = [];
-  const bob = openWorkspaceSyncSession({
-    workspaceId,
-    serviceOrigin,
-    accountId: "bob",
-    getToken: () => "tok-bob",
-    collections: [itemsDescriptor],
-    indexedDB,
-    broadcastChannel: null,
-    autoReconnect: false,
-    connectWebSocket: () => Promise.reject(new Error("Offline")),
-    onMutationRejected: (rejection) => rejected.push(rejection),
-  });
-  await bob.localReady;
-  bob.close();
-  expect(rejected).toEqual([]);
-  expect(await databaseNames(indexedDB)).toContain(unownedDb);
-});
+    await bob.localReady;
+    bob.close();
+    expect(rejected).toEqual([]);
+    expect(await databaseNames(indexedDB)).toContain(unownedDb);
+  },
+);
 
 it("knows an outdated change by its data, and one that an earlier version stored by its text", () => {
   const refusal = { mutationId: "m", type: "items.create", payload: {}, code: "INVALID_MUTATION" };
