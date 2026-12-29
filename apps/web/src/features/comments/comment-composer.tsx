@@ -351,13 +351,13 @@ export function CommentComposer({
           }}
         />
         {open && (
-          <div className="flex items-center gap-1.5 p-2">
+          <div className="flex items-center gap-1.5 p-2 @max-3xs/composer:gap-0.5">
             {files && <AttachButton onPress={pick} />}
             <span className="flex-1" />
             {onCancel && (
               <Button
                 variant="ghost"
-                className={cn(BUTTON_CLASS, "@max-56/composer:px-2")}
+                className={cn(BUTTON_CLASS, "@max-3xs/composer:px-2")}
                 onClick={onCancel}
               >
                 Cancel
@@ -380,7 +380,7 @@ export function CommentComposer({
                 aria-hidden="true"
                 className={cn(
                   "text-label",
-                  onCancel && "@max-56/composer:hidden",
+                  onCancel && "@max-3xs/composer:hidden",
                   sendable && "text-fg-muted",
                 )}
               >

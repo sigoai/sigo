@@ -142,11 +142,17 @@ test("Guests manage anchored discussions on a Document they cannot edit", async 
     await reply.click();
     await guestPage.keyboard.insertText("Reply here");
     await expect(reply).toHaveText("Reply here");
+    const save = rail.getByRole("button", { name: "Save", exact: true });
+    await expect(save).toBeVisible();
+    const button = await save.boundingBox();
+    const edge = await rail.boundingBox();
+    if (!button || !edge) throw new Error("The comment editor is hidden.");
+    expect(button.x + button.width).toBeLessThanOrEqual(edge.x + edge.width);
     await capture(guestPage, "comments-selected");
     await guestPage.reload();
     await expect(edit).toContainText("updated");
     await expect(reply).toHaveText("Reply here");
-    await rail.getByRole("button", { name: "Save", exact: true }).click();
+    await save.click();
     const ownerRail = leenPage.getByRole("complementary", { name: "Comments" });
     await expect(ownerRail).toContainText("好主意 updated");
     await expect(ownerRail).toContainText("Edited");
@@ -237,7 +243,7 @@ test("Guests manage anchored discussions on a Document they cannot edit", async 
     await guestPage.getByRole("menuitem", { name: "Edit" }).click();
     await expect(edit).toBeFocused();
     await guestPage.keyboard.insertText(" from the train");
-    await rail.getByRole("button", { name: "Save", exact: true }).click();
+    await save.click();
     await menu(leenPage).click();
     await leenPage.getByRole("menuitem", { name: "Delete" }).click();
     await expect(ownerRail).toContainText("Comment deleted");
