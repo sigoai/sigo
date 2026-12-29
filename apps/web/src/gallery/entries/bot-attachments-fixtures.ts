@@ -114,7 +114,10 @@ const skipped: readonly SkippedAttachment[] = [
 
 /** The same pictures as files that the person chose. */
 export const chosenFiles = (...names: readonly (keyof typeof NAMED)[]): readonly File[] =>
-  names.map((name) => new File([new Uint8Array(draw(NAMED[name][1]))], NAMED[name][0]));
+  names.map(
+    (name) =>
+      new File([new Uint8Array(draw(NAMED[name][1]))], NAMED[name][0], { type: "image/png" }),
+  );
 
 interface SampleMessage {
   readonly state: string;

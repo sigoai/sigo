@@ -11,10 +11,17 @@ const WAYS: readonly ChoiceOption<PictureWay>[] = [
   { value: "camera", label: "Take a photo", icon: "camera-outline" },
   { value: "paste", label: "Paste picture", icon: "clipboard-outline" },
 ];
+/** For a destination that takes any file as it is. */
+const FILE: ChoiceOption<PictureWay> = {
+  value: "file",
+  label: "Choose a file",
+  icon: "document-outline",
+};
 const NOTHING: Readonly<Record<PictureWay, string>> = {
   library: "The selected pictures could not be opened.",
   camera: "Sigo may not use the camera. You can allow it in the system settings.",
   paste: "There is no picture to paste.",
+  file: "The selected files could not be opened.",
 };
 
 /** A limit, and what the person reads when a picture passes it. */
@@ -58,6 +65,8 @@ export function useMessagePictures({
   const [problem, setProblem] = useState("");
   const sheet = useSheet<PictureWay>();
   const picking = useRef(false);
+  const files = form === "original";
+  const ways = files ? [...WAYS, FILE] : WAYS;
 
   const room = () => count.max - tray.pictures.getState().length;
 
@@ -71,7 +80,8 @@ export function useMessagePictures({
       if (fits.length > room()) setProblem(count.problem);
       tray.add(fits.slice(0, room()));
     } catch {
-      if (!accessSignal?.aborted) setProblem("The picture could not be added. Try again.");
+      if (!accessSignal?.aborted)
+        setProblem(`The ${way === "file" ? "file" : "picture"} could not be added. Try again.`);
     } finally {
       picking.current = false;
     }
@@ -91,8 +101,8 @@ export function useMessagePictures({
     };
     if (Platform.OS === "ios") {
       ActionSheetIOS.showActionSheetWithOptions(
-        { options: [...WAYS.map(({ label }) => label), "Cancel"], cancelButtonIndex: WAYS.length },
-        (index) => choose(WAYS[index]?.value),
+        { options: [...ways.map(({ label }) => label), "Cancel"], cancelButtonIndex: ways.length },
+        (index) => choose(ways[index]?.value),
       );
       return;
     }
@@ -113,8 +123,8 @@ export function useMessagePictures({
     sheet: (
       <Sheet controller={sheet} testID="chat-attach-sheet">
         <ChoiceSheet
-          title="Add a picture"
-          options={WAYS}
+          title={files ? "Add a picture or file" : "Add a picture"}
+          options={ways}
           onSelect={sheet.confirm}
           testID="chat-attach"
         />

@@ -19,7 +19,12 @@ export const native = {
     const [, answer] = native.ask.mock.lastCall ?? [];
     act(() => answer?.(0));
   },
-  ask: vi.fn<(question: { readonly title?: string }, answer: (index: number) => void) => void>(),
+  ask: vi.fn<
+    (
+      question: { readonly title?: string; readonly options: readonly string[] },
+      answer: (index: number) => void,
+    ) => void
+  >(),
 };
 
 export function reactNativeMock() {

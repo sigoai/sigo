@@ -1,11 +1,19 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { IMAGE_TYPES } from "./lib/image-types.ts";
+
 // Images pasted, dropped or picked into the message field of a chat with an agent (decision 0090) or with a Bot
-// (decision 0237). Each one uploads at once to the destination that the composer names; the message goes out with what
+// (decision 0237), which takes other files the same way. Each one uploads at once to the destination that the composer names; the message goes out with what
 // the uploads returned.
 
 /** What the destination calls the saved image, for the message that takes it; or why it was not saved. */
-export type ImageUploadResult = { readonly savedAs: string } | ImageProblem;
+export type ImageUploadResult = SavedImage | ImageProblem;
+
+interface SavedImage {
+  readonly savedAs: string;
+  /** What its bytes are, from a destination that takes other files too and has read them. */
+  readonly isImage?: boolean;
+}
 
 export interface ImageProblem {
   readonly problem: string;
@@ -34,8 +42,8 @@ export interface ImageDestination {
   /** While it is false nothing uploads, and the images wait: their computer is offline. */
   readonly reachable: boolean;
   readonly limits: {
-    /** Media types; other files are left to the field. */
-    readonly types: readonly string[];
+    /** Media types; other files are left to the field. Without it, any file is taken. */
+    readonly types?: readonly string[];
     /** Bytes of one image. Without it, the destination alone decides. */
     readonly size?: ImageLimit;
     /** Images of one message. */
@@ -50,7 +58,7 @@ interface FieldImage {
 }
 type UnsavedImage = FieldImage & ImageProblem & { readonly state: "unsaved" };
 /** An image that is there. */
-export type UploadedImage = FieldImage & { readonly state: "saved"; readonly savedAs: string };
+export type UploadedImage = FieldImage & SavedImage & { readonly state: "saved" };
 export type ComposerImage =
   /** On its way, or waiting until the destination can be reached. */
   (FieldImage & { readonly state: "uploading" }) | UploadedImage | UnsavedImage;
@@ -67,6 +75,12 @@ interface Upload {
 /** The image as if it had just been added, for a destination that has lost it. */
 export function imageAnew({ file }: ComposerImage): ComposerImage {
   return { id: crypto.randomUUID(), file, state: "uploading" };
+}
+
+/** Whether it is shown as a picture. Its type comes from its name, until the destination says what is in it. */
+export function isImage(image: ComposerImage): boolean {
+  const known = image.state === "saved" ? image.isImage : undefined;
+  return known ?? IMAGE_TYPES.includes(image.file.type);
 }
 
 const isUploaded = (image: ComposerImage): image is UploadedImage => image.state === "saved";
@@ -137,7 +151,7 @@ export function useComposerImages(
     void started.end.then((end) => {
       if (uploads.current.get(id) === started) uploads.current.delete(id);
       if (typeof end === "string" || !owned.current.has(id)) return;
-      if ("savedAs" in end) return put({ ...image, state: "saved", savedAs: end.savedAs });
+      if ("savedAs" in end) return put({ ...image, ...end, state: "saved" });
       if (unsaved === "stays") return put({ ...image, ...end, state: "unsaved" });
       onProblem(end.problem);
       remove(id);
@@ -149,10 +163,10 @@ export function useComposerImages(
     setImages((current) => [...current, image]);
   }
 
-  /** Adds the images among `files` that the limits allow; returns whether there were any images. */
+  /** Adds those of `files` that the limits allow; returns whether there were any that the destination takes. */
   function add(files: readonly File[]): boolean {
     const { types, size, count } = limits;
-    const offered = files.filter((file) => types.includes(file.type));
+    const offered = types ? files.filter((file) => types.includes(file.type)) : files;
     const fits = (file: File) => !size || file.size <= size.max;
     const taken = unsaved === "stays" ? offered : offered.filter(fits);
     const room = count ? Math.max(0, count.max - owned.current.size) : taken.length;
@@ -204,7 +218,7 @@ export function useComposerImages(
   return {
     images,
     /** For a file picker. */
-    accept: limits.types.join(","),
+    accept: limits.types?.join(","),
     uploading: images.filter(({ state }) => state === "uploading").length,
     add,
     remove,

@@ -20,7 +20,7 @@ describe("MessageComposer", () => {
   test("ignores a blank draft; an image is enough, and what waits for one stays in the field", () => {
     const onSend = vi.fn((): "waits" => "waits");
     const onAdd = vi.fn((files: readonly File[]) => files.length > 0);
-    const images = { tray: null, some: false, waiting: false, accept: "image/png", onAdd };
+    const images = { tray: null, some: false, waiting: false, onAdd };
     const field = (over = {}) => (
       <MessageComposer name="Iris" onSend={onSend} images={{ ...images, ...over }} />
     );
@@ -30,7 +30,7 @@ describe("MessageComposer", () => {
     expect(onSend).not.toHaveBeenCalled();
     const file = new File(["x"], "a.png", { type: "image/png" });
     fireEvent.paste(input, { clipboardData: { files: [file] } });
-    expect(onAdd).toHaveBeenCalledExactlyOnceWith([file]);
+    expect(onAdd).toHaveBeenCalledExactlyOnceWith([file], false);
 
     rerender(field({ some: true }));
     fireEvent.click(screen.getByRole("button", { name: "Send" }));

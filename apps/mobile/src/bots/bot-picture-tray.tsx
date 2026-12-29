@@ -1,22 +1,30 @@
-// The pictures above the message field of a Bot (BotAttachments board, decision 0237): each with its own way out, and
-// one in trouble says why in its own place.
-import { cannotSeeImages, uploadingImages } from "@sigo/bots/contract";
+// The pictures and files above the message field of a Bot (BotAttachments board, decision 0237): each with its own way
+// out, and one in trouble says why in its own place.
+import {
+  attachmentSize,
+  cannotSeeImages,
+  cutAttachmentName,
+  uploadingAttachments,
+} from "@sigo/bots/contract";
 import type { BotActionTarget } from "@sigo/bots/headless";
 import { useBotSeesImages } from "@sigo/model-access/headless";
 import { useRef, type ReactNode } from "react";
 import { Image, Pressable, ScrollView, Text, View, type ScrollViewInstance } from "react-native";
 
-import type { TrayPicture } from "../picture-tray.ts";
+import { isImage, type TrayPicture } from "../picture-tray.ts";
 import { useElevations } from "../platform/theme/elevation.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Icon, Spinner } from "../ui/index.ts";
 
 /** Space before the first tile; one in trouble comes to rest there. */
 const EDGE = 14;
+/** As many characters as a file has room for. */
+const NAME = 20;
 
 export interface BotPictureTrayProps {
+  /** Pictures, and other files. */
   readonly items: readonly TrayPicture[];
-  /** While the computer is offline the pictures wait, and nothing about them can be tried again. */
+  /** While the computer is offline they wait, and nothing about them can be tried again. */
   readonly live: boolean;
   /** Send was pressed, and the message waits for its pictures. */
   readonly waiting: boolean;
@@ -38,9 +46,13 @@ export function BotPictureTray({
   onRetry,
 }: BotPictureTrayProps) {
   const row = useRef<ScrollViewInstance>(null);
-  const uploading = live ? items.filter(({ state }) => state === "uploading").length : 0;
+  const uploading = live ? items.filter(({ state }) => state === "uploading") : [];
+  const images = uploading.filter(isImage).length;
   const note =
-    (!waiting && problem) || (uploading > 0 ? uploadingImages(uploading, waiting) : problem);
+    (!waiting && problem) ||
+    (uploading.length > 0
+      ? uploadingAttachments({ images, files: uploading.length - images }, waiting)
+      : problem);
   if (items.length === 0 && !note) return null;
   return (
     <View testID="bot-picture-tray">
@@ -59,7 +71,7 @@ export function BotPictureTray({
             <TrayTile
               key={item.id}
               item={item}
-              name={item.picked.name || `Picture ${index + 1}`}
+              name={item.picked.name || `${isImage(item) ? "Picture" : "File"} ${index + 1}`}
               live={live}
               onRemove={() => onRemove(item.id)}
               onRetry={() => onRetry(item.id)}
@@ -77,11 +89,12 @@ export function BotPictureTray({
           {note}
         </Text>
       )}
-      {items.length > 0 && sight}
+      {items.some(isImage) && sight}
     </View>
   );
 }
 
+/** A picture is its thumbnail; a file is wider, with its name and size. */
 function TrayTile({
   item,
   name,
@@ -103,35 +116,66 @@ function TrayTile({
   // It is tried again by itself when the computer is back.
   const trouble = item.state === "unsaved" && (live || !item.again) ? item : undefined;
   const busy = live && item.state === "uploading";
+  const picture = isImage(item);
+  const faint = busy || trouble ? "opacity-40" : "";
+  const label = busy ? `Uploading ${name}` : name;
+  const { size } = item.picked;
   return (
     <View
       testID="bot-picture-tile"
       onLayout={trouble && (({ nativeEvent }) => onTrouble(nativeEvent.layout.x))}
-      className={`h-[72px] flex-row items-center rounded-[16px] ${trouble ? "w-[250px] bg-fill-regular" : "w-[72px]"}`}
+      className={`h-[72px] flex-row items-center rounded-[16px] ${trouble || !picture ? "w-[250px] bg-fill-regular" : "w-[72px]"}`}
     >
-      <View className="size-[72px] overflow-hidden rounded-[16px] bg-surface-ground">
-        <Image
-          accessible
-          accessibilityRole="image"
-          accessibilityLabel={busy ? `Uploading ${name}` : name}
-          source={{ uri: item.picked.uri }}
-          // Android would keep a photo of many megapixels in memory for this.
-          resizeMethod="resize"
-          className={`size-full ${busy || trouble ? "opacity-40" : ""}`}
-        />
-        <View
-          pointerEvents="none"
-          className="border-hairline absolute inset-0 rounded-[16px] border-line"
-        />
-        {busy && (
-          <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
-            <Spinner />
+      {picture ? (
+        <View className="size-[72px] overflow-hidden rounded-[16px] bg-surface-ground">
+          <Image
+            accessible
+            accessibilityRole="image"
+            accessibilityLabel={label}
+            source={{ uri: item.picked.uri }}
+            // Android would keep a photo of many megapixels in memory for this.
+            resizeMethod="resize"
+            className={`size-full ${faint}`}
+          />
+          <View
+            pointerEvents="none"
+            className="border-hairline absolute inset-0 rounded-[16px] border-line"
+          />
+          {busy && <Busy />}
+        </View>
+      ) : (
+        <View className="w-[52px] items-center justify-center self-stretch">
+          <View className={faint}>
+            <Icon accessible={false} name="document-outline" size={20} color={colors.fgMuted} />
           </View>
-        )}
-      </View>
+          {busy && <Busy />}
+        </View>
+      )}
+      {!picture && !trouble && (
+        <View
+          accessible
+          accessibilityLabel={size === undefined ? label : `${label}, ${attachmentSize(size)}`}
+          className="min-w-0 flex-1 justify-center pr-[32px]"
+        >
+          <Text numberOfLines={1} className="text-callout text-fg">
+            {cutAttachmentName(name, NAME)}
+          </Text>
+          {size !== undefined && (
+            <Text numberOfLines={1} className="text-label text-fg-muted">
+              {attachmentSize(size)}
+            </Text>
+          )}
+        </View>
+      )}
       {trouble && (
-        <View className="min-w-0 flex-1 items-start justify-center pl-[12px] pr-[32px]">
-          <Text accessibilityLiveRegion="polite" className="text-label text-fg">
+        <View
+          className={`min-w-0 flex-1 items-start justify-center pr-[32px] ${picture ? "pl-[12px]" : ""}`}
+        >
+          <Text
+            accessibilityLabel={picture ? undefined : `${name}. ${trouble.problem}`}
+            accessibilityLiveRegion="polite"
+            className="text-label text-fg"
+          >
             {trouble.problem}
           </Text>
           {trouble.again && (
@@ -157,6 +201,14 @@ function TrayTile({
           <Icon accessible={false} name="close" size={12} color={colors.fg} />
         </View>
       </Pressable>
+    </View>
+  );
+}
+
+function Busy() {
+  return (
+    <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
+      <Spinner />
     </View>
   );
 }

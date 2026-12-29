@@ -37,7 +37,11 @@ export interface AttachmentToUpload {
 
 /** The ID of the Attachment, for the message that takes it; or what stands beside it. */
 export type AttachmentUploadResult =
-  | { readonly savedAs: string }
+  | {
+      readonly savedAs: string;
+      /** Of its bytes, which the computer has read. It can be a file with the name of a picture. */
+      readonly isImage: boolean;
+    }
   | { readonly problem: string; readonly again: boolean };
 
 export interface AttachmentUploads {
@@ -80,7 +84,7 @@ export function attachmentUploads(
     const request = { botId, conversationId, operationId, name, data };
     const attachment = await putBotAttachment(rpc, request, cut.signal);
     if (signal.reason === "taken_out") discard(attachment.id);
-    return { savedAs: attachment.id };
+    return { savedAs: attachment.id, isImage: attachment.kind.type === "image" };
   }
 
   return {

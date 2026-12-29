@@ -335,14 +335,20 @@ function StopButton({ onPress }: { readonly onPress: () => void }) {
 }
 
 /** The plus before the text. */
-export function ChatFieldAttach({ onPress }: { readonly onPress: () => void }) {
+export function ChatFieldAttach({
+  label = "Add a picture",
+  onPress,
+}: {
+  readonly label?: string;
+  readonly onPress: () => void;
+}) {
   const colors = useThemeColors();
   const { field: row } = useChatLook();
   return (
     <Pressable
       testID="chat-field-attach"
       accessibilityRole="button"
-      accessibilityLabel="Add a picture"
+      accessibilityLabel={label}
       onPress={onPress}
       className="items-center justify-center active:opacity-70"
       style={{ width: row, height: row }}

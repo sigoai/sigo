@@ -183,8 +183,8 @@ export {
   type ConnectorDecisionPayload,
 } from "./contract/tasks.ts";
 export {
+  ATTACHMENTS_NOT_WITH_AN_ANSWER,
   ATTACHMENT_OVER_SIZE,
-  IMAGES_NOT_WITH_AN_ANSWER,
   TOO_MANY_ATTACHMENTS,
   attachmentParts,
   attachmentSize,
@@ -199,7 +199,7 @@ export {
   pictureFact,
   pictureSize,
   skippedAttachmentLines,
-  uploadingImages,
+  uploadingAttachments,
   type BotPicture,
   type PictureSize,
   type SkippedAttachmentLine,

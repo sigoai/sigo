@@ -129,6 +129,9 @@ vi.mock("expo-image-manipulator", () => ({
   ImageManipulator: { manipulate: vi.fn() },
   SaveFormat: { JPEG: "jpeg" },
 }));
+vi.mock("expo-document-picker", () => ({
+  getDocumentAsync: vi.fn(async () => ({ canceled: true, assets: null })),
+}));
 vi.mock("expo-image-picker", () => ({
   launchCameraAsync: vi.fn(async () => ({ canceled: true, assets: null })),
   launchImageLibraryAsync: vi.fn(async () => ({ canceled: true, assets: null })),
