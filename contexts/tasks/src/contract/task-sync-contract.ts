@@ -17,6 +17,7 @@ import {
   taskBulkUpdateResultSchema,
   undoTaskBulkInputSchema,
 } from "./task-bulk.ts";
+import { GET_TASK_CONTEXT_QUERY, taskContextSchema } from "./task-context.ts";
 import {
   UNDO_TASK_DISPOSITION_MUTATION,
   UPDATE_MANY_TASKS_MUTATION,
@@ -136,6 +137,7 @@ const taskViewLifecycle = { input: taskViewIdInputSchema, attribution, result: z
 
 /** Task rows and mutations in the Workspace sync contract. */
 export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
+  queries: { [GET_TASK_CONTEXT_QUERY]: taskContextSchema.nullable() },
   collections: {
     [TASKS_COLLECTION]: taskRowSchema,
     [TASK_STATUSES_COLLECTION]: taskStatusRowSchema,

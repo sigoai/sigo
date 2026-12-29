@@ -1,0 +1,39 @@
+import { Linking, Platform, Text, View } from "react-native";
+
+import { Button } from "../ui/index.ts";
+
+const storeUrl =
+  Platform.OS === "ios"
+    ? "https://apps.apple.com/app/id6845472106"
+    : "https://play.google.com/store/apps/details?id=sh.sigo.app";
+
+export function TaskOpenError({
+  updateRequired,
+  retry,
+}: {
+  updateRequired: boolean;
+  retry: () => void;
+}) {
+  return (
+    <View className="mt-4 gap-3">
+      <Text accessibilityRole="alert" className="text-body text-fg">
+        {updateRequired
+          ? "Update Sigo to open this Task"
+          : "Could not open this Task. Check your connection and try again."}
+      </Text>
+      {updateRequired ? (
+        <Button
+          testID="task-update"
+          variant="secondary"
+          onPress={() => void Linking.openURL(storeUrl)}
+        >
+          Update Sigo
+        </Button>
+      ) : (
+        <Button variant="secondary" onPress={retry}>
+          Try again
+        </Button>
+      )}
+    </View>
+  );
+}

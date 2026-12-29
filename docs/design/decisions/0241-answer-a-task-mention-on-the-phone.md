@@ -13,4 +13,6 @@ A tap opens the named Task. The first frame shows the sender, key and whole sent
 
 The reply appears at once with Sending in place of the time. A refusal puts the words back in the field with a reason. If the Task cannot be read, the sentence stays and the person can try again. Only a fresh answer shown on screen counts as read.
 
+When the phone needs an update, the sentence stays. The page says `Update Sigo to open this Task` and the button opens the store. A reply stays in its field for the person to send after updating.
+
 The page answers one question at a time (P1). A notification answers nothing itself. One HTTP read supplies the page (P3). The Tasks tab still awaits a list.

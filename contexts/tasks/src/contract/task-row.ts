@@ -16,6 +16,13 @@ export const taskDescriptionSourceSchema: z.ZodEnum<{ client: "client"; markdown
   z.enum(["client", "markdown"]);
 export type TaskDescriptionSource = z.infer<typeof taskDescriptionSourceSchema>;
 
+const assigneeRowSchema: typeof taskAssigneeSchema = z
+  .discriminatedUnion("kind", [
+    taskAssigneeSchema.unwrap().options[0].strip(),
+    taskAssigneeSchema.unwrap().options[1].strip(),
+  ])
+  .nullable();
+
 export const taskRowSchema: z.ZodObject<{
   id: z.ZodString;
   number: z.ZodNullable<z.ZodNumber>;
@@ -45,7 +52,7 @@ export const taskRowSchema: z.ZodObject<{
   title: z.string(),
   statusId: taskStatusIdSchema,
   priority: taskPrioritySchema,
-  assignee: taskAssigneeSchema,
+  assignee: assigneeRowSchema,
   work: taskWorkSchema.optional(),
   dueDate: taskDueDateSchema.nullable(),
   descriptionMarkdown: z.string(),

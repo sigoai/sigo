@@ -2,17 +2,27 @@ import { z } from "zod";
 
 const taskIdSchema = z.string().min(1).max(64);
 const accountIdSchema = z.string().min(1).max(128);
-const taskSubject: z.ZodObject<{ kind: z.ZodLiteral<"task">; id: z.ZodString }, z.core.$strict> =
-  z.strictObject({ kind: z.literal("task"), id: taskIdSchema });
-const documentSubject: z.ZodObject<
-  { kind: z.ZodLiteral<"document">; id: z.ZodString },
-  z.core.$strict
-> = z.strictObject({ kind: z.literal("document"), id: taskIdSchema });
+const taskSubject: z.ZodObject<{ kind: z.ZodLiteral<"task">; id: z.ZodString }> = z.object({
+  kind: z.literal("task"),
+  id: taskIdSchema,
+});
+const documentSubject: z.ZodObject<{ kind: z.ZodLiteral<"document">; id: z.ZodString }> = z.object({
+  kind: z.literal("document"),
+  id: taskIdSchema,
+});
 export const commentSubjectSchema: z.ZodDiscriminatedUnion<
   [typeof taskSubject, typeof documentSubject],
   "kind"
 > = z.discriminatedUnion("kind", [taskSubject, documentSubject]);
 export type CommentSubject = z.infer<typeof commentSubjectSchema>;
+
+// Replies and synced rows can gain fields. Writes still reject unknown keys.
+const taskSubjectInput = taskSubject.strict();
+const documentSubjectInput = documentSubject.strict();
+export const commentSubjectInputSchema: typeof commentSubjectSchema = z.discriminatedUnion("kind", [
+  taskSubjectInput,
+  documentSubjectInput,
+]);
 
 // Comments (ADR-0123). A thread belongs to a subject and holds its resolution; a comment belongs to
 // a thread. There is one level, so a reply to a reply cannot be written down.
@@ -36,7 +46,7 @@ const startThreadInputSchema: z.ZodObject<
   z.core.$strict
 > = z.strictObject({
   id: commentIdSchema,
-  subject: taskSubject,
+  subject: taskSubjectInput,
   body: commentBodySchema,
 });
 
@@ -81,7 +91,7 @@ const documentStartSchema: z.ZodObject<
   z.core.$strict
 > = z.strictObject({
   id: commentIdSchema,
-  subject: documentSubject,
+  subject: documentSubjectInput,
   body: commentBodySchema,
   anchor: documentCommentAnchorSchema,
 });
