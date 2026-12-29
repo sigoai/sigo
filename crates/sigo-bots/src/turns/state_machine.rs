@@ -553,16 +553,9 @@ impl TurnEngine {
                 return;
             }
 
-            // Sigo ends. A turn that no message started stays as after a crash, and the next start runs
-            // it again. So does an Outside turn, which can only read or propose.
-            let runs_again = matches!(
-                initial_turn.kind.as_str(),
-                WAKE_TURN_KIND | JUDGE_TURN_KIND | "routine"
-            ) || kind.is_outside();
             if !rejected_tool
                 && turn_token.is_cancelled()
-                && runs_again
-                && !matches!(step_outcome, ProviderStepOutcome::Completed { .. })
+                && resumes_after_shutdown(&initial_turn, kind, &step_outcome)
             {
                 self.release_active_turn_for_park(&bot_id, &turn_id).await;
                 return;
@@ -1074,6 +1067,20 @@ impl From<TurnContextError> for ProviderFailure {
             other => local_failure("model_error", other.to_string()),
         }
     }
+}
+
+/// An interrupted unattended turn resumes on startup. Outside turns can also resume
+/// because they can only read or propose.
+fn resumes_after_shutdown(
+    turn: &TurnRecord,
+    kind: crate::ConversationKind,
+    outcome: &ProviderStepOutcome,
+) -> bool {
+    let retryable = matches!(
+        turn.kind.as_str(),
+        WAKE_TURN_KIND | JUDGE_TURN_KIND | "routine"
+    ) || kind.is_outside();
+    retryable && !matches!(outcome, ProviderStepOutcome::Completed { .. })
 }
 
 fn local_failure(code: &str, summary: String) -> ProviderFailure {
