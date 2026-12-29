@@ -29,7 +29,7 @@ pub(super) fn png(width: u32, height: u32) -> Vec<u8> {
 }
 
 /// The status and the domain code of a refused call.
-fn refusal<T: std::fmt::Debug>(result: Result<T, RpcError>) -> String {
+pub(super) fn refusal<T: std::fmt::Debug>(result: Result<T, RpcError>) -> String {
     match result.unwrap_err() {
         RpcError::Status { domain_code, .. } => domain_code,
         other => panic!("{other:?}"),
@@ -164,7 +164,7 @@ impl Runtime {
     }
 
     /// Until the Bot has answered `turns` messages.
-    async fn answered(&self, bot: &str, turns: usize) {
+    pub(super) async fn answered(&self, bot: &str, turns: usize) {
         let answers = async || {
             let items = self.bot(bot).await.items.into_iter();
             items
@@ -373,11 +373,6 @@ async fn the_next_turn_still_reads_that_the_image_came() {
         message["role"] == "user" && text.starts_with("Look\n") && text.contains(&id)
     });
     assert!(first.is_some(), "{messages:?}");
-
-    // The bytes do not move yet, so the bundle promises none.
-    runtime.answered(&bot, 2).await;
-    let bundle = carried::open_bundle(&runtime.check_migration(&bot).await).to_string();
-    assert!(bundle.contains("Look") && !bundle.contains(&id));
     setup.end(runtime).await;
 }
 

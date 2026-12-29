@@ -2,7 +2,7 @@ use super::migration::{
     BotCoreMigrationData, ContextMigrationData, SkillsMigrationBinding, SkillsMigrationBundle,
 };
 use super::moved_work::write_moved_rows;
-use crate::earlier_tasks::{self, SnapshotWork};
+use crate::attachments::BytesHere;
 use crate::presets::{DEFAULT_AUTONOMY_LEVEL, count_memory_notes};
 use crate::store::query_bot_by_id;
 use crate::turn_machine::CONNECTOR_CARD_KIND;
@@ -114,6 +114,7 @@ pub(super) fn import_bot_core_tx(
             .unwrap_or("this computer")
     };
 
+    let bytes_here = BytesHere::read(tx, bot_id)?;
     tx.execute(
         "DELETE FROM task_tasks WHERE assignee_bot = ?1",
         params![bot_id.as_str()],
@@ -141,13 +142,6 @@ pub(super) fn import_bot_core_tx(
         .unwrap_or(1);
     let guardrails = b.get("guardrails").cloned().unwrap_or_else(|| json!([]));
     let autonomy_level = json_str(b, "autonomyLevel", DEFAULT_AUTONOMY_LEVEL);
-    let (autonomy_level, guardrails) = match core.work {
-        Some(_) => (autonomy_level, guardrails),
-        None => (
-            earlier_tasks::autonomy_level(autonomy_level),
-            earlier_tasks::without_time_limit(&guardrails),
-        ),
-    };
     let last_activity_at = json_i64(b, "lastActivityAt", timestamp).max(timestamp);
 
     tx.execute(
@@ -199,7 +193,7 @@ pub(super) fn import_bot_core_tx(
             [owner, bot_id.as_str()],
         )?;
     }
-    let max_seq = import_bot_history(tx, bot_id, core, timestamp)?;
+    let max_seq = import_bot_history(tx, bot_id, core, &bytes_here, timestamp)?;
 
     // Append migration activity receipt item matching TS `bot-service-migration.ts`.
     let migration_line = format!("Migrated from {source_env_name} to {dest_label}");
@@ -273,6 +267,7 @@ fn import_bot_history(
     tx: &Connection,
     bot_id: &BotId,
     core: &BotCoreMigrationData,
+    bytes_here: &BytesHere,
     timestamp: i64,
 ) -> Result<i64, StoreError> {
     let b = &core.bot;
@@ -286,7 +281,7 @@ fn import_bot_history(
         insert_history_item(tx, bot_id, &owner, item, timestamp)?;
     }
 
-    for outside in core.outside_conversations.iter().flatten() {
+    for outside in &core.outside_conversations {
         let last_seq = outside
             .items
             .iter()
@@ -322,7 +317,7 @@ fn import_bot_history(
         )?;
     }
 
-    for history in core.routine_hits.iter().flatten() {
+    for history in &core.routine_hits {
         let Some(thread) = &history.conversation else {
             continue;
         };
@@ -416,25 +411,11 @@ fn import_bot_history(
         )?;
     }
 
-    match &core.work {
-        Some(work) => write_moved_rows(tx, bot_id, work, timestamp)?,
-        None => earlier_tasks::import(
-            tx,
-            bot_id,
-            &SnapshotWork {
-                tasks: &core.tasks,
-                answers: &core.delegated_answers,
-                results: &core.proofs,
-            },
-            timestamp,
-        )?,
+    for attachment in &core.attachments {
+        attachment.restore(tx, bot_id, bytes_here)?;
     }
-
-    let context = core
-        .context
-        .clone()
-        .unwrap_or_else(ContextMigrationData::unknown);
-    insert_context(tx, bot_id, &owner, &context, max_seq, timestamp)?;
+    write_moved_rows(tx, bot_id, &core.work, timestamp)?;
+    insert_context(tx, bot_id, &owner, &core.context, max_seq, timestamp)?;
     Ok(max_seq)
 }
 

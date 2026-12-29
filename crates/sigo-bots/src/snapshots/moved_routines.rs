@@ -88,7 +88,7 @@ pub(super) fn unsigned_origin(
     else {
         return false;
     };
-    bundle.core.routine_hits.iter().flatten().any(|history| {
+    bundle.core.routine_hits.iter().any(|history| {
         let Some(thread) = &history.conversation else {
             return false;
         };
@@ -108,9 +108,7 @@ pub(super) fn validate(
     bot: &BotId,
     ids: &mut HashSet<ConversationId>,
 ) -> Result<(), MigrationError> {
-    let Some(histories) = &bundle.core.routine_hits else {
-        return Ok(());
-    };
+    let histories = &bundle.core.routine_hits;
     let cards: HashMap<_, _> = bundle
         .core
         .decision_cards
@@ -201,7 +199,6 @@ pub(super) fn validate(
     let other_items = core.items.iter().chain(
         core.outside_conversations
             .iter()
-            .flatten()
             .flat_map(|outside| &outside.items),
     );
     if other_items.chain(&core.decision_cards).any(|entry| {

@@ -25,7 +25,7 @@ fn holding(update: i64, field: &str, content: Value) -> Value {
 }
 
 /// A photo as Telegram describes it: the same one in several sizes, whose ids end with their width.
-fn photo(update: i64, id: &str) -> Value {
+pub(super) fn photo(update: i64, id: &str) -> Value {
     let size = |width: i64| {
         json!({"file_id": format!("{id}_{width}"), "file_unique_id": "u", "file_size": 900,
             "width": width, "height": width * 3 / 4})
