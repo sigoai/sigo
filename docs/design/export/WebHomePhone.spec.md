@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| store=ios / android | web | not-started | 0 |
+| store=ios / android | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render WebHomePhone` into `docs/design/export/WebHomePhone/`, 2×, not committed):
 

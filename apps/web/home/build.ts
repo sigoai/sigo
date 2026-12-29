@@ -1,0 +1,43 @@
+import { cp, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+
+import { build } from "vite";
+
+export async function buildHome(out: string, shell: string) {
+  const head = /<head>([\s\S]*?)<\/head>/.exec(shell)?.[1];
+  const body = /<body>([\s\S]*?)<\/body>/.exec(shell)?.[1];
+  if (!head || !body)
+    throw new Error("Check the prerendered SPA shell before publishing the home page.");
+  const dir = join(out, "home");
+  await build({
+    configFile: false,
+    publicDir: false,
+    build: {
+      outDir: dir,
+      lib: { entry: resolve("home/entry.ts"), formats: ["es"], fileName: () => "entry.js" },
+    },
+  });
+  await cp("home/images", dir, { recursive: true });
+  const fonts = [
+    "inter-latin-wght-normal.woff2",
+    "jetbrains-mono-latin-wght-normal.woff2",
+    "Inter-OFL.txt",
+    "JetBrainsMono-OFL.txt",
+  ];
+  for (const font of fonts) await cp(join("../../tooling/design/fonts", font), join(dir, font));
+  const tokens = await readFile("../../docs/design/sigo-desk.css", "utf8");
+  const styles = await readFile("home/home.css", "utf8");
+  await writeFile(
+    join(dir, "home.css"),
+    tokens
+      .replace(".sd-dark {", ".wh, .sd-dark {")
+      .replace(".sd-light {", "@media(prefers-color-scheme:light){.wh {") +
+      "}\n" +
+      styles,
+  );
+  const home = await readFile("home/home.html", "utf8");
+  return home.replace(
+    "<!-- workbench -->",
+    () => `<template id="app-head">${head}</template><template id="app-body">${body}</template>`,
+  );
+}

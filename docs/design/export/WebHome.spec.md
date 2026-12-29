@@ -24,7 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| visitor=mac / other | web | not-started | 0 |
+| visitor=mac / other | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render WebHome` into `docs/design/export/WebHome/`, 2×, not committed):
 

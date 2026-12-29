@@ -15218,8 +15218,11 @@
         "visitor": "mac|other"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "route": "/"
+      },
+      "fixture": "e2e:tooling/tests/web-home.spec.ts#Official home by visitor",
+      "status": "implemented"
     },
     {
       "board": "WebHomePhone",
@@ -15227,8 +15230,11 @@
         "store": "ios|android"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "route": "/"
+      },
+      "fixture": "e2e:tooling/tests/web-home.spec.ts#Official home by visitor",
+      "status": "implemented"
     },
     {
       "board": "BrandField",

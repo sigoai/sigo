@@ -19,6 +19,7 @@
     "vite.terminal-engine.config.ts",
     "vitest.config.ts",
     "vitest.browser.config.ts",
-    "shell-csp-plugin.ts"
+    "shell-csp-plugin.ts",
+    "home/*.ts"
   ]
 }
