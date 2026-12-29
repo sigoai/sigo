@@ -15,20 +15,23 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- What Bots think with, by computer: the same words and order as DeskModels. A provider that works is its name and who uses it. One that does not says what happened and who it stops, with the button that fixes it, and comes first -->
-<main class="{{themeClass}}" aria-label="Models" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; font-size: 17px; line-height: 22px; -webkit-font-smoothing: antialiased">
-  <header aria-label="Navigation" style="position: absolute; left: 0; right: 0; top: 54px; z-index: 2; height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 16px">
-    <button type="button" aria-label="Back to Settings" style="width: 44px; height: 44px; flex: none; box-sizing: border-box; display: grid; place-items: center; padding: 0; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg)"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg></button>
-    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center"><h1 style="margin: 0; font-size: 17px; line-height: 22px; font-weight: 600">Models</h1><span style="font-size: 13px; line-height: 16px; color: var(--fg-muted)">Settings</span></span>
-    <span style="width: 44px; flex: none"></span>
-  </header>
+<!-- What Bots think with, by computer: the same words and order as DeskModels. A provider that works is its name and who uses it. One that does not says what happened and who it stops, with the button that fixes it, and comes first. A page of the Settings sheet; bare = only the list, for IOSSettings -->
+<div class="{{themeClass}}" style="{{s.root}}">
+  <sc-if value="{{framed}}" hint-placeholder-val="{{ true }}"><div aria-hidden="true" style="position: absolute; inset: 0; z-index: 0"><dc-import name="PhoneTerminals" theme="{{theme}}" platform="ios" state="open" hint-size="390px,844px"></dc-import></div><div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div></sc-if>
+  <section aria-label="Models" style="{{s.sheet}}">
+  <sc-if value="{{framed}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="position: absolute; left: 50%; top: 6px; width: 36px; height: 5px; margin-left: -18px; border-radius: 999px; background: var(--fill-key-active)"></span>
+  <header style="display: flex; align-items: center; gap: 12px; padding: 18px 16px 10px">
+    <button type="button" aria-label="Back to Settings" style="{{s.round}} color: var(--fg)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"></path></svg></button>
+    <h2 style="flex: 1; margin: 0; font-size: 22px; line-height: 28px; font-weight: 700">Models</h2>
+    <button type="button" aria-label="Close" style="{{s.round}} color: var(--fg-muted)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+  </header></sc-if>
 
   <sc-if value="{{hasList}}" hint-placeholder-val="{{ true }}">
-    <div style="position: absolute; left: 0; right: 0; top: 106px; padding: 0 16px">
+    <div style="padding: 0 16px">
       <sc-for list="{{computers}}" as="c" hint-placeholder-count="3">
         <section aria-label="{{c.name}}">
-          <h2 style="margin: 0; padding: 20px 4px 8px; font-size: 15px; line-height: 20px; font-weight: 600; color: var(--fg-muted)">{{c.name}}</h2>
-          <div style="overflow: hidden; border-radius: 26px; background: var(--surface-card)">
+          <h2 style="margin: 0; {{c.label}}">{{c.name}}</h2>
+          <div style="overflow: hidden; border-radius: {{s.radius}}; background: {{s.card}}">
             <sc-for list="{{c.rows}}" as="r" hint-placeholder-count="2">
               <div style="display: flex; align-items: flex-start; gap: 14px; padding-left: 16px">
                 <span style="padding-top: 21px; display: flex; {{r.tone}}"><sc-if value="{{r.who}}" hint-placeholder-val="{{ false }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="ios" who="{{r.who}}" size="24" hint-size="24px,24px"></dc-import></sc-if><sc-if value="{{r.d}}" hint-placeholder-val="{{ true }}"><svg width="24" height="24" viewBox="{{r.vb}}" fill="currentColor" aria-hidden="true" style="flex: none"><path fill-rule="evenodd" d="{{r.d}}"></path></svg></sc-if></span>
@@ -44,29 +47,32 @@ body{margin:0}
         </section>
       </sc-for>
     </div>
-    <div style="position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; padding: 40px 20px 34px; background: linear-gradient(transparent, var(--surface-grouped) 40px)"><button type="button" style="{{opaque}}">Add provider</button></div>
+    <div style="padding: 16px 16px 0"><button type="button" style="{{second}}">Add provider</button></div>
   </sc-if>
 
   <sc-if value="{{loading}}" hint-placeholder-val="{{ false }}">
-    <div role="status" aria-label="Loading" style="position: absolute; left: 16px; right: 16px; top: 154px; overflow: hidden; border-radius: 26px; background: var(--surface-card)">
+    <div role="status" aria-label="Loading" style="margin: 4px 16px 0; overflow: hidden; border-radius: {{s.radius}}; background: {{s.card}}">
       <sc-for list="{{bars}}" as="b" hint-placeholder-count="3"><div style="height: 66px; display: flex; align-items: center; gap: 14px; padding: 0 16px"><span style="width: 24px; height: 24px; border-radius: 999px; background: var(--fill-regular)"></span><span style="display: flex; flex-direction: column; gap: 9px"><span style="{{b.a}}"></span><span style="{{b.b}}"></span></span></div></sc-for>
     </div>
   </sc-if>
 
   <sc-if value="{{message}}" hint-placeholder-val="{{ false }}">
-    <div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 0 20px 34px">
-      <h2 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: 700; text-wrap: balance">{{message.title}}</h2>
-      <p style="margin: 8px 0 0; color: var(--fg-muted); text-wrap: pretty">{{message.text}}</p>
-      <button type="button" style="{{filled}} margin-top: 24px;">{{message.action}}</button>
+    <div style="padding: 12px 20px 0">
+      <h2 style="margin: 0; font-size: 17px; line-height: 22px; font-weight: 600; text-wrap: balance">{{message.title}}</h2>
+      <p style="margin: 4px 0 0; font-size: 15px; line-height: 20px; color: var(--fg-muted); text-wrap: pretty">{{message.text}}</p>
+      <button type="button" style="{{filled}} margin-top: 16px;">{{message.action}}</button>
     </div>
   </sc-if>
-</main>
+  </section>
+</div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["connected","empty","attention","loading","slow","error"],"default":"connected"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["connected","empty","attention","loading","slow","error"],"default":"connected"},"platform":{"editor":null},"bare":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const view = this.props.view ?? 'connected';
+    // bare = inside IOSSettings, which has the frame and the font
+    const bare = String(this.props.bare ?? 'false') === 'true', ios = (this.props.platform ?? 'ios') === 'ios';
     // Rule T8: 50pt capsules; one is filled, the second is fill-strong, the rest is plain text
     const big = 'width: 100%; min-height: 50px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-weight: 600;';
     const filled = big + ' background: var(--fill-primary); color: var(--fg-on-primary);';
@@ -88,11 +94,16 @@ class Component extends DCLogic {
       { name: 'Cloud computer', bare: '', rows: rows([ok(M.deepseek, 'DeepSeek', 'Used by Iris')]) },
       { name: 'vps-tokyo', bare: 'Offline', rows: [] }
     ];
+    computers.forEach((c, i) => { c.label = 'padding: ' + (i ? 22 : 8) + 'px 4px 8px; font-size: ' + (ios ? 15 : 14) + 'px; line-height: 20px; font-weight: ' + (ios ? 600 : 500) + '; color: var(--fg-muted);'; });
     const bar = (w, h, tone) => 'width: ' + w + 'px; height: ' + h + 'px; border-radius: 999px; background: var(' + tone + ');';
     return {
-      theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', filled, computers, hasList: view === 'connected' || attention, loading: view === 'loading' || view === 'slow',
-      // It floats over the list, so the fill has the page color under it
-      opaque: big + ' background: linear-gradient(var(--fill-strong), var(--fill-strong)), var(--surface-grouped); color: var(--fg);',
+      theme, themeClass: bare ? '' : theme === 'light' ? 'si-light' : 'si-dark', framed: !bare, filled, second, computers, hasList: view === 'connected' || attention, loading: view === 'loading' || view === 'slow',
+      s: {
+        root: bare ? '' : "position: relative; width: 390px; height: 844px; overflow: hidden; color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; font-size: 17px; line-height: 22px; -webkit-font-smoothing: antialiased;",
+        // The sheet of IOSSettings
+        sheet: bare ? '' : 'position: absolute; left: 0; right: 0; bottom: 0; box-sizing: border-box; min-height: 458px; max-height: 782px; padding-bottom: 34px; overflow: hidden; border-radius: 38px 38px 0 0; background: var(--surface-modal);',
+        round: 'width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: var(--fill-strong);', radius: (ios ? 26 : 24) + 'px', card: ios ? 'var(--fill-faint)' : 'var(--surface-card)'
+      },
       bars: [96, 132, 84].map((w) => ({ a: bar(w, 12, '--fill-strong'), b: bar(w + 48, 10, '--fill-regular') })),
       message: { empty: { title: 'Your Bots have nothing to think with yet', text: 'Use a plan you already pay for, or paste a key.', action: 'Add provider' },
         slow: { title: 'Still waiting for MacBook Pro', text: 'Models are kept on your computers, so Sigo has to ask it.', action: 'Try again' },

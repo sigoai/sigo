@@ -4259,7 +4259,7 @@
       "board": "IOSSettings",
       "state": {
         "platform": "ios",
-        "state": "open|notifications|notificationsOff|account"
+        "state": "open|account|plan|devices|notifications|notificationsOff|appearance|keyboard|models"
       },
       "platform": "ios",
       "target": {
@@ -4282,7 +4282,7 @@
       "board": "IOSSettings",
       "state": {
         "platform": "android",
-        "state": "open|account|notifications|notificationsOff"
+        "state": "open|account|plan|devices|notifications|notificationsOff|appearance|keyboard|models"
       },
       "platform": "android",
       "target": {
@@ -14009,7 +14009,7 @@
     {
       "board": "IOSPaywall",
       "state": {
-        "state": "buying|failed|nothingToRestore|noPrices|bought|restored|onPlan"
+        "state": "buying|failed|nothingToRestore|noPrices|bought|restored"
       },
       "platform": "ios",
       "target": {},
@@ -17304,7 +17304,7 @@
     {
       "board": "IPadSplit",
       "state": {
-        "state": "agent|keyboard|terminal|whole|changes|bots|tasks|calm|offline|spaces|compose|search"
+        "state": "agent|keyboard|terminal|whole|changes|bots|tasks|calm|offline|spaces|compose|search|settings|settingsAccount|settingsPlan|settingsModels"
       },
       "platform": "ipad",
       "target": {
@@ -17324,7 +17324,7 @@
     {
       "board": "IPadPortrait",
       "state": {
-        "state": "agent|keyboard|terminal|whole|changes|bots|tasks|calm|offline|spaces|compose|search"
+        "state": "agent|keyboard|terminal|whole|changes|bots|tasks|calm|offline|spaces|compose|search|settings"
       },
       "platform": "ipad",
       "target": {
@@ -17335,7 +17335,7 @@
     {
       "board": "DuoClosed",
       "state": {
-        "state": "terminals|question|terminal|bots|tasks|compose"
+        "state": "terminals|question|terminal|bots|tasks|compose|settings"
       },
       "platform": "ios",
       "target": {},
@@ -17344,7 +17344,7 @@
     {
       "board": "DuoOpen",
       "state": {
-        "state": "question|book|terminal|whole|bots|tasks|calm|spaces|compose"
+        "state": "question|book|terminal|whole|bots|tasks|calm|spaces|compose|settings"
       },
       "platform": "ios",
       "target": {},

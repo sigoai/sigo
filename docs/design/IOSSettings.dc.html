@@ -16,103 +16,170 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- Settings, a sheet from the gear at the foot of the Space sheet (decision 0234). The words and the order are those of Desktop Settings; what Desktop has only for a computer is not here. Computers are in the Space sheet, so they are not listed again. How notifications look on the lock screen belongs to the phone's own settings -->
-<div class="{{themeClass}}" style="{{page}}">
+<!-- Settings, a sheet from the gear at the foot of the Space sheet (decision 0234). The pages, their words and their icons are those of Desktop Settings; what Desktop has only for a computer is not here. Computers are in the Space sheet and Connectors in the settings of a Bot, so neither is listed again.
+     On a wide screen it is the window of Desktop: the pages at the left, the open one beside them. On iPhone Duo the line between the two is the fold. How notifications look on the lock screen belongs to the phone's own settings -->
+<div class="{{themeClass}}" style="{{s.root}}">
+  <sc-if value="{{behind}}" hint-placeholder-val="{{ true }}"><div aria-hidden="true" style="position: absolute; inset: 0; z-index: 0"><dc-import name="PhoneTerminals" theme="{{theme}}" platform="ios" state="open" hint-size="390px,844px"></dc-import></div></sc-if>
   <sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div></sc-if>
   <section role="dialog" aria-modal="true" aria-label="Settings" style="{{s.sheet}}">
-<sc-if value="{{ios}}" hint-placeholder-val="{{ true }}">
-    <span aria-hidden="true" style="{{h.grab}}"></span>
-    <header style="{{h.row}}">
-      <sc-if value="{{sub}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Back to Settings" style="{{h.close}} color: var(--fg)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"></path></svg></button></sc-if>
-      <h1 style="flex: 1; {{h.title}}">{{title}}</h1>
-      <button type="button" aria-label="Close" style="{{h.close}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
-    </header>
+    <sc-if value="{{wide}}" hint-placeholder-val="{{ false }}">
+      <nav aria-label="Settings" style="{{s.nav}}">
+        <h1 style="margin: 0; padding: 26px 8px 14px; {{s.title}}">Settings</h1>
+        <button type="button" aria-label="Account, zio-314" aria-current="{{accountOn}}" style="{{s.navPerson}}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="person" letter="Z" quiet="false" size="44" hint-size="44px,44px"></dc-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-size: {{s.body}}; line-height: 22px; font-weight: {{s.med}}">zio-314</span><span style="font-size: {{s.small}}; line-height: 20px; color: var(--fg-muted)">zio@example.com</span></span></button>
+        <sc-for list="{{pages}}" as="p" hint-placeholder-count="4"><button type="button" aria-current="{{p.on}}" style="{{p.style}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{p.icon}}"></path></svg>{{p.name}}</button></sc-for>
+        <p style="margin: auto 0 0; padding: 0 12px 20px; font-size: 13px; line-height: 18px; color: var(--fg-muted)">Sigo 0.2.0</p>
+      </nav>
+    </sc-if>
+    <div style="{{s.main}}">
+    <sc-if value="{{ios}}" hint-placeholder-val="{{ true }}">
+      <sc-if value="{{phone}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="position: absolute; left: 50%; top: 6px; width: 36px; height: 5px; margin-left: -18px; border-radius: 999px; background: var(--fill-key-active)"></span></sc-if>
+      <header style="{{s.head}}">
+        <sc-if value="{{back}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Back to {{back}}" style="{{s.round}} color: var(--fg)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"></path></svg></button></sc-if>
+        <h2 style="flex: 1; margin: 0; {{s.title}}">{{title}}</h2>
+        <button type="button" aria-label="Close" style="{{s.round}} color: var(--fg-muted)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+      </header>
     </sc-if>
     <sc-if value="{{android}}" hint-placeholder-val="{{ false }}">
       <!-- Android opens Settings as a page of its own, with the small top app bar -->
-      <header style="height: 64px; display: flex; align-items: center; gap: 4px; padding: 0 4px"><button type="button" aria-label="Back" style="width: 48px; height: 48px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4M11 5l-7 7 7 7"></path></svg></button><h1 style="flex: 1; {{h.title}}">{{title}}</h1></header>
+      <header style="height: 64px; display: flex; align-items: center; gap: 4px; padding: 0 4px"><button type="button" aria-label="Back" style="width: 48px; height: 48px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4M11 5l-7 7 7 7"></path></svg></button><h1 style="flex: 1; margin: 0; {{s.title}}">{{title}}</h1></header>
     </sc-if>
-    <sc-for list="{{groups}}" as="g" hint-placeholder-count="4">
+    <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
       <section aria-label="{{g.name}}">
-        <sc-if value="{{g.label}}" hint-placeholder-val="{{ true }}"><h2 style="margin: 0; {{s.label}}">{{g.label}}</h2></sc-if>
-        <div style="{{g.list}}">
+        <sc-if value="{{g.label}}" hint-placeholder-val="{{ true }}"><h3 style="margin: 0; {{s.label}}">{{g.label}}</h3></sc-if>
+        <sc-if value="{{g.themes}}" hint-placeholder-val="{{ false }}">
+          <!-- Small phones drawn from the real themes -->
+          <div role="radiogroup" aria-label="Theme" style="display: flex; gap: 4px; padding: 0 16px">
+            <sc-for list="{{themes}}" as="t" hint-placeholder-count="3">
+              <button type="button" role="radio" aria-checked="{{t.on}}" style="{{t.style}}"><span aria-hidden="true" style="width: 66px; height: 116px; display: flex; overflow: hidden; border-radius: 14px; box-shadow: 0 0 0 .5px var(--line)">
+                <sc-for list="{{t.faces}}" as="f" hint-placeholder-count="2"><span class="{{f.tone}}" style="position: relative; flex: 1; min-width: 0; overflow: hidden; background: var(--surface-canvas)"><span style="{{f.page}}">
+                  <span style="width: 26px; height: 4px; margin-bottom: 5px; border-radius: 999px; background: var(--fg)"></span>
+                  <sc-for list="{{f.rows}}" as="r" hint-placeholder-count="4"><span style="display: flex; align-items: center; gap: 4px"><span style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: {{r.dot}}"></span><span style="width: {{r.w}}; height: 3px; border-radius: 999px; background: var(--fill-key-active)"></span></span></sc-for>
+                  <span style="position: absolute; left: 9px; bottom: 7px; width: 48px; height: 13px; border-radius: 999px; background: var(--fill-strong)"></span></span></span></sc-for>
+              </span>{{t.name}}</button>
+            </sc-for>
+          </div>
+        </sc-if>
+        <sc-if value="{{g.models}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSModels" theme="{{theme}}" platform="{{platform}}" view="connected" bare="true" hint-size="100%,auto"></dc-import></sc-if>
+        <sc-if value="{{g.card}}" hint-placeholder-val="{{ true }}"><div style="{{g.list}}">
           <sc-if value="{{g.message}}" hint-placeholder-val="{{ false }}">
-            <div style="display: flex; flex-direction: column; gap: 4px; padding: 18px">
+            <div style="display: flex; flex-direction: column; gap: 4px; padding: 18px 16px">
               <span style="font-size: {{s.body}}; line-height: 22px; font-weight: {{s.med}}">{{g.message}}</span>
-              <span style="font-size: {{s.small}}; line-height: 20px; color: var(--fg-muted)">{{g.detail}}</span>
+              <span style="font-size: {{s.small}}; line-height: 20px; color: var(--fg-muted); text-wrap: pretty">{{g.detail}}</span>
               <button type="button" style="{{s.filled}}">{{g.action}}</button>
             </div>
           </sc-if>
+          <!-- The preview answers every choice below it, so none of them needs a sentence -->
+          <sc-if value="{{g.preview}}" hint-placeholder-val="{{ false }}"><div role="img" aria-label="Terminal preview" style="margin: 8px 8px 4px; padding: 12px 14px; overflow: hidden; border-radius: {{s.inner}}; background: var(--surface-terminal); box-shadow: 0 0 0 .5px var(--line); color: var(--fg-terminal); font: 13px/20px 'JetBrains Mono', monospace; white-space: pre"><div><span style="color: var(--status-done)">➜</span> sigo <span style="color: var(--fg-terminal-dim)">git:(</span>main<span style="color: var(--fg-terminal-dim)">)</span> pnpm check</div><div><span style="color: var(--status-done)">●</span> All checks passed</div><div><span style="color: var(--fg-terminal-dim)">❯</span> Type here, or answer an agent</div></div></sc-if>
           <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3">
             <sc-if value="{{r.person}}" hint-placeholder-val="{{ false }}">
-              <button type="button" aria-label="Account, zio-314" style="width: 100%; min-height: 74px; display: flex; align-items: center; gap: 14px; padding: 0 16px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="person" letter="Z" quiet="false" size="44" hint-size="44px,44px"></dc-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-size: {{s.body}}; line-height: 22px; font-weight: {{s.med}}">zio-314</span><span style="font-size: {{s.small}}; line-height: 20px; color: var(--fg-muted)">zio@example.com</span></span><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="m9 6 6 6-6 6"></path></svg></sc-if></button>
+              <button type="button" aria-label="Account, zio-314" style="width: 100%; min-height: 74px; display: flex; align-items: center; gap: 14px; padding: 0 16px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="person" letter="Z" quiet="false" size="44" hint-size="44px,44px"></dc-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-size: {{s.body}}; line-height: 22px; font-weight: {{s.med}}">zio-314</span><span style="font-size: {{s.small}}; line-height: 20px; color: var(--fg-muted)">zio@example.com</span></span><sc-if value="{{r.more}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="m9 6 6 6-6 6"></path></svg></sc-if></button>
             </sc-if>
             <sc-if value="{{r.go}}" hint-placeholder-val="{{ true }}">
-              <button type="button" style="{{r.style}}"><span style="{{r.nameStyle}}">{{r.name}}<sc-if value="{{r.under}}" hint-placeholder-val="{{ false }}"><span style="display: block; font-size: 14px; line-height: 20px; color: var(--fg-muted)">{{r.under}}</span></sc-if></span><span style="flex: none; color: var(--fg-muted)">{{r.value}}</span><sc-if value="{{r.more}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="m9 6 6 6-6 6"></path></svg></sc-if></button>
+              <button type="button" style="{{r.outer}}"><sc-if value="{{r.icon}}" hint-placeholder-val="{{ true }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{r.icon}}"></path></svg></sc-if><span style="{{r.style}}"><span style="{{s.name}}">{{r.name}}<sc-if value="{{r.under}}" hint-placeholder-val="{{ false }}"><span style="display: block; font-size: {{s.under}}; line-height: 20px; color: var(--fg-muted)">{{r.under}}</span></sc-if></span><span style="flex: none; color: var(--fg-muted)">{{r.value}}</span><sc-if value="{{r.more}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="m9 6 6 6-6 6"></path></svg></sc-if><sc-if value="{{r.pick}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"></path></svg></sc-if><sc-if value="{{r.dots}}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></sc-if></span></button>
             </sc-if>
             <sc-if value="{{r.toggle}}" hint-placeholder-val="{{ false }}">
-              <div style="{{r.style}}"><span style="{{r.nameStyle}}">{{r.name}}</span><button type="button" role="switch" aria-checked="true" aria-label="{{r.name}}" style="{{s.switch}}"><span style="{{s.track}}"></span><span style="{{s.thumb}}"><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></sc-if></span></button></div>
+              <div style="{{r.outer}}"><div style="{{r.style}}"><span style="{{s.name}}">{{r.name}}<sc-if value="{{r.keys}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="display: flex; gap: 4px; padding-top: 7px"><sc-for list="{{r.keys}}" as="k" hint-placeholder-count="6"><span style="min-width: 24px; height: 24px; box-sizing: border-box; display: grid; place-items: center; padding: 0 6px; border-radius: 7px; background: var(--fill-strong); font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{k}}</span></sc-for></span></sc-if></span><button type="button" role="switch" aria-checked="{{r.on}}" aria-label="{{r.name}}" style="{{s.switch}}"><span style="{{r.track}}"></span><span style="{{r.thumb}}"><sc-if value="{{r.check}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></sc-if></span></button></div></div>
+            </sc-if>
+            <sc-if value="{{r.slider}}" hint-placeholder-val="{{ false }}">
+              <div style="{{r.outer}}"><div style="{{r.style}}"><span style="flex: 1">{{r.name}}</span><span style="color: var(--fg-muted)">13</span><span role="slider" tabindex="0" aria-label="Size" aria-valuemin="10" aria-valuemax="20" aria-valuenow="13" style="position: relative; width: 150px; height: {{s.tap}}; flex: none; margin-left: 8px"><span style="{{s.rail}}"></span><span style="{{s.fillTo}}"></span><span style="{{s.knob}}"></span></span></div></div>
             </sc-if>
           </sc-for>
-        </div>
+        </div></sc-if>
         <sc-if value="{{g.foot}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 8px 32px 0; font-size: {{s.small}}; line-height: 20px; color: var(--fg-muted); text-wrap: pretty">{{g.foot}}</p></sc-if>
       </section>
     </sc-for>
     <sc-if value="{{version}}" hint-placeholder-val="{{ true }}"><p style="margin: 0; padding: 18px 20px 0; font-size: 13px; line-height: 18px; color: var(--fg-muted); text-align: center">Sigo 0.2.0</p></sc-if>
+    </div>
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","notifications","notificationsOff","account"],"default":"open"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","account","plan","devices","notifications","notificationsOff","appearance","keyboard","models"],"default":"open"},"w":{"editor":null},"h":{"editor":null},"fold":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
-    const theme = this.props.theme ?? 'dark';
-    // open = everything on one page; notifications = the page behind its row; notificationsOff = the same page when the phone itself does not let Sigo notify, so the switches would do nothing; account = the page behind the first row
+    const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'ios', ios = platform === 'ios';
+    // open = the list of pages. account, notifications, appearance, keyboard, models = the page behind a row; plan and devices are pages inside Account. notificationsOff = the phone itself does not let Sigo notify, so the switches would do nothing
     const state = this.props.state ?? 'open';
-    const platform = this.props.platform ?? 'ios';
-    const ios = platform === 'ios';
+    // w, h: the size of a wide screen, where the list and the page stand side by side. fold: iPhone Duo, where both halves are equal and the line between them is the fold
+    const set = !!this.props.w, w = Number(this.props.w ?? 390), h = Number(this.props.h ?? 844), wide = w > 640, fold = String(this.props.fold ?? 'false') === 'true';
+    const navW = fold ? 388 : 264, winW = fold ? 776 : 720, winH = Math.min(640, h - 48);
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
     // Material 3: Roboto with 500 where iOS has 600, corners of 24 instead of 26, targets of 48 instead of 44
-    const radius = ios ? 26 : 24, med = ios ? 600 : 500, tap = ios ? 44 : 48, big = ios ? 50 : 48, body = ios ? 17 : 16, small = ios ? 15 : 14;
-    const themeClass = (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark');
-    const page = 'position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: ' + font + '; -webkit-font-smoothing: antialiased;';
-    const h = {
-      grab: 'position: absolute; left: 50%; width: 36px; margin-left: -18px; border-radius: 999px; ' + (ios ? 'top: 6px; height: 5px; background: var(--fill-key-active);' : 'top: 14px; height: 4px; background: var(--line-control);'),
-      row: 'flex: none; display: flex; align-items: center; gap: 12px; padding: ' + (ios ? '18px 16px 8px 20px' : '30px 8px 4px 24px') + ';',
-      title: 'margin: 0; font-size: 22px; line-height: 28px; font-weight: ' + (ios ? 700 : 400) + '; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
-      sub: 'font-size: ' + small + 'px; line-height: 20px; color: var(--fg-muted);', x: ios ? 18 : 24,
-      close: 'width: ' + tap + 'px; height: ' + tap + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: ' + (ios ? 'var(--fill-strong)' : 'transparent') + '; color: var(--fg-muted);'
+    const radius = ios ? 26 : 24, med = ios ? 600 : 500, tap = ios ? 44 : 48, body = ios ? 17 : 16, small = ios ? 15 : 14;
+    const icons = {
+      bell: 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0',
+      sun: 'M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41',
+      keys: 'M10 8h.01M12 12h.01M14 8h.01M16 12h.01M18 8h.01M6 8h.01M7 16h10M8 12h.01M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z',
+      bot: 'M12 8V4H8M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM2 14h2M20 14h2M15 13v2M9 13v2',
+      mac: 'M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM2 20h20', phone: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01',
+      mini: 'M4.5 9h15a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 13.5v-3A1.5 1.5 0 0 1 4.5 9zM17.5 12h.01', server: 'M5 4h14a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM5 13h14a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM8 7.5h.01M8 16.5h.01',
+      tablet: 'M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01', web: 'M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M2 12h20M12 2c3.5 3.5 3.5 16.5 0 20M12 2c-3.5 3.5-3.5 16.5 0 20'
     };
-    const go = (name, value, o) => ({ go: true, name, more: ios, ...(ios ? { value } : { under: value }), ...o }), toggle = (name) => ({ toggle: true, name });
-    const all = state === 'account' ? [
-      { name: 'Account', rows: [go('zio@example.com', 'GitHub', { more: false })] },
-      { name: 'Leave', gap: true, rows: [go('Sign out', '', { more: false }), go('Delete account…', '', { more: false, danger: true })] }
-    ] : state === 'notificationsOff' ? [
-      { name: 'Notifications', message: ios ? 'Your iPhone keeps Sigo quiet' : 'Your phone keeps Sigo quiet', detail: 'Allow notifications for Sigo to hear when an agent needs you.', action: ios ? 'Open iPhone Settings' : 'Open phone settings', rows: [] }
-    ] : state === 'notifications' ? [
-      // A question always comes through, so its row has no switch
-      { name: 'Notify me', rows: [go('An agent needs you', 'Always', { more: false }), toggle('An agent is done')] },
-      { name: 'While I use my Mac', gap: true, rows: [toggle('Stay quiet while I use my Mac')], foot: 'Your phone will not tell you what is done while you work on your Mac. Questions still come through.' }
-    ] : [
-      { name: 'Account', rows: [{ person: true }, go('Plan', 'Pro'), go('Devices', '')] },
-      { name: 'Notifications', gap: true, rows: [go('Notifications', '')] },
-      { label: 'Appearance', rows: [go('Theme', 'System'), go('Terminal colors', 'Follow theme'), go('Terminal size', '13')] },
-      { name: 'Models', gap: true, rows: [go('Models', '')] }
-    ];
-    const groups = all.map((g) => ({ label: '', name: g.label, message: '', detail: '', action: '', foot: '', ...g, list: 'margin: ' + (g.gap ? 22 : g.label ? 0 : 4) + 'px 16px 0; overflow: hidden; border-radius: ' + radius + 'px; background: ' + (ios ? 'var(--fill-regular)' : 'var(--surface-card)') + ';',
-      rows: g.rows.map((r, i) => ({ person: false, go: false, toggle: false, value: '', under: '', more: false, ...r,
-        style: 'width: calc(100% - 16px); height: ' + (r.under ? 64 : 52) + 'px; box-sizing: border-box; margin-left: 16px; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 0; border: 0; background: transparent; color: ' + (r.danger ? 'var(--danger)' : 'var(--fg)') + '; font: inherit; font-size: ' + body + 'px; line-height: 22px; text-align: left;' + (i ? ' box-shadow: inset 0 .5px 0 var(--line-overlay-divider);' : ''),
-        nameStyle: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' })) }));
-    const sub = state !== 'open';
-    if (sub) h.row = h.row.replace('20px', '16px');
-    return { theme, platform, ios, android: !ios, themeClass, page, h, groups, title: { account: 'zio-314', open: 'Settings' }[state] ?? 'Notifications', sub, version: state === 'open',
+    // more = opens a page, pick = opens a menu, dots = what can be done with a device. Material puts the value under the name
+    const row = (name, value, o) => ({ go: true, name, ...(ios ? { value } : { under: value }), ...o }), go = (name, value, o) => row(name, value, { more: ios, ...o }), pick = (name, value) => row(name, value, { pick: ios }), fact = (name, value) => ({ go: true, name, value });
+    const toggle = (name, on = true, o) => ({ toggle: true, name, on, ...o });
+    const list = [['notifications', 'Notifications', icons.bell], ['appearance', 'Appearance', icons.sun], ['keyboard', 'Keyboard', icons.keys], ['models', 'Models', icons.bot]];
+    const all = {
+      open: [{ name: 'Account', rows: [{ person: true, more: ios }] }, { name: 'Pages', gap: true, rows: list.map(([, name, icon]) => go(name, '', { icon })) }],
+      account: [
+        { name: 'You', rows: [{ person: true }] },
+        { name: 'Account', gap: true, rows: [go('Plan', 'Pro'), go('Devices', '6')] },
+        { name: 'Leave', gap: true, rows: [row('Sign out', ''), row('Delete account…', '', { danger: true })] }
+      ],
+      plan: [
+        { name: 'Plan', rows: [{ go: true, name: 'Pro', under: '$96 a year, renews December 23, 2027' }, go('Compare plans', ''), row(ios ? 'Manage with Apple' : 'Manage with Google', '')] },
+        { label: 'Usage', rows: [fact('Cloud computer today', '24 min of 1 h'), fact('Bots', '3 of 5'), fact('Routines', '18 of 50'), fact('MCP servers', '2 of 10'), fact('Files', '6.4 of 50 GB')] }
+      ],
+      devices: [
+        { label: 'Computers', rows: [{ go: true, name: 'MacBook Pro', icon: icons.mac }, { go: true, name: 'Mac mini', icon: icons.mini }, { go: true, name: 'vps-tokyo', value: 'Offline', icon: icons.server }] },
+        { label: 'Phones and browsers', rows: [{ go: true, name: ios ? 'iPhone' : 'Pixel', value: 'This phone', icon: icons.phone }, { go: true, name: 'iPad', value: '2 days ago', icon: icons.tablet, dots: true }, { go: true, name: 'Chrome', value: 'Dec 12', icon: icons.web, dots: true }] }
+      ],
+      notificationsOff: [{ name: 'Notifications', message: ios ? 'Your iPhone keeps Sigo quiet' : 'Your phone keeps Sigo quiet', detail: 'Allow notifications for Sigo to hear when an agent needs you.', action: ios ? 'Open iPhone Settings' : 'Open phone settings', rows: [] }],
+      notifications: [
+        // A question always comes through, so its row has no switch
+        { name: 'Notify me', rows: [fact('An agent needs you', 'Always'), toggle('An agent is done')] },
+        { name: 'While I use my Mac', gap: true, rows: [toggle('Stay quiet while I use my Mac')], foot: 'Your phone will not tell you what is done while you work on your Mac. Questions still come through.' }
+      ],
+      appearance: [{ name: 'Theme', themes: true, rows: [] }, { label: 'Terminal', preview: true, rows: [pick('Colors', 'Follow theme'), { slider: true, name: 'Size' }] }],
+      keyboard: [
+        // The keys themselves say what a page holds. The last page that is on cannot be turned off
+        { label: 'Keys above the keyboard', rows: [toggle('Common', true, { keys: ['esc', 'ctrl', 'alt', 'tab', '⇧tab', '↕'] }), toggle('Control', true, { keys: ['^C', '^D', '^Z', '^L', '|', '~'] }), toggle('Moving around', false, { keys: ['/', '-', 'home', 'end', 'pgup', 'pgdn'] })] },
+        { name: 'Dictation', gap: true, rows: [pick('Dictation', ios ? 'On this iPhone' : 'On this phone')] }
+      ],
+      models: [{ name: 'Models', models: true, rows: [] }]
+    }[state];
+    const onGreen = ios ? 'var(--fill-switch-thumb)' : 'var(--fg-on-accent)', top = ios ? 8 : 8;
+    const groups = all.map((g, n) => ({ label: '', name: g.label, message: '', detail: '', action: '', foot: '', themes: false, preview: false, models: false, ...g, card: !g.themes && !g.models, list: 'margin: ' + (g.gap ? 22 : g.label ? 0 : 4) + 'px 16px 0; overflow: hidden; border-radius: ' + radius + 'px; background: ' + (ios ? 'var(--fill-faint)' : 'var(--surface-card)') + ';',
+      rows: g.rows.map((r, i) => ({ person: false, go: false, toggle: false, slider: false, value: '', under: '', icon: '', keys: null, more: false, pick: false, dots: false, on: true, ...r, check: !ios && r.on !== false,
+        outer: 'width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 0 0 0 16px; border: 0; background: transparent; color: ' + (r.danger ? 'var(--danger)' : 'var(--fg)') + '; font: inherit; font-size: ' + body + 'px; line-height: 22px; text-align: left;',
+        style: 'flex: 1; min-width: 0; min-height: ' + (r.keys ? 78 : r.under ? 64 : 52) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 0;' + (i ? ' box-shadow: inset 0 .5px 0 var(--line-overlay-divider);' : ''),
+        track: 'position: absolute; left: 0; right: 0; top: ' + top + 'px; height: ' + (ios ? 28 : 32) + 'px; box-sizing: border-box; border-radius: 999px; background: ' + (r.on === false ? 'var(--fill-key-active)' : 'var(--fill-switch-on)') + ';',
+        thumb: 'position: absolute; display: grid; place-items: center; border-radius: 999px; color: var(--accent); background: ' + (ios || r.on !== false ? onGreen : 'var(--fg-muted)') + '; ' + (ios ? (r.on === false ? 'left' : 'right') + ': 2px; top: 10px; width: 38px; height: 24px;' : r.on === false ? 'left: 8px; top: 16px; width: 16px; height: 16px;' : 'right: 4px; top: 12px; width: 24px; height: 24px;') })) }));
+    // Two halves of one phone for System
+    const face = (tone, cut) => ({ tone, page: 'position: absolute; top: 0; ' + (cut ? 'right' : 'left') + ': 0; width: 66px; height: 116px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 12px 9px;', rows: [['var(--status-attention)', '32px'], ['var(--fill-key-active)', '24px'], ['var(--fill-key-active)', '30px'], ['var(--fill-key-active)', '20px']].map(([dot, width]) => ({ dot, w: width })) });
+    const L = ios ? 'si-light' : 'sa-light', D = ios ? 'si-dark' : 'sa-dark';
+    const themes = [['System', [face(L), face(D, true)]], ['Light', [face(L)]], ['Dark', [face(D)]]].map(([name, faces], i) => ({ name, faces, on: String(!i), style: 'flex: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 0 10px; border: 0; border-radius: 20px; background: ' + (i ? 'transparent' : 'var(--fill-selected)') + '; color: ' + (i ? 'var(--fg-muted)' : 'var(--fg)') + '; font: inherit; font-size: ' + small + 'px; line-height: 20px; font-weight: ' + (i ? 400 : med) + ';' }));
+    const inside = state === 'plan' || state === 'devices', open = inside ? 'account' : state === 'notificationsOff' ? 'notifications' : state;
+    const chosen = (on) => 'background: ' + (on ? 'var(--fill-selected)' : 'transparent') + ';', item = 'width: 100%; flex: none; box-sizing: border-box; display: flex; align-items: center; border: 0; color: var(--fg); font: inherit; text-align: left; ';
+    const phone = ios && !wide, title = 'font-size: 22px; line-height: 28px; font-weight: ' + (ios ? 700 : 400) + '; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
+    return { theme, platform, ios, android: !ios, wide, phone, behind: phone && !set, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), groups, themes,
+      title: { open: 'Settings', account: 'Account', plan: 'Plan', devices: 'Devices', appearance: 'Appearance', keyboard: 'Keyboard', models: 'Models' }[state] ?? 'Notifications', back: inside ? 'Account' : phone && state !== 'open' ? 'Settings' : '', version: state === 'open',
+      accountOn: open === 'account' ? 'page' : 'false', pages: list.map(([id, name, icon]) => ({ name, icon, on: id === open ? 'page' : 'false', style: item + 'height: 44px; gap: 12px; padding: 0 12px; border-radius: 14px; font-size: 17px; line-height: 22px; ' + chosen(id === open) })),
       s: {
-        sheet: ios ? 'position: absolute; left: 0; right: 0; top: 58px; bottom: 0; overflow: hidden; border-radius: 38px 38px 0 0; background: var(--surface-modal);' : 'position: absolute; inset: 0; padding-top: 40px; overflow: hidden;',
-        body: body + 'px', small: small + 'px', med, label: 'padding: ' + (ios ? 22 : 18) + 'px 20px 8px; font-size: ' + small + 'px; line-height: 20px; font-weight: ' + med + '; color: var(--fg-muted);',
-        filled: 'height: ' + big + 'px; margin-top: 12px; border: 0; border-radius: 999px; background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: ' + (ios ? 17 : 14) + 'px; line-height: 22px; font-weight: ' + med + ';',
-        // Each system's own switch: iOS wide and green, Material 52 by 32 in the accent with a check on its thumb
+        root: 'position: relative; width: ' + w + 'px; height: ' + h + 'px; overflow: hidden; color: var(--fg); font-family: ' + font + '; -webkit-font-smoothing: antialiased;' + (ios ? '' : ' background: var(--surface-grouped);'),
+        // The sheet is as tall as what it holds, and never lower than the list of pages, so going into a page does not make it jump down
+        sheet: !ios ? 'position: absolute; inset: 0; padding-top: 40px; overflow: hidden;' : 'position: absolute; box-sizing: border-box; overflow: hidden; background: var(--surface-modal); ' + (wide
+          ? 'left: 50%; top: 50%; width: ' + winW + 'px; height: ' + winH + 'px; margin: -' + winH / 2 + 'px 0 0 -' + winW / 2 + 'px; display: flex; border-radius: 34px; box-shadow: var(--elevation-overlay);'
+          : 'left: 0; right: 0; bottom: 0; min-height: 458px; max-height: ' + (h - 62) + 'px; padding-bottom: 34px; border-radius: 38px 38px 0 0;'),
+        nav: 'width: ' + navW + 'px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; padding: 0 12px; box-shadow: inset -.5px 0 0 var(--line);', navPerson: item + 'min-height: 64px; gap: 12px; margin-bottom: 10px; padding: 0 10px; border-radius: 18px; ' + chosen(open === 'account'),
+        main: wide ? 'position: relative; flex: 1; min-width: 0; padding-bottom: 20px; overflow: hidden;' : '', head: 'display: flex; align-items: center; gap: 12px; padding: 18px 16px 10px ' + (inside || (phone && state !== 'open') ? 16 : 20) + 'px;',
+        title, round: 'width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: var(--fill-strong);', name: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
+        body: body + 'px', small: small + 'px', under: small + 'px', med, tap: tap + 'px', inner: radius - 8 + 'px', label: 'padding: ' + (ios ? 22 : 18) + 'px 20px 8px; font-size: ' + small + 'px; line-height: 20px; font-weight: ' + med + '; color: var(--fg-muted);',
+        filled: 'height: ' + (ios ? 50 : 48) + 'px; margin-top: 12px; border: 0; border-radius: 999px; background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: ' + (ios ? 17 : 14) + 'px; line-height: 22px; font-weight: ' + med + ';',
+        // Each system's own switch and slider: iOS wide and green with a round knob, Material 52 by 32 with a check and a bar for a knob
         switch: 'position: relative; width: ' + (ios ? 64 : 52) + 'px; height: ' + tap + 'px; flex: none; margin-right: -2px; padding: 0; border: 0; background: transparent;',
-        track: 'position: absolute; left: 0; right: 0; top: 8px; height: ' + (ios ? 28 : 32) + 'px; border-radius: 999px; background: var(--fill-switch-on);',
-        thumb: 'position: absolute; display: grid; place-items: center; border-radius: 999px; background: ' + (ios ? 'var(--fill-switch-thumb)' : 'var(--fg-on-accent)') + '; color: var(--accent); ' + (ios ? 'right: 2px; top: 10px; width: 38px; height: 24px;' : 'right: 4px; top: 12px; width: 24px; height: 24px;')
+        rail: 'position: absolute; left: 0; right: 0; top: 50%; height: ' + (ios ? 6 : 16) + 'px; margin-top: -' + (ios ? 3 : 8) + 'px; border-radius: 999px; background: var(--fill-strong);',
+        fillTo: 'position: absolute; left: 0; width: 45px; top: 50%; height: ' + (ios ? 6 : 16) + 'px; margin-top: -' + (ios ? 3 : 8) + 'px; border-radius: 999px; background: ' + (ios ? 'var(--fg)' : 'var(--accent)') + ';',
+        knob: 'position: absolute; left: 45px; top: 50%; ' + (ios ? 'width: 38px; height: 24px; margin: -12px 0 0 -19px; border-radius: 999px; background: var(--fill-switch-thumb); box-shadow: var(--elevation-floating), 0 0 0 .5px var(--line);' : 'width: 4px; height: 40px; margin: -20px 0 0 -2px; border-radius: 999px; background: var(--accent); box-shadow: 0 0 0 5px var(--surface-card);')
       } };
   }
 }

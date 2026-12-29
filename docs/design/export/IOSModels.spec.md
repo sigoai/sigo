@@ -3,7 +3,7 @@
 # iOS · Models (IOSModels)
 
 - Source: [IOSModels.dc.html](../IOSModels.dc.html)
-- Source hash: `sha256:e7c8cf50ff4c679d`
+- Source hash: `sha256:013cbf961ea3f3ff`
 - Page title: iOS · Models
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,6 +17,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `view` | enum | connected / empty / attention / loading / slow / error | "connected" |
+| `platform` | data | — | — |
+| `bare` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -44,22 +46,27 @@ State screenshots (run `pnpm design:render IOSModels` into `docs/design/export/I
 
 ## Shared components
 
+- **PhoneTerminals** (theme={{theme}}, platform=ios, state=open)
 - **MarkIcon** (theme={{theme}}, platform=ios, who={{r.who}}, size=24)
 
 ## Token
 
-`--danger`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--surface-card`, `--surface-glass`, `--surface-grouped`
+`--danger`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-faint`, `--fill-key-active`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--line-hair`, `--surface-card`, `--surface-modal`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- main aria-label=“Models”
-  - header aria-label=“Navigation”
-    - button aria-label=“Back to Settings” type=“button”
-      - svg
-    - h1 “Models”
-    - “Settings”
+- if `{{framed}}`
+  - component **PhoneTerminals**
+- section aria-label=“Models”
+  - if `{{framed}}`
+    - header
+      - button aria-label=“Back to Settings” type=“button”
+        - svg
+      - h2 “Models”
+      - button aria-label=“Close” type=“button”
+        - svg
   - if `{{hasList}}`
     - each `{{computers}}` as `c`
       - section aria-label=“{{c.name}}”
@@ -91,9 +98,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Models”
-- “Navigation”
 - “Back to Settings”
-- “Settings”
+- “Close”
 - “Add provider”
 - “Loading”
 

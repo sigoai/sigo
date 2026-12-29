@@ -33,7 +33,7 @@ What Apple publishes about iPhone Duo, read on 2026-12-29 ([specifications](http
 - **The first agent that needs you is open when the app starts**, so its question can be answered at once. When nothing waits, nothing opens by itself: the dots of Sigo, `Nothing needs you`. After an answer nothing jumps; `Next, 2 left` changes the right column and the selected row.
 - **Text and cards are at most 680 wide**, in the middle of the page. A terminal uses all of it. From 760 the key bar shows all keys in one row.
 - **What the phone pushes opens in the right column with Back** (`Changes`). Search takes the place of the list, and what is open stays.
-- **The sheet of the Spaces hangs from its switcher**, without a scrim. The sheet of a new agent stands in the middle, at most 560 wide, above the keyboard. Settings is a sheet in the middle.
+- **The sheet of the Spaces hangs from its switcher**, without a scrim. The sheet of a new agent stands in the middle, at most 560 wide, above the keyboard. Settings is the window of Desktop in the middle ([0236](./0236-settings-on-the-phone-have-the-pages-of-desktop.md)).
 - **With a keyboard attached the options show their numbers** (rule T11).
 
 ### iPad
@@ -43,6 +43,7 @@ What Apple publishes about iPhone Duo, read on 2026-12-29 ([specifications](http
 ### iPhone Duo
 
 - **Closed it is the phone**, wider and shorter. Back, `…` and `+` stand in the column of the system, with the tabs at its foot, so the list loses no height.
+- **The tabs in that column are icons without words**, closed and open. The owner found the words too crowded there. VoiceOver still says the names, and the numbers stay.
 - **Open, the line between the two columns is the fold.** So a Duo half open like a book needs no other layout, and nothing that is read or pressed crosses the fold.
 - **`…` and the button that hides the list stand in the column of the system**; `+` stays above the list. Without the list a terminal has 867 of width.
 - **Upright it is the phone.** Two columns of 330 would both be too narrow.

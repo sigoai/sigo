@@ -3,7 +3,7 @@
 # Component · PhoneTabs phone tabs (PhoneTabs)
 
 - Source: [PhoneTabs.dc.html](../PhoneTabs.dc.html)
-- Source hash: `sha256:fc76c1c16a52e6e3`
+- Source hash: `sha256:339528a83e287ad8`
 - Page title: Component · Phone tabs
 - Group: Shared components
 - Preview size: 390 × 104

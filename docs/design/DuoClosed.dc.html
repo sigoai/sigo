@@ -26,15 +26,16 @@ body{margin:0}
   </div>
   <div style="position: absolute; z-index: 3; right: 0; top: 0"><dc-import name="DuoColumn" theme="{{theme}}" platform="ios" page="{{column}}" h="678" hint-size="100%,100%"></dc-import></div>
   <sc-if value="{{compose}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; inset: 0; z-index: 6"><dc-import name="IOSCompose" theme="{{theme}}" platform="ios" state="written" w="466" h="678" hint-size="100%,100%"></dc-import></div></sc-if>
+  <sc-if value="{{settings}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; inset: 0; z-index: 6"><dc-import name="IOSSettings" theme="{{theme}}" platform="ios" state="open" w="466" h="678" hint-size="100%,100%"></dc-import></div></sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["terminals","question","terminal","bots","tasks","compose"],"default":"terminals"},"$preview":{"width":466,"height":678}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["terminals","question","terminal","bots","tasks","compose","settings"],"default":"terminals"},"$preview":{"width":466,"height":678}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     // question, terminal = an agent is open, in Chat and in Terminal. compose = what the plus opens
     const state = this.props.state ?? 'terminals', is = (...names) => names.includes(state);
-    return { theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', ground: is('terminal') ? 'var(--surface-terminal)' : 'var(--surface-canvas)', terminals: is('terminals', 'compose'), chat: is('question'), terminal: is('terminal'), bots: is('bots'), tasks: is('tasks'), compose: is('compose'), column: is('question', 'terminal') ? 'agent' : is('bots', 'tasks') ? state : 'terminals' };
+    return { theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', ground: is('terminal') ? 'var(--surface-terminal)' : 'var(--surface-canvas)', terminals: is('terminals', 'compose', 'settings'), chat: is('question'), terminal: is('terminal'), bots: is('bots'), tasks: is('tasks'), compose: is('compose'), settings: is('settings'), column: is('question', 'terminal') ? 'agent' : is('bots', 'tasks') ? state : 'terminals' };
   }
 }
 </script>
