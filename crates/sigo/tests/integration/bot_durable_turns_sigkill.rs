@@ -1458,5 +1458,6 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
     let _ = fs::remove_dir_all(&root);
 }
 
+mod naming;
 mod routine;
 mod side;

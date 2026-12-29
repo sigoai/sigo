@@ -20,7 +20,7 @@ async fn sigkill_after_a_tool_of_a_side_conversation_leaves_main_and_never_runs_
     crash_side_turn(AFTER, 1).await;
 }
 
-async fn send(
+pub(super) async fn send(
     client: &CliDaemonClient,
     bot: &str,
     conversation: &str,
@@ -282,7 +282,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
 }
 
 /// Waits until `conversation` holds `count` replies of the Bot.
-async fn replies(state_dir: &Path, bot: &str, conversation: &str, count: usize) {
+pub(super) async fn replies(state_dir: &Path, bot: &str, conversation: &str, count: usize) {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         if let Ok(client) = CliDaemonClient::connect(state_dir, Duration::from_secs(2)).await {
