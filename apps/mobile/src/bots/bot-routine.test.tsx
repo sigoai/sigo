@@ -2,12 +2,14 @@ import { RoutineWaitReason, type DaemonRpcClient } from "@sigo/daemon-protocol";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
+import * as ImagePicker from "expo-image-picker";
 import { act } from "react";
 import { expect, it, vi } from "vitest";
 
-import { sampleBot } from "../test/bot-chat.tsx";
+import { native, sampleBot } from "../test/bot-chat.tsx";
 import { outsideTarget } from "../test/bot-outside.ts";
 import { byTestID, press, render, textOf } from "../test/chat-harness.ts";
+import { disk } from "../test/expo-files.ts";
 import { BotRoutineDetail } from "./bot-routine-detail.tsx";
 
 vi.mock("react-native", async () => (await import("../test/bot-chat.tsx")).reactNativeMock());
@@ -151,6 +153,12 @@ it("reads and replies in the original hit without sending a draft after reconnec
     <QueryClientProvider client={cache}>
       <BotRoutineConversation
         target={target}
+        draftTarget={{
+          serviceOrigin: "https://sigo.example",
+          environmentId: "env-mac",
+          botId: "iris",
+        }}
+        onChangeModel={vi.fn()}
         bot={bot}
         computer="Studio"
         now={100000}
@@ -192,6 +200,33 @@ it("reads and replies in the original hit without sending a draft after reconnec
     }),
   );
   expect(byTestID(root, "chat-field-input").props.value).toBe("More detail");
+  expect(textOf(root.container)).toContain("Not sent. Check your connection and try again.");
+  // The words outlive the page, as those of the chat with the Bot do.
+  act(() => root.unmount());
+  const again = render(page(true));
+  expect(byTestID(again, "chat-field-input").props.value).toBe("More detail");
+
+  vi.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValueOnce({
+    canceled: false,
+    assets: [{ uri: "file:///log.png", fileName: "log.png", mimeType: "image/png" }],
+  } as never);
+  disk.set("file:///log.png", new Uint8Array(1));
+  native.ask.mockImplementationOnce((_, chosen) => chosen(0));
+  await press(again, "Add a picture");
+  await vi.waitFor(() =>
+    expect(call).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "PutBotAttachment",
+        input: expect.objectContaining({
+          target: {
+            case: "new",
+            value: expect.objectContaining({ conversationId: "thread", name: "log.png" }),
+          },
+        }),
+      }),
+    ),
+  );
+  act(() => again.unmount());
 });
 vi.mock("../ui/infra/flash-list/FlashList.ts", async () =>
   (await import("../test/bot-chat.tsx")).flashListMock(),

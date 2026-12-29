@@ -14,13 +14,8 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import { useRef, useState } from "react";
 import { Text, View, type TextInputInstance } from "react-native";
 
-import {
-  mergeDictatedDraft,
-  useVoiceDictation,
-  type VoiceDictationBackend,
-} from "../dictation/voice-dictation.ts";
+import type { VoiceDictationBackend } from "../dictation/voice-dictation.ts";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
-import { useBotDraft } from "../terminal-drafts.ts";
 import type { FlashListRef } from "../ui/infra/flash-list/FlashList.ts";
 import { BotChatComposer } from "./bot-chat-composer.tsx";
 import { BotChatFailure, BotChatLoading } from "./bot-chat-loading.tsx";
@@ -39,6 +34,7 @@ import { LivePreviewModal } from "./live-preview-sheet.tsx";
 import { LocalTaskChangesPage } from "./local-task-card.tsx";
 import { useBotChatHandlers } from "./use-bot-chat-handlers.ts";
 import { useBotConversation } from "./use-bot-conversation.ts";
+import { useBotField } from "./use-bot-field.ts";
 import { useBotHome } from "./use-bot-home.ts";
 import { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
 import { useDiscoveryRefreshOnForeground } from "./use-discovery-refresh.ts";
@@ -95,7 +91,7 @@ export function BotChatScreen({
   voiceBackend,
 }: BotChatScreenProps) {
   const home = useBotHome(tablet);
-  const [draft, setDraft] = useBotDraft({ serviceOrigin: service.origin, environmentId, botId });
+  const draftTarget = { serviceOrigin: service.origin, environmentId, botId };
   /** The Task that the person went to, so what it asks comes first. */
   const [taskId, setTaskId] = useState<string>();
   const [changesTo, setChangesTo] = useState<LocalTaskCard>();
@@ -117,14 +113,18 @@ export function BotChatScreen({
     environmentName,
     now,
   });
-  const voice = useVoiceDictation({
-    backend: voiceBackend,
-    // Decision 0053: what was said is written into the field, and never sent by itself.
-    onTranscript: (transcript) => setDraft((current) => mergeDictatedDraft(current, transcript)),
+  const live = online && conv.readOnlySource !== "snapshot";
+  const { draft, setDraft, pictures, voice, forget } = useBotField({
+    bot: draftTarget,
+    conversation: conv,
+    computerName: environmentName,
+    live,
+    voiceBackend,
   });
   const { problem, setProblem, answerCard, replyCard, send, stop } = useBotChatHandlers(
     conv,
     setDraft,
+    pictures,
   );
   const say = (text: string | null) => setProblem(text === null ? null : { text });
   const livePreview = useLivePreview({ conversation: conv, setNotice: say });
@@ -134,7 +134,6 @@ export function BotChatScreen({
   const freshNotice = useFreshStartNotice(bot);
   const listed = bot ?? conv.listedBot;
   const name = listed?.name ?? botName;
-  const live = online && conv.readOnlySource !== "snapshot";
   const quotaExhausted =
     quotaExhaustedProp || Boolean(conv.quotaExhausted) || bot?.status === "quota_exhausted";
   let block: BotBlock | undefined;
@@ -178,7 +177,7 @@ export function BotChatScreen({
     view,
     setView,
     conv,
-    botId,
+    draftTarget,
     decision,
     home,
     live,
@@ -325,6 +324,8 @@ export function BotChatScreen({
           inputRef={input}
           draft={draft}
           onDraftChange={setDraft}
+          pictures={pictures}
+          target={conv.target}
           changesTo={changesTo}
           onChangesTo={setChangesTo}
           onSend={(words) => void send(words)}
@@ -379,7 +380,7 @@ export function BotChatScreen({
           onTogglePause={() => conv.updateBotAction(bot.status === "paused" ? "resume" : "pause")}
           onDeleteBot={async () => {
             await conv.removeBot();
-            setDraft("");
+            forget();
             home.leave(onDeleted);
           }}
           onOpenTerminal={(reference, title) => home.leave(() => onOpenTerminal(reference, title))}

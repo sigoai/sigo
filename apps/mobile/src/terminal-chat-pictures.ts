@@ -1,11 +1,18 @@
 import type { ChatTerminal } from "@sigo/conversations/client";
 import { terminalImageNotice } from "@sigo/terminals/client";
 import { MAX_TERMINAL_IMAGE_BYTES } from "@sigo/terminals/contract";
-import { toByteArray } from "react-native-quick-base64";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { useMessagePictures } from "./message-pictures.tsx";
+import { createPictureTray, type SavedPicture, type TrayPicture } from "./picture-tray.ts";
+import type { ChatPicture, ChatPictureDraft } from "./ui/index.ts";
 
-/** The pictures of a message to an agent: saved next to its terminal (ADR-0027). */
+const LIMITS = {
+  count: { max: 4, problem: "A message takes up to four pictures." },
+  size: { max: MAX_TERMINAL_IMAGE_BYTES, problem: terminalImageNotice.tooLarge },
+};
+
+/** The pictures of a message to an agent: saved next to its terminal (ADR-0027). They go with the page. */
 export function useChatPictures({
   chat,
   enabled,
@@ -14,20 +21,62 @@ export function useChatPictures({
   readonly chat: ChatTerminal;
   readonly enabled: boolean;
   readonly accessSignal: AbortSignal | undefined;
-}) {
-  return useMessagePictures({
-    destination: {
-      owner: chat,
-      limits: {
-        count: { max: 4, problem: "A message takes up to four pictures." },
-        size: { max: MAX_TERMINAL_IMAGE_BYTES, problem: terminalImageNotice.tooLarge },
-      },
-      async upload({ base64, mediaType }, signal) {
-        const saved = await chat.putImage(toByteArray(base64), mediaType, signal);
+}): { readonly pictures: ChatPictureDraft | undefined; readonly sheet: ReactNode } {
+  const [tray] = useState(createPictureTray);
+  useEffect(() => {
+    if (accessSignal?.aborted) {
+      tray.clear();
+      return;
+    }
+    tray.connect({
+      async upload({ read, mediaType }, signal) {
+        const saved = await chat.putImage(await read(), mediaType, signal);
         return "path" in saved ? { savedAs: saved.path } : { problem: saved.refusal.text };
       },
-    },
-    enabled,
-    accessSignal,
-  });
+    });
+    const revoke = () => {
+      tray.connect(undefined);
+      tray.clear();
+    };
+    accessSignal?.addEventListener("abort", revoke, { once: true });
+    return () => {
+      accessSignal?.removeEventListener("abort", revoke);
+      tray.connect(undefined);
+    };
+  }, [tray, chat, accessSignal]);
+
+  const picked = useMessagePictures({ tray, form: "jpeg", limits: LIMITS, accessSignal });
+  const { items, sheet, add, remove } = picked;
+  const unsaved = items.findLast((item) => item.state === "unsaved");
+
+  /** Takes them out for a message, and returns what puts them back. */
+  function take() {
+    const batch = items.filter((item): item is SavedPicture => item.state === "saved");
+    tray.clear();
+    return () => {
+      if (tray.pictures.getState().length === 0) tray.restore(batch);
+    };
+  }
+
+  return {
+    pictures: enabled
+      ? {
+          items: items.map(asChatPicture),
+          take,
+          remove,
+          add,
+          problem: picked.problem || (unsaved?.problem ?? ""),
+        }
+      : undefined,
+    sheet,
+  };
+}
+
+function asChatPicture(picture: TrayPicture): ChatPicture {
+  return {
+    id: picture.id,
+    uri: picture.picked.uri,
+    failed: picture.state === "unsaved",
+    savedAs: picture.state === "saved" ? picture.savedAs : undefined,
+  };
 }

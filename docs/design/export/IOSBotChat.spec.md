@@ -52,10 +52,10 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, state=longText / outsideText / agentAsks / agentGuardrail / agentTerminal / paused / asleep / outOfTime / tasksEmpty / settings / settingsFix / knowledge / limits / rules | android | partial | 0 |
 | platform=ios, state=picture / pictures / picturesTen / pictureOpen / file / skipped / viaLark | ios | partial | 1 |
 | platform=ios, state=pictureRemove / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / awayPictures | ios | not-started | 0 |
-| platform=ios, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus | ios | not-started | 0 |
+| platform=ios, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus | ios | partial | 3 |
 | platform=android, state=picture / pictures / picturesTen / pictureOpen / file / skipped / viaLark | android | partial | 1 |
 | platform=android, state=pictureRemove / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / awayPictures | android | not-started | 0 |
-| platform=android, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus | android | not-started | 0 |
+| platform=android, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus | android | partial | 3 |
 | platform=ios, state=task | ios | partial | 0 |
 | platform=ios, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / mention | ios | not-started | 0 |
 | platform=ios, state=routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed | ios | partial | 0 |

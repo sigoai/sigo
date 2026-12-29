@@ -3,6 +3,7 @@ import {
   MAX_MESSAGE_ATTACHMENTS,
   attachmentSize,
   cannotSeeImages,
+  uploadingImages,
 } from "@sigo/bots/contract";
 import { X } from "lucide-react";
 import { useState, type DragEvent, type ReactNode } from "react";
@@ -34,12 +35,6 @@ export interface BotAttachmentTrayProps {
   readonly onRetry: (id: string) => void;
 }
 
-/** `Uploading 1 image`, and after Send that the message waits for it. */
-function uploadNote(count: number, waiting: boolean): string {
-  const uploading = `Uploading ${String(count)} ${count === 1 ? "image" : "images"}`;
-  return waiting ? `${uploading}. It is sent when that is done.` : uploading;
-}
-
 export function BotAttachmentTray({
   images,
   online,
@@ -50,7 +45,7 @@ export function BotAttachmentTray({
   onRetry,
 }: BotAttachmentTrayProps) {
   const uploading = online ? images.filter(({ state }) => state === "uploading").length : 0;
-  const note = (!waiting && problem) || (uploading > 0 ? uploadNote(uploading, waiting) : problem);
+  const note = (!waiting && problem) || (uploading > 0 ? uploadingImages(uploading, waiting) : problem);
   if (images.length === 0 && !note) return null;
   return (
     <div data-slot="bot-attachment-tray" className="flex-none px-3 pt-3">

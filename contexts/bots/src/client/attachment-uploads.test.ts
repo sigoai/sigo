@@ -60,7 +60,7 @@ test("one that fails says why, and whether another try can go better", async () 
   const failed = uploads.upload(file("a.png"), signal(), "a");
   await vi.waitFor(() => expect(put).toHaveLength(1));
   put[0]?.answer(
-    new DaemonRpcError(StatusCode.RESOURCE_EXHAUSTED, DOMAIN_CODES.ATTACHMENT_NO_ROOM, "full"),
+    new DaemonRpcError(StatusCode.FAILED_PRECONDITION, DOMAIN_CODES.ATTACHMENT_NO_ROOM, "full"),
   );
   await expect(failed).resolves.toEqual({ problem: "Mac mini is out of space.", again: true });
   const large = uploads.upload(file("b.png", 20 * 1024 * 1024 + 1), signal(), "b");
