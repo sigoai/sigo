@@ -1,4 +1,8 @@
 import "fake-indexeddb/auto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import {
   clearAllCollabStorage,
   openCollabDocument,
@@ -31,9 +35,10 @@ import {
 import { startService } from "./service.ts";
 import { joinMemberViaInviteLink } from "./workspace-tasks-helpers.ts";
 
-async function openDocument() {
+async function openDocument(persistRoot?: string) {
   const service = await startService({
     collabHost: true,
+    ...(persistRoot && { persistRoot }),
     bindings: { TEST_DOCUMENT_COMMENTS: "1" },
   });
   onTestFinished(async () => {
@@ -286,6 +291,53 @@ it("rebinds exact ranges in a new generation even for repeated and truncated quo
       .poll(current, { timeout: 5000 })
       .toMatchObject({ generation: 2, state: "anchored", quote: anchor.quote });
     expect(after.resolve(current()!)).toEqual({ state: "anchored", from, to });
+  }
+});
+
+it("repairs repeated and long ranges after failed compaction writeback and a cold restart", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sigo-anchor-retry-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const { client, service, sync, id, room, store, rows, connect } = await openDocument(root);
+  const settled = await room.settles();
+  client.setMarkdown("again again " + "z".repeat(510));
+  await expect.poll(() => room.settles()).toBeGreaterThan(settled);
+  const binding = createDocumentCommentResolver(client.document, 1);
+  const selections = [
+    { from: 7, to: 12 },
+    { from: 13, to: 523 },
+  ].map(({ from, to }) => ({
+    from,
+    to,
+    id: crypto.randomUUID(),
+    anchor: binding.capture(from, to)!,
+  }));
+  for (const selection of selections) {
+    await sync.mutate({
+      mutationId: crypto.randomUUID(),
+      type: "comments.post",
+      payload: {
+        id: selection.id,
+        subject: { kind: "document", id },
+        anchor: selection.anchor,
+        body: "Keep this range",
+      },
+    });
+    await expect.poll(() => rows.get(selection.id)?.anchor).toEqual(selection.anchor);
+  }
+  await store.failNextAnchorWrite();
+  expect(await room.forceCompaction()).toBe(true);
+  await service.restart();
+  sync.reconnect();
+  const reader = await connect();
+  reader.appendParagraph("Retry");
+  for (const { id: threadId, from, to } of selections) {
+    const current = () => rows.get(threadId)?.anchor;
+    await expect.poll(current, { timeout: 10000 }).toMatchObject({ generation: 2 });
+    expect(createDocumentCommentResolver(reader.document, 2).resolve(current()!)).toEqual({
+      state: "anchored",
+      from,
+      to,
+    });
   }
 });
 

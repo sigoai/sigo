@@ -52,7 +52,10 @@ test("scrolls and types with 200 open Document threads @perf", async ({ browser 
     await expect(toggle).toBeVisible({ timeout: 30000 });
     if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
     const comments = page.getByRole("complementary", { name: "Comments" });
-    await expect(comments.locator(".sigo-rich-text")).toHaveCount(count, { timeout: 30000 });
+    const cards = comments.locator("[data-card]");
+    const first = comments.locator('[data-card="question-0"]');
+    await expect(first).toContainText("Check the trace for 0", { timeout: 30000 });
+    await expect.poll(() => cards.count()).toBeLessThan(count);
     await expect(body.locator('[role="mark"]')).toHaveCount(count);
     const frames = await comments.evaluate(async (rail) => {
       let parent = rail.parentElement;
@@ -75,6 +78,16 @@ test("scrolls and types with 200 open Document threads @perf", async ({ browser 
       }
       return { distance: parent.scrollTop, times };
     });
+    await expect(first).toHaveCount(0);
+    await expect.poll(() => cards.count()).toBeGreaterThan(0);
+    await expect.poll(() => cards.count()).toBeLessThan(count);
+    const mounted = await cards.first().getAttribute("data-card");
+    if (!mounted) throw Error("Missing thread after scrolling");
+    const selected = comments.locator(`[data-card="${mounted}"]`);
+    await selected.locator(".sigo-rich-text").click();
+    await expect(selected).toHaveAttribute("aria-current", "true");
+    await expect(body.locator(`[data-document-thread="${mounted}"]`)).toBeInViewport();
+    await expect(body.locator('[role="mark"]')).toHaveCount(count);
     await paragraphs.first().click();
     await page.keyboard.press("Home");
     // Measure from the keystroke inside Chromium. Driver round trips can outlast a frame.

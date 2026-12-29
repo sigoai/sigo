@@ -507,6 +507,9 @@ importers:
       '@sigo/collab':
         specifier: workspace:*
         version: link:../../packages/collab
+      '@sigo/comments':
+        specifier: workspace:*
+        version: link:../../contexts/comments
       '@sigo/documents':
         specifier: workspace:*
         version: link:../../contexts/documents

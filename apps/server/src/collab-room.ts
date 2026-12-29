@@ -234,6 +234,23 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     this.stopTrackingBlocks = () => fragment.unobserveDeep(inserted);
   }
 
+  private recoverPositions(
+    anchors: readonly { id: string; anchor: DocumentCommentPosition }[],
+    generation: number,
+  ) {
+    const pending = this.collabStorage.commentRebinds.read();
+    for (const { id, anchor } of anchors) {
+      const endpoints = pending.get(id);
+      if (
+        endpoints &&
+        anchor.generation !== generation &&
+        this.livePositions.get(id)?.generation !== generation
+      )
+        this.livePositions.set(id, { ...anchor, ...endpoints, generation });
+    }
+    return pending.size > 0;
+  }
+
   protected override async loadCommentPositions(identity: CollabRoomIdentity) {
     const store = this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId);
     const anchors = await store.getDocumentCommentAnchors(identity.workspaceId, identity.entityId);
@@ -242,6 +259,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     return {
       capture: () => {
         const generation = this.collabStorage.getGeneration();
+        this.recoverPositions(anchors, generation);
         const binding = createDocumentCommentResolver(this.document, generation);
         for (const { id, anchor } of anchors) {
           const tracked = this.livePositions.get(id);
@@ -296,6 +314,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     try {
       const generation = this.collabStorage.getGeneration();
       const binding = createDocumentCommentResolver(this.document, generation);
+      const retry = !ranges && this.recoverPositions(anchors, generation);
       this.trackInsertedBlocks(generation);
       const changes = anchors.flatMap(({ id, anchor: before }) => {
         const tracked = this.livePositions.get(id);
@@ -318,10 +337,16 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
           return [];
         return [{ id, before, anchor }];
       });
+      if (ranges)
+        this.collabStorage.commentRebinds.replace(
+          changes.filter(({ anchor }) => anchor.generation === generation),
+        );
       if (changes.length)
         await this.roomEnv.WORKSPACE_STORE.getByName(
           identity.workspaceId,
         ).writeDocumentCommentAnchors(identity.workspaceId, identity.entityId, changes);
+      if ((ranges || retry) && !this.purged && this.collabStorage.getGeneration() === generation)
+        this.collabStorage.commentRebinds.replace([]);
     } catch {
       // Readers resolve the last stored positions locally. Retry on the next body settle.
       console.warn("Document comment positions will refresh on the next settle.", identity.roomId);

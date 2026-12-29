@@ -23,6 +23,7 @@ export const taskEventKindSchema: z.ZodEnum<{
   parent_task_changed: "parent_task_changed";
   sub_tasks_added: "sub_tasks_added";
   mentioned: "mentioned";
+  mentioned_in_document: "mentioned_in_document";
   deleted: "deleted";
   restored: "restored";
 }> = z.enum([
@@ -40,6 +41,7 @@ export const taskEventKindSchema: z.ZodEnum<{
   "parent_task_changed",
   "sub_tasks_added",
   "mentioned",
+  "mentioned_in_document",
   "deleted",
   "restored",
 ]);
@@ -171,6 +173,14 @@ const taskEventFields: z.ZodObject<{
 });
 export const taskEventSchema: typeof taskEventFields = taskEventFields.refine(
   ({ kind, payload }) => {
+    if (kind === "mentioned" || kind === "mentioned_in_document")
+      return (
+        !!payload &&
+        "mentionedIn" in payload &&
+        (kind === "mentioned"
+          ? "taskId" in payload.mentionedIn
+          : "documentId" in payload.mentionedIn)
+      );
     if (kind !== "work_started" && kind !== "work_ended") return true;
     return (
       payload !== undefined &&
@@ -178,7 +188,7 @@ export const taskEventSchema: typeof taskEventFields = taskEventFields.refine(
       (kind === "work_ended" ? payload.outcome !== undefined : payload.outcome === undefined)
     );
   },
-  { path: ["payload"], message: "Invalid Task work event payload." },
+  { path: ["payload"], message: "Invalid Task event payload." },
 );
 export type TaskEvent = z.infer<typeof taskEventSchema>;
 
@@ -317,6 +327,7 @@ export function formatTaskEventSummary(
         event.payload && "subTasks" in event.payload ? event.payload.subTasks.length : 0;
       return `${actor} added ${count} sub-task${count === 1 ? "" : "s"}`;
     }
+    case "mentioned_in_document":
     case "mentioned": {
       const source =
         event.payload && "mentionedIn" in event.payload ? event.payload.mentionedIn : undefined;

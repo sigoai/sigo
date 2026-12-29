@@ -6,7 +6,7 @@ import { subjectKey } from "@sigo/comments/contract";
 import { MOTION_DURATION } from "@sigo/design-tokens";
 import { useStore } from "@sigo/state/react";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
-import { createContext, use, useEffect, useLayoutEffect, useRef } from "react";
+import { createContext, use, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { usePageOnScreen } from "../desktop-host/page-on-screen.ts";
 import { parseCommentAddress } from "../tasks/comment-address.ts";
@@ -17,8 +17,7 @@ import type { DocumentComments } from "./document-comments.ts";
 export const DocumentCommentLinkContext = createContext<string | undefined>(undefined);
 
 /** A link can arrive before the partition, or while the rail is closed on this device. */
-export function useOpenLinkedComment(comments: DocumentComments) {
-  const linked = use(DocumentCommentLinkContext);
+function useOpenLinkedComment(comments: DocumentComments, linked: string | undefined) {
   const { syncStatus, showInfoToast } = useWorkspaceTasksSession();
   const opened = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
@@ -49,10 +48,11 @@ export function useDocumentCommentNavigation(
   rail: HTMLElement | null,
   comments: DocumentComments,
   sync: WorkspaceSyncSession,
+  cards: readonly string[],
 ) {
   const { linked, point } = comments;
   const onScreen = usePageOnScreen();
-  const { documentId, cards, selected } = comments;
+  const { documentId, selected } = comments;
   const updates = sync.getCollection(subjectUpdatesCollectionDescriptor);
   const key = subjectKey({ kind: "document", id: documentId });
   const update = useStore(updates, () => updates.get(key));
@@ -102,14 +102,28 @@ export function useDocumentCommentNavigation(
 /** Ordinary updates are read on the page, even when the reader closed the rail.
  * Mentions still wait for the actual comment to come into view. */
 export function useDocumentReading(
-  documentId: string,
+  comments: DocumentComments,
   sync: WorkspaceSyncSession,
   enabled: boolean,
 ) {
+  const { documentId } = comments;
   const onScreen = usePageOnScreen();
   const updates = sync.getCollection(subjectUpdatesCollectionDescriptor);
   const key = subjectKey({ kind: "document", id: documentId });
   const update = useStore(updates, () => updates.get(key));
+  const explicit = use(DocumentCommentLinkContext);
+  const { syncStatus, isOffline } = useWorkspaceTasksSession();
+  // Freeze the opening target before the optimistic read removes the update.
+  // Later arrivals must not move a reader who is already working in the page.
+  const [first, setFirst] = useState<string | null>();
+  if (
+    enabled &&
+    onScreen &&
+    first === undefined &&
+    (update || syncStatus === "synced" || isOffline)
+  )
+    setFirst(explicit ? null : (update?.firstCommentId ?? null));
+  useOpenLinkedComment(comments, explicit ?? first ?? undefined);
   const through = useRef(0);
   useEffect(() => {
     if (

@@ -95,7 +95,7 @@ it("knows the Task of a reply that was refused because the Task is deleted", () 
   const reply = refusal("m-1", { id: "b", threadId: "gone", body: "A reply" }, DELETED);
   expect(refusedTaskComment(reply)).toMatchObject({
     target: "thread:gone",
-    taskId: "t-1",
+    subject: { kind: "task", id: "t-1" },
     problem: "Not posted. The Task was deleted. Your text is still here.",
   });
 });
@@ -140,6 +140,9 @@ it("returns an offline reply to the deleted Document even before its thread load
       },
     ),
   );
+  expect(refusedTaskComment(kept.get("late")!)).toMatchObject({
+    subject: { kind: "document", id: "0194731b-23b1-747d-b017-daf1bd95a653" },
+  });
   await giveBackRefusedComments(await openTab(kept), drafts);
   expect(drafts.getState()["thread:missing"]).toMatchObject({
     taskId: "0194731b-23b1-747d-b017-daf1bd95a653",

@@ -22,7 +22,7 @@ export function UnsentTaskComments({
 }
 
 /**
- * What was written in a thread or an edit that somebody deleted meanwhile, on the page of its Task. It
+ * What was written in a thread or an edit that somebody deleted meanwhile, on the subject page. It
  * stays until the person who wrote it lets it go.
  */
 export function StrandedTaskComments({
@@ -37,7 +37,7 @@ export function StrandedTaskComments({
   const all = useStore(drafts, (state) => state);
   const hasField = (target: string) => {
     const { kind, id } = readDraftTarget(target);
-    if (kind === "task") return true;
+    if (kind === "task" || kind === "document") return true;
     if (kind === "thread") return threads.some((thread) => thread.id === id);
     return threads.some(({ comments }) =>
       comments.some((said) => said.id === id && said.body !== null),

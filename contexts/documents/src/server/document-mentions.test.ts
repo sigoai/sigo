@@ -106,7 +106,7 @@ it("links the Task Activity back to the Document comment until the link is edite
     });
     return listTaskEventsResultSchema
       .parse(result)
-      .events.filter((event) => event.kind === "mentioned");
+      .events.filter((event) => event.kind === "mentioned_in_document");
   };
   await send("tasks.create", { id: "pay", title: "Checkout" });
   await post("See [PAY-1](sigo://task/pay)");

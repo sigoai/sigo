@@ -4,6 +4,7 @@ import { RPCHandler as WebSocketRPCHandler } from "@orpc/server/websocket";
 import { readAccountProfiles } from "@sigo/accounts/server";
 import type { CollabRevisionDetail, CollabRevisionSummary } from "@sigo/collab/schema";
 import type { CollabAttachmentRefStore, CollabRevisionStore } from "@sigo/collab/server";
+import { markMentionSummary } from "@sigo/comments/server";
 import { openDurableObjectSqliteStore, type SqliteStore } from "@sigo/sqlite-store";
 import { UPDATE_TASK_MUTATION } from "@sigo/tasks/contract";
 import { readTaskDescriptionConversion } from "@sigo/tasks/server";
@@ -136,6 +137,13 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
       (expectedRosterVersion !== undefined && expectedRosterVersion > localVersion);
 
     if (needsSync) await this.syncRosterFromD1(workspaceId);
+  }
+
+  async refreshMentionSummary(workspaceId: string, accountId: string) {
+    await this.ensureReady(workspaceId);
+    await this.kernel.writeSystemContent((ctx) => {
+      if (this.kernel.getMemberRole(accountId)) markMentionSummary(ctx, accountId);
+    });
   }
 
   async initWorkspace(snapshot: WorkspaceRosterSnapshot): Promise<void> {

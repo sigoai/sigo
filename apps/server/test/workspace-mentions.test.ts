@@ -126,6 +126,19 @@ test("tells a person on every device who waits in each Workspace, and nobody els
   expect(await s.stored()).not.toContain(SECRET);
 });
 
+test("republishes an unreadable Inbox summary without opening its Workspace", async () => {
+  const { ada, payments, inbox, mention, d1 } = await setup();
+  await mention(ada, payments.id, "first");
+  const waiting = async () => (await inbox(ada.sessionToken)).waitingMentions?.[0]?.commentId;
+  await expect.poll(waiting).toBe("first");
+  await d1
+    .prepare("UPDATE workspace_mention_summaries SET mention = '{}' WHERE account_id = ?")
+    .bind(ada.accountId)
+    .run();
+  expect(await waiting()).toBeUndefined();
+  await expect.poll(waiting).toBe("first");
+});
+
 test("posts a comment while D1 cannot be written, and tells of it once it can", async () => {
   const s = await setup();
   const { ada, payments } = s;

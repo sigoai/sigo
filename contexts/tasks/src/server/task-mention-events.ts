@@ -51,7 +51,7 @@ export function readTaskMentionEvents(
     events.push({
       id: `mention:${row.comment_id}`,
       taskId,
-      kind: "mentioned",
+      kind: "taskId" in source ? "mentioned" : "mentioned_in_document",
       actorAccountId: row.author_id,
       actorName: row.author_name,
       ...(row.via !== null && { via: row.via }),

@@ -181,6 +181,8 @@ Workspace replicas belong to one sync contract version ([ADR-0090](../adr/0090-v
 
 [ADR-0121](../adr/0121-document-revisions.md) replaces markdown history in migration v4. Each row of `collab_revisions` has either `body_json` or `r2_key`. The migration queues old R2 keys in `collab_revision_deletions` with their entity type and ID for cleanup. Live bodies, including their Yjs logs, stay in CollabRoom.
 
+During Document compaction, CollabRoom keeps the replacement Yjs endpoints per thread in `collab_meta` under `comment_rebind:<threadId>`. These keys contain no quoted text. They survive a failed write and room eviction until WorkspaceStore accepts the write or the next generation replaces them.
+
 CollabRoom journals the source of a pending restore in `collab_meta.revision_source_id` and `revision_source_created_at`. Missing keys mean an ordinary edit. Closing the version or appending another edit clears both keys. A failed history write can retry without reapplying the restore.
 
 CollabRoom records the first edit of an open revision in `collab_meta.revision_started_at` and clears it when the revision closes. Room migration v3 initializes the clock from the last edit for an already open revision. The earlier of five minutes after the last edit and 30 minutes after the first edit triggers the room alarm.

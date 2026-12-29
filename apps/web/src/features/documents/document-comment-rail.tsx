@@ -4,7 +4,7 @@ import { useStore } from "@sigo/state/react";
 import { taskStatusesCollectionDescriptor } from "@sigo/tasks/client";
 import type { Editor } from "@tiptap/core";
 import { Check, MessageSquare } from "lucide-react";
-import { useLayoutEffect, useRef, useState, useMemo } from "react";
+import { useState, useMemo } from "react";
 
 import { cn, Popover, PopoverTrigger, PopoverContent } from "../../ui/index.ts";
 import { CommentReferencesContext } from "../comments/comment-references.ts";
@@ -18,6 +18,7 @@ import { useWorkspaceTasksSession } from "../tasks/workspace-tasks-sync-context.
 import { useDocumentCommentNavigation } from "./document-comment-navigation.ts";
 import type { DocumentComments, DocumentCard } from "./document-comments.ts";
 import { DocumentFollowButton } from "./document-follow-button.tsx";
+import { useDocumentRailLayout } from "./document-rail-layout.ts";
 
 interface RailProps {
   comments: DocumentComments;
@@ -32,6 +33,7 @@ function DocumentThread({
   lit,
   portal,
   onPopup,
+  activate,
   range,
 }: {
   card: DocumentCard;
@@ -39,6 +41,7 @@ function DocumentThread({
   reader: TaskCommentReader;
   lit: string | undefined;
   portal: HTMLElement | null;
+  activate: (id: string) => void;
   onPopup: (node: HTMLDivElement | null) => void;
   range: ResolvedDocumentComment | undefined;
 }) {
@@ -69,7 +72,14 @@ function DocumentThread({
       data-place={comments.narrow ? undefined : id}
       aria-current={selected}
       onFocus={() => comments.select(id)}
-      onClick={() => comments.select(id)}
+      onClick={(event) => {
+        comments.select(id);
+        if (
+          event.target instanceof Element &&
+          !event.target.closest("button,a,[role=textbox],input")
+        )
+          activate(id);
+      }}
       className={cn(
         !comments.narrow &&
           "absolute left-0 w-full rounded-card border bg-surface-popover p-3 text-body text-fg shadow-rest",
@@ -124,6 +134,17 @@ function DocumentThread({
         canPost={reader.canPost}
         autoFocus={!thread && selected}
         onPost={(body) => comments.send(target, body)}
+        onLeaveEmpty={
+          thread
+            ? undefined
+            : () => {
+                if (
+                  !reader.drafts.getState()[target]?.text &&
+                  !reader.drafts.uploads.getState().some((upload) => upload.target === target)
+                )
+                  reader.drafts.discard(target);
+              }
+        }
         onCancel={
           thread
             ? undefined
@@ -141,6 +162,7 @@ function DocumentThread({
       open={selected}
       onOpenChange={(open) => {
         if (open || selected) comments.select(open ? id : null);
+        if (open) activate(id);
       }}
     >
       <PopoverTrigger asChild>
@@ -187,62 +209,11 @@ export function DocumentCommentRail({ comments, editor, ranges }: RailProps) {
   );
   const accountIds = useStore(followers, (state) => state.accountIds);
   const references = useTaskCommentReferences(undefined, comments.threads, statuses, accountIds);
-  const rail = useRef<HTMLElement>(null);
+  const { rail, visible, activate } = useDocumentRailLayout(editor, comments, ranges);
   const [portal, setPortal] = useState<HTMLDivElement | null>(null);
   const [popup, setPopup] = useState<HTMLDivElement | null>(null);
-  const { selected, narrow } = comments;
-  useLayoutEffect(() => {
-    const root = rail.current;
-    if (!root || editor.isDestroyed) return;
-    const cards = Array.from(root.querySelectorAll<HTMLElement>("[data-place]"));
-    const layout = () => {
-      if (editor.isDestroyed) return;
-      const origin = root.getBoundingClientRect().top;
-      const end = editor.view.dom.getBoundingClientRect().bottom - origin + 12;
-      const entries = cards
-        .map((card) => {
-          const id = card.dataset.place ?? "";
-          const range = ranges.get(id);
-          const at =
-            range && range.state !== "detached" && range.from <= editor.state.doc.content.size
-              ? editor.view.coordsAtPos(range.from).top - origin
-              : end;
-          return { card, id, top: Math.max(36, at), height: card.offsetHeight + 8 };
-        })
-        .sort((a, b) => a.top - b.top);
-      // Equal end positions retain the discussion's creation order. Selecting a detached
-      // card must not pull earlier detached cards back into the body.
-      const active =
-        !narrow && selected && ranges.get(selected)?.state !== "detached"
-          ? entries.findIndex((entry) => entry.id === selected)
-          : -1;
-      // Fit earlier cards above the selected words, then push neighbors down only as far as needed.
-      for (let i = active - 1; i >= 0; i--) {
-        const entry = entries[i]!;
-        entry.top = Math.min(entry.top, entries[i + 1]!.top - entry.height);
-      }
-      let next = 36;
-      for (const entry of entries) {
-        const top = Math.max(entry.top, next);
-        entry.card.style.top = `${top}px`;
-        next = top + entry.height;
-      }
-      root.style.height = `${next}px`;
-    };
-    layout();
-    const observer = new ResizeObserver(layout);
-    observer.observe(editor.view.dom);
-    if (root.previousElementSibling) observer.observe(root.previousElementSibling);
-    cards.forEach((card) => observer.observe(card));
-    return () => observer.disconnect();
-  }, [editor, ranges, selected, narrow, comments.cards]);
-  useLayoutEffect(() => {
-    if (!selected) return;
-    rail.current
-      ?.querySelector<HTMLElement>('[data-place][aria-current="true"]')
-      ?.scrollIntoView({ block: "nearest" });
-  }, [selected, narrow]);
-  const lit = useDocumentCommentNavigation(narrow ? popup : portal, comments, session);
+  const { narrow } = comments;
+  const lit = useDocumentCommentNavigation(narrow ? popup : portal, comments, session, visible);
   return (
     <CommentReferencesContext value={references}>
       <aside
@@ -257,18 +228,21 @@ export function DocumentCommentRail({ comments, editor, ranges }: RailProps) {
               {comments.resolved ? "No resolved threads." : "Select text or a block to comment."}
             </div>
           )}
-          {comments.cards.map((card) => (
-            <DocumentThread
-              portal={portal}
-              onPopup={setPopup}
-              lit={lit}
-              reader={reader}
-              key={card.id}
-              card={card}
-              comments={comments}
-              range={ranges.get(card.id)}
-            />
-          ))}
+          {comments.cards
+            .filter((card) => visible.includes(card.id) || card.id === comments.selected)
+            .map((card) => (
+              <DocumentThread
+                portal={portal}
+                onPopup={setPopup}
+                activate={activate}
+                lit={lit}
+                reader={reader}
+                key={card.id}
+                card={card}
+                comments={comments}
+                range={ranges.get(card.id)}
+              />
+            ))}
         </div>
       </aside>
     </CommentReferencesContext>

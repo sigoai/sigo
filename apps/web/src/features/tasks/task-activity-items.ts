@@ -47,6 +47,7 @@ export function taskActivityItems(
       entry.event.via === undefined &&
       // Where a Task is mentioned leads to what was said about it, so it stays in sight.
       entry.event.kind !== "mentioned" &&
+      entry.event.kind !== "mentioned_in_document" &&
       entry.event.kind !== "unknown" &&
       entry.event.kind !== "work_started" &&
       entry.event.kind !== "work_ended" &&

@@ -3,6 +3,7 @@ import { MARK_UPDATES_READ_MUTATION, UNDO_MARK_UPDATES_READ_MUTATION } from "./c
 import { readFollowers } from "./server/followers.ts";
 import { handleSetFollowing } from "./server/following.ts";
 import { handleMarkUpdatesRead, handleUndoMarkUpdatesRead } from "./server/updates-reading.ts";
+export { markMentionSummary } from "./server/mention-outbox.ts";
 export { followSubject, forgetFollower } from "./server/followers.ts";
 export {
   announceSubjectTitle,

@@ -91,6 +91,7 @@ export function useDocumentComments(
   }
   return {
     now,
+    commentDrafts,
     narrow,
     linked,
     point,

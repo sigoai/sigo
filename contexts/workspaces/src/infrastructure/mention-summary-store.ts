@@ -7,7 +7,7 @@ import {
   type WaitingMention,
   type WorkspaceInboxMention,
 } from "../contract.ts";
-import type { MemberProfiles } from "./member-store.ts";
+import type { AccountInboxDeps } from "./inbox-types.ts";
 import { workspaceMemberships, workspaceMentionSummaries, workspaces } from "./schema.ts";
 import type { WorkspacesDatabase } from "./workspace-queries.ts";
 
@@ -77,7 +77,7 @@ export function forgetMentionsOfDeleted(
 /** Who waits for this person, one for each Workspace, the longest wait first. */
 export async function listWaitingMentions(
   db: WorkspacesDatabase,
-  profiles: MemberProfiles,
+  { memberProfiles: profiles, refreshMentionSummary }: AccountInboxDeps,
   accountId: string,
 ): Promise<WorkspaceInboxMention[]> {
   const rows = await db
@@ -105,11 +105,23 @@ export async function listWaitingMentions(
       ),
     );
   if (rows.length === 0) return [];
-  // Old summaries are transient until the Workspace alarm republishes them.
+  // The Inbox may be the first reader after an upgrade. Wake only stores with
+  // unreadable summaries and let their alarms republish from authoritative rows.
+  const repairs: Promise<void>[] = [];
   const waiting = rows.flatMap(({ mention, ...workspace }) => {
-    const parsed = waitingMentionSchema.safeParse(JSON.parse(mention ?? "null"));
-    return parsed.success ? [{ workspace, mention: parsed.data }] : [];
+    let value: unknown;
+    try {
+      value = JSON.parse(mention ?? "null");
+    } catch {
+      // Invalid JSON is also a cache miss.
+    }
+    const parsed = waitingMentionSchema.safeParse(value);
+    if (parsed.success) return [{ workspace, mention: parsed.data }];
+    if (refreshMentionSummary) repairs.push(refreshMentionSummary(workspace.id, accountId));
+    return [];
   });
+  // A store outage must not hide other Workspaces. The next read retries it.
+  if (repairs.length) await Promise.allSettled(repairs);
   if (!waiting.length) return [];
   const people = await profiles([...new Set(waiting.map(({ mention }) => mention.actorId))]);
   const nameById = new Map(people.map(({ id, name }) => [id, name]));

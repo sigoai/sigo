@@ -20,6 +20,7 @@ import {
   TaskAttachmentUploadCard,
   type PendingAttachmentUpload,
 } from "../tasks/task-collab-image.tsx";
+import { StrandedTaskComments } from "../tasks/unsent-task-comments.tsx";
 import {
   DocumentSurfaceAlerts,
   TableControlsToolbar,
@@ -299,6 +300,13 @@ export function DocumentCollabSurface({
       >
         <div className="mx-auto flex w-full max-w-185 min-w-0 flex-col pl-11">
           {bannerSlot}
+          {comments?.known && (
+            <StrandedTaskComments
+              threads={comments.threads}
+              drafts={comments.commentDrafts}
+              taskId={comments.documentId}
+            />
+          )}
 
           <DocumentSurfaceAlerts
             sizeLimitWarning={null}
