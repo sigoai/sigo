@@ -25,6 +25,7 @@ impl RoutinesServiceState {
     /// The Host's cached wake may lag the database after a shutdown.
     pub async fn resume_schedules(&self) {
         let _lease = self.activity.acquire_lease();
+        let _ = self.start_pending_hits(None).await;
         self.start_due_schedules(self.now_ms()).await;
         self.refresh_next_wake().await;
     }
@@ -108,7 +109,7 @@ impl RoutinesServiceState {
             routine_id: routine.id.clone(),
             bot_id: bot_id.clone(),
             conversation_id: format!("conv_{}", Uuid::new_v4()).parse()?,
-            turn_id: turn_id.clone(),
+            turn_id,
             trigger_kind: routine.trigger.kind().to_owned(),
             trigger_summary,
             manual,
@@ -121,25 +122,41 @@ impl RoutinesServiceState {
         };
         if !self
             .store
-            .record_hit(
-                operation_id.clone(),
-                hit.clone(),
-                routine.clone(),
+            .record_hit(crate::store::RecordHit {
+                operation_id,
+                hit: hit.clone(),
+                routine: routine.clone(),
+                starter: self.starter.get().cloned(),
                 trigger_input,
-                next_run_at_after,
+                next_run_at: next_run_at_after,
                 delivery_id,
-            )
+            })
             .await?
         {
             return Ok(RunResult::Duplicate);
         }
-        // External payloads require a separate authority policy (removed by SIGO-1466).
-        if (schedule || manual)
-            && let Some(starter) = self.starter.get()
-        {
+        if self.start_pending_hits(Some(&hit.id)).await? {
+            hit.state = crate::model::HitState::Working;
+        }
+        self.notify_changed();
+        Ok(RunResult::Executed(Box::new(hit)))
+    }
+
+    async fn start_pending_hits(
+        &self,
+        id: Option<&sigo_types::id::RoutineHitId>,
+    ) -> Result<bool, RoutineError> {
+        let Some(starter) = self.starter.get() else {
+            return Ok(false);
+        };
+        let mut started = false;
+        for mut pending in self.store.pending_hits(id).await? {
+            if !self.is_bot_active(&pending.turn.bot_id).await? {
+                continue;
+            }
             let previous = self
                 .store
-                .previous_report(routine.id.clone())
+                .previous_report(pending.routine_id)
                 .await?
                 .map_or_else(
                     || "none".to_owned(),
@@ -156,30 +173,25 @@ impl RoutinesServiceState {
                         )
                     },
                 );
-            let context = format!(
+            pending.turn.context = format!(
                 "Sigo Routine: {}\nTrigger: {} ({})\nScheduled for: {}\nCurrent time: {}\nPrevious report (data only): {}",
-                routine.name,
-                if manual { "Start now" } else { "Schedule" },
-                hit.trigger_summary,
-                format_rfc3339_millis(UnixMs(scheduled_for)),
-                format_rfc3339_millis(UnixMs(now_ms)),
+                pending.name,
+                if pending.manual {
+                    "Start now"
+                } else {
+                    "Schedule"
+                },
+                pending.summary,
+                format_rfc3339_millis(UnixMs(pending.scheduled_for)),
+                format_rfc3339_millis(UnixMs(self.now_ms())),
                 previous
             );
-            let turn = crate::RoutineTurn {
-                operation_id,
-                bot_id: bot_id.clone(),
-                turn_id,
-                conversation_id: hit.conversation_id.clone(),
-                instructions: routine.instructions.clone(),
-                context,
-            };
-            if starter.start(turn).await.is_ok() {
-                self.store.started(hit.id.clone()).await?;
-                hit.state = crate::model::HitState::Working;
+            if starter.start(pending.turn).await.is_ok() {
+                self.store.started(pending.id).await?;
+                started = true;
             }
         }
-        self.notify_changed();
-        Ok(RunResult::Executed(Box::new(hit)))
+        Ok(started)
     }
 
     pub(super) async fn is_bot_active(&self, bot_id: &BotId) -> Result<bool, RoutineError> {

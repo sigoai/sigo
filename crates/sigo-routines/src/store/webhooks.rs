@@ -6,10 +6,19 @@ use super::{
     query_condition_state, query_routine_by_id, query_webhook_endpoint,
 };
 use sigo_types::id::{
-    BotId, DecisionCardId, OperationId, RoutineId, RoutineProposalId, WebhookDeliveryId,
-    WebhookRouteId,
+    BotId, DecisionCardId, RoutineId, RoutineProposalId, WebhookDeliveryId, WebhookRouteId,
 };
 use sigo_types::patch::Patch;
+
+pub(crate) struct PendingHit {
+    pub id: sigo_types::id::RoutineHitId,
+    pub routine_id: RoutineId,
+    pub name: String,
+    pub manual: bool,
+    pub scheduled_for: i64,
+    pub summary: String,
+    pub turn: crate::RoutineTurn,
+}
 
 impl RoutineStore {
     pub(crate) async fn get_condition_state(
@@ -396,17 +405,12 @@ impl RoutineStore {
         }).await
     }
 
-    pub(crate) async fn record_hit(
-        &self,
-        operation_id: OperationId,
-        hit: RoutineHit,
-        routine: crate::RoutineSummary,
-        trigger_input: String,
-        next_run_at: Patch<Option<i64>>,
-        delivery_id: Option<WebhookDeliveryId>,
-    ) -> Result<bool, StoreError> {
+    pub(crate) async fn record_hit(&self, record: super::RecordHit) -> Result<bool, StoreError> {
         self.sqlite.write_async(move |conn| {
             let tx = conn.transaction()?;
+            let super::RecordHit {
+                operation_id, hit, routine, starter, trigger_input, next_run_at, delivery_id,
+            } = record;
             let inserted = tx.execute(
                 "INSERT OR IGNORE INTO routine_execution_ledger (operation_id, routine_id, trigger_kind, created_at)
                  SELECT ?1, id, trigger_kind, ?2 FROM routine_routines WHERE id = ?3 AND version = ?4
@@ -415,6 +419,9 @@ impl RoutineStore {
             )?;
             if inserted == 0 {
                 return Ok(false);
+            }
+            if let Some(starter) = starter {
+                starter.require_recovery()?;
             }
             tx.execute(
                 "INSERT INTO routine_hits (
@@ -443,6 +450,46 @@ impl RoutineStore {
             tx.commit()?;
             Ok(true)
         }).await
+    }
+
+    // External payloads require a separate authority policy (removed by SIGO-1466).
+    /// Admission uses the snapshot at recording time, even after the owner edits the Routine.
+    pub(crate) async fn pending_hits(
+        &self,
+        id: Option<&sigo_types::id::RoutineHitId>,
+    ) -> Result<Vec<PendingHit>, StoreError> {
+        let id = id.cloned();
+        self.sqlite
+            .read_async(move |conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT id, routine_id, name, manual, scheduled_for, trigger_summary,
+                        operation_id, bot_id, turn_id, conversation_id, instructions
+                 FROM routine_hits
+                 WHERE status = 'waiting' AND (trigger_kind = 'schedule' OR manual)
+                   AND (?1 IS NULL OR id = ?1) ORDER BY rowid",
+                )?;
+                let rows = stmt.query_map([id.as_ref().map(|id| id.as_str())], |row| {
+                    use sigo_store::row_id;
+                    Ok(PendingHit {
+                        id: row_id(row, 0)?,
+                        routine_id: row_id(row, 1)?,
+                        name: row.get(2)?,
+                        manual: row.get(3)?,
+                        scheduled_for: row.get(4)?,
+                        summary: row.get(5)?,
+                        turn: crate::RoutineTurn {
+                            operation_id: row_id(row, 6)?,
+                            bot_id: row_id(row, 7)?,
+                            turn_id: row_id(row, 8)?,
+                            conversation_id: row_id(row, 9)?,
+                            instructions: row.get(10)?,
+                            context: String::new(),
+                        },
+                    })
+                })?;
+                Ok(rows.collect::<Result<_, _>>()?)
+            })
+            .await
     }
 
     pub(crate) async fn started(&self, id: sigo_types::id::RoutineHitId) -> Result<(), StoreError> {

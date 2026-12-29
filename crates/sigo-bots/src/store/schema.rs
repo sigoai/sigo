@@ -510,6 +510,12 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
         name: "routine_scope",
         sql: include_str!("routine_scope.sql"),
     },
+    Migration {
+        version: 34,
+        name: "routine_interruptions",
+        sql: "ALTER TABLE bot_turns ADD COLUMN routine_interruptions INTEGER NOT NULL DEFAULT 0
+              CHECK (routine_interruptions BETWEEN 0 AND 3);",
+    },
 ];
 
 /// The migration that writes into the `tasks` namespace.

@@ -184,6 +184,8 @@ pub struct TurnProgress {
     pub finished_at: Option<i64>,
     pub steering_count: u32,
     #[serde(default)]
+    pub routine_interruptions: u8,
+    #[serde(default)]
     pub model_retry: Option<bool>,
     pub parked_card_id: Option<DecisionCardId>,
     pub parked_call_id: Option<ToolCallId>,
@@ -208,6 +210,7 @@ impl TurnProgress {
             taint_source: self.taint_source.clone(),
             finished_at: status.is_terminal().then_some(now),
             steering_count: self.steering_count,
+            routine_interruptions: self.routine_interruptions,
             model_retry: self.model_retry,
             parked_card_id: self.parked_card_id.clone(),
             parked_call_id: self.parked_call_id.clone(),

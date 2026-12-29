@@ -228,13 +228,15 @@ pub async fn serve_runtime_unix_stream(
 }
 
 async fn resume_schedules(
+    state_dir: &std::path::Path,
     bots: Option<&BotsServices>,
     routines: Option<&Arc<RoutinesServiceState>>,
 ) {
     if let (Some(bots), Some(routines)) = (bots, routines) {
-        routines.set_turn_starter(Arc::new(crate::runtime_ports::RoutineStarter(
-            Arc::downgrade(&bots.state),
-        )));
+        routines.set_turn_starter(Arc::new(crate::runtime_ports::RoutineStarter {
+            bots: Arc::downgrade(&bots.state),
+            state_dir: state_dir.to_owned(),
+        }));
         routines.resume_schedules().await;
     }
 }
@@ -465,7 +467,12 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         connectors.map(Arc::as_ref),
         database.chat_apps.ready().map(|()| sqlite.clone()),
     );
-    resume_schedules(bots_services.ready(), routines_state.ready()).await;
+    resume_schedules(
+        &config.state_dir,
+        bots_services.ready(),
+        routines_state.ready(),
+    )
+    .await;
     let (drain_tx, mut drain_rx) = watch::channel(false);
     let chat_apps = database
         .chat_apps
@@ -572,6 +579,9 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
     lifecycle.tracker.close();
     lifecycle.tracker.wait().await;
     sqlite.close_async().await;
+    if drained {
+        sigo_host_state::set_routine_recovery(&config.state_dir, false)?;
+    }
     Ok(())
 }
 

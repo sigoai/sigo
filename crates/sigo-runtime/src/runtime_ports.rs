@@ -238,12 +238,19 @@ impl ConnectorsPort for ConnectorsAdapter {
     }
 }
 
-pub(crate) struct RoutineStarter(pub std::sync::Weak<sigo_bots::BotsServiceState>);
+pub(crate) struct RoutineStarter {
+    pub bots: std::sync::Weak<sigo_bots::BotsServiceState>,
+    pub state_dir: std::path::PathBuf,
+}
 
 impl sigo_routines::RoutineTurnPort for RoutineStarter {
+    fn require_recovery(&self) -> std::io::Result<()> {
+        sigo_host_state::set_routine_recovery(&self.state_dir, true)
+    }
+
     fn start(&self, turn: sigo_routines::RoutineTurn) -> BoxFuture<'_, Result<(), DomainError>> {
         Box::pin(async move {
-            let bots = self.0.upgrade().ok_or_else(|| {
+            let bots = self.bots.upgrade().ok_or_else(|| {
                 DomainError::new(
                     sigo_types::error::ErrorKind::Unavailable,
                     "runtime_unavailable",

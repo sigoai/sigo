@@ -510,6 +510,12 @@ impl TurnEngine {
                 )
                 .await;
 
+            if initial_turn.kind == "routine"
+                && matches!(step_outcome, ProviderStepOutcome::Completed { .. })
+            {
+                wait_at_barrier("routine_before_report").await;
+            }
+
             // A bridge call parked the turn and the CLI has now wound down. However it ended, the
             // answer to the card decides what happens next; only the user's Stop overrides that.
             let stopped_by_user = matches!(step_outcome, ProviderStepOutcome::Aborted { .. })
@@ -542,8 +548,10 @@ impl TurnEngine {
 
             // Sigo ends. A turn that no message started stays as after a crash, and the next start runs
             // it again. So does an Outside turn, which can only read or propose.
-            let runs_again = matches!(initial_turn.kind.as_str(), WAKE_TURN_KIND | JUDGE_TURN_KIND)
-                || kind.is_outside();
+            let runs_again = matches!(
+                initial_turn.kind.as_str(),
+                WAKE_TURN_KIND | JUDGE_TURN_KIND | "routine"
+            ) || kind.is_outside();
             if !rejected_tool
                 && turn_token.is_cancelled()
                 && runs_again
