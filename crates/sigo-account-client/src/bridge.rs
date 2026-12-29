@@ -702,16 +702,9 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
             action: req.action.map(from_proto_owner_access_action).transpose()?,
         },
         Some(web_to_native::Payload::ReportExplainerSummary(summary)) => {
-            if summary.has_unread && !summary.available {
-                return Err(BridgeDecodeError::InvalidFrame(
-                    "Explainer summary cannot report unread when unavailable.".into(),
-                ));
-            }
             BridgeIncoming::ReportExplainerSummary {
                 request_id,
                 available: summary.available,
-                count: summary.count,
-                has_unread: summary.has_unread,
             }
         }
         Some(web_to_native::Payload::ReportWorkspaceInbox(report)) => {
@@ -1377,11 +1370,7 @@ mod tests {
         let summary_bytes = WebToNative {
             request_id: String::new(),
             payload: Some(web_to_native::Payload::ReportExplainerSummary(
-                sigo_protocol::desktop_bridge::v1::ReportExplainerSummary {
-                    available: true,
-                    count: 4,
-                    has_unread: true,
-                },
+                sigo_protocol::desktop_bridge::v1::ReportExplainerSummary { available: true },
             )),
         }
         .encode_to_vec();
@@ -1390,24 +1379,8 @@ mod tests {
             BridgeIncoming::ReportExplainerSummary {
                 request_id: None,
                 available: true,
-                count: 4,
-                has_unread: true,
             }
         );
-
-        // Invalid: unread=true when available=false must fail closed.
-        let invalid_summary = WebToNative {
-            request_id: String::new(),
-            payload: Some(web_to_native::Payload::ReportExplainerSummary(
-                sigo_protocol::desktop_bridge::v1::ReportExplainerSummary {
-                    available: false,
-                    count: 0,
-                    has_unread: true,
-                },
-            )),
-        }
-        .encode_to_vec();
-        assert!(decode_bridge_incoming(&invalid_summary).is_err());
 
         // Valid PaletteSearchResponse.
         let resp_bytes = WebToNative {

@@ -176,8 +176,6 @@ export interface DesktopBridgeWorkspaceInboxInput {
 
 export interface DesktopBridgeExplainerSummaryInput {
   readonly available: boolean;
-  readonly count: number;
-  readonly hasUnread: boolean;
 }
 
 export type DesktopBridgePaletteSearchItemKind = "task" | "project" | "document" | "explainer";

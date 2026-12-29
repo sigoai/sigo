@@ -148,11 +148,7 @@ export function createWebSurfaceSenders(
         requestId: "",
         payload: {
           case: "reportExplainerSummary",
-          value: {
-            available: input.available,
-            count: Math.max(0, Math.trunc(input.count)),
-            hasUnread: input.available && input.hasUnread,
-          },
+          value: { available: input.available },
         },
       });
     },

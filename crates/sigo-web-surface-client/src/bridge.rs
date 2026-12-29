@@ -43,13 +43,7 @@ pub trait BridgePort: Send + Sync {
     fn shortcuts(&self) -> BridgeOutgoing;
     fn sync_visibility(&self);
     /// `account` is the one whose page reports.
-    fn explainer_summary(
-        &self,
-        account: Option<&AccountIdentity>,
-        available: bool,
-        count: u32,
-        unread: bool,
-    );
+    fn explainers_available(&self, account: Option<&AccountIdentity>, available: bool);
     fn workspace_inbox(&self, account: &AccountIdentity, inbox: WorkspaceInbox);
     fn palette_results(
         &self,
@@ -299,12 +293,9 @@ impl BridgeRouter {
                     .while_current(generation, async { Some(execute.await) })
                     .await);
             }
-            BridgeIncoming::ReportExplainerSummary {
-                available,
-                count,
-                has_unread,
-                ..
-            } => port.explainer_summary(page_account.as_ref(), available, count, has_unread),
+            BridgeIncoming::ReportExplainerSummary { available, .. } => {
+                port.explainers_available(page_account.as_ref(), available);
+            }
             BridgeIncoming::ReportWorkspaceInbox(inbox) => {
                 if let Some(account) = &page_account {
                     port.workspace_inbox(account, inbox);

@@ -417,8 +417,7 @@ describe("createDesktopBridgeClient", () => {
       });
     });
 
-    client.reportExplainerSummary({ available: true, count: 3, hasUnread: true });
-    client.reportExplainerSummary({ available: false, count: 0, hasUnread: true });
+    client.reportExplainerSummary({ available: true });
     client.reportWorkspaceInbox({
       requests: [{ id: "i1", workspaceId: "pay", workspaceName: "Payments", since: 5 }],
       mentions: [
@@ -444,26 +443,20 @@ describe("createDesktopBridgeClient", () => {
     expect(searchRequests).toEqual([{ requestId: "ps-42", query: "auth", limit: 10 }]);
     expect(sent.map((m) => m.payload.case)).toEqual([
       "reportExplainerSummary",
-      "reportExplainerSummary",
       "reportWorkspaceInbox",
       "paletteSearchResponse",
     ]);
     expect(sent[0]?.payload).toMatchObject({
       case: "reportExplainerSummary",
-      value: { available: true, count: 3, hasUnread: true },
+      value: { available: true },
     });
-    // Unavailable summary coerces hasUnread to false.
     expect(sent[1]?.payload).toMatchObject({
-      case: "reportExplainerSummary",
-      value: { available: false, count: 0, hasUnread: false },
-    });
-    expect(sent[2]?.payload).toMatchObject({
       value: {
         requests: [{ id: "i1", workspaceId: "pay", sinceMs: 5n }],
         mentions: [{ workspaceId: "pay", taskKey: "PAY-1", commentId: "c1", sinceMs: 9n }],
       },
     });
-    expect(sent[3]).toMatchObject({
+    expect(sent[2]).toMatchObject({
       requestId: "ps-42",
       payload: {
         case: "paletteSearchResponse",

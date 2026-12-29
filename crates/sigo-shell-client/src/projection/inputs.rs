@@ -60,13 +60,9 @@ impl WorkbenchProjection {
         self.recompute_all();
     }
 
-    /// Replaces the read-only Bot summaries for a Computer (sourced from `ListBots`/`StreamBots`).
-    pub fn set_computer_bots(&self, environment_id: &EnvironmentId, bots: Vec<BotSummaryInfo>) {
-        self.set_offered_bots(environment_id, bots, None);
-    }
-
-    /// The same with the Bot that a Computer without one offers.
-    pub fn set_offered_bots(
+    /// Replaces the read-only Bot summaries of a Computer (sourced from `ListBots`/`StreamBots`), and
+    /// the Bot that a Computer without one offers.
+    pub fn set_computer_bots(
         &self,
         environment_id: &EnvironmentId,
         bots: Vec<BotSummaryInfo>,

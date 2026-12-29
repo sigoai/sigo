@@ -362,7 +362,7 @@ fn projection_of(scenario: &Scenario, now: u64) -> WorkbenchProjection {
             },
         );
         let bots = &computer.bots;
-        projection.set_computer_bots(&id, bots.iter().map(summary_of).collect());
+        projection.set_computer_bots(&id, bots.iter().map(summary_of).collect(), None);
         projection.set_waiting_local_tasks(
             &id,
             bots.iter()

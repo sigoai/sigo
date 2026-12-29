@@ -435,12 +435,12 @@ message OwnerAccessActionResponse {
 
 // Sidebar Explainers summary & Web-owned Command palette search messages (ADR-0087 §5, SIGO-1106).
 
-// Pushed by the embedded Web SPA when Explainer availability, count, or unread state changes.
+// Pushed by the embedded Web SPA when the account gets or loses Explainers.
 // Native hides the Explainers sidebar entry until the SPA reports ready and available.
 message ReportExplainerSummary {
+  reserved 2, 3;
+  reserved "count", "has_unread";
   bool available = 1;
-  uint32 count = 2;
-  bool has_unread = 3;
 }
 
 // Pushed by the Web SPA when what waits for the person in any Workspace changes: all of it, so it takes

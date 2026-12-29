@@ -268,6 +268,7 @@ mod bots_projection_tests {
             proj.set_computer_bots(
                 &environment_id,
                 vec![sample_bot(bot, name, "active", "local")],
+                None,
             );
             proj.set_waiting_local_tasks(
                 &environment_id,
@@ -328,7 +329,11 @@ mod bots_projection_tests {
         let mut quota = sample_bot("bot-3", "Sentry on-call", "quota_exhausted", "cloud");
         quota.needs_you_count = 1;
 
-        proj.set_computer_bots(&"env-local".parse().unwrap(), vec![iris, paused, quota]);
+        proj.set_computer_bots(
+            &"env-local".parse().unwrap(),
+            vec![iris, paused, quota],
+            None,
+        );
         proj.set_waiting_local_tasks(
             &"env-local".parse().unwrap(),
             vec![LocalTaskInboxEntryInfo {
@@ -492,7 +497,7 @@ mod bots_projection_tests {
                 }),
                 ..BotAsks::default()
             };
-            proj.set_computer_bots(&env, vec![bot]);
+            proj.set_computer_bots(&env, vec![bot], None);
             proj.set_bot_asks(&env, [("iris".parse().unwrap(), asks)].into());
             if row["online"] == false {
                 proj.upsert_computer(ComputerMetadataInput {
@@ -574,10 +579,12 @@ mod bots_projection_tests {
         proj.set_computer_bots(
             &"env-other".parse().unwrap(),
             vec![sample_bot("nova", "Nova", "active", "local")],
+            None,
         );
         proj.set_computer_bots(
             &"env-local".parse().unwrap(),
             vec![sample_bot("iris", "Iris", "active", "local")],
+            None,
         );
         let routes = || -> Vec<String> {
             let bots = proj.sidebar_bots().bots;
@@ -604,7 +611,7 @@ mod bots_projection_tests {
         });
         let mut iris = sample_bot("iris", "Iris", "active", "local");
         iris.in_progress_count = 1;
-        proj.set_computer_bots(&env, vec![iris]);
+        proj.set_computer_bots(&env, vec![iris], None);
         let row = || {
             let bot = proj.sidebar_bots().bots.remove(0);
             (bot.line, bot.activity, bot.since_ms)
@@ -656,10 +663,14 @@ mod bots_projection_tests {
             name: "Nova".into(),
             avatar: BotAvatarInfo { seed: 4, tone: 1 },
         };
-        proj.set_offered_bots(&env, Vec::new(), Some(nova));
+        proj.set_computer_bots(&env, Vec::new(), Some(nova));
         let first = proj.sidebar_bots().first_bot.expect("a first Bot");
         assert_eq!(first.route, "/?bot=first&env=env-local");
-        proj.set_computer_bots(&env, vec![sample_bot("nova", "Nova", "active", "local")]);
+        proj.set_computer_bots(
+            &env,
+            vec![sample_bot("nova", "Nova", "active", "local")],
+            None,
+        );
         assert_eq!(proj.sidebar_bots().first_bot, None);
     }
 
@@ -703,7 +714,7 @@ mod bots_projection_tests {
             name: "Nova".into(),
             avatar: BotAvatarInfo { seed: 4, tone: 1 },
         };
-        proj.set_offered_bots(&env, Vec::new(), Some(nova));
+        proj.set_computer_bots(&env, Vec::new(), Some(nova));
         proj.set_waiting_local_tasks(
             &env,
             vec![LocalTaskInboxEntryInfo {
