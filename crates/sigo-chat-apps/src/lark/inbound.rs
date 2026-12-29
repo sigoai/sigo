@@ -267,6 +267,8 @@ impl InGroup {
                 // Nor that it was forwarded.
                 forwarded: false,
                 quoted: None,
+                files: Vec::new(),
+                quoted_files: Vec::new(),
                 sent_at_ms: message.create_time.parse().ok()?,
             },
         };
@@ -295,7 +297,9 @@ fn direct(event: MessageEvent) -> Option<Received> {
                 message: parent,
                 by_bot: false,
                 text: None,
+                files: Vec::new(),
             }),
+            files: Vec::new(),
         }),
         None => Said::NotText { sent_at_ms },
     };

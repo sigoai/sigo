@@ -266,7 +266,7 @@ fn a_group_message_stored_before_follow_ups_existed_is_still_a_mention() {
     };
     assert_eq!(
         serde_json::from_str::<Value>(&work("1").unwrap()).unwrap(),
-        json!({"kind":"group","group":"g","message":{},"mentioned":true})
+        json!({"kind":"group","group":"g","message":{"files":[],"quotedFiles":[]},"mentioned":true})
     );
     assert_eq!(work("2").unwrap(), r#"{"kind":"askOwner","group":"g"}"#);
     assert_eq!(work("3"), None);

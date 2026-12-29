@@ -66,6 +66,11 @@ pub fn schema_plan() -> SchemaPlan {
                 name: "last_used_chat",
                 sql: include_str!("last_used_chat.sql"),
             },
+            Migration {
+                version: 13,
+                name: "message_files",
+                sql: include_str!("message_files.sql"),
+            },
         ],
     }
 }

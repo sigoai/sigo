@@ -148,3 +148,68 @@ impl Store {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use sigo_store::{SchemaPlan, StoreConfig, open_writer, rehearse_and_apply};
+
+    use super::*;
+
+    /// As the version before Attachments stored them.
+    const WAITING: [&str; 4] = [
+        r#"{"kind":"direct","text":"Look","sentAtMs":5,"forwarded":false,"quote":null}"#,
+        r#"{"kind":"direct","text":"This","sentAtMs":6,"forwarded":true,"quote":{"message":"m1","byBot":false,"text":"Red"}}"#,
+        r#"{"kind":"group","group":"g","message":{"chat":"c","name":null,"thread":"t","reply":null,"quotes":null,"message":"m2","speaker":"Bob","text":"Hi","forwarded":false,"quoted":"Blue","sentAtMs":7},"from":"p","mentioned":true}"#,
+        r#"{"kind":"notText","chat":"c"}"#,
+    ];
+
+    #[test]
+    fn messages_that_waited_before_attachments_are_still_read() {
+        let dir = std::env::temp_dir().join(format!("sigo-inbox-{}", uuid::Uuid::new_v4()));
+        sigo_store::ensure_private_dir(&dir).unwrap();
+        let path = dir.join("bots.sqlite");
+        let mut db = open_writer(&path, &StoreConfig::default()).unwrap();
+        let plan = crate::schema_plan();
+        let earlier = SchemaPlan {
+            migrations: &plan.migrations[..12],
+            ..plan
+        };
+        rehearse_and_apply(&path, &mut db, &earlier).unwrap();
+        db.execute_batch(
+            "INSERT INTO chatapp_accounts (id, bot_id, app, app_account, name, username)
+             VALUES ('account', 'bot', 'telegram', '1', 'Ada', 'ada_bot')",
+        )
+        .unwrap();
+        for (event, work) in WAITING.iter().enumerate() {
+            db.execute(
+                "INSERT INTO chatapp_events (account_id, event, work) VALUES ('account', ?1, ?2)",
+                params![event.to_string(), work],
+            )
+            .unwrap();
+        }
+        rehearse_and_apply(&path, &mut db, &plan).unwrap();
+        let read: Vec<Work> = db
+            .prepare("SELECT work FROM chatapp_events ORDER BY event")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let [
+            Work::Direct(plain),
+            Work::Direct(quoting),
+            Work::Group { message, .. },
+            Work::NotText { .. },
+        ] = &read[..]
+        else {
+            panic!("{read:?}");
+        };
+        assert_eq!((plain.text.as_str(), plain.files.len()), ("Look", 0));
+        let quote = quoting.quote.as_ref().unwrap();
+        assert_eq!((quote.text.as_deref(), quote.files.len()), (Some("Red"), 0));
+        assert_eq!(message.quoted.as_deref(), Some("Blue"));
+        assert_eq!((message.files.len(), message.quoted_files.len()), (0, 0));
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

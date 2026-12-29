@@ -216,9 +216,11 @@ fn direct(m: TextMessage, forwarded: bool, bot: i64) -> Option<Incoming> {
                 message: message(q.message_id),
                 by_bot: q.by(bot),
                 text: q.text,
+                files: Vec::new(),
             }),
             text: m.text,
             forwarded,
+            files: Vec::new(),
         }),
     }))
 }
@@ -295,6 +297,8 @@ fn group(m: TextMessage, forwarded: bool, bot: i64, username: &str) -> Option<In
         text: m.text,
         forwarded,
         quoted: quoted.and_then(|q| q.text),
+        files: Vec::new(),
+        quoted_files: Vec::new(),
         sent_at_ms: m.date.saturating_mul(1000),
     };
     Some(Incoming::Group {

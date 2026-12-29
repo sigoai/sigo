@@ -89,6 +89,33 @@ pub(crate) struct Words {
     pub sent_at_ms: i64,
     pub forwarded: bool,
     pub quote: Option<Quote>,
+    /// In the order of the message.
+    pub files: Vec<SentFile>,
+}
+
+/// A picture or a file of a message, as the chat app keeps it. The bytes are never stored here: this
+/// is what it takes to ask for them, also after a restart (ADR-0123).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct SentFile {
+    pub kind: SentFileKind,
+    /// What the chat app calls the bytes. Never an address, which could hold a token.
+    pub key: String,
+    /// The message that holds it, which the chat app may want to know beside the key.
+    pub message: MessageId,
+    pub name: Option<String>,
+    /// In bytes, where the message says it.
+    pub size: Option<u64>,
+}
+
+/// What the message calls it. Whether a [`Self::File`] is a picture is known from its bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum SentFileKind {
+    Image,
+    File,
+    /// A voice message, a video or anything else that a Bot does not take. It is never asked for.
+    NotAccepted,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -97,6 +124,7 @@ pub(crate) struct Quote {
     pub message: MessageId,
     pub by_bot: bool,
     pub text: Option<String>,
+    pub files: Vec<SentFile>,
 }
 
 /// What a person said in a group. It is stored only when the core admits it as said to the Bot.
@@ -116,6 +144,10 @@ pub(crate) struct GroupMessage {
     pub text: String,
     pub forwarded: bool,
     pub quoted: Option<String>,
+    /// In the order of the message.
+    pub files: Vec<SentFile>,
+    /// Of the message that this one quotes.
+    pub quoted_files: Vec<SentFile>,
     pub sent_at_ms: i64,
 }
 
