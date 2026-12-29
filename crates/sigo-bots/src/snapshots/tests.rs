@@ -440,6 +440,7 @@ fn make_earlier(bundle: &mut Value, version: u32) {
         .remove("ownerConversationScope");
     core.remove("routineHits");
     core.remove("routineDeliveries");
+    core.remove("sideConversations");
     core.remove("work");
     core.remove("outsideConversations");
     core.insert("nextTaskNumber".to_owned(), json!(3));
@@ -725,6 +726,7 @@ async fn a_moved_bot_does_not_remember_what_it_forgot() {
     for key in [
         "routineHits",
         "routineDeliveries",
+        "sideConversations",
         "outsideConversations",
         "context",
     ] {
@@ -847,7 +849,7 @@ async fn a_moved_bot_keeps_its_context_taint() {
     );
 
     let mut later = source.bundle(&clean).await;
-    later["version"] = json!(12);
+    later["version"] = json!(13);
     assert_eq!(
         target.import(&later, &clean).await,
         Err("invalid_bundle".to_owned())
@@ -1059,7 +1061,7 @@ async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
     let target = Computer::new(&"env-target".parse().unwrap()).await;
     let bot = source.create_bot().await;
     let mut bundle = source.bundle(&bot).await;
-    assert_eq!(bundle["version"], 11);
+    assert_eq!(bundle["version"], 12);
     let outside = outside_conversation(&bot);
     bundle["core"]["outsideConversations"] = json!([outside]);
     target.import(&bundle, &bot).await.unwrap();
@@ -1302,7 +1304,7 @@ async fn a_snapshot_from_before_local_tasks_arrives_as_local_tasks() {
 
     // It moves on in the new form, and again onto a computer that still has it.
     let onward = target.bundle(&bot).await;
-    assert_eq!(onward["version"], json!(11));
+    assert_eq!(onward["version"], json!(12));
     assert_eq!(onward["core"].get("tasks"), None);
     source.import(&onward, &bot).await.unwrap();
     source.import(&onward, &bot).await.unwrap();
@@ -1774,9 +1776,261 @@ async fn a_waiting_hit_moves_without_a_transcript_and_old_bundles_still_open() {
         target.import(&bundle, &bot).await,
         Err("invalid_bundle".to_owned())
     );
+    bundle["core"]
+        .as_object_mut()
+        .unwrap()
+        .remove("sideConversations");
     for version in [8, 10] {
         bundle["version"] = json!(version);
         target.import(&bundle, &bot).await.unwrap();
         assert_eq!(target.bundle(&bot).await["core"]["routineHits"], json!([]));
     }
+}
+
+impl Computer {
+    /// The owner opens the Side conversation `id` with `text`, and the Bot answers `reply`.
+    async fn open_side(&self, bot_id: &BotId, id: &str, turn_id: &str, text: &str, reply: &str) {
+        let turns = &self.bots.core.turn_store;
+        let turn_id: TurnId = turn_id.parse().unwrap();
+        let admission = turns
+            .insert_user_turn_and_message(InsertUserTurnInput {
+                opens: Some(crate::turns::store::OpenedConversation::Side),
+                conversation_id: id.parse().unwrap(),
+                speaker: None,
+                bot_id: bot_id.clone(),
+                turn_id: turn_id.clone(),
+                operation_id: format!("op_{turn_id}").parse().unwrap(),
+                display_text: text.to_owned(),
+                source: crate::MessageSource::TrustedDevice,
+                quote: None,
+                prompt_text: text.to_owned(),
+                tainted: false,
+                taint_source: None,
+                reply_to_card_id: None,
+                reply_to_title: None,
+                reply: crate::turns::TurnReply::Always,
+                now_ms: 3_000,
+            })
+            .await
+            .unwrap();
+        assert!(matches!(
+            admission,
+            crate::turns::store::UserTurnAdmission::Accepted(_)
+        ));
+        turns
+            .settle_turn_done(bot_id, &turn_id, reply, &[], 10, 3_010)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_move_keeps_side_conversations_and_the_offline_snapshot_shows_them() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    source
+        .open_side(
+            &bot,
+            "side_week",
+            "turn_week",
+            "Plan the week\nwith care",
+            "Planned.",
+        )
+        .await;
+    source
+        .open_side(&bot, "side_old", "turn_old", "An older topic", "Done.")
+        .await;
+    source
+        .bots
+        .core
+        .store
+        .sqlite()
+        .write_async(|conn| {
+            conn.execute_batch(
+                "UPDATE bot_conversations SET archived_at = 4000, title = 'Kept for later',
+                    title_source = 'owner', read_seq = last_message_seq WHERE id = 'side_old';
+                 INSERT INTO bot_compaction_mirror (bot_id, conversation_id, compaction_epoch,
+                    summary, constraints_json, compacted_through_seq, tainted, updated_at)
+                 SELECT bot_id, id, 1, 'They planned the week', '[]', 1, 0, 5 FROM bot_conversations
+                 WHERE id = 'side_week';",
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let bundle = source.bundle(&bot).await;
+    assert_eq!(bundle["version"], 12);
+    let sides = bundle["core"]["sideConversations"].as_array().unwrap();
+    assert_eq!(sides.len(), 2);
+    let week = sides.iter().find(|side| side["id"] == "side_week").unwrap();
+    assert_eq!(week["title"], "Plan the week with care");
+    assert_eq!(week["titleSource"], "first_words");
+    assert_eq!(week["openedByOperation"], "op_turn_week");
+    assert_eq!(week["archivedAt"], Value::Null);
+    // The owner read their own message and not yet the answer.
+    assert_eq!(week["readSeq"], 1);
+    assert_eq!(week["context"]["summary"], "They planned the week");
+    let kinds: Vec<_> = week["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["kind"].as_str().unwrap())
+        .filter(|kind| kind.ends_with("_message"))
+        .collect();
+    assert_eq!(kinds, ["user_message", "assistant_message"]);
+    assert!(!bundle["core"]["items"].to_string().contains("Planned."));
+    let old = sides.iter().find(|side| side["id"] == "side_old").unwrap();
+    assert_eq!(old["title"], "Kept for later");
+    assert_eq!(old["titleSource"], "owner");
+    assert_eq!(old["archivedAt"], 4000);
+
+    let week_at = sides
+        .iter()
+        .position(|side| side["id"] == "side_week")
+        .unwrap();
+    for (field, invalid) in [
+        ("id", json!(bot)),
+        ("id", json!("side_old")),
+        ("title", json!(" ")),
+        ("titleSource", json!("model")),
+        ("openedByOperation", json!("op_turn_old")),
+        ("openedByOperation", json!("")),
+    ] {
+        let mut corrupt = bundle.clone();
+        corrupt["core"]["sideConversations"][week_at][field] = invalid.clone();
+        assert_eq!(
+            target.import(&corrupt, &bot).await,
+            Err("invalid_bundle".to_owned()),
+            "{field} {invalid}"
+        );
+    }
+    let mut foreign = bundle.clone();
+    foreign["core"]["sideConversations"][week_at]["items"][0]["conversationId"] = json!(bot);
+    assert_eq!(
+        target.import(&foreign, &bot).await,
+        Err("invalid_bundle".to_owned())
+    );
+    // A bundle says whether it knows Side conversations by its version.
+    let mut unversioned = bundle.clone();
+    unversioned["core"]
+        .as_object_mut()
+        .unwrap()
+        .remove("sideConversations");
+    assert_eq!(
+        target.import(&unversioned, &bot).await,
+        Err("invalid_bundle".to_owned())
+    );
+    let mut early = bundle.clone();
+    early["version"] = json!(11);
+    assert_eq!(
+        target.import(&early, &bot).await,
+        Err("invalid_bundle".to_owned())
+    );
+    // A bundle from before Side conversations still opens, with Main alone.
+    unversioned["version"] = json!(11);
+    target.import(&unversioned, &bot).await.unwrap();
+    let listed = target
+        .bots
+        .core
+        .turn_store
+        .owner_conversations(&bot)
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].scope, crate::OwnerScope::Main);
+
+    target.import(&bundle, &bot).await.unwrap();
+    let onward = target.bundle(&bot).await;
+    assert_eq!(
+        onward["core"]["sideConversations"],
+        bundle["core"]["sideConversations"]
+    );
+    let listed = target
+        .bots
+        .core
+        .turn_store
+        .owner_conversations(&bot)
+        .await
+        .unwrap();
+    let shown: Vec<_> = listed
+        .iter()
+        .map(|side| {
+            (
+                side.id.as_str(),
+                side.title.as_str(),
+                side.unread,
+                side.archived_at,
+            )
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (bot.as_str(), "", listed[0].unread, None),
+            ("side_week", "Plan the week with care", true, None),
+            ("side_old", "Kept for later", false, Some(4000)),
+        ]
+    );
+    // The first message of a moved conversation, delivered again, still finds it.
+    assert_eq!(
+        target
+            .bots
+            .core
+            .turn_store
+            .side_opened_by(&bot, &"op_turn_week".parse().unwrap())
+            .await
+            .unwrap()
+            .unwrap()
+            .as_str(),
+        "side_week"
+    );
+    let prompt = {
+        let (system, messages, _) = target
+            .bots
+            .turns
+            .build_turn_prompt(
+                &bot,
+                &"side_week".parse().unwrap(),
+                crate::ConversationKind::SIDE,
+                &"turn_week".parse().unwrap(),
+            )
+            .await
+            .unwrap();
+        let texts: Vec<&str> = messages
+            .iter()
+            .map(|message| message.text.as_str())
+            .collect();
+        format!("{system}\n{}", texts.join("\n"))
+    };
+    assert!(prompt.contains("They planned the week"), "{prompt}");
+    assert!(!prompt.contains("An older topic"), "{prompt}");
+
+    let service = Service::default();
+    let env = target.host.link(&service.start().await);
+    let publisher = open_publisher_with_window(&target, &Revocations::default(), 2).await;
+    assert_eq!(publisher.publish_all_now().await.bots_published, 1);
+    let read = service.upload(&format!("/v1/environments/{env}/bots/{bot}/read-snapshot"));
+    let aad = bot_read_snapshot_aad(&env, &bot, read["snapshotSeq"].as_i64().unwrap());
+    let snapshot = decrypt_e2e_json(
+        publisher.key().key_base64_url.expose_secret(),
+        &aad,
+        read["ciphertext"].as_str().unwrap(),
+    )
+    .unwrap();
+    let windows = snapshot["sideConversations"].as_array().unwrap();
+    let ids: Vec<_> = windows
+        .iter()
+        .map(|side| side["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["side_week", "side_old"]);
+    assert_eq!(windows[0]["scope"], "side");
+    assert_eq!(windows[0]["title"], "Plan the week with care");
+    assert_eq!(windows[0]["unread"], true);
+    assert_eq!(windows[0]["compactedThroughSeq"], 1);
+    assert!(windows[0]["items"].to_string().contains("Planned."));
+    assert_eq!(windows[1]["archivedAt"], 4000);
+    assert!(!snapshot["items"].to_string().contains("Planned."));
 }

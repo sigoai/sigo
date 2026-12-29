@@ -278,6 +278,7 @@ export {
   type BotReadArchivePagePlaintext,
   type BotReadArchivePageRef,
   type BotReadSnapshotPlaintext,
+  type SideConversationWindow,
   type BotRuntimeTarget,
   type BotSnapshotKeyResponse,
   type BotStatus,

@@ -121,6 +121,7 @@ const snapshot: BotReadSnapshotPlaintext = {
     autonomyLevel: "answer_for_me",
     guardrails: [],
   },
+  sideConversations: [],
   routineConversations: [],
   outsideConversations: [],
   items: [item(4), item(5)],
@@ -563,6 +564,40 @@ test("keeps the unsigned webhook transcript and its decisions in their own snaps
   expect(() =>
     parseBotReadSnapshot({ ...raw, routineConversations: [{ ...window, items: snapshot.items }] }),
   ).toThrow(BotConversationError);
+});
+
+test("keeps each Side conversation of a read snapshot in a window of its own", () => {
+  const id = "side_week";
+  const window = {
+    id,
+    scope: "side",
+    title: "Plan the week",
+    titleSource: "first_words",
+    lastMessagePreview: "Planned.",
+    lastMessageSeq: 2,
+    readSeq: 1,
+    unread: true,
+    lastActivityAt: 7,
+    archivedAt: null,
+    compactedThroughSeq: 0,
+    items: [{ ...item(1), conversationId: id, turnId: "turn_week" }],
+  };
+  const raw = { ...snapshot, sideConversations: [window] };
+  expect(parseBotReadSnapshot(raw)).toEqual(raw);
+  for (const broken of [
+    { ...window, items: snapshot.items },
+    { ...window, id: botId, items: [] },
+    { ...window, title: "" },
+    { ...window, scope: "main" },
+  ]) {
+    expect(() => parseBotReadSnapshot({ ...snapshot, sideConversations: [broken] })).toThrow(
+      BotConversationError,
+    );
+  }
+  // A snapshot from before Side conversations has another version and is refused whole.
+  const { sideConversations: _, ...earlier } = snapshot;
+  expect(() => parseBotReadSnapshot({ ...earlier, version: 7 })).toThrow(BotConversationError);
+  expect(() => parseBotReadSnapshot(earlier)).toThrow(BotConversationError);
 });
 
 test("reads the Bot and its Main conversation together once the list names that conversation", async () => {

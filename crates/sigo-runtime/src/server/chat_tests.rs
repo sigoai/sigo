@@ -237,7 +237,7 @@ impl Runtime {
         let plaintext = bundle.to_string();
         assert!(!plaintext.contains(TOKEN));
         assert!(!plaintext.contains("credential_envelope"));
-        assert_eq!(bundle["version"], 11);
+        assert_eq!(bundle["version"], 12);
         request
     }
 

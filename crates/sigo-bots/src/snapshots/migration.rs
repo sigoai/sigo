@@ -49,9 +49,11 @@ use sigo_routines::{
 /// Version 9 includes group admissions, routing, and queued group replies.
 /// Version 10 carries an account on each chat app (ADR-0119).
 /// Version 11 pairs each Routine hit with its private conversation (ADR-0122).
-const BUNDLE_VERSION: u32 = 11;
+/// Version 12 carries the Side conversations (ADR-0116).
+const BUNDLE_VERSION: u32 = 12;
 const WITH_LOCAL_TASKS: u32 = 3;
 const WITH_CHAT_ACCOUNTS: u32 = 8;
+const WITH_SIDE_CONVERSATIONS: u32 = 12;
 
 #[derive(Debug, Error)]
 pub(super) enum MigrationError {
@@ -192,6 +194,8 @@ pub struct BotCoreMigrationData {
     pub outside_conversations: Option<Vec<OutsideMigrationData>>,
     pub routine_hits: Option<Vec<super::moved_routines::RoutineHistory>>,
     pub routine_deliveries: Option<Vec<sigo_routines::MovedDelivery>>,
+    /// Since version 12.
+    pub side_conversations: Option<Vec<super::moved_side::SideMigrationData>>,
     /// Since version 3.
     #[serde(default)]
     pub work: Option<MovedRows>,
@@ -365,6 +369,7 @@ pub(super) async fn build_migration_bundle(
             let context =
                 ContextMigrationData::read(conn, &owner, context_tainted_conn(conn, &bid)?)?;
             let outside = OutsideMigrationData::read_all(conn, &bid)?;
+            let sides = super::moved_side::SideMigrationData::read_all(conn, &bid)?;
             let extensions = match migration {
                 Some(port) => port.export(conn, &bid)?,
                 None => None,
@@ -395,6 +400,7 @@ pub(super) async fn build_migration_bundle(
                 outside_conversations: Some(outside),
                 routine_hits: Some(hits),
                 routine_deliveries: Some(deliveries),
+                side_conversations: Some(sides),
             };
             Ok((core, skills, grants, extensions))
         })
@@ -603,6 +609,7 @@ fn validate_conversations(bundle: &BotMigrationBundle, bot: &BotId) -> Result<()
         }
     }
     super::moved_routines::validate(bundle, bot, &mut ids)?;
+    super::moved_side::validate(bundle, bot, &mut ids)?;
     for card in &core.decision_cards {
         let is_proposal = card["payload"].get("proposal").is_some();
         let origin = &card["origin"];
@@ -692,6 +699,7 @@ pub(super) async fn import_bot_migration(
                 .is_some_and(|hits| !hits.is_empty()))
         || (bundle.version >= WITH_LOCAL_TASKS) != bundle.core.work.is_some()
         || (bundle.version >= 6) != bundle.core.outside_conversations.is_some()
+        || (bundle.version >= WITH_SIDE_CONVERSATIONS) != bundle.core.side_conversations.is_some()
     {
         return Err(MigrationError::BundleMismatch);
     }
