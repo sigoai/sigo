@@ -2,12 +2,21 @@ import {
   BotAttachmentForm,
   BotAttachmentRemovedReason,
   BotsService,
+  DaemonRpcError,
+  StatusCode,
   SkippedBotAttachmentReason,
 } from "@sigo/daemon-protocol";
 import { serveTestRpc } from "@sigo/daemon-protocol/testing";
 import { expect, test } from "vitest";
 
-import { getOutsideConversation, putBotAttachment, readBotAttachment } from "../client.ts";
+import {
+  attachmentTrouble,
+  getOutsideConversation,
+  isAttachmentGone,
+  putBotAttachment,
+  readBotAttachment,
+  removeBotAttachment,
+} from "../client.ts";
 import {
   botConversationItemSchema,
   MAX_MESSAGE_ATTACHMENTS,
@@ -61,6 +70,29 @@ test("an attachment is uploaded for a conversation and read in both forms", asyn
     ["bot_1", "att_1", BotAttachmentForm.PREVIEW],
     ["bot_1", "att_1", BotAttachmentForm.ORIGINAL],
   ]);
+});
+
+test("removing an attachment tells what is left of it", async () => {
+  const removed = {
+    ...IMAGE,
+    bytes: { case: "removed", value: { reason: BotAttachmentRemovedReason.BY_OWNER } },
+  } as const;
+  const asked: unknown[] = [];
+  const rpc = await serveTestRpc((server) => {
+    server.handleUnary(BotsService.method.removeBotAttachment, async ({ botId, target }) => {
+      asked.push([botId, target.case, target.value]);
+      return { attachments: asked.length === 1 ? [removed] : [] };
+    });
+  });
+  const which = { botId: "bot_1", conversationId: "routine_1", attachmentId: "att_1" };
+  await expect(removeBotAttachment(rpc, which)).resolves.toEqual({
+    ...SHOWN,
+    bytes: { state: "removed", reason: "by_owner" },
+  });
+  // A staged one leaves nothing.
+  await expect(removeBotAttachment(rpc, which)).resolves.toBeUndefined();
+  const one = expect.objectContaining({ conversationId: "routine_1", attachmentId: "att_1" });
+  expect(asked[0]).toEqual(["bot_1", "one", one]);
 });
 
 test("a message carries every state of its attachments, and what was skipped", async () => {
@@ -128,4 +160,24 @@ test("a message needs words or an attachment", () => {
   expect(accepts(["att_1"])).toBe(true);
   const many = Array.from({ length: MAX_MESSAGE_ATTACHMENTS + 1 }, (_, n) => `att_${n}`);
   expect(accepts(many)).toBe(false);
+});
+
+test("an upload that failed says why, and offers another try only where one can help", () => {
+  const refused = (code: string) => new DaemonRpcError(StatusCode.INTERNAL, code, "No.");
+  const trouble = (error: unknown) => attachmentTrouble(error, "MacBook Pro");
+  expect(trouble(refused("attachment_no_room"))).toEqual({
+    text: "MacBook Pro is out of space.",
+    again: true,
+  });
+  expect(trouble(refused("attachment_too_large"))).toEqual({
+    text: "This is over 20 MB. Choose a smaller one.",
+    again: false,
+  });
+  expect(trouble(refused("attachment_not_readable"))).toEqual({
+    text: "This could not be opened. Choose another one.",
+    again: false,
+  });
+  expect(trouble(new TypeError("offline"))).toEqual({ text: "Not added.", again: true });
+  expect(isAttachmentGone(refused("attachment_not_found"))).toBe(true);
+  expect(isAttachmentGone(refused("bot_paused"))).toBe(false);
 });

@@ -4,11 +4,13 @@
 use std::os::unix::fs::PermissionsExt;
 
 use sigo_protocol::bots::v1::{
-    BotAttachment, BotAttachmentForm, BotAttachmentKept, BotAttachmentRef, BotConversationItem,
-    BotImage, NewBotAttachment, PutBotAttachmentRequest, ReadBotAttachmentRequest,
-    ReadBotAttachmentResponse, RemoveBotAttachmentRequest, SendBotMessageResponse,
+    BotAttachment, BotAttachmentForm, BotAttachmentKept, BotAttachmentRef, BotAttachmentRemoved,
+    BotAttachmentRemovedReason, BotConversationItem, BotImage, NewBotAttachment,
+    PutBotAttachmentRequest, ReadBotAttachmentRequest, ReadBotAttachmentResponse,
+    RemoveBotAttachmentRequest, SendBotMessageResponse, StreamBotsRequest,
     bot_attachment::{Bytes, Kind},
     put_bot_attachment_request::Target,
+    remove_bot_attachment_request,
 };
 use sigo_rpc::RpcError;
 use sigo_types::error::codes;
@@ -132,6 +134,27 @@ impl Runtime {
         self.bots()
             .read_bot_attachment(&request, RpcCallOptions::default())
             .await
+    }
+
+    /// The records that are left.
+    pub(super) async fn remove_in(
+        &self,
+        bot: &str,
+        conversation: &str,
+        id: &str,
+    ) -> Result<Vec<BotAttachment>, RpcError> {
+        let request = RemoveBotAttachmentRequest {
+            bot_id: bot.into(),
+            target: Some(remove_bot_attachment_request::Target::One(
+                BotAttachmentRef {
+                    conversation_id: conversation.into(),
+                    attachment_id: id.into(),
+                },
+            )),
+        };
+        let options = RpcCallOptions::default();
+        let answer = self.bots().remove_bot_attachment(&request, options).await?;
+        Ok(answer.attachments)
     }
 
     pub(super) async fn owner_messages(&self, bot: &str) -> Vec<BotConversationItem> {
@@ -409,13 +432,6 @@ async fn what_is_no_image_or_no_message_is_refused_and_the_rest_goes_on() {
     assert_eq!(refusal(twice), codes::ATTACHMENT_NOT_FOUND);
     assert_eq!(runtime.owner_messages(&bot).await.len(), 1);
 
-    let request = RemoveBotAttachmentRequest::default();
-    let options = RpcCallOptions::default();
-    let remove = runtime
-        .bots()
-        .remove_bot_attachment(&request, options)
-        .await;
-    assert_eq!(refusal(remove), codes::UNSUPPORTED);
     setup.end(runtime).await;
 }
 
@@ -665,5 +681,107 @@ async fn a_large_image_reaches_the_model_within_its_limits_and_stays_as_it_was_s
     let request = setup.request().await;
     let messages = request["messages"].as_array().unwrap();
     assert!(messages.iter().any(|message| message["content"] == content));
+    setup.end(runtime).await;
+}
+
+#[tokio::test]
+async fn an_image_that_the_owner_removes_leaves_its_name_and_the_reason() {
+    let mut setup = Setup::with_model("openai-completions", true).await;
+    let runtime = setup.start();
+    let bot = runtime.create_bot().await;
+    let gone = runtime.put(&bot, "up-1", "password.png", png(64, 32)).await;
+    let stays = runtime.put(&bot, "up-2", "error.png", png(32, 64)).await;
+    let (gone, stays) = (gone.unwrap(), stays.unwrap());
+    let sent = runtime
+        .say(&bot, "op-1", "Look", &[&gone.id, &stays.id])
+        .await;
+    let item = sent.unwrap().user_item.unwrap();
+    assert_eq!(setup.asked_content().await.as_array().unwrap().len(), 3);
+    runtime.answered(&bot, 1).await;
+
+    let watch = StreamBotsRequest {
+        protocol_version: sigo_bots::BOT_CONVERSATION_PROTOCOL_VERSION,
+        ..Default::default()
+    };
+    let mut events = runtime
+        .bots()
+        .stream_bots(&watch, RpcCallOptions::default())
+        .await
+        .unwrap();
+    let removed = BotAttachment {
+        bytes: Some(Bytes::Removed(BotAttachmentRemoved {
+            reason: BotAttachmentRemovedReason::ByOwner.into(),
+        })),
+        ..gone.clone()
+    };
+    let left = runtime.remove_in(&bot, &bot, &gone.id).await.unwrap();
+    assert_eq!(left, std::slice::from_ref(&removed));
+    // Every device that has the conversation open is told.
+    let told = tokio::time::timeout(PATIENCE, async {
+        loop {
+            let event = events.recv().await.unwrap().unwrap();
+            let event: Value = serde_json::from_str(&event.event_json).unwrap();
+            if event["kind"] == "conversation_item" {
+                return event["item"].clone();
+            }
+        }
+    });
+    let told = told.await.unwrap();
+    assert_eq!(told["id"], item.id.as_str());
+    let bytes = json!({ "state": "removed", "reason": "by_owner" });
+    assert_eq!(told["attachments"][0]["bytes"], bytes);
+
+    let id = &stays.id;
+    let kept = [id.clone(), format!("{id}.model"), format!("{id}.preview")];
+    assert_eq!(runtime.attachment_files(&bot), kept);
+    for form in [BotAttachmentForm::Original, BotAttachmentForm::Preview] {
+        let read = runtime.read(&bot, &gone.id, form).await;
+        assert_eq!(refusal(read), codes::ATTACHMENT_NOT_KEPT);
+    }
+    // After a lost answer.
+    let again = runtime.remove_in(&bot, &bot, &gone.id).await.unwrap();
+    assert_eq!(again, std::slice::from_ref(&removed));
+
+    // It stays that way, and the model reads the name only.
+    runtime.stop().await;
+    let runtime = setup.start();
+    let messages = runtime.owner_messages(&bot).await;
+    assert_eq!(messages[0].attachments, [removed, stays]);
+    assert_eq!(runtime.attachment_files(&bot), kept);
+    runtime.say(&bot, "op-2", "And now?", &[]).await.unwrap();
+    let request = setup.request().await;
+    let messages = request["messages"].as_array().unwrap();
+    let parts = messages
+        .iter()
+        .find_map(|message| message["content"].as_array())
+        .unwrap();
+    assert_eq!(parts.len(), 2, "{parts:?}");
+    let text = parts[0]["text"].as_str().unwrap();
+    let line = text.lines().find(|line| line.contains(&gone.id)).unwrap();
+    assert!(line.contains("\"password.png\""), "{line}");
+    assert!(line.ends_with("It is no longer here.]"), "{line}");
+    setup.end(runtime).await;
+}
+
+#[tokio::test]
+async fn an_unsent_image_is_deleted_and_one_of_another_conversation_is_not() {
+    let setup = Setup::new().await;
+    let runtime = setup.start();
+    let (ada, bob) = (runtime.create_bot().await, runtime.create_bot().await);
+    let put = runtime.put(&ada, "up-1", "a.png", png(4, 4)).await;
+    let id = put.unwrap().id;
+    for (bot, conversation) in [(&bob, &bob), (&bob, &ada), (&ada, &bob)] {
+        let removed = runtime.remove_in(bot, conversation, &id).await;
+        assert_eq!(refusal(removed), codes::ATTACHMENT_NOT_FOUND);
+    }
+    assert_eq!(runtime.attachment_files(&ada).len(), 3);
+
+    assert_eq!(runtime.remove_in(&ada, &ada, &id).await.unwrap(), []);
+    assert_eq!(runtime.attachment_files(&ada), Vec::<String>::new());
+    let sent = runtime.say(&ada, "op-1", "Look", &[&id]).await;
+    assert_eq!(refusal(sent), codes::ATTACHMENT_NOT_FOUND);
+    // The same picture can be added again.
+    let put = runtime.put(&ada, "up-1", "a.png", png(4, 4)).await;
+    assert_eq!(put.unwrap().id, id);
     setup.end(runtime).await;
 }
