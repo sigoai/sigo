@@ -42,10 +42,7 @@ impl ModelAccessStore {
     pub(crate) async fn list_quota_windows(
         &self,
     ) -> Result<Vec<QuotaWindowState>, ModelStoreError> {
-        Ok(self
-            .sqlite
-            .read_async(Self::quota_windows)
-            .await?)
+        Ok(self.sqlite.read_async(Self::quota_windows).await?)
     }
 
     pub(crate) fn quota_windows(conn: &Connection) -> Result<Vec<QuotaWindowState>, StoreError> {

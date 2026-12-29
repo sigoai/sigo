@@ -558,10 +558,7 @@ impl ModelAccessStore {
     pub(crate) async fn list_cli_detections(
         &self,
     ) -> Result<Vec<DetectedCliAgent>, ModelStoreError> {
-        Ok(self
-            .sqlite
-            .read_async(Self::cli_detections)
-            .await?)
+        Ok(self.sqlite.read_async(Self::cli_detections).await?)
     }
 
     pub(crate) fn cli_detections(conn: &Connection) -> Result<Vec<DetectedCliAgent>, StoreError> {
