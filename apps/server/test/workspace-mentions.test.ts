@@ -278,7 +278,7 @@ test("the account Inbox publishes a Document link through D1 and clears it on re
   await expect.poll(async () => (await s.inbox(ada.sessionToken)).waitingMentions).toBeUndefined();
 });
 
-test("seals a Task mention for a keyed iPhone and skips older registrations", async () => {
+async function encryptedMention(platform: "ios" | "android") {
   const messages: unknown[] = [];
   const s = await setup(async (request) => {
     messages.push(await request.json());
@@ -297,20 +297,13 @@ test("seals a Task mention for a keyed iPhone and skips older registrations", as
         Authorization: `Bearer ${s.ada.sessionToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ token: "ExpoPushToken[" + id + "]", platform: "ios", encryptionKey }),
+      body: JSON.stringify({ token: "ExpoPushToken[" + id + "]", platform, encryptionKey }),
     });
     expect(response.status).toBe(200);
   }
   await s.mention(s.ada, s.payments.id, "first");
   await expect.poll(() => messages.length, { timeout: 15_000 }).toBe(1);
   const message = messages[0];
-  expect(message).toMatchObject({
-    title: "Sigo",
-    mutableContent: true,
-    interruptionLevel: "active",
-    to: "ExpoPushToken[" + device + "]",
-    data: { registration: device },
-  });
   expect(JSON.stringify(message)).not.toMatch(/Bea|Pay suppliers|launch code|PAY-1/);
   expect(openNotification(message, key)).toMatchObject({
     title: "Bea in PAY-1",
@@ -322,6 +315,40 @@ test("seals a Task mention for a keyed iPhone and skips older registrations", as
       reason: "mention",
     },
   });
+  return { s, device, key, messages, message };
+}
+
+test("seals a Task mention for a keyed iPhone and skips older registrations", async () => {
+  const { message, device } = await encryptedMention("ios");
+  expect(message).toMatchObject({
+    title: "Sigo",
+    mutableContent: true,
+    interruptionLevel: "active",
+    to: "ExpoPushToken[" + device + "]",
+    data: { registration: device },
+  });
+}, 30_000);
+
+test("sends a data-only Android Task mention and withdraws it on the same tag", async () => {
+  const { s, device, key, messages, message } = await encryptedMention("android");
+  expect(message).toEqual({
+    priority: "high",
+    to: "ExpoPushToken[" + device + "]",
+    data: { registration: device, sealed: expect.any(String) },
+    ttl: 86400,
+  });
+  await s.send(s.ada, s.payments.id, "comments.markUpdatesRead", {
+    subjects: [{ kind: "task", id: "task" }],
+    through: 100,
+  });
+  await expect.poll(() => messages.length).toBe(2);
+  const collapse = openNotification(message, key).collapse;
+  expect(collapse).toBeTruthy();
+  expect(openNotification(messages[1], key)).toMatchObject({
+    state: "handled",
+    collapse,
+  });
+  expect(messages[1]).not.toHaveProperty("sound");
 }, 30_000);
 
 test("a self-hosted Service sends and withdraws a sealed Task alert through the official gateway", async () => {

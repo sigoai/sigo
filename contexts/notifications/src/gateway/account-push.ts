@@ -7,6 +7,7 @@ import {
   PUSH_PLACEHOLDER,
   pushAssociatedData,
   type PushContent,
+  type SealedPushMessage,
   type WorkspacePushPayload,
   type WorkspacePushTarget,
 } from "../contract.ts";
@@ -302,7 +303,7 @@ export async function sendTaskMention(
   const registrations = await db
     .select()
     .from(accountPushTokens)
-    .where(and(eq(accountPushTokens.accountId, accountId), eq(accountPushTokens.platform, "ios")));
+    .where(eq(accountPushTokens.accountId, accountId));
   const deliveries = await db
     .select()
     .from(accountPushDeliveries)
@@ -332,21 +333,21 @@ export async function sendTaskMention(
     if (state === "handled" && !accepted.some((row) => row.token === token)) continue;
     try {
       const sealed = await seal(device, encryptionKey, content);
-      const data = await deliverAccountAlert(
-        registration,
-        {
+      // Android needs data-only FCM delivery so the background task can decrypt before display.
+      const message: SealedPushMessage = {
+        data: { registration: device, sealed },
+        ttl: ACCOUNT_PUSH_TTL_SECONDS,
+        priority: "high",
+        ...(registration.platform === "ios" && {
           ...PUSH_PLACEHOLDER,
-          data: { registration: device, sealed },
-          ttl: ACCOUNT_PUSH_TTL_SECONDS,
-          priority: "high",
           mutableContent: true,
           ...(state === "handled"
             ? { interruptionLevel: "passive" }
             : { interruptionLevel: "active", sound: "default" }),
           collapseId: collapse,
-        },
-        options.expoAccessToken,
-      );
+        }),
+      };
+      const data = await deliverAccountAlert(registration, message, options.expoAccessToken);
       if (!data || data.details?.error === "DeviceNotRegistered") {
         await removeInvalidPhone(db, registration);
       } else if (data.status === "ok") {

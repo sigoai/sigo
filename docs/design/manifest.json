@@ -3731,6 +3731,7 @@
     {
       "board": "IOSTaskDetail",
       "state": {
+        "platform": "ios",
         "state": "mention|loading|sending|offline|refused|unavailable|commentDeleted|taskDeleted|memberRemoved|update"
       },
       "platform": "ios",
@@ -3743,16 +3744,20 @@
     {
       "board": "IOSTaskDetail",
       "state": {
+        "platform": "android",
         "state": "mention|loading|sending|offline|refused|unavailable|commentDeleted|taskDeleted|memberRemoved|update"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/workspaces/task-detail.tsx#TaskDetail"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
     },
     {
       "board": "IOSLockScreen",
       "state": {
-        "state": "mention|handled",
+        "state": "mention|handled|private",
         "platform": "ios"
       },
       "platform": "ios",
@@ -3765,12 +3770,15 @@
     {
       "board": "IOSLockScreen",
       "state": {
-        "state": "mention|handled",
+        "state": "mention|handled|private",
         "platform": "android"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/push-notifications.ts#decodePush"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
     },
     {
       "board": "IOSLockScreen",
