@@ -1,6 +1,5 @@
-import type { InboxEntrySliceVm, OperationApprovalSliceVm } from "sigo-native";
+import type { InboxEntrySliceVm } from "sigo-native";
 
-import { mapOperationApprovalSlice } from "../inbox/index.ts";
 import { loanRow } from "../lending/index.ts";
 import type { DesktopMenuEntry } from "../ui/index.ts";
 import type { InboxMark, SidebarActions } from "./sidebar-actions.ts";
@@ -42,31 +41,6 @@ export function markRows(
       onSelect: mark(entry.attention.muted ? "unmute" : "mute"),
     },
     loanRow(entry, actions),
-  ];
-}
-
-/** What a request from outside a terminal asks, with its two answers. Only this row can take them. */
-export function requestMenu(
-  request: OperationApprovalSliceVm,
-  actions: SidebarActions,
-): readonly DesktopMenuEntry[] {
-  const { action, fromComputer, targetComputer } = mapOperationApprovalSlice(request);
-  return [
-    { id: "request-action", label: action, disabled: true },
-    { id: "request-from", label: `From ${fromComputer}, target ${targetComputer}`, disabled: true },
-    { type: "separator" },
-    {
-      id: "request-approve",
-      label: "Approve",
-      icon: "check",
-      onSelect: () => actions.decideApproval(request, "approve"),
-    },
-    {
-      id: "request-decline",
-      label: "Decline",
-      icon: "x",
-      onSelect: () => actions.decideApproval(request, "decline"),
-    },
   ];
 }
 

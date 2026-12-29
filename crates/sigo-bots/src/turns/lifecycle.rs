@@ -6,6 +6,7 @@ use super::{
     WAKE_TURN_KIND, bot_document_to_json, bot_item_to_json, bot_summary_to_json, clip_str, codes,
     compute_cli_cursor_prefix_hash,
 };
+use sigo_model_access::ModelReadinessState;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::id::{BotId, ConversationId, ConversationItemId, TurnId};
 use thiserror::Error;
@@ -395,18 +396,18 @@ impl TurnEngine {
     pub(super) async fn require_ready_model(
         &self,
         bot_id: &BotId,
-        bot: &BotSummary,
+        name: &str,
     ) -> Result<(), ModelNotReady> {
         let Some(ref ma) = self.ports.model_access else {
             return Ok(());
         };
-        if ma.model_readiness(bot_id).await.state == "ready" {
+        if ma.model_readiness(bot_id).await.state == ModelReadinessState::Ready {
             return Ok(());
         }
         // Re-probe host runtimes once before refusing send (ADR-0057).
         ma.refresh_host_runtimes(false).await;
         let readiness = ma.model_readiness(bot_id).await;
-        let ready = readiness.state == "ready";
+        let ready = readiness.state == ModelReadinessState::Ready;
         if !ready {
             // Force-publish readiness so open clients show the fix card immediately.
             self.published_readiness.lock_unpoisoned().remove(bot_id);
@@ -417,7 +418,7 @@ impl TurnEngine {
             return Ok(());
         }
         Err(ModelNotReady {
-            name: bot.name.clone(),
+            name: name.to_owned(),
             readiness: Box::new(readiness),
         })
     }

@@ -1,3 +1,4 @@
+import { WORKSPACE_CONTENT } from "@sigo/commands/page-routes";
 import { z } from "zod";
 
 import type { Place } from "../../inbox/waiting.ts";
@@ -25,7 +26,7 @@ const workspaceContent = {
   taskView: id.optional(),
   taskLabel: id.optional(),
   taskStatus: id.optional(),
-};
+} satisfies Record<(typeof WORKSPACE_CONTENT)[number], z.ZodType>;
 const pageSchemas = {
   bots: bot,
   terminals: z.discriminatedUnion("kind", [computer, terminal]),
@@ -39,17 +40,6 @@ const placePagesSchema = z.object({
 export type PlacePages = z.infer<typeof placePagesSchema>;
 export type PlacePage = NonNullable<PlacePages[Place]>;
 
-const CONTENT_KEYS = [
-  "tab",
-  "task",
-  "document",
-  "project",
-  "sharedExplainer",
-  "taskView",
-  "taskLabel",
-  "taskStatus",
-] as const satisfies readonly (keyof typeof workspaceContent)[];
-
 /** The page that route params and search name, or undefined where nothing of a Place is open. */
 export function placePageOf(
   params: Parameters<typeof lastLocationOf>[0],
@@ -59,7 +49,7 @@ export function placePageOf(
   if (location?.kind === "computers") return undefined;
   if (location?.kind !== "workspace") return location;
   const content = Object.fromEntries(
-    CONTENT_KEYS.flatMap((key) => (search[key] === undefined ? [] : [[key, search[key]]])),
+    WORKSPACE_CONTENT.flatMap((key) => (search[key] === undefined ? [] : [[key, search[key]]])),
   );
   return pageSchemas.workspaces.safeParse({ ...location, ...content }).data ?? location;
 }

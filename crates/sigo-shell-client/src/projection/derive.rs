@@ -132,7 +132,7 @@ fn project_computers(state: &ProjectionState, ordered_all_ids: &[EnvironmentId])
     }
 
     let sidebar_spaces_slice = SidebarSpacesSlice {
-        signed_in: state.signed_in,
+        signed_in: state.account.is_some(),
         active_environment_id: state.active_environment_id.clone(),
         active_core_id: state
             .active_scene
@@ -155,7 +155,7 @@ fn project_computers(state: &ProjectionState, ordered_all_ids: &[EnvironmentId])
 /// The one Computer the sidebar lists, or `None` for all of them. A chosen Computer that is not in
 /// the account (any more, or yet) gives way to this one; the choice itself stays.
 fn shown_environment_id(state: &ProjectionState) -> Option<EnvironmentId> {
-    if !state.signed_in || state.computers.len() < 2 {
+    if state.account.is_none() || state.computers.len() < 2 {
         return None;
     }
     let this = || {
@@ -312,7 +312,7 @@ pub(super) fn derive(state: &ProjectionState) -> Projection {
         directory_freshness: active_freshness,
         viewer_presence: active_viewer_presence,
         reduced_motion: state.reduced_motion,
-        signed_in: state.signed_in,
+        signed_in: state.account.is_some(),
         theme_preference: state.theme_preference,
         theme: state.resolved_theme,
         density: state.density,

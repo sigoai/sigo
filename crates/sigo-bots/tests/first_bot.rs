@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -11,7 +11,9 @@ use common::{FakeActivity, HttpModelAccess, SavedSocket, clock, open_state_with_
 use serde_json::{Value, json};
 use sigo_bots::{BOT_CONVERSATION_PROTOCOL_VERSION, BotsServiceState, ModelAccessPort};
 use sigo_coding_plans::StoredModelFacts;
-use sigo_model_access::{ModelReadiness, ModelReadinessFix, ModelTargetError, ResolvedModelTarget};
+use sigo_model_access::{
+    ModelReadiness, ModelReadinessFix, ModelReadinessState, ModelTargetError, ResolvedModelTarget,
+};
 use sigo_protocol::bots::v1::{
     BotsServiceClient, DeleteBotRequest, GetBotRequest, ListBotsRequest, ListBotsResponse,
     SendFirstBotMessageRequest, SendFirstBotMessageResponse, StreamBotsRequest,
@@ -21,6 +23,7 @@ use sigo_types::BoxFuture;
 use sigo_types::id::{BotId, CredentialId};
 use sigo_types::time::UnixMs;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::sync::Notify;
 
 /// A computer whose models the test switches on and off.
 struct Models {
@@ -30,12 +33,16 @@ struct Models {
     found_on_refresh: bool,
     /// The model still answers after the Bot was made.
     holds: AtomicBool,
+    /// Looking at the model of the new Bot takes until `go`.
+    waits: AtomicBool,
+    asked: Notify,
+    go: Notify,
     endpoint: HttpModelAccess,
 }
 
 fn no_model() -> ModelReadiness {
     ModelReadiness {
-        state: "no_model".to_owned(),
+        state: ModelReadinessState::NoModel,
         fix: Some(ModelReadinessFix::OpenModelSettings),
         ..Default::default()
     }
@@ -44,7 +51,7 @@ fn no_model() -> ModelReadiness {
 fn readiness(ready: bool) -> ModelReadiness {
     if ready {
         ModelReadiness {
-            state: "ready".to_owned(),
+            state: ModelReadinessState::Ready,
             ..Default::default()
         }
     } else {
@@ -71,8 +78,13 @@ impl ModelAccessPort for Models {
     }
 
     fn model_readiness<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ModelReadiness> {
-        let ready = self.holds.load(Ordering::SeqCst);
-        Box::pin(async move { readiness(ready) })
+        Box::pin(async move {
+            if self.waits.load(Ordering::SeqCst) {
+                self.asked.notify_one();
+                self.go.notified().await;
+            }
+            readiness(self.holds.load(Ordering::SeqCst))
+        })
     }
 
     fn resolve_model_target<'a>(
@@ -156,20 +168,29 @@ impl Bench {
             available: AtomicBool::new(available),
             found_on_refresh,
             holds: AtomicBool::new(true),
+            waits: AtomicBool::new(false),
+            asked: Notify::new(),
+            go: Notify::new(),
             endpoint: HttpModelAccess {
                 protocol: "openai-completions",
                 base_url: answering_endpoint().await,
             },
         });
-        let model: Arc<dyn ModelAccessPort> = Arc::<Models>::clone(&models);
-        let state = open_state_with_model(
-            &dir,
-            &FakeActivity::new(),
-            clock(),
-            model,
-            SavedSocket(None),
-        )
-        .await;
+        let state = Self::state(&dir, &models).await;
+        Self { dir, models, state }
+    }
+
+    async fn state(dir: &Path, models: &Arc<Models>) -> Arc<BotsServiceState> {
+        let model: Arc<dyn ModelAccessPort> = Arc::<Models>::clone(models);
+        open_state_with_model(dir, &FakeActivity::new(), clock(), model, SavedSocket(None)).await
+    }
+
+    /// The Runtime ends where it stands and another one starts on the same files.
+    async fn restart(self) -> Self {
+        self.state.shutdown();
+        self.state.close().await;
+        let Self { dir, models, .. } = self;
+        let state = Self::state(&dir, &models).await;
         Self { dir, models, state }
     }
 
@@ -403,5 +424,49 @@ async fn deleting_the_last_bot_announces_the_first_one_again() {
 
     let second = send(&client, "Start over", "op_two").await.unwrap();
     assert_ne!(second.bot.unwrap().id, first);
+    bench.close().await;
+}
+
+#[tokio::test]
+async fn a_restart_while_the_first_message_is_on_its_way_leaves_no_empty_bot() {
+    let bench = Bench::open(true, false).await;
+    bench.models.waits.store(true, Ordering::SeqCst);
+    let (client, client_link) = bench.client();
+    let sending = tokio::spawn(async move { send(&client, "Check the build", "op_cut").await });
+    bench.models.asked.notified().await;
+    let bench = bench.restart().await;
+    sending.abort();
+    drop(client_link);
+    bench.models.waits.store(false, Ordering::SeqCst);
+
+    let (client, _client_link) = bench.client();
+    let after = list(&client).await;
+    assert_eq!(after.bots, []);
+    assert!(after.first_bot.is_some(), "the first Bot is still offered");
+    let sent = send(&client, "Check the build", "op_cut").await.unwrap();
+    let asked = answered_messages(&client, &sent.bot.unwrap().id).await;
+    assert_eq!(asked, ["Check the build"]);
+    bench.close().await;
+}
+
+#[tokio::test]
+async fn a_client_that_leaves_while_it_sends_gets_its_bot_with_the_message() {
+    let bench = Bench::open(true, false).await;
+    bench.models.waits.store(true, Ordering::SeqCst);
+    let (client, _client_link) = bench.client();
+    let sender = client.clone();
+    let sending = tokio::spawn(async move { send(&sender, "Check the build", "op_left").await });
+    bench.models.asked.notified().await;
+    sending.abort();
+    assert!(sending.await.unwrap_err().is_cancelled());
+    assert_eq!(list(&client).await.bots, [], "no Bot without its message");
+    bench.models.waits.store(false, Ordering::SeqCst);
+    bench.models.go.notify_one();
+
+    // The call goes on without its client, and trying again adds nothing.
+    let sent = send(&client, "Check the build", "op_left").await.unwrap();
+    let asked = answered_messages(&client, &sent.bot.unwrap().id).await;
+    assert_eq!(asked, ["Check the build"]);
+    assert_eq!(list(&client).await.bots.len(), 1);
     bench.close().await;
 }

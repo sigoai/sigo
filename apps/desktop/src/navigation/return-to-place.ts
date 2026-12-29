@@ -1,5 +1,6 @@
+import { RESTORED } from "@sigo/commands/page-routes";
 import { type Accessor, effect, signal } from "nsh";
-import type { SidebarBotsSliceVm, WebSurfaceSnapshot } from "sigo-native";
+import type { SidebarBotsSliceVm, WaitingSliceVm, WebSurfaceSnapshot } from "sigo-native";
 
 import { nativeSidebarActions } from "../sidebar/sidebar-actions.ts";
 import {
@@ -19,8 +20,6 @@ export const OTHER_COMPUTERS_MS = 2_000;
 export const THIS_COMPUTER_MS = 15_000;
 
 /** The web page leads home by itself when a page that nobody asked for now is gone. */
-const RESTORED = "&restored=1";
-
 const returnedTo = (page: PageToOpen): PageToOpen => ({ ...page, route: page.route + RESTORED });
 
 /**
@@ -29,6 +28,7 @@ const returnedTo = (page: PageToOpen): PageToOpen => ({ ...page, route: page.rou
  */
 function botsOnReturn(
   bots: SidebarBotsSliceVm,
+  waiting: WaitingSliceVm | undefined,
   left: string | null | undefined,
   waited: number,
 ): PageToOpen | undefined {
@@ -48,17 +48,18 @@ function botsOnReturn(
   const elsewhere = selection?.kind === "bot" && selection.environmentId !== here;
   if (elsewhere && waited < OTHER_COMPUTERS_MS) return undefined;
   // Without a list nothing says that a Bot of this computer is gone.
-  return pageOfBots(bots, listed || elsewhere ? null : left);
+  return pageOfBots(bots, waiting, listed || elsewhere ? null : left);
 }
 
 /** The page to open now that the app started, or undefined while it is not known yet. */
 export function pageOnReturn(
   surface: WebSurfaceSnapshot,
   bots: SidebarBotsSliceVm,
+  waiting: WaitingSliceVm | undefined,
   waited: number,
 ): PageToOpen | undefined {
   const left = surface.placePages;
-  if (surface.opening !== "workspaces") return botsOnReturn(bots, left.bots, waited);
+  if (surface.opening !== "workspaces") return botsOnReturn(bots, waiting, left.bots, waited);
   const page = pageOfWorkspaces(left.workspaces);
   return left.workspaces ? returnedTo(page) : page;
 }
@@ -75,6 +76,7 @@ export function returning(surface: WebSurfaceSnapshot | undefined): boolean {
 export function useReturnToPlace(
   surface: Accessor<WebSurfaceSnapshot> | undefined,
   bots: Accessor<SidebarBotsSliceVm> | undefined,
+  waiting: Accessor<WaitingSliceVm> | undefined,
   actions: Pick<PageActions, "openPage" | "selectPage"> = nativeSidebarActions,
 ): void {
   if (!surface || !bots) return;
@@ -93,7 +95,7 @@ export function useReturnToPlace(
       return;
     }
     if (opened) return;
-    const page = pageOnReturn(now, bots(), waited());
+    const page = pageOnReturn(now, bots(), waiting?.(), waited());
     if (!page) return;
     opened = true;
     openPageInTab(page, now, actions);

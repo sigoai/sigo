@@ -1,22 +1,7 @@
-import {
-  type InFrontVm,
-  type NextStopVm,
-  SigoInbox,
-  type WaitingSliceVm,
-  type WaitingThingVm,
-} from "sigo-native";
+import { type InFrontVm, type NextStopVm, SigoInbox } from "sigo-native";
 
-import { openSettings } from "../settings/index.ts";
-import { requestTargetedCommand } from "../shortcuts/index.ts";
 import { toast } from "../ui/index.ts";
-import { requestKey } from "./inbox-target.ts";
-
-/** The new devices that wait to be let in, on any computer. */
-export function waitingDevices(
-  waiting: WaitingSliceVm | undefined,
-): readonly NonNullable<WaitingThingVm["device"]>[] {
-  return (waiting?.things ?? []).flatMap(({ device }) => device ?? []);
-}
+import { showRequest } from "./request-card.ts";
 
 /** Goes to the next thing that waits. The shell client knows which, and opens what has a page. */
 export async function openNextWaiting(
@@ -25,10 +10,11 @@ export async function openNextWaiting(
 ): Promise<void> {
   try {
     const stop = await openNext(front);
-    if (stop.kind === "devices") openSettings("devices");
-    // Only its row in the sidebar has the two answers.
+    if (stop.kind === "device") {
+      showRequest({ kind: "device", environmentId: stop.environmentId, id: stop.deviceId });
+    }
     if (stop.kind === "operation") {
-      requestTargetedCommand("show-request", requestKey(stop.environmentId, stop.requestId));
+      showRequest({ kind: "operation", environmentId: stop.environmentId, id: stop.requestId });
     }
   } catch (error) {
     toast({

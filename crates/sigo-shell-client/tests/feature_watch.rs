@@ -20,6 +20,13 @@ use sigo_types::id::BotId;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
+fn zoe() -> sigo_service_client::AccountIdentity {
+    sigo_service_client::AccountIdentity {
+        service_origin: "https://api.sigo.sh".into(),
+        account_id: "zoe".parse().unwrap(),
+    }
+}
+
 fn env() -> sigo_types::id::EnvironmentId {
     sigo_types::id::EnvironmentId::from_static("env-self")
 }
@@ -177,7 +184,7 @@ fn snapshot(inbox: Option<Vec<LocalTaskInboxEntryInfo>>) -> BotsStreamEvent {
 
 fn projection() -> WorkbenchProjection {
     let projection = WorkbenchProjection::new();
-    projection.set_shell_flags("connected", true, false);
+    projection.set_account(Some(zoe()));
     projection.upsert_computer(ComputerMetadataInput {
         environment_id: env(),
         name: "Mac".into(),

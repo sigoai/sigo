@@ -1,15 +1,15 @@
 //! WebKit transport is native. Routing and generation checks belong to the Web surface.
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STD};
 use sigo_account_client::{
-    BridgeIncoming, BridgeOutgoing, BridgePaletteSearchResultItem, BridgePreferences,
-    WorkspaceInbox, decode_bridge_incoming, encode_bridge_outgoing,
+    AccountIdentity, BridgeIncoming, BridgeOutgoing, BridgePaletteSearchResultItem,
+    BridgePreferences, WorkspaceInbox, decode_bridge_incoming, encode_bridge_outgoing,
 };
 use sigo_types::{
     BoxFuture,
     id::{AttemptId, BotId, EnvironmentId, TerminalId},
 };
 
-use crate::{CarrierBridge, Command, WebSurface};
+use crate::{CarrierBridge, Command, Snapshot, WebSurface};
 
 pub struct Preview {
     pub environment_id: EnvironmentId,
@@ -42,9 +42,14 @@ pub trait BridgePort: Send + Sync {
     fn save_shortcuts(&self, preferences: String) -> BoxFuture<'_, ()>;
     fn shortcuts(&self) -> BridgeOutgoing;
     fn sync_visibility(&self);
-    fn explainer_summary(&self, available: bool, count: u32, unread: bool);
-    fn workspace_inbox(&self, inbox: WorkspaceInbox);
-    fn palette_results(&self, items: Vec<BridgePaletteSearchResultItem>);
+    /// `account` is the one whose page reports.
+    fn explainers_available(&self, account: Option<&AccountIdentity>, available: bool);
+    fn workspace_inbox(&self, account: &AccountIdentity, inbox: WorkspaceInbox);
+    fn palette_results(
+        &self,
+        account: Option<&AccountIdentity>,
+        items: Vec<BridgePaletteSearchResultItem>,
+    );
     fn deliver(&self, frame: String);
 }
 
@@ -164,7 +169,12 @@ impl BridgeRouter {
             frame,
             raw,
         } = incoming;
-        if !self.current(generation) {
+        let Snapshot {
+            host_generation,
+            page_account,
+            ..
+        } = self.surface.snapshot();
+        if host_generation != generation {
             return Ok(None);
         }
         match frame {
@@ -283,14 +293,17 @@ impl BridgeRouter {
                     .while_current(generation, async { Some(execute.await) })
                     .await);
             }
-            BridgeIncoming::ReportExplainerSummary {
-                available,
-                count,
-                has_unread,
-                ..
-            } => port.explainer_summary(available, count, has_unread),
-            BridgeIncoming::ReportWorkspaceInbox(inbox) => port.workspace_inbox(inbox),
-            BridgeIncoming::PaletteSearchResponse { items, .. } => port.palette_results(items),
+            BridgeIncoming::ReportExplainerSummary { available, .. } => {
+                port.explainers_available(page_account.as_ref(), available);
+            }
+            BridgeIncoming::ReportWorkspaceInbox(inbox) => {
+                if let Some(account) = &page_account {
+                    port.workspace_inbox(account, inbox);
+                }
+            }
+            BridgeIncoming::PaletteSearchResponse { items, .. } => {
+                port.palette_results(page_account.as_ref(), items);
+            }
             BridgeIncoming::Empty { request_id } => {
                 let reply = BASE64_STD.encode(encode_bridge_outgoing(&BridgeOutgoing::Error {
                     request_id,

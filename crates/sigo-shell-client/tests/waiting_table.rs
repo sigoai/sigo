@@ -13,8 +13,8 @@ use sigo_service_client::{
     WorkspaceInbox, WorkspaceInboxItem, WorkspaceInboxMention, WorkspaceInboxPlace,
 };
 use sigo_shell_client::{
-    AnswerPlace, BotAsks, ComputerMetadataInput, DEVICE_REQUEST_LIFETIME_MS, DeviceRequest,
-    InFront, PlaceCounts, TerminalTarget, WaitingThing, WorkbenchProjection,
+    AnswerPlace, BotAsks, ComputerMetadataInput, DEVICE_REQUEST_LIFETIME_MS, DeviceAnswer,
+    DeviceRequest, InFront, PlaceCounts, TerminalTarget, WaitingThing, WorkbenchProjection,
 };
 use sigo_types::id::EnvironmentId;
 
@@ -325,9 +325,16 @@ fn workspace_inbox(workspaces: &[Workspace]) -> WorkspaceInbox {
     inbox
 }
 
+fn zoe() -> sigo_service_client::AccountIdentity {
+    sigo_service_client::AccountIdentity {
+        service_origin: "https://api.sigo.sh".into(),
+        account_id: "zoe".parse().unwrap(),
+    }
+}
+
 fn projection_of(scenario: &Scenario, now: u64) -> WorkbenchProjection {
     let projection = WorkbenchProjection::new();
-    projection.set_shell_flags("connected", true, false);
+    projection.set_account(Some(zoe()));
     for (index, computer) in scenario.computers.iter().enumerate() {
         let id: EnvironmentId = computer.id.parse().unwrap();
         projection.upsert_computer(ComputerMetadataInput {
@@ -339,20 +346,23 @@ fn projection_of(scenario: &Scenario, now: u64) -> WorkbenchProjection {
         projection.set_inbox_snapshot(&id, inbox_of(computer));
         projection.set_device_requests(
             &id,
-            computer
-                .devices
-                .iter()
-                .map(|device| DeviceRequest {
-                    device_id: device_id(&device.id).parse().unwrap(),
-                    name: String::new(),
-                    kind: String::new(),
-                    code: "2222-2222".into(),
-                    expires_at_ms: device.expires_at,
-                })
-                .collect(),
+            DeviceAnswer {
+                requests: computer
+                    .devices
+                    .iter()
+                    .map(|device| DeviceRequest {
+                        device_id: device_id(&device.id).parse().unwrap(),
+                        name: String::new(),
+                        kind: String::new(),
+                        code: "2222-2222".into(),
+                        expires_at_ms: device.expires_at,
+                    })
+                    .collect(),
+                ..DeviceAnswer::default()
+            },
         );
         let bots = &computer.bots;
-        projection.set_computer_bots(&id, bots.iter().map(summary_of).collect());
+        projection.set_computer_bots(&id, bots.iter().map(summary_of).collect(), None);
         projection.set_waiting_local_tasks(
             &id,
             bots.iter()
@@ -365,7 +375,7 @@ fn projection_of(scenario: &Scenario, now: u64) -> WorkbenchProjection {
             .collect();
         projection.set_bot_asks(&id, asks);
     }
-    projection.set_workspace_inbox(workspace_inbox(&scenario.workspaces));
+    projection.set_workspace_inbox(&zoe(), workspace_inbox(&scenario.workspaces));
     projection.flush_coalesced(now);
     projection
 }
@@ -508,7 +518,7 @@ fn the_only_agent_that_waits_is_not_next_while_it_is_in_front() {
 fn signing_out_empties_workspaces_and_nothing_else() {
     let projection = every_kind();
     let before = projection.waiting().counts;
-    projection.set_shell_flags("connected", false, false);
+    projection.set_account(None);
     assert_eq!(
         projection.waiting().counts,
         PlaceCounts {
@@ -517,8 +527,8 @@ fn signing_out_empties_workspaces_and_nothing_else() {
         }
     );
     // A late answer or report reaches neither the signed-out window nor the next account.
-    projection.report_workspace_inbox(workspace_inbox(&table().scenarios[1].workspaces));
-    projection.set_shell_flags("connected", true, false);
+    projection.report_workspace_inbox(&zoe(), workspace_inbox(&table().scenarios[1].workspaces));
+    projection.set_account(Some(zoe()));
     assert_eq!(projection.waiting().counts.workspaces, 0);
     assert_eq!(projection.waiting().counts.bots, before.bots);
 }
@@ -548,4 +558,79 @@ fn a_task_counts_as_one_thing_until_the_computer_said_what_it_asks() {
             "bot_question/mac/iris/k4/worktree",
         ]
     );
+}
+
+#[test]
+fn a_new_device_says_how_it_ended_only_when_its_computer_does() {
+    let projection = every_kind();
+    let mac: EnvironmentId = "mac".parse().unwrap();
+    let request = |name: &str| DeviceRequest {
+        device_id: device_id(name).parse().unwrap(),
+        name: name.into(),
+        kind: String::new(),
+        code: "2222-2222".into(),
+        expires_at_ms: i64::MAX,
+    };
+    let ids = |names: &[&str]| -> Vec<_> {
+        names
+            .iter()
+            .map(|name| device_id(name).parse().unwrap())
+            .collect()
+    };
+    let ended = || -> Vec<_> {
+        let devices = projection.waiting().answered_devices;
+        devices
+            .into_iter()
+            .map(|device| (device.device_id.to_string(), device.approved))
+            .collect()
+    };
+    projection.set_device_requests(
+        &mac,
+        DeviceAnswer {
+            requests: vec![request("a"), request("b"), request("c")],
+            trusted: ids(&["old"]),
+            refused: ids(&["lost"]),
+        },
+    );
+    assert_eq!(ended(), []);
+    projection.set_device_requests(
+        &mac,
+        DeviceAnswer {
+            trusted: ids(&["old", "a"]),
+            refused: ids(&["lost", "b"]),
+            ..DeviceAnswer::default()
+        },
+    );
+    assert_eq!(ended(), [(device_id("a"), true), (device_id("b"), false)]);
+
+    // It was restored and asks again.
+    projection.set_device_requests(
+        &mac,
+        DeviceAnswer {
+            requests: vec![request("b")],
+            ..DeviceAnswer::default()
+        },
+    );
+    assert_eq!(ended(), [(device_id("a"), true)]);
+}
+
+#[test]
+fn only_a_computer_that_answers_is_said_to() {
+    let projection = every_kind();
+    let mac: EnvironmentId = "mac".parse().unwrap();
+    let answers = || -> Vec<_> {
+        let computers = projection.waiting().answering;
+        computers
+            .into_iter()
+            .map(|computer| computer.environment_id)
+            .collect()
+    };
+    assert!(answers().contains(&mac));
+    projection.upsert_computer(ComputerMetadataInput {
+        name: "mac".into(),
+        is_self: true,
+        online: false,
+        ..ComputerMetadataInput::new(mac.clone())
+    });
+    assert!(!answers().contains(&mac));
 }

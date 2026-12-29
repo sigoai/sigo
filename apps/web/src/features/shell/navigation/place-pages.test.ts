@@ -1,4 +1,7 @@
+import { FIRST_BOT, RESTORED, WORKSPACE_CONTENT } from "@sigo/commands/page-routes";
+import { readVectors } from "@sigo/golden-vectors/io";
 import { beforeEach, describe, expect, test } from "vitest";
+import { z } from "zod";
 
 import { pageInFront, placeOf } from "./page-in-front.ts";
 import {
@@ -21,6 +24,40 @@ const at = (
   search: Parameters<typeof pageInFront>[0]["search"] = {},
   list?: "bots" | "computers",
 ) => pageInFront({ params, search, list });
+
+const pages = z
+  .object({
+    firstBot: z.string(),
+    restored: z.string(),
+    workspaceContent: z.array(z.string()),
+    routes: z.array(
+      z.object({ route: z.string(), place: z.string(), kept: z.string().nullable() }),
+    ),
+  })
+  .parse(readVectors("navigation/pages.json"));
+
+describe("the pages that Desktop shares", () => {
+  test("have the same words", () => {
+    expect({ FIRST_BOT, RESTORED, WORKSPACE_CONTENT }).toEqual({
+      FIRST_BOT: pages.firstBot,
+      RESTORED: pages.restored,
+      WORKSPACE_CONTENT: pages.workspaceContent,
+    });
+  });
+
+  const ofWorkspaces = pages.routes.filter(
+    ({ route, kept }) => route.startsWith("/?workspaces=") && kept !== null,
+  );
+  test.each(ofWorkspaces)("$route keeps what was open", ({ route, kept }) => {
+    const search = Object.fromEntries(new URLSearchParams(route.slice(2)));
+    const { workspaces, ...content } = Object.fromEntries(new URLSearchParams(kept?.slice(2)));
+    expect(placePageOf({}, search)).toEqual({
+      kind: "workspace",
+      workspaceId: workspaces,
+      ...content,
+    });
+  });
+});
 
 describe("the Place of a page", () => {
   test.each([

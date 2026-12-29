@@ -5,10 +5,36 @@ use sigo_types::id::CredentialId;
 
 use crate::plans::{CLI_SUBSCRIPTION_KINDS, DetectedCliAgent, get_coding_plan_setup};
 
+/// Whether a model can answer, or why not. `BotModelReadinessState` of `@sigo/bots/contract`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ModelReadinessState {
+    Ready,
+    NotFound,
+    SignInRequired,
+    LimitReached,
+    CredentialRejected,
+    #[default]
+    NoModel,
+}
+
+impl ModelReadinessState {
+    /// The word on the wire.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Ready => "ready",
+            Self::NotFound => "not_found",
+            Self::SignInRequired => "sign_in_required",
+            Self::LimitReached => "limit_reached",
+            Self::CredentialRejected => "credential_rejected",
+            Self::NoModel => "no_model",
+        }
+    }
+}
+
 /// Readiness of the selected model and its available recovery action.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModelReadiness {
-    pub state: String,
+    pub state: ModelReadinessState,
     pub coding_plan: String,
     pub credential_id: Option<CredentialId>,
     pub fix: Option<ModelReadinessFix>,
@@ -43,13 +69,13 @@ pub enum ModelReadinessFix {
 
 /// What a person does about `state` of this plan.
 pub fn coding_plan_fix(
-    state: &str,
+    state: ModelReadinessState,
     coding_plan: &str,
     resets_at: Option<i64>,
 ) -> ModelReadinessFix {
     let setup = get_coding_plan_setup(coding_plan);
     match state {
-        "not_found" => ModelReadinessFix::Install {
+        ModelReadinessState::NotFound => ModelReadinessFix::Install {
             coding_plan: coding_plan.to_owned(),
             command: setup
                 .and_then(|s| s.install_command)
@@ -60,15 +86,17 @@ pub fn coding_plan_fix(
                 .unwrap_or_default()
                 .to_owned(),
         },
-        "sign_in_required" => ModelReadinessFix::SignIn {
+        ModelReadinessState::SignInRequired => ModelReadinessFix::SignIn {
             coding_plan: coding_plan.to_owned(),
             command: setup
                 .map(|s| s.sign_in_command)
                 .unwrap_or_default()
                 .to_owned(),
         },
-        "limit_reached" => ModelReadinessFix::WaitForReset { resets_at },
-        _ => ModelReadinessFix::OpenModelSettings,
+        ModelReadinessState::LimitReached => ModelReadinessFix::WaitForReset { resets_at },
+        ModelReadinessState::Ready
+        | ModelReadinessState::CredentialRejected
+        | ModelReadinessState::NoModel => ModelReadinessFix::OpenModelSettings,
     }
 }
 
@@ -77,16 +105,16 @@ pub fn plan_problem(
     coding_plan: &str,
     discovery: &[DetectedCliAgent],
     limited: bool,
-) -> Option<&'static str> {
+) -> Option<ModelReadinessState> {
     if limited {
-        return Some("limit_reached");
+        return Some(ModelReadinessState::LimitReached);
     }
     let agent = discovery
         .iter()
         .find(|agent| agent.id.as_str() == coding_plan);
     match agent.map(|agent| agent.status.as_str()) {
-        None | Some("not_found") => Some("not_found"),
-        Some("sign_in_required") => Some("sign_in_required"),
+        None | Some("not_found") => Some(ModelReadinessState::NotFound),
+        Some("sign_in_required") => Some(ModelReadinessState::SignInRequired),
         _ => None,
     }
 }
@@ -131,18 +159,21 @@ pub fn first_bot_readiness(
     let ready_plan = first_ready_plan(discovery, &stored.limited);
     if ready_plan.is_some() || stored.key_ready {
         return ModelReadiness {
-            state: "ready".to_owned(),
+            state: ModelReadinessState::Ready,
             coding_plan: ready_plan.unwrap_or_default().to_owned(),
             checked_at,
             ..Default::default()
         };
     }
-    for wanted in ["limit_reached", "sign_in_required"] {
+    for wanted in [
+        ModelReadinessState::LimitReached,
+        ModelReadinessState::SignInRequired,
+    ] {
         for &plan in CLI_SUBSCRIPTION_KINDS {
             let limit = limit_of(plan, &stored.limited);
             if plan_problem(plan, discovery, limit.is_some()) == Some(wanted) {
                 return ModelReadiness {
-                    state: wanted.to_owned(),
+                    state: wanted,
                     coding_plan: plan.to_owned(),
                     credential_id: None,
                     fix: Some(coding_plan_fix(
@@ -156,7 +187,6 @@ pub fn first_bot_readiness(
         }
     }
     ModelReadiness {
-        state: "no_model".to_owned(),
         fix: Some(ModelReadinessFix::OpenModelSettings),
         checked_at,
         ..Default::default()
@@ -229,7 +259,8 @@ pub fn model_readiness_to_json(r: &ModelReadiness) -> Value {
             serde_json::json!({ "kind": "open_model_settings" })
         }
     });
-    let mut result = serde_json::json!({ "state": r.state, "fix": fix, "checkedAt": r.checked_at });
+    let mut result =
+        serde_json::json!({ "state": r.state.as_str(), "fix": fix, "checkedAt": r.checked_at });
     if !r.coding_plan.is_empty()
         && let Some(fields) = result.as_object_mut()
     {
@@ -277,8 +308,8 @@ mod tests {
         assert_eq!(readiness.coding_plan, "claude-code");
         let readiness = first_bot_readiness(&agents, &limited("claude-code"));
         assert_eq!(
-            (readiness.state.as_str(), readiness.coding_plan.as_str()),
-            ("ready", "codex")
+            (readiness.state, readiness.coding_plan.as_str()),
+            (ModelReadinessState::Ready, "codex")
         );
     }
 
@@ -289,7 +320,10 @@ mod tests {
             ..Default::default()
         };
         let agents = computer(["sign_in_required", "not_found", "not_found"]);
-        assert_eq!(first_bot_readiness(&agents, &stored).state, "ready");
+        assert_eq!(
+            first_bot_readiness(&agents, &stored).state,
+            ModelReadinessState::Ready
+        );
     }
 
     #[test]
@@ -316,8 +350,11 @@ mod tests {
         let agents = computer(["not_found"; 3]);
         let readiness = first_bot_readiness(&agents, &StoredModelFacts::default());
         assert_eq!(
-            (readiness.state.as_str(), readiness.fix),
-            ("no_model", Some(ModelReadinessFix::OpenModelSettings))
+            (readiness.state, readiness.fix),
+            (
+                ModelReadinessState::NoModel,
+                Some(ModelReadinessFix::OpenModelSettings)
+            )
         );
     }
 }

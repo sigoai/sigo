@@ -65,7 +65,6 @@ export interface EnvironmentBotPresenceMeta {
   readonly environmentId: string;
   readonly computerName: string;
   readonly offline: boolean;
-  readonly queuedCount: number;
   readonly isCloud: boolean;
   readonly cloudState?: CloudEnvironmentState | undefined;
   readonly quotaExhausted: boolean;
@@ -172,7 +171,6 @@ export function useAccountBotsFrom(
       environmentId: target.environmentId,
       computerName,
       offline: target.avoidWake || (data?.source === "snapshot" && !problem),
-      queuedCount: data?.queuedCount ?? 0,
       isCloud: target.isCloud,
       cloudState: target.cloudState,
       quotaExhausted: target.quotaExhausted || Boolean(data?.quotaExhausted),

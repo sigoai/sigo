@@ -33,7 +33,7 @@ export function createRowOpener(options: RowOpenerOptions) {
       );
       return;
     }
-    if (request) onMenu(row);
+    if (request) actions.showRequest(request.ref);
     else actions.openTarget(target);
   };
 

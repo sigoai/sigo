@@ -16,6 +16,7 @@ import type {
   ScratchSnapshot,
   SidebarInboxSliceVm,
   SidebarSpacesSliceVm,
+  WaitingSliceVm,
   WebSurfaceSnapshot,
 } from "sigo-native";
 
@@ -55,6 +56,8 @@ export interface TerminalsListProps {
   readonly computerFolds?: Accessor<readonly ComputerFoldVm[]>;
   readonly machineFolds?: Accessor<readonly MachineFoldVm[]>;
   readonly inbox?: Accessor<SidebarInboxSliceVm | undefined>;
+  /** What waits, for the new devices in it. */
+  readonly waiting?: Accessor<WaitingSliceVm>;
   readonly signedIn: Accessor<boolean>;
   readonly computers?: Accessor<ComputersSnapshot>;
   readonly layout?: Accessor<LayoutShellSnapshot>;
@@ -119,6 +122,7 @@ export function TerminalsList(props: TerminalsListProps) {
     collectAgents({
       computers: listing().computers,
       inbox: props.inbox?.(),
+      waiting: props.waiting?.(),
       closing: new Set(closing()),
     }),
   );
@@ -197,15 +201,10 @@ export function TerminalsList(props: TerminalsListProps) {
     actions,
     spaces: props.spaces,
     placeRows,
-    agents,
-    groups,
-    frontAgent: front.agent,
     onReveal: props.onReveal,
     onRevealed: (row) => revealed.set(row),
     onRetry: retryUnreachable,
     onRename: (key) => renamingKey.set(key),
-    onUnfold: (group) => setFold(group.key, true),
-    onMenu: (row) => menus.context(row),
   });
   const openRow = createRowOpener({
     actions,

@@ -180,11 +180,7 @@ impl From<sigo_web_surface_client::Snapshot> for WebSurfaceSnapshot {
                 bots: snapshot.place_pages.bots,
                 workspaces: snapshot.place_pages.workspaces,
             },
-            opening: snapshot.opening.map(|place| match place {
-                sigo_web_surface_client::Place::Bots => PlaceVm::Bots,
-                sigo_web_surface_client::Place::Terminals => PlaceVm::Terminals,
-                sigo_web_surface_client::Place::Workspaces => PlaceVm::Workspaces,
-            }),
+            opening: snapshot.opening.map(PlaceVm::from),
             theme,
             resolved_theme: theme.into(),
             density: snapshot.density.into(),

@@ -63,9 +63,6 @@ function BridgeSync({ desktopHost }: { readonly desktopHost: DesktopHost | undef
   }, [taskSource, workspaceSource, workspaceName]);
 
   const activeRows = (explainerReplica?.rows ?? []).filter((row) => row.deletedAt == null);
-  const explainerCount = explainerAccess.enabled ? activeRows.length : 0;
-  const explainerHasUnread =
-    explainerAccess.enabled && activeRows.some((row) => Boolean(row.publicationTerminal));
 
   useEffect(() => {
     explainerRowsRef.current = activeRows.map((row) => ({
@@ -77,12 +74,8 @@ function BridgeSync({ desktopHost }: { readonly desktopHost: DesktopHost | undef
 
   useEffect(() => {
     if (!desktopHost) return;
-    desktopHost.reportExplainerSummary({
-      available: explainerAccess.enabled,
-      count: explainerCount,
-      hasUnread: explainerHasUnread,
-    });
-  }, [desktopHost, explainerAccess.enabled, explainerCount, explainerHasUnread]);
+    desktopHost.reportExplainerSummary({ available: explainerAccess.enabled });
+  }, [desktopHost, explainerAccess.enabled]);
 
   useEffect(() => {
     if (!desktopHost) return;

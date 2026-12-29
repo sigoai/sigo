@@ -10,13 +10,7 @@ import { askOnce, type DesktopMenuEntry, popupMenu, toast } from "../ui/index.ts
 import { deleteQuestion, removeMachineQuestion, removeWorktreeQuestion } from "./end-questions.ts";
 import type { SidebarActions } from "./sidebar-actions.ts";
 import type { SidebarAgentGroup, SidebarSort } from "./sidebar-agent-groups.ts";
-import {
-  agentGroupMenu,
-  agentMenu,
-  agentsMenu,
-  groupByMenu,
-  requestMenu,
-} from "./sidebar-agent-menus.ts";
+import { agentGroupMenu, agentMenu, agentsMenu, groupByMenu } from "./sidebar-agent-menus.ts";
 import type { SidebarAgent } from "./sidebar-agents.ts";
 import { canFilterComputers, computerFilterMenu } from "./sidebar-filter.ts";
 import {
@@ -119,7 +113,7 @@ export function createRowMenus(options: RowMenusOptions) {
       case "agent": {
         const { agent } = target;
         if (agent.request) {
-          show("sidebar-request", requestMenu(agent.request, actions), at);
+          actions.showRequest(agent.request.ref);
           return;
         }
         const onDelete = () => remove([row]);

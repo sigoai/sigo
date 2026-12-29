@@ -10,6 +10,9 @@ use std::sync::atomic::{AtomicI64, Ordering};
 const MS_PER_SEC: i64 = 1_000;
 const SECS_PER_DAY: i64 = 86_400;
 
+/// A core that is back within this time was never missed: no client says a word about it.
+pub const CORE_GONE_GRACE: Duration = Duration::from_secs(3);
+
 /// Milliseconds since the Unix epoch, as stored in SQLite and exchanged over Protobuf and JSON.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(

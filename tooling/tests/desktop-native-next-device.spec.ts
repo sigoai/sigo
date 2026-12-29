@@ -10,7 +10,7 @@ import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { cleanUp, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
-import { expectViewVisible } from "./desktop-native-ui.ts";
+import { clickView, expectViewVisible } from "./desktop-native-ui.ts";
 import { openNext } from "./desktop-native-waiting.ts";
 import {
   createDevice,
@@ -27,7 +27,7 @@ const environmentsSchema = z.object({
   environments: z.array(z.object({ id: z.string(), publicKey: z.string(), online: z.boolean() })),
 });
 
-test("Next leads to a new device that waits, and lets nobody in by itself @desktop-native", async () => {
+test("Next opens the card of a new device, and only a press on it lets the device in @desktop-native", async () => {
   test.skip(
     process.platform !== "darwin" || process.arch !== "arm64",
     "Requires Apple Silicon macOS.",
@@ -60,8 +60,10 @@ test("Next leads to a new device that waits, and lets nobody in by itself @deskt
     await signInNativeDesktop(app, site.service, github);
     const bearer = await signInOnWeb(site.service, github);
     const headers = { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" };
-    const read = async (path: string, init: Omit<RequestInit, "headers"> = {}): Promise<unknown> =>
-      (await site!.service.fetch(path, { headers, ...init })).json();
+    const read = async (
+      path: string,
+      init: { method?: string; body?: string } = {},
+    ): Promise<unknown> => (await site!.service.fetch(path, { headers, ...init })).json();
     let computer: { id: string; publicKey: string } | undefined;
     await expect(async () => {
       const { environments } = environmentsSchema.parse(await read("/v1/account/environments"));
@@ -91,7 +93,7 @@ test("Next leads to a new device that waits, and lets nobody in by itself @deskt
     expect(asked.status).toBe(202);
 
     await openNext(client, 1);
-    await expectViewVisible(client, "desk-settings-page-devices");
+    await expectViewVisible(client, "request-card-approve");
     const visible = async () =>
       z
         .array(z.string())
@@ -112,14 +114,24 @@ test("Next leads to a new device that waits, and lets nobody in by itself @deskt
       return z
         .object({ pending: z.array(z.object({ deviceId: z.string() })) })
         .parse(JSON.parse(stdout))
-        .pending.map(({ deviceId }) => `device-approval-${deviceId}`);
+        .pending.map(({ deviceId }) => deviceId);
     };
     const [waiting, ...others] = await pending();
     expect([waiting, others]).toEqual([expect.any(String), []]);
-    await expect.poll(visible).toContain(waiting);
+    const row = `sidebar-row-agent:device:${target.environmentId}:${waiting}`;
+    expect(await visible()).toEqual(expect.arrayContaining([row, "request-card"]));
     await client.windowScreenshot({ path: test.info().outputPath("new-device.png") });
     // To look at it lets nobody in: it still waits.
     expect(await pending()).toEqual([waiting]);
+
+    // The card says how it ended until it is closed, and the row is gone at once.
+    await clickView(client, "request-card-approve");
+    await expectViewVisible(client, "request-card-status");
+    expect(await pending()).toEqual([]);
+    await expect.poll(visible).not.toContain(row);
+    expect(await visible()).toContain("request-card");
+    await clickView(client, "request-card-close");
+    await expect.poll(visible).not.toContain("request-card");
   } finally {
     await cleanUp(
       () => app?.close(),

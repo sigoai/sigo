@@ -2,13 +2,13 @@ import type {
   ComputerGroupSliceVm,
   InboxEntrySliceVm,
   InboxTargetVm,
-  OperationApprovalSliceVm,
   RemoteMachineGroupSliceVm,
   SidebarSpaceSliceVm,
   TerminalTargetVm,
 } from "sigo-native";
 
-import { approvalKey, inboxTargetKey } from "../inbox/inbox-target.ts";
+import { inboxTargetKey, requestKey } from "../inbox/inbox-target.ts";
+import type { RequestRef } from "../inbox/request-card.ts";
 import { type SpaceRef, spaceRefKey } from "../shell/space-ref.ts";
 import type { AgentMarkState, IconName, SpaceIcon } from "../ui/index.ts";
 
@@ -51,8 +51,17 @@ export interface SidebarAgentTarget {
   readonly entry: InboxEntrySliceVm | null;
   /** A Space within reach has a pane of it, which can be given a name. */
   readonly placed: boolean;
-  /** An operation to approve that came from outside a terminal, so it has no tab to open. */
-  readonly request?: OperationApprovalSliceVm;
+  /** It has no tab to open: its card over the page answers it (rule A18). */
+  readonly request?: SidebarRequest;
+}
+
+/** A new device, or an operation that was asked for from outside a terminal. */
+export interface SidebarRequest {
+  readonly ref: RequestRef;
+  /** What it asks, under its name. */
+  readonly line: string;
+  /** `null` for an agent, which has its own mark. */
+  readonly icon: IconName | null;
 }
 
 export type SidebarRowTarget =
@@ -128,7 +137,7 @@ export function canDelete({ entry, request }: SidebarAgentTarget): boolean {
 
 /** Identity of an agent, the same as the one of its place in `Needs you`. */
 export function agentIdentity({ target, request }: SidebarAgentTarget): string {
-  return request ? approvalKey(request) : inboxTargetKey(target);
+  return request ? requestKey(request.ref) : inboxTargetKey(target);
 }
 
 export function agentKey(agent: SidebarAgentTarget): string {

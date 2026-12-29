@@ -6,7 +6,7 @@ use sigo_environment_client::{
     BotCardAskInfo, BotSummaryInfo, BotWorkInfo, LocalTaskDecisionsInfo, LocalTaskInboxEntryInfo,
     LocalTaskWaitKind, OperationApprovalStateKind,
 };
-use sigo_service_client::WorkspaceInbox;
+use sigo_service_client::{AccountIdentity, WorkspaceInbox};
 use sigo_types::id::{BotId, DeviceId, EnvironmentId};
 
 use super::bots::shows_bots;
@@ -15,8 +15,9 @@ use crate::features::Feature;
 use crate::inbox::shown_agent_state;
 use crate::slices::TerminalTarget;
 use crate::waiting::{
-    AskingTask, BotAsk, DEVICE_REQUEST_LIFETIME_MS, DeviceRequest, InFront, WaitingCursor,
-    WaitingSlice, WaitingSubject, WaitingThing, next_waiting,
+    AnsweredDevice, AnsweringComputer, AskingTask, BotAsk, DEVICE_REQUEST_LIFETIME_MS,
+    DeviceAnswer, DeviceRequest, InFront, WaitingCursor, WaitingSlice, WaitingSubject,
+    WaitingThing, next_waiting,
 };
 
 /// What one Bot asks and works on, read from its Computer. The Bots stream only says that it does.
@@ -36,12 +37,26 @@ pub(crate) fn asks_itself(bot: &BotSummaryInfo, tasks: &[LocalTaskDecisionsInfo]
 
 pub(super) fn project_waiting(state: &ProjectionState) -> WaitingSlice {
     let mut things = Vec::new();
+    let mut answering = Vec::new();
+    let mut answered_devices = Vec::new();
     for (environment_id, record) in &state.computers {
         // Nobody can say whether the old questions of a Computer that does not answer still wait.
         if !record.meta.online {
             continue;
         }
-        if !record.problems.contains_key(&Feature::Inbox) {
+        let inbox = !record.problems.contains_key(&Feature::Inbox);
+        answering.push(AnsweringComputer {
+            environment_id: environment_id.clone(),
+            inbox,
+        });
+        answered_devices.extend(record.answered_devices.iter().map(|(device_id, approved)| {
+            AnsweredDevice {
+                environment_id: environment_id.clone(),
+                device_id: device_id.clone(),
+                approved: *approved,
+            }
+        }));
+        if inbox {
             agents_and_operations(environment_id, record, &mut things);
         }
         things.extend(
@@ -53,14 +68,18 @@ pub(super) fn project_waiting(state: &ProjectionState) -> WaitingSlice {
         let asks = asks_of_bots(state, environment_id, record);
         things.extend(asks.into_iter().map(|ask| ask.thing));
     }
-    if state.signed_in {
+    if state.account.is_some() {
         workspace_things(&state.workspace_inbox, &mut things);
     }
     let last = state
         .waiting_cursor
         .as_ref()
         .map(|cursor| cursor.key.clone());
-    WaitingSlice::new(things, last)
+    WaitingSlice {
+        answering,
+        answered_devices,
+        ..WaitingSlice::new(things, last)
+    }
 }
 
 fn agents_and_operations(
@@ -300,15 +319,9 @@ impl WorkbenchProjection {
     }
 
     /// Replaces the new devices that wait to be let in to a Computer.
-    pub fn set_device_requests(
-        &self,
-        environment_id: &EnvironmentId,
-        requests: Vec<DeviceRequest>,
-    ) {
+    pub fn set_device_requests(&self, environment_id: &EnvironmentId, answer: DeviceAnswer) {
         self.change_record(environment_id, |record| {
-            let changed = record.device_requests != requests;
-            record.device_requests = requests;
-            changed
+            record.answer_device_requests(answer)
         });
     }
 
@@ -341,12 +354,12 @@ impl WorkbenchProjection {
         }
     }
 
-    /// What waits in the Workspaces of the account, all of it. Nothing does while signed out, so a
-    /// late answer cannot reach the next account. Returns whether an account takes it.
-    pub fn set_workspace_inbox(&self, inbox: WorkspaceInbox) -> bool {
+    /// What waits in the Workspaces of `account`, all of it. A late answer cannot reach the next
+    /// account. Returns whether it was taken.
+    pub fn set_workspace_inbox(&self, account: &AccountIdentity, inbox: WorkspaceInbox) -> bool {
         {
             let mut state = self.lock_state();
-            if !state.signed_in {
+            if state.account.as_ref() != Some(account) {
                 return false;
             }
             if state.workspace_inbox == inbox {
@@ -359,8 +372,8 @@ impl WorkbenchProjection {
     }
 
     /// The same from the Web surface, which knows the open Workspace before the Service sums it up.
-    pub fn report_workspace_inbox(&self, inbox: WorkspaceInbox) {
-        if self.set_workspace_inbox(inbox) {
+    pub fn report_workspace_inbox(&self, account: &AccountIdentity, inbox: WorkspaceInbox) {
+        if self.set_workspace_inbox(account, inbox) {
             self.inner.workspaces_reported.notify_one();
             self.workspaces_changed();
         }

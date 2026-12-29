@@ -7,7 +7,10 @@
 
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::LocalTaskWaitKind;
-use sigo_types::id::{ApprovalRequestId, BotId, DeviceId, EnvironmentId, TaskId, WorkspaceId};
+use sigo_types::{
+    id::{ApprovalRequestId, BotId, DeviceId, EnvironmentId, TaskId, WorkspaceId},
+    page_route::Place,
+};
 
 use crate::projection::page_route;
 use crate::slices::TerminalTarget;
@@ -15,15 +18,6 @@ use crate::slices::TerminalTarget;
 /// How long a new device waits for an answer, so also since when: only its end is known.
 /// Independent of the Host's constant, as the table is what holds the clients to it.
 pub const DEVICE_REQUEST_LIFETIME_MS: i64 = 10 * 60 * 1000;
-
-/// One of the three parts of Sigo that the navigation leads to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Place {
-    Bots,
-    Terminals,
-    Workspaces,
-}
 
 /// Where a thing is answered: the table in `docs/design/rules/answering.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,6 +40,35 @@ pub struct DeviceRequest {
     pub kind: String,
     pub code: String,
     pub expires_at_ms: i64,
+}
+
+/// What a Computer said about new devices.
+#[derive(Debug, Clone, Default)]
+pub struct DeviceAnswer {
+    pub requests: Vec<DeviceRequest>,
+    /// Devices that may open it.
+    pub trusted: Vec<DeviceId>,
+    /// Devices that may not, also those that were denied.
+    pub refused: Vec<DeviceId>,
+}
+
+/// A new device that no longer waits because somebody answered, on this client or another one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnsweredDevice {
+    pub environment_id: EnvironmentId,
+    pub device_id: DeviceId,
+    pub approved: bool,
+}
+
+/// A Computer that answers now. What it asked before and is not in the list any more is over; about
+/// every other Computer nobody can say.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnsweringComputer {
+    pub environment_id: EnvironmentId,
+    /// Its Inbox is read too, which has the operations.
+    pub inbox: bool,
 }
 
 /// One question or one Review of a Bot.
@@ -300,6 +323,8 @@ pub struct WaitingSlice {
     /// Key of the thing that `Next that needs you` opened last, here also so that whoever shows what
     /// comes next hears of it.
     pub last: Option<String>,
+    pub answering: Vec<AnsweringComputer>,
+    pub answered_devices: Vec<AnsweredDevice>,
 }
 
 impl WaitingSlice {
@@ -317,6 +342,7 @@ impl WaitingSlice {
             things,
             counts,
             last,
+            ..Self::default()
         }
     }
 }

@@ -12,7 +12,7 @@ use sigo_types::id::{BotId, ConversationId, DecisionCardId, OperationId, TurnId}
 
 use super::{TurnEngine, decisions::CardAnswer, messaging::StopOutcome};
 
-fn invalid_request(message: &'static str) -> Trailer {
+pub(crate) fn invalid_request(message: &'static str) -> Trailer {
     Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
 }
 
@@ -25,20 +25,14 @@ fn require_owner(bot_id: &BotId, conversation_id: &str) -> Result<(), Trailer> {
     Ok(())
 }
 
-/// The words and the ID of a message that can be sent.
+/// The words and the ID of a message, or nothing for one that cannot be sent.
 pub(crate) fn parse_message<'a>(
     text: &'a str,
     operation_id: &str,
-) -> Result<(&'a str, OperationId), Trailer> {
+) -> Option<(&'a str, OperationId)> {
     let text = text.trim();
-    let op_id = operation_id
-        .trim()
-        .parse()
-        .map_err(|_| invalid_request("Invalid SendBotMessageRequest."))?;
-    if text.is_empty() || text.chars().count() > 32_000 {
-        return Err(invalid_request("Invalid SendBotMessageRequest."));
-    }
-    Ok((text, op_id))
+    let operation = operation_id.trim().parse().ok()?;
+    (!text.is_empty() && text.chars().count() <= 32_000).then_some((text, operation))
 }
 
 impl TurnEngine {
@@ -52,7 +46,8 @@ impl TurnEngine {
             .parse()
             .map_err(|_| invalid_request("Invalid SendBotMessageRequest."))?;
         require_owner(&bot_id, &req.conversation_id)?;
-        let (text, op_id) = parse_message(&req.text, &req.operation_id)?;
+        let (text, op_id) = parse_message(&req.text, &req.operation_id)
+            .ok_or_else(|| invalid_request("Invalid SendBotMessageRequest."))?;
 
         let untrusted_source = req.untrusted_source.trim();
         if untrusted_source.len() > 160 {
@@ -293,7 +288,7 @@ impl TurnEngine {
 mod tests {
     use std::error::Error;
 
-    use sigo_model_access::{ModelReadiness, ModelReadinessFix};
+    use sigo_model_access::{ModelReadiness, ModelReadinessFix, ModelReadinessState};
 
     use super::*;
     use crate::turns::{ModelNotReady, TurnCommandError, TurnSnapshotError};
@@ -303,7 +298,7 @@ mod tests {
         let error = ModelNotReady {
             name: "Ada".to_owned(),
             readiness: Box::new(ModelReadiness {
-                state: "no_model".to_owned(),
+                state: ModelReadinessState::NoModel,
                 fix: Some(ModelReadinessFix::OpenModelSettings),
                 ..Default::default()
             }),

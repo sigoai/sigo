@@ -2,7 +2,7 @@
   "name": "@sigo/commands",
   "version": "0.0.0",
   "private": true,
-  "description": "Command registry and Command palette model (ADR-0065): Item refs, Commands, Palette items, Scopes, matching, ranking, and Palette memory. React-free. `./agent` is the `/` and `$` list of an agent in a Chat view (decision 0204). `./lending` is what `Lend to a Bot` says (decision 0209).",
+  "description": "Command registry and Command palette model (ADR-0065): Item refs, Commands, Palette items, Scopes, matching, ranking, and Palette memory. React-free. `./agent` is the `/` and `$` list of an agent in a Chat view (decision 0204). `./lending` is what `Lend to a Bot` says (decision 0209). `./page-routes` has the words in the route of a page (decision 0227).",
   "type": "module",
   "exports": {
     ".": {
@@ -19,6 +19,11 @@
       "@sigo/source": "./src/lending.ts",
       "types": "./src/lending.ts",
       "import": "./dist/lending.js"
+    },
+    "./page-routes": {
+      "@sigo/source": "./src/page-routes.ts",
+      "types": "./src/page-routes.ts",
+      "import": "./dist/page-routes.js"
     }
   },
   "scripts": {

@@ -1,3 +1,4 @@
+import { FIRST_BOT, RESTORED } from "@sigo/commands/page-routes";
 import type { DesktopBridgeNavigateEvent } from "@sigo/desktop-bridge";
 
 import type { BotConnectorsRequest } from "../bots/bot-home-view.ts";
@@ -44,9 +45,6 @@ export function createInitialWebTabPool(initialRoute: string): WebTabPoolState {
   };
 }
 
-/** Ends the route of a page that Desktop returned to; matches `RESTORED` in `sigo-web-surface-client`. */
-const RESTORED_SUFFIX = "&restored=1";
-
 /**
  * Pure state transition for `NavigateWebSurface`:
  * - Updates an existing `tabId` in place (preserving its mounted React key/DOM subtree), OR
@@ -69,8 +67,8 @@ export function navigateWebTabPool(
   const latestNativeRequest = request ?? state.latestNativeRequest;
   const tabId = event.tabId.trim() || "primary";
   const asked = event.route.trim() || "/";
-  const restored = asked.endsWith(RESTORED_SUFFIX);
-  const route = restored ? asked.slice(0, -RESTORED_SUFFIX.length) : asked;
+  const restored = asked.endsWith(RESTORED);
+  const route = restored ? asked.slice(0, -RESTORED.length) : asked;
   const seq = state.nextSeq;
   const existingIndex = state.tabs.findIndex((tab) => tab.tabId === tabId);
 
@@ -211,8 +209,6 @@ export type ParsedDesktopWebRoute =
 const NEW_BOT = "new";
 /** `workspaces` value that opens New Workspace over the window; matches `is_dialog_route` in `sigo-web-surface-client`. */
 const NEW_WORKSPACE = "new";
-/** `bot` value for the Bot of a computer that has none yet. */
-const FIRST_BOT = "first";
 
 /** Web surface route of one Bot; matches `bot_route` in `sigo-shell-client`, so its sidebar row shows as selected. */
 export function desktopBotRoute(botId: string, environmentId: string, outside?: string): string {

@@ -29,7 +29,7 @@ pub(crate) use proposals::{proposal_title, record_proposal_lines};
 pub(crate) mod provider;
 mod quiet_turns;
 mod rpc;
-pub(crate) use rpc::parse_message;
+pub(crate) use rpc::{invalid_request, parse_message};
 mod state_machine;
 pub(crate) mod store;
 mod supervisor;
@@ -129,7 +129,7 @@ impl IntoDomainError for TurnContextError {
 
 /// A turn command rejected before it could complete.
 #[derive(Debug, Error)]
-enum TurnCommandError {
+pub(crate) enum TurnCommandError {
     #[error("Bot not found.")]
     BotNotFound,
     #[error("Invalid AnswerDecisionCardRequest.")]

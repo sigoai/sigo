@@ -1,36 +1,31 @@
 import type { Scope } from "@sigo/commands";
+import { FIRST_BOT } from "@sigo/commands/page-routes";
 import { isRelayId } from "@sigo/relay/contract";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   useLocation,
   useMatches,
-  useNavigate,
   useParams,
   useRouteContext,
   useSearch,
 } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
-import { accountEnvironmentsQuery } from "../account/account-session.ts";
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
 import { FIRST_BOT_ROUTE } from "../bots/bot-links.ts";
-import { shownComputers } from "../computers/workbench-computers.ts";
 import {
   EnvironmentContext,
   environmentSessionForRoute,
   type EnvironmentSession,
 } from "../environment/environment-context.ts";
-import { useEnvironmentTopology } from "../environment/environment-projection.ts";
 import { readFocusedPane, readPeekedTerminal } from "../environment/terminal-place.ts";
-import { useTrustedComputers } from "../environment/trusted-computers.ts";
 import { useCreateAccountInbox } from "../inbox/account-inbox.ts";
 import { useApprovalCard } from "../inbox/approval-card.tsx";
-import { placeCounts, waitingThings } from "../inbox/waiting.ts";
+import { placeCounts } from "../inbox/waiting.ts";
 import { ShellInbox } from "../lending/lending-host.tsx";
 import { PeekProvider } from "../peek/peek-slot.tsx";
 import { useWebAccessState } from "../security/access-scopes.ts";
 import { SettingsDialog } from "../settings/settings-dialog.tsx";
-import { useAccountWorkspaceInbox } from "../workspaces/workspace-inbox-items.tsx";
 import {
   BrowserCommandPalette,
   BrowserPaletteContext,
@@ -38,25 +33,22 @@ import {
 } from "./browser-command-palette.tsx";
 import { BrowserRightRailChrome, useBrowserRightRail } from "./browser-right-rail.tsx";
 import { CloseNotice } from "./close-notice.tsx";
-import { useRefusedComputers } from "./computer-in-front.ts";
-import { useLastFailure } from "./last-failure.ts";
 import { lastLocationOf, recordLastLocation } from "./last-location.ts";
 import { ListFoldedContext } from "./list-folded.ts";
 import { Navigation } from "./navigation/navigation.tsx";
-import { FIRST_BOT, pageInFront, placeOf, type PageInFront } from "./navigation/page-in-front.ts";
+import { pageInFront, placeOf, type PageInFront } from "./navigation/page-in-front.ts";
 import { placePageOf, type PlacePages } from "./navigation/place-pages.ts";
-import { placeLinks, usePlacePages } from "./navigation/use-place-pages.ts";
+import { usePlacePages } from "./navigation/use-place-pages.ts";
 import { placesInFront, useRecordedVisits } from "./palette-visits.ts";
 import { markWorkbenchShown } from "./restore-location.ts";
 import { FilesRailContext, RightRailHostContext } from "./right-rail-context.ts";
 import { SidebarToggle, useSidebarDrawer } from "./sidebar-drawer.tsx";
 import { SearchButton, ShellLists } from "./sidebar/shell-lists.tsx";
-import { BotsHomeContext, useBotsHome } from "./use-bots-home.ts";
+import { BotsHomeContext } from "./use-bots-home.ts";
 import { useBotsOfAccount } from "./use-bots-of-account.tsx";
-import { useNextWaiting } from "./use-next-waiting.ts";
+import { useShellComputers } from "./use-shell-computers.ts";
 import { useShellLocalTasks } from "./use-shell-local-tasks.tsx";
-
-const FIRST_COMPUTER_MS = 5_000;
+import { useShellPlaces } from "./use-shell-places.ts";
 
 // The browser workbench (ADR-0098): one frame around every page after sign-in. It stays mounted
 // while the page changes. Desktop hosts the same pages without it.
@@ -147,16 +139,6 @@ function useRecordedLocation(
   return usePlacePages({ origin: service.origin, accountId }, page);
 }
 
-/** Computers opened since this page was loaded, the one in front included. */
-function useVisitedComputers(inFront: PageInFront): readonly string[] {
-  const [visited, setVisited] = useState<readonly string[]>([]);
-  const current = inFront.kind === "computer" ? inFront.environmentId : undefined;
-  if (!current || visited.includes(current)) return visited;
-  const next = [...visited, current];
-  setVisited(next);
-  return next;
-}
-
 function ShellFrame({
   service,
   accountId,
@@ -172,41 +154,15 @@ function ShellFrame({
   const href = useLocation({ select: (location) => location.href });
   const inFront = usePageInFront();
   const place = placeOf(inFront);
-  const visited = useVisitedComputers(inFront);
-  const opened =
-    session && environmentId && visited.includes(environmentId) ? environmentId : undefined;
-  const list = useQuery({
-    ...accountEnvironmentsQuery(service),
-    // The page says that the first computer shows up by itself.
-    refetchInterval: ({ state }) =>
-      state.data?.environments.length === 0 ? FIRST_COMPUTER_MS : false,
-  });
-  const listFailed = useLastFailure(list) !== null;
-  const listed = list.data?.environments;
-  // One opened by its address stays listed: its page reads the Spaces that the sidebar keeps current.
-  const computers = useMemo(() => {
-    if (!listed) return undefined;
-    const offered = new Set(shownComputers(listed));
-    return listed.filter((item) => offered.has(item) || visited.includes(item.id));
-  }, [listed, visited]);
-  const known =
-    useEnvironmentTopology(session?.client, false, session !== undefined).projection !== undefined;
-  // One that this build does not offer may trust this browser from another build.
-  const trust = useTrustedComputers(
-    service,
-    accountId,
-    environmentId,
-    known ? environmentId : undefined,
-  );
-  const trusted = trust.ids.filter(
-    (id) => !listed?.some((item) => item.id === id) || computers?.some((item) => item.id === id),
-  );
-  const pages = useRecordedLocation(service, accountId, known, inFront);
+  const directory = useShellComputers(service, accountId, session, environmentId, inFront);
+  const { computers, visited, opened, answering } = directory;
+  const trusted = directory.trusted.ids;
+  const pages = useRecordedLocation(service, accountId, answering !== undefined, inFront);
   const inbox = useCreateAccountInbox({
     service,
     computers,
     trusted,
-    answering: known ? environmentId : undefined,
+    answering,
   });
 
   const { toggleButtonRef, setHostElement, ...rail } = useBrowserRightRail(
@@ -216,7 +172,7 @@ function ShellFrame({
   const { sidebar } = drawer.layout;
 
   const places = placesInFront(inFront);
-  useRecordedVisits(places[0], known);
+  useRecordedVisits(places[0], answering !== undefined);
   const { palette, setPalette, controller: paletteController } = usePaletteState();
   const connected = inbox.inboxes
     .filter((it) => it.connected && it.computer.online)
@@ -226,56 +182,23 @@ function ShellFrame({
     session,
     opened,
     connected,
-    { computers, failed: listFailed, retry: () => void list.refetch() },
+    { computers, failed: directory.failed, retry: directory.retry },
     trusted,
     inFront.kind === "computer" ? inFront.bot : undefined,
   );
   const onSearch = () => paletteController.open();
-  const { items: workspaceItems, mentions = [] } = useAccountWorkspaceInbox(true);
-  const localTasks = useShellLocalTasks(
-    service,
-    (id) => listed?.find((item) => item.id === id)?.name,
-  );
+  const localTasks = useShellLocalTasks(service, directory.nameOf);
   const approval = useApprovalCard();
-  const navigate = useNavigate();
-  const { view, devices, now } = inbox;
-  const waiting = waitingThings(
-    {
-      agents: view.waiting,
-      approvals: view.approvals,
-      devices,
-      asks: bots.list.asks,
-      requests: workspaceItems,
-      mentions,
-    },
-    now,
-  );
-  const botsHome = useBotsHome({
-    computers,
-    computersFailed: listFailed,
-    trusted: { ids: trusted, known: trust.known },
-    refused: useRefusedComputers(),
-    inboxes: inbox.inboxes,
-    waiting,
-    pages,
-    bots: bots.list,
-  });
-  const links = placeLinks(pages, botsHome.home, trusted);
-  useNextWaiting(waiting, {
+  const { waiting, botsHome, links } = useShellPlaces({
     href,
-    terminal:
-      inFront.kind === "computer" && inFront.terminal
-        ? { environmentId: inFront.environmentId, ...inFront.terminal }
-        : undefined,
-    mark: inbox.mark,
+    inFront,
+    pages,
+    directory,
+    inbox,
+    bots: bots.list,
+    drawer,
     openCard: localTasks.openCard,
     openApproval: approval.open,
-    requests: {
-      shown: place === "workspaces" && sidebar !== "folded",
-      inFront: place === "workspaces",
-      open: () => void navigate(links.workspaces),
-      unfold: drawer.show,
-    },
   });
 
   return (
@@ -316,7 +239,7 @@ function ShellFrame({
                   computers={{
                     service,
                     computers,
-                    onRetry: listFailed ? () => void list.refetch() : undefined,
+                    onRetry: directory.failed ? directory.retry : undefined,
                     visited,
                     trusted,
                   }}

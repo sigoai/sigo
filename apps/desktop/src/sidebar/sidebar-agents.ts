@@ -1,8 +1,14 @@
-import type { ComputerGroupSliceVm, InboxEntrySliceVm, SidebarInboxSliceVm } from "sigo-native";
+import type {
+  ComputerGroupSliceVm,
+  InboxEntrySliceVm,
+  SidebarInboxSliceVm,
+  WaitingSliceVm,
+} from "sigo-native";
 
-import { approvalKey, inboxTargetKey } from "../inbox/inbox-target.ts";
+import { approvalKey, inboxTargetKey, requestKey } from "../inbox/inbox-target.ts";
 import { waitingAgents } from "../inbox/needs-you.ts";
 import { isPending } from "../inbox/operation-approval.ts";
+import { deviceIcon } from "../settings/owner-devices-format.ts";
 import type { SpaceRef } from "../shell/space-ref.ts";
 import { agentMarkState } from "../ui/index.ts";
 import {
@@ -45,6 +51,8 @@ export interface SidebarAgent {
 export interface SidebarAgentSources {
   readonly computers: readonly ComputerGroupSliceVm[];
   readonly inbox: SidebarInboxSliceVm | undefined;
+  /** What waits, for the new devices in it. */
+  readonly waiting?: WaitingSliceVm | undefined;
   /** Keys of the agents whose tab was closed. They end in a moment, so they are not listed. */
   readonly closing?: ReadonlySet<string>;
 }
@@ -209,13 +217,41 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
           target,
           entry: null,
           placed: false,
-          ...(terminalId === "" && { request: approval }),
+          ...(terminalId === "" && {
+            request: {
+              ref: { kind: "operation", environmentId, id: approval.id },
+              line: approval.action,
+              icon: null,
+            },
+          }),
         },
         own,
         place,
         computerOffline,
       ),
     );
+  }
+  for (const { device, since } of sources.waiting?.things ?? []) {
+    if (!device) continue;
+    const { environmentId, deviceId } = device;
+    const computer = nameOf(environmentId, device.computerName);
+    const ref = { kind: "device", environmentId, id: deviceId } as const;
+    agents.set(requestKey(ref), {
+      target: {
+        target: { kind: "terminal", environmentId, coreId: "", terminalId: "" },
+        entry: null,
+        placed: false,
+        request: { ref, line: `Asks to open ${computer}`, icon: deviceIcon(device.kind) },
+      },
+      title: device.name || "New device",
+      program: "",
+      place: { key: `place:${environmentId}:${computer}`, name: computer, space: null, branch: "" },
+      state: "needs",
+      off: false,
+      since,
+      withoutTab: false,
+      helpers: [],
+    });
   }
   return [...agents.values()];
 }

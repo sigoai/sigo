@@ -53,15 +53,16 @@ fn new_bot_route(state: &ProjectionState) -> String {
 
 /// Bots need no account on this computer. An account adds those of the other ones.
 pub(super) const fn shows_bots(state: &ProjectionState, record: &ComputerRecord) -> bool {
-    state.signed_in || record.meta.is_self
+    state.account.is_some() || record.meta.is_self
 }
 
 /// Web surface route of the Bot that a Computer offers before it has one.
 fn first_bot_route(environment_id: &EnvironmentId) -> String {
-    bot_page("first", environment_id.as_str())
+    bot_page(sigo_types::page_route::FIRST_BOT, environment_id.as_str())
 }
 
-/// The second line of a Bot. The browser has the same rules in `bot-row-state.ts`.
+/// The second line of a Bot. The browser has the same rules in `bot-row-state.ts`, and
+/// `vectors/inbox/bot-lines.json` holds both to one table.
 fn bot_item(
     state: &ProjectionState,
     environment_id: &EnvironmentId,
@@ -69,10 +70,9 @@ fn bot_item(
     bot: &BotSummaryInfo,
     asks: &[SaidAsk],
 ) -> SidebarBotItemSlice {
-    let is = |status: &str| bot.status.eq_ignore_ascii_case(status);
-    let used_up = is("quota_exhausted") || is("quota");
-    let paused = bot.paused_at.is_some() || is("paused");
-    let offline = !record.meta.online && !bot.runtime.eq_ignore_ascii_case("cloud");
+    let used_up = bot.status == "quota_exhausted";
+    let paused = bot.status == "paused";
+    let offline = !record.meta.online && bot.runtime != "cloud";
     let first_ask = asks
         .iter()
         .filter(|ask| match &ask.thing.subject {
@@ -91,12 +91,7 @@ fn bot_item(
     } else if used_up {
         ("Paused, cloud time used up today".into(), None, None)
     } else if offline {
-        let queued = match bot.in_progress_count.max(bot.needs_you_count) {
-            0 => String::new(),
-            count => format!(", {count} queued"),
-        };
-        let line = format!("{} is offline{queued}", record.meta.name);
-        (line, None, None)
+        (format!("{} is offline", record.meta.name), None, None)
     } else if let Some(work) = work {
         let since = Some(work.since);
         (work.title.clone(), Some(BotActivity::Working), since)
@@ -199,7 +194,7 @@ pub(super) fn project_sidebar_bots(
         }
     }
 
-    let workspaces = if state.signed_in {
+    let workspaces = if state.account.is_some() {
         state.workspaces.clone()
     } else {
         Vec::new()
@@ -215,7 +210,7 @@ pub(super) fn project_sidebar_bots(
         .collect();
 
     let slice = SidebarBotsSlice {
-        signed_in: state.signed_in,
+        signed_in: state.account.is_some(),
         problem: own_problem(state, Feature::Bots),
         first_bot: first_bot.filter(|_| bots.is_empty()),
         bots,
@@ -236,10 +231,18 @@ mod bots_projection_tests {
         WorkbenchProjection,
     };
     use super::*;
+
+    fn zoe() -> sigo_service_client::AccountIdentity {
+        sigo_service_client::AccountIdentity {
+            service_origin: "https://api.sigo.sh".into(),
+            account_id: "zoe".parse().unwrap(),
+        }
+    }
     use crate::BotAsks;
     use crate::slices::{ComputerFilter, InboxTarget};
     use sigo_environment_client::{
-        BotAvatarInfo, BotWorkInfo, FirstBotInfo, LocalTaskInboxEntryInfo, LocalTaskWaitKind,
+        BotAvatarInfo, BotCardAskInfo, BotWorkInfo, FirstBotInfo, LocalTaskInboxEntryInfo,
+        LocalTaskWaitKind,
     };
 
     fn sample_bot(id: &str, name: &str, status: &str, runtime: &str) -> BotSummaryInfo {
@@ -254,10 +257,7 @@ mod bots_projection_tests {
     #[test]
     fn signed_out_lists_the_bots_of_this_computer_alone() {
         let proj = WorkbenchProjection::new();
-        for (id, is_self, bot, name) in [
-            ("env-local", true, "bot-1", "Iris"),
-            ("env-remote", false, "bot-9", "Nova"),
-        ] {
+        let list = |id: &str, is_self, bot: &str, name: &str| {
             let environment_id: EnvironmentId = id.parse().unwrap();
             proj.upsert_computer(ComputerMetadataInput {
                 name: id.into(),
@@ -268,6 +268,7 @@ mod bots_projection_tests {
             proj.set_computer_bots(
                 &environment_id,
                 vec![sample_bot(bot, name, "active", "local")],
+                None,
             );
             proj.set_waiting_local_tasks(
                 &environment_id,
@@ -279,7 +280,9 @@ mod bots_projection_tests {
                     since: 0,
                 }],
             );
-        }
+        };
+        list("env-local", true, "bot-1", "Iris");
+        list("env-remote", false, "bot-9", "Nova");
         let sidebar = || {
             let bots = proj.sidebar_bots().bots;
             bots.into_iter().map(|bot| bot.name).collect::<Vec<_>>()
@@ -293,11 +296,13 @@ mod bots_projection_tests {
         assert_eq!(palette(), ["Iris"]);
         assert_eq!(proj.waiting().counts.bots, 1);
 
-        proj.set_shell_flags("connected", true, false);
+        // The account lists the other computers again.
+        proj.set_account(Some(zoe()));
+        list("env-remote", false, "bot-9", "Nova");
         assert_eq!(sidebar(), ["Iris", "Nova"]);
         assert_eq!(proj.waiting().counts.bots, 2);
 
-        proj.set_shell_flags("connected", false, false);
+        proj.set_account(None);
         assert_eq!(sidebar(), ["Iris"]);
         assert_eq!(palette(), ["Iris"]);
         assert_eq!(proj.waiting().counts.bots, 1);
@@ -324,7 +329,11 @@ mod bots_projection_tests {
         let mut quota = sample_bot("bot-3", "Sentry on-call", "quota_exhausted", "cloud");
         quota.needs_you_count = 1;
 
-        proj.set_computer_bots(&"env-local".parse().unwrap(), vec![iris, paused, quota]);
+        proj.set_computer_bots(
+            &"env-local".parse().unwrap(),
+            vec![iris, paused, quota],
+            None,
+        );
         proj.set_waiting_local_tasks(
             &"env-local".parse().unwrap(),
             vec![LocalTaskInboxEntryInfo {
@@ -335,13 +344,19 @@ mod bots_projection_tests {
                 since: 0,
             }],
         );
-        proj.set_workspaces(vec![SidebarWorkspaceItemSlice {
-            workspace_id: "ws-1".parse().unwrap(),
-            name: "Payments".into(),
-            tone: 1,
-            shared: true,
-            route: "/?workspaces=ws-1".into(),
-        }]);
+        let workspaces = || {
+            proj.set_workspaces(
+                &zoe(),
+                vec![SidebarWorkspaceItemSlice {
+                    workspace_id: "ws-1".parse().unwrap(),
+                    name: "Payments".into(),
+                    tone: 1,
+                    shared: true,
+                    route: "/?workspaces=ws-1".into(),
+                }],
+            );
+        };
+        workspaces();
 
         // Signed out: Workspaces and Explainers stay hidden.
         let out = proj.sidebar_bots();
@@ -350,7 +365,8 @@ mod bots_projection_tests {
         assert!(!out.explainers_available);
 
         // Sign in (before SPA is ready): Workspaces appear immediately; Explainers stays hidden.
-        proj.set_shell_flags("connected", true, false);
+        proj.set_account(Some(zoe()));
+        workspaces();
         let signed = proj.sidebar_bots();
         assert!(signed.signed_in);
         let lines: Vec<_> = signed
@@ -418,53 +434,90 @@ mod bots_projection_tests {
         assert_eq!(proj.palette_index().bots.len(), 3);
 
         // Bridge pushes Explainers summary and Web palette results.
-        proj.set_explainers_available(true);
+        proj.set_explainers_available(Some(&zoe()), true);
         assert!(proj.sidebar_bots().explainers_available);
 
-        proj.set_web_palette_results(vec![PaletteWebResultItem {
-            kind: "explainer".into(),
-            id: "exp-1".parse().unwrap(),
-            title: "How auth works".into(),
-            subtitle: "Explainer".into(),
-            route: "/?explainers=exp-1".into(),
-            workspace_id: None,
-            workspace_name: String::new(),
-            unread: true,
-        }]);
+        proj.set_web_palette_results(
+            Some(&zoe()),
+            vec![PaletteWebResultItem {
+                kind: "explainer".into(),
+                id: "exp-1".parse().unwrap(),
+                title: "How auth works".into(),
+                subtitle: "Explainer".into(),
+                route: "/?explainers=exp-1".into(),
+                workspace_id: None,
+                workspace_name: String::new(),
+                unread: true,
+            }],
+        );
         assert_eq!(proj.palette_index().web_results.len(), 1);
 
         // Zero-notification deduplication on identical update.
         let before = proj.sidebar_bots_notifications();
-        proj.set_explainers_available(true);
+        proj.set_explainers_available(Some(&zoe()), true);
         assert_eq!(proj.sidebar_bots_notifications(), before);
     }
 
+    /// The browser holds itself to the same table.
     #[test]
-    fn local_offline_bot_shows_offline_computer_and_queue_count() {
-        let proj = WorkbenchProjection::new();
-        proj.set_shell_flags("connected", true, false);
-        proj.upsert_computer(ComputerMetadataInput {
-            environment_id: "env-local".parse().unwrap(),
-            name: "MacBook Pro".into(),
-            is_self: true,
-            status: "offline".into(),
-            online: false,
-            service_online: false,
-            ..ComputerMetadataInput::new("env-local".parse().unwrap())
-        });
-
-        let mut local_bot = sample_bot("bot-local", "PR acceptance", "active", "local");
-        local_bot.in_progress_count = 2;
-        let cloud_bot = sample_bot("bot-cloud", "Sentry on-call", "active", "cloud");
-        proj.set_computer_bots(&"env-local".parse().unwrap(), vec![local_bot, cloud_bot]);
-
-        let bots = proj.sidebar_bots();
-        assert_eq!(bots.bots.len(), 2);
-        assert_eq!(bots.bots[0].line, "MacBook Pro is offline, 2 queued");
-        assert!(bots.bots[0].quiet);
-        // A Cloud Bot is unaffected by it.
-        assert_eq!(bots.bots[1].line, "Nothing to do");
-        assert!(!bots.bots[1].quiet);
+    fn the_lines_of_the_shared_table() {
+        let table: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../packages/golden-vectors/vectors/inbox/bot-lines.json"
+        ))
+        .unwrap();
+        let env: EnvironmentId = "env-local".parse().unwrap();
+        let rows = table["bots"].as_array().unwrap();
+        assert!(!rows.is_empty());
+        for row in rows {
+            let text = |name: &str| row[name].as_str().unwrap();
+            let proj = WorkbenchProjection::new();
+            proj.upsert_computer(ComputerMetadataInput {
+                name: "Studio".into(),
+                is_self: true,
+                online: true,
+                ..ComputerMetadataInput::new(env.clone())
+            });
+            let mut bot = sample_bot("iris", "Iris", text("status"), text("runtime"));
+            // What it works on is no message that waits for its computer.
+            bot.in_progress_count = u32::from(!row["work"].is_null());
+            let cards = row["asks"].as_array().unwrap().iter().enumerate();
+            let cards: Vec<_> = cards
+                .map(|(at, ask)| BotCardAskInfo {
+                    id: format!("c{at}").parse().unwrap(),
+                    since: ask["since"].as_i64().unwrap(),
+                    text: ask["text"].as_str().unwrap().into(),
+                })
+                .collect();
+            bot.needs_you_count = u32::try_from(cards.len()).unwrap();
+            let asks = BotAsks {
+                cards,
+                work: row["work"].as_object().map(|work| BotWorkInfo {
+                    title: work["title"].as_str().unwrap().into(),
+                    since: work["since"].as_i64().unwrap(),
+                }),
+                ..BotAsks::default()
+            };
+            proj.set_computer_bots(&env, vec![bot], None);
+            proj.set_bot_asks(&env, [("iris".parse().unwrap(), asks)].into());
+            if row["online"] == false {
+                proj.upsert_computer(ComputerMetadataInput {
+                    name: "Studio".into(),
+                    is_self: true,
+                    ..ComputerMetadataInput::new(env.clone())
+                });
+            }
+            let shown = proj.sidebar_bots().bots.remove(0);
+            let state = shown.activity.map(|activity| match activity {
+                BotActivity::NeedsYou => "needs",
+                BotActivity::Working => "working",
+            });
+            assert_eq!(
+                serde_json::json!([shown.line, state, shown.since_ms, shown.quiet]),
+                serde_json::json!([row["line"], row["state"], row["since"], row["quiet"]]),
+                "{}",
+                text("name")
+            );
+        }
     }
 
     #[test]
@@ -484,7 +537,7 @@ mod bots_projection_tests {
                 ..ComputerMetadataInput::new(id.clone())
             });
         };
-        proj.set_shell_flags("connected", true, false);
+        proj.set_account(Some(zoe()));
         add(&local, true);
         assert_eq!(shown(), None, "one Computer needs no filter");
 
@@ -506,14 +559,14 @@ mod bots_projection_tests {
         proj.set_computer_filter(ComputerFilter::All);
         assert_eq!(shown(), None);
         proj.set_computer_filter(ComputerFilter::This);
-        proj.set_shell_flags("connected", false, false);
+        proj.set_account(None);
         assert_eq!(shown(), None, "signed out there is no filter");
     }
 
     #[test]
     fn bots_of_every_computer_are_listed_until_the_computer_leaves() {
         let proj = WorkbenchProjection::new();
-        proj.set_shell_flags("connected", true, false);
+        proj.set_account(Some(zoe()));
         for (id, is_self) in [("env-other", false), ("env-local", true)] {
             proj.upsert_computer(ComputerMetadataInput {
                 environment_id: id.parse().unwrap(),
@@ -526,10 +579,12 @@ mod bots_projection_tests {
         proj.set_computer_bots(
             &"env-other".parse().unwrap(),
             vec![sample_bot("nova", "Nova", "active", "local")],
+            None,
         );
         proj.set_computer_bots(
             &"env-local".parse().unwrap(),
             vec![sample_bot("iris", "Iris", "active", "local")],
+            None,
         );
         let routes = || -> Vec<String> {
             let bots = proj.sidebar_bots().bots;
@@ -556,7 +611,7 @@ mod bots_projection_tests {
         });
         let mut iris = sample_bot("iris", "Iris", "active", "local");
         iris.in_progress_count = 1;
-        proj.set_computer_bots(&env, vec![iris]);
+        proj.set_computer_bots(&env, vec![iris], None);
         let row = || {
             let bot = proj.sidebar_bots().bots.remove(0);
             (bot.line, bot.activity, bot.since_ms)
@@ -608,10 +663,14 @@ mod bots_projection_tests {
             name: "Nova".into(),
             avatar: BotAvatarInfo { seed: 4, tone: 1 },
         };
-        proj.set_offered_bots(&env, Vec::new(), Some(nova));
+        proj.set_computer_bots(&env, Vec::new(), Some(nova));
         let first = proj.sidebar_bots().first_bot.expect("a first Bot");
         assert_eq!(first.route, "/?bot=first&env=env-local");
-        proj.set_computer_bots(&env, vec![sample_bot("nova", "Nova", "active", "local")]);
+        proj.set_computer_bots(
+            &env,
+            vec![sample_bot("nova", "Nova", "active", "local")],
+            None,
+        );
         assert_eq!(proj.sidebar_bots().first_bot, None);
     }
 
@@ -655,7 +714,7 @@ mod bots_projection_tests {
             name: "Nova".into(),
             avatar: BotAvatarInfo { seed: 4, tone: 1 },
         };
-        proj.set_offered_bots(&env, Vec::new(), Some(nova));
+        proj.set_computer_bots(&env, Vec::new(), Some(nova));
         proj.set_waiting_local_tasks(
             &env,
             vec![LocalTaskInboxEntryInfo {

@@ -284,7 +284,7 @@ impl WorkbenchProjection {
                 streams_inbox = event.inbox.is_some();
             }
             if let Some(bots) = event.bots {
-                self.set_offered_bots(environment_id, bots, event.first_bot);
+                self.set_computer_bots(environment_id, bots, event.first_bot);
             }
             match event.inbox {
                 Some(local_tasks) => self.set_waiting_local_tasks(environment_id, local_tasks),

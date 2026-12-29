@@ -14,11 +14,6 @@ impl From<domain::BotAvatar> for wire::BotAvatar {
     }
 }
 
-/// The Bot that the first message makes, as clients read it in an event (ADR-0118).
-pub(crate) fn first_bot_to_json(readiness: Option<serde_json::Value>) -> serde_json::Value {
-    sigo_protocol::first_bot::json(readiness)
-}
-
 fn wire_guardrail(value: domain::BotGuardrailRule) -> wire::BotGuardrailRule {
     wire::BotGuardrailRule {
         id: value.id.into_inner(),

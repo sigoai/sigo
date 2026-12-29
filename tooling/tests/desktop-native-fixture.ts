@@ -129,7 +129,7 @@ function leaveOnTerminals(dataDir: string, service = "https://api.sigo.sh"): voi
   if (existsSync(file)) return;
   mkdirSync(dataDir, { recursive: true });
   const left = { service, account: null, last: "terminals", bots: null, workspaces: null };
-  writeFileSync(file, JSON.stringify({ version: 2, accounts: [left] }));
+  writeFileSync(file, JSON.stringify({ version: 1, accounts: [left] }));
 }
 
 /** Whether a test app shows its windows: the test needs it, or `SIGO_TEST_SHOW_WINDOWS=1` asks. */

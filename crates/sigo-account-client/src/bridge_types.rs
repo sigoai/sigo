@@ -242,8 +242,6 @@ pub enum BridgeIncoming {
     ReportExplainerSummary {
         request_id: Option<OperationId>,
         available: bool,
-        count: u32,
-        has_unread: bool,
     },
     PaletteSearchResponse {
         request_id: Option<OperationId>,

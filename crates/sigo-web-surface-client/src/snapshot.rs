@@ -1,5 +1,9 @@
-use crate::{PageZoomLevel, Place, PlacePages, WebHostPhase};
-use sigo_account_client::{BridgeDensityPreference, BridgeRightPanel, BridgeThemePreference};
+use sigo_types::page_route::Place;
+
+use crate::{PageZoomLevel, PlacePages, WebHostPhase};
+use sigo_account_client::{
+    AccountIdentity, BridgeDensityPreference, BridgeRightPanel, BridgeThemePreference,
+};
 use sigo_types::id::{AccountId, TabId};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +61,9 @@ pub struct Snapshot {
     pub reduced_motion: bool,
     pub service_origin: String,
     pub account_id: Option<AccountId>,
+    /// Whose page the host shows. It stays the last account until that page is replaced, so what the
+    /// page still reports is not taken for the next one.
+    pub page_account: Option<AccountIdentity>,
     pub last_focus_target: String,
     pub blocked_bridge_count: u64,
     pub blocked_navigation_count: u64,
@@ -100,6 +107,7 @@ impl Default for Snapshot {
             reduced_motion: false,
             service_origin: String::new(),
             account_id: None,
+            page_account: None,
             last_focus_target: "pane".into(),
             blocked_bridge_count: 0,
             blocked_navigation_count: 0,
@@ -115,6 +123,15 @@ impl Default for Snapshot {
 }
 
 impl Snapshot {
+    /// `None` while signed out.
+    #[must_use]
+    pub fn account(&self) -> Option<AccountIdentity> {
+        self.account_id.clone().map(|account_id| AccountIdentity {
+            service_origin: self.service_origin.clone(),
+            account_id,
+        })
+    }
+
     #[must_use]
     pub fn focus_target(&self, expected: Option<u64>) -> Option<(u64, TabId, String)> {
         if expected.is_some_and(|epoch| self.navigation_epoch != epoch) {

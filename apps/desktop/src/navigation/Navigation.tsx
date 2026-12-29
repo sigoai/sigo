@@ -54,7 +54,11 @@ export function Navigation(props: NavigationProps) {
         tooltip={PLACE_NAMES[of]}
         selected={selected()}
         onOpen={() =>
-          openPlace(of, { surface: props.webSurface?.(), bots: props.bots?.() }, actions)
+          openPlace(
+            of,
+            { surface: props.webSurface?.(), bots: props.bots?.(), waiting: props.waiting?.() },
+            actions,
+          )
         }
       >
         <Icon name={ICONS[of]} size="lg" tone={selected() ? "default" : "muted"} />

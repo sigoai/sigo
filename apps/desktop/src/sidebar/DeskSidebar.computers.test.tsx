@@ -62,18 +62,30 @@ test("a row acts on its own Computer, also while another one with the same IDs i
   });
 });
 
-test("a request from outside a terminal has a row of its own and is answered there", async () => {
+test("a request from outside a terminal has a row of its own and is answered in its card", async () => {
   const { app, calls } = await openComputers();
-  const row = (id: string) => `id:sidebar-row-agent:approval:mini:${id}`;
+  const row = (id: string) => `id:sidebar-row-agent:operation:mini:${id}`;
   expect(app.shows(row("one"))).toBe(true);
   await app.press(row("two"));
-  expect(app.menu()?.map((item) => item.label)).toEqual([
-    "Restart Computer service",
-    "From Mini, target This computer",
-    "Approve",
-    "Decline",
-  ]);
-  await app.chooseMenuItem("Approve");
+  await app.waitFor("id:request-card");
+  expect(app.menu()).toBe(null);
+  expect(calls).toEqual([]);
+  await app.press("id:request-card-approve");
   await app.waitUntil(() => calls.length === 1);
   expect(calls).toEqual([["mini", "two", "approve"]]);
+});
+
+test("a new device has a row under Needs you, and its card opens over the page", async () => {
+  const { app } = await openComputers();
+  const row = "id:sidebar-row-agent:device:mini:tablet";
+  expect(app.shows("Ada's iPad")).toBe(true);
+  expect(app.shows("Asks to open Mini")).toBe(true);
+  await app.press(row);
+  await app.waitFor("id:request-card");
+  expect(app.shows("Ada's iPad wants to connect")).toBe(true);
+  // A menu of an agent has nothing to say about a device.
+  await app.press("id:request-card-sign-in");
+  await app.rightClick(row);
+  await app.waitFor("id:request-card");
+  expect(app.menu()).toBe(null);
 });

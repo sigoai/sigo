@@ -36,7 +36,7 @@ export function runComponentCommand(action: ComponentCommandId): boolean {
 }
 
 /** Commands about one named thing, which its component may only show a moment later. */
-export type TargetedCommandId = "rename-pane" | "rename-space" | "show-computer" | "show-request";
+export type TargetedCommandId = "rename-pane" | "rename-space" | "show-computer";
 
 const targeted = signal<{ readonly id: TargetedCommandId; readonly targetId: string } | null>(null);
 

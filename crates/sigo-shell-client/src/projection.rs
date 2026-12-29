@@ -40,8 +40,8 @@ use sigo_layout_client::{
     TabLabelPane, TabLabelTerminalInfo, TabModel, TabTerminalProgramInfo, group_spaces_by_worktree,
     tab_display_title,
 };
-use sigo_service_client::{AccountEnvironment, WorkspaceInbox};
-use sigo_types::id::{BotId, CoreId, EnvironmentId, PaneId, SpaceId, TabId, TerminalId};
+use sigo_service_client::{AccountEnvironment, AccountIdentity, WorkspaceInbox};
+use sigo_types::id::{BotId, CoreId, DeviceId, EnvironmentId, PaneId, SpaceId, TabId, TerminalId};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
@@ -210,6 +210,9 @@ struct ActiveScene {
 #[derive(Debug)]
 struct ComputerRecord {
     meta: ComputerMetadataInput,
+    /// The list of computers named it, so it goes when the list no longer does. Until then only
+    /// its own streams know it.
+    listed: bool,
     /// What `meta` said before the Computer was marked offline, for when its stream is back.
     meta_before_offline: Option<ComputerMetadataInput>,
     directory: Option<EnvironmentDirectoryInfo>,
@@ -228,6 +231,8 @@ struct ComputerRecord {
     bot_asks: BTreeMap<BotId, BotAsks>,
     /// New devices that wait to be let in.
     device_requests: Vec<DeviceRequest>,
+    /// How the last of them ended, `true` for approved, until the device asks again.
+    answered_devices: Vec<(DeviceId, bool)>,
     /// Features that fail while the Computer is online.
     problems: BTreeMap<Feature, FeatureProblem>,
 }
@@ -246,7 +251,7 @@ struct ProjectionState {
     active_scene: Option<ActiveScene>,
     connection_state: String,
     reduced_motion: bool,
-    signed_in: bool,
+    account: Option<AccountIdentity>,
     theme_preference: ThemePreference,
     resolved_theme: ResolvedTheme,
     density: Density,
@@ -276,7 +281,7 @@ impl Default for ProjectionState {
             active_scene: None,
             connection_state: String::from("disconnected"),
             reduced_motion: false,
-            signed_in: false,
+            account: None,
             theme_preference: ThemePreference::System,
             resolved_theme: ResolvedTheme::Dark,
             density: Density::Comfortable,

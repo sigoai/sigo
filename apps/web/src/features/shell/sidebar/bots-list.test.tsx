@@ -120,7 +120,6 @@ test("Delete is off while the computer of the Bot is offline, and says so", asyn
     computerName: "Studio",
     offline: true,
     isCloud: false,
-    queuedCount: 0,
     quotaExhausted: false,
   };
   await show({

@@ -3,7 +3,8 @@ use super::{
     WebSurfaceController, WebSurfacePresentation, deliver_b64,
 };
 use sigo_account_client::{
-    BridgeOutgoing, BridgePaletteSearchResultItem, BridgePreferences, WorkspaceInbox,
+    AccountIdentity, BridgeOutgoing, BridgePaletteSearchResultItem, BridgePreferences,
+    WorkspaceInbox,
 };
 use sigo_types::{BoxFuture, id::TerminalId};
 use sigo_web_surface_client::{BridgeError, BridgePort, Preview};
@@ -129,16 +130,21 @@ impl BridgePort for WebSurfaceController {
         crate::appkit::webview::sync_active_visibility();
     }
 
-    fn explainer_summary(&self, available: bool, _count: u32, _unread: bool) {
-        self.projection.set_explainers_available(available);
+    fn explainers_available(&self, account: Option<&AccountIdentity>, available: bool) {
+        self.projection.set_explainers_available(account, available);
     }
 
-    fn workspace_inbox(&self, inbox: WorkspaceInbox) {
-        self.projection.report_workspace_inbox(inbox);
+    fn workspace_inbox(&self, account: &AccountIdentity, inbox: WorkspaceInbox) {
+        self.projection.report_workspace_inbox(account, inbox);
     }
 
-    fn palette_results(&self, items: Vec<BridgePaletteSearchResultItem>) {
+    fn palette_results(
+        &self,
+        account: Option<&AccountIdentity>,
+        items: Vec<BridgePaletteSearchResultItem>,
+    ) {
         self.projection.set_web_palette_results(
+            account,
             items
                 .into_iter()
                 .map(|item| sigo_shell_client::PaletteWebResultItem {

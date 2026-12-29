@@ -524,7 +524,7 @@ impl ModelAccessPort for HttpModelAccess {
     fn first_bot_model(&self) -> BoxFuture<'_, Option<ModelReadiness>> {
         Box::pin(async {
             Some(ModelReadiness {
-                state: "ready".to_owned(),
+                state: sigo_model_access::ModelReadinessState::Ready,
                 ..Default::default()
             })
         })
@@ -541,7 +541,7 @@ impl ModelAccessPort for HttpModelAccess {
     fn model_readiness<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ModelReadiness> {
         Box::pin(async move {
             ModelReadiness {
-                state: "ready".to_owned(),
+                state: sigo_model_access::ModelReadinessState::Ready,
                 ..Default::default()
             }
         })

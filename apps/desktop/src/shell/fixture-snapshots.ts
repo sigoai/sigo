@@ -7,7 +7,6 @@ import type {
   SidebarChromeSnapshot,
   SidebarInboxSliceVm,
   SidebarSpacesSliceVm,
-  WaitingSliceVm,
   WebSurfaceSnapshot,
   WindowChromeSliceVm,
 } from "sigo-native";
@@ -297,11 +296,6 @@ export function makeFixtureSidebarSpaces(): SidebarSpacesSliceVm {
   };
 }
 
-/** What waits, as the native projection says it. */
-export function makeFixtureWaiting(counts: Partial<WaitingSliceVm["counts"]> = {}): WaitingSliceVm {
-  return { counts: { bots: 0, terminals: 0, workspaces: 0, ...counts }, things: [] };
-}
-
 export function makeFixtureSidebarInbox({
   entries = [],
   approvals = [],
@@ -324,6 +318,8 @@ export {
   makeFixtureInboxEntry,
   makeFixtureLentEntry,
   makeFixtureQuestion,
+  makeFixtureWaiting,
+  makeWaitingDevice,
 } from "./inbox-fixtures.ts";
 
 export { makeFixtureComputerSnapshot, makeFixtureUpdaterSnapshot } from "./computer-fixtures.ts";

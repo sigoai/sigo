@@ -7,6 +7,7 @@ use super::{
     Value, append_turn_message_tx, compute_cli_cursor_prefix_hash, map_item_row, map_turn_row,
     query_bot_by_id, query_compaction_mirror, query_turn_by_id, query_turn_by_op, truncate_preview,
 };
+use crate::store::{InsertBotRecord, insert_bot_with_opening_tx};
 use crate::turns::taint::sha256_hex;
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_store::{row_id, row_optional_id};
@@ -27,6 +28,150 @@ pub(super) fn owner_idle(conn: &Connection, bot: &BotId) -> Result<bool, StoreEr
         "SELECT EXISTS (SELECT 1 FROM bot_turns WHERE conversation_id = ?1 AND status IN ('running','compacting'))",
         [bot.as_str()], |row| row.get::<_, bool>(0),
     )?)
+}
+
+fn insert_user_turn_tx(
+    tx: &Connection,
+    input: InsertUserTurnInput,
+) -> Result<super::UserTurnAdmission, StoreError> {
+    let Some(bot) = query_bot_by_id(tx, &input.bot_id)? else {
+        return Ok(super::UserTurnAdmission::Unavailable);
+    };
+
+    let conversation = input.conversation_id;
+    if let Some(outcome) = replay(tx, bot.clone(), &conversation, &input.operation_id)? {
+        return Ok(super::UserTurnAdmission::Accepted(Box::new(outcome)));
+    }
+
+    if bot.status != "active" {
+        return Ok(super::UserTurnAdmission::Paused(bot.name));
+    }
+    let outside = conversation != ConversationId::owner(&input.bot_id);
+    if outside && !tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM bot_conversations WHERE id = ?1 AND bot_id = ?2 AND ended = 0 AND kind = 'outside')",
+        [conversation.as_str(), input.bot_id.as_str()], |row| row.get::<_, bool>(0)
+    )? {
+        return Ok(super::UserTurnAdmission::Unavailable);
+    }
+    let reset = if outside {
+        super::outside::expire_idle_tx(tx, &input.bot_id, &conversation, input.now_ms)?
+    } else {
+        None
+    };
+    let active: Option<TurnId> = tx.query_row(
+        "SELECT id FROM bot_turns WHERE conversation_id = ?1 AND status IN ('running', 'compacting', 'queued')
+         ORDER BY status = 'queued', rowid LIMIT 1",
+        [conversation.as_str()], |row| row_id(row, 0),
+    ).optional()?;
+    let steered = active.is_some();
+    let turn_id = active.unwrap_or(input.turn_id);
+    let effective_tainted = outside || input.tainted || context_tainted_conn(tx, &input.bot_id)?;
+
+    if steered {
+        tx.execute(
+            "UPDATE bot_turns SET steering_count = steering_count + 1,
+             tainted = MAX(tainted, ?1), taint_source = COALESCE(taint_source, ?2), updated_at = ?3
+             WHERE id = ?4 AND conversation_id = ?5",
+            params![
+                effective_tainted,
+                input.taint_source,
+                input.now_ms,
+                turn_id.as_str(),
+                conversation.as_str()
+            ],
+        )?;
+    } else {
+        let queued = outside && (outside_slots(tx, &input.bot_id)? == 0 || tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM bot_turns WHERE bot_id = ?1 AND conversation_id != bot_id AND status = 'queued')",
+            [input.bot_id.as_str()], |row| row.get::<_, bool>(0)
+        )?);
+        tx.execute(
+            "INSERT INTO bot_turns (
+        id, bot_id, conversation_id, operation_id, kind, status, tainted, taint_source,
+        started_at, finished_at, steering_count, parked_card_id, parked_call_id,
+        prompt_text, updated_at
+     ) VALUES (?1, ?2, ?8, ?3, 'user', ?9, ?4, ?5, ?6, NULL, 0, NULL, NULL, ?7, ?6)",
+            params![
+                turn_id.as_str(),
+                input.bot_id.as_str(),
+                input.operation_id.as_str(),
+                i32::from(effective_tainted),
+                input.taint_source,
+                input.now_ms,
+                input.prompt_text,
+                conversation.as_str(),
+                if queued { "queued" } else { "running" },
+            ],
+        )?;
+    }
+    let mut payload = serde_json::json!({
+        "kind": "user_message",
+        "turnId": turn_id,
+        "text": input.display_text,
+        "source": input.source,
+    });
+    if let Some(obj) = payload.as_object_mut() {
+        if let Some(speaker) = input.speaker {
+            obj.insert("speaker".to_owned(), Value::String(speaker));
+        }
+        if let Some(quote) = input.quote {
+            obj.insert("quote".to_owned(), Value::String(quote));
+        }
+        if steered {
+            obj.insert("steered".to_owned(), Value::Bool(true));
+        }
+        if let Some(ref card_id) = input.reply_to_card_id {
+            obj.insert(
+                "replyToCardId".to_owned(),
+                Value::String(card_id.to_string()),
+            );
+        }
+        if let Some(ref title) = input.reply_to_title {
+            obj.insert("replyToTitle".to_owned(), Value::String(title.clone()));
+        }
+    }
+    let preview = truncate_preview(&input.display_text, 160);
+    let (user_item, updated_bot) = append_item_with_id_tx(
+        tx,
+        &input.bot_id,
+        "user_message",
+        Some(&turn_id),
+        &payload,
+        input.now_ms,
+        Some(&preview),
+        true,
+        &message_id(&conversation, &input.operation_id)?,
+    )?;
+
+    let prompt = if conversation == ConversationId::owner(&input.bot_id) {
+        input.prompt_text
+    } else {
+        format!("Message {}\n{}", user_item.seq, input.prompt_text)
+    };
+    append_turn_message_tx(
+        tx,
+        &input.bot_id,
+        &turn_id,
+        "user",
+        None,
+        None,
+        &prompt,
+        effective_tainted,
+        input.now_ms,
+    )?;
+
+    let turn = query_turn_by_id(tx, &turn_id)?
+        .ok_or_else(|| StoreError::Io(std::io::Error::other("turn missing after insert")))?;
+    Ok(super::UserTurnAdmission::Accepted(Box::new(
+        InsertUserTurnOutcome {
+            reset,
+            replayed: false,
+            turn,
+            user_item,
+            bot: updated_bot,
+            steered,
+        },
+    )))
 }
 
 /// One of the four slots belongs to the Bot conversation, even while it is idle.
@@ -342,137 +487,26 @@ impl TurnStore {
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                let Some(bot) = query_bot_by_id(&tx, &input.bot_id)? else {
-                    return Ok(super::UserTurnAdmission::Unavailable);
-                };
-
-                let conversation = input.conversation_id;
-                if let Some(outcome) = replay(&tx, bot.clone(), &conversation, &input.operation_id)? {
-                    return Ok(super::UserTurnAdmission::Accepted(Box::new(outcome)));
-                }
-
-                if bot.status != "active" {
-                    return Ok(super::UserTurnAdmission::Paused(bot.name));
-                }
-                let outside = conversation != ConversationId::owner(&input.bot_id);
-                if outside && !tx.query_row(
-                    "SELECT EXISTS (SELECT 1 FROM bot_conversations WHERE id = ?1 AND bot_id = ?2 AND ended = 0 AND kind = 'outside')",
-                    [conversation.as_str(), input.bot_id.as_str()], |row| row.get::<_, bool>(0)
-                )? {
-                    return Ok(super::UserTurnAdmission::Unavailable);
-                }
-                let reset = if outside {
-                    super::outside::expire_idle_tx(&tx, &input.bot_id, &conversation, input.now_ms)?
-                } else { None };
-                let active: Option<TurnId> = tx.query_row(
-                    "SELECT id FROM bot_turns WHERE conversation_id = ?1 AND status IN ('running', 'compacting', 'queued')
-                     ORDER BY status = 'queued', rowid LIMIT 1",
-                    [conversation.as_str()], |row| row_id(row, 0),
-                ).optional()?;
-                let steered = active.is_some();
-                let turn_id = active.unwrap_or(input.turn_id);
-                let effective_tainted = outside || input.tainted || context_tainted_conn(&tx, &input.bot_id)?;
-
-                if steered {
-                    tx.execute(
-                        "UPDATE bot_turns SET steering_count = steering_count + 1,
-                         tainted = MAX(tainted, ?1), taint_source = COALESCE(taint_source, ?2), updated_at = ?3
-                         WHERE id = ?4 AND conversation_id = ?5",
-                        params![effective_tainted, input.taint_source, input.now_ms, turn_id.as_str(), conversation.as_str()],
-                    )?;
-                } else {
-                    let queued = outside && (outside_slots(&tx, &input.bot_id)? == 0 || tx.query_row(
-                        "SELECT EXISTS (SELECT 1 FROM bot_turns WHERE bot_id = ?1 AND conversation_id != bot_id AND status = 'queued')",
-                        [input.bot_id.as_str()], |row| row.get::<_, bool>(0)
-                    )?);
-                tx.execute(
-                    "INSERT INTO bot_turns (
-                    id, bot_id, conversation_id, operation_id, kind, status, tainted, taint_source,
-                    started_at, finished_at, steering_count, parked_card_id, parked_call_id,
-                    prompt_text, updated_at
-                 ) VALUES (?1, ?2, ?8, ?3, 'user', ?9, ?4, ?5, ?6, NULL, 0, NULL, NULL, ?7, ?6)",
-                    params![
-                        turn_id.as_str(),
-                        input.bot_id.as_str(),
-                        input.operation_id.as_str(),
-                        i32::from(effective_tainted),
-                        input.taint_source,
-                        input.now_ms,
-                        input.prompt_text,
-                        conversation.as_str(),
-                        if queued { "queued" } else { "running" },
-                    ],
-                )?;
-
-                }
-                let mut payload = serde_json::json!({
-                    "kind": "user_message",
-                    "turnId": turn_id,
-                    "text": input.display_text,
-                    "source": input.source,
-                });
-                if let Some(obj) = payload.as_object_mut() {
-                    if let Some(speaker) = input.speaker {
-                        obj.insert("speaker".to_owned(), Value::String(speaker));
-                    }
-                    if let Some(quote) = input.quote {
-                        obj.insert("quote".to_owned(), Value::String(quote));
-                    }
-                    if steered {
-                        obj.insert("steered".to_owned(), Value::Bool(true));
-                    }
-                    if let Some(ref card_id) = input.reply_to_card_id {
-                        obj.insert(
-                            "replyToCardId".to_owned(),
-                            Value::String(card_id.to_string()),
-                        );
-                    }
-                    if let Some(ref title) = input.reply_to_title {
-                        obj.insert("replyToTitle".to_owned(), Value::String(title.clone()));
-                    }
-                }
-                let preview = truncate_preview(&input.display_text, 160);
-                let (user_item, updated_bot) = append_item_with_id_tx(
-                    &tx,
-                    &input.bot_id,
-                    "user_message",
-                    Some(&turn_id),
-                    &payload,
-                    input.now_ms,
-                    Some(&preview),
-                    true,
-                    &message_id(&conversation, &input.operation_id)?,
-                )?;
-
-                let prompt = if conversation == ConversationId::owner(&input.bot_id) {
-                    input.prompt_text
-                } else {
-                    format!("Message {}\n{}", user_item.seq, input.prompt_text)
-                };
-                append_turn_message_tx(
-                    &tx,
-                    &input.bot_id,
-                    &turn_id,
-                    "user",
-                    None,
-                    None,
-                    &prompt,
-                    effective_tainted,
-                    input.now_ms,
-                )?;
-
-                let turn = query_turn_by_id(&tx, &turn_id)?.ok_or_else(|| {
-                    StoreError::Io(std::io::Error::other("turn missing after insert"))
-                })?;
+                let admission = insert_user_turn_tx(&tx, input)?;
                 tx.commit()?;
-                Ok(super::UserTurnAdmission::Accepted(Box::new(InsertUserTurnOutcome {
-                    reset,
-                    replayed: false,
-                    turn,
-                    user_item,
-                    bot: updated_bot,
-                    steered,
-                })))
+                Ok(admission)
+            })
+            .await
+    }
+
+    /// Stores a Bot together with the first message to it: there is never one without the other.
+    pub(crate) async fn insert_bot_with_first_message(
+        &self,
+        bot: InsertBotRecord,
+        input: InsertUserTurnInput,
+    ) -> Result<super::UserTurnAdmission, StoreError> {
+        self.sqlite
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                insert_bot_with_opening_tx(&tx, bot)?;
+                let admission = insert_user_turn_tx(&tx, input)?;
+                tx.commit()?;
+                Ok(admission)
             })
             .await
     }

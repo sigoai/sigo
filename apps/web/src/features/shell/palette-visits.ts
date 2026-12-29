@@ -1,9 +1,10 @@
 import { itemRefKey, type ItemRef } from "@sigo/commands";
+import { FIRST_BOT } from "@sigo/commands/page-routes";
 import { useEffect, useEffectEvent } from "react";
 
 import { usePaletteAccount } from "../preferences/palette-account.ts";
 import { recordPaletteVisit } from "../preferences/palette-memory-storage.ts";
-import { FIRST_BOT, type PageInFront } from "./navigation/page-in-front.ts";
+import type { PageInFront } from "./navigation/page-in-front.ts";
 
 /** What shows now, as the Palette items that lead to it, the closest one first. */
 export function placesInFront(inFront: PageInFront): readonly ItemRef[] {

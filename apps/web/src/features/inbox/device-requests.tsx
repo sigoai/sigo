@@ -33,18 +33,25 @@ export function DeviceRequest({
   computer,
   client,
   gone,
+  approved = false,
+  held = false,
   now,
 }: {
   request: PendingApproval;
   computer: string;
   client: EnvironmentClient;
   gone: boolean;
+  /** Its computer lets the device in by now, whoever approved it. */
+  approved?: boolean;
+  /** The computer cannot take an answer now. */
+  held?: boolean;
   now: number;
 }) {
   const decide = useAccessMutation(
     { kind: "environment", key: environmentKey(client.target) },
     (decision: "approve" | "deny") => decideApproval(client.connectedRpc, request, decision),
   );
+  const elsewhere = approved ? "approve" : undefined;
   const ended = gone || decide.isSuccess || request.expiresAt <= now;
   const problem = decide.isError ? problemOf(decide.error) : undefined;
   return (
@@ -58,7 +65,7 @@ export function DeviceRequest({
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="font-semibold text-fg-muted">{request.name ?? "Unnamed device"}</span>
             <span className="text-label text-fg-muted">
-              {outcomeOf(decide.isSuccess ? decide.variables : undefined, request, now)}
+              {outcomeOf(decide.isSuccess ? decide.variables : elsewhere, request, now)}
             </span>
           </span>
         </div>
@@ -66,7 +73,7 @@ export function DeviceRequest({
         <ApprovalBanner
           request={request}
           now={now}
-          pending={decide.isPending}
+          pending={held || decide.isPending}
           onApprove={() => decide.mutate("approve")}
           onDeny={() => decide.mutate("deny")}
         />

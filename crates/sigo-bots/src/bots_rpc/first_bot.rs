@@ -1,6 +1,6 @@
 //! The Bot that the first message makes (ADR-0118).
 
-use sigo_coding_plans::StoredModelFacts;
+use sigo_coding_plans::{ModelReadinessState, StoredModelFacts};
 use sigo_protocol::bots::v1::{
     FirstBot, SendBotMessageRequest, SendFirstBotMessageRequest, SendFirstBotMessageResponse,
 };
@@ -12,7 +12,7 @@ use sigo_types::id::{BotId, ConversationId, OperationId};
 use crate::bots_service::{BotDraft, BotsServiceState};
 use crate::error::BotError;
 use crate::records::{BotAvatar, BotSummary};
-use crate::turns::{ModelNotReady, parse_message};
+use crate::turns::{ModelNotReady, invalid_request, parse_message};
 
 fn trailer(error: BotError) -> Trailer {
     error.into_domain_error().into()
@@ -41,7 +41,8 @@ impl BotsServiceState {
         &self,
         request: SendFirstBotMessageRequest,
     ) -> Result<SendFirstBotMessageResponse, Trailer> {
-        let (text, operation) = parse_message(&request.text, &request.operation_id)?;
+        let (text, operation) = parse_message(&request.text, &request.operation_id)
+            .ok_or_else(|| invalid_request("Invalid SendFirstBotMessageRequest."))?;
         let _one_at_a_time = self.first_bot.lock().await;
         let bots = self
             .summaries()
@@ -64,17 +65,24 @@ impl BotsServiceState {
             agent_driver: String::new(),
             imports: None,
         };
-        let (bot, _) = self.make(draft).await.map_err(trailer)?;
+        let bot = self.prepare(draft).await.map_err(trailer)?;
+        let id = bot.id.clone();
         if let Some(models) = &self.core.model_access {
-            models.assign_first_bot_model(&bot.id).await;
+            models.assign_first_bot_model(&id).await;
         }
-        let sent = self.send_to(&bot.id, text, &operation).await;
-        if sent.is_err()
-            && let Err(error) = self.delete(&bot.id).await
-        {
-            tracing::warn!(bot_id = %bot.id, %error, "A first Bot without a message stays");
+        match self.turns.submit_first_message(bot, operation, text).await {
+            Ok(sent) => Ok(SendFirstBotMessageResponse {
+                bot: Some(sent.bot.into()),
+                turn_id: sent.turn_id.into_inner(),
+                user_item: Some(sent.user_item.into()),
+            }),
+            Err(error) => {
+                let _ = self.core.files.delete_bot_files(&id).await;
+                // Open clients show the first Bot as it is now.
+                self.core.emit_bots_updated().await;
+                Err(error.into_domain_error().into())
+            }
         }
-        sent
     }
 
     async fn send_to(
@@ -106,12 +114,12 @@ impl BotsServiceState {
             return Ok(());
         };
         let known = models.first_bot_model().await;
-        if known.is_some_and(|known| known.state == "ready") {
+        if known.is_some_and(|known| known.state == ModelReadinessState::Ready) {
             return Ok(());
         }
         models.refresh_host_runtimes(false).await;
         let readiness = models.first_bot_model().await.unwrap_or_default();
-        if readiness.state == "ready" {
+        if readiness.state == ModelReadinessState::Ready {
             return Ok(());
         }
         // Open clients show what is missing.

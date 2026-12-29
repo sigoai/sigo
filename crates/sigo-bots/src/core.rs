@@ -13,7 +13,6 @@ use sigo_types::time::Clock;
 use tokio::sync::broadcast;
 
 use crate::config::{ActivityPort, ModelAccessPort};
-use crate::conversions::first_bot_to_json;
 use crate::files::BotFileStore;
 use crate::store::{BotStore, BotsStore};
 use crate::turns::store::TurnStore;
@@ -149,7 +148,7 @@ impl BotCore {
         if bots.is_empty()
             && let Some(fields) = event.as_object_mut()
         {
-            let first = first_bot_to_json(self.first_bot_readiness().await);
+            let first = sigo_protocol::first_bot::json(self.first_bot_readiness().await);
             fields.insert("firstBot".to_owned(), first);
         }
     }

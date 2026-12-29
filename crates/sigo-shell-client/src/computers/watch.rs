@@ -127,6 +127,7 @@ impl ComputerWatch {
                     } => {}
                 }
                 watch.port.release_watch_hub(&client).await;
+                watch.forget_unlisted(&id);
             }));
             watched.insert(environment_id, Watched { env, cancel });
         }
@@ -134,6 +135,20 @@ impl ComputerWatch {
         // The list is empty until the account loads it, so it says nothing before that.
         if !signed_in || !listed.is_empty() {
             self.port.leave_missing_computers(&listed).await;
+        }
+    }
+
+    /// A late event of a Computer that just left the list can have brought it back. Its watch is over
+    /// now, so nothing writes after this.
+    fn forget_unlisted(&self, environment_id: &EnvironmentId) {
+        let local = self
+            .port
+            .local_environment()
+            .and_then(|env| env.snapshot().environment_id);
+        if local.as_ref() != Some(environment_id)
+            && !self.computers.listed_ids().contains(environment_id)
+        {
+            self.driver.projection.remove_computer(environment_id);
         }
     }
 

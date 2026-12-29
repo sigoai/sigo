@@ -79,11 +79,6 @@ impl WorkbenchProjection {
     }
 
     #[must_use]
-    pub fn waiting_notifications(&self) -> u64 {
-        self.inner.waiting.notification_count()
-    }
-
-    #[must_use]
     pub fn tab_bar(&self) -> TabBarSlice {
         self.inner.tab_bar.current()
     }

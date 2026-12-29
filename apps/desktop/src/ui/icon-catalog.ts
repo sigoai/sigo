@@ -96,7 +96,6 @@ import targetSvg from "./assets/icons/target.svg";
 import terminalActiveSvg from "./assets/icons/terminal-active.svg";
 import terminalSvg from "./assets/icons/terminal.svg";
 import trash2Svg from "./assets/icons/trash-2.svg";
-import userCircleSvg from "./assets/icons/user-circle.svg";
 import userPlusSvg from "./assets/icons/user-plus.svg";
 import userSvg from "./assets/icons/user.svg";
 import xThinSvg from "./assets/icons/x-thin.svg";
@@ -207,7 +206,6 @@ export const ICON_ASSETS = {
   "terminal-active": terminalActiveSvg,
   "trash-2": trash2Svg,
   user: userSvg,
-  "user-circle": userCircleSvg,
   "user-plus": userPlusSvg,
   x: xSvg,
   "x-thin": xThinSvg,

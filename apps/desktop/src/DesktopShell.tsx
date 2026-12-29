@@ -11,7 +11,8 @@ import {
   resolveRightRailSlot,
 } from "./desktop-shell-slots.tsx";
 import { behindFile, type FilesView, FilesViewButtons, watchChangesSheet } from "./files/index.ts";
-import { openNextWaiting, waitingDevices } from "./inbox/next-waiting.ts";
+import { openNextWaiting } from "./inbox/next-waiting.ts";
+import { waitingDevices } from "./inbox/request-card.ts";
 import { Navigation } from "./navigation/Navigation.tsx";
 import { returning, useReturnToPlace } from "./navigation/return-to-place.ts";
 import { openSettings } from "./settings/index.ts";
@@ -234,7 +235,7 @@ export function DesktopShell(props: DesktopShellProps) {
   };
 
   watchUnreachedComputers(props.account);
-  useReturnToPlace(props.webSurface, props.sidebarBots);
+  useReturnToPlace(props.webSurface, props.sidebarBots, props.waiting);
 
   // Devices are let in on the Devices page of Settings; the account leads there.
   const deviceWaiting = computed(() => waitingDevices(props.waiting?.()).length > 0);
@@ -425,6 +426,7 @@ export function DesktopShell(props: DesktopShellProps) {
         sidebarSpaces={props.sidebarSpaces}
         sidebarBots={props.sidebarBots}
         sidebarInbox={props.sidebarInbox}
+        waiting={props.waiting}
         paletteIndex={props.paletteIndex}
         filePeek={props.filePeek}
         filesRail={props.filesRail}

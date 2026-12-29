@@ -58,7 +58,10 @@ mod tests {
 
     fn projection() -> WorkbenchProjection {
         let projection = WorkbenchProjection::new();
-        projection.set_shell_flags("connected", true, false);
+        projection.set_account(Some(sigo_service_client::AccountIdentity {
+            service_origin: "https://api.sigo.sh".into(),
+            account_id: "zoe".parse().unwrap(),
+        }));
         for (id, is_self) in [("env-local", true), ("env-remote", false)] {
             projection.upsert_computer(ComputerMetadataInput {
                 environment_id: EnvironmentId::from_static(id),

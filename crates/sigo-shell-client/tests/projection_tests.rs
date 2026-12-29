@@ -28,6 +28,13 @@ use sigo_shell_client::{
 use sigo_types::BoxFuture;
 use tokio_util::sync::CancellationToken;
 
+fn zoe() -> sigo_service_client::AccountIdentity {
+    sigo_service_client::AccountIdentity {
+        service_origin: "https://api.sigo.sh".into(),
+        account_id: "zoe".parse().unwrap(),
+    }
+}
+
 fn empty_layout_scene(core_id: &str, spaces: Vec<SpaceModel>) -> LayoutSceneView {
     let active_space_id = spaces.first().map(|s| s.id.clone());
     let active_tab_id = spaces
@@ -2016,7 +2023,7 @@ fn conversation_target(bot_id: &str, task_id: &str) -> InboxTarget {
 /// Signed-in projection with one local Computer.
 fn local_projection() -> WorkbenchProjection {
     let projection = WorkbenchProjection::new();
-    projection.set_shell_flags("connected", true, false);
+    projection.set_account(Some(zoe()));
     projection.upsert_computer(online_computer("env-local", "MacBook Pro", true));
     projection
 }
@@ -2047,7 +2054,7 @@ fn local_tasks_share_groups_order_and_count_with_agents() {
             ),
         ]),
     );
-    projection.set_computer_bots(&"env-local".parse().unwrap(), vec![iris()]);
+    projection.set_computer_bots(&"env-local".parse().unwrap(), vec![iris()], None);
     projection.set_waiting_local_tasks(&"env-local".parse().unwrap(), vec![question("ask", 200)]);
 
     let inbox = projection.sidebar_inbox();
@@ -2076,7 +2083,7 @@ fn local_tasks_share_groups_order_and_count_with_agents() {
 #[test]
 fn a_local_task_that_waits_is_a_row_of_its_bot_until_it_is_answered() {
     let projection = local_projection();
-    projection.set_computer_bots(&"env-local".parse().unwrap(), vec![iris()]);
+    projection.set_computer_bots(&"env-local".parse().unwrap(), vec![iris()], None);
     let waiting = |bot_id: &str, task_id: &str, waits_for, since| LocalTaskInboxEntryInfo {
         task_id: task_id.parse().unwrap(),
         bot_id: Some(bot_id.parse().unwrap()),
@@ -2136,7 +2143,7 @@ fn a_computer_without_agent_status_hides_no_other_rows() {
         &"env-local".parse().unwrap(),
         fallback_snapshot("env-local", "t-shell"),
     );
-    projection.set_computer_bots(&"env-local".parse().unwrap(), vec![iris()]);
+    projection.set_computer_bots(&"env-local".parse().unwrap(), vec![iris()], None);
     projection.set_waiting_local_tasks(&"env-local".parse().unwrap(), vec![question("ask", 200)]);
     projection.set_inbox_snapshot(
         &"env-remote".parse().unwrap(),
@@ -2161,7 +2168,7 @@ fn a_computer_without_agent_status_hides_no_other_rows() {
 #[test]
 fn palette_row_of_a_question_carries_the_conversation_of_its_bot() {
     let projection = local_projection();
-    projection.set_computer_bots(&"env-local".parse().unwrap(), vec![iris()]);
+    projection.set_computer_bots(&"env-local".parse().unwrap(), vec![iris()], None);
     projection.set_waiting_local_tasks(&"env-local".parse().unwrap(), vec![question("ask", 200)]);
     let result = query_palette(
         &projection.palette_index(),
