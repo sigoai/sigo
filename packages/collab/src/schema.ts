@@ -53,7 +53,7 @@ export const COLLAB_SIZE_WARNING_THRESHOLD_BYTES: number = 400 * 1024;
 /** WebSocket subprotocol negotiated on `/v1/workspaces/:id/rooms/:roomId`. */
 export const COLLAB_ROOM_PROTOCOL: string = "sigo-collab-room.v1";
 
-/** Idle window after which a Description revision closes automatically (5 minutes, ADR-0060). */
+/** Idle window after which a Document revision closes automatically (5 minutes, ADR-0121). */
 export const COLLAB_REVISION_IDLE_MS: number = 5 * 60 * 1000;
 
 /** Default debounce window for markdown snapshot back-writes to `WorkspaceStore`. */

@@ -300,7 +300,7 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
     }
   });
 
-  it("writes back markdown snapshots, closes Description revisions on room empty and idle alarm, restores history as a new revision, and enforces 512 KB cap", async () => {
+  it("writes back markdown snapshots, closes Document revisions on room empty and idle alarm, restores history as a new revision, and enforces 512 KB cap", async () => {
     const service = await startService({ collabHost: true });
     activeService = service;
     const d1 = await service.d1();
@@ -397,7 +397,7 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
       .toContain("Version one by Bob");
 
     const initialMarkdown = clientA.getMarkdown();
-    // 2. Both leave (room empties) -> closes Description revision #1 listing BOTH Alice and Bob!
+    // 2. Both leave (room empties) -> closes Document revision #1 listing BOTH Alice and Bob!
     await clientA.destroy();
     await clientB.destroy();
 
@@ -442,7 +442,7 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
       status: 400,
     });
 
-    // 3. Reconnect and edit while STAYING connected -> idle DO alarm closes Description revision #2!
+    // 3. Reconnect and edit while STAYING connected -> idle DO alarm closes Document revision #2!
     const errorsA: CollabSessionError[] = [];
     const clientA2 = openCollabDocument({
       workspaceId: workspace.id,

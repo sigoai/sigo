@@ -56,7 +56,7 @@ export const COLLAB_ROOM_DO_MIGRATIONS: NamespaceMigrationSet = {
   ],
 };
 
-/** Forward-only SQLite migrations for Description revisions stored inside `WorkspaceStore` (`collab_` prefix). */
+/** Forward-only SQLite migrations for Document revisions stored inside `WorkspaceStore` (`collab_` prefix). */
 export const COLLAB_REVISIONS_MIGRATIONS: NamespaceMigrationSet = {
   namespace: "collab-revisions",
   prefix: "collab_",

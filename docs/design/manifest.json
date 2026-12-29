@@ -17084,7 +17084,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
       },
-      "status": "partial",
+      "status": "implemented",
       "fixture": "manual:verify-desktop"
     },
     {
@@ -17126,7 +17126,7 @@
       "target": {
         "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
-      "status": "partial",
+      "status": "implemented",
       "fixture": "manual:verify-desktop",
       "exceptions": [
         {
@@ -17205,7 +17205,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
       },
-      "status": "partial",
+      "status": "implemented",
       "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap"
     },
     {

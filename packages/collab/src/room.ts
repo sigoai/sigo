@@ -50,7 +50,7 @@ import type {
 
 // Durable Object base class for `CollabRoom` built on `y-partyserver` with WebSocket hibernation,
 // write-before-broadcast SQLite durability, 512 KB cap enforcement, self-admission, one-time markdown seeding,
-// debounced markdown snapshot back-write, and 5-minute/empty Description revision closing (ADR-0060).
+// debounced markdown snapshot back-write, and Document revision boundaries (ADR-0121).
 
 export abstract class BaseCollabRoom<
   Env extends Cloudflare.Env = Cloudflare.Env,
