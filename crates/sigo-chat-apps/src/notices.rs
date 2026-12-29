@@ -243,7 +243,8 @@ impl Context {
     }
 
     /// Takes a reply that quotes a notice. `false` when it quotes something else, or nothing, and is
-    /// for the Bot. So is a picture alone: it answers no decision, and the Bot can look at it.
+    /// for the Bot. So is a reply to an open Question that brings a picture, with or without words:
+    /// typed words alone settle it, and the Bot can look at what came with them.
     pub(super) async fn reply_to_notice(
         &self,
         connection: &Connection,
@@ -274,6 +275,9 @@ impl Context {
             return Ok(lost);
         };
         let verified = quote.by_bot || connection.platform.has_unique_messages();
+        if verified && !words.files.is_empty() && self.can_be_typed(connection, &sent).await? {
+            return Ok(false);
+        }
         let answer = if verified && sent.is_decision() && !words.forwarded {
             let (card, version) = (&sent.card, sent.version);
             self.host
@@ -312,6 +316,19 @@ impl Context {
             .send_direct(connection, &owner.chat, &part, &key)
             .await?;
         self.store.finish(&connection.id, event).await
+    }
+
+    /// Whether typed words would settle what this notice is about.
+    async fn can_be_typed(&self, connection: &Connection, sent: &Sent) -> Result<bool> {
+        if !sent.is_decision() {
+            return Ok(false);
+        }
+        let question = self.host.question(&connection.bot, &sent.card).await?;
+        let question = question.map(|question| question.seen_from(sent.version));
+        Ok(question.is_some_and(|question| {
+            question.state == QuestionState::Open
+                && matches!(question.kind, QuestionKind::Typed { .. })
+        }))
     }
 
     /// Whether the words quote a notice of which it was never saved which message it is, as after a

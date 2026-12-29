@@ -41,6 +41,47 @@ impl FakeLark {
         path
     }
 
+    /// Somebody sends a formatted message in the direct chat. An `img` whose key ends with a number
+    /// has the picture at that place. Returns the paths of their bytes.
+    pub async fn send_post(
+        &self,
+        message: &str,
+        person: &str,
+        lines: &Value,
+        pictures: Vec<Vec<u8>>,
+    ) -> Vec<String> {
+        let content = json!({"title": "", "content": lines});
+        let paths = self.keep_post(message, person, &content, pictures).await;
+        let event = direct_message(message, person, "post", &content);
+        self.push("im.message.receive_v1", event).await;
+        paths
+    }
+
+    /// The same, without its event.
+    pub async fn keep_post(
+        &self,
+        message: &str,
+        person: &str,
+        content: &Value,
+        pictures: Vec<Vec<u8>>,
+    ) -> Vec<String> {
+        let mut item = listed(message, person, "", 1_800_000_000_000);
+        item["msg_type"] = json!("post");
+        item["body"] = json!({"content": content.to_string()});
+        self.keep(item).await;
+        let mut paths = Vec::new();
+        for (place, bytes) in pictures.into_iter().enumerate() {
+            let key = format!("img_{place}");
+            paths.push(resource(message, &key));
+            self.api.state.lock().await.files.push(File {
+                message: message.to_owned(),
+                key,
+                bytes,
+            });
+        }
+        paths
+    }
+
     /// One more event of a picture that was sent already.
     pub async fn repeat_picture(&self, message: &str, person: &str) {
         let event = direct_message(message, person, "image", &picture(message));

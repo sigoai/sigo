@@ -6,6 +6,7 @@ use super::{
     Failure, Session,
     api::{Call, TOO_LARGE},
     message::MESSAGES,
+    setup::FILES,
 };
 use crate::{
     Result, SkipReason,
@@ -30,6 +31,9 @@ impl Session {
         match self.call(call).await {
             Ok(bytes) => Ok(Download::Bytes(bytes)),
             Err(Failure::Refused(TOO_LARGE)) => Ok(Download::Never(SkipReason::TooLarge)),
+            Err(Failure::NotPermitted) => Ok(Download::Never(SkipReason::NotPermitted {
+                permission: FILES,
+            })),
             Err(failure) => Err(failure.into()),
         }
     }
