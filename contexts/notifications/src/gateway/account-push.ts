@@ -1,5 +1,5 @@
 import { environmentLinks } from "@sigo/relay/schema";
-import { and, eq, isNotNull, lt, lte, ne, sql, type SQL } from "drizzle-orm";
+import { and, eq, ne, sql, type SQL } from "drizzle-orm";
 
 import {
   accountPushRegistrationSchema,
@@ -10,7 +10,12 @@ import {
   type WorkspacePushPayload,
   type WorkspacePushTarget,
 } from "../contract.ts";
-import { expo, failure, json, parse, receiptsResponseSchema, sendResponseSchema } from "./expo.ts";
+import {
+  deliverAccountAlert,
+  removeInvalidPhone,
+  type AccountPushOptions,
+} from "./account-delivery.ts";
+import { expo, failure, json, parse, sendResponseSchema } from "./expo.ts";
 import type { PushGatewayDatabase } from "./handler.ts";
 import { accountPushDeliveries, accountPushTokens, pushRegistrations } from "./schema.ts";
 
@@ -20,12 +25,6 @@ import { accountPushDeliveries, accountPushTokens, pushRegistrations } from "./s
 // deduplicates by token, sends via Expo Push, and prunes invalidated DeviceNotRegistered tokens from both tables.
 
 const ACCOUNT_PUSH_TTL_SECONDS = 24 * 60 * 60;
-
-export interface AccountPushOptions {
-  readonly db: PushGatewayDatabase;
-  readonly expoAccessToken?: string | undefined;
-  readonly now?: () => number;
-}
 
 export interface AccountPushInput {
   readonly accountId: string;
@@ -97,6 +96,10 @@ export async function handleAccountPushDevice(
             registeredAt: sql`${now}`.as("registered_at"),
             development: sql`${Number(registration.development)}`.as("development"),
             encryptionKey: sql`${registration.encryptionKey ?? null}`.as("encryption_key"),
+            gatewayCredential:
+              sql`${registration.gatewayCredential ? JSON.stringify(registration.gatewayCredential) : null}`.as(
+                "gateway_credential",
+              ),
           })
           .from(sql`(select 1)`)
           .where(account.canRegister),
@@ -277,22 +280,7 @@ async function seal(device: string, key: string, content: PushContent) {
   }
 }
 
-async function removeInvalidPhone(
-  db: PushGatewayDatabase,
-  { accountId, device, token }: { accountId: string; device: string; token: string },
-) {
-  await db
-    .delete(accountPushTokens)
-    .where(
-      and(
-        eq(accountPushTokens.accountId, accountId),
-        eq(accountPushTokens.device, device),
-        eq(accountPushTokens.token, token),
-      ),
-    );
-}
-
-/** Only direct keyed registrations can receive a Task mention. */
+/** Only keyed Account registrations can receive a Task mention. */
 export async function sendTaskMention(
   options: AccountPushOptions,
   input: {
@@ -344,25 +332,22 @@ export async function sendTaskMention(
     if (state === "handled" && !accepted.some((row) => row.token === token)) continue;
     try {
       const sealed = await seal(device, encryptionKey, content);
-      const { data } = sendResponseSchema.parse(
-        await expo(
-          "send",
-          {
-            to: token,
-            ...PUSH_PLACEHOLDER,
-            data: { registration: device, sealed },
-            ttl: ACCOUNT_PUSH_TTL_SECONDS,
-            priority: "high",
-            mutableContent: true,
-            ...(state === "handled"
-              ? { interruptionLevel: "passive" }
-              : { interruptionLevel: "active", sound: "default" }),
-            collapseId: collapse,
-          },
-          options.expoAccessToken,
-        ),
+      const data = await deliverAccountAlert(
+        registration,
+        {
+          ...PUSH_PLACEHOLDER,
+          data: { registration: device, sealed },
+          ttl: ACCOUNT_PUSH_TTL_SECONDS,
+          priority: "high",
+          mutableContent: true,
+          ...(state === "handled"
+            ? { interruptionLevel: "passive" }
+            : { interruptionLevel: "active", sound: "default" }),
+          collapseId: collapse,
+        },
+        options.expoAccessToken,
       );
-      if (data.details?.error === "DeviceNotRegistered") {
+      if (!data || data.details?.error === "DeviceNotRegistered") {
         await removeInvalidPhone(db, registration);
       } else if (data.status === "ok") {
         await db
@@ -382,51 +367,5 @@ export async function sendTaskMention(
       retry = true;
     }
   }
-  if (retry) throw new Error("Expo did not accept the Task alert on every phone.");
-}
-
-const deliveryKey = (row: { accountId: string; alertId: string; device: string }) =>
-  JSON.stringify([row.accountId, row.alertId, row.device]);
-
-/** Claim each ticket once after Expo has had 15 minutes to process it. */
-export async function sweepAccountPushReceipts(options: AccountPushOptions): Promise<void> {
-  const { db } = options;
-  const now = options.now?.() ?? Date.now();
-  await db
-    .delete(accountPushDeliveries)
-    .where(lt(accountPushDeliveries.acceptedAt, new Date(now - 7 * 24 * 60 * 60 * 1000)));
-  const due = await db
-    .select()
-    .from(accountPushDeliveries)
-    .where(
-      and(
-        isNotNull(accountPushDeliveries.ticket),
-        lte(accountPushDeliveries.acceptedAt, new Date(now - 15 * 60 * 1000)),
-      ),
-    )
-    .limit(1000);
-  const ids = due.flatMap((row) => (row.ticket ? [row.ticket] : []));
-  if (!ids.length) return;
-  const claimed = await db
-    .update(accountPushDeliveries)
-    .set({ ticket: null })
-    // D1 limits bound parameters per statement. Send the batch as one JSON value.
-    .where(
-      sql`${accountPushDeliveries.ticket} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`,
-    )
-    .returning({
-      accountId: accountPushDeliveries.accountId,
-      device: accountPushDeliveries.device,
-      alertId: accountPushDeliveries.alertId,
-    });
-  if (!claimed.length) return;
-  const claimedKeys = new Set(claimed.map(deliveryKey));
-  const tickets = due.filter((row) => claimedKeys.has(deliveryKey(row)));
-  const { data } = receiptsResponseSchema.parse(
-    await expo("getReceipts", { ids: tickets.map((row) => row.ticket) }, options.expoAccessToken),
-  );
-  for (const row of tickets) {
-    if (row.ticket && data[row.ticket]?.details?.error === "DeviceNotRegistered")
-      await removeInvalidPhone(db, row);
-  }
+  if (retry) throw new Error("The Task alert was not accepted on every phone.");
 }

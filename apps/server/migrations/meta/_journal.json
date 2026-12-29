@@ -274,6 +274,13 @@
       "when": 1798563024404,
       "tag": "0038_account_push_deliveries",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1798564935534,
+      "tag": "0039_account_push_gateway",
+      "breakpoints": true
     }
   ]
 }

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { liveActivityKeySchema, pushRegistrationWithLiveActivitySchema } from "./live-activity.ts";
 import { pushRegistrationSchema } from "./push-content.ts";
-import { sealedPushMessageSchema } from "./push-gateway.ts";
+import { pushGatewayRegistrationSchema, sealedPushMessageSchema } from "./push-gateway.ts";
 
 /** Account-level mobile push token registration route (ADR-0052): lets mobile-only accounts without linked computers receive Workspace pushes. */
 export const ACCOUNT_PUSH_DEVICES_PREFIX = "/v1/push/account-devices/";
@@ -111,6 +111,34 @@ export const gatewayCredentialSchema: z.ZodObject<{
   })
   .strict();
 export type GatewayCredential = z.infer<typeof gatewayCredentialSchema>;
+
+// The Service must never send credentials or ciphertext to a caller-selected URL.
+export const accountGatewayCredentialSchema: z.ZodObject<{
+  gateway: z.ZodString;
+  credential: z.ZodString;
+}> = gatewayCredentialSchema.extend({
+  gateway: z
+    .string()
+    .refine(
+      (origin) => origin === "https://api.sigo.sh" || origin === "https://api.staging.sigo.sh",
+    ),
+});
+
+/** A keyed Account registration can carry a credential when the phone uses a self-hosted Service. */
+export const accountPushRegistrationSchema: z.ZodObject<{
+  token: z.ZodString;
+  platform: z.ZodEnum<{ ios: "ios"; android: "android" }>;
+  development: z.ZodDefault<z.ZodBoolean>;
+  encryptionKey: z.ZodOptional<z.ZodString>;
+  gatewayCredential: z.ZodOptional<typeof accountGatewayCredentialSchema>;
+}> = pushGatewayRegistrationSchema
+  .extend({
+    development: z.boolean().default(false),
+    encryptionKey: pushRegistrationSchema.shape.encryptionKey.optional(),
+    gatewayCredential: accountGatewayCredentialSchema.optional(),
+  })
+  .refine((value) => !value.gatewayCredential || value.encryptionKey !== undefined);
+export type AccountPushRegistration = z.input<typeof accountPushRegistrationSchema>;
 
 /** Push registration extended with Live Activity registration and an official gateway credential; older Host daemons ignore both fields. */
 export const pushRegistrationForGatewaySchema: z.ZodObject<{

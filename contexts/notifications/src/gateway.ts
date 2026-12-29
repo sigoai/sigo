@@ -1,12 +1,11 @@
 // Cloud-side push gateway (runs inside Worker; React-free and free of Node built-in modules).
+export { sweepAccountPushReceipts, type AccountPushOptions } from "./gateway/account-delivery.ts";
 export {
   forgetAccountPushTokens,
   handleAccountPushDevice,
   sendAccountPush,
   sendTaskMention,
-  sweepAccountPushReceipts,
   type AccountPushInput,
-  type AccountPushOptions,
   type AccountPushRegistrationActor,
   type AccountPushResult,
 } from "./gateway/account-push.ts";

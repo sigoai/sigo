@@ -211,7 +211,15 @@ export async function registerAccountPush(
       (await (await AESEncryptionKey.generate()).encoded("base64"));
     await setItemAsync(keySlot(device), encryptionKey, pushKeyStorage);
   }
+  const gatewayCredential = await gatewayCredentialFor(
+    service,
+    { registration: device, token, platform },
+    options?.signal,
+  );
+  // Keep the prior route if issuance fails. The next foreground sync retries registration.
+  if (gatewayCredential === null) return "denied";
   const registration: AccountPushRegistration = {
+    ...(gatewayCredential && { gatewayCredential }),
     ...(encryptionKey && { encryptionKey }),
     token,
     platform,
