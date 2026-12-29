@@ -1,14 +1,9 @@
-import {
-  botReplyText,
-  type BotDecisionAnswer,
-  type BotDecisionCardView,
-} from "@sigo/bots/contract";
+import type { BotDecisionAnswer, BotDecisionCardView } from "@sigo/bots/contract";
 import { useRoutineConversation } from "@sigo/bots/headless";
 import { clockTime, dayLabel } from "@sigo/routines/headless";
 import type { SkillSummary } from "@sigo/skills/contract";
 import { useState } from "react";
 
-import { ReplyMarkdown } from "../../ui/code/reply-markdown.tsx";
 import { MessageComposer, toast } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
 import { BotAskCard } from "../bots/bot-ask-card.tsx";
@@ -16,7 +11,9 @@ import { BotSkillActions } from "../bots/bot-chat-composer.tsx";
 import { BotChatFailed, BotChatLoading } from "../bots/bot-chat-gate.tsx";
 import type { BotBlock } from "../bots/bot-chat-top.tsx";
 import type { BotHomeLocalTasks } from "../bots/bot-home-panel.tsx";
+import { BotReplyBody } from "../bots/bot-reply-body.tsx";
 import { BotTimeline } from "../bots/bot-timeline.tsx";
+import { BotUserMessage } from "../bots/bot-user-message.tsx";
 import type { OpenRoutine } from "./routine-detail.tsx";
 
 export function RoutineConversation({
@@ -115,7 +112,7 @@ export function RoutineConversation({
           if (item.kind === "assistant_message")
             return (
               <div key={item.id} data-slot="bot-assistant-message">
-                <ReplyMarkdown text={botReplyText(item.parts)} />
+                <BotReplyBody item={item} botName={bot.name} reach={{ target, online }} />
               </div>
             );
           if (item.kind === "decision_card") {
@@ -133,14 +130,12 @@ export function RoutineConversation({
             !(item.turnId === hit.turnId && !item.steered && !item.replyToCardId)
           )
             return (
-              <div
-                data-slot="bot-user-message"
-                data-steered={item.steered || undefined}
-                className="max-w-[78%] self-end rounded-bubble bg-fill-regular px-4 py-2.5 text-body-xl whitespace-pre-wrap text-fg"
+              <BotUserMessage
                 key={item.id}
-              >
-                {item.text}
-              </div>
+                item={item}
+                botName={bot.name}
+                reach={{ target, online }}
+              />
             );
           return null;
         })}

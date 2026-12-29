@@ -2,6 +2,7 @@ import {
   formatBotRelativeTime,
   type BotSummary,
   outsideMessages,
+  skippedAttachmentLines,
   type OutsideTranscript,
   type OutsideConversation,
 } from "@sigo/bots/contract";
@@ -14,12 +15,13 @@ import {
 import { useState } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
 
-import { BotAvatar, Skeleton, StatusDot } from "../../ui/index.ts";
+import { BotAvatar, Skeleton, SkippedAttachmentNotes, StatusDot } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
 import { thinScrollPointer } from "../../ui/lib/thin-scroll.ts";
 import { BotFreshStartDialog } from "./bot-fresh-start.tsx";
 import { BOT_HOME_BAR_TITLE_CLASS, BotHomeCardBar, BotHomePage } from "./bot-home-card.tsx";
 import { BOT_HOME_TITLES, type BotHomeView } from "./bot-home-view.ts";
+import { MessageAttachments, type AttachmentReach } from "./bot-message-attachments.tsx";
 import {
   BOT_SETTINGS_PILL_ACTION_CLASS,
   BOT_SETTINGS_ROW_BUTTON_CLASS,
@@ -190,6 +192,7 @@ export function OutsidePage({
       ) : (
         <OutsideConversationView
           bot={bot}
+          target={target}
           outside={outside}
           transcript={transcript}
           offline={offline}
@@ -217,6 +220,7 @@ export function OutsidePage({
 
 export function OutsideConversationView({
   bot,
+  target,
   outside,
   transcript,
   offline,
@@ -225,7 +229,8 @@ export function OutsideConversationView({
   onStop,
   onFresh,
 }: {
-  readonly bot: Pick<BotSummary, "name" | "avatar">;
+  readonly bot: Pick<BotSummary, "id" | "name" | "avatar">;
+  readonly target: AttachmentReach["target"];
   readonly outside: OutsideConversation;
   readonly transcript: OutsideTranscript;
   readonly offline: boolean;
@@ -243,7 +248,13 @@ export function OutsideConversationView({
       aria-label={`Conversation in ${outside.sourceLabel}`}
       className="flex min-h-0 flex-col text-fg"
     >
-      <OutsideMessages bot={bot} transcript={transcript} sourceLabel={outside.sourceLabel} />
+      <OutsideMessages
+        bot={bot}
+        conversationId={outside.id}
+        transcript={transcript}
+        sourceLabel={outside.sourceLabel}
+        reach={{ target, online: !offline }}
+      />
       <footer className="mx-2 mb-2 flex items-center gap-3 rounded-card bg-fill-faint py-2.5 pr-2.5 pl-3.5 text-body text-fg-muted">
         <div className="min-w-0 flex-1 wrap-anywhere">
           {offline ? (
@@ -295,10 +306,14 @@ export function OutsideConversationView({
 
 function OutsideMessages({
   bot,
+  conversationId,
   transcript,
   sourceLabel,
+  reach,
 }: {
-  readonly bot: Pick<BotSummary, "name" | "avatar">;
+  readonly bot: Pick<BotSummary, "id" | "name" | "avatar">;
+  readonly conversationId: string;
+  readonly reach: AttachmentReach;
   readonly transcript: OutsideTranscript;
   readonly sourceLabel: string;
 }) {
@@ -350,6 +365,16 @@ function OutsideMessages({
                       {line}
                     </p>
                   ))}
+                  {message.attachments.length > 0 && (
+                    <div className="my-1.5 flex flex-col items-start gap-1.5">
+                      <MessageAttachments
+                        reach={reach}
+                        message={{ botId: bot.id, conversationId }}
+                        attachments={message.attachments}
+                        side="start"
+                      />
+                    </div>
+                  )}
                   {message.text && (
                     <p
                       dir="auto"
@@ -358,6 +383,12 @@ function OutsideMessages({
                       {message.text}
                     </p>
                   )}
+                  <SkippedAttachmentNotes
+                    lines={skippedAttachmentLines(message.skippedAttachments, {
+                      botName: bot.name,
+                    })}
+                    side="start"
+                  />
                   {message.working && (
                     <p role="status" className="mt-0.5 mb-0 text-body text-fg-muted">
                       {message.working} {Math.max(0, Math.floor((now - message.createdAt) / 1000))}s

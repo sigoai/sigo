@@ -26,7 +26,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desk, state=idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed | desktop | partial | 0 |
 | platform=ios, state=idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed | ios | partial | 0 |
 | platform=android, state=idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed | android | partial | 0 |
-| platform=desk, state=pictures | desktop | not-started | 0 |
+| platform=desk, state=pictures | desktop | partial | 0 |
 | platform=ios, state=pictures | ios | not-started | 0 |
 | platform=android, state=pictures | android | not-started | 0 |
 
