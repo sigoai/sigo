@@ -4,7 +4,7 @@ use super::{
 };
 use crate::state_publisher::notices::one_line;
 use sigo_bots::{
-    OutsideAccess, OutsideError, OutsideMessage, OutsideReply, Overheard, OwnerMessages,
+    ChatTarget, OutsideAccess, OutsideError, OutsideMessage, OutsideReply, Overheard, OwnerMessages,
 };
 use sigo_chat_apps::{
     Admission, Answer, App, ChatApps, Clients, DirectReply, DirectSource, Error, FailureCause,
@@ -357,6 +357,7 @@ impl Host for Ports {
         app: App,
         operation: OperationId,
         text: &'a str,
+        forwarded: bool,
         source: DirectSource<'a>,
     ) -> BoxFuture<'a, Result<TurnId, DomainError>> {
         Box::pin(async move {
@@ -366,19 +367,19 @@ impl Host for Ports {
                 .ok_or_else(missing_bots)?
                 .turns
                 .owner_messages();
-            let (body, quote) = match source {
-                DirectSource::Conversation(conversation) | DirectSource::Opens(conversation) => {
-                    let opens = matches!(source, DirectSource::Opens(_));
-                    let label = app.label();
-                    let sent =
-                        messages.send_in(bot.clone(), conversation, opens, operation, label, text);
-                    return sent.await;
-                }
-                DirectSource::Forwarded => ("Forwarded message", Some(text)),
-                DirectSource::Owner => (text, None),
+            let target = match source {
+                DirectSource::Main => ChatTarget::Main,
+                DirectSource::Conversation(conversation) => ChatTarget::Known(conversation),
+                DirectSource::Opens(conversation) => ChatTarget::Opens(conversation),
+            };
+            // Words that the owner passed on are not their own, so the Bot reads them as a quote.
+            let (body, quote) = if forwarded {
+                ("Forwarded message", Some(text))
+            } else {
+                (text, None)
             };
             messages
-                .send(bot.clone(), operation, app.label(), body, quote)
+                .send(bot.clone(), operation, app.label(), body, quote, target)
                 .await
         })
     }

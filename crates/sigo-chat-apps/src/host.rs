@@ -11,9 +11,7 @@ use crate::{App, Overheard, Question, Result};
 /// Which conversation a message of the owner's direct chat is for.
 pub enum DirectSource<'a> {
     /// The Main conversation.
-    Owner,
-    /// The Main conversation, with words that are not the owner's own.
-    Forwarded,
+    Main,
     /// A conversation that is there: the one that a quoted message came from, or that of a topic.
     Conversation(&'a ConversationId),
     /// The Side conversation that this message opens, unless it did so before.
@@ -49,12 +47,15 @@ pub trait Host: GroupHost + Send + Sync {
         db: &rusqlite::Connection,
         notice: &crate::RoutineNotice,
     ) -> std::result::Result<String, sigo_store::StoreError>;
+    /// Gives the Bot what its owner wrote in the direct chat. With `forwarded` the words are
+    /// somebody else's, which the owner passed on.
     fn send<'a>(
         &'a self,
         bot: &'a BotId,
         app: App,
         operation: OperationId,
         text: &'a str,
+        forwarded: bool,
         source: DirectSource<'a>,
     ) -> BoxFuture<'a, std::result::Result<TurnId, DomainError>>;
     /// `None` for a turn that this computer does not have.

@@ -64,8 +64,16 @@ async fn three_groups_leave_room_for_owner_and_waiters_start_in_order_after_resu
             .unwrap();
         groups.push((group, turn));
     }
+    let main = sigo_bots::ChatTarget::Main;
     let owner = port
-        .send(bot.clone(), "op".parse().unwrap(), "Direct", "Owner", None)
+        .send(
+            bot.clone(),
+            "op".parse().unwrap(),
+            "Direct",
+            "Owner",
+            None,
+            main,
+        )
         .await
         .unwrap();
     let started = async |count| {
@@ -121,7 +129,8 @@ async fn three_groups_leave_room_for_owner_and_waiters_start_in_order_after_resu
             "new".parse().unwrap(),
             "Direct",
             "Paused",
-            None
+            None,
+            sigo_bots::ChatTarget::Main,
         )
         .await
         .is_err()
