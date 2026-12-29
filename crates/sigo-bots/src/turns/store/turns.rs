@@ -194,6 +194,19 @@ impl TurnStore {
             .await
     }
 
+    pub(crate) async fn quiet_routine(&self, turn: &TurnId) -> Result<bool, StoreError> {
+        let turn = turn.clone();
+        self.sqlite
+            .write_async(move |db| {
+                Ok(db.execute(
+                    "UPDATE bot_turns SET reply = 'silent'
+                WHERE id = ?1 AND status = 'running' AND kind = 'routine' AND steering_count = 0",
+                    [turn.as_str()],
+                )? == 1)
+            })
+            .await
+    }
+
     /// `false` when the turn no longer has to say whether it answers.
     pub(crate) async fn decide_reply(
         &self,

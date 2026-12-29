@@ -194,9 +194,18 @@ pub struct RoutineHit {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct RecentReport {
+    pub name: String,
+    pub finished_at: i64,
+    pub text: String,
+    pub tainted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum HitState {
     Working,
     WaitingForModel,
+    NothingToReport,
     Reported(String),
     Failed { reason: String, next_step: String },
 }

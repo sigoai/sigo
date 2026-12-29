@@ -266,12 +266,18 @@ impl TurnStore {
                 )?;
                 let kind = super::machine::kind_for(&tx, &bot_id, &act_item.conversation_id)?;
                 let main = kind == crate::ConversationKind::MAIN;
-                if kind == crate::ConversationKind::ROUTINE {
+                if kind == crate::ConversationKind::ROUTINE
+                    && let Some(turn) = query_turn_by_id(&tx, &turn_id)?
+                    && turn.kind == "routine"
+                {
+                    let report = (turn.reply != crate::turns::reply::TurnReply::Silent)
+                        .then_some(reply_text.as_str());
                     sigo_routines::report_turn_tx(
                         &tx,
                         &bot_id,
                         &turn_id,
-                        &reply_text,
+                        report,
+                        turn.tainted,
                         finished_at,
                     )?;
                 }
@@ -454,13 +460,13 @@ impl TurnStore {
 
     /// Settles a turn as `failed`, appending its activity summary and optionally opening an
     /// `Error` DecisionCard (ADR-0057: errors never become assistant messages).
-    pub async fn settle_turn_failed(
+    pub(in crate::turns) async fn settle_turn_failed(
         &self,
         bot_id: &BotId,
         turn_id: &TurnId,
         activity_entries: &[Value],
         duration_ms: i64,
-        error_card_payload: Option<Value>,
+        notice: super::FailureNotice,
         finished_at: i64,
     ) -> Result<Option<FailedTurnTuple>, StoreError> {
         let bot_id = bot_id.to_owned();
@@ -503,8 +509,18 @@ impl TurnStore {
                     params![finished_at, turn_id.as_str()],
                 )?;
 
+                if let super::FailureNotice::Routine { reason, next_step } = &notice {
+                    sigo_routines::fail_turn_tx(
+                        &tx,
+                        &bot_id,
+                        &turn_id,
+                        reason,
+                        next_step,
+                        finished_at,
+                    )?;
+                }
                 let mut opened_card = None;
-                if main && let Some(payload) = error_card_payload {
+                if main && let super::FailureNotice::Card(Some(payload)) = notice {
                     let intent_hash = compute_intent_hash(&serde_json::json!({
                         "kind": "error",
                         "intentKey": format!("turn_failed:{turn_id}"),

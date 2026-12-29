@@ -159,6 +159,10 @@ A Schedule wake or Start now reserves a hit, then starts its first turn with kin
 
 The Routine turn uses the Bot model and Main tools, including ordinary Task creation and assignment. Tool discovery and execution exclude Routine management. A successful turn appends the assistant message and sets the hit's report in the transaction that marks the turn done. Only the reserved turn ID can set that report. The report advances the conversation's unread position without opening a Decision card. The push uses the Routine name and the first line only. Mute and cooldown apply at settlement.
 
+Only the initial turn offers `routine_nothing_to_report`. It records the silent reply choice and ends without an assistant message, unread change or push. The words in a reply never select this outcome. Main can explicitly call `routine_read_reports` for the Bot's recent reports. A report retains the turn's taint. Reading a tainted report fences its text and taints the Main turn before any further tool calls.
+
+A failed initial turn records a reason and next step on its hit. A missing connection follows this path instead of parking the unattended turn. Failure notifications have a separate 24-hour window for each Routine. The fifth consecutive failure turns the Routine off. A report, quiet hit or explicit re-enable resets the count. Waiting leaves it unchanged.
+
 ### Outside conversation turns
 
 The Runtime exposes the same in-process message port for owner messages and Outside conversations. The caller opens a conversation with a title, source label and access level. Admission checks the Bot and open conversation together, and a repeated operation ID in that conversation returns the same turn. Each conversation has one execution slot. Ending the conversation closes admission, stops an active reply and retains its transcript. A completed reply names the Bot, conversation and turn.

@@ -30,8 +30,9 @@ pub use migration::{
     WebhookRouteMigrationRecord,
 };
 pub use model::{
-    ConditionSource, ConditionStateSnapshot, ConditionTrigger, HitState, RelayDelivery, RelaySync,
-    RoutineHit, RoutineSummary, RoutineTrigger, ScheduleTrigger, WebhookOutcome, WebhookTrigger,
+    ConditionSource, ConditionStateSnapshot, ConditionTrigger, HitState, RecentReport,
+    RelayDelivery, RelaySync, RoutineHit, RoutineSummary, RoutineTrigger, ScheduleTrigger,
+    WebhookOutcome, WebhookTrigger,
 };
 pub use schedule::{
     DEFAULT_CONDITION_POLL_INTERVAL_MS, DEFAULT_ROUTINE_COOLDOWN_MS,

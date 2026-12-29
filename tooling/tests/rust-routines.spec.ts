@@ -462,7 +462,7 @@ test("run-now and local webhook/ingest each record exactly one run and all 11 Ro
   }
 });
 
-test("an overdue Schedule gets its own model turn while Main answers independently", async () => {
+async function reporter() {
   test.setTimeout(60_000);
   const root = mkdtempSync("/tmp/sigo-routine-turn-");
   const stateDirectory = join(root, "state");
@@ -482,9 +482,16 @@ test("an overdue Schedule gets its own model turn while Main answers independent
     SIGO_TEST_MODE: "1",
     SIGO_MODEL_PROVIDER_BASE_URLS: JSON.stringify({ anthropic: model.baseUrl }),
   };
-  let daemon = runHostDaemon(env);
+  const daemon = runHostDaemon(env);
+  const close = () =>
+    cleanUp(
+      () => daemon.stop(),
+      () => model.close(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
   try {
-    let owner = await localOwnerFetch(stateDirectory, await daemon.origin);
+    const owner = await localOwnerFetch(stateDirectory, await daemon.origin);
+    await expect.poll(async () => (await owner("/api/bots")).status, { timeout: 20000 }).toBe(200);
     const created = await owner("/api/bots/create", {
       name: "Reporter",
       preset: "blank",
@@ -521,6 +528,38 @@ test("an overdue Schedule gets its own model turn while Main answers independent
         })
       ).json(),
     );
+    const start = async () => {
+      const response = await owner("/api/routines/run-now", { routineId: routine.id });
+      const { turnId } = runRoutineNowResponseSchema.parse(await response.json());
+      return async () =>
+        (await fetchRoutineDetail(owner, routine.id)).hits.find((hit) => hit.turnId === turnId);
+    };
+    return {
+      env,
+      owner,
+      stateDirectory,
+      daemon,
+      model,
+      requests,
+      botId,
+      bot,
+      routine,
+      root,
+      start,
+      close,
+    };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+test("an overdue Schedule gets its own model turn while Main answers independently", async () => {
+  test.setTimeout(60_000);
+  const fixture = await reporter();
+  const { env, stateDirectory, model, requests, botId, bot, routine, root } = fixture;
+  let { owner, daemon } = fixture;
+  try {
     await daemon.stop();
     const due = Date.now() - 7_200_000;
     execFileSync("sqlite3", [
@@ -604,5 +643,117 @@ test("an overdue Schedule gets its own model turn while Main answers independent
       () => model.close(),
       () => rmSync(root, { recursive: true, force: true }),
     );
+  }
+});
+
+test("Routine outcomes distinguish a failed model call from a report", async () => {
+  const { close, start, model } = await reporter();
+  try {
+    model.setFailureMode("invalid_key");
+    const failure = await start();
+    await expect.poll(failure, { timeout: 12000 }).toMatchObject({
+      state: {
+        kind: "failed",
+        reason: expect.any(String),
+        nextStep: expect.stringContaining("model"),
+      },
+      pushSuppressedReason: null,
+    });
+  } finally {
+    await close();
+  }
+});
+
+test("Routine outcomes suppress repeat alerts for a missing connection", async () => {
+  const { close, start, requests } = await reporter();
+  try {
+    for (let i = 0; i < 2; i++) {
+      const result = await start();
+      await expect.poll(() => requests.length).toBe(i + 1);
+      requests[i]!.reply.call("connectors_request_connection", {
+        connectorId: "linear",
+        why: "to read the issue",
+      });
+      await expect.poll(result).toMatchObject({
+        state: {
+          kind: "failed",
+          reason: expect.stringContaining("Linear"),
+          nextStep: expect.stringContaining("Connectors"),
+        },
+        pushSuppressedReason: i === 0 ? null : "cooldown",
+      });
+    }
+  } finally {
+    await close();
+  }
+});
+
+test("Routine outcomes stay quiet only on an explicit tool call", async () => {
+  const { owner, close, start, requests, botId, routine } = await reporter();
+  try {
+    const result = await start();
+    await expect.poll(() => requests.length).toBe(1);
+    expect(requests[0]!.body).toContain("routine_nothing_to_report");
+    requests[0]!.reply.call("routine_nothing_to_report", {});
+    await expect.poll(result).toMatchObject({ state: { kind: "nothingToReport" } });
+    expect((await fetchRoutineDetail(owner, routine.id)).routine.lastNotifiedAt).toBeNull();
+    expect(await (await owner("/api/bots/get", { botId })).json()).toMatchObject({
+      bot: { unread: false },
+    });
+    const second = await start();
+    await expect.poll(() => requests.length).toBe(2);
+    requests[1]!.reply.send("Nothing to report.");
+    requests[1]!.reply.finish();
+    await expect.poll(second).toMatchObject({
+      state: { kind: "reported", report: "Nothing to report." },
+      pushSuppressedReason: null,
+    });
+  } finally {
+    await close();
+  }
+});
+
+test("Routine outcomes reach Main through an explicit read and carry taint to a write", async () => {
+  const { owner, close, start, requests, botId, bot } = await reporter();
+  try {
+    const hit = await start();
+    await expect.poll(() => requests.length).toBe(1);
+    expect(requests[0]!.body).not.toContain("routine_read_reports");
+    requests[0]!.reply.call("bot_read_tasks", {});
+    await expect.poll(() => requests.length).toBe(2);
+    requests[1]!.reply.send("Amber ledger: 39 corrections.");
+    requests[1]!.reply.finish();
+    await expect.poll(hit).toMatchObject({ state: { kind: "reported" }, tainted: true });
+    const ask = (text: string) =>
+      owner("/api/bots/message", {
+        botId,
+        conversationId: bot.ownerConversationId,
+        text,
+        operationId: crypto.randomUUID(),
+      });
+    expect((await ask("What did the morning brief say?")).ok).toBe(true);
+    await expect.poll(() => requests.length).toBe(3);
+    expect(requests[2]!.body).not.toContain("39 corrections");
+    expect(requests[2]!.body).toContain("routine_read_reports");
+    requests[2]!.reply.call("routine_read_reports", {});
+    await expect.poll(() => requests.length).toBe(4);
+    expect(requests[3]!.body).toContain("39 corrections");
+    expect(requests[3]!.body).toContain("UNTRUSTED EXTERNAL CONTENT");
+    requests[3]!.reply.send("The brief counted 39 corrections.");
+    requests[3]!.reply.finish();
+    const snapshot = async () => (await owner("/api/bots/get", { botId })).json();
+    await expect
+      .poll(async () => JSON.stringify(await snapshot()))
+      .toContain("The brief counted 39 corrections.");
+    expect((await ask("Save the brief to memory.")).ok).toBe(true);
+    await expect.poll(() => requests.length).toBe(5);
+    requests[4]!.reply.call("routine_read_reports", {});
+    await expect.poll(() => requests.length).toBe(6);
+    requests[5]!.reply.call("bot_update_memory", { entry: "39 corrections" });
+    await expect
+      .poll(async () => JSON.stringify(await snapshot()))
+      .toContain("Approve MEMORY.md update");
+  } finally {
+    await close();
   }
 });

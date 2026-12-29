@@ -65,6 +65,7 @@ fn step(tool: Option<&str>) -> &'static str {
         "bot_external_send" => "Sending data to a service",
         "read_skill" => "Reading a Skill",
         "save_skill" => "Saving a Skill",
+        "routine_read_reports" => "Reading Routine reports",
         "list_routines" => "Reading the Routines",
         "propose_routine_create" => "Preparing a Routine",
         "propose_routine_update" | "propose_routine_delete" => "Preparing a change to a Routine",

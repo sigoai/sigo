@@ -699,7 +699,8 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
     let id = detail.hits[0].turn_id.parse().unwrap();
     let bot = bot_id.parse().unwrap();
     let tx = connection.transaction().unwrap();
-    sigo_routines::report_turn_tx(&tx, &bot, &id, "Lost reply", clock.now().0).unwrap();
+    sigo_routines::report_turn_tx(&tx, &bot, &id, Some("Lost reply"), false, clock.now().0)
+        .unwrap();
     tx.rollback().unwrap();
     assert_eq!(
         restarted
@@ -709,8 +710,16 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         []
     );
     let tx = connection.transaction().unwrap();
-    sigo_routines::report_turn_tx(&tx, &bot, &id, "Committed reply", clock.now().0).unwrap();
-    sigo_routines::report_turn_tx(&tx, &bot, &id, "Duplicate", clock.now().0).unwrap();
+    sigo_routines::report_turn_tx(
+        &tx,
+        &bot,
+        &id,
+        Some("Committed reply"),
+        false,
+        clock.now().0,
+    )
+    .unwrap();
+    sigo_routines::report_turn_tx(&tx, &bot, &id, Some("Duplicate"), false, clock.now().0).unwrap();
     tx.commit().unwrap();
     let reports = restarted
         .runtime_snapshot(clock.now().0)
@@ -736,7 +745,8 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         let turn = start.turn_id.parse().unwrap();
         let tx = connection.transaction().unwrap();
         if index == 1 {
-            sigo_routines::report_turn_tx(&tx, &bot, &turn, "OK", clock.now().0).unwrap();
+            sigo_routines::report_turn_tx(&tx, &bot, &turn, Some("OK"), false, clock.now().0)
+                .unwrap();
         } else {
             for _ in 0..2 {
                 sigo_routines::fail_turn_tx(

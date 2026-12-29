@@ -260,6 +260,7 @@ pub(super) fn map_hit_row(row: &Row<'_>) -> rusqlite::Result<RoutineHit> {
         trigger_kind: row.get(4)?,
         trigger_summary: row.get(5)?,
         state: match row.get::<_, String>(13)?.as_str() {
+            "quiet" => crate::model::HitState::NothingToReport,
             "reported" => crate::model::HitState::Reported(row.get(6)?),
             "failed" => crate::model::HitState::Failed {
                 reason: row.get(15)?,

@@ -607,3 +607,57 @@ fn copy_upgrade_removes_placeholder_outputs_and_rejects_hit_schema_drift() {
     conn.execute("UPDATE schema_migrations SET checksum = 'changed' WHERE namespace = 'routines' AND version = 5",[]).unwrap();
     assert!(sigo_store::rehearse_and_apply(&path, &mut conn, &plan).is_err());
 }
+
+#[tokio::test]
+async fn the_hit_upgrade_keeps_tainted_reports_private_to_their_bot() {
+    let store = TestStore::new();
+    let plan = sigo_routines::schema_plan();
+    drop(
+        store
+            .sqlite(&SchemaPlan {
+                namespace: plan.namespace,
+                migrations: &plan.migrations[..5],
+            })
+            .unwrap(),
+    );
+    store.insert_condition("rtn_digest", &repository_source());
+    store
+        .conn()
+        .execute_batch(
+            "INSERT INTO routine_hits (
+        id, operation_id, routine_id, bot_id, turn_id, conversation_id, name, instructions,
+        trigger_kind, trigger_summary, trigger_input, manual, scheduled_for, created_at,
+        tainted, status, report, finished_at)
+        VALUES ('hit_digest','op_digest','rtn_digest','bot_test1','turn_digest','conv_digest',
+          'Morning','Review','condition','test','{}',0,1,1,1,'reported','Two changes.',2);",
+        )
+        .unwrap();
+    let service = store.open().await;
+    let bot = "bot_test1".parse().unwrap();
+    assert_eq!(
+        service
+            .recent_reports(&bot, Some("Morning".into()))
+            .await
+            .unwrap(),
+        [sigo_routines::RecentReport {
+            name: "Morning".into(),
+            finished_at: 2,
+            text: "Two changes.".into(),
+            tainted: true,
+        }]
+    );
+    assert!(
+        service
+            .recent_reports(&"bot_other".parse().unwrap(), None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        service
+            .recent_reports(&bot, Some("Evening".into()))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}

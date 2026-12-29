@@ -39,21 +39,23 @@ pub fn report_turn_tx(
     tx: &rusqlite::Transaction<'_>,
     bot: &BotId,
     turn: &TurnId,
-    text: &str,
+    text: Option<&str>,
+    tainted: bool,
     at: i64,
 ) -> Result<(), StoreError> {
     let changed = tx.execute(
-        "UPDATE routine_hits AS h SET status = 'reported', report = ?1, finished_at = ?2,
-         push_suppressed_reason = CASE
+        "UPDATE routine_hits AS h SET status = CASE WHEN ?1 IS NULL THEN 'quiet' ELSE 'reported' END,
+         report = ?1, tainted = MAX(tainted, ?5), finished_at = ?2,
+         push_suppressed_reason = CASE WHEN ?1 IS NULL THEN NULL
            WHEN EXISTS (SELECT 1 FROM routine_bot_preferences p WHERE p.bot_id = h.bot_id AND notifications_muted = 1) THEN 'bot_muted'
            WHEN EXISTS (SELECT 1 FROM routine_routines r WHERE r.id = h.routine_id AND cooldown_ms > 0 AND ?2 - last_notified_at < cooldown_ms) THEN 'cooldown'
          END
          WHERE turn_id = ?3 AND bot_id = ?4 AND status IN ('working','waiting')",
-        params![text, at, turn.as_str(), bot.as_str()],
+        params![text, at, turn.as_str(), bot.as_str(), tainted],
     )?;
     if changed == 1 {
         tx.execute("UPDATE routine_routines SET consecutive_failures = 0,
-             last_notified_at = CASE WHEN EXISTS (SELECT 1 FROM routine_hits WHERE turn_id = ?2 AND push_suppressed_reason IS NULL)
+             last_notified_at = CASE WHEN EXISTS (SELECT 1 FROM routine_hits WHERE turn_id = ?2 AND status = 'reported' AND push_suppressed_reason IS NULL)
                THEN ?1 ELSE last_notified_at END
              WHERE id = (SELECT routine_id FROM routine_hits WHERE turn_id = ?2)",
              params![at, turn.as_str()])?;

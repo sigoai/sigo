@@ -277,7 +277,7 @@ impl TurnEngine {
         Ok(())
     }
 
-    async fn finish_tool_run_error(
+    pub(super) async fn finish_tool_run_error(
         &self,
         bot_id: &BotId,
         turn_id: &TurnId,
@@ -290,7 +290,14 @@ impl TurnEngine {
             turn_id,
             started_at,
             retry_item_id,
-            local_failure("model_error", err.to_string()),
+            local_failure(
+                if matches!(err, ToolRunError::RoutineConnection { .. }) {
+                    "routine_connection"
+                } else {
+                    "model_error"
+                },
+                err.to_string(),
+            ),
         )
         .await;
     }
@@ -497,7 +504,7 @@ impl TurnEngine {
                         target: target.clone(),
                         system_prompt: system_prompt.clone(),
                         messages: messages.clone(),
-                        tools: self.turn_tools(kind, turn.reply),
+                        tools: self.turn_tools(kind, turn.reply, turn.kind == "routine"),
                         cli_session_id: None,
                         mode_delta: false,
                         mcp_executor,

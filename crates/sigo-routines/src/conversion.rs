@@ -231,6 +231,9 @@ impl From<RoutineHit> for wire::RoutineHit {
                 crate::model::HitState::Failed { reason, next_step } => {
                     wire::routine_hit::State::Failed(wire::RoutineFailure { reason, next_step })
                 }
+                crate::model::HitState::NothingToReport => {
+                    wire::routine_hit::State::NothingToReport(true)
+                }
                 crate::model::HitState::Reported(text) => wire::routine_hit::State::Reported(text),
             }),
             tainted: hit.tainted,

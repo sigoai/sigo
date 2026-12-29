@@ -155,6 +155,39 @@ impl TurnEngine {
             tool: call.tool_name.to_owned(),
             reason: reason.into(),
         };
+        if let Some(turn) = self
+            .core
+            .turn_store
+            .get_turn(turn_id)
+            .await
+            .map_err(not_run)?
+            && turn.kind == "routine"
+        {
+            let error = ToolRunError::RoutineConnection {
+                service: missing.service.clone(),
+                started_at: turn.started_at,
+            };
+            if call.kind == ConnectionWaitKind::Call {
+                self.core
+                    .turn_store
+                    .record_tool_committed(
+                        bot_id,
+                        call.call_id,
+                        turn_id,
+                        call.tool_name,
+                        &super::ToolExecutionResult {
+                            text: error.to_string(),
+                            is_error: true,
+                            details: None,
+                        },
+                        false,
+                        self.core.now_ms(),
+                    )
+                    .await
+                    .map_err(not_run)?;
+            }
+            return Err(error);
+        }
         let bot = self.core.bot_store.get_bot(bot_id).await.map_err(not_run)?;
         let Some(bot) = bot else {
             return Ok(ToolCallFlow::Continue);

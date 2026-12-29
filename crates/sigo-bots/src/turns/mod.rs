@@ -216,6 +216,8 @@ impl IntoDomainError for ModelNotReady {
 /// A tool call that ended without a saved result. The text is shown to the user or the model.
 #[derive(Debug, Error)]
 enum ToolRunError {
+    #[error("{service} is unavailable to this Bot.")]
+    RoutineConnection { service: String, started_at: i64 },
     #[error("\"{tool}\" did not run because Sigo could not record it first: {reason}")]
     NotRun {
         tool: String,

@@ -452,6 +452,32 @@ impl RoutineStore {
         }).await
     }
 
+    pub(crate) async fn recent_reports(
+        &self,
+        bot: BotId,
+        name: Option<String>,
+    ) -> Result<Vec<crate::RecentReport>, StoreError> {
+        self.sqlite
+            .read_async(move |conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT name, finished_at, substr(report,1,8192), tainted
+                FROM routine_hits WHERE bot_id = ?1 AND status = 'reported'
+                  AND (?2 IS NULL OR name = ?2 COLLATE NOCASE)
+                ORDER BY finished_at DESC, rowid DESC LIMIT 10",
+                )?;
+                let reports = stmt.query_map(params![bot.as_str(), name], |row| {
+                    Ok(crate::RecentReport {
+                        name: row.get(0)?,
+                        finished_at: row.get(1)?,
+                        text: row.get(2)?,
+                        tainted: row.get(3)?,
+                    })
+                })?;
+                Ok(reports.collect::<Result<_, _>>()?)
+            })
+            .await
+    }
+
     pub(crate) async fn previous_report(
         &self,
         id: RoutineId,

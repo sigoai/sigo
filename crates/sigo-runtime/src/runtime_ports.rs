@@ -267,6 +267,14 @@ impl RoutinesAdapter {
 }
 
 impl RoutinesPort for RoutinesAdapter {
+    fn recent_reports<'a>(
+        &'a self,
+        bot: &'a BotId,
+        name: Option<String>,
+    ) -> BoxFuture<'a, Result<Vec<sigo_routines::RecentReport>, DomainError>> {
+        Box::pin(self.state.recent_reports(bot, name))
+    }
+
     fn list_routines_for_bot<'a>(
         &'a self,
         bot_id: &'a BotId,

@@ -1,3 +1,4 @@
+use super::store::FailureNotice;
 use super::{
     BOT_CONVERSATION_PROTOCOL_VERSION, BotDocument, BotSummary, BrainTargetError, CliCursorRecord,
     DecisionCardView, FinishedCliSession, JUDGE_TURN_KIND, MAX_SUMMARY_CHARS, MAX_TAIL_LINE_CHARS,
@@ -814,7 +815,32 @@ impl TurnEngine {
                     failure.failure_code.as_str(),
                     "limit_reached" | "invalid_key" | "out_of_credit"
                 ));
-        let card_payload = if opens_card {
+        let notice = if is_kind("routine") {
+            // Provider summaries may contain arbitrary HTTP response bodies. Keep push text local.
+            let (reason, next_step) = match failure.failure_code.as_str() {
+                "routine_connection" => (
+                    failure.summary,
+                    "Open Connectors to restore access, then choose Start now.",
+                ),
+                "invalid_key" => (
+                    "The provider rejected the Bot model key.".into(),
+                    "Reconnect the Bot model in Settings, then choose Start now.",
+                ),
+                "out_of_credit" => (
+                    "The Bot model is out of credit.".into(),
+                    "Add credit or choose another Bot model, then choose Start now.",
+                ),
+                "limit_reached" => (
+                    "The Bot model reached its usage limit.".into(),
+                    "Wait for the model limit to reset, then choose Start now.",
+                ),
+                _ => (
+                    "The Bot model stopped before answering.".into(),
+                    "Check the Bot model in Settings, then choose Start now.",
+                ),
+            };
+            FailureNotice::Routine { reason, next_step }
+        } else if opens_card {
             let tail: Vec<String> = failure
                 .output_tail
                 .iter()
@@ -847,9 +873,9 @@ impl TurnEngine {
                     obj.insert("outputTail".to_owned(), Value::from(tail));
                 }
             }
-            Some(p)
+            FailureNotice::Card(Some(p))
         } else {
-            None
+            FailureNotice::Card(None)
         };
 
         if let Ok(Some((items, card, bot))) = self
@@ -860,7 +886,7 @@ impl TurnEngine {
                 turn_id,
                 &activities,
                 duration_ms,
-                card_payload,
+                notice,
                 finished_at,
             )
             .await

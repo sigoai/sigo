@@ -143,6 +143,12 @@ pub type ProposalCardOpener<'a> = dyn for<'b> Fn(
 
 /// Narrow port for Routines listing, conversational automation proposals, and migration.
 pub trait RoutinesPort: Send + Sync + 'static {
+    fn recent_reports<'a>(
+        &'a self,
+        bot: &'a BotId,
+        name: Option<String>,
+    ) -> BoxFuture<'a, Result<Vec<sigo_routines::RecentReport>, DomainError>>;
+
     fn list_routines_for_bot<'a>(
         &'a self,
         bot_id: &'a BotId,

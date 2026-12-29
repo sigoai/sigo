@@ -125,6 +125,17 @@ impl RoutinesServiceState {
             .map_err(|err| RoutineError::from(err).into_domain_error())
     }
 
+    pub async fn recent_reports(
+        &self,
+        bot: &BotId,
+        name: Option<String>,
+    ) -> Result<Vec<crate::RecentReport>, DomainError> {
+        self.store
+            .recent_reports(bot.clone(), name)
+            .await
+            .map_err(|err| RoutineError::from(err).into_domain_error())
+    }
+
     pub async fn is_bot_routine_muted(&self, bot_id: &BotId) -> Result<bool, DomainError> {
         self.store
             .is_bot_muted(bot_id)

@@ -128,16 +128,17 @@ impl TurnEngine {
                 reason,
             })?;
         if state.conversation_kind != crate::ConversationKind::MAIN {
-            let reply = self
-                .turn_progress(turn_id)
-                .await
-                .map_err(|reason| ToolRunError::NotRun {
-                    tool: call.name.clone(),
-                    reason: reason.into(),
-                })?
-                .reply;
+            let turn =
+                self.turn_progress(turn_id)
+                    .await
+                    .map_err(|reason| ToolRunError::NotRun {
+                        tool: call.name.clone(),
+                        reason: reason.into(),
+                    })?;
+            let reply = turn.reply;
             let refusal = super::reply::reason_to_wait(reply, &call.name).or_else(|| {
-                let offered = self.turn_tools(state.conversation_kind, reply);
+                let offered =
+                    self.turn_tools(state.conversation_kind, reply, turn.kind == "routine");
                 (!offered.iter().any(|spec| spec.name == call.name))
                     .then_some("This tool is unavailable in this conversation.")
             });

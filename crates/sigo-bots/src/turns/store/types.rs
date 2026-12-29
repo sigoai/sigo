@@ -17,6 +17,14 @@ pub(in crate::turns) fn new_turn_id() -> Result<TurnId, StoreError> {
     Ok(id.map_err(std::io::Error::other)?)
 }
 
+pub(in crate::turns) enum FailureNotice {
+    Card(Option<Value>),
+    Routine {
+        reason: String,
+        next_step: &'static str,
+    },
+}
+
 /// Durable row in `bot_turns`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnRecord {
