@@ -36,7 +36,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=empty / document-menu, platform=web, width=wide | web | not-started | 0 |
 | state=overview, platform=desktop, width=small | desktop | not-started | 0 |
 | state=overview, platform=web, width=small | web | not-started | 0 |
-| state=menu / history-open / history, platform=desktop, width=wide | desktop | partial | 1 |
+| state=menu / history-open / history, platform=desktop, width=wide | desktop | implemented | 1 |
 | state=history / history-open, platform=desktop, width=small | desktop | partial | 0 |
 | state=menu / history-open / history, platform=web, width=wide | web | implemented | 1 |
 | state=history / history-open, platform=web, width=small | web | implemented | 0 |

@@ -58,7 +58,7 @@ The Task detail ([0066](./0066-task-detail.md)) had status, owner, Bot, executio
 - **Mentions**: `@` mentions Workspace members, `#` or a bare `PAY-12` links Tasks. Mentioning a person puts the Task in their `Needs you` until they reply or open it. Mentioning a Task adds "mentioned in PAY-41" to the target's timeline.
 - **Attachments**: images and files, stored as Workspace data, readable by every member.
 - **Edit and delete**: authors edit (shown as "edited") and delete their own comments. Bot comments are edited only by the Bot.
-- **Description history**: `Show description history` in the More actions menu lists the description's past versions with author and time.
+- **Earlier versions** in the More actions menu lists saved versions of the description with their authors and times ([0077](./0077-workspace-documents-screen.md#earlier-versions-m2)).
 
 ### More actions menu
 

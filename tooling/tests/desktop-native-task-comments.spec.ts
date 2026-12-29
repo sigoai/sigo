@@ -1,33 +1,22 @@
 import { execFileSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import {
   CREATE_TASK_MUTATION,
   POST_TASK_COMMENT_MUTATION,
   SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION,
 } from "../../contexts/tasks/src/contract.ts";
-import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
-import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
-import { desktopLaunchEnvironment } from "../dev/src/desktop-launch.ts";
-import { startAccountSite } from "./account-fixture.ts";
-import { cleanUp, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
-import { launchNativeDesktop } from "./desktop-native-fixture.ts";
-import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
+import { cleanUp } from "./core-fixture.ts";
 import { expectViewVisible } from "./desktop-native-ui.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
+import {
+  skipWithoutDesktop,
+  startDesktopWorkspace,
+  type Stops,
+} from "./desktop-native-workspace-fixture.ts";
 
 // Comments of a Task in the WKWebView of the Desktop app (decision 0215): native keys and an input
 // method, which a browser test does not go through.
@@ -35,59 +24,11 @@ import { compiledSigo } from "./host-daemon-fixture.ts";
 const COMMENTS = `[...document.querySelectorAll('[data-slot="task-comment"]')]`;
 const EDITOR = `document.querySelector('[role="textbox"][aria-label="Add a comment"]')`;
 
-function skipWithoutDesktop() {
-  test.skip(
-    process.platform !== "darwin" || process.arch !== "arm64",
-    "Native NSH Desktop targets Apple Silicon macOS 14+.",
-  );
-  test.skip(!process.env.SIGO_TEST_HC, "Needs a real isolated herdr-core: set SIGO_TEST_HC.");
-  test.skip(!existsSync(compiledSigo()), "Needs the compiled sigo binary: pnpm build:cli.");
-  test.setTimeout(180_000);
-}
-
-type Stops = (() => unknown)[];
-
-/** The Desktop app, signed in, with one Task that has a comment. */
 async function startDesktopTask(root: string, stops: Stops) {
-  chmodSync(root, 0o700);
-  mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
-  const core = await startCore(join(root, "core"), "probe", join(root, "herdr-core", "core.sock"));
-  stops.unshift(() => core.stop());
-  await seedSinglePaneSpace(core.socketPath, "t7");
-  const github = fakeGitHub();
-  const site = await startAccountSite({ github });
-  stops.unshift(() => site.dispose());
-  const downloads = join(root, "downloads");
-  mkdirSync(downloads);
-  const launch = () =>
-    launchNativeDesktop(root, {
-      coreSocket: core.socketPath,
-      serviceOrigin: site.service.origin.origin,
-      daemon: true,
-      env: {
-        ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
-        SIGO_AUTOMATION_DOWNLOADS: downloads,
-      },
-    });
-  const desktop = await launch();
-  stops.unshift(() => desktop.close());
-  await signInNativeDesktop(desktop, site.service, github);
-
-  const { token } = await desktop.client.accountMintJwt(false);
-  const created = await site.service.fetch("/v1/workspaces", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
-  });
-  expect(created.status).toBe(201);
-  const workspace = workspaceSchema.parse(await created.json());
-  const service = createWorkspaceHttpClient({
-    workspaceId: workspace.id,
-    serviceOrigin: site.service.origin.origin,
-    getToken: () => token,
-  });
-  const mutate = (type: string, payload: Record<string, unknown>) =>
-    service.mutate({ mutationId: crypto.randomUUID(), type, payload });
+  const { desktop, launch, service, mutate, downloads, workspace } = await startDesktopWorkspace(
+    root,
+    stops,
+  );
   await mutate(CREATE_TASK_MUTATION, { id: "pay-click", title: "Fix Safari pay click" });
   await mutate(POST_TASK_COMMENT_MUTATION, {
     id: "first",

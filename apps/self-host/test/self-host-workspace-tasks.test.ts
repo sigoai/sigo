@@ -33,7 +33,7 @@ import { packSelfHost, readPackedWorker, startPackedService } from "./packed-ser
 
 // End-to-end smoke test against the packed single-Worker `apps/self-host` bundle (SIGO-656, ADR-0040, ADR-0059, ADR-0060).
 // Proves both `WorkspaceStore` (Task creation, sync, real-time broadcast) and `CollabRoom` (live Yjs collaboration,
-// markdown snapshot back-write to `WorkspaceStore`, and Description revision recording) work in self-host deployment.
+// markdown snapshot back-write to `WorkspaceStore`, and Document revision recording) work in self-host deployment.
 
 const WEB_ORIGIN = "https://web.selfhost.test";
 const AUTH_SECRET = "sigo-self-host-smoke-secret-0123456789abcdef";

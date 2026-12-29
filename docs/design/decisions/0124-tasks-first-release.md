@@ -37,7 +37,7 @@ Decisions 0065-0075 describe the full Task surface. This decision fixes what shi
 ### Description
 
 - Edited in place with a rich editor and edited live together ([ADR-0060](../../adr/0060-yjs-collaborative-rich-text-in-room-objects.md)): other people's carets and selections show with their names, checklists toggle with a click, `/` inserts blocks, pasted images upload as Workspace data. Bots read the markdown form ([0075](./0075-task-description-no-acceptance-field.md)).
-- Saves are automatic and edits never conflict; offline edits merge on reconnect. A description revision closes after five minutes without edits or when everyone has left the description, and lists every person who edited it in that span.
+- Saves are automatic and edits never conflict; offline edits merge on reconnect. A version closes after five idle minutes, after 30 minutes of continuous editing, when everyone leaves, before a restore or when someone names Now. It lists everyone who edited the description in that span ([ADR-0121](../../adr/0121-document-revisions.md)).
 
 ### Status moves before review exists
 

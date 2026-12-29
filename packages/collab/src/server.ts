@@ -35,7 +35,7 @@ import { TaskEditStorage } from "./task-edit-storage.ts";
 import { COLLAB_TITLE_FRAGMENT_NAME, yDocSeedTitle } from "./title-fragment.ts";
 
 // Server-side SQLite durability engine for `CollabRoom` (update log + compacted snapshot + one-time markdown seeding)
-// and Description revision persistence for `WorkspaceStore` (inline SQLite + R2 overflow) (ADR-0060).
+// and Document revision persistence for `WorkspaceStore` (inline SQLite + R2 overflow) (ADR-0121).
 // Kept free of `cloudflare:workers` so it runs identically in Node unit tests and Cloudflare Workers.
 
 export type {
