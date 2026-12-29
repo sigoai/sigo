@@ -2,7 +2,10 @@
 import type { Connection } from "partyserver";
 import * as Y from "yjs";
 
+import { revisionContent } from "./revision-update.ts";
+import { TaskRoomWriteQueue } from "./room-description-conversion.ts";
 import type { CollabBodySettledPayload, CollabRoomIdentity } from "./room-support.ts";
+import type { CollabRevisionInput } from "./schema.ts";
 import {
   extractMentionReferences,
   extractWorkspaceAttachmentIds,
@@ -29,14 +32,7 @@ export interface RoomSnapshotHost {
     markdown: string,
     settled?: CollabBodySettledPayload,
   ): Promise<void>;
-  recordRevision(
-    identity: CollabRoomIdentity,
-    input: {
-      readonly markdown: string;
-      readonly editorAccountIds: readonly string[];
-      readonly editorNames?: Readonly<Record<string, string>> | undefined;
-    },
-  ): Promise<unknown>;
+  recordRevision(identity: CollabRoomIdentity, input: CollabRevisionInput): Promise<unknown>;
   compactGenerationIfNeeded(now: number): Promise<boolean>;
   reportRoomMetrics(event: CollabRoomMetricEvent): void;
   getAlarm(): Promise<number | null>;
@@ -49,6 +45,7 @@ export interface RoomSnapshotHost {
 /** Single-flight snapshot flushes, revision closing, and idle compaction for one room instance. */
 export class RoomSnapshots {
   readonly #host: RoomSnapshotHost;
+  readonly revisionWrites: TaskRoomWriteQueue = new TaskRoomWriteQueue();
   #snapshotFlush: Promise<void> | undefined;
 
   constructor(host: RoomSnapshotHost) {
@@ -144,19 +141,52 @@ export class RoomSnapshots {
     return this.#snapshotFlush;
   }
 
+  async recordStart(): Promise<void> {
+    const host = this.#host;
+    const identity = host.resolveIdentity();
+    if (!identity || host.collabStorage.revisionStartProcessed()) return;
+    try {
+      const content = revisionContent(host.getDocument(), identity.entityType === "document");
+      if (content.body.content?.length) {
+        await host.recordRevision(identity, {
+          ...content,
+          cause: "start",
+          restoredFromId: null,
+          editorAccountIds: [],
+        });
+      }
+      host.collabStorage.markRevisionStartProcessed();
+    } catch {
+      // A transient WorkspaceStore failure must not prevent loading. Retry on the next load.
+    }
+  }
+
   async closePendingRevision(now: number): Promise<boolean> {
-    const identity = this.#host.resolveIdentity();
-    if (!identity) return false;
-    await this.flushIfDirty(now);
-    const consumed = this.#host.collabStorage.consumePendingRevision(now);
-    if (!consumed) return false;
-    const markdown = yDocToMarkdown(this.#host.getDocument());
-    await this.#host.recordRevision(identity, {
-      markdown,
-      editorAccountIds: consumed.editors,
-      editorNames: consumed.editorNames,
+    return this.revisionWrites.enqueue(async () => {
+      const host = this.#host;
+      const identity = host.resolveIdentity();
+      if (!identity) return false;
+      await this.flushIfDirty(now);
+      const pending = host.collabStorage.readPendingState();
+      if (!pending.dirty || host.isPurged()) return false;
+      const doc = host.getDocument();
+      const content = revisionContent(doc, identity.entityType === "document");
+      await host.recordRevision(identity, {
+        ...content,
+        cause: "edit",
+        restoredFromId: null,
+        editorAccountIds: pending.editors,
+        editorNames: pending.editorNames,
+      });
+      if (
+        !host.isPurged() &&
+        JSON.stringify(content) ===
+          JSON.stringify(revisionContent(host.getDocument(), identity.entityType === "document"))
+      ) {
+        host.collabStorage.consumePendingRevision(now);
+      }
+      return true;
     });
-    return true;
   }
 
   /** Close pending work and compact if oversized once the last open socket leaves (ADR-0060/0069). */

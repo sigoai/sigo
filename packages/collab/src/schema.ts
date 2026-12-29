@@ -59,7 +59,7 @@ export const COLLAB_REVISION_IDLE_MS: number = 5 * 60 * 1000;
 /** Default debounce window for markdown snapshot back-writes to `WorkspaceStore`. */
 export const COLLAB_SNAPSHOT_DEBOUNCE_MS: number = 2_000;
 
-/** Revision body size above which markdown is stored in R2 under `workspaces/<id>/revisions/`. */
+/** Revision body size above which JSON is stored in R2 under `workspaces/<id>/revisions/`. */
 export const COLLAB_REVISION_R2_THRESHOLD_BYTES: number = 32 * 1024;
 
 /** Maximum size in bytes of one Workspace attachment, of any type (25 MB, ADR-0112). */
@@ -87,6 +87,11 @@ export {
   COLLAB_ROOM_SYNC_MAX_REQUEST_BYTES,
   collabBodyKindSchema,
   collabEntityTypeSchema,
+  COLLAB_CONTRACT_HEADER,
+  COLLAB_CONTRACT_VERSION,
+  type CollabRevisionInput,
+  type CollabRevisionPage,
+  collabRevisionBodySchema,
   collabRevisionDetailSchema,
   collabRevisionSummarySchema,
   collabRoomSyncRequestSchema,

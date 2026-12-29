@@ -74,9 +74,9 @@ export function collabDescriptionConversionPath(workspaceId: string, roomId: str
   return `${collabRoomPath(workspaceId, roomId)}/description-conversion`;
 }
 
-/** R2 object key for an overflowed Description revision body (`workspaces/<id>/revisions/<revId>.md`). */
+/** R2 object key for an overflowed revision body (`workspaces/<id>/revisions/<revId>.json`). */
 export function collabRevisionR2Key(workspaceId: string, revisionId: string): string {
-  return `workspaces/${workspaceId}/revisions/${revisionId}.md`;
+  return `workspaces/${workspaceId}/revisions/${revisionId}.json`;
 }
 
 /** API-origin upload path for a Workspace attachment (`/v1/workspaces/:id/attachments`). */

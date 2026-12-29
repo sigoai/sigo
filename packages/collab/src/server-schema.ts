@@ -106,6 +106,29 @@ export const COLLAB_REVISIONS_MIGRATIONS: NamespaceMigrationSet = {
           ON collab_attachment_entity_refs (attachment_id);
       `,
     },
+    {
+      version: 4,
+      name: "store_json_revisions",
+      sql: `
+        CREATE TABLE collab_revision_deletions (
+          r2_key TEXT PRIMARY KEY, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL
+        );
+        INSERT INTO collab_revision_deletions (r2_key,entity_type,entity_id)
+          SELECT r2_key,entity_type,entity_id FROM collab_revisions WHERE r2_key IS NOT NULL;
+        DROP TABLE collab_revisions;
+        CREATE TABLE collab_revisions (
+          id TEXT PRIMARY KEY, room_id TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL,
+          revision_number INTEGER NOT NULL, schema_version INTEGER NOT NULL,
+          body_json TEXT, r2_key TEXT, title TEXT, byte_length INTEGER NOT NULL,
+          editors_json TEXT NOT NULL, cause TEXT NOT NULL CHECK(cause IN ('start','edit','restore')),
+          restored_from_id TEXT, name TEXT, changes_json TEXT, created_at INTEGER NOT NULL,
+          CHECK((body_json IS NULL) <> (r2_key IS NULL)),
+          CHECK((cause='restore') = (restored_from_id IS NOT NULL))
+        );
+        CREATE UNIQUE INDEX collab_revisions_room_idx ON collab_revisions(room_id,revision_number DESC);
+        CREATE INDEX collab_revisions_entity_idx ON collab_revisions(entity_type,entity_id);
+      `,
+    },
   ],
 };
 

@@ -21,7 +21,7 @@ import {
   type SyncOfflineRoomStateResult,
   type OfflineSyncRoomHost,
 } from "./room-offline-sync.ts";
-import { restoreCollabRevision } from "./room-revisions.ts";
+import { restoreCollabRevision, type RestoreRevisionInput } from "./room-revisions.ts";
 import { RoomSnapshots } from "./room-snapshots.ts";
 import {
   adaptStorage,
@@ -173,6 +173,7 @@ export abstract class BaseCollabRoom<
       now: () => this.now(),
       maxStateBytes: () => this.maxStateBytes(),
     });
+    await this.snapshots.recordStart();
   }
 
   override onConnect(connection: Connection, ctx: ConnectionContext): void {
@@ -312,31 +313,27 @@ export abstract class BaseCollabRoom<
     this.pendingSeedTitle = undefined;
   }
 
-  /**
-   * Restores a historical Description revision by applying a new forward Yjs update that replaces the
-   * document's rich-text fragment, without rewriting history, and records a new Description revision.
-   */
-  async restoreRevision(input: {
-    readonly revisionId: string;
-    readonly actorAccountId: string;
-    readonly actorName?: string | null | undefined;
-  }): Promise<RestoreCollabRevisionResult> {
+  /** Restores a revision with a forward update that preserves stationary blocks. */
+  async restoreRevision(input: RestoreRevisionInput): Promise<RestoreCollabRevisionResult> {
     await this.__unsafe_ensureInitialized();
     const reserveWrite = this.taskRoomWriteReservation();
     const restore = () =>
-      restoreCollabRevision(
-        {
-          document: this.document,
-          collabStorage: this.collabStorage,
-          resolveIdentity: () => this.resolveIdentity(),
-          readRevision: (identity, revisionId) => this.readRevision(identity, revisionId),
-          reserveWrite,
-          maxStateBytes: () => this.maxStateBytes(),
-          now: () => this.now(),
-          flushMarkdownSnapshotIfDirty: (now) => this.snapshots.flushIfDirty(now),
-          recordRevision: (identity, record) => this.recordRevision(identity, record),
-        },
-        input,
+      this.snapshots.revisionWrites.enqueue(() =>
+        restoreCollabRevision(
+          {
+            document: this.document,
+            collabStorage: this.collabStorage,
+            resolveIdentity: () => this.resolveIdentity(),
+            readRevision: (identity, revisionId) => this.readRevision(identity, revisionId),
+            reserveWrite,
+            isPurged: () => this.purged,
+            maxStateBytes: () => this.maxStateBytes(),
+            now: () => this.now(),
+            flushMarkdownSnapshotIfDirty: (now) => this.snapshots.flushIfDirty(now),
+            recordRevision: (identity, record) => this.recordRevision(identity, record),
+          },
+          input,
+        ),
       );
     return reserveWrite ? this.taskWrites.enqueue(restore) : restore();
   }

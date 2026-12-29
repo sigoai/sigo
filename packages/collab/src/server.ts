@@ -440,6 +440,14 @@ export class CollabRoomStorage {
     });
   }
 
+  revisionStartProcessed(): boolean {
+    return readMeta(this.store, "revision_start_processed") === "1";
+  }
+
+  markRevisionStartProcessed(): void {
+    writeMeta(this.store, "revision_start_processed", "1");
+  }
+
   hasPersistedData(): boolean {
     this.ensureMigrated();
     const snap = this.store.get("SELECT id FROM collab_snapshot WHERE id = 1");

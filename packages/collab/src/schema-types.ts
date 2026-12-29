@@ -1,3 +1,4 @@
+import type { JSONContent } from "@tiptap/core";
 import { z } from "zod";
 
 // Shared route and revision Zod schemas for `@sigo/collab/schema` (ADR-0060).
@@ -81,44 +82,101 @@ export type CollabRoomRouteMatch =
       readonly revisionId: string;
     };
 
-export const collabRevisionSummarySchema: z.ZodObject<{
-  id: z.ZodString;
-  roomId: z.ZodString;
-  entityType: z.ZodString;
-  entityId: z.ZodString;
-  revisionNumber: z.ZodNumber;
-  byteLength: z.ZodNumber;
-  editorAccountIds: z.ZodArray<z.ZodString>;
-  editorNames: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
-  createdAt: z.ZodNumber;
-}> = z.object({
+export const COLLAB_CONTRACT_HEADER = "Sigo-Collab-Contract";
+export const COLLAB_CONTRACT_VERSION = 1;
+
+export interface CollabRevisionSummary {
+  id: string;
+  roomId: string;
+  entityId: string;
+  entityType: string;
+  revisionNumber: number;
+  byteLength: number;
+  schemaVersion: number;
+  createdAt: number;
+  editors: { kind: "member"; accountId: string; name: string }[];
+  cause: "start" | "edit" | "restore";
+  restoredFromId: string | null;
+  name: string | null;
+  changes: {
+    added: number;
+    modified: number;
+    deleted: number;
+    moved: boolean;
+    titleChanged: boolean;
+  } | null;
+}
+export interface CollabRevisionDetail extends CollabRevisionSummary {
+  body: JSONContent;
+  title: string | null;
+}
+const content: z.ZodType<JSONContent> = z.lazy(() =>
+  z
+    .object({
+      type: z.string(),
+      attrs: z.record(z.string(), z.unknown()).optional(),
+      content: z.array(content).optional(),
+      text: z.string().optional(),
+      marks: z.array(z.looseObject({ type: z.string() })).optional(),
+    })
+    .transform(({ type, attrs, content, text, marks }) => ({
+      type,
+      ...(attrs && { attrs }),
+      ...(content && { content }),
+      ...(text !== undefined && { text }),
+      ...(marks && { marks }),
+    })),
+);
+
+const summary = z.object({
   id: z.string().min(1),
   roomId: z.string().min(1),
   entityType: z.string().min(1),
   entityId: z.string().min(1),
   revisionNumber: z.number().int().positive(),
   byteLength: z.number().int().nonnegative(),
-  editorAccountIds: z.array(z.string()),
-  editorNames: z.record(z.string(), z.string()).optional(),
+  schemaVersion: z.number().int().positive(),
+  editors: z.array(
+    z.object({ kind: z.literal("member"), accountId: z.string(), name: z.string() }),
+  ),
+  cause: z.enum(["start", "edit", "restore"]),
+  restoredFromId: z.string().nullable(),
+  name: z.string().nullable(),
+  changes: z
+    .object({
+      added: z.number().int().nonnegative(),
+      modified: z.number().int().nonnegative(),
+      deleted: z.number().int().nonnegative(),
+      moved: z.boolean(),
+      titleChanged: z.boolean(),
+    })
+    .nullable(),
   createdAt: z.number().int(),
 });
-export type CollabRevisionSummary = z.infer<typeof collabRevisionSummarySchema>;
 
-export const collabRevisionDetailSchema: z.ZodObject<{
-  id: z.ZodString;
-  roomId: z.ZodString;
-  entityType: z.ZodString;
-  entityId: z.ZodString;
-  revisionNumber: z.ZodNumber;
-  byteLength: z.ZodNumber;
-  editorAccountIds: z.ZodArray<z.ZodString>;
-  editorNames: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
-  createdAt: z.ZodNumber;
-  markdown: z.ZodString;
-}> = collabRevisionSummarySchema.extend({
-  markdown: z.string(),
+export const collabRevisionSummarySchema: z.ZodType<CollabRevisionSummary> = summary;
+
+export const collabRevisionBodySchema: z.ZodType<JSONContent> = content.refine(
+  (node) => node.type === "doc",
+);
+const detail = summary.extend({
+  body: collabRevisionBodySchema,
+  title: z.string().nullable(),
 });
-export type CollabRevisionDetail = z.infer<typeof collabRevisionDetailSchema>;
+export const collabRevisionDetailSchema: z.ZodType<CollabRevisionDetail> = detail;
+
+export interface CollabRevisionPage {
+  revisions: CollabRevisionSummary[];
+  nextCursor: number | null;
+}
+export interface CollabRevisionInput {
+  readonly body: JSONContent;
+  readonly title: string | null;
+  readonly cause: CollabRevisionSummary["cause"];
+  readonly restoredFromId: string | null;
+  readonly editorAccountIds: readonly string[];
+  readonly editorNames?: Readonly<Record<string, string>> | undefined;
+}
 
 export const COLLAB_ROOM_SYNC_MAX_REQUEST_BYTES: number = 1024 * 1024;
 
