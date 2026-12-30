@@ -40,6 +40,7 @@ import {
 } from "./collab-rooms-module.ts";
 import { hasWriter } from "./workspace-admission.ts";
 import { eraseRetired } from "./workspace-branch-erasure.ts";
+import { isBaseline } from "./workspace-grant-state.ts";
 import type { RebuildPoint, ReadPage } from "./workspace-rebuild-tables.ts";
 import { rebuildStore } from "./workspace-rebuild.ts";
 import type { WorkspaceRoute } from "./workspace-recovery.ts";
@@ -95,11 +96,11 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
       throw new Error("Wrong baseline binding");
     const evidence = await this.env.WORKSPACE_GRANTS.getByName(id).evidence(id);
     if (evidence?.sequence !== 2 || evidence.phase !== "commit") return;
-    if (evidence.operation !== "create" && evidence.operation !== "baseline") return;
+    if (evidence.operation !== "create" && !isBaseline(evidence.operation)) return;
     const current = await this.env.WORKSPACE_GRANTS.getByName(id).roster(id);
     if (!current) throw new Error("Unverified baseline roster");
     await this.ensureMigrated();
-    if (evidence.operation === "baseline") {
+    if (isBaseline(evidence.operation)) {
       // An imported store may have issued numbers before the grant journal existed.
       assertVerifiedRoster(this.kernel, this.store, current);
       if (this.numbers.taskNumber() > 0) await this.numbers.reserveTasks();

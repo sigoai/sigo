@@ -19,7 +19,7 @@ import {
   repairSchema,
   type GrantRepair,
 } from "./workspace-grant-repair.ts";
-import { digest, readGrants, validChange } from "./workspace-grant-state.ts";
+import { digest, isBaseline, readGrants, validChange } from "./workspace-grant-state.ts";
 import {
   recoverWorkspace,
   type RecoveryBindings,
@@ -322,7 +322,7 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
       const last = await this.log.latest(id);
       if (
         operation !== "create" &&
-        operation !== "baseline" &&
+        !isBaseline(operation) &&
         operation !== "purge" &&
         operation !== "reviewedRepair"
       ) {
@@ -344,9 +344,9 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
         if (!account?.deleting) return null;
       }
       if (
-        operation === "baseline" &&
+        isBaseline(operation) &&
         subject &&
-        last?.operation === "baseline" &&
+        last?.operation === operation &&
         last.subject === subject &&
         last.seq <= 2
       )
@@ -364,7 +364,7 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
       }
       if (last?.state === "null") return null;
       const state = JSON.stringify(await readGrants(this.env.DB, id));
-      if (operation === "create" || operation === "baseline") {
+      if (operation === "create" || isBaseline(operation)) {
         if (last || (operation === "create") !== (state === "null")) return null;
       } else if (!last || last.state !== state) return null;
       const token = crypto.randomUUID();
@@ -397,10 +397,14 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
       const grants = await readGrants(this.env.DB, id);
       const { actor, operation, subject } = last;
       const state = JSON.stringify(grants);
-      if (operation === "baseline" || operation === "reviewedRepair") {
+      if (isBaseline(operation) || operation === "reviewedRepair") {
+        const reviewedGrant =
+          operation === "verified-baseline"
+            ? z.tuple([z.string(), z.string()]).parse(JSON.parse(subject ?? "null"))[0]
+            : subject;
         if (
           !grants ||
-          (operation === "baseline" && subject && subject !== reviewedDigest) ||
+          (isBaseline(operation) && reviewedGrant && reviewedGrant !== reviewedDigest) ||
           reviewedDigest !== (await digest(state))
         )
           throw new Error("Unverified Workspace baseline");
