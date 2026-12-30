@@ -218,9 +218,10 @@ test("a delete takes the conversation, its messages and its cards, lowers Needs 
     const client = await connectProtoLocalDaemon(stateDirectory);
     try {
       const rpc = createDaemonRpcClient(client.session, { acceptServerStreams: false });
-      return (await listLocalTasks(rpc, botId)).tasks.map(({ title, outcome }) => ({
+      return (await listLocalTasks(rpc, botId)).tasks.map(({ id, title, state }) => ({
+        id,
         title,
-        outcome,
+        state,
       }));
     } finally {
       client.close();
