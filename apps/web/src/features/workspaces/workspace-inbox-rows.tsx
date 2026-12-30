@@ -3,6 +3,8 @@ import {
   type WorkspaceColor,
   type WorkspaceInboxAccessRequestItem,
   type WorkspaceInboxItem,
+  type WorkspaceInboxOutput,
+  type WorkspaceInboxWaiting,
   type WorkspaceInboxOwnershipTransferItem,
   type WorkspaceInviteRole,
 } from "@sigo/workspaces/contract";
@@ -25,6 +27,19 @@ import { ROLE_LABEL } from "./workspace-members.ts";
 
 export const EMPTY_WORKSPACE_INBOX_ITEMS: readonly WorkspaceInboxItem[] = [];
 export const EMPTY_ACCOUNT_NOTIFICATIONS: readonly AccountNotification[] = [];
+
+export function waitingGroups(inbox: WorkspaceInboxOutput): readonly WorkspaceInboxWaiting[] {
+  if (inbox.waiting) return inbox.waiting;
+  const groups: WorkspaceInboxWaiting[] = [];
+  for (const mention of inbox.waitingMentions ?? []) {
+    groups.push({
+      workspace: mention.workspace,
+      total: 1,
+      items: [{ ...mention, reason: "mention" }],
+    });
+  }
+  return groups;
+}
 
 const WORKSPACE_COLOR_TONE: Record<WorkspaceColor, InitialTileTone> = {
   "tile-1": 1,

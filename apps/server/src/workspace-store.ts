@@ -69,6 +69,7 @@ export {
   WORKSPACE_STORE_HEADER_WORKSPACE_ID,
   type WorkspaceStoreBindings,
 } from "./workspace-store-wiring.ts";
+import { MEMBERSHIP_ALARM } from "./workspace-store-membership-alerts.ts";
 import { workspaceSyncAdapter } from "./workspace-sync-steps.ts";
 
 // Per-Workspace SQLite-backed Durable Object (ADR-0059).
@@ -185,6 +186,17 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
     if (current.rosterVersion > this.kernel.getRosterVersion())
       await this.syncRosterFromD1(workspaceId);
     assertVerifiedRoster(this.kernel, this.store, current, expectedRosterVersion);
+  }
+
+  @fenced
+  async wakeMembershipAlerts(workspaceId: string): Promise<void> {
+    await this.ensureReady(workspaceId);
+    await this.kernel.writeSystemContent(
+      (ctx) => {
+        ctx.scheduleAlarm(MEMBERSHIP_ALARM, ctx.now);
+      },
+      { allowDeleted: true },
+    );
   }
 
   @fenced

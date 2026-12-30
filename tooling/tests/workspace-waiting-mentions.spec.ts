@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
 import { POST_COMMENT_MUTATION } from "../../contexts/comments/src/contract.ts";
-import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
+import { CREATE_TASK_MUTATION, UPDATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { startProjectAcceptance, type ProjectAcceptance } from "./project-acceptance-fixture.ts";
@@ -29,6 +29,11 @@ function sender(
     client.mutate({ mutationId: crypto.randomUUID(), type, payload });
   return {
     task: (id: string, title: string) => send(CREATE_TASK_MUTATION, { id, title }),
+    assign: (id: string, accountId: string | null) =>
+      send(UPDATE_TASK_MUTATION, {
+        id,
+        assignee: accountId ? { kind: "member", accountId } : null,
+      }),
     say: (id: string, taskId: string, body: string, more: object = {}) =>
       send(POST_COMMENT_MUTATION, { id, subject: { kind: "task", id: taskId }, body, ...more }),
   };
@@ -43,6 +48,41 @@ async function openTasks(page: Page) {
 async function comeBack(page: Page) {
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 }
+
+test("an assignment lights Workspaces and waits in one card until opened or withdrawn", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const fixture = await startProjectAcceptance(browser);
+  try {
+    const { owner, member } = fixture;
+    const leen = sender(fixture, owner);
+    const mei = sender(fixture, member);
+    await leen.task("apple", "Apple Pay on web checkout");
+    await leen.task("refund", "Refund flow");
+    const page = await fixture.openOwner();
+    await openTasks(page);
+    await leen.assign("refund", owner.accountId);
+    await expect(icon(page)).toHaveAccessibleName("Workspaces");
+    await expect(card(page)).toHaveCount(0);
+    await mei.assign("apple", owner.accountId);
+    await expect(icon(page)).toHaveAccessibleName(isLit);
+    await expect(card(page)).toHaveCount(1);
+    await expect(card(page)).toContainText("Mei gave you PAY-1");
+    await captureProjectDesign(page, "web", "DeskWorkspaceWaiting", { state: "assignment" });
+    await mei.assign("refund", member.accountId);
+    await mei.assign("refund", owner.accountId);
+    await expect(card(page)).toHaveCount(1);
+    await card(page).getByRole("button", { name: "Open" }).click();
+    await expect(page.getByRole("heading", { name: "Apple Pay on web checkout" })).toBeVisible();
+    await expect(card(page)).toContainText("Mei gave you PAY-2");
+    await mei.assign("refund", null);
+    await expect(icon(page)).toHaveAccessibleName("Workspaces");
+    await expect(card(page)).toHaveCount(0);
+  } finally {
+    await fixture.dispose();
+  }
+});
 
 test("a mention lights Workspaces and waits in a card, until its Task is opened or answered", async ({
   browser,

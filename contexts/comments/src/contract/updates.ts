@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { commentIdSchema, commentSubjectSchema } from "./comments.ts";
+import { commentSubjectInputSchema, commentIdSchema, commentSubjectSchema } from "./comments.ts";
 import { subjectKey } from "./followers.ts";
 
 // What is new for one person on one subject (ADR-0112). A row is there while something is unread, and it
@@ -26,7 +26,7 @@ const actor: NewsActor = {
   via: z.string().nullable(),
 };
 
-/** The latest thing that is new, or the latest mention while one waits. */
+/** The latest waiting item, or the latest news when nothing waits. */
 const updateNewsSchema: z.ZodDiscriminatedUnion<
   [
     z.ZodObject<
@@ -53,7 +53,12 @@ export type UpdateNews = z.infer<typeof updateNewsSchema>;
 export const subjectUpdateSchema: z.ZodObject<{
   id: z.ZodString;
   subject: typeof commentSubjectSchema;
-  mentionedAt: z.ZodNullable<z.ZodNumber>;
+  waiting: z.ZodNullable<
+    z.ZodObject<{
+      reason: z.ZodEnum<{ mention: "mention"; assignment: "assignment" }>;
+      since: z.ZodNumber;
+    }>
+  >;
   news: typeof updateNewsSchema;
   at: z.ZodNumber;
   firstCommentId: z.ZodNullable<z.ZodString>;
@@ -62,8 +67,13 @@ export const subjectUpdateSchema: z.ZodObject<{
   .object({
     id: z.string().min(1),
     subject: commentSubjectSchema,
-    /** Since when somebody waits who named the person. Null when nobody does. */
-    mentionedAt: z.number().int().nonnegative().nullable(),
+    /** What waits for this person and when it first started waiting. */
+    waiting: z
+      .object({
+        reason: z.enum(["mention", "assignment"]),
+        since: z.number().int().nonnegative(),
+      })
+      .nullable(),
     news: updateNewsSchema,
     /** When the news came. */
     at: z.number().int().nonnegative(),
@@ -90,6 +100,15 @@ function isUpdateNews(raw: unknown): boolean {
   return isId(raw["commentId"]) && typeof raw["excerpt"] === "string";
 }
 
+function isWaiting(raw: unknown): boolean {
+  return (
+    raw === null ||
+    (isRecord(raw) &&
+      (raw["reason"] === "mention" || raw["reason"] === "assignment") &&
+      isCount(raw["since"]))
+  );
+}
+
 function validSubject(raw: unknown, id: unknown) {
   const parsed = commentSubjectSchema.safeParse(raw);
   return parsed.success && subjectKey(parsed.data) === id;
@@ -101,7 +120,7 @@ export function isSubjectUpdate(raw: unknown): raw is SubjectUpdate {
     isRecord(raw) &&
     isId(raw["id"], 128) &&
     validSubject(raw["subject"], raw["id"]) &&
-    (raw["mentionedAt"] === null || isCount(raw["mentionedAt"])) &&
+    isWaiting(raw["waiting"]) &&
     isCount(raw["at"]) &&
     isCount(raw["through"]) &&
     raw["through"] > 0 &&
@@ -110,11 +129,38 @@ export function isSubjectUpdate(raw: unknown): raw is SubjectUpdate {
   );
 }
 
+const unreadCommentSchema: z.ZodObject<{
+  id: z.ZodString;
+  through: z.ZodNumber;
+}> = z.object({ id: z.string(), through: z.number().int().positive() });
+
+export const subjectUnreadSchema: z.ZodObject<{
+  comments: z.ZodArray<typeof unreadCommentSchema>;
+  firstCommentId: z.ZodNullable<z.ZodString>;
+  through: z.ZodNumber;
+}> = z.object({
+  comments: z.array(unreadCommentSchema),
+  firstCommentId: z.string().nullable(),
+  through: z.number().int().positive(),
+});
+
 export const markUpdatesReadInputSchema: z.ZodObject<
-  { subjects: z.ZodArray<typeof commentSubjectSchema>; through: z.ZodNumber },
+  {
+    subjects: z.ZodArray<typeof commentSubjectInputSchema>;
+    through: z.ZodNumber;
+    heading: z.ZodOptional<z.ZodBoolean>;
+    commentIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    deviceId: z.ZodOptional<z.ZodUUID>;
+  },
   z.core.$strict
 > = z.strictObject({
-  subjects: z.array(commentSubjectSchema).min(1).max(MAX_UPDATES_READ_AT_ONCE),
+  subjects: z.array(commentSubjectInputSchema).min(1).max(MAX_UPDATES_READ_AT_ONCE),
+  /** Read status and assignment updates alongside only the displayed comments. */
+  heading: z.boolean().optional(),
+  /** When only a selection was shown, leave other comments unread. */
+  commentIds: z.array(commentIdSchema).min(1).optional(),
+  /** The phone that dismissed its own notification. */
+  deviceId: z.uuid().optional(),
   /** The highest `through` that the person was shown. */
   through: z.number().int().positive(),
 });

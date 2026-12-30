@@ -1,5 +1,5 @@
 import type { SqliteExecutor } from "@sigo/sqlite-store";
-import type { WaitingMention } from "@sigo/workspaces/contract";
+import type { StoredWaiting, WaitingSummary } from "@sigo/workspaces/contract";
 import type { WorkspaceHookContext } from "@sigo/workspaces/server";
 import { z } from "zod";
 
@@ -15,16 +15,15 @@ const RETRY_MS = 30_000;
 const outboxSchema = z.object({ account_id: z.string(), revision: z.number() });
 const accountSchema = z.object({ account_id: z.string() });
 
-type DescribeSubject = (
+export type DescribeSubject = (
   tx: SqliteExecutor,
   subject: CommentSubject,
-) => WaitingMention["subject"] | null;
+) => StoredWaiting["subject"] | null;
 
 export interface MentionSummary {
   readonly accountId: string;
   readonly revision: number;
-  /** The one that waits longest. Null when nobody waits. */
-  readonly mention: WaitingMention | null;
+  readonly waiting: WaitingSummary | null;
 }
 
 export type PublishMentionSummaries = (
@@ -36,35 +35,38 @@ export type PublishMentionSummaries = (
 export async function markAllMentionSummaries(ctx: WorkspaceHookContext): Promise<void> {
   await ctx.runSystemTransaction((system) => {
     const waiting = system.tx.all(
-      "SELECT DISTINCT account_id FROM comment_update_items WHERE is_mention = 1 AND read_by IS NULL",
+      "SELECT DISTINCT account_id FROM comment_update_items WHERE (is_mention = 1 OR kind = 'owner') AND read_by IS NULL",
     );
     for (const raw of waiting) markMentionSummary(system, accountSchema.parse(raw).account_id);
   });
 }
 
-function readWaitingMention(
+function readWaitingSummary(
   tx: SqliteExecutor,
   accountId: string,
   describe: DescribeSubject,
-): WaitingMention | null {
-  let longest: WaitingMention | null = null;
-  for (const { subject, mentionedAt, news, at } of readUpdates(tx, accountId)) {
-    if (mentionedAt === null || news.kind !== "comment") continue;
-    if (longest && longest.since <= mentionedAt) continue;
-    const { actorId, via, commentId, excerpt } = news;
+): WaitingSummary | null {
+  const items: StoredWaiting[] = [];
+  for (const { subject, waiting, news, at } of readUpdates(tx, accountId)) {
+    if (!waiting) continue;
     const display = describe(tx, subject);
     if (!display) continue;
-    longest = {
-      subject: display,
-      commentId,
-      actorId,
-      via,
-      excerpt,
-      at,
-      since: mentionedAt,
-    };
+    const { actorId, via } = news;
+    const shared = { actorId, via, at, since: waiting.since };
+    if (waiting.reason === "mention" && news.kind === "comment") {
+      items.push({ ...shared, subject: display, commentId: news.commentId, excerpt: news.excerpt });
+    } else if (waiting.reason === "assignment" && display.kind === "task") {
+      items.push({
+        ...shared,
+        subject: display,
+        reason: "assignment",
+        commentId: null,
+        excerpt: "",
+      });
+    }
   }
-  return longest;
+  items.sort((a, b) => a.since - b.since);
+  return items.length ? { total: items.length, items: items.slice(0, 50) } : null;
 }
 
 /** Publishes what is out of date. What fails stays noted, and the alarm rings again. */
@@ -80,7 +82,7 @@ export async function publishMentionSummaries(
   const summaries = noted.map(({ account_id: accountId, revision }) => ({
     accountId,
     revision,
-    mention: readWaitingMention(ctx.store, accountId, describe),
+    waiting: readWaitingSummary(ctx.store, accountId, describe),
   }));
   // Before the write, so that it is also there when this object stops in the middle of it.
   await ctx.scheduleAlarm(MENTION_SUMMARY_ALARM, ctx.now + RETRY_MS);

@@ -5,13 +5,20 @@ import { taskAssigneeSchema } from "../domain/assignee.ts";
 import { taskDueDateSchema } from "../domain/due-date.ts";
 import { taskActivityEntrySchema } from "../domain/events.ts";
 import { taskPrioritySchema } from "../domain/priority.ts";
-import { taskWorkSchema } from "../domain/task-work.ts";
 import {
   skippedTaskLabelsSchema,
   taskLabelChangesSchema,
   taskLabelIdsSchema,
   taskLabelOperationIdSchema,
 } from "./task-labels.ts";
+import {
+  taskIdSchema,
+  taskStatusIdSchema,
+  taskTitleSchema,
+  taskProjectIdSchema,
+  taskDescriptionSourceSchema,
+  taskRowSchema,
+} from "./task-row.ts";
 
 // Core Task domain contract for Workspace Tasks v1 (SIGO-652, ADR-0059, ADR-0060, Decision 0124).
 
@@ -29,70 +36,13 @@ export const RESTORE_TASK_MUTATION = "tasks.restore";
 
 export const LIST_TASK_EVENTS_QUERY = "tasks.listEvents";
 export const LIST_PROJECT_TASK_COMPLETIONS_QUERY = "tasks.listProjectCompletions";
-export const GET_TASK_CONTEXT_QUERY = "tasks.getContext";
 export const GET_DELETED_TASK_INFO_QUERY = "tasks.getDeletedInfo";
 export const RESOLVE_TASK_BY_NUMBER_QUERY = "tasks.resolveByNumber";
 
 /** HTTP endpoint resolving `<KEY>-<number>` (current or former Workspace key) to its canonical Task. */
 export const TASKS_RESOLVE_PATH = "/v1/workspaces/tasks/resolve";
 
-export const taskIdSchema: z.ZodString = z.string().min(1).max(64);
-export const taskStatusIdSchema: z.ZodString = z.string().min(1).max(64);
-export const taskTitleSchema: z.ZodString = z.string().trim().min(1).max(500);
-export const taskAccountIdSchema: z.ZodString = z.string().min(1).max(128);
-export const taskProjectIdSchema: z.ZodString = z.string().min(1).max(64);
-
-export const taskDescriptionSourceSchema: z.ZodEnum<{ client: "client"; markdown: "markdown" }> =
-  z.enum(["client", "markdown"]);
-export type TaskDescriptionSource = z.infer<typeof taskDescriptionSourceSchema>;
-
-export const taskRowSchema: z.ZodObject<{
-  id: z.ZodString;
-  number: z.ZodNullable<z.ZodNumber>;
-  identifier: z.ZodNullable<z.ZodString>;
-  title: z.ZodString;
-  statusId: z.ZodString;
-  priority: typeof taskPrioritySchema;
-  assignee: typeof taskAssigneeSchema;
-  work: z.ZodOptional<typeof taskWorkSchema>;
-  dueDate: z.ZodNullable<z.ZodString>;
-  descriptionMarkdown: z.ZodString;
-  descriptionSource: typeof taskDescriptionSourceSchema;
-  projectId: z.ZodNullable<z.ZodString>;
-  parentTaskId: z.ZodNullable<z.ZodString>;
-  subTaskOrderKey: z.ZodNullable<z.ZodString>;
-  manualOrderKey: z.ZodString;
-  labelIds: z.ZodDefault<typeof taskLabelIdsSchema>;
-  createdBy: z.ZodString;
-  createdAt: z.ZodNumber;
-  updatedAt: z.ZodNumber;
-  deletedAt: z.ZodNullable<z.ZodNumber>;
-  deletedBy: z.ZodNullable<z.ZodString>;
-}> = z.object({
-  id: taskIdSchema,
-  number: z.number().int().positive().nullable(),
-  identifier: z.string().nullable(),
-  title: z.string(),
-  statusId: taskStatusIdSchema,
-  priority: taskPrioritySchema,
-  assignee: taskAssigneeSchema,
-  work: taskWorkSchema.optional(),
-  dueDate: taskDueDateSchema.nullable(),
-  descriptionMarkdown: z.string(),
-  descriptionSource: taskDescriptionSourceSchema,
-  projectId: taskProjectIdSchema.nullable(),
-  parentTaskId: taskIdSchema.nullable(),
-  subTaskOrderKey: z.string().min(1).nullable(),
-  manualOrderKey: z.string().min(1),
-  labelIds: taskLabelIdsSchema.default(() => []),
-  createdBy: z.string(),
-  createdAt: z.number().int(),
-  updatedAt: z.number().int(),
-  deletedAt: z.number().int().nullable(),
-  deletedBy: taskAccountIdSchema.nullable(),
-});
-export type TaskRow = z.infer<typeof taskRowSchema>;
-
+export * from "./task-row.ts";
 export const taskParentRecoveryHintSchema: z.ZodObject<{
   projectId: z.ZodNullable<z.ZodString>;
 }> = z.object({ projectId: taskProjectIdSchema.nullable() });

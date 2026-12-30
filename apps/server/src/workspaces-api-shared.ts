@@ -1,18 +1,11 @@
 import { WebCors, type AccountServiceConfig, type RateLimitRule } from "@sigo/accounts/server";
 import { COLLAB_CONTRACT_HEADER } from "@sigo/collab/schema";
 import { renderWorkspaceInvitationEmail, type EmailSender } from "@sigo/notifications/email";
-import { sendAccountPush } from "@sigo/notifications/gateway";
 import {
   WORKSPACE_RECOVERY_HEADER,
   WORKSPACE_SYNC_CONTRACT_HEADER,
 } from "@sigo/workspaces/contract";
-import type {
-  SendInvitationEmail,
-  SendWorkspaceInvitationPush,
-  SendWorkspaceTransferPush,
-} from "@sigo/workspaces/server";
-
-import type { Database } from "./database.ts";
+import type { SendInvitationEmail } from "@sigo/workspaces/server";
 
 // Shared rate-limit, CORS, and outbound-notification plumbing for the `/v1/workspaces` API router modules.
 
@@ -67,64 +60,6 @@ export function invitationEmailSender(
       initiator: initiatorAccountId,
     });
     return delivery.status;
-  };
-}
-
-export function workspaceInvitationPushSender(
-  db: Database,
-  config: AccountServiceConfig,
-  expoAccessToken: string | undefined,
-): SendWorkspaceInvitationPush {
-  return async ({
-    recipientAccountId,
-    workspaceId,
-    workspaceName,
-    inviterName,
-    role,
-    invitationId,
-  }) => {
-    const roleLabel = role === "guest" ? "Guest" : "Member";
-    await sendAccountPush(
-      { db, expoAccessToken },
-      {
-        accountId: recipientAccountId,
-        title: workspaceName,
-        body: `${inviterName} invited you to join ${workspaceName} as a ${roleLabel}`,
-        data: {
-          kind: "workspace_invitation",
-          service: config.serviceOrigin,
-          workspaceId,
-          workspaceName,
-          invitationId,
-        },
-        collapseId: `workspace-inv-${invitationId}`,
-      },
-    );
-  };
-}
-
-export function workspaceTransferPushSender(
-  db: Database,
-  config: AccountServiceConfig,
-  expoAccessToken: string | undefined,
-): SendWorkspaceTransferPush {
-  return async ({ recipientAccountId, workspaceId, workspaceName, fromName, transferId }) => {
-    await sendAccountPush(
-      { db, expoAccessToken },
-      {
-        accountId: recipientAccountId,
-        title: workspaceName,
-        body: `${fromName} wants you to own ${workspaceName}`,
-        data: {
-          kind: "workspace_transfer",
-          service: config.serviceOrigin,
-          workspaceId,
-          workspaceName,
-          transferId,
-        },
-        collapseId: `workspace-trf-${transferId}`,
-      },
-    );
   };
 }
 

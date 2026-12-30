@@ -2,7 +2,7 @@ import { subjectUpdatesCollectionDescriptor } from "@sigo/comments/client";
 import { documentsCollectionDescriptor } from "@sigo/documents/client";
 import { useShallow, useStore } from "@sigo/state/react";
 import { tasksCollectionDescriptor } from "@sigo/tasks/client";
-import type { WorkspaceInboxMention } from "@sigo/workspaces/contract";
+import type { WorkspaceInboxWaitingItem } from "@sigo/workspaces/contract";
 import { useWorkspaceSyncCollection } from "@sigo/workspaces/headless";
 import { useState } from "react";
 
@@ -14,7 +14,7 @@ import type { WorkspaceTasksContextValue } from "./workspace-tasks-sync-context.
  * change before the account Inbox does. `isCurrent` is false while the replica has not caught up with the
  * Service: somebody may wait then who is not in it. Without a connection it is current once it was.
  */
-export function useOpenWorkspaceMentions({
+export function useOpenWorkspaceWaiting({
   session,
   workspace: { id, name, color },
   members,
@@ -23,7 +23,7 @@ export function useOpenWorkspaceMentions({
 }: Pick<
   WorkspaceTasksContextValue,
   "session" | "workspace" | "members" | "syncStatus" | "isOffline"
->): { readonly waiting: readonly WorkspaceInboxMention[]; readonly isCurrent: boolean } {
+>): { readonly waiting: readonly WorkspaceInboxWaitingItem[]; readonly isCurrent: boolean } {
   const isSynced = syncStatus === "synced";
   const [syncedSession, setSyncedSession] = useState<typeof session>();
   if (isSynced && syncedSession !== session) setSyncedSession(session);
@@ -33,25 +33,25 @@ export function useOpenWorkspaceMentions({
   );
   const documents = session.getCollection(documentsCollectionDescriptor);
   const tasks = session.getCollection(tasksCollectionDescriptor);
-  const mentions = updates.filter(({ mentionedAt }) => mentionedAt !== null);
+  const pending = updates.filter(({ waiting }) => waiting !== null);
   // The rows are read here and nowhere else: they can come after the updates, and a change of any other
   // Task draws nothing.
   const rows = useStore(
     tasks,
     useShallow(() =>
-      mentions.map(({ subject }) => (subject.kind === "task" ? tasks.get(subject.id) : undefined)),
+      pending.map(({ subject }) => (subject.kind === "task" ? tasks.get(subject.id) : undefined)),
     ),
   );
   const docs = useStore(
     documents,
     useShallow(() =>
-      mentions.map(({ subject }) =>
+      pending.map(({ subject }) =>
         subject.kind === "document" ? documents.get(subject.id) : undefined,
       ),
     ),
   );
-  const waiting = mentions
-    .flatMap(({ mentionedAt, news, at }, index) => {
+  const waiting = pending
+    .flatMap<WorkspaceInboxWaitingItem>(({ waiting, news, at }, index) => {
       const task = rows[index];
       // One that was deleted here a moment ago still has its update.
       const doc = docs[index];
@@ -66,20 +66,35 @@ export function useOpenWorkspaceMentions({
           : doc?.deletedAt === null
             ? { kind: "document" as const, id: doc.id, title: displayDocumentTitle(doc.title) }
             : undefined;
-      if (!subject) return [];
-      if (mentionedAt === null || news.kind !== "comment") return [];
-      const { actorId, via, commentId, excerpt } = news;
+      if (!subject || !waiting) return [];
+      const { actorId, via } = news;
       const member = members.find(({ accountId }) => accountId === actorId);
+      const shared = {
+        workspace: { id, name, color },
+        actorName: member?.name ?? news.actorName,
+        via,
+        at,
+        since: waiting.since,
+      };
+      if (waiting.reason === "assignment" && subject.kind === "task") {
+        return [
+          {
+            ...shared,
+            subject,
+            reason: "assignment" as const,
+            commentId: null,
+            excerpt: "" as const,
+          },
+        ];
+      }
+      if (news.kind !== "comment") return [];
       return [
         {
-          workspace: { id, name, color },
+          ...shared,
           subject,
-          commentId,
-          actorName: member?.name ?? news.actorName,
-          via,
-          excerpt,
-          at,
-          since: mentionedAt,
+          reason: "mention" as const,
+          commentId: news.commentId,
+          excerpt: news.excerpt,
         },
       ];
     })

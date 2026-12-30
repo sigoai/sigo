@@ -34,6 +34,7 @@ export function useTerminals({
   computers,
   computersState,
   people,
+  waitingCount,
   notifications,
   now,
 }: {
@@ -41,6 +42,7 @@ export function useTerminals({
   readonly computers: readonly Computer[];
   readonly computersState: InboxComputersState;
   readonly people: readonly WorkspaceInboxItem[];
+  readonly waitingCount: number;
   readonly notifications: readonly AccountNotification[];
   readonly now: number;
 }) {
@@ -104,7 +106,7 @@ export function useTerminals({
     sections
       .find(({ group }) => group === "attention")
       ?.rows.filter(({ entry }) => reachable(entry.reference.environmentId) !== "away").length ?? 0;
-  const others = people.length + pending;
+  const others = people.length + pending + waitingCount;
   const rows = view.sections.length + view.later.length + shells.length;
   const hasRows = rows + (chosen ? 0 : others + notifications.length + approvals.length) > 0;
   const asking = inboxes.some(

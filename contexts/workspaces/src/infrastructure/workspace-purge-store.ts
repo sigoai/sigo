@@ -10,6 +10,7 @@ import {
   workspaceInviteLinks,
   workspaceKeyAliases,
   workspaceMemberEvents,
+  workspaceMembershipAlerts,
   workspaceMemberships,
   workspaceMentionSummaries,
   workspaceOwnershipTransfers,
@@ -235,6 +236,7 @@ async function resume(
       .delete(workspaceOwnershipTransfers)
       .where(inArray(workspaceOwnershipTransfers.workspaceId, ids)),
     db.delete(workspaceMentionSummaries).where(inArray(workspaceMentionSummaries.workspaceId, ids)),
+    db.delete(workspaceMembershipAlerts).where(inArray(workspaceMembershipAlerts.workspaceId, ids)),
     db.delete(workspaceKeyAliases).where(inArray(workspaceKeyAliases.workspaceId, ids)),
     db.delete(workspaceMemberEvents).where(inArray(workspaceMemberEvents.workspaceId, ids)),
     db.delete(workspaces).where(doomed),
@@ -332,6 +334,7 @@ export async function purgeAccountWorkspaces(
   await db.batch([
     db.delete(accountNotifications).where(eq(accountNotifications.accountId, accountId)),
     db.delete(workspaceMentionSummaries).where(eq(workspaceMentionSummaries.accountId, accountId)),
+    db.delete(workspaceMembershipAlerts).where(eq(workspaceMembershipAlerts.accountId, accountId)),
   ]);
   await runCleanup(affected.map((row) => schedule(db, store, row, Date.now(), accountId)));
 }

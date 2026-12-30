@@ -1,5 +1,6 @@
 import { encodeHibernationRPCEvent } from "@orpc/server/hibernation";
 import { documentComments, createWorkspaceDocumentsModule } from "@sigo/documents/server";
+import { sendTaskMention } from "@sigo/notifications/gateway";
 import { findEnvironmentLinkState } from "@sigo/relay/server";
 import type { SqliteStore } from "@sigo/sqlite-store";
 import { createTasksWorkspaceModule } from "@sigo/tasks/server";
@@ -23,6 +24,7 @@ import { activeStore } from "./workspace-admission.ts";
 import { workspaceCopyLifecycle } from "./workspace-explainer-copies.ts";
 import { createWorkspaceExplainersModule } from "./workspace-explainer-sharing.ts";
 import { type WorkspaceFileBindings, workspaceFileArchive } from "./workspace-files.ts";
+import { membershipAlertModule } from "./workspace-store-membership-alerts.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import { workspaceSyncAdapter } from "./workspace-sync-steps.ts";
 
@@ -57,6 +59,8 @@ export function readStoreRequest(headers: Headers) {
 export interface WorkspaceStoreBindings extends WorkspaceFileBindings {
   WORKSPACE_GRANTS: DurableObjectNamespace<import("./workspace-grants.ts").WorkspaceGrants>;
   DB: D1Database;
+  SIGO_SERVICE_ORIGIN?: string;
+  EXPO_ACCESS_TOKEN?: string;
   CLOUD_STORAGE?: R2Bucket;
   EXPLAINER_CONTENT?: R2Bucket;
   COLLAB_ROOM?: DurableObjectNamespace<CollabRoom>;
@@ -93,6 +97,40 @@ export function defaultWorkspaceContentModules(
   return [
     createTasksWorkspaceModule({
       documentComments,
+      sendAlert: async ({
+        accountId,
+        workspaceId,
+        taskId,
+        documentId,
+        commentId,
+        title,
+        reason,
+        text,
+        through,
+        state,
+        deviceId,
+      }) => {
+        if (!env.SIGO_SERVICE_ORIGIN) return;
+        await sendTaskMention(
+          { db: openDatabase(env.DB), expoAccessToken: env.EXPO_ACCESS_TOKEN },
+          {
+            accountId,
+            workspace: {
+              service: env.SIGO_SERVICE_ORIGIN,
+              workspaceId,
+              taskId,
+              ...(documentId && { documentId }),
+              commentId,
+              reason,
+            },
+            through,
+            state,
+            ...(deviceId && { deviceId }),
+            title,
+            text,
+          },
+        );
+      },
       publishMentions: (workspaceId, summaries) =>
         writeMentionSummaries(openDatabase(env.DB), workspaceId, summaries),
       resolveEnvironment: async (id) => {
@@ -100,6 +138,7 @@ export function defaultWorkspaceContentModules(
         return link?.unlinking ? undefined : link;
       },
     }),
+    membershipAlertModule(env),
     createWorkspaceDocumentsModule(),
     createProjectsWorkspaceModule(),
     createWorkspaceExplainersModule(

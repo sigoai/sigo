@@ -92,7 +92,7 @@ test("what is new is bold everywhere, stands in Updates, and is read by opening 
     await captureProjectDesign(page, "web", "DeskTaskList", { state: "updates-empty" }, ["wide"]);
     await page.getByRole("button", { name: "All tasks" }).last().click();
 
-    // Mei comments, moves a Task and mentions Leen. Leen's own agent writes to him as well.
+    // Mei comments, assigns a Task and mentions Leen. Leen's own agent writes to him as well.
     for (let index = 0; index < 14; index += 1)
       await leen(POST_COMMENT_MUTATION, {
         id: `old-${String(index)}`,
@@ -105,7 +105,11 @@ test("what is new is bold everywhere, stands in Updates, and is read by opening 
       body: "Partial refunds now keep the original fee.",
       via: "Codex",
     });
-    await mei(UPDATE_TASK_MUTATION, { id: "task-1", statusId: "status_in_progress" });
+    await mei(UPDATE_TASK_MUTATION, {
+      id: "task-1",
+      statusId: "status_in_progress",
+      assignee: { kind: "member", accountId: owner.accountId },
+    });
     await mei(POST_COMMENT_MUTATION, {
       id: "trace",
       subject: { kind: "task", id: "task-0" },
@@ -123,17 +127,19 @@ test("what is new is bold everywhere, stands in Updates, and is read by opening 
     for (const title of TITLES) await expect.poll(() => isBold(page, title)).toBe(true);
     await page.getByRole("radio", { name: "List" }).click();
 
-    // The mention also waits in a card (`workspace-waiting-mentions.spec.ts`).
-    await page.getByRole("button", { name: "Later" }).click();
+    // The assignment and mention each wait in a card, oldest first.
+    const later = page.getByRole("button", { name: "Later" });
+    await later.click();
+    await later.click();
     await updatesTab(page).click();
-    await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Mentions you1", "New2"]);
+    await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Needs you2", "New1"]);
     await expect(rows(page)).toContainText([
       `${CLICK}Mei: @Leen does that settle it for you?`,
-      `${APPLE}Mei moved it to In progress`,
+      `${APPLE}Mei gave it to you`,
       `${REFUND}Leen via Codex: Partial refunds now keep the original fee.`,
     ]);
-    await expect(row(page, CLICK).getByRole("img", { name: "Mentions you" })).toBeVisible();
-    await expect(page.getByRole("img", { name: "Mentions you" })).toHaveCount(1);
+    await expect(row(page, CLICK).getByRole("img", { name: "Needs you" })).toBeVisible();
+    await expect(page.getByRole("img", { name: "Needs you" })).toHaveCount(2);
     await captureProjectDesign(page, "web", "DeskTaskList", { state: "updates" }, ["wide"]);
 
     // Mei wrote it and hears nothing. The Guest follows none of it.
@@ -188,10 +194,10 @@ test("what is new is bold everywhere, stands in Updates, and is read by opening 
       }
       const kept = await stored(peer);
       expect(kept).toContain(CLICK);
-      for (const word of ["mentionedAt", "firstCommentId", "through"])
+      for (const word of ['"waiting":{"reason":', "firstCommentId", "through"])
         expect(kept).not.toContain(word);
     }
-    expect(await stored(page)).toContain("mentionedAt");
+    expect(await stored(page)).toContain('"waiting":null');
   } finally {
     await fixture.dispose();
   }

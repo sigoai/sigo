@@ -21,7 +21,7 @@ date: 2026-12-29
 ### The places
 
 - **`Terminals`, `Bots` and `Tasks`**, and Search as a round button of its own beside the tabs. On Android Search is in the app bar. The word is the one of the desktop, where a new one is made with `New terminal`; `Agents` would be too close to `Bots`.
-- **`Tasks` is the third tab, as a placeholder** ([`IOSTasks`](../IOSTasks.dc.html)). The phone cannot read Tasks yet ([ADR-0115](../../adr/0115-a-workspace-task-is-worked-on-a-computer.md)), so its page says that they are on the computer, and has no button and no number. The list of Tasks takes its place once the phone can read them, and then no tab has to move. The owner chose this on 2026-12-29, after two tabs had been drawn first.
+- **`Tasks` is the third tab, as a placeholder** ([`IOSTasks`](../IOSTasks.dc.html)). The phone opens one Task from a mention or assignment ([0241](./0241-answer-a-task-mention-on-the-phone.md)). The list is still on the computer ([ADR-0115](../../adr/0115-a-workspace-task-is-worked-on-a-computer.md)), so its page says that they are on the computer, and has no button and no number. The list of Tasks takes its place once the phone has a list, and then no tab has to move. The owner chose this on 2026-12-29, after two tabs had been drawn first.
 - **`Terminals` and `Bots` have a red number each**: how many agents wait, and how many Bots. It is hidden at zero.
 - The icons are thin lines, and filled when chosen. The tab bar is the system's.
 
@@ -34,6 +34,7 @@ date: 2026-12-29
 - **Rows stand on the page, without a card and without lines between them**, 20pt from both edges.
 - **A Space has its mark of 3 by 3 dots** in its own color, the one of the desktop sidebar (`SpaceMark`). These dots, the light over a question and the faces of the Bots are what makes the app look like Sigo. The logo itself is not on the page.
 - **What people ask stands under `Needs you` too**, with their letter: an invitation, or somebody who wants to come in. Its row opens a sheet with one decision.
+- **Task mentions and assignments stand beside invitations** ([0241](./0241-answer-a-task-mention-on-the-phone.md)). The oldest wait comes first across Workspaces. Each row gives the author, Task key, title and the start of the comment. It opens that comment. An assignment names the person who gave you the Task, its key and title, and opens at the description. When a Workspace has more than 50, the list shows its total and the next Task appears when one is read.
 - **A tap opens the agent. Nothing is answered in the list**, except by a long press ([0014](./0014-swipe-harmless-actions-only.md) still holds for a swipe).
 
 ### Choosing a Space

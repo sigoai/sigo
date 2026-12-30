@@ -106,7 +106,7 @@ const WORKSPACE_CONSUMERS = [
   // Palette Favorites drop a departed Workspace's entries (SIGO-741).
   /^apps\/web\/src\/features\/preferences\/palette-favorites\.ts$/,
   /^apps\/mobile\/src\/(?:home-tabs|sigo)\.tsx$/,
-  /^apps\/mobile\/src\/(?:app-signals|mobile-launch|push-notifications)\.ts$/,
+  /^apps\/mobile\/src\/(?:android-push|app-signals|mobile-launch|push-notifications)\.ts$/,
   /^apps\/mobile\/src\/explainers\/explainer-(?:(?:data|comments|sharing)\.ts|(?:ask|screen|search|discussion|interactions|share-sheet)\.tsx)$/,
   /^apps\/mobile\/src\/inbox\//,
   /^apps\/mobile\/src\/account\/account-home\.tsx$/,

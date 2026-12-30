@@ -318,7 +318,9 @@ export interface WorkspaceContentModule {
         text: WorkspaceReferencingText,
       ) => void)
     | undefined;
-  readonly onAlarm?: ((ctx: WorkspaceHookContext) => void | Promise<void>) | undefined;
+  readonly onAlarm?:
+    | ((ctx: WorkspaceHookContext, dueOwners: ReadonlySet<string>) => void | Promise<void>)
+    | undefined;
 }
 
 export interface WorkspaceStoreKernelOptions {

@@ -21,7 +21,7 @@ import type { InboxVerification } from "./inbox/use-inbox-verification.ts";
 import { useNow } from "./inbox/use-now.ts";
 import { LendingHost } from "./lending/lending-host.tsx";
 import { useMobileBack } from "./mobile-back.ts";
-import { readMobileLink, resolveMobileLaunch, type MobileDestination } from "./mobile-launch.ts";
+import { readMobileLink, resolveMobileLaunch } from "./mobile-launch.ts";
 import {
   clearMobileNavigationEnvironment,
   openBotFromPush,
@@ -45,7 +45,7 @@ import { MobileAppShell, type MobileShellEntry } from "./sigo-shell.tsx";
 import { useOpenFirstWaiting } from "./split/first-waiting.ts";
 import { useSplitLayout } from "./split/use-split-layout.ts";
 import { terminalLink, type TerminalPlace } from "./terminal-link.ts";
-import { openMobilePush } from "./workspaces/mobile-push.ts";
+import { openMobilePush, useTaskPush } from "./workspaces/mobile-push.ts";
 import { useWorkspaceJoin } from "./workspaces/use-workspace-join.ts";
 import { WorkspaceJoinOverlay } from "./workspaces/workspace-join-overlay.tsx";
 import type { MobileJoinViewerSummary } from "./workspaces/workspace-join-state.ts";
@@ -71,23 +71,20 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   const now = useNow();
   const [viewed, setViewed] = useState<TerminalReference>();
   const [verification, setVerification] = useState<InboxVerification>();
-  const [activeWorkspace, setActiveWorkspace] = useState<{
-    readonly id: string;
-    readonly name: string;
-  }>();
+  const [activeWorkspace, setActiveWorkspace] = useState<Readonly<{ id: string; name: string }>>();
   const [viewerInfo, setViewerInfo] = useState<{
     readonly viewer?: MobileJoinViewerSummary;
     readonly signOut: () => Promise<void>;
   }>();
   const push = usePushResponses(foreground.active, openPush);
-  const serviceChoice = useServiceChoice();
-  const service = serviceChoice.service;
-  const join = useWorkspaceJoin(destination, serviceChoice);
+  const { service, choose } = useServiceChoice();
+  const task = useTaskPush(service, foreground.active, signedIn);
+  const join = useWorkspaceJoin(destination, { service, choose });
   /** Counts the pairings: each one starts the home again. */
   const [paired, setPaired] = useState(0);
   const pairing = usePhonePairing(
     destination?.kind === "pair" ? destination.code : undefined,
-    serviceChoice,
+    { service, choose },
     (computer, switched) => {
       if (switched) {
         setActiveWorkspace(undefined);
@@ -102,9 +99,9 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   );
 
   const serviceOrigin = service?.origin;
-  const [pendingDecision, setPendingDecision] = useState<
-    Extract<MobileDestination, { kind: "decision" }> | undefined
-  >(destination?.kind === "decision" ? destination : undefined);
+  const [pendingDecision, setPendingDecision] = useState(
+    destination?.kind === "decision" ? destination : undefined,
+  );
   useEffect(() => {
     if (!signedIn || !serviceOrigin || !pendingDecision) return;
     const controller = new AbortController();
@@ -174,10 +171,11 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   }
 
   function openPush(push: PushInbox) {
+    if (task.open(push, service, choose)) return;
     openMobilePush(push, {
       service,
       accountCache,
-      chooseService: serviceChoice.choose,
+      chooseService: choose,
       goToInbox,
       dismissDetailOverlays,
       setNav,
@@ -250,7 +248,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       activeContainer={activeWorkspace}
       onTab={(nextTab) => setNav((current) => selectMobileTab(current, nextTab))}
       onScan={() => pairing.show()}
-      onChangeService={serviceChoice.choose}
+      onChangeService={choose}
       onSignedIn={handleSignedIn}
       onViewerChange={setViewerInfo}
       onContainerJoined={(container) =>
@@ -261,6 +259,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         setActiveWorkspace(undefined);
         join.open({ kind: "removed", workspaceName: containerName });
       }}
+      onOpenTask={task.openTask}
       onOpenBot={selectBotFromHome}
       onOpenChanges={(reference, title) =>
         selectChangesFromHome(terminalLink(service!, reference.environmentId, reference), title)
@@ -333,6 +332,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
           : undefined
       }
     >
+      {task.page()}
       <LendingHost
         service={signedIn ? service : undefined}
         places={{

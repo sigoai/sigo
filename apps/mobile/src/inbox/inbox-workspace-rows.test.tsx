@@ -1,4 +1,8 @@
-import type { AccountNotification, WorkspaceInboxItem } from "@sigo/workspaces/contract";
+import {
+  workspaceInboxWaitingSchema,
+  type AccountNotification,
+  type WorkspaceInboxItem,
+} from "@sigo/workspaces/contract";
 import { act } from "react";
 import { createRoot } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
@@ -42,9 +46,11 @@ vi.mock("../ui/index.ts", async () => {
   };
 });
 
+import { taskWaiting } from "../workspaces/task-waiting.ts";
 import {
   WorkspaceInboxDoneRows,
   WorkspaceInboxNeedsYouCards,
+  WorkspaceWaitingRows,
   type WorkspaceInboxHandlers,
 } from "./inbox-workspace-rows.tsx";
 
@@ -75,6 +81,166 @@ function makeHandlers(): WorkspaceInboxHandlers {
     onOpenRemoved: vi.fn(),
   };
 }
+
+it("opens each waiting Task at its own comment, oldest first across Workspaces", () => {
+  const pay = { id: "pay", name: "Payments", color: "tile-1" };
+  const design = { id: "design", name: "Design", color: "tile-2" };
+  const mention = (workspace: typeof pay, key: string, since: number) => ({
+    workspace,
+    reason: "mention",
+    subject: { kind: "task", id: key, key, title: "Check invoice" },
+    commentId: `comment-${key}`,
+    actorName: "Bea",
+    via: null,
+    excerpt: "@You Please check",
+    at: since,
+    since,
+  });
+  const groups = [
+    workspaceInboxWaitingSchema.parse({
+      workspace: pay,
+      total: 2,
+      items: [mention(pay, "PAY-1", 1), mention(pay, "PAY-2", 3)],
+    }),
+    workspaceInboxWaitingSchema.parse({
+      workspace: design,
+      total: 2,
+      items: [
+        mention(design, "DES-1", 2),
+        {
+          ...mention(design, "notes", 4),
+          subject: { kind: "document", id: "notes", title: "Payment terms" },
+        },
+      ],
+    }),
+  ];
+  const onOpen = vi.fn();
+  const root = createRoot();
+  const show = () =>
+    act(() =>
+      root.render(
+        <WorkspaceWaitingRows
+          waiting={taskWaiting(groups)}
+          service={new URL("https://sigo.example")}
+          now={10 * 60_000}
+          onOpen={onOpen}
+        />,
+      ),
+    );
+  show();
+  const text = allText(root);
+  expect(text).toContain("Bea in PAY-1");
+  expect(text).toContain("Check invoice");
+  expect(text).toContain("@You Please check");
+  const buttons = root.container.queryAll((node) => node.type === "Pressable");
+  for (const button of buttons) act(() => button.props.onPress());
+  expect(onOpen.mock.calls.map(([target]) => target.commentId)).toEqual([
+    "comment-PAY-1",
+    "comment-DES-1",
+    "comment-PAY-2",
+    "comment-notes",
+  ]);
+  expect(onOpen).toHaveBeenCalledWith(
+    expect.objectContaining({
+      workspaceId: "design",
+      taskId: null,
+      documentId: "notes",
+      commentId: "comment-notes",
+      title: "Bea in Payment terms",
+    }),
+  );
+  expect(onOpen).toHaveBeenCalledWith({
+    service: "https://sigo.example",
+    workspaceId: "design",
+    taskId: "DES-1",
+    reason: "mention",
+    commentId: "comment-DES-1",
+    title: "Bea in DES-1",
+    message: "@You Please check",
+  });
+  groups.shift();
+  show();
+  expect(allText(root)).not.toContain("PAY-1");
+  act(() => root.unmount());
+});
+
+it("opens an assignment from Needs you and removes it when it stops waiting", () => {
+  const workspace = { id: "pay", name: "Payments", color: "tile-1" };
+  const group = workspaceInboxWaitingSchema.parse({
+    workspace,
+    total: 1,
+    items: [
+      {
+        workspace,
+        reason: "assignment",
+        subject: { kind: "task", id: "task", key: "PAY-1", title: "Pay suppliers" },
+        actorName: "Bea",
+        via: null,
+        commentId: null,
+        excerpt: "",
+        since: 1,
+        at: 1,
+      },
+    ],
+  });
+  const onOpen = vi.fn();
+  const root = createRoot();
+  const show = (groups: (typeof group)[]) =>
+    act(() =>
+      root.render(
+        <WorkspaceWaitingRows
+          waiting={taskWaiting(groups)}
+          onOpen={onOpen}
+          now={100_000}
+          service={new URL("https://sigo.example")}
+        />,
+      ),
+    );
+  show([group]);
+  expect(allText(root)).toContain("Bea gave you PAY-1");
+  expect(allText(root)).toContain("Pay suppliers");
+  act(() => root.container.queryAll((node) => node.type === "Pressable")[0]?.props.onPress());
+  expect(onOpen).toHaveBeenCalledWith(
+    expect.objectContaining({ taskId: "task", commentId: null, reason: "assignment" }),
+  );
+  show([]);
+  expect(allText(root)).not.toContain("PAY-1");
+  act(() => root.unmount());
+});
+
+it("identifies the Workspace and the full total when the first 50 are shown", () => {
+  const workspace = { id: "pay", name: "Payments", color: "tile-1" };
+  const group = workspaceInboxWaitingSchema.parse({
+    workspace,
+    total: 57,
+    items: Array.from({ length: 50 }, (_, i) => ({
+      workspace,
+      reason: "mention",
+      subject: { kind: "task", id: String(i), key: `PAY-${i}`, title: "Check invoice" },
+      commentId: `comment-${i}`,
+      actorName: "Bea",
+      via: null,
+      excerpt: "@You Please check",
+      at: i,
+      since: i,
+    })),
+  });
+  const root = createRoot();
+  const waiting = taskWaiting([group]);
+  act(() =>
+    root.render(
+      <WorkspaceWaitingRows
+        waiting={waiting}
+        service={new URL("https://sigo.example")}
+        now={10 * 60_000}
+        onOpen={vi.fn()}
+      />,
+    ),
+  );
+  expect(waiting.count).toBe(57);
+  expect(allText(root)).toContain("Payments: showing the oldest 50 of 57 waiting.");
+  act(() => root.unmount());
+});
 
 describe("IOSInbox Workspace items (workspaceItems=true)", () => {
   it("renders invitation (Join/Decline) and access request (role + Approve/Decline) cards", async () => {

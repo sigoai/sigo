@@ -2,14 +2,14 @@
 // generates the Rust constants and `contexts/workspaces/sync-contract/v<N>.json` from it.
 
 /**
- * Covers every Workspace sync collection, sync event, mutation input and result, and replica row
+ * Covers every Workspace sync collection, sync event, mutation input and result, exported query result, and replica row
  * shape. Raise it for a breaking change: a removed, renamed, retyped or newly required field, or
  * tighter validation. Optional fields, collections and event types that clients ignore keep it.
  */
-export const WORKSPACE_SYNC_CONTRACT_VERSION = 6;
+export const WORKSPACE_SYNC_CONTRACT_VERSION = 7;
 
 /**
  * The oldest version the Service still serves. Every version from here to the current one has a step in
- * `apps/server/src/workspace-sync-steps.ts`. It may rise once the published Desktop speaks a newer one.
+ * `apps/server/src/workspace-sync-steps.ts`. It may rise once the published Desktop and all supported Mobile builds speak a newer one.
  */
 export const WORKSPACE_SYNC_CONTRACT_OLDEST_VERSION = 4;

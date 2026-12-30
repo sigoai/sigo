@@ -116,7 +116,7 @@ describe("Account-level Workspace Inbox and notifications API", () => {
       headers: headers(other.sessionToken),
     });
     assert.equal(otherRes.status, 200);
-    assert.deepEqual(await json(otherRes), { items: [], notifications: [] });
+    assert.deepEqual(await json(otherRes), { items: [], notifications: [], waiting: [] });
 
     // Unverified account with the same email sees nothing.
     await d1
@@ -127,7 +127,7 @@ describe("Account-level Workspace Inbox and notifications API", () => {
       headers: headers(invitee.sessionToken),
     });
     assert.equal(unverifiedRes.status, 200);
-    assert.deepEqual(await json(unverifiedRes), { items: [], notifications: [] });
+    assert.deepEqual(await json(unverifiedRes), { items: [], notifications: [], waiting: [] });
 
     // Restore verification and accept from device 1 -> disappears from device 2 immediately.
     await d1
