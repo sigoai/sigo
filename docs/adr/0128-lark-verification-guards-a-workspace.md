@@ -71,14 +71,20 @@ On 2026-12-30, with one person and a custom app on Lark international that is al
 - Sign-in with PKCE through `https://accounts.larksuite.com/oauth/v3/token` works. Without `offline_access` in the request no renewal token came back.
 - `tenant_key`, `open_id` and `union_id` came back, and `open_id` was the same in two sign-ins. `enterprise_email` was empty.
 
-## To verify before building
+A second custom app, new and without any permission, on the same day and with the same person:
 
-- Whether a person who is signed in to two Lark companies in one browser can choose the account.
-- That a new app without permissions returns the same ids.
+- Sign-in worked twice, before the app was published, for its owner. Colleagues still need the app published. The only scope was `auth:user.id:read`, and no renewal token came back.
+- `open_id` was the same in both sign-ins and differed from the one of the first app. `tenant_key` and `union_id` were the same in both apps.
+- Lark asked for consent in both sign-ins. The page names the company and offers `Use another account`.
+- **App ID and App Secret can be checked without a sign-in,** by asking for a token as the app: `10014` for a wrong secret and for an unknown App ID, with different messages. Setup does this when the Owner saves.
+- **Lark does not send a person back when the callback address is not registered (`20029`) or the App ID is unknown (`20028`).** It shows the code on its own page, so setup has to explain `20029` before the Owner leaves. A new address took up to a minute to work.
+- A wrong App Secret during sign-in returns `20002` (`invalid_client`) from the token request.
+
+Not tested: a browser signed in to two Lark companies, which the owner left out, and an app that is disabled. Sign-in handles any other failure with a general message that names the app's status as something to check.
 
 ## Order of work
 
-1. Lark apps and identities in `accounts`, the callback, and sign-in on Web with a link. The checks above come first.
+1. Lark apps and identities in `accounts`, the callback, and sign-in on Web with a link.
 2. Verification state in `workspaces`, and pausing through `WorkspaceGrants`.
 3. `Workspace settings > Lark` and `Settings > Sign-in methods`, from boards drawn first.
 4. The Workspace address, and `Continue with Lark` on the sign-in page of Web, Desktop and Mobile.
