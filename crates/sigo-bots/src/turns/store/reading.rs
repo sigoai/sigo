@@ -71,9 +71,11 @@ pub(crate) fn read_part_conn(
     let Some((scope, title, archived)) = found else {
         return Ok(None);
     };
+    // The column without a value is what came with the message: an Attachment is seen in its own
+    // conversation only (ADR-0124), so another one reads neither its name nor its id.
     let mut stmt = conn.prepare(
         "SELECT i.id, i.bot_id, i.seq, i.kind, i.turn_id, i.payload_json, i.created_at,
-                i.conversation_id,
+                i.conversation_id, NULL,
                 COALESCE((SELECT t.tainted FROM bot_turns t WHERE t.id =
                     COALESCE(i.turn_id, json_extract(i.payload_json, '$.turnId'))), 0)
          FROM bot_conversation_items i
@@ -104,7 +106,7 @@ pub(crate) fn read_part_conn(
         if text.trim().is_empty() {
             continue;
         }
-        let untrusted = scope == OwnerScope::Routine || row.get(8)?;
+        let untrusted = scope == OwnerScope::Routine || row.get(9)?;
         let length = text.chars().count();
         if length > left {
             if !messages.is_empty() {

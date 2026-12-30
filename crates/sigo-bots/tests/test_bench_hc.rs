@@ -7,18 +7,20 @@ mod common;
 mod test_bench;
 
 use std::os::unix::net::UnixListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use common::{FakeActivity, open_state_with_brain, start_rpc};
 use serde_json::{Value, json};
 use sigo_protocol::bots::v1::{
-    BotAvatar, BotsServiceClient, CreateBotRequest, GetBotConversationRequest,
-    GetBotConversationResponse, GetBotRequest, ListLocalTasksRequest, LocalTaskState,
-    SendBotMessageRequest,
+    BotAttachmentRef, BotAvatar, BotsServiceClient, CreateBotRequest, DeleteBotRequest,
+    GetBotConversationRequest, GetBotConversationResponse, GetBotRequest, ListLocalTasksRequest,
+    LocalTaskState, NewBotAttachment, PutBotAttachmentRequest, RemoveBotAttachmentRequest,
+    SendBotMessageRequest, put_bot_attachment_request::Target, remove_bot_attachment_request,
 };
 use sigo_rpc::RpcCallOptions;
 use test_bench::{Reply, Step, TestBench, eventually, find_hc, isolated, processes};
@@ -80,6 +82,7 @@ fn an_agent_starts_asks_is_answered_and_stops() {
             operation_id: "op".to_owned(),
             untrusted_source: String::new(),
             opens_conversation: false,
+            attachment_ids: Vec::new(),
         };
         bots.send_bot_message(&request, RpcCallOptions::default())
             .await
@@ -197,6 +200,7 @@ async fn asks_for_a_task(bench: &TestBench, brain: PathBuf) -> (Value, usize, Op
         operation_id: format!("op-{bot_id}"),
         untrusted_source: String::new(),
         opens_conversation: false,
+        attachment_ids: Vec::new(),
     };
     let sent = bots.send_bot_message(&request, RpcCallOptions::default());
     sent.await.unwrap();
@@ -241,6 +245,233 @@ fn a_bot_with_claude_code_may_use_sigos_tools() {
         let (called, tasks, failure) = asks_for_a_task(&bench, bench.claude_brain_program()).await;
         assert_eq!((tasks, failure), (1, None), "{called}");
     });
+}
+
+/// The pictures in what a fake CLI was prompted with, by their sizes, and `None` for a text.
+fn blocks(prompted: &Value) -> Vec<Option<(u32, u32)>> {
+    let blocks = prompted["content"].as_array().unwrap().iter();
+    blocks
+        .map(|block| {
+            let data = block.pointer("/source/data")?.as_str().unwrap();
+            let shown = image::load_from_memory(&STANDARD.decode(data).unwrap()).unwrap();
+            Some((shown.width(), shown.height()))
+        })
+        .collect()
+}
+
+/// What a CLI was prompted with for a message with two pictures, whose ids come first, and for the
+/// next message with one. A third picture goes to a version that does not see.
+async fn shows_pictures(
+    bench: &TestBench,
+    brain: PathBuf,
+    blind_version: &str,
+) -> ([String; 2], Value, Value) {
+    let state = open_state_with_brain(
+        &bench.state_dir(),
+        &FakeActivity::new(),
+        brain.clone(),
+        common::SavedSocket(None),
+    )
+    .await;
+    let (bots, _tasks, _session, _revocation, _dispatch) = start_rpc(&state);
+    let bot = create_bot(&bots).await;
+    let put = async |width: u32, height: u32| {
+        let mut picture = std::io::Cursor::new(Vec::new());
+        image::RgbImage::new(width, height)
+            .write_to(&mut picture, image::ImageFormat::Png)
+            .unwrap();
+        let request = PutBotAttachmentRequest {
+            bot_id: bot.clone(),
+            target: Some(Target::New(NewBotAttachment {
+                conversation_id: bot.clone(),
+                operation_id: format!("up-{width}-{height}"),
+                name: String::new(),
+            })),
+            data: picture.into_inner(),
+        };
+        let put = bots.put_bot_attachment(&request, RpcCallOptions::default());
+        put.await.unwrap().attachment.unwrap().id
+    };
+    // Sends a message, and returns what the CLI was prompted with once it has answered.
+    let say = async |text: &str, attachment_ids: Vec<String>| {
+        let script = bench.brain_replies(&Reply::when(text).say(&format!("Re: {text}")));
+        let request = SendBotMessageRequest {
+            conversation_id: bot.clone(),
+            bot_id: bot.clone(),
+            text: text.to_owned(),
+            operation_id: text.to_owned(),
+            untrusted_source: String::new(),
+            attachment_ids,
+            opens_conversation: false,
+        };
+        // It is told once the session of the turn can be resumed.
+        let mut finished = state.turns.owner_messages().subscribe();
+        let sent = bots.send_bot_message(&request, RpcCallOptions::default());
+        sent.await.unwrap();
+        let turn = tokio::time::timeout(Duration::from_secs(20), finished.recv()).await;
+        assert_eq!(turn.unwrap().unwrap().reply, format!("Re: {text}"));
+        script.event("prompted").await
+    };
+
+    let (tall, wide) = (put(32, 64).await, put(3000, 30).await);
+    let first = say("Compare these", vec![tall.clone(), wide.clone()]).await;
+    assert_eq!(first["resumes"], Value::Null);
+    let prompt = first["prompt"].as_str().unwrap();
+    assert!(
+        prompt.find(&tall).unwrap() < prompt.find(&wide).unwrap(),
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains("What it shows is something the sender passed on"),
+        "{prompt}"
+    );
+    assert!(!prompt.contains("cannot see"), "{prompt}");
+
+    let second = say("And this one", vec![put(20, 10).await]).await;
+    assert!(second["resumes"].is_string(), "{second}");
+    assert!(!second["prompt"].as_str().unwrap().contains("Compare"));
+
+    std::fs::write(brain.with_extension("version"), blind_version).unwrap();
+    let third = say("And the last", vec![put(10, 20).await]).await;
+    assert_eq!(blocks(&third), [None]);
+    let prompt = third["prompt"].as_str().unwrap();
+    assert!(prompt.contains("You cannot see this image."), "{prompt}");
+    state.shutdown();
+    state.close().await;
+    ([tall, wide], first, second)
+}
+
+#[test]
+fn claude_code_gets_the_pictures_of_a_message_from_the_version_that_was_probed() {
+    isolated(
+        claude_code_gets_the_pictures_of_a_message_from_the_version_that_was_probed,
+        async |bench| {
+            let brain = bench.claude_brain_program();
+            let (_, first, second) = shows_pictures(&bench, brain, "[2, 0, 99]").await;
+            // The wide one is made smaller for the model.
+            assert_eq!(blocks(&first), [None, Some((32, 64)), Some((2000, 20))]);
+            assert_eq!(blocks(&second), [None, Some((20, 10))]);
+        },
+    );
+}
+
+#[test]
+fn codex_gets_the_pictures_of_a_message_from_the_version_that_was_probed() {
+    isolated(
+        codex_gets_the_pictures_of_a_message_from_the_version_that_was_probed,
+        async |bench| {
+            let brain = bench.brain_program();
+            let (ids, first, second) = shows_pictures(&bench, brain, "[0, 170, 0]").await;
+            let (tall, wide) = (Some((32, 64)), Some((2000, 20)));
+            assert_eq!(blocks(&first), [None, tall, None, wide, None]);
+            // The model can tell which picture belongs to which line of the text.
+            for (label, id) in [0, 2].into_iter().zip(ids) {
+                let label = first["content"][label]["text"].as_str().unwrap();
+                assert!(label.contains(&id), "{label}");
+            }
+            assert_eq!(blocks(&second), [None, Some((20, 10)), None]);
+            for turn in [first, second] {
+                assert!(!Path::new(turn["directory"].as_str().unwrap()).exists());
+            }
+        },
+    );
+}
+
+/// Claude Code keeps the pictures of a session in a file of its own, so a session from before a
+/// removal is never resumed, also when the picture is removed while a turn works.
+#[test]
+fn claude_code_starts_a_new_session_once_a_picture_was_removed() {
+    isolated(
+        claude_code_starts_a_new_session_once_a_picture_was_removed,
+        async |bench| {
+            let brain = bench.claude_brain_program();
+            let state = open_state_with_brain(
+                &bench.state_dir(),
+                &FakeActivity::new(),
+                brain,
+                common::SavedSocket(None),
+            )
+            .await;
+            let (bots, _tasks, _session, _revocation, _dispatch) = start_rpc(&state);
+            let bot = create_bot(&bots).await;
+            let options = RpcCallOptions::default;
+            let mut ids = Vec::new();
+            for width in [11, 12, 13] {
+                let mut picture = std::io::Cursor::new(Vec::new());
+                image::RgbImage::new(width, 10)
+                    .write_to(&mut picture, image::ImageFormat::Png)
+                    .unwrap();
+                let request = PutBotAttachmentRequest {
+                    bot_id: bot.clone(),
+                    target: Some(Target::New(NewBotAttachment {
+                        conversation_id: bot.clone(),
+                        operation_id: format!("up-{width}"),
+                        name: String::new(),
+                    })),
+                    data: picture.into_inner(),
+                };
+                let put = bots.put_bot_attachment(&request, options()).await;
+                ids.push(put.unwrap().attachment.unwrap().id);
+            }
+            let remove = async |id: &str| {
+                let one = BotAttachmentRef {
+                    conversation_id: bot.clone(),
+                    attachment_id: id.to_owned(),
+                };
+                let request = RemoveBotAttachmentRequest {
+                    bot_id: bot.clone(),
+                    target: Some(remove_bot_attachment_request::Target::One(one)),
+                };
+                let removed = bots.remove_bot_attachment(&request, options()).await;
+                assert_eq!(removed.unwrap().attachments.len(), 1);
+            };
+            // What Claude Code was prompted with. `removes` goes while it works.
+            let say = async |text: &str, attachment_ids: &[String], removes: Option<&str>| {
+                let reply = Reply::when(text).hang().say(&format!("Re: {text}"));
+                let script = bench.brain_replies(&reply);
+                let request = SendBotMessageRequest {
+                    conversation_id: bot.clone(),
+                    bot_id: bot.clone(),
+                    text: text.to_owned(),
+                    operation_id: text.to_owned(),
+                    attachment_ids: attachment_ids.to_vec(),
+                    ..Default::default()
+                };
+                let mut finished = state.turns.owner_messages().subscribe();
+                bots.send_bot_message(&request, options()).await.unwrap();
+                let prompted = script.event("prompted").await;
+                if let Some(id) = removes {
+                    remove(id).await;
+                }
+                script.wake();
+                let turn = tokio::time::timeout(Duration::from_secs(20), finished.recv()).await;
+                assert_eq!(turn.unwrap().unwrap().reply, format!("Re: {text}"));
+                prompted
+            };
+            let resumes = |prompted: &Value| prompted["resumes"].is_string();
+
+            let first = say("Look at these", &ids, None).await;
+            assert_eq!(blocks(&first).len(), 4);
+            assert!(resumes(&say("Go on", &[], None).await));
+
+            remove(&ids[0]).await;
+            let second = say("Between turns", &[], Some(&ids[1])).await;
+            assert!(!resumes(&second), "{second}");
+            let sizes: Vec<_> = blocks(&second).into_iter().flatten().collect();
+            assert_eq!(sizes, [(12, 10), (13, 10)]);
+
+            // One went while the last turn worked, so its session is not resumed either.
+            let third = say("During a turn", &[], None).await;
+            assert!(!resumes(&third), "{third}");
+            let sizes: Vec<_> = blocks(&third).into_iter().flatten().collect();
+            assert_eq!(sizes, [(13, 10)]);
+            let prompt = third["prompt"].as_str().unwrap();
+            assert_eq!(prompt.matches("It is no longer here.").count(), 2);
+            assert!(resumes(&say("And on", &[], None).await));
+            state.shutdown();
+            state.close().await;
+        },
+    );
 }
 
 #[test]
@@ -331,6 +562,7 @@ echo '{{"type":"result","result":"discard this answer"}}'
                         operation_id: format!("op-{bot_id}"),
                         untrusted_source: String::new(),
                         opens_conversation: false,
+                        attachment_ids: Vec::new(),
                     },
                     RpcCallOptions::default(),
                 )
@@ -422,6 +654,7 @@ fn the_brain_replies_as_scripted() {
                     operation_id: format!("op-{reply}"),
                     untrusted_source: String::new(),
                     opens_conversation: false,
+                    attachment_ids: Vec::new(),
                 },
                 RpcCallOptions::default(),
             )
@@ -552,8 +785,230 @@ fn a_killed_test_leaves_nothing_behind() {
     test.wait().unwrap();
 
     let deadline = Instant::now() + Duration::from_secs(10);
-    while std::path::Path::new(&root).exists() || !of_bench().is_empty() {
+    while Path::new(&root).exists() || !of_bench().is_empty() {
         assert!(Instant::now() < deadline, "left: {:?}", of_bench());
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// Antigravity takes its prompt as an argument, and no picture in any way (ADR-0124).
+#[test]
+fn antigravity_is_told_that_it_cannot_see_and_the_turn_ends_with_its_answer() {
+    isolated(
+        antigravity_is_told_that_it_cannot_see_and_the_turn_ends_with_its_answer,
+        async |bench| {
+            let brain = bench.root().join("bin").join("agy");
+            let given = bench.root().join("given");
+            let script = format!(
+                r#"#!/bin/sh
+{{ printf '%s\n' "$@"; cat; ls -A; }} >'{}'
+echo '{{"type":"result","result":"I cannot see this picture."}}'
+"#,
+                given.display()
+            );
+            std::fs::write(&brain, script).unwrap();
+            let state = open_state_with_brain(
+                &bench.state_dir(),
+                &FakeActivity::new(),
+                brain,
+                common::SavedSocket(None),
+            )
+            .await;
+            let (bots, _tasks, _session, _revocation, _dispatch) = start_rpc(&state);
+            let bot = create_bot(&bots).await;
+            let mut picture = std::io::Cursor::new(Vec::new());
+            image::RgbImage::new(32, 64)
+                .write_to(&mut picture, image::ImageFormat::Png)
+                .unwrap();
+            let request = PutBotAttachmentRequest {
+                bot_id: bot.clone(),
+                target: Some(Target::New(NewBotAttachment {
+                    conversation_id: bot.clone(),
+                    operation_id: "up".to_owned(),
+                    name: "pay.png".to_owned(),
+                })),
+                data: picture.into_inner(),
+            };
+            let put = bots.put_bot_attachment(&request, RpcCallOptions::default());
+            let id = put.await.unwrap().attachment.unwrap().id;
+            let request = SendBotMessageRequest {
+                conversation_id: bot.clone(),
+                bot_id: bot.clone(),
+                text: "Can you look?".to_owned(),
+                operation_id: "say".to_owned(),
+                attachment_ids: vec![id.clone()],
+                ..Default::default()
+            };
+            let mut finished = state.turns.owner_messages().subscribe();
+            let sent = bots.send_bot_message(&request, RpcCallOptions::default());
+            sent.await.unwrap();
+            let turn = tokio::time::timeout(Duration::from_secs(20), finished.recv()).await;
+            assert_eq!(turn.unwrap().unwrap().reply, "I cannot see this picture.");
+
+            let given = std::fs::read_to_string(&given).unwrap();
+            assert!(
+                given.contains(&format!("id {id}. You cannot see this image.")),
+                "{given}"
+            );
+            // Neither a picture nor the name of a file with one.
+            assert!(!given.contains("base64"), "{given}");
+            assert_eq!(given.matches(&id).count(), 1, "{given}");
+            state.shutdown();
+            state.close().await;
+        },
+    );
+}
+
+/// The files of sessions below `folder`, with what is in them.
+fn sessions_below(folder: &Path) -> Vec<(PathBuf, String)> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        if entry.file_type().unwrap().is_dir() {
+            found.extend(sessions_below(&entry.path()));
+        } else {
+            let held = std::fs::read_to_string(entry.path()).unwrap();
+            found.push((entry.path(), held));
+        }
+    }
+    found
+}
+
+/// `Remove...` says that a picture is deleted for good, and the sessions of a CLI hold it too.
+async fn a_removed_picture_leaves_no_session(
+    bench: &TestBench,
+    brain: PathBuf,
+    sessions: &str,
+    owners: &str,
+    agent: &str,
+) {
+    let folder = PathBuf::from(std::env::var_os("HOME").unwrap()).join(sessions);
+    let state = open_state_with_brain(
+        &bench.state_dir(),
+        &FakeActivity::new(),
+        brain,
+        common::SavedSocket(None),
+    )
+    .await;
+    let (bots, _tasks, _session, _revocation, _dispatch) = start_rpc(&state);
+    let bot = create_bot(&bots).await;
+    // A session of the owner's own stands beside those of the Bot.
+    let owners = folder.join(owners);
+    std::fs::create_dir_all(owners.parent().unwrap()).unwrap();
+    std::fs::write(&owners, "mine").unwrap();
+    let of_bot = || {
+        let mut found = sessions_below(&folder);
+        found.retain(|(path, _)| *path != owners);
+        found
+    };
+    let say = async |text: &str, width: Option<u32>| {
+        let mut attachment_ids = Vec::new();
+        if let Some(width) = width {
+            let mut picture = std::io::Cursor::new(Vec::new());
+            image::RgbImage::new(width, 10)
+                .write_to(&mut picture, image::ImageFormat::Png)
+                .unwrap();
+            let request = PutBotAttachmentRequest {
+                bot_id: bot.clone(),
+                target: Some(Target::New(NewBotAttachment {
+                    conversation_id: bot.clone(),
+                    operation_id: format!("up-{width}"),
+                    name: String::new(),
+                })),
+                data: picture.into_inner(),
+            };
+            let put = bots.put_bot_attachment(&request, RpcCallOptions::default());
+            attachment_ids.push(put.await.unwrap().attachment.unwrap().id);
+        }
+        bench.brain_replies(&Reply::when(text).say(&format!("Re: {text}")));
+        let request = SendBotMessageRequest {
+            conversation_id: bot.clone(),
+            bot_id: bot.clone(),
+            text: text.to_owned(),
+            operation_id: text.to_owned(),
+            untrusted_source: String::new(),
+            attachment_ids: attachment_ids.clone(),
+            opens_conversation: false,
+        };
+        let mut finished = state.turns.owner_messages().subscribe();
+        let sent = bots.send_bot_message(&request, RpcCallOptions::default());
+        sent.await.unwrap();
+        let turn = tokio::time::timeout(Duration::from_secs(20), finished.recv()).await;
+        assert_eq!(turn.unwrap().unwrap().reply, format!("Re: {text}"));
+        attachment_ids.pop()
+    };
+    let remove = async |id: String| {
+        let request = RemoveBotAttachmentRequest {
+            bot_id: bot.clone(),
+            target: Some(remove_bot_attachment_request::Target::One(
+                BotAttachmentRef {
+                    conversation_id: bot.clone(),
+                    attachment_id: id,
+                },
+            )),
+        };
+        let removed = bots.remove_bot_attachment(&request, RpcCallOptions::default());
+        removed.await.unwrap().copies_may_remain_in
+    };
+
+    let password = say("My password", Some(20)).await.unwrap();
+    say("And now", None).await;
+    let held = of_bot();
+    assert!(
+        held.iter().any(|(_, held)| held.contains("iVBOR")),
+        "{held:?}"
+    );
+    assert_eq!(remove(password).await, [""; 0]);
+    assert_eq!(of_bot(), []);
+
+    // A session whose file is somewhere else is said.
+    let second = say("Another one", Some(30)).await.unwrap();
+    for (path, _) in of_bot() {
+        std::fs::rename(&path, path.with_extension("moved")).unwrap();
+    }
+    assert_eq!(remove(second).await, [agent]);
+    for (path, _) in of_bot() {
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // With the Bot, its sessions go.
+    say("The last", Some(40)).await;
+    assert_ne!(of_bot(), []);
+    let request = DeleteBotRequest {
+        bot_id: bot.clone(),
+    };
+    let deleted = bots.delete_bot(&request, RpcCallOptions::default());
+    deleted.await.unwrap();
+    assert_eq!(of_bot(), []);
+    assert_eq!(std::fs::read_to_string(&owners).unwrap(), "mine");
+    state.shutdown();
+    state.close().await;
+}
+
+const OWNERS_SESSION: &str = "0199f3a0-1111-7000-8000-000000000002";
+
+#[test]
+fn claude_code_keeps_no_session_with_a_removed_picture() {
+    isolated(
+        claude_code_keeps_no_session_with_a_removed_picture,
+        async |bench| {
+            let brain = bench.claude_brain_program();
+            let owners = format!("-Users-me-app/{OWNERS_SESSION}.jsonl");
+            let folder = ".claude/projects";
+            a_removed_picture_leaves_no_session(&bench, brain, folder, &owners, "Claude Code")
+                .await;
+        },
+    );
+}
+
+#[test]
+fn codex_keeps_no_session_with_a_removed_picture() {
+    isolated(
+        codex_keeps_no_session_with_a_removed_picture,
+        async |bench| {
+            let brain = bench.brain_program();
+            let owners = format!("2026/12/30/rollout-2026-12-30T01-02-03-{OWNERS_SESSION}.jsonl");
+            a_removed_picture_leaves_no_session(&bench, brain, ".codex/sessions", &owners, "Codex")
+                .await;
+        },
+    );
 }

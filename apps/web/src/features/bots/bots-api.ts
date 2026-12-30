@@ -227,24 +227,24 @@ export function useCreateBotMutation(environmentId: string) {
 export function useBotComputer(environmentId: string) {
   const usage = useCloudUsage().data;
   const cloudEnv = usage?.environments.find((env) => env.environmentId === environmentId);
-  const avoidWake = useBotAvoidWake(
+  const { avoidWake, name } = useBotReach(
     environmentId,
     cloudEnv !== undefined && (cloudEnv.state !== "running" || Boolean(usage?.exhausted)),
   );
-  return { cloudEnv, avoidWake };
+  return { cloudEnv, avoidWake, name: cloudEnv?.name ?? name };
 }
 
-function useBotAvoidWake(environmentId: string, cloudAvoidWake: boolean) {
+function useBotReach(environmentId: string, cloudAvoidWake: boolean) {
   const workbench = useEnvironmentContext();
   const client = computerClient(workbench, environmentId);
   const topology = useEnvironmentTopology(client, workbench.host, !cloudAvoidWake);
-  return (
+  const avoidWake =
     cloudAvoidWake ||
     topology.streamDisconnected ||
     topology.status === "error" ||
     topology.status === "refused" ||
-    topology.status === "approval"
-  );
+    topology.status === "approval";
+  return { avoidWake, name: topology.projection?.directory.name };
 }
 
 export const newOperationId = () => `web_${crypto.randomUUID()}`;

@@ -48,7 +48,7 @@ export function BotChatHome({
       documents={state.documents}
       outsideConversations={state.outsideConversations}
       onOpenRoutine={onOpenRoutine}
-      outsideTarget={conv.outsideTarget}
+      outsideTarget={conv.target}
       onOpenOutside={(id) => home.leave(() => onOpenOutside(id))}
       onTryAgain={conv.retry}
       modelReadiness={state.modelReadiness}

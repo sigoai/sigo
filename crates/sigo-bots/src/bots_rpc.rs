@@ -18,7 +18,9 @@ use sigo_protocol::bots::v1::{
     GetBotRequest, GetBotResponse, LendTerminalRequest, LendTerminalResponse, ListBotsRequest,
     ListBotsResponse, ListLocalTasksRequest, ListLocalTasksResponse, LocalTaskInbox,
     MarkBotReadRequest, MarkBotReadResponse, NoPatchReason, OpenFollowUpTaskRequest,
-    OpenFollowUpTaskResponse, ReadDeliveryChangeRequest, ReadDeliveryChangeResponse,
+    OpenFollowUpTaskResponse, PutBotAttachmentRequest, PutBotAttachmentResponse,
+    ReadBotAttachmentRequest, ReadBotAttachmentResponse, ReadDeliveryChangeRequest,
+    ReadDeliveryChangeResponse, RemoveBotAttachmentRequest, RemoveBotAttachmentResponse,
     ReplyDecisionCardRequest, ReplyDecisionCardResponse, ReportAttemptRequest,
     ReportAttemptResponse, RequestDeliveryChangesRequest, RequestDeliveryChangesResponse,
     SaveBotDocumentRequest, SaveBotDocumentResponse, SendBotMessageRequest, SendBotMessageResponse,
@@ -244,6 +246,33 @@ where
     ) -> Result<SendBotMessageResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
         self.state.turns.send_message(request).await
+    }
+
+    async fn put_bot_attachment(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: PutBotAttachmentRequest,
+    ) -> Result<PutBotAttachmentResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.put_attachment(request).await
+    }
+
+    async fn read_bot_attachment(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: ReadBotAttachmentRequest,
+    ) -> Result<ReadBotAttachmentResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.read_attachment(request).await
+    }
+
+    async fn remove_bot_attachment(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: RemoveBotAttachmentRequest,
+    ) -> Result<RemoveBotAttachmentResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.remove_attachment(request).await
     }
 
     async fn stop_bot_turn(

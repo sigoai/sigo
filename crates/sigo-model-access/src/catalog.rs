@@ -1,8 +1,33 @@
 //! Canonical model provider catalog, coding plan metadata, and pure helper functions
 //! matching `contexts/model-access/src/{provider-registry,contract-readiness,contract-helpers}.ts`.
-use sigo_types::id::ModelId;
+use std::collections::HashMap;
+use std::sync::LazyLock;
 
-use sigo_types::id::CliAgentId;
+use serde::Deserialize;
+use sigo_types::id::{CliAgentId, ModelId};
+
+/// The listed models of each provider, from the file that Web and Mobile read.
+static LISTED_MODELS: LazyLock<HashMap<String, Vec<ListedModel>>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../contexts/model-access/src/listed-models.json"
+    ))
+    .unwrap_or_default()
+});
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListedModel {
+    id: String,
+    sees_images: bool,
+}
+
+/// Whether the catalog says that this model sees images. One that is not listed does not.
+pub(crate) fn listed_model_sees_images(provider: &str, model: &ModelId) -> bool {
+    LISTED_MODELS
+        .get(provider)
+        .and_then(|models| models.iter().find(|listed| listed.id == model.as_str()))
+        .is_some_and(|listed| listed.sees_images)
+}
 
 /// A coding CLI observed on the local computer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,6 +42,16 @@ pub struct DetectedCliAgent {
     pub brain_adapter_kind: String,
     pub coding_run_command: String,
     pub updated_at: i64,
+}
+
+/// The first `major.minor.patch` in what a CLI prints for `--version`.
+pub(crate) fn release_in(version: &str) -> Option<[u32; 3]> {
+    version.split_whitespace().find_map(|word| {
+        let release = word.split(['-', '+']).next()?;
+        let mut parts = release.trim_start_matches('v').split('.');
+        let mut next = || parts.next()?.parse().ok();
+        Some([next()?, next()?, next()?])
+    })
 }
 
 pub(crate) const CLI_SUBSCRIPTION_KINDS: &[&str] = &["claude-code", "codex", "antigravity"];
@@ -325,6 +360,40 @@ pub(crate) fn undiscovered_host_runtimes(now_ms: i64) -> Vec<DetectedCliAgent> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_release_is_read_from_what_each_cli_prints() {
+        for (printed, release) in [
+            ("2.1.358 (Claude Code)", Some([2, 1, 358])),
+            ("codex-cli 0.180.0", Some([0, 180, 0])),
+            ("codex-cli 0.181.0-alpha.3", Some([0, 181, 0])),
+            ("1.6.5", Some([1, 6, 5])),
+            ("2.1", None),
+            ("", None),
+        ] {
+            assert_eq!(release_in(printed), release, "{printed}");
+        }
+    }
+
+    #[test]
+    fn each_listed_model_says_whether_it_sees_images() {
+        for provider in MODEL_PROVIDERS {
+            let listed = LISTED_MODELS.get(provider.id);
+            assert_eq!(listed.is_some(), is_listed_provider(provider.id));
+            // The file is the one that the providers here belong to.
+            assert!(listed.is_none_or(|models| {
+                models
+                    .iter()
+                    .any(|model| model.id == provider.recommended_model)
+            }));
+        }
+        let sees =
+            |provider, model| listed_model_sees_images(provider, &ModelId::from_static(model));
+        assert!(sees("anthropic", "claude-sonnet-4-6"));
+        assert!(!sees("deepseek", "deepseek-chat"));
+        assert!(!sees("anthropic", "claude-unlisted"));
+        assert!(!sees("custom", "claude-sonnet-4-6"));
+    }
 
     #[test]
     fn legacy_coding_plan_model_ids_normalize_to_default() {

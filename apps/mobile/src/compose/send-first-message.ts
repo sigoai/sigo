@@ -1,7 +1,6 @@
 import type { ChatTerminal } from "@sigo/conversations/client";
-import { toByteArray } from "react-native-quick-base64";
 
-import type { PictureSource } from "../terminal-chat-pictures.tsx";
+import type { PickedPicture } from "../picture-sources.ts";
 import type { TerminalDraftStore, TerminalDraftTarget } from "../terminal-drafts.ts";
 
 /** An agent that asks something first, such as whether it may trust the folder, takes this long at most. */
@@ -41,15 +40,17 @@ export async function sendFirstMessage({
   readonly drafts: Pick<TerminalDraftStore, "get" | "set" | "clear">;
   readonly target: TerminalDraftTarget;
   readonly text: string;
-  readonly pictures: readonly PictureSource[];
+  readonly pictures: readonly PickedPicture[];
 }): Promise<void> {
   drafts.set(target, "chat", text);
   const unwatch = chat.watch(0);
   try {
     if (!(await takesMessages(chat))) return;
     const images: string[] = [];
-    for (const { base64, mediaType } of pictures) {
-      const saved = await chat.putImage(toByteArray(base64), mediaType);
+    for (const { read, mediaType } of pictures) {
+      const bytes = await read().catch(() => undefined);
+      if (!bytes) return;
+      const saved = await chat.putImage(bytes, mediaType);
       // Without its picture the message says something else: it stays in the field.
       if ("refusal" in saved) return;
       images.push(saved.path);

@@ -100,6 +100,8 @@ export interface ModelAccessOverviewResponse {
   readonly botModels?: readonly ModelSlotConfig[] | undefined;
   /** The requested Bot's Model readiness; absent when no Bot was requested. */
   readonly readiness?: ModelReadiness | undefined;
+  /** Whether the requested Bot's model sees images; absent while it has no model that can be asked. */
+  readonly botSeesImages?: boolean | undefined;
   readonly quotaWindows: readonly QuotaWindowState[];
   /** Model and Thinking choices of the coding plans on this environment; absent from older hosts. */
   readonly codingPlanChoices?: readonly CodingPlanChoices[] | undefined;
@@ -114,6 +116,7 @@ export const modelAccessOverviewResponseSchema: z.ZodType<ModelAccessOverviewRes
   botModel: modelSlotConfigSchema.optional(),
   botModels: z.array(modelSlotConfigSchema).optional(),
   readiness: modelReadinessSchema.optional(),
+  botSeesImages: z.boolean().optional(),
   quotaWindows: z.array(quotaWindowStateSchema),
 });
 

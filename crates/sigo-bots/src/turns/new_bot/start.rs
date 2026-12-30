@@ -112,6 +112,7 @@ pub(super) fn queue_now(tx: &Connection, bot: &BotId, now: i64) -> Result<(), St
             kind: store::WAKE_TURN_KIND.to_owned(),
             prompt_text: "The owner created you to start now. Begin your job from SOUL.md."
                 .to_owned(),
+            attachments: crate::MessageAttachments::default(),
             tainted: false,
             only_when_idle: false,
             now_ms: now,

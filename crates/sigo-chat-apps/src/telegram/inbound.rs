@@ -1,14 +1,20 @@
-//! Reads an update of the Bot API. What is not text of a person ends here. Whether a group message is
-//! for the Bot is decided in the core, from what the message says about it.
+//! Reads an update of the Bot API. What no person wrote or sent ends here. Whether a group message
+//! is for the Bot is decided in the core, from what the message says about it.
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::api;
+use super::{
+    album::{AlbumId, Arrived},
+    api,
+};
 use crate::{
     ids::{ChatId, MessageId, PersonId, ThreadId},
-    inbox::{Addressee, DirectMessage, GroupMessage, Incoming, Quote, Said, Topic, Words},
+    inbox::{
+        Addressee, DirectMessage, GroupMessage, Incoming, Quote, Said, SentFile, SentFileKind,
+        Topic, Words,
+    },
     platform::PairingCode,
 };
 
@@ -96,6 +102,9 @@ struct Quoted {
     message_id: i64,
     from: Option<User>,
     text: Option<String>,
+    caption: Option<String>,
+    #[serde(skip)]
+    file: Option<SentFile>,
 }
 
 impl Quoted {
@@ -105,7 +114,7 @@ impl Quoted {
 }
 
 #[derive(Deserialize)]
-struct TextMessage {
+struct Posted {
     chat: Chat,
     from: User,
     message_id: i64,
@@ -113,11 +122,21 @@ struct TextMessage {
     #[serde(default)]
     is_topic_message: bool,
     date: i64,
+    #[serde(default)]
     text: String,
+    /// The words of a message that has a picture or a file.
+    #[serde(default)]
+    caption: String,
     #[serde(default)]
     entities: Vec<Entity>,
+    #[serde(default)]
+    caption_entities: Vec<Entity>,
     #[serde(rename = "reply_to_message")]
     quoted: Option<Quoted>,
+    #[serde(skip)]
+    forwarded: bool,
+    #[serde(skip)]
+    files: Vec<SentFile>,
 }
 
 /// How long a new topic waits for a first message that does not name it, in seconds.
@@ -153,14 +172,14 @@ impl NewTopic {
     }
 
     /// The topic, when this message is the one that it waited for.
-    fn begins_with(&self, m: &TextMessage) -> Option<i64> {
+    fn begins_with(&self, m: &Posted) -> Option<i64> {
         let after = m.date.saturating_sub(self.made_at);
         let first = m.message_thread_id.is_none() && (0..=FIRST_MESSAGE_S).contains(&after);
         first.then_some(self.thread)
     }
 }
 
-impl TextMessage {
+impl Posted {
     /// The topic of a private chat that this was written in. Telegram says so only for a bot whose
     /// owner switched topics on for private chats, and never for what is written outside of one
     /// (Bot API 9.3). The first topic of a forum, with the id 1, is the chat itself.
@@ -170,14 +189,114 @@ impl TextMessage {
     }
 }
 
+impl Posted {
+    /// `None` when no person wrote it, or nothing in it can be told.
+    fn read(raw: Value) -> Option<Self> {
+        let forwarded = [
+            "forward_origin",
+            "forward_from",
+            "forward_from_chat",
+            "forward_sender_name",
+            "forward_date",
+            "is_automatic_forward",
+        ]
+        .iter()
+        .any(|key| raw.get(key).is_some());
+        let own = file(&raw);
+        let of_quoted = raw.get("reply_to_message").and_then(file);
+        let mut m: Self = serde_json::from_value(raw).ok()?;
+        m.forwarded = forwarded;
+        m.files.extend(own);
+        if let Some(quoted) = &mut m.quoted {
+            quoted.file = of_quoted;
+        }
+        let said = !m.text.trim().is_empty() || !m.files.is_empty();
+        (said && !m.from.is_bot && m.from.id > 0).then_some(m)
+    }
+
+    /// Adds the next item of the same album. People write under one of them, usually the first.
+    fn join(mut self, next: Self) -> Self {
+        if !self.caption.is_empty() && !next.caption.is_empty() {
+            self.caption.push('\n');
+        }
+        let before = self.caption.encode_utf16().count();
+        self.caption.push_str(&next.caption);
+        let entities = next.caption_entities.into_iter().map(|entity| Entity {
+            offset: entity.offset.saturating_add(before),
+            ..entity
+        });
+        self.caption_entities.extend(entities);
+        self.files.extend(next.files);
+        self
+    }
+}
+
+/// What a Bot does not take, and what the Bot reads that it was.
+const NOT_ACCEPTED: [(&str, &str); 11] = [
+    ("voice", "Voice message"),
+    ("audio", "Audio"),
+    ("video", "Video"),
+    ("video_note", "Video message"),
+    ("sticker", "Sticker"),
+    ("animation", "Animation"),
+    ("story", "Story"),
+    ("location", "Location"),
+    ("contact", "Contact"),
+    ("poll", "Poll"),
+    ("dice", "Dice"),
+];
+
+/// A message holds one at most.
+fn file(message: &Value) -> Option<SentFile> {
+    let id = message.get("message_id")?.as_i64()?;
+    let sent = |kind, content: &Value, name: Option<&str>| {
+        let key = match kind {
+            SentFileKind::NotAccepted => "",
+            _ => content["file_id"].as_str().filter(|key| !key.is_empty())?,
+        };
+        Some(SentFile {
+            kind,
+            key: key.to_owned(),
+            message: self::message(id),
+            name: content["file_name"].as_str().or(name).map(str::to_owned),
+            size: content["file_size"].as_u64(),
+        })
+    };
+    // An animation comes as a document too, so this is looked for first.
+    for (field, name) in NOT_ACCEPTED {
+        if let Some(content) = message.get(field) {
+            return sent(SentFileKind::NotAccepted, content, Some(name));
+        }
+    }
+    if let Some(sizes) = message.get("photo").and_then(Value::as_array) {
+        let largest = sizes.iter().max_by_key(|size| {
+            let side = |name: &str| size[name].as_u64().unwrap_or_default();
+            side("width").saturating_mul(side("height"))
+        });
+        return sent(SentFileKind::Image, largest?, None);
+    }
+    sent(SentFileKind::File, message.get("document")?, None)
+}
+
+/// The album that a message is an item of.
+pub(super) fn album(update: &api::Update) -> Option<AlbumId> {
+    let message = update.message.as_ref()?;
+    let chat = message.get("chat")?;
+    Some(AlbumId {
+        chat: chat["id"].as_i64()?,
+        group: message["media_group_id"].as_str()?.to_owned(),
+    })
+}
+
 /// `new_topic` is what the earlier updates of this connection left: a topic that still waits for
 /// its first message.
 pub(super) fn read(
-    update: api::Update,
+    arrived: Arrived,
     bot: i64,
     username: &str,
     new_topic: &mut Option<NewTopic>,
 ) -> Option<Update> {
+    let Arrived { update, more } = arrived;
     if let Some(raw) = update.my_chat_member {
         return membership(raw, bot).map(Box::new).map(Update::Incoming);
     }
@@ -189,29 +308,17 @@ pub(super) fn read(
         *new_topic = Some(made);
         return None;
     }
-    let forwarded = [
-        "forward_origin",
-        "forward_from",
-        "forward_from_chat",
-        "forward_sender_name",
-        "forward_date",
-        "is_automatic_forward",
-    ]
-    .iter()
-    .any(|key| raw.get(key).is_some());
-    let m: TextMessage = serde_json::from_value(raw).ok()?;
-    if m.from.is_bot || m.from.id <= 0 || m.text.trim().is_empty() {
-        return None;
-    }
-    if m.chat.is_group() {
-        group(m, forwarded, bot, username)
-            .map(Box::new)
-            .map(Update::Incoming)
+    let more = more.into_iter().filter_map(|update| update.message);
+    let m = std::iter::once(raw)
+        .chain(more)
+        .filter_map(Posted::read)
+        .reduce(Posted::join)?;
+    let incoming = if m.chat.is_group() {
+        group(m, bot, username)
     } else {
-        direct(m, forwarded, bot, new_topic)
-            .map(Box::new)
-            .map(Update::Incoming)
-    }
+        direct(m, bot, new_topic)
+    };
+    incoming.map(Box::new).map(Update::Incoming)
 }
 
 fn membership(raw: Value, bot: i64) -> Option<Incoming> {
@@ -246,12 +353,7 @@ fn upgrade(raw: &Value) -> Option<Update> {
     })
 }
 
-fn direct(
-    m: TextMessage,
-    forwarded: bool,
-    bot: i64,
-    new_topic: &mut Option<NewTopic>,
-) -> Option<Incoming> {
+fn direct(m: Posted, bot: i64, new_topic: &mut Option<NewTopic>) -> Option<Incoming> {
     // A private chat has the id of the person in it.
     if m.chat.kind != "private" || m.chat.id != m.from.id {
         return None;
@@ -266,7 +368,7 @@ fn direct(
         .text
         .strip_prefix("/start ")
         .filter(|code| {
-            !forwarded
+            !m.forwarded
                 && m.quoted.is_none()
                 && code.len() == 43
                 && URL_SAFE_NO_PAD
@@ -285,24 +387,30 @@ fn direct(
     let quoted = m
         .quoted
         .filter(|q| topic.is_none_or(|top| q.message_id != top));
+    let sent_at_ms = m.date.saturating_mul(1000);
+    // The caption stands in for the text.
+    let text = if m.text.is_empty() { m.caption } else { m.text };
+    let said = Said::from(Words {
+        text,
+        sent_at_ms,
+        forwarded: m.forwarded,
+        quote: quoted.map(|q| Quote {
+            message: message(q.message_id),
+            by_bot: q.by(bot),
+            text: q.text,
+            files: q.file.into_iter().collect(),
+        }),
+        files: m.files,
+        topic: topic.map(|top| Topic {
+            thread: ThreadId::new(top.to_string()),
+            message: message(m.message_id),
+        }),
+    });
     Some(Incoming::Direct(DirectMessage {
         sender: person(m.from.id),
         chat: chat(m.chat.id),
         pairing_code,
-        said: Said::Words(Words {
-            sent_at_ms: m.date.saturating_mul(1000),
-            quote: quoted.map(|q| Quote {
-                message: message(q.message_id),
-                by_bot: q.by(bot),
-                text: q.text,
-            }),
-            text: m.text,
-            forwarded,
-            topic: topic.map(|top| Topic {
-                thread: ThreadId::new(top.to_string()),
-                message: message(m.message_id),
-            }),
-        }),
+        said,
     }))
 }
 
@@ -337,10 +445,30 @@ fn mentions(entities: &[Entity], text: &str, bot: i64, username: &str) -> Addres
     to
 }
 
-fn group(m: TextMessage, forwarded: bool, bot: i64, username: &str) -> Option<Incoming> {
+/// The text without the mentions of this Bot. A command for it says something, and stays.
+fn without_bot(entities: &[Entity], text: &str, bot: i64, username: &str) -> String {
+    let named: Vec<_> = entities
+        .iter()
+        .filter(|entity| {
+            entity.kind != "bot_command" && names_bot(entity, text, bot, username) == Some(true)
+        })
+        .map(|entity| entity.offset..entity.offset.saturating_add(entity.length))
+        .collect();
+    let units = text.encode_utf16().enumerate();
+    let left = units.filter(|(place, _)| !named.iter().any(|name| name.contains(place)));
+    String::from_utf16_lossy(&left.map(|(_, unit)| unit).collect::<Vec<_>>())
+}
+
+fn group(m: Posted, bot: i64, username: &str) -> Option<Incoming> {
     if m.message_id <= 0 {
         return None;
     }
+    // The caption stands in for the text.
+    let (mut text, entities) = if m.text.is_empty() {
+        (m.caption, m.caption_entities)
+    } else {
+        (m.text, m.entities)
+    };
     let quoted = m
         .quoted
         .filter(|q| q.chat.id == m.chat.id && q.message_id > 0);
@@ -351,13 +479,23 @@ fn group(m: TextMessage, forwarded: bool, bot: i64, username: &str) -> Option<In
     let to = if reply.is_some() {
         Addressee::Bot
     } else {
-        mentions(&m.entities, &m.text, bot, username)
+        mentions(&entities, &text, bot, username)
     };
     // Outside a topic Telegram has no thread. The General topic is the main chat of the group, where
     // people go on talking about anything, so there the Bot follows nobody either.
     if to != Addressee::Bot && !(m.chat.is_forum && m.message_thread_id.is_some_and(|id| id != 1)) {
         return None;
     }
+    // A mention under a picture only says whom the picture is for.
+    if !m.files.is_empty()
+        && without_bot(&entities, &text, bot, username)
+            .trim()
+            .is_empty()
+    {
+        text.clear();
+    }
+    let (quoted_text, quoted_file) =
+        quoted.map_or((None, None), |q| (q.text.or(q.caption), q.file));
     let message = GroupMessage {
         chat: chat(m.chat.id),
         name: m.chat.title,
@@ -375,9 +513,11 @@ fn group(m: TextMessage, forwarded: bool, bot: i64, username: &str) -> Option<In
             m.from.first_name.unwrap_or_default(),
             m.from.last_name.unwrap_or_default()
         )),
-        text: m.text,
-        forwarded,
-        quoted: quoted.and_then(|q| q.text),
+        text,
+        forwarded: m.forwarded,
+        quoted: quoted_text,
+        files: m.files,
+        quoted_files: quoted_file.into_iter().collect(),
         sent_at_ms: m.date.saturating_mul(1000),
     };
     Some(Incoming::Group {
@@ -391,6 +531,13 @@ fn group(m: TextMessage, forwarded: bool, bot: i64, username: &str) -> Option<In
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn alone(update: api::Update) -> Arrived {
+        Arrived {
+            update,
+            more: Vec::new(),
+        }
+    }
 
     #[test]
     fn a_group_message_is_for_the_bot_when_a_person_names_it() {
@@ -414,7 +561,7 @@ mod tests {
                 message: Some(raw),
                 my_chat_member: None,
             };
-            let for_bot = match read(update, 9, "ada_bot", &mut None) {
+            let for_bot = match read(alone(update), 9, "ada_bot", &mut None) {
                 Some(Update::Incoming(incoming)) => matches!(
                     *incoming,
                     Incoming::Group {
@@ -450,7 +597,7 @@ mod tests {
                 message: Some(raw),
                 my_chat_member: None,
             };
-            match read(update, 9, "ada_bot", &mut None) {
+            match read(alone(update), 9, "ada_bot", &mut None) {
                 Some(Update::Incoming(incoming)) => match *incoming {
                     Incoming::Group { to, .. } => Some(to),
                     _ => None,

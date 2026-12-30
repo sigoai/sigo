@@ -1,6 +1,12 @@
 import { z } from "zod";
 
 import {
+  botAttachmentSchema,
+  skippedAttachmentSchema,
+  type BotAttachment,
+  type SkippedAttachment,
+} from "./attachments.ts";
+import {
   botActivityEntrySchema,
   botReplyPartSchema,
   type BotActivityEntry,
@@ -27,6 +33,8 @@ export type BotConversationItem =
       readonly source: MessageSource;
       readonly speaker?: string | undefined;
       readonly quote?: string | undefined;
+      readonly attachments?: readonly BotAttachment[] | undefined;
+      readonly skippedAttachments?: readonly SkippedAttachment[] | undefined;
       readonly steered?: boolean | undefined;
       readonly replyToCardId?: string | undefined;
       readonly replyToTitle?: string | undefined;
@@ -40,6 +48,8 @@ export type BotConversationItem =
       readonly seq: number;
       readonly turnId: string;
       readonly parts: readonly BotReplyPart[];
+      readonly attachments?: readonly BotAttachment[] | undefined;
+      readonly skippedAttachments?: readonly SkippedAttachment[] | undefined;
       readonly durationMs?: number | undefined;
       readonly createdAt: number;
     }
@@ -89,6 +99,8 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
       source: messageSourceSchema,
       speaker: z.string().min(1).optional(),
       quote: z.string().optional(),
+      attachments: z.array(botAttachmentSchema).optional(),
+      skippedAttachments: z.array(skippedAttachmentSchema).optional(),
       steered: z.boolean().optional(),
       replyToCardId: z.string().min(1).max(128).optional(),
       replyToTitle: z.string().max(200).optional(),
@@ -102,6 +114,8 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
       seq: z.number().int().positive(),
       turnId: z.string().min(1).max(128),
       parts: z.array(botReplyPartSchema),
+      attachments: z.array(botAttachmentSchema).optional(),
+      skippedAttachments: z.array(skippedAttachmentSchema).optional(),
       durationMs: z.number().int().nonnegative().optional(),
       createdAt: z.number().int(),
     }),

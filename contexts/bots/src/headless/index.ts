@@ -123,4 +123,15 @@ export {
   useBotConversationChanges,
   type BotConversationChanges,
 } from "./use-bot-conversation-changes.ts";
+export {
+  botAttachmentQueryOptions,
+  readBotAttachmentOnce,
+  copiesLeftKey,
+  useCopiesLeft,
+  useRemoveBotAttachment,
+  useBotPicture,
+  type AttachmentPlace,
+  type RemoveAttachment,
+  type ShownPicture,
+} from "./bot-attachments.ts";
 export { useNewBotProposal } from "./use-new-bot-proposal.ts";

@@ -66,6 +66,44 @@ beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
 describe("a proposed Task", () => {
+  it("names what its agent gets, whole, and why one is not there", async () => {
+    const name = `receipts-${"x".repeat(120)}.csv`;
+    const file = {
+      id: "a",
+      name,
+      mediaType: "text/csv",
+      size: 1_258_291,
+      kind: { type: "file" },
+      bytes: { state: "kept" },
+      quoted: false,
+    };
+    const gone = {
+      ...file,
+      id: "b",
+      name: "old.csv",
+      bytes: { state: "removed", reason: "by_owner" },
+    };
+    const proposal = guardrail({
+      kind: "question",
+      payload: {
+        title: "Speed up the export",
+        prompt: "Proposed Task",
+        answerableOn: "trusted_device",
+        allowFreeText: false,
+        options: [
+          { key: "start", label: "Start" },
+          { key: "decline", label: "Don't start" },
+        ],
+        proposal: { description: "In parts", checklist: ["Same totals"] },
+      },
+    });
+    const { text } = await show(proposal);
+    expect(text()).not.toContain("Files for the agent");
+    const named = await show(guardrail({ ...proposal, attachments: [file, gone] }));
+    expect(named.text()).toContain("Files for the agent");
+    expect(named.text()).toContain(`\u2068${name}\u2069 1.2 MB`);
+    expect(named.text()).toContain("\u2068old.csv\u2069 Removed by you");
+  });
   it("says who asked, leads to them, and starts only after all of it was shown", async () => {
     const onOpenOutside = vi.fn();
     const proposal = guardrail({

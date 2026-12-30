@@ -94,8 +94,9 @@ impl TurnEngine {
             self.overheard.forget(turn);
         }
         drop(admission);
-        // The files of its messages (SIGO-1475) are removed here, after their rows are gone: a
-        // crash between the two leaves files that nothing names, never a message without its file.
+        // After their rows are gone: a crash between the two leaves files that nothing names, which
+        // the next start deletes, and never a message without its file.
+        self.core.forget_deleted_conversations().await;
         let rev = self.next_revision();
         self.emit_event(
             "conversation_deleted",

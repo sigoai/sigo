@@ -1,5 +1,11 @@
 import type { LarkAccount, TelegramAccount } from "../contract.ts";
-import { LARK_READ, LARK_WHOLE_GROUP, larkPages, larkPermissionPage } from "../lark-console.ts";
+import {
+  LARK_FILES,
+  LARK_READ,
+  LARK_WHOLE_GROUP,
+  larkPages,
+  larkPermissionPage,
+} from "../lark-console.ts";
 import { nextInLark } from "./lark-setup.ts";
 
 /** The state of an account and what to do about it. */
@@ -30,6 +36,22 @@ function permissionHint(
   return account.setup?.missingPermissions?.includes(permission)
     ? { text, label: "Allow in Lark", url: larkPermissionPage(account, permission) }
     : undefined;
+}
+
+/** Said under the state of the account, what the owner meets first before the rest. */
+export function accountHints(account: LarkAccount, botName: string): readonly PermissionHint[] {
+  return [
+    permissionHint(
+      account,
+      LARK_FILES,
+      `${botName} does not get the pictures and files you send. To read them, Lark has to allow ${LARK_FILES}.`,
+    ),
+    permissionHint(
+      account,
+      LARK_READ,
+      `${botName} does not get a message that you quote, and after an interruption it may answer late what you wrote in the meantime. To read both, Lark has to allow ${LARK_READ}.`,
+    ),
+  ].filter((hint) => hint !== undefined);
 }
 
 /** Said above the groups. */
@@ -126,18 +148,8 @@ export function larkRow(
   const pages = larkPages(account);
   const version = account.setup?.version;
   switch (account.status) {
-    case "connected": {
-      const missed = permissionHint(
-        account,
-        LARK_READ,
-        `After an interruption, ${botName} may answer late what you wrote in the meantime. To read it at once, Lark has to allow ${LARK_READ}.`,
-      );
-      return {
-        status: "Connected",
-        connected: true,
-        ...(missed && { help: missed.text, label: missed.label, url: missed.url }),
-      };
-    }
+    case "connected":
+      return { status: "Connected", connected: true };
     case "connecting":
       return {
         status: "Connecting",

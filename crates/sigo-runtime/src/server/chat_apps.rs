@@ -4,18 +4,20 @@ use super::{
 };
 use crate::state_publisher::notices::one_line;
 use sigo_bots::{
-    ChatTarget, OutsideAccess, OutsideError, OutsideMessage, OutsideReply, Overheard, OwnerMessages,
+    ChatTarget, MessageAttachments, OutsideAccess, OutsideError, OutsideMessage, OutsideReply,
+    Overheard, OwnerMessages, SkippedAttachment, SkippedReason, StageAttachment,
 };
 use sigo_chat_apps::{
-    Admission, Answer, App, ChatApps, Clients, DirectReply, DirectSource, Error, FailureCause,
-    GroupAccess, GroupHost, GroupReply, GroupRequest, GroupTurn, Host, Lark, Proposal, Question,
-    QuestionKind, QuestionState, Telegram, TurnFailure, Withdrawn,
+    Admission, Answer, App, ArrivedFile, Attached, ChatApps, Clients, DirectReply, DirectSource,
+    Error, FailureCause, GroupAccess, GroupHost, GroupReply, GroupRequest, GroupTurn, Host, Lark,
+    NothingArrived, Proposal, Question, QuestionKind, QuestionState, SkipReason, Skipped, Telegram,
+    TurnFailure, Withdrawn,
 };
 use sigo_service_client::RuntimeRelay;
 use sigo_types::id::ConversationId;
 use sigo_types::{
     BoxFuture,
-    id::{BotId, DecisionCardId, OperationId, TurnId},
+    id::{AttachmentId, BotId, DecisionCardId, OperationId, TurnId},
     time::Clock,
 };
 
@@ -65,6 +67,33 @@ fn outside_error(error: OutsideError) -> Error {
         }
         OutsideError::Rejected(e) => Error::Bot(e.kind),
     }
+}
+
+fn message_attachments(attached: Attached) -> MessageAttachments {
+    MessageAttachments {
+        ids: attached.kept,
+        skipped: skipped_attachments(attached.skipped),
+    }
+}
+
+fn skipped_attachments(skipped: Vec<Skipped>) -> Vec<SkippedAttachment> {
+    skipped
+        .into_iter()
+        .map(|skipped| SkippedAttachment {
+            name: skipped.name,
+            reason: match skipped.reason {
+                SkipReason::NotAccepted => SkippedReason::NotAccepted,
+                SkipReason::TooLarge => SkippedReason::TooLarge,
+                SkipReason::TooMany => SkippedReason::TooMany,
+                SkipReason::NotPermitted { .. } | SkipReason::QuoteNotPermitted { .. } => {
+                    SkippedReason::NotPermitted
+                }
+                SkipReason::NotDownloaded => SkippedReason::NotDownloaded,
+                SkipReason::NotSaved => SkippedReason::NotSaved,
+                SkipReason::NoRoom => SkippedReason::NoRoom,
+            },
+        })
+        .collect()
 }
 
 fn group_reply(reply: OutsideReply) -> GroupReply {
@@ -268,6 +297,7 @@ impl GroupHost for Ports {
                         text: turn.text,
                         mentioned: turn.mentioned,
                         overheard: &overheard,
+                        attachments: &message_attachments(turn.attached),
                     },
                 )
                 .await
@@ -343,12 +373,62 @@ impl Host for Ports {
         Box::new(self.activity.acquire_lease())
     }
 
+    fn show_nothing_arrived<'a>(
+        &'a self,
+        message: NothingArrived<'a>,
+    ) -> BoxFuture<'a, Result<(), DomainError>> {
+        Box::pin(async move {
+            let bots = self.bots.as_ref().ok_or_else(missing_bots)?;
+            let messages = bots.turns.owner_messages();
+            messages
+                .show_nothing_arrived(
+                    message.bot,
+                    message.conversation,
+                    &message.operation,
+                    message.app.label(),
+                    message.speaker,
+                    skipped_attachments(message.skipped),
+                )
+                .await
+        })
+    }
+
     fn routine_report(
         &self,
         db: &rusqlite::Connection,
         notice: &sigo_chat_apps::RoutineNotice,
     ) -> Result<String, sigo_store::StoreError> {
         sigo_bots::TurnStore::routine_report(db, &notice.bot, &notice.conversation, &notice.turn)
+    }
+
+    fn keep<'a>(
+        &'a self,
+        bot: &'a BotId,
+        conversation: Option<&'a ConversationId>,
+        file: ArrivedFile<'a>,
+    ) -> BoxFuture<'a, Result<AttachmentId, DomainError>> {
+        Box::pin(async move {
+            let bots = self.bots.as_ref().ok_or_else(missing_bots)?;
+            let conversation = if let Some(conversation) = conversation {
+                conversation.clone()
+            } else {
+                let summaries = bots.summaries().await?;
+                let bot = summaries.into_iter().find(|summary| summary.id == *bot);
+                bot.ok_or_else(missing_bots)?.owner_conversation_id
+            };
+            let staged = StageAttachment {
+                operation: file.operation,
+                position: file.position,
+                name: file.name,
+                bytes: file.bytes,
+                quoted: file.quoted,
+            };
+            let messages = bots.turns.owner_messages();
+            let kept = messages
+                .stage_attachment(bot, &conversation, staged)
+                .await?;
+            Ok(kept.id)
+        })
     }
 
     fn send<'a>(
@@ -358,6 +438,7 @@ impl Host for Ports {
         operation: OperationId,
         text: &'a str,
         forwarded: bool,
+        attached: Attached,
         source: DirectSource<'a>,
     ) -> BoxFuture<'a, Result<TurnId, DomainError>> {
         Box::pin(async move {
@@ -379,7 +460,15 @@ impl Host for Ports {
                 (text, None)
             };
             messages
-                .send(bot.clone(), operation, app.label(), body, quote, target)
+                .send(
+                    bot.clone(),
+                    operation,
+                    app.label(),
+                    body,
+                    quote,
+                    target,
+                    message_attachments(attached),
+                )
                 .await
         })
     }
@@ -608,9 +697,54 @@ pub(super) async fn open(
     .await
 }
 
-pub(super) struct Migration(pub tokio::sync::watch::Sender<()>);
+/// Known once the chat apps are open, which is after Bots. They hold Bots, and so this.
+type OpenedChatApps = Arc<std::sync::OnceLock<sigo_chat_apps::WeakChatApps>>;
+
+struct Migration {
+    changed: tokio::sync::watch::Sender<()>,
+    chat_apps: OpenedChatApps,
+}
+
+pub(super) fn migration(
+    lifecycle: &RuntimeLifecycle,
+    chat_apps: &OpenedChatApps,
+) -> Arc<dyn sigo_bots::MigrationPort> {
+    Arc::new(Migration {
+        changed: lifecycle.accounts_changed.clone(),
+        chat_apps: Arc::clone(chat_apps),
+    })
+}
+
+/// `None` when there is no chat app that could go on.
+struct ChatsHeld(Option<sigo_chat_apps::Held>);
+
+impl sigo_bots::Held for ChatsHeld {
+    fn until_moved(self: Box<Self>) {
+        if let Some(held) = self.0 {
+            held.until_moved();
+        }
+    }
+}
 
 impl sigo_bots::MigrationPort for Migration {
+    fn hold<'a>(
+        &'a self,
+        bot: &'a BotId,
+    ) -> BoxFuture<'a, Result<Box<dyn sigo_bots::Held>, DomainError>> {
+        Box::pin(async move {
+            let held = match self
+                .chat_apps
+                .get()
+                .and_then(sigo_chat_apps::WeakChatApps::upgrade)
+            {
+                Some(chat_apps) => Some(chat_apps.hold(bot).await?),
+                None => None,
+            };
+            let held: Box<dyn sigo_bots::Held> = Box::new(ChatsHeld(held));
+            Ok(held)
+        })
+    }
+
     fn export(
         &self,
         conn: &rusqlite::Connection,
@@ -630,11 +764,10 @@ impl sigo_bots::MigrationPort for Migration {
         &self,
         conn: &rusqlite::Connection,
         bot: &BotId,
-        version: u32,
         data: Option<serde_json::Value>,
     ) -> Result<(), sigo_store::StoreError> {
         let accounts = data
-            .map(|data| sigo_chat_apps::migration::ChatAccounts::read(version, data))
+            .map(serde_json::from_value::<sigo_chat_apps::migration::ChatAccounts>)
             .transpose()
             .map_err(|_| rusqlite::Error::InvalidQuery)?;
         sigo_chat_apps::migration::import(conn, bot, accounts.as_ref())
@@ -649,6 +782,6 @@ impl sigo_bots::MigrationPort for Migration {
     }
 
     fn committed(&self) {
-        self.0.send_replace(());
+        self.changed.send_replace(());
     }
 }

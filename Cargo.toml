@@ -92,6 +92,8 @@ hex = "0.4"
 html5ever = "0.40"
 http = "1"
 js-sys = "0.3"
+# Decodes what people send a Bot: these four formats and nothing else (ADR-0124).
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 imara-diff = { version = "0.2", default-features = false }
 libc = "0.2"
 log = { version = "0.4", default-features = false }
@@ -264,6 +266,31 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# Unoptimized, one large picture takes a minute, and a Bot gives up on it after 20 seconds.
+[profile.dev.package.fdeflate]
+debug = false
+opt-level = 3
+
+[profile.dev.package.image]
+debug = false
+opt-level = 3
+
+[profile.dev.package.image-webp]
+debug = false
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+debug = false
+opt-level = 3
+
+[profile.dev.package.png]
+debug = false
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
+debug = false
+opt-level = 3
 
 [profile.release]
 opt-level = "z"

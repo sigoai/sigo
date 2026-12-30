@@ -19,7 +19,9 @@ mod sign_in;
 mod store;
 
 pub use catalog::DetectedCliAgent;
-pub use config::{ActivityLease, ActivityPort, BotExistsPort, Config, WorkbenchCall};
+pub use config::{
+    ActivityLease, ActivityPort, BotExistsPort, CliSeesImages, Config, WorkbenchCall,
+};
 pub use error::{ModelAccessError, ModelAccessHttpError, ModelTargetError};
 pub use readiness::{ModelReadiness, ModelReadinessFix};
 pub use service::{ModelAccessRpc, ModelAccessServiceState, ResolvedModelTarget};

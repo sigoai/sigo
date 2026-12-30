@@ -456,6 +456,13 @@
       "expand": "fill",
       "is_interactive": true
     },
+    "BotAttachments.dc.html": {
+      "x": 22300,
+      "y": -3600,
+      "w": 680,
+      "h": 640,
+      "title": "Component · BotAttachments the images and files of a message"
+    },
     "BotBlocks.dc.html": {
       "x": 20960,
       "y": -3600,
@@ -1452,6 +1459,7 @@
     "MainInsertFile.dc.html",
     "MainPromptJump.dc.html",
     "DeskAddMachine.dc.html",
+    "BotAttachments.dc.html",
     "BotBlocks.dc.html",
     "BotDecisionCard.dc.html",
     "DeskBotChat.dc.html",

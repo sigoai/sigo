@@ -13,6 +13,7 @@ import { AfterAnswer } from "../../../ui/patterns/chat-thread/ChatNextStep.tsx";
 import { FIXED_NOW, noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
 import { GALLERY_BOT_GUARDRAIL } from "./chat-fixtures.tsx";
+import { TARGET } from "./feature-bots-attachments.tsx";
 import { galleryBot } from "./feature-bots-fixtures.ts";
 
 const IRIS: BotSummary = galleryBot("Iris", 1, { runtime: "cloud" });
@@ -95,6 +96,18 @@ function Bottom({
     <BotChatComposer
       botName="Iris"
       top={TOP}
+      target={TARGET}
+      pictures={{
+        items: [],
+        some: false,
+        waiting: false,
+        problem: "",
+        add: noop,
+        remove: noop,
+        retry: noop,
+        send: async () => undefined,
+        sheet: null,
+      }}
       asks={asks}
       tasks={{ answer: () => undefined, outcomeOf: () => ({ state: "arrived" }) }}
       inputRef={input}

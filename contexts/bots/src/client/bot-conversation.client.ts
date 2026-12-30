@@ -327,7 +327,16 @@ export function createBotConversationStore(
   };
 }
 
-/** Later collections take precedence for overlapping sequence numbers or item IDs. */
+const removedOf = (item: BotConversationItem) =>
+  "attachments" in item
+    ? (item.attachments ?? []).filter(({ bytes }) => bytes.state === "removed").length
+    : 0;
+
+/**
+ * Later collections take precedence for overlapping sequence numbers or item IDs. Only the bytes of
+ * an Attachment change after that, and one that was removed stays so: a client that was away has
+ * the item from before, and reads that it is gone.
+ */
 export function mergeBotItems(
   earlier: readonly BotConversationItem[],
   later: readonly BotConversationItem[],
@@ -335,12 +344,14 @@ export function mergeBotItems(
   const sequences = new Set<number>();
   const ids = new Set<string>();
   const merged: BotConversationItem[] = [];
+  const known = new Map(earlier.map((item) => [item.id, item]));
   for (const collection of [later, earlier]) {
     for (const item of collection) {
       if (sequences.has(item.seq) || ids.has(item.id)) continue;
       sequences.add(item.seq);
       ids.add(item.id);
-      merged.push(item);
+      const read = known.get(item.id);
+      merged.push(read && removedOf(read) > removedOf(item) ? read : item);
     }
   }
   return merged.sort((left, right) => left.seq - right.seq);

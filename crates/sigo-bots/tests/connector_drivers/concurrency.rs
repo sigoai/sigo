@@ -73,6 +73,7 @@ async fn three_groups_leave_room_for_owner_and_waiters_start_in_order_after_resu
             "Owner",
             None,
             main,
+            sigo_bots::MessageAttachments::default(),
         )
         .await
         .unwrap();
@@ -131,6 +132,7 @@ async fn three_groups_leave_room_for_owner_and_waiters_start_in_order_after_resu
             "Paused",
             None,
             sigo_bots::ChatTarget::Main,
+            sigo_bots::MessageAttachments::default(),
         )
         .await
         .is_err()

@@ -22,6 +22,7 @@ export function BotChatOverlays({
     /** None is open. */
     readonly id: string | undefined;
     readonly offline: boolean;
+    readonly computerName: string;
     readonly now: number;
     readonly onBack: () => void;
   };
@@ -38,7 +39,7 @@ export function BotChatOverlays({
           {...page}
           key={id}
           bot={bot}
-          target={conv.outsideTarget}
+          target={conv.target}
           conversation={conv.liveConversation}
           conversations={outsideConversations}
           saved={conv.savedOutside}

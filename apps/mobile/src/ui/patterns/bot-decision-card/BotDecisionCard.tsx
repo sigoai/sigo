@@ -4,6 +4,7 @@ import {
   turnErrorWords,
   type ApprovalReview,
   type BotDecisionAnswer,
+  type BotAttachment,
   type BotDecisionCardView,
   type QuestionDecisionOption,
   type SettledLine,
@@ -90,6 +91,7 @@ function OpenDecision({
   const words = card.kind === "error" ? turnErrorWords(card.payload, botName) : undefined;
   const title = words?.title ?? card.payload.title;
   const proposal = card.kind === "question" && card.payload.proposal !== undefined;
+  const files = card.kind === "question" ? card.attachments : undefined;
   const options = card.kind === "question" ? card.payload.options : [];
   // A proposed Task has one option to start it and one not to.
   const [start, decline] = proposal ? options : [];
@@ -131,7 +133,7 @@ function OpenDecision({
             : `${cause.label}: this always comes to you.`}
         </CardText>
       )}
-      {review && <ReviewedText {...{ proposal, review, scrolls, showFullText }} />}
+      {review && <ReviewedText {...{ proposal, review, files, scrolls, showFullText }} />}
       {cause?.kind === "rule" && cause.detail && (
         <View className="mt-1">
           <CardText>{cause.detail}</CardText>
@@ -261,6 +263,7 @@ function SettledDecision({
       : undefined;
   const title = words?.title ?? card.payload.title;
   const proposal = card.kind === "question" && card.payload.proposal !== undefined;
+  const files = card.kind === "question" ? card.attachments : undefined;
   const about =
     words?.text ??
     ("prompt" in card.payload
@@ -283,7 +286,9 @@ function SettledDecision({
           <CardTitle>{title}</CardTitle>
           <DecisionOrigin origin={card.origin} onOpenOutside={onOpenOutside} />
           {about && about !== title && !proposal && <CardText>{about}</CardText>}
-          {review && <ReviewedText {...{ proposal, review, showFullText }} scrolls={false} />}
+          {review && (
+            <ReviewedText {...{ proposal, review, files, showFullText }} scrolls={false} />
+          )}
           {words?.message && <CardMessage>{words.message}</CardMessage>}
           {words?.said && <ChatQuote {...words.said} />}
           {note && (
@@ -301,16 +306,18 @@ function SettledDecision({
 function ReviewedText({
   proposal,
   review,
+  files,
   scrolls,
   showFullText,
 }: {
   readonly proposal: boolean;
   readonly review: ApprovalReview;
+  readonly files: readonly BotAttachment[] | undefined;
   readonly scrolls: boolean;
   readonly showFullText: () => void;
 }) {
   return proposal ? (
-    <TaskProposal review={review} scrolls={scrolls} onShowFullText={showFullText} />
+    <TaskProposal review={review} files={files} scrolls={scrolls} onShowFullText={showFullText} />
   ) : (
     <ApprovalText review={review} scrolls={scrolls} onShowFullText={showFullText} />
   );

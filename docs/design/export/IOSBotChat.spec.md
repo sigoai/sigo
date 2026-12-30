@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:42e7bc94371e4562`
+- Source hash: `sha256:e7133166fc5779da`
 - Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | guardrail / longText / outsideText / notSent / question / agentAsks / agentGuardrail / agentTerminal / review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / waits / failure / answered / answeredElsewhere / working / tasksMixed / tasksAway / typing / mention / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / modelError / interrupted / paused / asleep / outOfTime / noModel / signIn / limitReached / keyRejected / first / loading / loadingSlow / connecting / offline / failed / update / gone / tasks / tasksEmpty / taskDetails / task / settings / settingsFix / asks / knowledge / limits / rules / routines / routinesTrouble / routinesEmpty / model / modelProblem / fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed / freshDone / reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect / viaTelegram / proposal / newBot / newBotMade / newBotOpened / outside / outsideEmpty / outsideOffline / unread / conversations / conversationsOne / conversationsUnread / conversationsArchived / conversationsMenu / new / side / sideWaits / sideArchived / sideMenu / sideRename / sideDelete | "guardrail" |
+| `state` | enum | guardrail / longText / outsideText / notSent / question / agentAsks / agentGuardrail / agentTerminal / review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / waits / failure / answered / answeredElsewhere / working / tasksMixed / tasksAway / typing / mention / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / modelError / interrupted / paused / asleep / outOfTime / noModel / signIn / limitReached / keyRejected / first / loading / loadingSlow / connecting / offline / failed / update / gone / tasks / tasksEmpty / taskDetails / task / taskFiles / taskFilesAwaited / taskFilesGone / settings / settingsFix / asks / knowledge / limits / rules / routines / routinesTrouble / routinesEmpty / model / modelProblem / fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed / freshDone / reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect / viaTelegram / proposal / newBot / newBotMade / newBotOpened / outside / outsideEmpty / outsideOffline / picture / pictures / picturesTen / pictureOpen / pictureRemove / file / skipped / viaLark / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / awayPictures / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus / unread / conversations / conversationsOne / conversationsUnread / conversationsArchived / conversationsMenu / new / side / sideWaits / sideArchived / sideMenu / sideRename / sideDelete | "guardrail" |
 | `bot` | data | — | — |
 | `w` | data | — | — |
 | `h` | data | — | — |
@@ -50,10 +50,18 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, state=viaTelegram | android | partial | 0 |
 | platform=ios, state=longText / outsideText / agentAsks / agentGuardrail / agentTerminal / paused / asleep / outOfTime / tasksEmpty / settings / settingsFix / knowledge / limits / rules | ios | partial | 0 |
 | platform=android, state=longText / outsideText / agentAsks / agentGuardrail / agentTerminal / paused / asleep / outOfTime / tasksEmpty / settings / settingsFix / knowledge / limits / rules | android | partial | 0 |
-| platform=ios, state=task | ios | partial | 0 |
+| platform=ios, state=picture / pictures / picturesTen / pictureOpen / file / skipped / viaLark / cannotSee | ios | partial | 0 |
+| platform=ios, state=onItsWay / awayPictures | ios | not-started | 0 |
+| platform=ios, state=pictureRemove / removedByYou / removedForRoom / notMoved | ios | partial | 1 |
+| platform=ios, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus | ios | partial | 2 |
+| platform=android, state=picture / pictures / picturesTen / pictureOpen / file / skipped / viaLark / cannotSee | android | partial | 0 |
+| platform=android, state=onItsWay / awayPictures | android | not-started | 0 |
+| platform=android, state=pictureRemove / removedByYou / removedForRoom / notMoved | android | partial | 1 |
+| platform=android, state=attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus | android | partial | 2 |
+| platform=ios, state=task / taskFiles / taskFilesAwaited / taskFilesGone | ios | partial | 0 |
 | platform=ios, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / mention | ios | not-started | 0 |
 | platform=ios, state=routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed | ios | partial | 0 |
-| platform=android, state=task | android | partial | 0 |
+| platform=android, state=task / taskFiles / taskFilesAwaited / taskFilesGone | android | partial | 0 |
 | platform=android, state=tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / mention | android | not-started | 0 |
 | platform=android, state=routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed | android | partial | 0 |
 | platform=ios, state=routines / routinesTrouble / routinesEmpty | ios | partial | 0 |
@@ -280,8 +288,106 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=android, state=limits | light | `IOSBotChat/platform-android__state-limits.light.png` |
 | platform=android, state=rules | dark | `IOSBotChat/platform-android__state-rules.dark.png` |
 | platform=android, state=rules | light | `IOSBotChat/platform-android__state-rules.light.png` |
+| platform=ios, state=picture | dark | `IOSBotChat/platform-ios__state-picture.dark.png` |
+| platform=ios, state=picture | light | `IOSBotChat/platform-ios__state-picture.light.png` |
+| platform=ios, state=pictures | dark | `IOSBotChat/platform-ios__state-pictures.dark.png` |
+| platform=ios, state=pictures | light | `IOSBotChat/platform-ios__state-pictures.light.png` |
+| platform=ios, state=picturesTen | dark | `IOSBotChat/platform-ios__state-picturesTen.dark.png` |
+| platform=ios, state=picturesTen | light | `IOSBotChat/platform-ios__state-picturesTen.light.png` |
+| platform=ios, state=pictureOpen | dark | `IOSBotChat/platform-ios__state-pictureOpen.dark.png` |
+| platform=ios, state=pictureOpen | light | `IOSBotChat/platform-ios__state-pictureOpen.light.png` |
+| platform=ios, state=file | dark | `IOSBotChat/platform-ios__state-file.dark.png` |
+| platform=ios, state=file | light | `IOSBotChat/platform-ios__state-file.light.png` |
+| platform=ios, state=skipped | dark | `IOSBotChat/platform-ios__state-skipped.dark.png` |
+| platform=ios, state=skipped | light | `IOSBotChat/platform-ios__state-skipped.light.png` |
+| platform=ios, state=viaLark | dark | `IOSBotChat/platform-ios__state-viaLark.dark.png` |
+| platform=ios, state=viaLark | light | `IOSBotChat/platform-ios__state-viaLark.light.png` |
+| platform=ios, state=cannotSee | dark | `IOSBotChat/platform-ios__state-cannotSee.dark.png` |
+| platform=ios, state=cannotSee | light | `IOSBotChat/platform-ios__state-cannotSee.light.png` |
+| platform=ios, state=onItsWay | dark | `IOSBotChat/platform-ios__state-onItsWay.dark.png` |
+| platform=ios, state=onItsWay | light | `IOSBotChat/platform-ios__state-onItsWay.light.png` |
+| platform=ios, state=awayPictures | dark | `IOSBotChat/platform-ios__state-awayPictures.dark.png` |
+| platform=ios, state=awayPictures | light | `IOSBotChat/platform-ios__state-awayPictures.light.png` |
+| platform=ios, state=pictureRemove | dark | `IOSBotChat/platform-ios__state-pictureRemove.dark.png` |
+| platform=ios, state=pictureRemove | light | `IOSBotChat/platform-ios__state-pictureRemove.light.png` |
+| platform=ios, state=removedByYou | dark | `IOSBotChat/platform-ios__state-removedByYou.dark.png` |
+| platform=ios, state=removedByYou | light | `IOSBotChat/platform-ios__state-removedByYou.light.png` |
+| platform=ios, state=removedForRoom | dark | `IOSBotChat/platform-ios__state-removedForRoom.dark.png` |
+| platform=ios, state=removedForRoom | light | `IOSBotChat/platform-ios__state-removedForRoom.light.png` |
+| platform=ios, state=notMoved | dark | `IOSBotChat/platform-ios__state-notMoved.dark.png` |
+| platform=ios, state=notMoved | light | `IOSBotChat/platform-ios__state-notMoved.light.png` |
+| platform=ios, state=attached | dark | `IOSBotChat/platform-ios__state-attached.dark.png` |
+| platform=ios, state=attached | light | `IOSBotChat/platform-ios__state-attached.light.png` |
+| platform=ios, state=uploading | dark | `IOSBotChat/platform-ios__state-uploading.dark.png` |
+| platform=ios, state=uploading | light | `IOSBotChat/platform-ios__state-uploading.light.png` |
+| platform=ios, state=uploadingSent | dark | `IOSBotChat/platform-ios__state-uploadingSent.dark.png` |
+| platform=ios, state=uploadingSent | light | `IOSBotChat/platform-ios__state-uploadingSent.light.png` |
+| platform=ios, state=notAdded | dark | `IOSBotChat/platform-ios__state-notAdded.dark.png` |
+| platform=ios, state=notAdded | light | `IOSBotChat/platform-ios__state-notAdded.light.png` |
+| platform=ios, state=tooBig | dark | `IOSBotChat/platform-ios__state-tooBig.dark.png` |
+| platform=ios, state=tooBig | light | `IOSBotChat/platform-ios__state-tooBig.light.png` |
+| platform=ios, state=tooMany | dark | `IOSBotChat/platform-ios__state-tooMany.dark.png` |
+| platform=ios, state=tooMany | light | `IOSBotChat/platform-ios__state-tooMany.light.png` |
+| platform=ios, state=noSpace | dark | `IOSBotChat/platform-ios__state-noSpace.dark.png` |
+| platform=ios, state=noSpace | light | `IOSBotChat/platform-ios__state-noSpace.light.png` |
+| platform=ios, state=attachedCannotSee | dark | `IOSBotChat/platform-ios__state-attachedCannotSee.dark.png` |
+| platform=ios, state=attachedCannotSee | light | `IOSBotChat/platform-ios__state-attachedCannotSee.light.png` |
+| platform=ios, state=plus | dark | `IOSBotChat/platform-ios__state-plus.dark.png` |
+| platform=ios, state=plus | light | `IOSBotChat/platform-ios__state-plus.light.png` |
+| platform=android, state=picture | dark | `IOSBotChat/platform-android__state-picture.dark.png` |
+| platform=android, state=picture | light | `IOSBotChat/platform-android__state-picture.light.png` |
+| platform=android, state=pictures | dark | `IOSBotChat/platform-android__state-pictures.dark.png` |
+| platform=android, state=pictures | light | `IOSBotChat/platform-android__state-pictures.light.png` |
+| platform=android, state=picturesTen | dark | `IOSBotChat/platform-android__state-picturesTen.dark.png` |
+| platform=android, state=picturesTen | light | `IOSBotChat/platform-android__state-picturesTen.light.png` |
+| platform=android, state=pictureOpen | dark | `IOSBotChat/platform-android__state-pictureOpen.dark.png` |
+| platform=android, state=pictureOpen | light | `IOSBotChat/platform-android__state-pictureOpen.light.png` |
+| platform=android, state=file | dark | `IOSBotChat/platform-android__state-file.dark.png` |
+| platform=android, state=file | light | `IOSBotChat/platform-android__state-file.light.png` |
+| platform=android, state=skipped | dark | `IOSBotChat/platform-android__state-skipped.dark.png` |
+| platform=android, state=skipped | light | `IOSBotChat/platform-android__state-skipped.light.png` |
+| platform=android, state=viaLark | dark | `IOSBotChat/platform-android__state-viaLark.dark.png` |
+| platform=android, state=viaLark | light | `IOSBotChat/platform-android__state-viaLark.light.png` |
+| platform=android, state=cannotSee | dark | `IOSBotChat/platform-android__state-cannotSee.dark.png` |
+| platform=android, state=cannotSee | light | `IOSBotChat/platform-android__state-cannotSee.light.png` |
+| platform=android, state=onItsWay | dark | `IOSBotChat/platform-android__state-onItsWay.dark.png` |
+| platform=android, state=onItsWay | light | `IOSBotChat/platform-android__state-onItsWay.light.png` |
+| platform=android, state=awayPictures | dark | `IOSBotChat/platform-android__state-awayPictures.dark.png` |
+| platform=android, state=awayPictures | light | `IOSBotChat/platform-android__state-awayPictures.light.png` |
+| platform=android, state=pictureRemove | dark | `IOSBotChat/platform-android__state-pictureRemove.dark.png` |
+| platform=android, state=pictureRemove | light | `IOSBotChat/platform-android__state-pictureRemove.light.png` |
+| platform=android, state=removedByYou | dark | `IOSBotChat/platform-android__state-removedByYou.dark.png` |
+| platform=android, state=removedByYou | light | `IOSBotChat/platform-android__state-removedByYou.light.png` |
+| platform=android, state=removedForRoom | dark | `IOSBotChat/platform-android__state-removedForRoom.dark.png` |
+| platform=android, state=removedForRoom | light | `IOSBotChat/platform-android__state-removedForRoom.light.png` |
+| platform=android, state=notMoved | dark | `IOSBotChat/platform-android__state-notMoved.dark.png` |
+| platform=android, state=notMoved | light | `IOSBotChat/platform-android__state-notMoved.light.png` |
+| platform=android, state=attached | dark | `IOSBotChat/platform-android__state-attached.dark.png` |
+| platform=android, state=attached | light | `IOSBotChat/platform-android__state-attached.light.png` |
+| platform=android, state=uploading | dark | `IOSBotChat/platform-android__state-uploading.dark.png` |
+| platform=android, state=uploading | light | `IOSBotChat/platform-android__state-uploading.light.png` |
+| platform=android, state=uploadingSent | dark | `IOSBotChat/platform-android__state-uploadingSent.dark.png` |
+| platform=android, state=uploadingSent | light | `IOSBotChat/platform-android__state-uploadingSent.light.png` |
+| platform=android, state=notAdded | dark | `IOSBotChat/platform-android__state-notAdded.dark.png` |
+| platform=android, state=notAdded | light | `IOSBotChat/platform-android__state-notAdded.light.png` |
+| platform=android, state=tooBig | dark | `IOSBotChat/platform-android__state-tooBig.dark.png` |
+| platform=android, state=tooBig | light | `IOSBotChat/platform-android__state-tooBig.light.png` |
+| platform=android, state=tooMany | dark | `IOSBotChat/platform-android__state-tooMany.dark.png` |
+| platform=android, state=tooMany | light | `IOSBotChat/platform-android__state-tooMany.light.png` |
+| platform=android, state=noSpace | dark | `IOSBotChat/platform-android__state-noSpace.dark.png` |
+| platform=android, state=noSpace | light | `IOSBotChat/platform-android__state-noSpace.light.png` |
+| platform=android, state=attachedCannotSee | dark | `IOSBotChat/platform-android__state-attachedCannotSee.dark.png` |
+| platform=android, state=attachedCannotSee | light | `IOSBotChat/platform-android__state-attachedCannotSee.light.png` |
+| platform=android, state=plus | dark | `IOSBotChat/platform-android__state-plus.dark.png` |
+| platform=android, state=plus | light | `IOSBotChat/platform-android__state-plus.light.png` |
 | platform=ios, state=task | dark | `IOSBotChat/platform-ios__state-task.dark.png` |
 | platform=ios, state=task | light | `IOSBotChat/platform-ios__state-task.light.png` |
+| platform=ios, state=taskFiles | dark | `IOSBotChat/platform-ios__state-taskFiles.dark.png` |
+| platform=ios, state=taskFiles | light | `IOSBotChat/platform-ios__state-taskFiles.light.png` |
+| platform=ios, state=taskFilesAwaited | dark | `IOSBotChat/platform-ios__state-taskFilesAwaited.dark.png` |
+| platform=ios, state=taskFilesAwaited | light | `IOSBotChat/platform-ios__state-taskFilesAwaited.light.png` |
+| platform=ios, state=taskFilesGone | dark | `IOSBotChat/platform-ios__state-taskFilesGone.dark.png` |
+| platform=ios, state=taskFilesGone | light | `IOSBotChat/platform-ios__state-taskFilesGone.light.png` |
 | platform=ios, state=tasksMixed | dark | `IOSBotChat/platform-ios__state-tasksMixed.dark.png` |
 | platform=ios, state=tasksMixed | light | `IOSBotChat/platform-ios__state-tasksMixed.light.png` |
 | platform=ios, state=tasksAway | dark | `IOSBotChat/platform-ios__state-tasksAway.dark.png` |
@@ -310,6 +416,12 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=routineFailed | light | `IOSBotChat/platform-ios__state-routineFailed.light.png` |
 | platform=android, state=task | dark | `IOSBotChat/platform-android__state-task.dark.png` |
 | platform=android, state=task | light | `IOSBotChat/platform-android__state-task.light.png` |
+| platform=android, state=taskFiles | dark | `IOSBotChat/platform-android__state-taskFiles.dark.png` |
+| platform=android, state=taskFiles | light | `IOSBotChat/platform-android__state-taskFiles.light.png` |
+| platform=android, state=taskFilesAwaited | dark | `IOSBotChat/platform-android__state-taskFilesAwaited.dark.png` |
+| platform=android, state=taskFilesAwaited | light | `IOSBotChat/platform-android__state-taskFilesAwaited.light.png` |
+| platform=android, state=taskFilesGone | dark | `IOSBotChat/platform-android__state-taskFilesGone.dark.png` |
+| platform=android, state=taskFilesGone | light | `IOSBotChat/platform-android__state-taskFilesGone.light.png` |
 | platform=android, state=tasksMixed | dark | `IOSBotChat/platform-android__state-tasksMixed.dark.png` |
 | platform=android, state=tasksMixed | light | `IOSBotChat/platform-android__state-tasksMixed.light.png` |
 | platform=android, state=tasksAway | dark | `IOSBotChat/platform-android__state-tasksAway.dark.png` |
@@ -485,6 +597,7 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 
 ## Shared components
 
+- **BotAttachments** (theme={{theme}}, platform={{platform}}, bare={{ true }}, state={{m.att}}, computer={{attComputer}})
 - **BotBlocks** (theme={{theme}}, platform={{platform}}, bare={{ true }}, block={{m.block}})
 - **BotDecisionCard** (theme={{theme}}, platform={{platform}}, kind={{m.card}}, state={{m.state}}, cause={{m.cause}})
 - **BotProposalCard** (theme={{theme}}, platform={{platform}}, state=created)
@@ -494,6 +607,7 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{k}}, size=20)
 - **BotDecisionCard** (bare={{ true }}, theme={{theme}}, platform={{platform}}, kind={{asked.card}}, state={{asked.state}}, cause={{asked.cause}})
 - **BotProposalCard** (bare={{ true }}, theme={{theme}}, platform={{platform}}, state=open)
+- **BotAttachments** (theme={{theme}}, platform={{platform}}, bare={{ true }}, state={{tray}}, computer={{attComputer}})
 - **StateMark** (theme={{theme}}, platform={{platform}}, size=16, state={{r.mark}})
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who.mark}}, size=28)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who.mark}}, size=56)
@@ -515,6 +629,8 @@ Only semantic elements, control flow (if / each) and component references are ke
     - each `{{thread}}` as `m`
       - if `{{m.mine}}`
         - p “{{m.mine}}”
+      - if `{{m.att}}`
+        - component **BotAttachments**
       - if `{{m.via}}`
         - p “{{m.via}}”
       - if `{{m.iris}}`
@@ -544,6 +660,12 @@ Only semantic elements, control flow (if / each) and component references are ke
             - component **MarkIcon**
             - “{{n.name}}”
             - “{{n.line}}”
+    - if `{{adds}}`
+      - div role=“menu” aria-label=“Add”
+        - each `{{adds}}` as `a`
+          - button role=“menuitem” type=“button”
+            - svg
+            - “{{a.name}}”
     - if `{{waits}}`
       - component **TabLight**
     - if `{{crew}}`
@@ -569,7 +691,9 @@ Only semantic elements, control flow (if / each) and component references are ke
     - if `{{note}}`
       - p “{{note}}”
     - if `{{line}}`
-    - button aria-label=“Add a picture” type=“button”
+    - if `{{tray}}`
+      - component **BotAttachments**
+    - button aria-label=“Add a picture or file” type=“button”
       - svg
     - span role=“textbox” aria-label=“Message {{who.name}}” “{{draft}}”
     - if `{{stops}}`
@@ -650,6 +774,16 @@ Only semantic elements, control flow (if / each) and component references are ke
           - button type=“button” “{{i}}”
     - if `{{message.action}}`
       - button type=“button” “{{message.action}}”
+  - if `{{viewer}}`
+    - section role=“dialog” aria-label=“{{viewer.name}}” aria-modal=“true”
+      - header
+        - button aria-label=“Close” type=“button”
+          - svg
+        - h2 “{{viewer.name}}”
+        - “{{viewer.count}}”
+      - svg role=“img” aria-label=“{{viewer.name}}”
+      - button type=“button” “Save”
+      - button type=“button” “Remove…”
   - if `{{sheet}}`
     - section role=“dialog” aria-label=“{{sheet.title}}” aria-modal=“true”
       - header
@@ -676,12 +810,16 @@ Only semantic elements, control flow (if / each) and component references are ke
         - component **BotLendCard**
       - each `{{sheet.groups}}` as `g`
         - if `{{g.label}}`
-          - h3 “{{g.label}}”
+          - h3
+            - “{{g.label}}”
+            - if `{{g.aside}}` “{{g.aside}}”
         - each `{{g.rows}}` as `r`
           - button type=“button”
             - if `{{r.who}}`
               - component **MarkIcon**
             - if `{{r.d}}`
+              - svg
+            - if `{{r.file}}`
               - svg
             - if `{{r.next}}`
             - if `{{r.tick}}`
@@ -700,6 +838,8 @@ Only semantic elements, control flow (if / each) and component references are ke
             - if `{{r.menu}}`
               - svg
             - if `{{r.opens}}`
+              - svg
+            - if `{{r.saves}}`
               - svg
             - if `{{r.time}}` “{{r.time}}”
             - if `{{r.on}}`
@@ -728,8 +868,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Loading”
 - “Bots and Tasks”
+- “Add”
 - “Do not request changes”
-- “Add a picture”
+- “Add a picture or file”
 - “Message {{who.name}}”
 - “Stop”
 - “Dictate”
@@ -740,8 +881,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Navigation bar”
 - “Back”
 - “Ideas”
-- “Tasks and Settings”
 - “Close”
+- “Save”
+- “Remove…”
+- “Tasks and Settings”
 - “Name of this conversation”
 - “Needs you”
 
@@ -777,6 +920,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Refund what was captured and release the rest of the hold. The bank does both at once, so the customer sees one line on the statement.”
 - “And when two cards paid?”
 - “Then each card gets back its own share, the newest charge first.”
+- “I went through all ten. The total changes between the cart and the payment page.”
+- “I did not get the video and the trace, but the picture is enough. Safari holds the click back until the payment window is ready.”
+- “I can’t see this picture with the model I use now. Tell me what it shows, or choose another model.”
 - “Write that down as a rule for refunds.”
 - “Can we stop supporting Safari 15?”
 - “Yes. 5 of 100 customers have a Safari older than 16. I would keep the pay button working there and stop testing the rest.”
@@ -921,6 +1067,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “PR acceptance saw the pay window open twice in Safari 16”
 - “Claude Code made it work in Safari 17”
 - “PAY-41 in Payments”
+- “On its way from MacBook Pro”
+- “Removed by you”
+- “Done when”
+- “Files”
+- “Only you”
+- “Waits for receipts-december.csv”
+- “Iris gave it to Claude Code”
 - “No Tasks yet. Tell Iris what to do, and each thing it takes on shows up here.”
 - “Write to Iris”
 - “Key rejected”
@@ -971,6 +1124,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “How to talk to me”
 - “Start with what you need from me”
 - “Say when you are not sure”
+- “Remove this picture?”
+- “It is deleted from the Cloud computer for good, and Iris no longer sees it. Your message stays.”
+- “Remove”
 - “Start fresh with Iris?”
 - “Iris forgets this conversation for good, but you still see the messages, and its SOUL.md, MEMORY.md, skills and tasks stay as they are.”
 - “Starting…”
@@ -994,6 +1150,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Iris was deleted”
 - “That happened on another of your devices.”
 - “See your Bots”
+- “Nothing happens when I press”
+- “Here is what Safari recorded”
+- “The console says this too”
 - “Hide the list”
 - “Show the list, 2 more need you”
 - “Iris starts fresh with your next message.”
@@ -1014,6 +1173,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Paused”
 - “Cloud computer · offline”
 - “No connection”
+- “Photo library”
+- “M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM21 16l-5-5-8 9M9 8.400a1.600 1.600 0 1 0 0 3.200 1.600 1.600 0 1 0 0-3.200z”
+- “Take a photo”
+- “M4 8h3l2-3h6l2 3h3v11H4zM12 9.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 1 0 0-7z”
+- “Paste picture”
+- “M9 5a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V8a3 3 0 0 0-3-3zM9 5V3h6v2”
+- “Choose a file”
+- “M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5”
 - “Connecting to Cloud computer…”
 - “Tries pull requests before you see them”
 - “Codex is writing the tests”

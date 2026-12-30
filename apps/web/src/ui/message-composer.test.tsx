@@ -17,17 +17,34 @@ describe("MessageComposer", () => {
     expect(input).toHaveValue("");
   });
 
-  test("ignores blank draft; renders the attach button only when its callback is provided", () => {
-    const onSend = vi.fn();
-    const onAttach = vi.fn();
-    const { rerender } = render(<MessageComposer name="Iris" onSend={onSend} />);
-    expect(screen.queryByRole("button", { name: "Add attachment" })).toBeNull();
+  test("ignores a blank draft; an image is enough, and what waits for one stays in the field", () => {
+    const onSend = vi.fn((): "waits" => "waits");
+    const onAdd = vi.fn((files: readonly File[]) => files.length > 0);
+    const images = { tray: null, some: false, waiting: false, onAdd };
+    const field = (over = {}) => (
+      <MessageComposer name="Iris" onSend={onSend} images={{ ...images, ...over }} />
+    );
+    const { rerender } = render(field());
+    const input = screen.getByLabelText("Message Iris");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(onSend).not.toHaveBeenCalled();
+    const file = new File(["x"], "a.png", { type: "image/png" });
+    fireEvent.paste(input, { clipboardData: { files: [file] } });
+    expect(onAdd).toHaveBeenCalledExactlyOnceWith([file], false);
 
-    rerender(<MessageComposer name="Iris" onSend={onSend} onAttach={onAttach} />);
-    fireEvent.click(screen.getByRole("button", { name: "Add attachment" }));
-    expect(onAttach).toHaveBeenCalledOnce();
+    rerender(field({ some: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(onSend).toHaveBeenCalledExactlyOnceWith("");
+    fireEvent.change(input, { target: { value: "Look" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenLastCalledWith("Look");
+    expect(input).toHaveValue("Look");
+
+    rerender(field({ some: true, waiting: true }));
+    expect(input).toHaveAttribute("readonly");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(onSend).toHaveBeenCalledTimes(2);
   });
 
   test("disables input and send button when disabled", () => {

@@ -1,9 +1,10 @@
-import { isModelNotReady } from "@sigo/bots/client";
+import { isModelNotReady, messageOutcome, type MessageOutcome } from "@sigo/bots/client";
 import type {
   BotAutonomyLevel,
   BotDecisionAnswer,
   BotDecisionCardView,
   BotDocumentKind,
+  BotMessageInput,
   BotSummary,
 } from "@sigo/bots/contract";
 import type { OwnerConversation } from "@sigo/bots/headless";
@@ -49,7 +50,8 @@ interface UseBotChatHandlersOptions {
 
 export interface BotChatHandlers {
   readonly handleStop: () => void;
-  readonly handleSend: (text: string) => void;
+  /** Says itself that a message did not go in, and gives its words back. */
+  readonly handleSend: (message: BotMessageInput) => Promise<MessageOutcome>;
   /** Answers the question of the Bot with words. */
   readonly handleReplyCard: (cardId: string, text: string) => void;
   readonly handleAnswerCard: (card: BotDecisionCardView, answer: BotDecisionAnswer) => void;
@@ -102,13 +104,11 @@ export function useBotChatHandlers({
     );
   }
 
-  function handleSend(text: string) {
-    owner.send.mutate(text, {
-      onError(error) {
-        giveBack(text);
-        // The card at the bottom shows what is missing, from the readiness that the refusal streams (decision 0122).
-        if (!isModelNotReady(error)) toast.error("Not sent. Try again.");
-      },
+  function handleSend(message: BotMessageInput): Promise<MessageOutcome> {
+    return messageOutcome(owner.send.mutateAsync(message), (error) => {
+      giveBack(message.text);
+      // The card at the bottom shows what is missing, from the readiness that the refusal streams (decision 0122).
+      if (!isModelNotReady(error)) toast.error("Not sent. Try again.");
     });
   }
 

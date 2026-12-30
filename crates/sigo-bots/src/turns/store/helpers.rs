@@ -3,6 +3,7 @@
 //! crash recovery (see `docs/bot-durable-turn-state-machine.md`).
 use super::types::{DecisionCardView, ToolExecutionResult, ToolIdempotencyRecord, TurnRecord};
 use crate::approval_text::{FULL_TEXT_NOT_OPENED, approval_saw_full_text};
+use crate::attachments::{MessageAttachments, card_attachments_column, read_attachments_column};
 use crate::records::{BotConversationItem, BotSummary};
 use crate::store::{map_item_row, query_bot_by_id, sync_bot_task_counts_tx};
 use crate::turns::compaction::{CompactionMirrorRecord, ConstraintLedgerEntry};
@@ -11,8 +12,8 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::Value;
 use sigo_store::{StoreError, row_id, row_optional_id};
 use sigo_types::id::{
-    BotId, ConversationId, ConversationItemId, DecisionCardId, OperationId, ToolCallId, TurnId,
-    TurnMessageId,
+    AttachmentId, BotId, ConversationId, ConversationItemId, DecisionCardId, OperationId,
+    ToolCallId, TurnId, TurnMessageId,
 };
 use thiserror::Error;
 use uuid::Uuid;
@@ -151,9 +152,11 @@ pub(super) fn append_item_with_id_tx(
     )?;
 
     let item = conn.query_row(
-        "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
-         FROM bot_conversation_items
+        &format!(
+            "SELECT {} FROM bot_conversation_items
          WHERE conversation_id = ?1 AND seq = ?2",
+            crate::store::item_columns()
+        ),
         params![conversation.as_str(), next_seq],
         map_item_row,
     )?;
@@ -201,6 +204,29 @@ pub(crate) fn append_turn_message_tx(
             i32::from(tainted),
             created_at,
             conversation.as_str(),
+        ],
+    )?;
+    Ok(())
+}
+
+/// Writes beside the newest message of `turn` what came with it.
+pub(super) fn name_attachments_tx(
+    conn: &Connection,
+    turn_id: &TurnId,
+    named: &MessageAttachments,
+) -> Result<(), StoreError> {
+    if *named == MessageAttachments::default() {
+        return Ok(());
+    }
+    let ids: Vec<_> = named.ids.iter().map(AttachmentId::as_str).collect();
+    conn.execute(
+        "UPDATE bot_turn_messages SET attachment_ids = ?2, skipped_attachments = ?3
+         WHERE turn_id = ?1
+           AND seq = (SELECT MAX(seq) FROM bot_turn_messages WHERE turn_id = ?1)",
+        params![
+            turn_id.as_str(),
+            serde_json::json!(ids).to_string(),
+            serde_json::json!(named.skipped).to_string(),
         ],
     )?;
     Ok(())
@@ -275,10 +301,11 @@ pub(crate) fn create_or_dedupe_card_tx(
 ) -> Result<(bool, DecisionCardView), StoreError> {
     let existing = conn
         .query_row(
-            "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
-                    answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
-             FROM bot_decision_cards
+            &format!(
+                "SELECT {} FROM bot_decision_cards
              WHERE conversation_id = ?1 AND intent_hash = ?2 AND status = 'pending'",
+                card_columns()
+            ),
             params![conversation.as_str(), intent_hash],
             map_card_row,
         )
@@ -607,9 +634,10 @@ pub(crate) fn query_card_by_id(
     card_id: &DecisionCardId,
 ) -> Result<Option<DecisionCardView>, StoreError> {
     conn.query_row(
-        "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
-                answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
-         FROM bot_decision_cards WHERE id = ?1",
+        &format!(
+            "SELECT {} FROM bot_decision_cards WHERE id = ?1",
+            card_columns()
+        ),
         params![card_id.as_str()],
         map_card_row,
     )
@@ -621,11 +649,10 @@ pub(crate) fn query_bot_cards(
     conn: &Connection,
     bot_id: &BotId,
 ) -> Result<Vec<DecisionCardView>, StoreError> {
-    let mut stmt = conn.prepare(
-        "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
-            answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
-         FROM bot_decision_cards WHERE scope_id = ?1 ORDER BY created_at, json_extract(payload_json, '$.proposalOrder'), id",
-    )?;
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {} FROM bot_decision_cards WHERE scope_id = ?1 ORDER BY created_at, json_extract(payload_json, '$.proposalOrder'), id",
+        card_columns()
+    ))?;
     let rows = stmt.query_map([bot_id.as_str()], map_card_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
@@ -634,13 +661,12 @@ pub(crate) fn query_cards_by_conversation(
     conn: &Connection,
     conversation_id: &ConversationId,
 ) -> Result<Vec<DecisionCardView>, StoreError> {
-    let mut stmt = conn.prepare(
-        "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
-                answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
-         FROM bot_decision_cards
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {} FROM bot_decision_cards
          WHERE conversation_id = ?1
          ORDER BY created_at, json_extract(payload_json, '$.proposalOrder'), id",
-    )?;
+        card_columns()
+    ))?;
     let rows = stmt.query_map(params![conversation_id.as_str()], map_card_row)?;
     let mut out = Vec::new();
     for r in rows {
@@ -760,6 +786,15 @@ pub(crate) fn map_tool_row(row: &Row<'_>) -> rusqlite::Result<ToolIdempotencyRec
     })
 }
 
+/// What [`map_card_row`] reads, in a query over `bot_decision_cards`.
+pub(crate) fn card_columns() -> String {
+    format!(
+        "id, scope_id, kind, status, version, payload_json, answer_json, answered_by, stale_reason,
+         created_at, updated_at, expires_at, settled_at, conversation_id, {}",
+        card_attachments_column()
+    )
+}
+
 pub(crate) fn map_card_row(row: &Row<'_>) -> rusqlite::Result<DecisionCardView> {
     let payload_raw: String = row.get(5)?;
     let mut payload: Value = serde_json::from_str(&payload_raw).unwrap_or(Value::Null);
@@ -819,5 +854,6 @@ pub(crate) fn map_card_row(row: &Row<'_>) -> rusqlite::Result<DecisionCardView> 
         updated_at: row.get(10)?,
         expires_at: row.get(11)?,
         settled_at: row.get(12)?,
+        attachments: read_attachments_column(&row.get::<_, String>(14)?)?,
     })
 }

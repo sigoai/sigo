@@ -33,8 +33,8 @@ pub use self::terminals::{
     AttemptTerminalsPort, BotsTerminal, TerminalAssignee, TerminalCallError,
 };
 pub(crate) use self::tools::{
-    ForemanError, create_task_in, new_task, place_question, read_outside_tasks, run_tool,
-    tool_specs,
+    ForemanError, attachments, create_task_in, name_attachments_in, new_task, place_question,
+    read_outside_tasks, run_tool, tool_specs,
 };
 pub(crate) use self::wake::SupervisorWaker;
 pub use self::watcher::Patience;

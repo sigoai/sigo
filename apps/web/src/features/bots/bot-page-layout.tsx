@@ -27,6 +27,18 @@ import { useBotHomeResize, useBotPanelMotion, useShownWidth } from "./use-bot-pa
 /** Closes a Bot home that covers the conversation, before something in the conversation is shown. */
 export const RevealConversationContext = createContext<() => void>(() => undefined);
 
+/** Bot home as the page opens and closes it, whatever stands in the two cards. */
+export interface BotPageFrame {
+  readonly open: boolean;
+  /** Which of the three words is shown, or was last. */
+  readonly tab: BotHomeTab;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onOpenTab: (tab: BotHomeTab) => void;
+  /** How many conversations other than the open one were answered and not opened since. */
+  readonly notRead?: number | undefined;
+  readonly panelHost: BotPanelHost | undefined;
+}
+
 /**
  * The two cards of the Bot page (DeskBotChat board, decisions 0203 and 0225): the conversation, and Bot home beside it
  * or, while the page leaves the conversation less than 480px, over it. `Conversations`, `Tasks` and `Settings` in the
@@ -44,21 +56,13 @@ export function BotPageLayout({
   homeLabel,
   panelHost,
   children,
-}: {
+}: BotPageFrame & {
   readonly label: string;
   /** The start of the title row: what the page is about. */
   readonly title: ReactNode;
-  readonly open: boolean;
-  /** Which of the three words is shown, or was last. */
-  readonly tab: BotHomeTab;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly onOpenTab: (tab: BotHomeTab) => void;
-  /** How many conversations other than the open one were answered and not opened since. */
-  readonly notRead?: number | undefined;
   /** Bot home; `undefined` while there is no Bot to show it for. */
   readonly home: ReactNode | undefined;
   readonly homeLabel: string;
-  readonly panelHost: BotPanelHost | undefined;
   /** The conversation below the title row. */
   readonly children: ReactNode;
 }) {

@@ -3,7 +3,6 @@ import {
   formatBotRelativeTime,
   type BotConversationTranscript,
   type BotSummary,
-  outsideMessages,
   type OutsideConversation,
 } from "@sigo/bots/contract";
 import {
@@ -13,14 +12,14 @@ import {
   type OutsideWindow,
 } from "@sigo/bots/headless";
 import { useState } from "react";
-import { useStickToBottom } from "use-stick-to-bottom";
 
-import { BotAvatar, Skeleton, StatusDot } from "../../ui/index.ts";
+import { Skeleton, StatusDot } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
-import { thinScrollPointer } from "../../ui/lib/thin-scroll.ts";
 import { BotFreshStartDialog } from "./bot-fresh-start.tsx";
 import { BOT_HOME_BAR_TITLE_CLASS, BotHomeCardBar, BotHomePage } from "./bot-home-card.tsx";
 import { BOT_HOME_TITLES, type BotHomeView } from "./bot-home-view.ts";
+import type { AttachmentReach } from "./bot-message-attachments.tsx";
+import { OutsideMessages } from "./bot-outside-messages.tsx";
 import {
   BOT_SETTINGS_PILL_ACTION_CLASS,
   BOT_SETTINGS_ROW_BUTTON_CLASS,
@@ -38,6 +37,7 @@ export function OutsidePages({
   conversation,
   initial,
   offline,
+  computerName,
   saved,
   id,
   onOpen,
@@ -48,6 +48,7 @@ export function OutsidePages({
   readonly conversation: BotConversationStore;
   readonly initial: readonly OutsideConversation[] | undefined;
   readonly offline: boolean;
+  readonly computerName: string;
   readonly saved: readonly OutsideWindow[] | undefined;
   /** The conversation that is open. One that is not known here leaves the list. */
   readonly id: string | undefined;
@@ -64,6 +65,7 @@ export function OutsidePages({
         conversation={conversation}
         outside={outside}
         offline={offline}
+        computerName={computerName}
         saved={saved?.find((window) => window.id === outside.id)}
         onBack={() => onOpen({ page: "outsideList" })}
       />
@@ -146,6 +148,7 @@ export function OutsidePage({
   conversation,
   outside,
   offline,
+  computerName,
   saved,
   onBack,
 }: {
@@ -154,6 +157,7 @@ export function OutsidePage({
   readonly conversation: BotConversationStore;
   readonly outside: OutsideConversation;
   readonly offline: boolean;
+  readonly computerName: string;
   readonly saved: OutsideWindow | undefined;
   readonly onBack: () => void;
 }) {
@@ -197,9 +201,9 @@ export function OutsidePage({
       ) : (
         <OutsideConversationView
           bot={bot}
+          reach={{ target, online: !offline, computerName }}
           outside={outside}
           transcript={transcript}
-          offline={offline}
           stopping={stopping}
           notStopped={notStopped}
           onStop={stop}
@@ -224,24 +228,24 @@ export function OutsidePage({
 
 export function OutsideConversationView({
   bot,
+  reach,
   outside,
   transcript,
-  offline,
   stopping,
   notStopped,
   onStop,
   onFresh,
 }: {
-  readonly bot: Pick<BotSummary, "name" | "avatar">;
+  readonly bot: Pick<BotSummary, "id" | "name" | "avatar">;
+  readonly reach: AttachmentReach;
   readonly outside: OutsideConversation;
   readonly transcript: BotConversationTranscript;
-  readonly offline: boolean;
   readonly stopping: boolean;
   readonly notStopped: boolean;
   readonly onStop: () => void;
   readonly onFresh: () => void;
 }) {
-  const canAct = !offline && !outside.ended;
+  const canAct = reach.online && !outside.ended;
   const working = transcript.activeTurn !== null;
   const reset = transcript.items.at(-1);
   const justReset = reset?.kind === "system_notice" && reset.code === "context_reset";
@@ -250,10 +254,16 @@ export function OutsideConversationView({
       aria-label={`Conversation in ${outside.sourceLabel}`}
       className="flex min-h-0 flex-col text-fg"
     >
-      <OutsideMessages bot={bot} transcript={transcript} sourceLabel={outside.sourceLabel} />
+      <OutsideMessages
+        bot={bot}
+        conversationId={outside.id}
+        transcript={transcript}
+        sourceLabel={outside.sourceLabel}
+        reach={reach}
+      />
       <footer className="mx-2 mb-2 flex items-center gap-3 rounded-card bg-fill-faint py-2.5 pr-2.5 pl-3.5 text-body text-fg-muted">
         <div className="min-w-0 flex-1 wrap-anywhere">
-          {offline ? (
+          {!reach.online ? (
             <>
               <p className="m-0 font-semibold text-fg">Computer offline</p>
               These are the last messages on this device. Newer ones show when the computer is back.
@@ -297,85 +307,5 @@ export function OutsideConversationView({
         )}
       </footer>
     </section>
-  );
-}
-
-function OutsideMessages({
-  bot,
-  transcript,
-  sourceLabel,
-}: {
-  readonly bot: Pick<BotSummary, "name" | "avatar">;
-  readonly transcript: BotConversationTranscript;
-  readonly sourceLabel: string;
-}) {
-  const { scrollRef, contentRef } = useStickToBottom({ initial: "instant", resize: "instant" });
-  const now = useNow(true, transcript.activeTurn ? "second" : "minute");
-  return (
-    <div ref={scrollRef} {...thinScrollPointer} className="thin-scroll min-h-0 overflow-y-auto">
-      <div ref={contentRef}>
-        <p className="m-0 pr-4 pl-11 text-label wrap-anywhere text-fg-subtle">
-          <bdi>{sourceLabel}</bdi>
-        </p>
-        <ol className="m-0 flex list-none flex-col gap-4.5 px-4 pt-3.5 pb-4">
-          {outsideMessages(transcript, bot.name).map((message) => {
-            if (message.kind === "notice") {
-              return (
-                <li
-                  key={message.id}
-                  role="status"
-                  className="text-center text-label text-fg-subtle"
-                >
-                  {message.text}
-                </li>
-              );
-            }
-            return (
-              <li key={message.id} className="flex items-start gap-2.5">
-                {message.bot ? (
-                  <BotAvatar {...bot.avatar} size="xs" className="size-4.5" />
-                ) : (
-                  <span className="grid size-4.5 flex-none place-items-center overflow-hidden rounded-capsule bg-fill-regular text-caption font-semibold text-fg-muted">
-                    {Array.from(message.speaker)[0]?.toUpperCase()}
-                  </span>
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="m-0 flex items-baseline gap-2 text-body font-semibold wrap-anywhere">
-                    <bdi>{message.speaker}</bdi>
-                    {!message.working && (
-                      <time className="flex-none text-label font-normal text-fg-subtle">
-                        {formatBotRelativeTime(message.createdAt, now)}
-                      </time>
-                    )}
-                  </p>
-                  {message.activity.map((line) => (
-                    <p
-                      key={line}
-                      dir="auto"
-                      className="mt-0.5 mb-0 text-body wrap-anywhere text-fg-muted"
-                    >
-                      {line}
-                    </p>
-                  ))}
-                  {message.text && (
-                    <p
-                      dir="auto"
-                      className="mt-0.25 mb-0 text-body-lg leading-6 text-pretty wrap-anywhere whitespace-pre-wrap text-fg"
-                    >
-                      {message.text}
-                    </p>
-                  )}
-                  {message.working && (
-                    <p role="status" className="mt-0.5 mb-0 text-body text-fg-muted">
-                      {message.working} {Math.max(0, Math.floor((now - message.createdAt) / 1000))}s
-                    </p>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ol>
-      </div>
-    </div>
   );
 }

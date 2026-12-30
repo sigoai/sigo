@@ -35,6 +35,7 @@ import {
 } from "../ui/index.ts";
 import { TaskFields } from "../ui/patterns/bot-lend-card/TaskFields.tsx";
 import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
+import { LocalTaskFiles } from "./bot-file-row.tsx";
 import { HomeProblem, HomeSection, HomeText } from "./bot-home-parts.tsx";
 
 /** The conversation of the Bot, as its Tasks need it. Each of these leaves the sheet first. */
@@ -134,6 +135,11 @@ export function LocalTaskView({
       </View>
       {next}
       {page.checks.length > 0 && <Checks checks={page.checks} checked={page.checked} />}
+      {task.attachments && (
+        <HomeSection label="Files" aside="Only you">
+          <LocalTaskFiles files={task.attachments} target={target} live={!offline} botId={bot.id} />
+        </HomeSection>
+      )}
       {page.result && <Result result={page.result} offline={offline} place={place} />}
       {page.moments.length > 0 && (
         <HomeSection label="What happened">

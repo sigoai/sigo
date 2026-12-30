@@ -30,7 +30,9 @@ use sigo_types::time::{Clock, SystemClock, UnixMs};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::attachments::PicturePort;
 use crate::attempts::AttemptExecutor;
+use crate::cli_sessions::CliSessionFolders;
 use crate::foreman::{AttemptTerminalsPort, Patience};
 use crate::store::BotsStore;
 
@@ -258,17 +260,20 @@ pub trait RoutinesPort: Send + Sync + 'static {
     fn refresh_next_wake(&self) -> BoxFuture<'_, ()>;
 }
 
+/// What the Runtime keeps still while a Bot moves. It goes on at once when this is dropped.
+pub trait Held: Send + Sync {
+    /// The bundle is on its way. It goes on only if the Bot is still here after a while.
+    fn until_moved(self: Box<Self>);
+}
+
 /// Runtime-owned data that must move in the same transaction as the Bot.
 pub trait MigrationPort: Send + Sync {
+    /// Stops what brings the Bot messages from elsewhere, so that the export has all of them and
+    /// nothing is answered here that the other computer answers too.
+    fn hold<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Result<Box<dyn Held>, DomainError>>;
     fn export(&self, conn: &Connection, bot: &BotId) -> Result<Option<Value>, StoreError>;
-    /// `version` is that of the bundle, whose extension can have an earlier form.
-    fn import(
-        &self,
-        conn: &Connection,
-        bot: &BotId,
-        version: u32,
-        data: Option<Value>,
-    ) -> Result<(), StoreError>;
+    fn import(&self, conn: &Connection, bot: &BotId, data: Option<Value>)
+    -> Result<(), StoreError>;
     fn remove(&self, conn: &Connection, bot: &BotId) -> Result<(), StoreError>;
     fn committed(&self);
 }
@@ -291,8 +296,12 @@ pub struct Config {
     /// with a Bot is unavailable, and a bundle without it would lose that data.
     pub migration_blocked: Option<DomainError>,
     pub migration: Option<Arc<dyn MigrationPort>>,
-    /// The `sigo` that agents report with. `None` for the running program.
+    /// The `sigo` that agents report with, and that reads pictures. `None` for the running program.
     pub sigo_program: Option<PathBuf>,
+    /// Reads the pictures that people send. `None` for a program of its own for each one.
+    pub pictures: Option<Arc<dyn PicturePort>>,
+    /// Where Sigo deletes the session files that the turns of its Bots left. None are known without it.
+    pub cli_session_folders: CliSessionFolders,
     /// Carries out the effects of Attempts. `None` for real terminals in the local `herdr-core`.
     pub attempt_executor: Option<Arc<dyn AttemptExecutor>>,
     /// Reads and types in the terminals of Attempts. Without it a Bot does not see what they show.
@@ -335,6 +344,8 @@ impl Config {
             migration_blocked: None,
             migration: None,
             sigo_program: None,
+            pictures: None,
+            cli_session_folders: CliSessionFolders::default(),
             attempt_executor: None,
             attempt_terminals: None,
             workspace_work: None,
@@ -378,6 +389,18 @@ impl Config {
     #[must_use]
     pub fn with_sigo_program(mut self, program: PathBuf) -> Self {
         self.sigo_program = Some(program);
+        self
+    }
+
+    #[must_use]
+    pub fn with_pictures(mut self, pictures: Arc<dyn PicturePort>) -> Self {
+        self.pictures = Some(pictures);
+        self
+    }
+
+    #[must_use]
+    pub fn with_cli_session_folders(mut self, folders: CliSessionFolders) -> Self {
+        self.cli_session_folders = folders;
         self
     }
 

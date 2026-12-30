@@ -194,6 +194,18 @@ pub mod {module} {{
             writeln!(out, "        methods::{},", constant_name(method))?;
         }
     }
+    writeln!(
+        out,
+        "    ];
+    /// Methods with `requires_remote_write`. For the Runtime's, the Host daemon checks it before it
+    /// forwards a call.
+    pub const REMOTE_WRITE_METHODS: &[&str] = &["
+    )?;
+    for (method, _, options) in methods {
+        if options.requires_remote_write {
+            writeln!(out, "        methods::{},", constant_name(method))?;
+        }
+    }
     writeln!(out, "    ];\n    pub mod methods {{")?;
     for (method, path, _) in methods {
         writeln!(

@@ -355,6 +355,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
                 operation_id: operation_id.to_owned(),
                 untrusted_source: String::new(),
                 opens_conversation: false,
+                attachment_ids: Vec::new(),
             })
             .await
             .unwrap()

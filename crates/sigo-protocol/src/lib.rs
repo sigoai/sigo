@@ -226,6 +226,27 @@ const PERSON_ONLY_RUNTIME_METHODS: &[&[&str]] = &[
     tasks::v1::tasks_service::PERSON_ONLY_METHODS,
 ];
 
+/// The methods of the services in [`RUNTIME_SERVICE_NAMES`] that a device may call only while remote
+/// writes are on.
+const REMOTE_WRITE_RUNTIME_METHODS: &[&[&str]] = &[
+    bots::v1::bots_service::REMOTE_WRITE_METHODS,
+    bots::v1::bot_snapshots_service::REMOTE_WRITE_METHODS,
+    chat_apps::v1::chat_apps_service::REMOTE_WRITE_METHODS,
+    connectors::v2::connectors_service::REMOTE_WRITE_METHODS,
+    model_access::v1::model_access_service::REMOTE_WRITE_METHODS,
+    routines::v1::routines_service::REMOTE_WRITE_METHODS,
+    skills::v1::skills_service::REMOTE_WRITE_METHODS,
+    tasks::v1::tasks_service::REMOTE_WRITE_METHODS,
+];
+
+/// Returns `true` when the Host daemon must refuse `method` to a device while remote writes are off.
+/// The Runtime cannot tell: it sees only the daemon.
+pub fn is_remote_write_runtime_method(method: &str) -> bool {
+    REMOTE_WRITE_RUNTIME_METHODS
+        .iter()
+        .any(|methods| methods.contains(&method))
+}
+
 /// Returns `true` when the Host daemon must refuse `method` to an agent or a Bot. The Runtime
 /// cannot tell: it sees only the daemon.
 pub fn is_person_only_runtime_method(method: &str) -> bool {
@@ -258,19 +279,21 @@ pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminals.v1.TerminalService/Re
 /// - 9: a Bot has a chat account on each chat app, connected with that app's credential (ADR-0119).
 /// - 10: Routines share their Bot model and have no model selection of their own (ADR-0122).
 /// - 11: typed new_bot proposals and answers (decision 0241).
-pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[11];
+/// - 12: messages in Bot conversations carry Attachments (ADR-0124).
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[12];
 
 /// Live Bot conversations and sealed read snapshots (contexts/bots/src/contract/core-schemas.ts).
-/// - 7: `GetBotConversation` is the one read of a conversation of any kind. `GetBot` and the
+/// - 7: a message carries Attachments, and an Attachment is put, read and removed (ADR-0124).
+/// - 8: `GetBotConversation` is the one read of a conversation of any kind. `GetBot` and the
 ///   stream snapshot hold no items, and the snapshot names every running turn (ADR-0116).
-/// - 8: Side conversations. A message may open the conversation it names, `ListBotConversations`
+/// - 9: Side conversations. A message may open the conversation it names, `ListBotConversations`
 ///   lists the owner's conversations, the stream tells each of them apart with
 ///   `conversation_updated`, and unread is told for each conversation (ADR-0116).
-/// - 9: The owner renames, archives and deletes a Side conversation, and the stream tells of a
+/// - 10: The owner renames, archives and deletes a Side conversation, and the stream tells of a
 ///   deleted one with `conversation_deleted` (ADR-0116).
-/// - 10: `BotConversationSummary.waiting_turn` names the turn of a conversation that waits for a
+/// - 11: `BotConversationSummary.waiting_turn` names the turn of a conversation that waits for a
 ///   shared slot of its Bot, and what holds those slots (ADR-0116).
-pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 10;
+pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 11;
 
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.
 pub fn negotiate_hello(
@@ -419,7 +442,7 @@ mod tests {
     fn peers_on_an_older_protocol_are_told_to_update() {
         // Desktop up to 0.1.29 speaks Environment protocol 1 (terminal records 8), 0.1.30 speaks 2
         // (terminal records 9), 0.1.32 speaks 3 (Bots before Local Tasks, `sigo.connectors.v1`).
-        for older in 1..=10 {
+        for older in 1..=11 {
             assert_eq!(
                 negotiate_hello(&[older], &[], SUPPORTED_PROTOCOL_VERSIONS, &[]),
                 Err(codes::UPDATE_CLIENT)
@@ -429,6 +452,23 @@ mod tests {
                 Err(codes::UPDATE_DAEMON)
             );
         }
+    }
+
+    #[test]
+    fn a_device_changes_attachments_only_while_remote_writes_are_on() {
+        use bots::v1::bots_service::methods;
+        for method in [
+            methods::PUT_BOT_ATTACHMENT,
+            methods::SEND_BOT_MESSAGE,
+            methods::REMOVE_BOT_ATTACHMENT,
+        ] {
+            assert!(is_remote_write_runtime_method(method));
+            assert!(is_person_only_runtime_method(method));
+        }
+        assert!(!is_remote_write_runtime_method(
+            methods::READ_BOT_ATTACHMENT
+        ));
+        assert!(is_person_only_runtime_method(methods::READ_BOT_ATTACHMENT));
     }
 
     #[test]

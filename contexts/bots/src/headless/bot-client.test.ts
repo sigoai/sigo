@@ -522,6 +522,30 @@ test("shows the saved conversation until the computer answers, and never after",
   expect(streamed.source()).toBe("live");
 });
 
+test("offline, a message has the records of its attachments, and a picture the size of its place", async () => {
+  // As the Runtime writes it into the read snapshot.
+  const record = {
+    id: "att_1",
+    name: "error.png",
+    mediaType: "image/png",
+    size: 412_000,
+    kind: { type: "image", width: 1440, height: 900 },
+    bytes: { state: "kept" },
+    quoted: false,
+  };
+  const parsed = parseBotReadSnapshot({
+    ...snapshot,
+    items: [item(4), { ...item(5), kind: "user_message", text: "Look", attachments: [record] }],
+  });
+  const target = targetForSnapshot();
+  target.snapshots.readConversation = async () => parsed;
+  const read = await createTestQueryClient().fetchQuery(
+    botDetailQueryOptions(target, botId, true, () => false),
+  );
+  const { items } = createBotConversationStore(botId, () => read).getState().view;
+  expect(items.at(-1)).toMatchObject({ text: "Look", attachments: [record] });
+});
+
 test("keeps the unsigned webhook transcript and its decisions in their own snapshot window", async () => {
   const id = "conv_hook";
   const window = {

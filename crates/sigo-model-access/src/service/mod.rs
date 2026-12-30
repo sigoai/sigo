@@ -19,8 +19,8 @@ use tokio_util::task::TaskTracker;
 use super::catalog::{
     CLI_SUBSCRIPTION_KINDS, CODING_PLAN_DEFAULT_MODEL_ID, brain_adapter_for_cli_kind,
     coding_plan_model_id, get_coding_plan_setup, get_model_provider, get_provider_endpoint,
-    is_listed_provider, is_valid_protocol, pick_recommended_coding_cli, subscription_key_for_cli,
-    undiscovered_host_runtimes,
+    is_listed_provider, is_valid_protocol, listed_model_sees_images, pick_recommended_coding_cli,
+    release_in, subscription_key_for_cli, undiscovered_host_runtimes,
 };
 use super::choices::read_coding_plan_choices;
 use super::discovery::probe_host_runtimes;
@@ -36,7 +36,7 @@ use super::store::{
     SaveCredentialInput, StoredCredential, StoredSlotTarget, UpdateCredentialCheckInput,
     UpsertQuotaWindowInput,
 };
-use crate::config::{ActivityPort, BotExistsPort, Config, WorkbenchCall};
+use crate::config::{ActivityPort, BotExistsPort, CliSeesImages, Config, WorkbenchCall};
 use crate::error::{ModelAccessError, ModelAccessHttpError, ModelTargetError};
 
 const BASE_PROBE_INTERVAL_MS: i64 = 60_000;
@@ -62,6 +62,7 @@ pub enum ResolvedModelTarget {
         executable_path: String,
         model_id: ModelId,
         effort: Option<String>,
+        sees_images: bool,
     },
     HttpApi {
         credential_id: CredentialId,
@@ -70,7 +71,20 @@ pub enum ResolvedModelTarget {
         base_url: String,
         api_key: SecretString,
         model_id: ModelId,
+        sees_images: bool,
     },
+}
+
+impl ResolvedModelTarget {
+    /// Whether the model of the Bot sees images. Turns and clients get this one answer (ADR-0124).
+    #[must_use]
+    pub const fn sees_images(&self) -> bool {
+        match self {
+            Self::SubscriptionCli { sees_images, .. } | Self::HttpApi { sees_images, .. } => {
+                *sees_images
+            }
+        }
+    }
 }
 
 /// Model Access state shared by the Runtime and its RPC adapter.
@@ -80,6 +94,7 @@ pub struct ModelAccessServiceState {
     bots: Arc<dyn BotExistsPort>,
     activity: Arc<dyn ActivityPort>,
     clock: Arc<dyn Clock>,
+    cli_sees_images: CliSeesImages,
     tasks: TaskTracker,
     provider_base_urls: HashMap<String, String>,
     allow_loopback_custom: bool,
@@ -102,6 +117,7 @@ impl ModelAccessServiceState {
             bots,
             activity,
             clock: config.clock,
+            cli_sees_images: config.cli_sees_images,
             tasks: config.tasks,
             provider_base_urls: read_provider_base_url_overrides(),
             allow_loopback_custom: allow_loopback_custom_endpoints(),
@@ -244,6 +260,7 @@ impl ModelAccessServiceState {
                     return Err(ModelTargetError::ExecutableMissing(cli_kind));
                 }
                 Ok(ResolvedModelTarget::SubscriptionCli {
+                    sees_images: (self.cli_sees_images)(&adapter, release_in(&agent.version)),
                     adapter,
                     cli_kind,
                     executable_path: agent.executable_path.clone(),
@@ -288,7 +305,16 @@ impl ModelAccessServiceState {
                 } else {
                     "openai-completions".to_owned()
                 };
+                let sees_images = if cred.mode == "custom_https" {
+                    self.store
+                        .kept_sight(&cred.id, &brain.model_id)
+                        .await?
+                        .unwrap_or(false)
+                } else {
+                    listed_model_sees_images(&cred.provider, &brain.model_id)
+                };
                 Ok(ResolvedModelTarget::HttpApi {
+                    sees_images,
                     credential_id: cred.id,
                     provider: cred.provider,
                     protocol,
@@ -461,6 +487,7 @@ async fn find_slot_model_id_for_credential(
 mod credentials;
 mod overview;
 mod rpc;
+mod sight;
 
 pub use rpc::ModelAccessRpc;
 

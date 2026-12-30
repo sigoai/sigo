@@ -408,6 +408,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
                     operation_id: "op_before_tool_1".to_owned(),
                     untrusted_source: String::new(),
                     opens_conversation: false,
+                    attachment_ids: Vec::new(),
                 },
                 RpcCallOptions::default(),
             )
@@ -549,6 +550,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
                     operation_id: "op_after_tool_1".to_owned(),
                     untrusted_source: String::new(),
                     opens_conversation: false,
+                    attachment_ids: Vec::new(),
                 },
                 RpcCallOptions::default(),
             )
@@ -684,6 +686,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
                 operation_id: "op_tainted_park_1".to_owned(),
                 untrusted_source: "webhook:github".to_owned(),
                 opens_conversation: false,
+                attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
         )
@@ -898,6 +901,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
                 operation_id: "op_compact_tainted_1".to_owned(),
                 untrusted_source: "webhook:sentry".to_owned(),
                 opens_conversation: false,
+                attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
         )
@@ -932,6 +936,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
                     operation_id: op.to_owned(),
                     untrusted_source: String::new(),
                     opens_conversation: false,
+                    attachment_ids: Vec::new(),
                 },
                 RpcCallOptions::default(),
             )
@@ -1035,6 +1040,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
                 operation_id: "op_post_compact_write_1".to_owned(),
                 untrusted_source: String::new(),
                 opens_conversation: false,
+                attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
         )
@@ -1162,6 +1168,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
                 operation_id: "op_connector".to_owned(),
                 untrusted_source: String::new(),
                 opens_conversation: false,
+                attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
         )
@@ -1327,6 +1334,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
                 operation_id: "op_sign_in".to_owned(),
                 untrusted_source: String::new(),
                 opens_conversation: false,
+                attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
         )
@@ -1442,6 +1450,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
                 operation_id: "op_activity_1".to_owned(),
                 untrusted_source: String::new(),
                 opens_conversation: false,
+                attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
         )

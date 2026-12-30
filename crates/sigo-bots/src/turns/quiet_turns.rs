@@ -5,6 +5,7 @@ use super::{
     InsertQuietTurnInput, JUDGE_TURN_KIND, QuietTurnOutcome, TurnContextError, TurnEngine,
     WAKE_TURN_KIND, WakeTurn,
 };
+use crate::attachments::MessageAttachments;
 use sigo_types::id::{BotId, OperationId, TaskId};
 
 impl TurnEngine {
@@ -72,6 +73,7 @@ impl TurnEngine {
             operation_id: operation_id.to_owned(),
             kind: kind.to_owned(),
             prompt_text: prompt,
+            attachments: MessageAttachments::default(),
             tainted: true,
             only_when_idle: true,
             now_ms: self.core.now_ms(),

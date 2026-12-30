@@ -294,7 +294,8 @@ test("pictures go to the computer as they are picked, and leave with the message
   } as never);
   choose(0);
   await press(renderer, "Add a picture");
-  const upload = { terminal: reference, data: { 0: 255, 1: 216, 2: 255 }, mediaType: "image/jpeg" };
+  const data = new Uint8Array([255, 216, 255]);
+  const upload = { terminal: reference, data, mediaType: "image/jpeg" };
   expect(mac.calls("PutImage")).toEqual([upload, upload]);
   type(renderer, "Compare");
   await press(renderer, "Send");

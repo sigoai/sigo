@@ -6,25 +6,67 @@
 //!   and Anthropic Messages) with redirects disabled.
 use sigo_types::id::{BotId, CliSessionId, CredentialId, ModelId, ToolCallId};
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_types::secret::SecretString;
 use tokio::sync::{mpsc, watch};
+
+use crate::attachments::{Attachment, Attachments, ModelPicture, Sight, SkippedAttachment};
+use crate::cli_sessions::SessionsOfTurn;
 
 use super::adapters::mcp_bridge::McpToolExecutor;
 use super::adapters::{invoke_coding_plan_cli, is_quota_text};
 use super::http_tools::{HttpApi, StreamedCalls, message_text};
 
 /// Normalized transcript message passed to a model provider.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrainMessage {
     pub role: String,
     pub text: String,
     pub tool_name: Option<String>,
     pub tool_call_id: Option<ToolCallId>,
+    /// What came with the message, in its order.
+    pub attachments: Vec<Attachment>,
+    pub skipped_attachments: Vec<SkippedAttachment>,
+    /// It was said in an Outside conversation, where nothing is the owner's.
+    pub outside: bool,
+    /// Decided for all messages of a request at once, by `request_images::choose`.
+    pub sight: Sight,
+}
+
+impl BrainMessage {
+    pub(crate) fn new(role: &str, text: String) -> Self {
+        Self {
+            role: role.to_owned(),
+            text,
+            tool_name: None,
+            tool_call_id: None,
+            attachments: Vec::new(),
+            skipped_attachments: Vec::new(),
+            outside: false,
+            sight: Sight::Blind,
+        }
+    }
+
+    /// The text that the model reads: the words, and after them what Sigo says of each Attachment.
+    pub(crate) fn announced_text(&self) -> String {
+        crate::attachments::announce(
+            &self.text,
+            &self.attachments,
+            &self.skipped_attachments,
+            &self.sight,
+            self.outside,
+        )
+    }
+}
+
+/// A message as the model of one request gets it: the text, and after it the pictures in order.
+pub(crate) struct ShownMessage {
+    pub text: String,
+    pub pictures: Vec<ModelPicture>,
 }
 
 /// Tool schema advertised to providers and the ephemeral MCP bridge.
@@ -132,6 +174,7 @@ pub enum ResolvedBrainTarget {
         executable_path: String,
         model_id: ModelId,
         effort: Option<String>,
+        sees_images: bool,
     },
     HttpApi {
         credential_id: CredentialId,
@@ -140,12 +183,21 @@ pub enum ResolvedBrainTarget {
         base_url: String,
         api_key: SecretString,
         model_id: ModelId,
+        sees_images: bool,
     },
 }
 
 impl ResolvedBrainTarget {
-    /// ADR-0105. The resolved target has no verified installed CLI version. Until one is
-    /// available, even an adapter that declares a minimum cannot establish isolation.
+    /// As `sigo-model-access` answered it for this turn (ADR-0124).
+    pub(crate) const fn sees_images(&self) -> bool {
+        match self {
+            Self::HttpApi { sees_images, .. } | Self::SubscriptionCli { sees_images, .. } => {
+                *sees_images
+            }
+        }
+    }
+
+    /// ADR-0105. No adapter has a verified minimum version yet, so none establishes isolation.
     pub(super) fn isolated_for_outside(&self) -> bool {
         match self {
             Self::HttpApi { .. } => true,
@@ -157,7 +209,6 @@ impl ResolvedBrainTarget {
 /// Request for a single model generation step.
 #[derive(Clone)]
 pub(crate) struct ProviderInvokeRequest {
-    pub ephemeral: bool,
     pub bot_id: BotId,
     pub target: ResolvedBrainTarget,
     pub system_prompt: String,
@@ -166,6 +217,46 @@ pub(crate) struct ProviderInvokeRequest {
     pub cli_session_id: Option<CliSessionId>,
     pub mode_delta: bool,
     pub mcp_executor: Option<Arc<dyn McpToolExecutor>>,
+    pub attachments: Arc<Attachments>,
+    pub state_dir: PathBuf,
+    /// `None` when the CLI must keep no session.
+    pub sessions: Option<SessionsOfTurn>,
+}
+
+impl ProviderInvokeRequest {
+    /// A picture that cannot be loaded is announced as one that is not in the request, and the turn
+    /// goes on.
+    pub(crate) async fn shown(&self, message: &BrainMessage) -> ShownMessage {
+        let mut pictures = Vec::new();
+        let mut sight = Sight::Blind;
+        if let Sight::Sees(chosen) = &message.sight {
+            let mut seen = Vec::new();
+            for one in &message.attachments {
+                if !chosen.contains(&one.id) {
+                    continue;
+                }
+                match self.attachments.load_for_model(&self.bot_id, one).await {
+                    Ok(Some(picture)) => {
+                        pictures.push(picture);
+                        seen.push(one.id.clone());
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        tracing::warn!(%error, id = %one.id, "A model does not get a picture");
+                    }
+                }
+            }
+            sight = Sight::Sees(seen);
+        }
+        let text = crate::attachments::announce(
+            &message.text,
+            &message.attachments,
+            &message.skipped_attachments,
+            &sight,
+            message.outside,
+        );
+        ShownMessage { text, pictures }
+    }
 }
 
 /// Runs one model generation step (Coding plan CLI subprocess or direct HTTP API), streaming
@@ -254,18 +345,22 @@ async fn invoke_http_provider(
     } else {
         HttpApi::OpenAiCompletions
     };
-    let mut messages: Vec<Value> = req
-        .messages
-        .iter()
-        .map(|m| {
-            let role = if m.role == "assistant" {
-                "assistant"
-            } else {
-                "user"
-            };
-            serde_json::json!({ "role": role, "content": message_text(m) })
-        })
-        .collect();
+    let mut messages: Vec<Value> = Vec::with_capacity(req.messages.len());
+    for message in &req.messages {
+        let role = if message.role == "assistant" {
+            "assistant"
+        } else {
+            "user"
+        };
+        let shown = tokio::select! {
+            _ = cancel_rx.wait_for(|&v| v) => {
+                return ProviderStepOutcome::Aborted { partial_text: String::new() };
+            }
+            shown = req.shown(message) => shown,
+        };
+        let content = api.content(message_text(message, shown.text), &shown.pictures);
+        messages.push(serde_json::json!({ "role": role, "content": content }));
+    }
     let (url, mut body) = if is_anthropic {
         let endpoint = if trimmed_base.ends_with("/v1") {
             format!("{trimmed_base}/messages")
@@ -577,5 +672,30 @@ fn text_delta(api: HttpApi, event: &Value) -> Option<&str> {
         }
         HttpApi::AnthropicMessages => None,
         HttpApi::OpenAiCompletions => event.pointer("/choices/0/delta/content")?.as_str(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::turns::adapters::cli_sees_images;
+
+    #[test]
+    fn a_coding_plan_sees_images_from_the_version_that_was_probed() {
+        for (adapter, cli_version, sees) in [
+            ("claude-agent-sdk", Some([2, 1, 358]), true),
+            ("claude-agent-sdk", Some([2, 1, 0]), true),
+            ("claude-agent-sdk", Some([2, 0, 99]), false),
+            ("claude-agent-sdk", None, false),
+            ("codex-app-server", Some([0, 180, 0]), true),
+            ("codex-app-server", Some([0, 170, 0]), false),
+            ("codex-app-server", None, false),
+            ("antigravity-acp", Some([1, 6, 5]), false),
+        ] {
+            assert_eq!(
+                cli_sees_images(adapter, cli_version),
+                sees,
+                "{adapter} {cli_version:?}"
+            );
+        }
     }
 }

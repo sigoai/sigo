@@ -42,6 +42,7 @@ impl HeldBrain {
         });
         Self {
             model: Arc::new(HttpModelAccess {
+                sees_images: false,
                 protocol: "openai-completions",
                 base_url,
             }),
@@ -99,6 +100,7 @@ async fn say(runtime: &Runtime, bot: &str, conversation: &str, opens: bool, text
         untrusted_source: String::new(),
         conversation_id: conversation.to_owned(),
         opens_conversation: opens,
+        attachment_ids: Vec::new(),
     };
     BotsServiceClient::new(runtime.rpc.clone())
         .send_bot_message(&request, RpcCallOptions::default())

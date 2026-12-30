@@ -56,6 +56,7 @@ export {
   type LocalTask,
   type LocalTaskState,
   type MessageWaitReason,
+  type TaskAttachment,
   type OpenFollowUpTaskRequest,
   type OpenTaskDecision,
   type RequestDeliveryChangesRequest,
@@ -183,6 +184,8 @@ export {
   type ConnectorDecisionAnswer,
   type ConnectorDecisionPayload,
 } from "./contract/tasks.ts";
+export * from "./contract/attachment-view.ts";
+export * from "./contract/attachments.ts";
 export {
   BOT_CODING_PLANS,
   BOT_MODEL_READINESS_STATES,
@@ -254,6 +257,11 @@ export {
   sendBotMessageResponseSchema,
   stopBotTurnRequestSchema,
   stopBotTurnResponseSchema,
+  type BotAttachmentData,
+  type BotMessageInput,
+  type PutBotAttachmentRequest,
+  type ReadBotAttachmentRequest,
+  type RemoveBotAttachmentRequest,
   type StopBotTurnRequest,
   type StopBotTurnResponse,
   truncatePreview,

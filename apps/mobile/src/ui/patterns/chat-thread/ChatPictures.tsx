@@ -8,8 +8,8 @@ import { Icon } from "../../primitives/icon/Icon.tsx";
 export interface ChatPicture {
   readonly id: string;
   readonly uri: string;
-  /** Where it is saved on the computer, once it is there. */
-  readonly path?: string | undefined;
+  /** What the upload returned, for the message that takes it. */
+  readonly savedAs?: string | undefined;
   readonly failed?: boolean | undefined;
 }
 
@@ -30,9 +30,9 @@ export function ChatPictures({
       keyboardShouldPersistTaps="always"
       contentContainerClassName="gap-[8px] px-[14px] pb-[2px] pt-[10px]"
     >
-      {pictures.map(({ id, uri, path, failed }, index) => {
+      {pictures.map(({ id, uri, savedAs, failed }, index) => {
         const name = `Picture ${index + 1}`;
-        const state = failed ? ", not sent" : path === undefined ? ", being sent" : "";
+        const state = failed ? ", not sent" : savedAs === undefined ? ", being sent" : "";
         return (
           <View key={id} className="h-[72px] w-[72px]">
             <Image

@@ -143,6 +143,12 @@ impl From<domain::BotConversationItem> for wire::BotConversationItem {
             parts: value.parts.into_iter().map(Into::into).collect(),
             created_at: value.created_at,
             payload_json: value.payload_json,
+            attachments: value.attachments.into_iter().map(Into::into).collect(),
+            skipped_attachments: value
+                .skipped_attachments
+                .into_iter()
+                .map(Into::into)
+                .collect(),
         }
     }
 }

@@ -91,6 +91,7 @@ impl Paired {
             untrusted_source: String::new(),
             conversation_id: conversation.to_owned(),
             opens_conversation: opens,
+            attachment_ids: Vec::new(),
         };
         BotsServiceClient::new(self.runtime.rpc.clone())
             .send_bot_message(&request, RpcCallOptions::default())

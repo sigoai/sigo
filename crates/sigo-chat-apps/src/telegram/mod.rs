@@ -3,7 +3,9 @@
 //! What only Telegram has stays here: numeric ids, a webhook or a second program that takes the
 //! messages, and a group whose id changes when it becomes a supergroup.
 
+mod album;
 mod api;
+mod files;
 mod format;
 mod inbound;
 mod receive;

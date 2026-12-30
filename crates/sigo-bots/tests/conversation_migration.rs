@@ -301,6 +301,51 @@ async fn owner_history_stays_separate_while_outside_decisions_reach_the_owner() 
     store.close().await;
 }
 
+#[tokio::test]
+async fn attachments_leave_the_stored_messages_as_they_were() {
+    let mut sample = Sample::new();
+    let plan = SchemaPlan {
+        namespace: "bots",
+        migrations: &schema_plan().migrations[..35],
+    };
+    rehearse_and_apply(&sample.path, &mut sample.db, &plan).unwrap();
+    sample
+        .db
+        .execute_batch(
+            "INSERT INTO bot_turn_messages (id, bot_id, conversation_id, turn_id, seq, role, content,
+                 tainted, created_at)
+             VALUES ('kept-message', 'aa', 'aa', 't1', 90, 'user', 'My own words', 1, 7)",
+        )
+        .unwrap();
+    let stored = |db: &Connection| {
+        [
+            "SELECT id, turn_id, seq, role, content, tainted, created_at FROM bot_turn_messages ORDER BY id",
+            "SELECT id, conversation_id, seq, kind, turn_id, payload_json FROM bot_conversation_items ORDER BY id",
+            "SELECT id, conversation_id, status, prompt_text, updated_at FROM bot_turns ORDER BY id",
+        ]
+        .map(|query| rows(db, query))
+    };
+    let before = stored(&sample.db);
+    rehearse_bots(&sample.path).unwrap();
+    assert_eq!(stored(&sample.db), before);
+
+    let store = BotStore::open_path(sample.path.clone()).await.unwrap();
+    let items = store.list_items(&"aa".parse().unwrap()).await.unwrap();
+    assert_ne!(items.len(), 0);
+    assert!(items.iter().all(|item| item.attachments.is_empty()));
+    let messages = TurnStore::new(store.sqlite().clone())
+        .list_turn_messages(&"aa".parse().unwrap(), &"t1".parse().unwrap())
+        .await
+        .unwrap();
+    let kept = messages.last().unwrap();
+    assert_eq!(kept.content, "My own words");
+    assert_eq!(
+        (kept.attachments.len(), kept.skipped_attachments.len()),
+        (0, 0)
+    );
+    store.close().await;
+}
+
 #[test]
 fn scope_upgrade_preserves_outside_history_and_rejects_drift() {
     let mut sample = Sample::new();
@@ -378,7 +423,7 @@ fn side_upgrade_keeps_the_one_main_of_every_bot_and_rejects_drift() {
     let db = &mut sample.db;
     let previous = SchemaPlan {
         namespace: "bots",
-        migrations: &schema_plan().migrations[..36],
+        migrations: &schema_plan().migrations[..37],
     };
     rehearse_and_apply(&sample.path, db, &previous).unwrap();
     db.execute_batch(r#"
@@ -389,6 +434,19 @@ fn side_upgrade_keeps_the_one_main_of_every_bot_and_rejects_drift() {
         INSERT INTO bot_conversation_items (bot_id,conversation_id,seq,id,kind,payload_json,created_at)
             VALUES ('aa','hit',2,'hit-item','assistant_message','{}',6);
         INSERT INTO bot_proposal_lines (card_id,position,kind) VALUES ('q',1,'asked');
+        -- One that waits for its message comes first, so that the order of arrival is no order of ids.
+        INSERT INTO bot_attachments (id,bot_id,conversation_id,item_id,position,name,media_type,size,
+                sha256,width,height,bytes,removed_reason,stored_size,created_at)
+            VALUES ('z','aa','room',NULL,NULL,'log.txt','application/octet-stream',4,
+                    printf('%064d',1),NULL,NULL,'kept',NULL,4,9),
+                ('b','aa','hit','hit-item',0,'shot.png','image/png',7,
+                    printf('%064d',2),9,7,'kept',NULL,21,7),
+                ('a','aa','aa',(SELECT id FROM bot_conversation_items WHERE conversation_id = 'aa' LIMIT 1),0,
+                    'old.png','image/png',7,printf('%064d',3),9,7,'removed','by_owner',0,3);
+        INSERT INTO bot_task_attachments (task_id,position,attachment_id,name) VALUES ('t',0,'b','shot.png');
+        INSERT INTO bot_cli_sessions (adapter,cli_session_id,conversation_id,used_at)
+            VALUES ('codex-app-server','s','hit',8);
+        UPDATE bot_turn_messages SET attachment_ids = '["a"]', skipped_attachments = '[{"name":"x"}]';
     "#).unwrap();
     let conversations = "SELECT id, bot_id, kind, access_level, last_message_preview,
         last_message_seq, read_seq, title, source_label, ended, scope, routine_context,
@@ -398,6 +456,10 @@ fn side_upgrade_keeps_the_one_main_of_every_bot_and_rejects_drift() {
         &[
             ("bot_proposal_lines", "card_id, position"),
             ("bot_task_proposals", "task_id"),
+            // Of the migration before this one, with their order of arrival.
+            ("bot_attachments", "rowid"),
+            ("bot_task_attachments", "task_id, position"),
+            ("bot_cli_sessions", "cli_session_id"),
         ],
     ]
     .concat();
@@ -422,6 +484,14 @@ fn side_upgrade_keeps_the_one_main_of_every_bot_and_rejects_drift() {
         rows(db, "SELECT id FROM bot_turns ORDER BY rowid"),
         turn_order
     );
+    // An Attachment still belongs to its conversation, and goes with it.
+    db.execute_batch("SAVEPOINT s; DELETE FROM bot_conversations WHERE id = 'hit';")
+        .unwrap();
+    assert_eq!(
+        rows(db, "SELECT id FROM bot_attachments ORDER BY rowid"),
+        [vec![Value::Text("z".into())], vec![Value::Text("a".into())]]
+    );
+    db.execute_batch("ROLLBACK TO s; RELEASE s;").unwrap();
     // Every Bot still has exactly one Main, with the messages it had and its read position.
     assert_eq!(
         rows(
@@ -518,6 +588,6 @@ fn side_upgrade_keeps_the_one_main_of_every_bot_and_rejects_drift() {
         [],
     )
     .unwrap();
-    db.execute("UPDATE schema_migrations SET checksum = 'changed' WHERE namespace = 'bots' AND version = 37", []).unwrap();
+    db.execute("UPDATE schema_migrations SET checksum = 'changed' WHERE namespace = 'bots' AND version = 38", []).unwrap();
     assert!(rehearse_bots(&sample.path).unwrap().is_some());
 }

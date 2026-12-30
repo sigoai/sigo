@@ -234,7 +234,10 @@ function showCards(first: Answer) {
           onDraftChange={setDraft}
           changesTo={changesTo}
           onChangesTo={setChangesTo}
-          onSend={(text) => said.push(text)}
+          onSend={({ text }) => {
+            said.push(text);
+            return Promise.resolve("sent");
+          }}
           onOpenTerminal={(terminal) => opened.push(terminal)}
         />
       </>

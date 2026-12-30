@@ -12,6 +12,7 @@ CREATE TEMP TABLE saved_decision_cards AS SELECT * FROM bot_decision_cards;
 CREATE TEMP TABLE saved_compaction_mirror AS SELECT * FROM bot_compaction_mirror;
 CREATE TEMP TABLE saved_cli_cursors AS SELECT * FROM bot_cli_cursors;
 CREATE TEMP TABLE saved_proposal_lines AS SELECT * FROM bot_proposal_lines;
+CREATE TEMP TABLE saved_attachments AS SELECT * FROM bot_attachments ORDER BY rowid;
 CREATE TEMP TABLE saved_task_proposals AS SELECT * FROM bot_task_proposals;
 
 DELETE FROM bot_task_proposals;
@@ -92,6 +93,8 @@ INSERT INTO bot_cli_cursors SELECT * FROM saved_cli_cursors;
 DROP TABLE saved_cli_cursors;
 INSERT INTO bot_proposal_lines SELECT * FROM saved_proposal_lines;
 DROP TABLE saved_proposal_lines;
+INSERT INTO bot_attachments SELECT * FROM saved_attachments ORDER BY rowid;
+DROP TABLE saved_attachments;
 INSERT INTO bot_task_proposals SELECT * FROM saved_task_proposals;
 DROP TABLE saved_task_proposals;
 

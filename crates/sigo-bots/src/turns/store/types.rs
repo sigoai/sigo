@@ -2,6 +2,7 @@
 //! CAS-versioned Decision cards, compaction checkpoints, CLI session cursors, and startup
 //! crash recovery (see `docs/bot-durable-turn-state-machine.md`).
 
+use crate::attachments::{Attachment, MessageAttachments, SkippedAttachment};
 use crate::records::{BotConversationItem, BotSummary};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -90,6 +91,8 @@ pub struct InsertQuietTurnInput {
     pub operation_id: OperationId,
     pub kind: String,
     pub prompt_text: String,
+    /// Of the message that this turn answers again.
+    pub attachments: MessageAttachments,
     pub tainted: bool,
     /// Whether to insert nothing while another turn of the Bot runs.
     pub only_when_idle: bool,
@@ -185,6 +188,9 @@ pub struct DecisionCardView {
     pub status: String,
     pub version: u32,
     pub payload: Value,
+    /// What a proposed Task names, as the records are now. The payload has only the ids.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Attachment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -255,6 +261,8 @@ pub struct TurnMessageRecord {
     pub tool_name: Option<String>,
     pub tool_call_id: Option<ToolCallId>,
     pub content: String,
+    pub attachments: Vec<Attachment>,
+    pub skipped_attachments: Vec<SkippedAttachment>,
     pub tainted: bool,
     pub created_at: i64,
 }
@@ -293,6 +301,8 @@ pub enum UserTurnAdmission {
     Unavailable,
     /// The ID that a first message named belongs to another Bot or to another kind of conversation.
     WrongConversation,
+    /// It names an Attachment that is not a staged one of its conversation.
+    UnknownAttachment,
 }
 
 #[derive(Debug, Clone)]
@@ -343,6 +353,9 @@ pub struct InsertUserTurnInput {
     pub display_text: String,
     pub source: crate::MessageSource,
     pub quote: Option<String>,
+    pub attachments: MessageAttachments,
+    /// Main, when the Attachments may have been staged there for another conversation of the owner.
+    pub staged_in: Option<sigo_types::id::ConversationId>,
     pub prompt_text: String,
     pub tainted: bool,
     pub taint_source: Option<String>,

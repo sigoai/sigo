@@ -11,6 +11,7 @@ import type { ComponentProps, RefObject } from "react";
 import type { RoutineReports } from "../routines/routine-reports.tsx";
 import { BotChatTimeline } from "./bot-chat-timeline.tsx";
 import { BotFirstPage, BotNewConversationPage } from "./bot-first-message.tsx";
+import type { AttachmentReach } from "./bot-message-attachments.tsx";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
 import { BotWorkCards } from "./bot-work-cards.tsx";
 
@@ -42,6 +43,8 @@ export function BotPageStream({
   onOpenPreview,
   onOpenOutside,
   onPick,
+  reach,
+  onChangeModel,
 }: {
   /** One sentence above the conversation, such as why a link led here. */
   readonly notice: string | undefined;
@@ -66,6 +69,8 @@ export function BotPageStream({
   readonly routines: RoutineReports;
   readonly work: Pick<WorkCards, "lend" | "rows" | "tasks">;
   readonly onPick: (idea: string) => void;
+  readonly reach: AttachmentReach;
+  readonly onChangeModel: () => void;
 } & Pick<WorkCards, "onOpenTask" | "onRequestChanges" | "onOpenPreview" | "onOpenOutside">) {
   if (shows === "new") return <BotNewConversationPage bot={bot} />;
   const main = shows !== "side";
@@ -109,6 +114,8 @@ export function BotPageStream({
           loadingEarlier={loading}
           onLoadEarlier={load}
           onOpenOutside={onOpenOutside}
+          reach={reach}
+          onChangeModel={onChangeModel}
         />
       )}
     </>

@@ -30,6 +30,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, UnixStream};
 use uuid::Uuid;
 
+mod custom_sight;
+
 const SIGO_BIN: &str = env!("CARGO_BIN_EXE_sigo");
 
 struct DaemonGuard {

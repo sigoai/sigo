@@ -5,6 +5,7 @@ import {
   type BotDecisionAnswer,
   type BotDecisionCardView,
   type BotDocumentKind,
+  type BotMessageInput,
   type BotSummary,
   type BotTurnWait,
   type OpenBotConversation,
@@ -52,7 +53,8 @@ export interface BotConversationActions {
   /** The conversations in which the Bot answers now. */
   readonly working: readonly string[];
   readonly routineReports?: readonly RoutineSelection[];
-  readonly outsideTarget: BotActionTarget;
+  /** The computer of the Bot, for what is read beside the conversation. */
+  readonly target: BotActionTarget;
   readonly savedOutside?: readonly OutsideWindow[] | undefined;
   /** The Bot as the list shows it, for the page before the conversation is there. */
   readonly listedBot?: BotSummary | undefined;
@@ -71,7 +73,7 @@ export interface BotConversationActions {
   readonly hasEarlierMessages?: boolean | undefined;
   readonly loadingEarlier?: boolean | undefined;
   readonly loadEarlierMessages?: (() => Promise<void>) | undefined;
-  readonly sendMessage: (text: string) => Promise<void>;
+  readonly sendMessage: (message: BotMessageInput) => Promise<void>;
   readonly stopTurn: (turnId: string) => Promise<void>;
   readonly answerCard: (
     cardId: string,
@@ -211,7 +213,7 @@ export function useBotConversation({
     }),
     working,
     routineReports: reports.conversations,
-    outsideTarget: target,
+    target,
     savedOutside: snapshot?.snapshot.outsideConversations,
     listedBot,
     liveConversation: conversation.conversation,
@@ -233,9 +235,8 @@ export function useBotConversation({
     hasEarlierMessages: !aside && conversation.hasEarlierMessages,
     loadingEarlier: conversation.loadingEarlier,
     loadEarlierMessages: conversation.loadEarlierMessages,
-    async sendMessage(text) {
-      const trimmed = text.trim();
-      if (trimmed) await owner.send.mutateAsync(trimmed);
+    async sendMessage(message) {
+      await owner.send.mutateAsync(message);
     },
     async stopTurn(turnId) {
       await owner.stop.mutateAsync(turnId);

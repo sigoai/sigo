@@ -3,12 +3,10 @@
 //! Account identity, pairing and delivery records travel. Credentials, pairing links and connection
 //! state belong to the source Environment.
 
-mod earlier;
 mod groups;
 
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use sigo_store::StoreError;
 use sigo_types::id::{BotId, ConversationId, DecisionCardId, TurnId};
 
@@ -19,13 +17,40 @@ use crate::{
     inbox::Work,
 };
 
-/// The bundle version from which the accounts have this form.
-pub const BUNDLE_VERSION: u32 = 10;
+/// The form of this part of the bundle. Version 11 has the files that a waiting message
+/// names, and the conversation that was opened for it. Version 12 has the topics of the direct chat
+/// and the conversation that every delivered part came from.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+struct Version;
+
+impl Version {
+    const NUMBER: u32 = 12;
+}
+
+impl From<Version> for u32 {
+    fn from(_: Version) -> Self {
+        Version::NUMBER
+    }
+}
+
+impl TryFrom<u32> for Version {
+    type Error = &'static str;
+
+    fn try_from(number: u32) -> Result<Self, Self::Error> {
+        if number == Self::NUMBER {
+            Ok(Self)
+        } else {
+            Err("another version of the chat accounts")
+        }
+    }
+}
 
 /// All chat accounts of one Bot, at most one for each chat app.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ChatAccounts {
+    version: Version,
     accounts: Vec<Account>,
 }
 
@@ -38,11 +63,7 @@ struct Account {
     events: Vec<Event>,
     replies: Vec<Delivery>,
     notices: Vec<Notice>,
-    /// Up to bundle version 12 these are `reports`, and only the parts of Routine reports.
-    #[serde(default, alias = "reports", skip_serializing_if = "Vec::is_empty")]
     sent_parts: Vec<SentPart>,
-    /// Since bundle version 13.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     topics: Vec<SavedTopic>,
     groups: Vec<groups::SavedGroup>,
     cards: Vec<WorkingCard>,
@@ -85,6 +106,17 @@ struct Event {
     turn: Option<TurnId>,
     /// What the Bot has not begun yet. The chat app does not send it again.
     work: Option<Work>,
+    /// The conversation that was opened for it, so that the other computer opens no second one.
+    opened: Option<Opened>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Opened {
+    thread: ConversationId,
+    chat: ChatId,
+    message: MessageId,
+    at_ms: i64,
 }
 
 /// A part of a reply that reached the direct chat, and the conversation that it came from.
@@ -116,22 +148,10 @@ struct Delivery {
     sent: bool,
     parts: Option<String>,
     next_part: i64,
-    /// The topic that the reply goes into, and the message there that it answers. Since bundle
-    /// version 13, and absent for a reply that is a message of the direct chat.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The topic that the reply goes into, and the message there that it answers. Absent for a reply
+    /// that is a message of the direct chat.
     thread: Option<ThreadId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     answers: Option<MessageId>,
-}
-
-impl ChatAccounts {
-    /// Reads the accounts of a bundle of `version`. Earlier versions carry one Telegram account.
-    pub fn read(version: u32, data: Value) -> serde_json::Result<Self> {
-        if version < BUNDLE_VERSION {
-            return serde_json::from_value::<earlier::TelegramAccount>(data).map(Self::from);
-        }
-        serde_json::from_value(data)
-    }
 }
 
 /// How far the reply of a turn in a group is, as Bots says inside the transaction of the export.
@@ -175,7 +195,10 @@ pub fn export(
     for account in &mut accounts {
         read_records(conn, account, reply_of)?;
     }
-    Ok((!accounts.is_empty()).then_some(ChatAccounts { accounts }))
+    Ok((!accounts.is_empty()).then_some(ChatAccounts {
+        version: Version,
+        accounts,
+    }))
 }
 
 fn read_records(
@@ -185,13 +208,25 @@ fn read_records(
 ) -> Result<(), StoreError> {
     account.events = conn
         .prepare(
-            "SELECT event, turn_id, work FROM chatapp_events WHERE account_id = ?1 ORDER BY rowid",
+            "SELECT e.event, e.turn_id, e.work, i.thread, i.chat, i.message, i.created
+             FROM chatapp_events e LEFT JOIN chatapp_group_inflight i
+               ON i.account_id = e.account_id AND i.event = e.event AND e.work IS NOT NULL
+             WHERE e.account_id = ?1 ORDER BY e.rowid",
         )?
         .query_map([&account.id], |row| {
             Ok(Event {
                 id: row.get(0)?,
                 turn: sigo_store::row_optional_id(row, 1)?,
                 work: row.get(2)?,
+                opened: match sigo_store::row_optional_id(row, 3)? {
+                    Some(thread) => Some(Opened {
+                        thread,
+                        chat: row.get(4)?,
+                        message: row.get(5)?,
+                        at_ms: row.get(6)?,
+                    }),
+                    None => None,
+                },
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -375,6 +410,20 @@ fn import_account(conn: &Connection, bot: &BotId, account: &Account) -> Result<(
                 event.work
             ],
         )?;
+        if let Some(opened) = &event.opened {
+            conn.execute(
+                "INSERT INTO chatapp_group_inflight (account_id, event, thread, chat, message, created)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    account.id,
+                    event.id,
+                    opened.thread.as_str(),
+                    opened.chat,
+                    opened.message,
+                    opened.at_ms
+                ],
+            )?;
+        }
     }
     for reply in &account.replies {
         conn.execute(

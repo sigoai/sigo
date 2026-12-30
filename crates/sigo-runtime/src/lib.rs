@@ -22,6 +22,7 @@ pub use server::{
     RuntimeHostConfig, RuntimeHostError, RuntimeLifecycle, serve_runtime_unix_stream,
     serve_runtime_unix_stream_with_lifecycle,
 };
+pub use sigo_bots::{PICTURE_WORKER_ARGUMENT, run_picture_worker};
 
 /// Aggregated copy-rehearsed schema plans for the tables owned inside `bots.sqlite`.
 pub fn schema_plans() -> Vec<sigo_store::SchemaPlan> {

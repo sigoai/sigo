@@ -59,6 +59,7 @@ export const ICON_SF_SYMBOLS = {
   "copy-outline": "doc.on.doc",
   "create-outline": "square.and.pencil",
   "cube-outline": "shippingbox",
+  "document-outline": "doc",
   "document-text-outline": "doc.text",
   "download-outline": "arrow.down.to.line",
   "ellipse-outline": "circle",

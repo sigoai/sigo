@@ -17,8 +17,8 @@ use super::terminals::{AttemptTerminalsPort, BotsTerminal, TerminalCallError};
 use crate::SupervisorProfile;
 use crate::attempt_machine::{AttemptEffect, AttemptId};
 use crate::attempts::{
-    AgentIs, AttemptExecutor, Attempts, AttemptsError, EffectOutcome, Giving, MessageWait,
-    PendingEffect, ReportToken, lent_opening, lent_text,
+    AgentIs, AttemptExecutor, AttemptFiles, Attempts, AttemptsError, EffectOutcome, Giving,
+    MessageWait, PendingEffect, ReportToken, lent_opening, lent_text,
 };
 
 /// Carries out [`AttemptEffect::GiveRequirements`] and [`AttemptEffect::ReturnTerminal`], and hands
@@ -30,6 +30,7 @@ pub struct Lender {
     pub state_dir: PathBuf,
     /// The `sigo` that agents report with.
     pub sigo_program: PathBuf,
+    pub files: AttemptFiles,
     pub next: Arc<dyn AttemptExecutor>,
 }
 
@@ -66,6 +67,7 @@ impl AttemptExecutor for Lender {
             // does, which has this asked again.
             AttemptEffect::GiveRequirements { attempt } => Box::pin(async move {
                 self.terminals.is_some()
+                    && !self.files.is_waiting(&effect.task).await
                     && terms(&self.attempts, &*self.profiles, effect, attempt)
                         .await
                         .is_ok_and(|(terms, agent)| match terms.giving {
@@ -150,6 +152,7 @@ impl Lender {
             .attempts
             .has_been_told(attempt, &opening, &record.messages);
         if !told.await? {
+            let files = self.files.hand(&effect.task, attempt).await?;
             let mut report = ReportCommand {
                 program: utf8(&self.sigo_program)?,
                 state_dir: utf8(&self.state_dir)?,
@@ -157,7 +160,7 @@ impl Lender {
             };
             let write = |token: &ReportToken| {
                 token.as_str().clone_into(&mut report.token);
-                lent_text(&terms.task, &terms.earlier_feedback, &report)
+                lent_text(&terms.task, &files, &terms.earlier_feedback, &report)
             };
             send_with_token(
                 &self.attempts,

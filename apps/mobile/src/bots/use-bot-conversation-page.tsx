@@ -56,7 +56,7 @@ export function useBotConversationPage({
   const summary = open?.kind === "side" ? open.summary : undefined;
   const archived = summary !== undefined && summary.archivedAt !== null;
   const menu = useBotConversationMenu({
-    target: conv.outsideTarget,
+    target: conv.target,
     botId,
     botName: name ?? "The Bot",
     conversation: conv.liveConversation,

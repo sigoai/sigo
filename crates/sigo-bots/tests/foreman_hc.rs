@@ -106,6 +106,7 @@ impl Office {
             operation_id: format!("op-{text}"),
             untrusted_source: String::new(),
             opens_conversation: false,
+            attachment_ids: Vec::new(),
         };
         let sent = self.client.send_bot_message(&request, options()).await;
         sent.unwrap();
@@ -1427,6 +1428,7 @@ fn a_bot_gets_the_owners_checkout_only_when_the_owner_named_it() {
                 operation_id: "op-issue".to_owned(),
                 untrusted_source: "webhook:github".to_owned(),
                 opens_conversation: false,
+                attachment_ids: Vec::new(),
             };
             office
                 .client
@@ -1731,3 +1733,6 @@ fn a_message_that_comes_while_the_turn_before_it_is_noted_reaches_the_model() {
         },
     );
 }
+
+#[path = "foreman_hc/files.rs"]
+mod files;

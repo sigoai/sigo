@@ -12,6 +12,7 @@ use sigo_types::id::{
 };
 use std::sync::Arc;
 
+use crate::attachments::Attachment;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
@@ -287,6 +288,8 @@ pub struct ConversationItemState {
     pub kind: String,
     pub turn_id: Option<TurnId>,
     pub payload: Value,
+    /// Given to the item in the transaction that adds it. No effect of a turn changes them.
+    pub attachments: Vec<Attachment>,
     pub created_at: i64,
 }
 

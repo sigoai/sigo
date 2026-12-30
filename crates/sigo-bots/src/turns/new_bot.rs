@@ -300,7 +300,7 @@ impl TurnEngine {
         match opened {
             Ok(Ok((opened, replaced))) => {
                 if let Some(old) = replaced {
-                    self.emit_card_updated(&old, &opened.bot);
+                    self.core.emit_card_updated(&old, &opened.bot);
                 }
                 self.emit_parked(bot, opened.card_item.as_ref(), &opened.card, &opened.bot)
                     .await;
@@ -384,7 +384,7 @@ impl TurnEngine {
             if saved.is_ok()
                 && let CardAnswer::Answered { bot, card, .. } = &result
             {
-                self.emit_card_updated(card, bot);
+                self.core.emit_card_updated(card, bot);
                 self.emit_bots_updated().await;
             }
             return Ok(result);

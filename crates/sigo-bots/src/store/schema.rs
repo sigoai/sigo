@@ -529,6 +529,11 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
     },
     Migration {
         version: 37,
+        name: "attachments",
+        sql: include_str!("attachments.sql"),
+    },
+    Migration {
+        version: 38,
         name: "side_conversations",
         sql: include_str!("side_conversations.sql"),
     },

@@ -1329,6 +1329,10 @@ impl sigo_routines::RoutineTurnPort for FakeStarter {
         Ok(())
     }
 
+    fn conversations_removed(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
+
     fn start(&self, turn: sigo_routines::RoutineTurn) -> BoxFuture<'_, Result<(), DomainError>> {
         Box::pin(async move {
             if let Some(code) = *self.1.lock().unwrap() {
@@ -1516,6 +1520,10 @@ impl sigo_routines::RoutineTurnPort for ScriptedTurns {
 
     fn require_recovery(&self) -> std::io::Result<()> {
         Ok(())
+    }
+
+    fn conversations_removed(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
     }
 
     fn start(&self, turn: sigo_routines::RoutineTurn) -> BoxFuture<'_, Result<(), DomainError>> {

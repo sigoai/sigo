@@ -276,18 +276,24 @@ test("each account is a block of its own that ends with its own removal", async 
 });
 
 test("permissions that Lark does not allow yet are named where they matter", async () => {
-  const missing = ["im:message.group_msg", "im:message:readonly"];
+  const missing = ["im:message.group_msg", "im:message:readonly", "im:resource"];
   const setup = { permissions: { missing } };
   const app = { case: "lark", value: { ...lark.app.value, setup } };
   const { calls, allowInLark } = open(undefined, false, [], [{ ...lark, app }]);
   const account = within(await screen.findByRole("region", { name: "Lark" }));
   expect(account.getByText("Connected")).toBeVisible();
   expect(account.getByText(/Every message to Iris needs a mention/)).toBeVisible();
-  expect(account.getByText(/After an interruption, Iris may answer late/)).toBeVisible();
+  expect(
+    account.getByText(
+      "Iris does not get the pictures and files you send. To read them, Lark has to allow im:resource.",
+    ),
+  ).toBeVisible();
+  expect(account.getByText(/after an interruption it may answer late/)).toBeVisible();
   const links = account.getAllByRole("link", { name: "Allow in Lark" });
   const page = "https://open.larksuite.com/app/cli_sample/auth";
   const more = "op_from=openapi&token_type=tenant";
   expect(links.map((link) => link.getAttribute("href"))).toEqual([
+    `${page}?q=im%3Aresource&${more}`,
     `${page}?q=im%3Amessage%3Areadonly&${more}`,
     `${page}?q=im%3Amessage.group_msg&${more}`,
   ]);
@@ -297,6 +303,7 @@ test("permissions that Lark does not allow yet are named where they matter", asy
   await allowInLark();
   await waitFor(() => expect(account.queryByText(/needs a mention/)).toBeNull());
   expect(account.queryByText(/may answer late/)).toBeNull();
+  expect(account.queryByText(/does not get the pictures/)).toBeNull();
   expect(account.getByText("Release")).toBeVisible();
 });
 

@@ -3,7 +3,7 @@
 # Component · OutsideConversation what people said with a Bot (OutsideConversation)
 
 - Source: [OutsideConversation.dc.html](../OutsideConversation.dc.html)
-- Source hash: `sha256:2f8b647506b5629d`
+- Source hash: `sha256:cd837d2616daa03c`
 - Page title: Component · Outside conversation
 - Group: Shared components
 - Preview size: 332 × 640
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desk / ios / android | "desk" |
-| `state` | enum | idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed | "idle" |
+| `state` | enum | idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed / pictures | "idle" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -26,6 +26,9 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desk, state=idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed | desktop | partial | 0 |
 | platform=ios, state=idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed | ios | partial | 0 |
 | platform=android, state=idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed | android | partial | 0 |
+| platform=desk, state=pictures | desktop | partial | 0 |
+| platform=ios, state=pictures | ios | partial | 0 |
+| platform=android, state=pictures | android | partial | 0 |
 
 State screenshots (run `pnpm design:render OutsideConversation` into `docs/design/export/OutsideConversation/`, 2×, not committed):
 
@@ -103,10 +106,17 @@ State screenshots (run `pnpm design:render OutsideConversation` into `docs/desig
 | platform=android, state=loadingLong | light | `OutsideConversation/platform-android__state-loadingLong.light.png` |
 | platform=android, state=failed | dark | `OutsideConversation/platform-android__state-failed.dark.png` |
 | platform=android, state=failed | light | `OutsideConversation/platform-android__state-failed.light.png` |
+| platform=desk, state=pictures | dark | `OutsideConversation/platform-desk__state-pictures.dark.png` |
+| platform=desk, state=pictures | light | `OutsideConversation/platform-desk__state-pictures.light.png` |
+| platform=ios, state=pictures | dark | `OutsideConversation/platform-ios__state-pictures.dark.png` |
+| platform=ios, state=pictures | light | `OutsideConversation/platform-ios__state-pictures.light.png` |
+| platform=android, state=pictures | dark | `OutsideConversation/platform-android__state-pictures.dark.png` |
+| platform=android, state=pictures | light | `OutsideConversation/platform-android__state-pictures.light.png` |
 
 ## Shared components
 
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{m.who}}, letter={{m.letter}}, size={{s.mark}})
+- **BotAttachments** (theme={{theme}}, platform={{platform}}, bare={{ true }}, state={{m.att}})
 
 ## Token
 
@@ -130,6 +140,8 @@ Only semantic elements, control flow (if / each) and component references are ke
               - “{{m.when}}”
             - if `{{m.read}}`
               - p “{{m.read}}”
+            - if `{{m.att}}`
+              - component **BotAttachments**
             - if `{{m.text}}`
               - p “{{m.text}}”
             - if `{{m.now}}`
@@ -187,6 +199,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Not with the new pay button. It needs something that came with Safari 16.”
 - “Iris, please make the export faster.”
 - “I asked my owner. Nothing starts before they decide.”
+- “Iris, is November in here complete?”
+- “Yes, all 1,204 payouts are there.”
 - “To say something, write in”
 - “Start fresh…”
 - “Start fresh in this conversation”

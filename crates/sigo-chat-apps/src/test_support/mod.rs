@@ -22,6 +22,8 @@ pub enum Boundary {
     BeforeStored,
     /// It is saved, and the chat app does not know.
     Stored,
+    /// The chat app may know of it, and nothing of its files was asked for.
+    BeforeDownload,
     /// The Bot is about to get it.
     BeforeTurn,
     BotCommitted,

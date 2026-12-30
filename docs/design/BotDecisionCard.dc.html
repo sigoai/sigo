@@ -61,6 +61,8 @@ body{margin:0}
 
     <!-- A proposed Task: what makes it done, before anybody works on it -->
     <sc-if value="{{card.done}}" hint-placeholder-val="{{ false }}"><h4 style="{{s.codeHead}} margin-bottom: 0; font-weight: 500">It is done when</h4><ul style="{{s.done}}"><sc-for list="{{card.done}}" as="d" hint-placeholder-count="3"><li style="margin-top: 4px">{{d}}</li></sc-for></ul></sc-if>
+    <!-- What came with the request and goes with Start (ADR-0124). Names are whole, because it is decided on them. The files themselves are in the conversation one press away -->
+    <sc-if value="{{card.files}}" hint-placeholder-val="{{ false }}"><h4 style="{{s.codeHead}} margin-bottom: 0; font-weight: 500">Files for the agent</h4><ul style="{{s.done}}"><sc-for list="{{card.files}}" as="f" hint-placeholder-count="2"><li style="margin-top: 4px; overflow-wrap: anywhere"><bdi>{{f.name}}</bdi> <span style="color: var(--fg-muted)">{{f.fact}}</span></li></sc-for></ul></sc-if>
     <!-- The action, or the program's last words, exactly as they are -->
     <sc-if value="{{card.codeHead}}" hint-placeholder-val="{{ false }}"><p style="{{s.codeHead}}">{{card.codeHead}}</p></sc-if>
     <sc-if value="{{card.code}}" hint-placeholder-val="{{ false }}">
@@ -120,7 +122,7 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"kind":{"editor":"enum","options":["question","guardrail","setting","reconnect","connect","turnOn","agentQuestion","agentSeveral","agentPermission","agentGuardrail","agentTerminal","agentAnswers","proposal"],"default":"question"},"state":{"editor":"enum","options":["open","longOptions","longText","outsideText","note","confirm","notSent","signingIn","notSignedIn","offline","resolved","resolvedElsewhere","declined","stale"],"default":"open"},"cause":{"editor":"enum","options":["none","worktree","gaveUp","lost","model","interrupted"],"default":"none"},"asked":{"editor":"boolean","default":false},"focused":{"editor":"boolean","default":false},"bare":{"editor":"boolean","default":false},"place":{"editor":null},"item":{"editor":null},"when":{"editor":null},"$preview":{"width":680,"height":1000}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"kind":{"editor":"enum","options":["question","guardrail","setting","reconnect","connect","turnOn","agentQuestion","agentSeveral","agentPermission","agentGuardrail","agentTerminal","agentAnswers","proposal"],"default":"question"},"state":{"editor":"enum","options":["open","longOptions","longText","outsideText","note","confirm","notSent","signingIn","notSignedIn","offline","files","resolved","resolvedElsewhere","declined","stale"],"default":"open"},"cause":{"editor":"enum","options":["none","worktree","gaveUp","lost","model","interrupted"],"default":"none"},"asked":{"editor":"boolean","default":false},"focused":{"editor":"boolean","default":false},"bare":{"editor":"boolean","default":false},"place":{"editor":null},"item":{"editor":null},"when":{"editor":null},"$preview":{"width":680,"height":1000}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -131,7 +133,7 @@ class Component extends DCLogic {
     // reconnect: a connector the Bot was using has a sign-in that expired. connect: the Bot needs a service nobody has signed in to on its computer. turnOn: its computer is signed in, only this Bot is not allowed to use it (decision 0218)
     const kind = this.props.kind ?? 'question', connector = ['reconnect', 'connect', 'turnOn'].includes(kind);
     // agent*: an agent of the Bot asks, because the Bot did not answer it. The title and the options are the agent's words. agentGuardrail: Sigo stopped it, so it is allowed once or declined, and none of the options of the agent is offered. agentTerminal: Sigo cannot show or press all of it; when nobody is signed in to the agent, the title is "The agent is not signed in" and the text "Open its terminal and sign in there. Then tell it to go on." agentAnswers: what the Bot answered; note: Correct was pressed and sent, and the agent does not have it yet
-    // proposal: a Task the Bot proposes because someone asked for it in an Outside conversation. Start and Don't start; it is answered on a trusted device only. declined: Don't start was pressed.
+    // proposal: a Task the Bot proposes because someone asked for it in an Outside conversation. Start and Don't start; it is answered on a trusted device only. declined: Don't start was pressed. files: it names what came with the request; nothing is handed over before Start.
     // asked: any other decision about work that came from there says so too
     const agent = kind.startsWith('agent'), proposal = kind === 'proposal', asked = proposal || this.props.asked === true || this.props.asked === 'true';
     // chat, needsYou (opened from its row in Agents, over the page) or home (the phone), as on ReviewCard
@@ -253,6 +255,8 @@ class Component extends DCLogic {
     // What will be handed over is read whole before it is started, like the action of a guardrail
     const longTask = state === 'longText' && proposal;
     if (longTask) Object.assign(c, { about: c.about + ' ' + 'Keep the button where it is and show how far the download is. Merchants with fewer than 1,000 payouts should not notice a change. The month report is made at night and is not part of this.', done: null, effect: '' });
+
+    if (state === 'files' && proposal) c.files = [{ name: 'export-timeout.png', fact: '412 KB' }, { name: 'payouts-november.csv', fact: '1.2 MB' }, { name: 'merchants.csv', fact: 'Removed by you' }];
 
     if (bare) {
       // The question itself is the first line. Above it stands only what it is about, when the page does not say it: the Task, the service, a Task that someone proposed

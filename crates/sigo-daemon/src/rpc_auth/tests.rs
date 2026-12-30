@@ -1338,6 +1338,9 @@ async fn an_agent_or_a_bot_cannot_decide_for_a_person() {
         tasks_service::methods::EDIT_LOCAL_TASK,
         // What a Bot takes for the word of its owner.
         bots_service::methods::SEND_BOT_MESSAGE,
+        bots_service::methods::PUT_BOT_ATTACHMENT,
+        bots_service::methods::READ_BOT_ATTACHMENT,
+        bots_service::methods::REMOVE_BOT_ATTACHMENT,
         bots_service::methods::ANSWER_DECISION_CARD,
         bots_service::methods::REPLY_DECISION_CARD,
         bots_service::methods::SAVE_BOT_DOCUMENT,
@@ -1782,4 +1785,14 @@ async fn a_trusted_device_of_another_protocol_updates_the_computer_through_its_a
     let guarded = Daemon::start(false);
     let (phone, _session) = guarded.connect(Caller::TrustedDevice).await;
     assert_eq!(call(&phone, refused).await.1, "remote_write_disabled");
+    // The Runtime sees only the daemon, so the daemon checks its methods too.
+    for refused in [
+        bots_service::methods::SEND_BOT_MESSAGE,
+        bots_service::methods::PUT_BOT_ATTACHMENT,
+        bots_service::methods::REMOVE_BOT_ATTACHMENT,
+    ] {
+        assert_eq!(call(&phone, refused).await.1, "remote_write_disabled");
+    }
+    let read = bots_service::methods::READ_BOT_ATTACHMENT;
+    assert_ne!(call(&phone, read).await.1, "remote_write_disabled");
 }

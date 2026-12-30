@@ -11,9 +11,10 @@ use sigo_types::{
 };
 
 use crate::{
-    Connection, Context, Error, FailureCause, Result,
+    Connection, Context, Error, FailureCause, Result, SkipReason,
     account::{Account, App, Identity, Profile, Status},
     ids::{AppAccountId, ChatId, EventId, MessageId, PersonId, ThreadId},
+    inbox::SentFile,
     lark::{self, AppCredential, Lark},
     notices::{DecisionNotice, Question, REPLY},
     store::Store,
@@ -115,6 +116,19 @@ pub(crate) struct Outbound<'a> {
     pub reply: Option<&'a MessageId>,
     pub part: &'a Part,
     pub key: &'a SendKey,
+}
+
+/// How long all files of one message may take to arrive.
+pub(crate) const DOWNLOAD_TIME: Duration = Duration::from_secs(60);
+
+/// What a quoted message holds, or why the chat app will never say.
+pub(crate) type QuotedFiles = std::result::Result<Vec<SentFile>, SkipReason>;
+
+/// What became of asking for a file. An error is worth another try.
+pub(crate) enum Download {
+    Bytes(Vec<u8>),
+    /// Asking again changes nothing.
+    Never(SkipReason),
 }
 
 /// What one message is sent for, in terms that are saved. Sending again has the same key, so a chat
@@ -415,6 +429,23 @@ impl Platform {
         match self {
             Self::Telegram(_) => None,
             Self::Lark(session) => session.words_of(chat, message).await,
+        }
+    }
+
+    /// The files of a message of this chat that somebody quotes, where the event does not bring them.
+    /// An error is worth another try.
+    pub(crate) async fn files_of(&self, chat: &ChatId, message: &MessageId) -> Result<QuotedFiles> {
+        match self {
+            Self::Telegram(_) => Ok(Ok(Vec::new())),
+            Self::Lark(session) => session.files_of(chat, message).await,
+        }
+    }
+
+    /// The bytes of a file that came with a message. [`Context::fetch`] is the one that asks.
+    pub(crate) async fn download(&self, file: &SentFile) -> Result<Download> {
+        match self {
+            Self::Telegram(session) => session.download(file).await,
+            Self::Lark(session) => session.download(file).await,
         }
     }
 

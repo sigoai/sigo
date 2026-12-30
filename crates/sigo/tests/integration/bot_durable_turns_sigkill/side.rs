@@ -39,6 +39,7 @@ pub(super) async fn send(
                 operation_id: operation.to_owned(),
                 untrusted_source: String::new(),
                 opens_conversation: opens,
+                attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
         )

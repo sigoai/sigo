@@ -1,3 +1,5 @@
+import type { MessageOutcome } from "@sigo/bots/client";
+import type { BotMessageInput } from "@sigo/bots/contract";
 import { useBotReply, type BotAsk, type LocalTaskCard } from "@sigo/bots/headless";
 import type { SkillSummary } from "@sigo/skills/contract";
 import {
@@ -11,7 +13,9 @@ import type { RefObject } from "react";
 import { DropdownMenuItem, DropdownMenuLabel, MessageComposer } from "../../ui/index.ts";
 import { SlashSkillMenu } from "../skills/slash-skill-menu.tsx";
 import { BotChatTop, hasBotChatTop, type BotChatTopProps } from "./bot-chat-top.tsx";
+import { messageFieldImages } from "./bot-message-images.tsx";
 import type { BotLocalTasks } from "./bots-api.ts";
+import type { BotMessageImages } from "./use-message-images.ts";
 
 export interface BotChatComposerProps extends Omit<
   BotChatTopProps,
@@ -30,7 +34,8 @@ export interface BotChatComposerProps extends Omit<
   /** The result whose `Request changes…` was pressed: the next words are for it. */
   readonly changesTo: LocalTaskCard | undefined;
   readonly onChangesTo: (card: LocalTaskCard | undefined) => void;
-  readonly onSend: (text: string) => void;
+  readonly images: BotMessageImages;
+  readonly onSend: (message: BotMessageInput) => Promise<MessageOutcome>;
   /** Answers the question of the Bot with words. */
   readonly onReplyCard: (cardId: string, text: string) => void;
   readonly onStop: () => void;
@@ -52,6 +57,7 @@ export function BotChatComposer({
   archived = false,
   changesTo,
   onChangesTo,
+  images,
   onSend,
   onReplyCard,
   onStop,
@@ -66,7 +72,7 @@ export function BotChatComposer({
     onChangesTo,
     draft,
     onDraftChange,
-    onSend,
+    onSend: (text) => void onSend({ text }),
     onReplyCard,
     onAnswerCard: top.onAnswerCard,
   });
@@ -120,7 +126,17 @@ export function BotChatComposer({
         value={draft}
         onValueChange={onDraftChange}
         {...(placeholder !== undefined && { placeholder })}
-        onSend={send}
+        images={messageFieldImages(images, {
+          botName: bot.name,
+          online: canReadLive,
+          answers,
+          onChangeModel: top.onOpenModelSettings,
+        })}
+        onSend={(text) => {
+          if (answers || !images.some) return send(text);
+          void images.send(text, () => onDraftChange(""), onSend);
+          return "waits";
+        }}
         onStop={canReadLive && !answers && (answering || stopping) ? onStop : undefined}
         stopping={stopping}
       />

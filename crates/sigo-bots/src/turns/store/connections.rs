@@ -1,7 +1,9 @@
 //! Waits for a connection, decided by the turn machine and saved in one transaction each, so that a
 //! sign-in that ends meanwhile meets the card or the settled turns and nothing in between.
 
-use super::helpers::{map_card_row, query_card_by_id, query_tool_call, query_turn_by_id};
+use super::helpers::{
+    card_columns, map_card_row, query_card_by_id, query_tool_call, query_turn_by_id,
+};
 use super::machine::{apply_effect_tx, load_conversation_state_conn, load_mirror};
 use super::{
     BotConversationItem, BotSummary, DecisionCardView, ParkTurnDecisionOutcome, StoreError,
@@ -51,8 +53,10 @@ fn stored_item(
     item: &ConversationItemState,
 ) -> Result<BotConversationItem, StoreError> {
     Ok(conn.query_row(
-        "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
-         FROM bot_conversation_items WHERE id = ?1 AND bot_id = ?2",
+        &format!(
+            "SELECT {} FROM bot_conversation_items WHERE id = ?1 AND bot_id = ?2",
+            crate::store::item_columns()
+        ),
         params![item.id.as_str(), item.bot_id.as_str()],
         map_item_row,
     )?)
@@ -360,11 +364,9 @@ impl TurnStore {
         self.sqlite
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
-                    "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
-                        answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
-                 FROM bot_decision_cards
+                    &format!("SELECT {} FROM bot_decision_cards
                  WHERE conversation_id IN (SELECT id FROM bot_conversations WHERE kind = 'owner') AND status = 'pending' AND kind = ?1
-                 ORDER BY created_at ASC, id ASC",
+                 ORDER BY created_at ASC, id ASC", card_columns()),
                 )?;
                 let rows = stmt.query_map([CONNECTOR_CARD_KIND], map_card_row)?;
                 Ok(rows.collect::<Result<_, _>>()?)

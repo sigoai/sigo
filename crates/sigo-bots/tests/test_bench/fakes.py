@@ -222,6 +222,15 @@ class Agent:
         self.used(use, "File written.")
         self.log("edited", path=path)
 
+    def do_read_files(self):
+        files = []
+        for line in self.told.splitlines():
+            if line.startswith("- /"):
+                with open(line[2:], "rb") as file:
+                    held = base64.b64encode(file.read()).decode()
+                files.append({"path": line[2:], "held": held, "mode": os.stat(line[2:]).st_mode & 0o777})
+        self.log("read", files=files)
+
     def do_run(self, command):
         use = self.uses("Bash", {"command": command})
         ran = subprocess.run(["/bin/sh", "-c", command], stdin=subprocess.DEVNULL, capture_output=True, text=True)
@@ -377,13 +386,13 @@ class Agent:
 
 
 def brain(client):
-    prompt = sys.stdin.read()
+    prompt = client.prompt()
     claimed = claim("brain", lambda script: script["when"] in prompt)
     if not claimed:
         refuse("no reply is scripted for this prompt: " + prompt[-2000:])
     base, script = claimed
     log = Log(base)
-    log("prompted", prompt=prompt)
+    log("prompted", prompt=prompt, **client.given)
     client.starts()
     for step in script["steps"]:
         if step["do"] == "call":
@@ -403,18 +412,47 @@ def emit(**event):
     print(json.dumps(event), flush=True)
 
 
+def keep_session(path, given):
+    """Both CLIs keep what a turn was given, with its pictures, and go on in the same file."""
+    path = os.path.expanduser(path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a") as file:
+        file.write(json.dumps(given) + "\n")
+
+
 class CodexBrain:
     """`codex exec`. It learns of a server by `-c mcp_servers.<name>.<key>=<TOML>`."""
 
     def __init__(self):
+        if ("--disable", "view_image") not in zip(sys.argv, sys.argv[1:]):
+            refuse("the model could open any picture of this computer")
+        self.resumes = sys.argv[-2] if sys.argv[2] == "resume" else None
         self.server = {}
         for flag, value in zip(sys.argv, sys.argv[1:]):
             key, _, value = value.partition("=")
             if flag == "-c" and key.startswith("mcp_servers.sigo."):
                 self.server[key.removeprefix("mcp_servers.sigo.")] = json.loads(value)
 
+    def prompt(self):
+        """The log gets what Codex sends: each picture after a label with its name, and then the text."""
+        text, content = sys.stdin.read(), []
+        for argument in sys.argv:
+            if argument.startswith("--image="):
+                name = argument.removeprefix("--image=")
+                if "/" in name or "," in name:
+                    refuse("the picture must be named in the directory of the turn: " + name)
+                with open(name, "rb") as file:
+                    data = base64.b64encode(file.read()).decode()
+                content += [{"type": "text", "text": f'<image path="{name}">'}, {"source": {"data": data}}]
+        content.append({"type": "text", "text": text})
+        self.given = {"content": content, "resumes": self.resumes, "directory": os.getcwd()}
+        return text
+
     def starts(self):
-        emit(type="thread.started", thread_id=str(uuid.uuid4()))
+        session = self.resumes or str(uuid.uuid4())
+        if "--ephemeral" not in sys.argv:
+            keep_session(f"~/.codex/sessions/2026/12/30/rollout-2026-12-30T01-02-03-{session}.jsonl", self.given)
+        emit(type="thread.started", thread_id=session)
 
     def call(self, name, arguments):
         if "url" not in self.server:
@@ -432,12 +470,19 @@ class CodexBrain:
 
 
 class ClaudeBrain:
-    """`claude --print --output-format stream-json`, with the deny rules in the owner's settings."""
+    """`claude --print` with stream-json in and out, and the deny rules in the owner's settings."""
 
     def __init__(self):
         flags = dict(zip(sys.argv, sys.argv[1:]))
+        # Claude Code keeps another sign-in for each value of the variable, also for the default folder.
+        if os.environ.get("CLAUDE_CONFIG_DIR") == os.path.expanduser("~/.claude"):
+            refuse("CLAUDE_CONFIG_DIR names the default folder, so the owner is not signed in")
+        if os.environ.get("CLAUDE_CODE_DISABLE_ATTACHMENTS") != "1":
+            refuse("Claude Code would send every file that the prompt names with `@path`")
+        self.input_format = flags.get("--input-format", "text")
         self.allowed = flags.get("--allowedTools", "").split(",")
-        self.session = str(uuid.uuid4())
+        self.resumes = flags.get("--resume")
+        self.session = self.resumes or str(uuid.uuid4())
         self.server, self.tools, self.denials, self.said = None, [], [], []
         if "--mcp-config" in flags:
             with open(flags["--mcp-config"]) as file:
@@ -458,9 +503,36 @@ class ClaudeBrain:
     def named(tool, rules):
         return tool in rules or "mcp__sigo" in rules
 
+    def prompt(self):
+        """The texts of the one user message on stdin, joined. The log gets its blocks with the pictures. Anything
+        else is refused, also a blank text, which the model API does not take."""
+        sent = sys.stdin.read()
+        if self.input_format != "stream-json":
+            refuse("the prompt must come as stream-json, not " + self.input_format)
+        try:
+            [line, _] = sent.split("\n")
+            event = json.loads(line)
+            content = event["message"]["content"]
+            texts = [block["text"] for block in content if block["type"] == "text"]
+            pictures = [block["source"] for block in content if block["type"] == "image"]
+            is_user = event["type"] == event["message"]["role"] == "user" and all(text.strip() for text in texts)
+            is_user = is_user and len(texts) + len(pictures) == len(content) > 0
+            for source in pictures:
+                base64.b64decode(source["data"], validate=True)
+                is_user = is_user and source["type"] == "base64" and source["media_type"].startswith("image/")
+        except (ValueError, KeyError, TypeError):
+            is_user = False
+        if not is_user:
+            refuse("stdin is not one user message with texts and pictures: " + sent[-2000:])
+        self.given = {"content": content, "resumes": self.resumes}
+        return "".join(texts)
+
     def starts(self):
         servers = [{"name": "sigo", "status": "connected"}] if self.server else []
         facts = {"mcp_servers": servers, "tools": self.tools, "permissionMode": "default"}
+        # A folder for each directory it was started in, so a session that goes on has more than one file.
+        folder = re.sub("[^A-Za-z0-9]", "-", os.getcwd())
+        keep_session(f"~/.claude/projects/{folder}/{self.session}.jsonl", self.given)
         emit(type="system", subtype="init", session_id=self.session, **facts)
 
     def call(self, name, arguments):

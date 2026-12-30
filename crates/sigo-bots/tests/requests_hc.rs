@@ -430,6 +430,7 @@ impl Office {
             operation_id: format!("op-{text}"),
             untrusted_source: String::new(),
             opens_conversation: false,
+            attachment_ids: Vec::new(),
         };
         let sent = self.client.send_bot_message(&request, options()).await;
         sent.unwrap();

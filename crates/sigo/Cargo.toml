@@ -53,12 +53,15 @@ libmimalloc-sys = { workspace = true, features = ["extended"] }
 mimalloc.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
 rusqlite.workspace = true
 proptest.workspace = true
 sigo-terminal-streams.workspace = true
 sigo-types = { workspace = true, features = ["test-support"] }
 flate2.workspace = true
+image.workspace = true
 prost.workspace = true
+rustls = { workspace = true, features = ["aws_lc_rs", "std", "tls12"] }
 sigo-bots.workspace = true
 sigo-connectors = { workspace = true, features = ["test-support"] }
 sigo-platform = { workspace = true, features = ["process", "test-support"] }

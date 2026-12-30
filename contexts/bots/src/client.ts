@@ -32,7 +32,31 @@ export {
   importBotMigration,
   publishBotSnapshots,
 } from "./client/bot-snapshots-rpc.ts";
-export { botsProblem, isModelNotReady, type BotsProblem } from "./client/bots-errors.ts";
+export {
+  attachmentUploads,
+  type AttachmentToUpload,
+  type AttachmentUploadResult,
+  type AttachmentUploads,
+} from "./client/attachment-uploads.ts";
+export {
+  attachmentTrouble,
+  botsProblem,
+  isAttachmentGone,
+  isModelNotReady,
+  type BotsProblem,
+} from "./client/bots-errors.ts";
+export { messageOutcome, sendWithAttachments, type MessageOutcome } from "./client/send-message.ts";
+export {
+  createUploadTray,
+  isImage,
+  PICTURE_TYPES,
+  type SavedItem,
+  type TrayItem,
+  type UploadDestination,
+  type UploadProblem,
+  type UploadResult,
+  type UploadTray,
+} from "./client/upload-tray.ts";
 export {
   createBotConversationStore,
   mergeBotItems,

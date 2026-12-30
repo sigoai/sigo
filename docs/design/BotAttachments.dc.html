@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Attachments of a message</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- The images and files of one message (ADR-0124, decision 0237): in the text of a Bot conversation or an Outside conversation, and above the message field while the message is written. What went wrong is a line of helper text where it happened, never a colored notice -->
+<div class="{{themeClass}}" style="{{s.root}}">
+  <!-- In the text: pictures, then files, then the words, then where it came from, what was not added, and what the model cannot do -->
+  <sc-if value="{{sent}}" hint-placeholder-val="{{ true }}">
+  <div style="{{s.message}}">
+    <sc-if value="{{pictures}}" hint-placeholder-val="{{ true }}">
+      <div role="group" aria-label="{{picturesLabel}}" style="{{s.grid}}">
+        <sc-for list="{{pictures}}" as="p" hint-placeholder-count="1">
+          <!-- The place has the width and height of the record, so nothing moves when the picture comes -->
+          <sc-if value="{{p.shown}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Open {{p.name}}" style="{{p.style}}"><svg aria-hidden="true" width="100%" height="100%" viewBox="0 0 320 200" preserveAspectRatio="xMidYMin slice" fill="none" style="display: block"><rect width="320" height="200" fill="var(--surface-ground)"></rect><sc-for list="{{p.art}}" as="a" hint-placeholder-count="6"><rect x="{{a.x}}" y="{{a.y}}" width="{{a.w}}" height="{{a.h}}" rx="{{a.r}}" fill="{{a.fill}}"></rect></sc-for></svg></button></sc-if>
+          <!-- The bytes are not here: the same place, with the name and why -->
+          <sc-if value="{{p.why}}" hint-placeholder-val="{{ false }}"><div role="img" aria-label="{{p.name}}. {{p.why}}" style="{{p.style}}"><span style="{{s.tileName}}">{{p.name}}</span><span style="{{s.tileWhy}}">{{p.why}}</span></div></sc-if>
+        </sc-for>
+      </div>
+    </sc-if>
+    <sc-for list="{{files}}" as="f" hint-placeholder-count="1">
+      <!-- A press saves it. The cross asks before it removes the file; on the desk it is there under the pointer and with the focus -->
+      <div style="{{s.file}}"><button type="button" aria-label="{{f.label}}" disabled="{{f.off}}" style="{{s.fileSave}}"><svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"></path></svg><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="{{s.fileName}}">{{f.name}}</span><span style="{{s.small}}">{{f.fact}}</span></span><sc-if value="{{f.saves}}" hint-placeholder-val="{{ true }}"><svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14"></path></svg></sc-if></button><sc-if value="{{f.removes}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Remove {{f.full}}" style="{{f.cross}}"><svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button></sc-if></div>
+    </sc-for>
+    <!-- Where a copy may be left that Sigo could not delete, on the device that removed it -->
+    <sc-if value="{{copy}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.line}}">{{copy}}</p></sc-if>
+    <sc-if value="{{words}}" hint-placeholder-val="{{ true }}"><p style="{{s.words}}">{{words}}</p></sc-if>
+    <sc-if value="{{via}}" hint-placeholder-val="{{ false }}"><p style="{{s.line}}">{{via}}</p></sc-if>
+    <sc-for list="{{skipped}}" as="k" hint-placeholder-count="1"><p style="{{s.line}}">{{k}}</p></sc-for>
+    <sc-if value="{{cannotSee}}" hint-placeholder-val="{{ false }}"><p style="{{s.sight}}"><span>{{bot}}’s model cannot see images.</span><button type="button" style="{{s.small2}}">Change model</button></p></sc-if>
+  </div>
+  </sc-if>
+
+  <!-- Above the message field: each uploads as soon as it is added, and has its own way out. One in trouble gets wider and says why in its place -->
+  <sc-if value="{{tray}}" hint-placeholder-val="{{ false }}">
+  <div style="{{s.trayBox}}">
+    <div role="group" aria-label="{{trayLabel}}" style="{{s.tray}}">
+      <sc-for list="{{tray}}" as="t" hint-placeholder-count="2">
+        <div style="{{t.style}}">
+          <sc-if value="{{t.art}}" hint-placeholder-val="{{ true }}"><span role="img" aria-label="{{t.name}}" style="{{t.thumb}}"><svg aria-hidden="true" width="100%" height="100%" viewBox="0 0 320 200" preserveAspectRatio="xMidYMin slice" fill="none" style="display: block"><rect width="320" height="200" fill="var(--surface-ground)"></rect><sc-for list="{{t.art}}" as="a" hint-placeholder-count="6"><rect x="{{a.x}}" y="{{a.y}}" width="{{a.w}}" height="{{a.h}}" rx="{{a.r}}" fill="{{a.fill}}"></rect></sc-for></svg></span></sc-if>
+          <sc-if value="{{t.file}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.fileMark}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"></path></svg></span></sc-if>
+          <sc-if value="{{t.busy}}" hint-placeholder-val="{{ false }}"><span role="status" aria-label="Uploading {{t.name}}" style="{{s.busy}}"><svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="var(--line)"></circle><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--fg)"></path></svg></span></sc-if>
+          <sc-if value="{{t.text}}" hint-placeholder-val="{{ false }}"><span style="{{s.chipText}}"><sc-if value="{{t.title}}" hint-placeholder-val="{{ false }}"><span style="{{s.fileName}}">{{t.title}}</span></sc-if><span style="{{t.textStyle}}">{{t.text}}</span><sc-if value="{{t.again}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Try again with {{t.name}}" style="{{s.again}}">Try again</button></sc-if></span></sc-if>
+          <button type="button" aria-label="Remove {{t.name}}" style="{{s.remove}}"><span style="{{s.removeDot}}"><svg width="{{s.cross}}" height="{{s.cross}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></span></button>
+        </div>
+      </sc-for>
+    </div>
+    <sc-if value="{{note}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.trayNote}}">{{note}}</p></sc-if>
+    <sc-if value="{{trayBlind}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.trayNote}}"><span>{{bot}}’s model cannot see images.</span><button type="button" style="{{s.small2}}">Change model</button></p></sc-if>
+  </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"state":{"editor":"enum","options":["picture","pictures","picturesTen","file","skipped","viaLark","cannotSee","onItsWay","removedByYou","removedCopyLeft","removedForRoom","notMoved","away","outside","outsideFile","attached","uploading","uploadingSent","notAdded","tooBig","tooMany","noSpace","attachedCannotSee"],"default":"picture"},"bare":{"editor":null},"computer":{"editor":null},"$preview":{"width":680,"height":640}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desk', phone = platform !== 'desk', ios = platform === 'ios', bare = !!this.props.bare;
+    // In the text. picture to viaLark: as sent. cannotSee: the model of the Bot takes no images. onItsWay: the Bot moved, and its computer does not have all bytes yet. removedByYou, removedForRoom, notMoved: the bytes are gone, the record stays. removedCopyLeft: the session file of a CLI that may hold it was not found. away: the computer is offline; this device shows what it has shown before. outside, outsideFile: the same in an Outside conversation, at the left and without a bubble; the words are drawn there.
+    // Above the field. attached: ready. uploading: Send can be pressed. uploadingSent: it was pressed and waits. notAdded: the upload failed. tooBig, tooMany: refused before an upload. noSpace: the computer could not keep it. attachedCannotSee: said before it is sent.
+    const state = this.props.state ?? 'picture', computer = this.props.computer ?? 'MacBook Pro';
+    const left = state.startsWith('outside'), bot = 'Iris';
+    const bar = (x, y, w, h, fill, r = 4) => ({ x: String(x), y: String(y), w: String(w), h: String(h), r: String(r), fill });
+    const strong = 'var(--fg-subtle)', soft = 'var(--fill-strong)';
+    // What is in a picture: the checkout page, the messages of the browser, the export page
+    const arts = {
+      page: [bar(70, 20, 180, 190, soft, 12), bar(90, 40, 66, 9, strong), bar(90, 62, 140, 7, soft), bar(90, 78, 112, 7, soft), bar(90, 104, 140, 26, 'var(--fg-muted)', 13), bar(90, 148, 90, 7, soft), bar(90, 164, 140, 7, soft)],
+      log: [bar(0, 0, 320, 22, soft, 0), bar(14, 8, 54, 7, strong), bar(14, 40, 210, 7, soft), bar(14, 58, 168, 7, soft), bar(14, 76, 262, 7, strong), bar(30, 94, 190, 7, strong), bar(30, 112, 142, 7, strong), bar(14, 130, 230, 7, soft), bar(14, 148, 120, 7, soft), bar(14, 166, 204, 7, soft)],
+      table: [bar(20, 20, 96, 10, strong), bar(246, 16, 54, 18, soft, 9), ...[52, 80, 108, 136, 164].flatMap((y) => [bar(20, y, 70, 7, soft), bar(120, y, 96, 7, soft), bar(250, y, 50, 7, strong)])]
+    };
+    const pic = (name, art, why = '') => ({ name, art: arts[art], why });
+    const pay = pic('safari-pay.png', 'page'), log = pic('safari-console.png', 'log'), chrome = pic('chrome-pay.png', 'page'), slow = pic('payout-export.png', 'table');
+    // A long name is cut in the middle, so its end still says what kind of file it is; the label has all of it
+    const short = (name, most = phone ? 20 : 30) => name.length > most ? name.slice(0, most - 13) + '…' + name.slice(-12) : name;
+    const file = (name, fact, o = {}) => ({ name: short(name), full: name, fact, removes: !o.gone && !o.plain, cross: 'flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-muted); ' + (phone ? 'width: 44px; height: 44px; margin-right: 4px;' : 'width: 28px; height: 28px; margin-right: 8px; border-radius: var(--radius-row);' + (o.over ? ' background: var(--fill-hover);' : ' opacity: 0;')), label: o.gone ? name + '. ' + fact : 'Save ' + name + ', ' + fact, saves: !o.gone, off: !!o.gone });
+    const csv = file('receipts-december.csv', '1.2 MB', { over: true }), way = 'On its way from ' + computer, shows = 'Shows when ' + computer + ' is online';
+    const without = (p, why) => ({ ...p, why });
+    const ask = 'People can’t pay in Safari. Can you look?', both = 'Nothing happens in Safari. In Chrome it works.';
+    const sent = {
+      picture: { pictures: [pay], words: ask },
+      pictures: { pictures: [pay, log, chrome], words: both },
+      picturesTen: { pictures: [pay, log, chrome, slow, log, pay, slow, chrome, log, pay], words: 'Every step from the cart to the receipt.' },
+      file: { files: [csv, file('receipts-that-support-heard-about-after-the-webhook-retry.csv', '84 KB')], words: 'Which of these arrived twice?' },
+      skipped: { pictures: [pay], words: ask, via: 'via Lark', skipped: ['pay-click.mov was not added. Iris does not take videos.', 'safari-trace.zip was not added. It is over 20 MB.'] },
+      viaLark: { pictures: [pay], words: ask, via: 'via Lark' },
+      cannotSee: { pictures: [pay], words: ask, cannotSee: true },
+      onItsWay: { pictures: [pay, without(log, way), without(chrome, way)], files: [file('receipts-december.csv', way, { gone: true })], words: both },
+      removedByYou: { pictures: [without(pay, 'Removed by you')], words: ask },
+      removedCopyLeft: { files: [file('receipts-december.csv', 'Removed by you', { gone: true })], copy: 'Claude Code may keep a copy in its history.', words: 'Which of these arrived twice?' },
+      removedForRoom: { pictures: [without(pay, 'Removed to make room')], words: ask },
+      notMoved: { pictures: [without(pay, 'Not moved')], words: ask },
+      away: { pictures: [pay, without(log, shows), without(chrome, shows)], words: both },
+      outside: { pictures: [slow] }, outsideFile: { files: [file('payouts-november.csv', '1.2 MB')] }
+    }[state] ?? null;
+    const item = (p, o = {}) => ({ ...p, ...o }), waits = { busy: true };
+    const trays = {
+      attached: [pay, log], uploading: [pay, item(log, waits), item(csv, { ready: true })], uploadingSent: [pay, item(log, waits)],
+      notAdded: [pay, item(log, { text: 'Not added.', again: true })],
+      tooBig: [pay, item(file('safari-trace.zip', ''), { text: 'This is over 20 MB. Choose a smaller one.' })],
+      tooMany: [pay, log, chrome, slow, log, pay, slow, chrome, log, pay],
+      noSpace: [pay, item(log, { text: computer + ' is out of space.', again: true })],
+      attachedCannotSee: [pay, log]
+    }[state] ?? null;
+    const size = phone ? 72 : 56, wide = phone ? 250 : 268;
+    const small = phone ? 'font-size: 13px; line-height: 18px;' : 'font-size: 12px; line-height: 16px;', quiet = 'color: var(' + (phone ? '--fg-muted' : '--fg-subtle') + ');';
+    const tray = trays ? trays.map((t) => {
+      const chip = !!t.text || !t.art;
+      return { ...t, art: t.art ?? null, file: !t.art, busy: !!t.busy, text: t.text ?? t.fact, title: t.ready ? t.name : '', again: !!t.again,
+        style: 'position: relative; flex: none; width: ' + (chip ? wide : size) + 'px; height: ' + size + 'px; box-sizing: border-box; border-radius: ' + (phone ? '16px' : 'var(--radius-row)') + ';' + (chip ? ' display: flex; align-items: center; background: var(--fill-regular);' : ''),
+        thumb: 'position: relative; flex: none; display: block; overflow: hidden; width: ' + size + 'px; height: ' + size + 'px; border-radius: ' + (phone ? '16px' : 'var(--radius-row)') + '; box-shadow: 0 0 0 .5px var(--line);' + (t.busy || t.text ? ' opacity: .4;' : ''),
+        textStyle: 'min-width: 0; ' + small + ' color: var(' + (t.ready ? '--fg-muted' : '--fg') + '); text-wrap: pretty;' };
+    }) : null;
+    const list = sent?.pictures ?? [], many = list.length > 1;
+    const tile = phone ? 94 : 132, gap = phone ? 5 : 6, radius = phone ? '18px' : 'var(--radius-card)';
+    const place = many ? 'width: ' + tile + 'px; height: ' + tile + 'px;' : 'width: ' + (phone ? 272 : 320) + 'px; max-width: 100%; aspect-ratio: 8 / 5;';
+    const cut = ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
+    const button = 'flex: none; border: 0; font: inherit; font-weight: 500; white-space: nowrap; color: var(--fg); ';
+    return {
+      theme, bot, themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
+      sent: !!sent, picturesLabel: list.length + (many ? ' pictures' : ' picture'), words: sent?.words ?? '', via: sent?.via ?? '', skipped: sent?.skipped ?? [], cannotSee: !!sent?.cannotSee, copy: sent?.copy ?? '', files: sent?.files ?? [],
+      pictures: list.length ? list.map((p) => ({ ...p, shown: !p.why, style: place + ' flex: none; box-sizing: border-box; overflow: hidden; border: 0; border-radius: ' + radius + '; font: inherit; color: var(--fg);' + (p.why ? ' display: flex; flex-direction: column; align-items: center; justify-content: center; padding: ' + (phone && many ? 5 : 10) + 'px; text-align: center; background: var(--fill-regular);' : ' padding: 0; background: var(--fill-regular); box-shadow: 0 0 0 .5px var(--line);') })) : null,
+      tray, trayLabel: tray ? tray.length + (tray.length > 1 ? ' attachments' : ' attachment') : '', trayBlind: state === 'attachedCannotSee',
+      note: { tooMany: 'A message takes up to 10 attachments.', uploading: 'Uploading 1 image', uploadingSent: 'Uploading 1 image. It is sent when that is done.' }[state] ?? '',
+      s: {
+        icon: phone ? '22' : '16', cross: phone ? '12' : '10',
+        root: 'color: var(--fg); font-family: ' + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : phone ? 'Roboto, system-ui, sans-serif' : 'var(--font-sans)') + '; -webkit-font-smoothing: antialiased;' + (bare ? '' : ' min-height: 100vh; box-sizing: border-box; padding: 16px; background: var(' + (tray ? '--surface-float' : phone ? '--surface-canvas' : '--surface-pane') + ');'),
+        message: 'display: flex; flex-direction: column; align-items: ' + (left ? 'flex-start' : 'flex-end') + '; gap: 6px;',
+        grid: 'max-width: 100%; display: flex; flex-wrap: wrap; justify-content: ' + (left ? 'flex-start' : 'flex-end') + '; gap: ' + gap + 'px; ' + (many ? 'width: ' + (tile * 3 + gap * 2) + 'px;' : 'width: ' + (phone ? 272 : 320) + 'px;'),
+        tileName: 'max-width: 100%; ' + small + ' font-weight: 500;' + cut,
+        tileWhy: 'max-width: 100%; ' + small + ' color: var(--fg-muted); text-wrap: balance;',
+file: 'width: ' + (phone ? 292 : 320) + 'px; max-width: 100%; min-height: ' + (phone ? 60 : 48) + 'px; box-sizing: border-box; display: flex; align-items: center; border-radius: ' + radius + '; background: var(' + (phone ? '--fill-strong' : '--fill-regular') + '); color: var(--fg);',
+        fileSave: 'flex: 1; min-width: 0; min-height: inherit; box-sizing: border-box; display: flex; align-items: center; gap: ' + (phone ? 12 : 10) + 'px; padding: 6px ' + (phone ? 8 : 6) + 'px 6px ' + (phone ? 16 : 14) + 'px; border: 0; border-radius: inherit; background: transparent; color: inherit; font: inherit; text-align: left;',
+        fileName: 'max-width: 100%; ' + (phone ? 'font-size: 16px; line-height: 21px;' : 'font-size: 13px; line-height: 18px;') + cut, small: small + ' color: var(--fg-muted);' + cut,
+        // The bubble of the owner, as in DeskBotChat and IOSBotChat
+        words: phone ? 'max-width: 82%; box-sizing: border-box; margin: 0; padding: 10px 16px; border-radius: 22px; background: var(--fill-strong); font-size: ' + (ios ? 17 : 16) + 'px; line-height: 22px; text-wrap: pretty;' : 'max-width: 78%; box-sizing: border-box; margin: 0; padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular); font-size: 15px; line-height: 24px; overflow-wrap: anywhere;',
+        line: 'margin: 0 16px; max-width: 82%; text-align: ' + (left ? 'left' : 'right') + '; ' + small + ' ' + quiet + ' text-wrap: pretty;',
+        sight: 'margin: 0 ' + (phone ? 2 : 0) + 'px 0 16px; display: flex; align-items: center; justify-content: flex-end; gap: ' + (phone ? 2 : 8) + 'px; ' + small + ' color: var(--fg-muted);',
+        small2: button + (phone ? 'min-height: 44px; margin: -6px 0; padding: 0 12px; background: transparent; font-size: 15px; line-height: 20px;' : 'height: 24px; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--fill-regular); font-size: 12px; line-height: 16px;'),
+        trayBox: phone ? 'padding: 12px 0 0;' : 'padding: 12px 12px 0;',
+        // The phone has one row that moves sideways and stops at the one in trouble; the desk has room for ten
+        tray: 'display: flex; gap: 8px;' + (phone ? ' overflow: hidden; margin-top: -10px; padding: 10px 14px 2px;' : ' flex-wrap: wrap;'),
+        fileMark: 'flex: none; width: ' + (phone ? 52 : 44) + 'px; display: grid; place-items: center; color: var(--fg-muted);',
+        busy: 'position: absolute; left: 0; top: 0; width: ' + size + 'px; height: ' + size + 'px; display: grid; place-items: center;',
+        chipText: 'flex: 1; min-width: 0; display: flex; ' + (state === 'uploading' ? 'flex-direction: column;' : phone ? 'flex-direction: column; align-items: flex-start;' : 'align-items: center; justify-content: space-between; gap: 8px;') + ' padding: 0 ' + (phone ? 32 : 20) + 'px 0 ' + (state === 'uploading' || state === 'tooBig' ? 0 : 12) + 'px;',
+        again: button + (phone ? 'min-height: 44px; margin: -10px 0 -14px -12px; padding: 0 12px; background: transparent; font-size: 15px; line-height: 20px;' : 'height: 24px; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--fill-regular); font-size: 12px; line-height: 16px;'),
+        remove: 'position: absolute; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg); ' + (phone ? 'right: -10px; top: -10px; width: 44px; height: 44px;' : 'right: -6px; top: -6px; width: 20px; height: 20px;'),
+        removeDot: 'display: grid; place-items: center; border-radius: 999px; ' + (phone ? 'width: 24px; height: 24px; background: var(--surface-modal); box-shadow: var(--elevation-overlay);' : 'width: 20px; height: 20px; background: var(--surface-popover); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line); color: var(--fg-muted);'),
+        trayNote: 'margin: 0; display: flex; align-items: center; gap: ' + (phone ? 2 : 8) + 'px; padding: ' + (phone ? '6px 2px 0 18px' : '8px 2px 0') + '; ' + small + ' color: var(--fg-muted);'
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -570,6 +570,9 @@ impl RoutinesServiceState {
             .await?;
         match res {
             Ok(()) => {
+                if let Some(starter) = self.starter.get() {
+                    starter.conversations_removed().await;
+                }
                 self.refresh_next_wake().await;
                 self.notify_changed();
                 Ok(())

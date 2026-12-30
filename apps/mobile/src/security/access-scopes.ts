@@ -24,6 +24,7 @@ import SQLiteStorage from "expo-sqlite/kv-store";
 import { z } from "zod";
 
 import { readStoredBearer } from "../account/account-client.ts";
+import { botPictureTrays } from "../bots/bot-picture-trays.ts";
 import {
   eraseInboxSnapshots,
   loadInboxSnapshot,
@@ -198,6 +199,7 @@ terminalDrafts.bindAccess(mobileAccess);
 botDrafts.bindAccess(mobileAccess);
 terminalHistory.bindAccess(mobileAccess);
 terminalPictures.bindAccess(mobileAccess);
+botPictureTrays.bindAccess(mobileAccess);
 const mobileLifecycle = createAccessLifecycle(mobileAccess, mobileFences);
 const closureRevisions = new Map<string, number>();
 

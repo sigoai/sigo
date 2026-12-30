@@ -311,7 +311,7 @@ test("uses a warm conversation on its first render while both live transports ar
     );
     seen.push(model.view.bot?.name);
     return (
-      <button type="button" onClick={() => main.send.mutate("Hello")}>
+      <button type="button" onClick={() => main.send.mutate({ text: "Hello" })}>
         {model.view.bot?.name}
       </button>
     );
@@ -687,10 +687,12 @@ test("a chat label is isolated below its message and device messages have no lab
       taskCards={null}
       conversation={createBotConversationStore(iris.id)}
       environmentId={iris.environmentId}
+      reach={{ target: homeTasks().target, online: true, computerName: "Mac mini" }}
       hasEarlierMessages={false}
       loadingEarlier={false}
       onLoadEarlier={vi.fn()}
       onOpenOutside={vi.fn()}
+      onChangeModel={vi.fn()}
     />,
   );
   expect(screen.getByText(label).tagName).toBe("BDI");

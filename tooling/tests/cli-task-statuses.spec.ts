@@ -6,12 +6,11 @@ import { expect, test } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
+import { initialWorkspaceSyncRequest } from "../../apps/server/test/workspace-sync-request.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
 import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import {
   workspaceSchema,
-  WORKSPACE_SYNC_CONTRACT_HEADER,
-  WORKSPACE_SYNC_CONTRACT_VERSION,
   workspaceSyncRpcBasePath,
 } from "../../contexts/workspaces/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
@@ -24,14 +23,10 @@ async function mutateTask(
   type: string,
   payload: object,
 ) {
-  return service.fetch(`${workspaceSyncRpcBasePath(workspaceId)}/mutate`, {
-    method: "POST",
-    headers: {
-      ...headers,
-      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
-    },
-    body: JSON.stringify({ json: { mutationId: crypto.randomUUID(), type, payload } }),
-  });
+  return service.fetch(
+    `${workspaceSyncRpcBasePath(workspaceId)}/mutate`,
+    initialWorkspaceSyncRequest(headers, { mutationId: crypto.randomUUID(), type, payload }),
+  );
 }
 
 interface StatusRow {

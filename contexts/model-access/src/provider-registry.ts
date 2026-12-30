@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import listedModels from "./listed-models.json" with { type: "json" };
+
 /** Supported model provider IDs for API keys and custom endpoints (ADR-0070). */
 export const BYOK_PROVIDER_IDS = [
   "anthropic",
@@ -46,12 +48,17 @@ export interface ModelProviderEndpoint {
   readonly label?: string | undefined;
 }
 
-/** One tool-capable model entry in a provider's curated catalog (ADR-0070). */
+/**
+ * One tool-capable model entry in a provider's curated catalog (ADR-0070). The entries are in
+ * `listed-models.json`, which the Host daemon reads too.
+ */
 export interface CuratedModelDefinition {
   readonly id: string;
   readonly displayName: string;
   readonly contextWindow: number;
   readonly maxTokens: number;
+  /** As the vendor documents it. A model with no word about images does not see them (ADR-0124). */
+  readonly seesImages: boolean;
   readonly recommended: boolean;
   readonly priceSummary?: string | undefined;
   readonly description?: string | undefined;
@@ -85,35 +92,7 @@ export const MODEL_PROVIDERS: readonly ModelProviderDefinition[] = [
     usageUrl: "https://console.anthropic.com/settings/billing",
     supportsBalance: false,
     recommendedModel: "claude-sonnet-4-6",
-    models: [
-      {
-        id: "claude-sonnet-4-6",
-        displayName: "Claude Sonnet 4.6",
-        contextWindow: 200_000,
-        maxTokens: 16_384,
-        recommended: true,
-        priceSummary: "$3 / $15 per 1M",
-        description: "Fast, strong at code and tool use.",
-      },
-      {
-        id: "claude-opus-4-6",
-        displayName: "Claude Opus 4.6",
-        contextWindow: 200_000,
-        maxTokens: 16_384,
-        recommended: false,
-        priceSummary: "$15 / $75 per 1M",
-        description: "Deep reasoning for complex engineering tasks.",
-      },
-      {
-        id: "claude-haiku-4-5",
-        displayName: "Claude Haiku 4.5",
-        contextWindow: 200_000,
-        maxTokens: 8_192,
-        recommended: false,
-        priceSummary: "$1 / $5 per 1M",
-        description: "Lightweight and fast for routine tasks.",
-      },
-    ],
+    models: listedModels.anthropic,
     keyPrefixes: ["sk-ant-"],
   },
   {
@@ -126,35 +105,7 @@ export const MODEL_PROVIDERS: readonly ModelProviderDefinition[] = [
     usageUrl: "https://platform.openai.com/settings/organization/billing/overview",
     supportsBalance: false,
     recommendedModel: "gpt-5",
-    models: [
-      {
-        id: "gpt-5",
-        displayName: "GPT-5",
-        contextWindow: 400_000,
-        maxTokens: 16_384,
-        recommended: true,
-        priceSummary: "$1.25 / $10 per 1M",
-        description: "Flagship reasoning and coding model.",
-      },
-      {
-        id: "gpt-5-mini",
-        displayName: "GPT-5 mini",
-        contextWindow: 400_000,
-        maxTokens: 16_384,
-        recommended: false,
-        priceSummary: "$0.25 / $2 per 1M",
-        description: "Fast and economical for everyday tasks.",
-      },
-      {
-        id: "gpt-4.1",
-        displayName: "GPT-4.1",
-        contextWindow: 1_047_576,
-        maxTokens: 32_768,
-        recommended: false,
-        priceSummary: "$2 / $8 per 1M",
-        description: "Long context with reliable tool calling.",
-      },
-    ],
+    models: listedModels.openai,
     keyPrefixes: ["sk-proj-", "sk-svcacct-"],
   },
   {
@@ -172,26 +123,7 @@ export const MODEL_PROVIDERS: readonly ModelProviderDefinition[] = [
     usageUrl: "https://aistudio.google.com/usage",
     supportsBalance: false,
     recommendedModel: "gemini-2.5-pro",
-    models: [
-      {
-        id: "gemini-2.5-pro",
-        displayName: "Gemini 2.5 Pro",
-        contextWindow: 1_048_576,
-        maxTokens: 65_536,
-        recommended: true,
-        priceSummary: "$1.25 / $10 per 1M",
-        description: "Strong coding and long-context reasoning.",
-      },
-      {
-        id: "gemini-2.5-flash",
-        displayName: "Gemini 2.5 Flash",
-        contextWindow: 1_048_576,
-        maxTokens: 65_536,
-        recommended: false,
-        priceSummary: "$0.30 / $2.50 per 1M",
-        description: "Fast and affordable with 1M context.",
-      },
-    ],
+    models: listedModels.google,
     keyPrefixes: ["AIza"],
   },
   {
@@ -204,44 +136,7 @@ export const MODEL_PROVIDERS: readonly ModelProviderDefinition[] = [
     usageUrl: "https://openrouter.ai/settings/credits",
     supportsBalance: true,
     recommendedModel: "anthropic/claude-sonnet-4-6",
-    models: [
-      {
-        id: "anthropic/claude-sonnet-4-6",
-        displayName: "Claude Sonnet 4.6",
-        contextWindow: 200_000,
-        maxTokens: 16_384,
-        recommended: true,
-        priceSummary: "$3 / $15 per 1M",
-        description: "Fast, strong at code and tool use.",
-      },
-      {
-        id: "openai/gpt-5",
-        displayName: "GPT-5",
-        contextWindow: 400_000,
-        maxTokens: 16_384,
-        recommended: false,
-        priceSummary: "$1.25 / $10 per 1M",
-        description: "OpenAI flagship via OpenRouter.",
-      },
-      {
-        id: "google/gemini-2.5-pro",
-        displayName: "Gemini 2.5 Pro",
-        contextWindow: 1_048_576,
-        maxTokens: 65_536,
-        recommended: false,
-        priceSummary: "$1.25 / $10 per 1M",
-        description: "Long-context reasoning via OpenRouter.",
-      },
-      {
-        id: "deepseek/deepseek-chat-v3-0324",
-        displayName: "DeepSeek V3",
-        contextWindow: 128_000,
-        maxTokens: 8_192,
-        recommended: false,
-        priceSummary: "$0.28 / $0.88 per 1M",
-        description: "Low-cost general coding model.",
-      },
-    ],
+    models: listedModels.openrouter,
     keyPrefixes: ["sk-or-"],
   },
   {
@@ -254,26 +149,7 @@ export const MODEL_PROVIDERS: readonly ModelProviderDefinition[] = [
     usageUrl: "https://platform.deepseek.com/top_up",
     supportsBalance: true,
     recommendedModel: "deepseek-chat",
-    models: [
-      {
-        id: "deepseek-chat",
-        displayName: "DeepSeek Chat",
-        contextWindow: 128_000,
-        maxTokens: 8_192,
-        recommended: true,
-        priceSummary: "$0.28 / $0.42 per 1M",
-        description: "Fast coding and tool use at low cost.",
-      },
-      {
-        id: "deepseek-reasoner",
-        displayName: "DeepSeek Reasoner",
-        contextWindow: 128_000,
-        maxTokens: 16_384,
-        recommended: false,
-        priceSummary: "$0.28 / $0.42 per 1M",
-        description: "Extended chain-of-thought reasoning.",
-      },
-    ],
+    models: listedModels.deepseek,
     keyPrefixes: [],
   },
   {
@@ -299,26 +175,7 @@ export const MODEL_PROVIDERS: readonly ModelProviderDefinition[] = [
     usageUrl: "https://platform.moonshot.ai/console/pay",
     supportsBalance: true,
     recommendedModel: "kimi-k2.5",
-    models: [
-      {
-        id: "kimi-k2.5",
-        displayName: "Kimi K2.5",
-        contextWindow: 256_000,
-        maxTokens: 16_384,
-        recommended: true,
-        priceSummary: "$0.60 / $2.50 per 1M",
-        description: "Flagship Kimi model for coding and agents.",
-      },
-      {
-        id: "kimi-k2-turbo-preview",
-        displayName: "Kimi K2 Turbo",
-        contextWindow: 256_000,
-        maxTokens: 16_384,
-        recommended: false,
-        priceSummary: "$1.15 / $8 per 1M",
-        description: "High-speed Kimi model for interactive work.",
-      },
-    ],
+    models: listedModels.kimi,
     keyPrefixes: [],
   },
   {

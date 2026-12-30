@@ -19,6 +19,7 @@ mod conversations;
 mod decisions;
 mod direct_reply;
 pub use direct_reply::{DirectReply, FailureCause, TurnFailure};
+mod attachment_text;
 mod execution;
 mod http_tools;
 mod lifecycle;
@@ -35,6 +36,7 @@ pub(crate) mod provider;
 mod questions;
 mod quiet_turns;
 pub(crate) mod reply;
+pub(crate) mod request_images;
 pub use reply::Overheard;
 pub(crate) use reply::TurnReply;
 mod rpc;
@@ -98,6 +100,7 @@ use sigo_model_access::{ModelTargetError, ResolvedModelTarget};
 use sigo_routines::{AutomationError, scrub_webhook_tokens};
 
 use crate::BOT_CONVERSATION_PROTOCOL_VERSION;
+use crate::attachments::AttachmentError;
 use crate::config::{ConnectorsPort, ModelAccessPort, RoutinesPort, SkillsPort};
 use crate::core::BotCore;
 use crate::foreman::AttemptTerminalsPort;
@@ -173,6 +176,8 @@ enum TurnCommandError {
     #[error("{0}")]
     ModelNotReady(#[from] ModelNotReady),
     #[error("{0}")]
+    Attachment(#[from] AttachmentError),
+    #[error("{0}")]
     Store(#[from] StoreError),
     #[error("{0}")]
     Id(#[from] sigo_types::id::IdError),
@@ -188,6 +193,7 @@ impl store::UserTurnAdmission {
             Self::Paused(name) => Err(TurnCommandError::BotPaused(name)),
             Self::Unavailable => Err(TurnCommandError::BotNotFound),
             Self::WrongConversation => Err(TurnCommandError::WrongConversation),
+            Self::UnknownAttachment => Err(AttachmentError::NotFound.into()),
         }
     }
 }
@@ -210,6 +216,7 @@ impl IntoDomainError for TurnCommandError {
                 (ErrorKind::FailedPrecondition, codes::BOT_TURN_ACTIVE)
             }
             Self::ModelNotReady(error) => return error.into_domain_error(),
+            Self::Attachment(error) => return error.into_domain_error(),
             Self::Store(_) | Self::Id(_) | Self::Context(_) => (ErrorKind::Internal, ""),
         };
         DomainError::new(kind, code, self.to_string())
@@ -260,10 +267,12 @@ enum ToolRunError {
 
 /// The Coding plan session a finished turn leaves behind, and the context it was built from.
 struct FinishedCliSession<'a> {
+    target: &'a ResolvedBrainTarget,
     adapter: &'a str,
     model_id: &'a ModelId,
     cli_session_id: CliSessionId,
     compaction_epoch: u32,
+    pictures: crate::attachments::PicturesSeen,
 }
 
 /// What came of waking a Bot.
@@ -510,6 +519,12 @@ pub(crate) fn bot_item_to_json(item: &BotConversationItem) -> Value {
             && !map.contains_key("turnId")
         {
             map.insert("turnId".to_owned(), Value::String(turn_id.to_string()));
+        }
+        if !item.attachments.is_empty() {
+            map.insert(
+                "attachments".to_owned(),
+                serde_json::json!(item.attachments),
+            );
         }
     }
     obj

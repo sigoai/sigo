@@ -4134,7 +4134,7 @@
       },
       "platform": "ios",
       "target": {
-        "component": "apps/mobile/src/terminal-chat-pictures.tsx#useChatPictures"
+        "component": "apps/mobile/src/message-pictures.tsx#useMessagePictures"
       },
       "fixture": "manual:verify-mobile",
       "status": "partial"
@@ -4289,7 +4289,7 @@
       },
       "platform": "android",
       "target": {
-        "component": "apps/mobile/src/terminal-chat-pictures.tsx#useChatPictures"
+        "component": "apps/mobile/src/message-pictures.tsx#useMessagePictures"
       },
       "status": "partial",
       "fixture": "manual:verify-mobile"
@@ -16449,7 +16449,7 @@
       "state": {
         "platform": "desk",
         "kind": "proposal",
-        "state": "open|longText|notSent|offline|resolved|resolvedElsewhere|declined",
+        "state": "open|longText|notSent|offline|files|resolved|resolvedElsewhere|declined",
         "cause": "none"
       },
       "platform": "desktop",
@@ -16495,7 +16495,7 @@
       "state": {
         "platform": "ios",
         "kind": "proposal",
-        "state": "open|longText|notSent|offline|resolved|resolvedElsewhere|declined",
+        "state": "open|longText|notSent|offline|files|resolved|resolvedElsewhere|declined",
         "cause": "none"
       },
       "platform": "ios",
@@ -16541,7 +16541,7 @@
       "state": {
         "platform": "android",
         "kind": "proposal",
-        "state": "open|longText|notSent|offline|resolved|resolvedElsewhere|declined",
+        "state": "open|longText|notSent|offline|files|resolved|resolvedElsewhere|declined",
         "cause": "none"
       },
       "platform": "android",
@@ -16754,8 +16754,8 @@
           "state": {
             "view": "larkMention"
           },
-          "what": "Without im:message:readonly the same words and link stand under the state of the account, which no view shows",
-          "reason": "P1: what was written during an interruption is answered late then, and the owner can change it. The look is that of a missing group permission.",
+          "what": "Without im:resource or im:message:readonly the same words and link stand under the state of the account, which no view shows",
+          "reason": "P1: pictures do not arrive then, or what was written during an interruption is answered late, and the owner can change it. The look is that of a missing group permission.",
           "ticket": "SIGO-1420"
         }
       ]
@@ -16872,8 +16872,8 @@
           "state": {
             "view": "larkMention"
           },
-          "what": "Without im:message:readonly the same words and link stand under the state of the account, which no view shows",
-          "reason": "P1: what was written during an interruption is answered late then, and the owner can change it. The look is that of a missing group permission.",
+          "what": "Without im:resource or im:message:readonly the same words and link stand under the state of the account, which no view shows",
+          "reason": "P1: pictures do not arrive then, or what was written during an interruption is answered late, and the owner can change it. The look is that of a missing group permission.",
           "ticket": "SIGO-1420"
         }
       ]
@@ -16990,8 +16990,8 @@
           "state": {
             "view": "larkMention"
           },
-          "what": "Without im:message:readonly the same words and link stand under the state of the account, which no view shows",
-          "reason": "P1: what was written during an interruption is answered late then, and the owner can change it. The look is that of a missing group permission.",
+          "what": "Without im:resource or im:message:readonly the same words and link stand under the state of the account, which no view shows",
+          "reason": "P1: pictures do not arrive then, or what was written during an interruption is answered late, and the owner can change it. The look is that of a missing group permission.",
           "ticket": "SIGO-1420"
         }
       ]
@@ -17072,7 +17072,7 @@
     {
       "board": "DeskBotMaterials",
       "state": {
-        "view": "task|tasksDetails"
+        "view": "task|taskFiles|taskFilesAwaited|taskFilesGone|tasksDetails"
       },
       "platform": "web",
       "target": {
@@ -17486,6 +17486,521 @@
       "status": "not-started"
     },
     {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "desk",
+        "state": "picture|pictures|file|skipped|viaLark|cannotSee"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-message-attachments.tsx#MessageAttachments"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-attachments"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "desk",
+        "state": "picturesTen|outside|outsideFile"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-message-attachments.tsx#MessageAttachments"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-attachments-more"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "desk",
+        "state": "onItsWay"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "desk",
+        "state": "removedByYou|removedCopyLeft|removedForRoom|notMoved|away"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-message-attachments.tsx#MessageAttachments"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-attachments-gone"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "desk",
+        "state": "attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/bot-attachment-tray.tsx#BotAttachmentTray"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-attachment-tray"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "ios",
+        "state": "picture|pictures|picturesTen|file|skipped|viaLark|cannotSee|outside|outsideFile"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-attachments.tsx#BotAttachments"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotAttachments"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "ios",
+        "state": "onItsWay"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "ios",
+        "state": "attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-picture-tray.tsx#BotPictureTray"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotPictureTray"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "ios",
+        "state": "removedByYou|removedCopyLeft|removedForRoom|notMoved|away"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-attachments.tsx#BotAttachments"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotAttachments"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "android",
+        "state": "picture|pictures|picturesTen|file|skipped|viaLark|cannotSee|outside|outsideFile"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-attachments.tsx#BotAttachments"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "android",
+        "state": "onItsWay"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "android",
+        "state": "attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-picture-tray.tsx#BotPictureTray"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "BotAttachments",
+      "state": {
+        "platform": "android",
+        "state": "removedByYou|removedCopyLeft|removedForRoom|notMoved|away"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-attachments.tsx#BotAttachments"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "picture|pictures|picturesTen|pictureOpen|file|skipped|viaLark"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-message-attachments.tsx#MessageAttachments"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/bot-attachments.spec.ts#a picture that came with a message shows in the conversation, opens in full and is saved",
+      "exceptions": [
+        {
+          "state": {
+            "state": "pictureOpen"
+          },
+          "what": "An opened picture covers the Web page and not the native sidebar and tabs beside it.",
+          "reason": "The conversation and the picture are one Web page. Decision 0197 covers the window by borrowing the only Web view for a page that draws nothing but its dialog, so the conversation behind the picture would be gone. It needs a second Web view or a native picture view."
+        }
+      ]
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "onItsWay|awayPictures"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "cannotSee"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/message-sight.tsx#MessageSight"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/bot-custom-endpoint.spec.ts#discovers models, rejects tool_unsupported and plain HTTP, saves OpenAI & Anthropic custom endpoints, and Bot answers"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "pictureRemove|removedByYou|removedForRoom|notMoved"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-message-attachments.tsx#MessageAttachments"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/bot-attachments.spec.ts#a picture that the owner removes leaves its place with the reason on every device"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "attached|plus|drop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-message-images.tsx#BotMessageImagesArea"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/bot-attachments.spec.ts#pictures are pasted, dropped and picked in the message field, and go when Send is pressed",
+      "exceptions": [
+        {
+          "state": {
+            "state": "plus"
+          },
+          "what": "The skills of the Bot stand under a line",
+          "reason": "The menu has offered them since before the board"
+        },
+        {
+          "state": {
+            "state": "drop"
+          },
+          "what": "The first line is 18px, not 17px",
+          "reason": "18px is the nearest text size of the tokens"
+        }
+      ]
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-message-images.tsx#BotMessageImagesArea"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-attachment-tray"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "oneOutsidePictures",
+        "state": "guardrail"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-outside-conversation.tsx#OutsideConversationView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "oneOutsidePictures"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-outside-conversation.tsx#OutsideConversationView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "agent": "claude",
+        "state": "plusBot"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "picture|pictures|picturesTen|pictureOpen|file|skipped|viaLark|cannotSee"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-timeline.tsx#BotChatTimeline"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "onItsWay|awayPictures"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "pictureRemove|removedByYou|removedForRoom|notMoved"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-timeline.tsx#BotChatTimeline"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "pictureRemove"
+          },
+          "what": "The question is the action sheet of the system",
+          "reason": "Every deletion for good on Mobile asks with useConfirmDestructive, so this one asks the same way"
+        }
+      ]
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee|plus"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-composer.tsx#BotChatComposer"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+          },
+          "what": "The microphone stays beside Send",
+          "reason": "Words can be dictated to pictures, and to words that are there already (P1)."
+        },
+        {
+          "state": {
+            "state": "plus"
+          },
+          "what": "The ways to add one are the menu of the system on iOS and a sheet on Android",
+          "reason": "The same as in the chat with an agent"
+        }
+      ]
+    },
+    {
+      "board": "IOSOutsideConversation",
+      "state": {
+        "platform": "ios",
+        "state": "pictures"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-outside-conversation.tsx#BotOutsidePage"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "picture|pictures|picturesTen|pictureOpen|file|skipped|viaLark|cannotSee"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-timeline.tsx#BotChatTimeline"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "onItsWay|awayPictures"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "pictureRemove|removedByYou|removedForRoom|notMoved"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-timeline.tsx#BotChatTimeline"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "pictureRemove"
+          },
+          "what": "The question is the alert of the system",
+          "reason": "Every deletion for good on Mobile asks with useConfirmDestructive, so this one asks the same way"
+        }
+      ]
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee|plus"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-composer.tsx#BotChatComposer"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "attached|uploading|uploadingSent|notAdded|tooBig|tooMany|noSpace|attachedCannotSee"
+          },
+          "what": "The microphone stays beside Send",
+          "reason": "Words can be dictated to pictures, and to words that are there already (P1)."
+        },
+        {
+          "state": {
+            "state": "plus"
+          },
+          "what": "The ways to add one are the menu of the system on iOS and a sheet on Android",
+          "reason": "The same as in the chat with an agent"
+        }
+      ]
+    },
+    {
+      "board": "IOSOutsideConversation",
+      "state": {
+        "platform": "android",
+        "state": "pictures"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-outside-conversation.tsx#BotOutsidePage"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "OutsideConversation",
+      "state": {
+        "platform": "desk",
+        "state": "pictures"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-outside-conversation.tsx#OutsideConversationView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "OutsideConversation",
+      "state": {
+        "platform": "ios",
+        "state": "pictures"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-outside-conversation.tsx#BotOutsideConversation"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotOutsideConversation"
+    },
+    {
+      "board": "OutsideConversation",
+      "state": {
+        "platform": "android",
+        "state": "pictures"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-outside-conversation.tsx#BotOutsideConversation"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
       "board": "BotBlocks",
       "state": {
         "platform": "desk",
@@ -17818,7 +18333,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "task"
+        "state": "task|taskFiles|taskFilesAwaited|taskFilesGone"
       },
       "platform": "ios",
       "target": {
@@ -17899,7 +18414,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "android",
-        "state": "task"
+        "state": "task|taskFiles|taskFilesAwaited|taskFilesGone"
       },
       "platform": "android",
       "target": {

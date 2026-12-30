@@ -1,4 +1,4 @@
-import type { BotSummary, LocalTask, TaskAttempt } from "@sigo/bots/contract";
+import type { BotAttachment, BotSummary, LocalTask, TaskAttempt } from "@sigo/bots/contract";
 
 import { GALLERY_NOW } from "../fixtures.ts";
 
@@ -132,6 +132,44 @@ export const FASTER = task("t13", "Make the checkout page open faster", {
     attempt("a13", NOW - 9 * MIN, { botTerminal: { coreId: "core", terminalId: "term_13" } }),
   ],
 });
+
+const file = (id: string, name: string, more: Partial<BotAttachment> = {}) => ({
+  conversationId: "group",
+  attachment: {
+    id,
+    name,
+    mediaType: "text/csv",
+    size: 1_258_291,
+    kind: { type: "file" },
+    bytes: { state: "kept" },
+    quoted: false,
+    ...more,
+  } satisfies BotAttachment,
+});
+const SHOT = file("shot", "safari-pay.png", {
+  mediaType: "image/png",
+  size: 421_888,
+  kind: { type: "image", width: 1440, height: 900 },
+});
+
+export const WITH_FILES: LocalTask = {
+  ...FASTER,
+  id: "t16",
+  attachments: [SHOT, file("csv", "receipts-december.csv")],
+};
+
+/** One is still on the computer that the Bot came from, and the owner removed another. */
+export const WAITS_FOR_FILE: LocalTask = {
+  ...WITH_FILES,
+  id: "t17",
+  attempts: [attempt("a17", NOW - MIN, { state: "queued" })],
+  attachments: [
+    file("csv", "receipts-december.csv", {
+      bytes: { state: "awaited", environmentId: "env_old", computerName: "MacBook Pro" },
+    }),
+    file("shot", "safari-pay.png", { bytes: { state: "removed", reason: "by_owner" } }),
+  ],
+};
 
 export const NOT_STARTED = task("t14", "Remove the old payment code", {
   description: "Nothing uses it since March.",

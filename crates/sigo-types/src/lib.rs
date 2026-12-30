@@ -5,11 +5,13 @@
 
 use std::pin::Pin;
 
+pub mod attachment;
 pub mod catalog;
 pub mod error;
 #[cfg(feature = "host-health")]
 pub mod host_health;
 pub mod id;
+pub mod image;
 pub mod patch;
 pub mod peer;
 pub mod report_command;

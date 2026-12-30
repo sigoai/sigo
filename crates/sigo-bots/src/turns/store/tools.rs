@@ -2,8 +2,9 @@ use super::{
     BotConversationItem, BotSummary, DecisionCardView, OpenDecisionCardOutcome,
     ParkTurnDecisionInput, ParkTurnDecisionOutcome, StoreError, ToolEffect, ToolExecutionResult,
     ToolIdempotencyRecord, TurnStore, Value, append_conversation_item_tx, append_turn_message_tx,
-    create_or_dedupe_card_tx, map_card_row, map_tool_row, query_bot_by_id, query_card_by_id,
-    query_tool_call, recompute_needs_you_count_tx, short_hex_12, truncate_preview,
+    card_columns, create_or_dedupe_card_tx, map_card_row, map_tool_row, query_bot_by_id,
+    query_card_by_id, query_tool_call, recompute_needs_you_count_tx, short_hex_12,
+    truncate_preview,
 };
 use rusqlite::params;
 use sigo_types::BoxFuture;
@@ -414,13 +415,12 @@ impl TurnStore {
     ) -> Result<Vec<DecisionCardView>, StoreError> {
         self.sqlite
             .read_async(move |conn| {
-                let mut stmt = conn.prepare(
-                    "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
-                        answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
-                 FROM bot_decision_cards
+                let mut stmt = conn.prepare(&format!(
+                    "SELECT {} FROM bot_decision_cards
                  WHERE status = 'pending'
                  ORDER BY created_at ASC, id ASC",
-                )?;
+                    card_columns()
+                ))?;
                 let rows = stmt.query_map([], map_card_row)?;
                 let mut out = Vec::new();
                 for r in rows {
@@ -435,13 +435,12 @@ impl TurnStore {
     pub async fn list_push_decision_cards(&self) -> Result<Vec<DecisionCardView>, StoreError> {
         self.sqlite
             .read_async(move |conn| {
-                let mut stmt = conn.prepare(
-                    "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
-                        answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
-                 FROM bot_decision_cards
+                let mut stmt = conn.prepare(&format!(
+                    "SELECT {} FROM bot_decision_cards
                  WHERE kind IN ('guardrail', 'delivery', 'error', 'question', 'connector', 'new_bot')
                  ORDER BY created_at ASC, id ASC",
-                )?;
+                    card_columns()
+                ))?;
                 let rows = stmt.query_map([], map_card_row)?;
                 let mut out = Vec::new();
                 for r in rows {

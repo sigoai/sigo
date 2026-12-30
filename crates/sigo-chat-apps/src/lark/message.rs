@@ -50,7 +50,7 @@ fn has_no_threads(failure: &Failure) -> bool {
 }
 
 /// Whether the message that a reply goes to is no longer there.
-fn is_gone(failure: &Failure) -> bool {
+pub(super) fn is_gone(failure: &Failure) -> bool {
     matches!(failure, Failure::Refused(230_011 | 230_110 | 231_003))
 }
 

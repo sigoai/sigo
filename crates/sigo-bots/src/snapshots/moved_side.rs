@@ -10,7 +10,6 @@ use sigo_types::id::{BotId, ConversationId, OperationId};
 
 use super::migration::{BotMigrationBundle, ContextMigrationData, MigrationError};
 use crate::records::TitleSource;
-use crate::turns::bot_item_to_json;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -51,7 +50,7 @@ impl SideMigrationData {
                 last_activity_at: row.get(5)?,
                 last_message_preview: row.get(6)?,
                 read_seq: row.get(7)?,
-                items: items.iter().map(bot_item_to_json).collect(),
+                items: items.iter().map(super::migration::bundled_item).collect(),
                 context: ContextMigrationData::read(conn, &id, tainted)?,
                 id,
             });
@@ -97,7 +96,7 @@ pub(super) fn validate(
     ids: &mut HashSet<ConversationId>,
 ) -> Result<(), MigrationError> {
     let mut operations = HashSet::new();
-    for side in bundle.core.side_conversations.iter().flatten() {
+    for side in &bundle.core.side_conversations {
         if !ids.insert(side.id.clone())
             || side.title.trim().is_empty()
             || !operations.insert(&side.opened_by_operation)

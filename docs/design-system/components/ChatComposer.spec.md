@@ -20,7 +20,7 @@ The message field of every conversation: with an agent, and with a Bot. Board [C
 ## States
 
 - `agent`: claude / codex / agy
-- `state`: idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / mentionBot / command / commandMore / commandFilter / commandLoading / commandNone / commandFailed / skill / skillFilter / model / effort / permissions / settingFailed / limits / limitNear
+- `state`: idle / typing / working / queue / notSent / image / imageWaiting / plus / mention / mentionBot / plusBot / command / commandMore / commandFilter / commandLoading / commandNone / commandFailed / skill / skillFilter / model / effort / permissions / settingFailed / limits / limitNear
 
 `command` to `commandFailed`, `skill` and `skillFilter` are the `/` and `$` menu of [decision 0204](../../design/decisions/0204-chat-commands-and-skills-from-the-agent.md): groups, where a row comes from right beside its name, and one line of words when there is no list. `$` opens a menu only for Codex.
 
@@ -28,19 +28,20 @@ The message field of every conversation: with an agent, and with a Bot. Board [C
 
 ## Props mapping
 
-| Board         | Code                                                               | Notes                                                                     |
-| ------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------- |
-| `agent`       | `agent`                                                            | Whose settings, commands and skills are shown; Sigo keeps no list of them |
-| `state`       | `draft`, `plusOpen`, `attachments`, `activeTrigger`, open selector | `queue`, `notSent`, `settingFailed` and `limitNear` have no code yet      |
-| `bare`        | —                                                                  | Mounted in a conversation: no ground of its own                           |
-| `who`         | —                                                                  | The name of who gets the message; a Bot has no settings row               |
-| `placeholder` | placeholder                                                        | `Or answer in your own words` while a question waits                      |
-| `off`         | —                                                                  | Sending would fail now: the text stays, Send is quiet                     |
-| `text`        | `draft`                                                            | What is written already                                                   |
-| `part`        | —                                                                  | The field or the settings row alone, where a chat draws the card          |
-| `ticked`      | —                                                                  | How many options Send sends: `Send 2`                                     |
-| `limit`       | —                                                                  | Which reading of `ChatLimits` a mounting board shows                      |
-| `textSize`    | —                                                                  | Pending: the pane font size                                               |
+| Board         | Code                                                               | Notes                                                                                                                       |
+| ------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `agent`       | `agent`                                                            | Whose settings, commands and skills are shown; Sigo keeps no list of them                                                   |
+| `state`       | `draft`, `plusOpen`, `attachments`, `activeTrigger`, open selector | `queue`, `notSent`, `settingFailed` and `limitNear` have no code yet                                                        |
+| `bare`        | —                                                                  | Mounted in a conversation: no ground of its own                                                                             |
+| `who`         | —                                                                  | The name of who gets the message; a Bot has no settings row                                                                 |
+| `placeholder` | placeholder                                                        | `Or answer in your own words` while a question waits                                                                        |
+| `off`         | —                                                                  | Sending would fail now: the text stays, Send is quiet                                                                       |
+| `text`        | `draft`                                                            | What is written already                                                                                                     |
+| `part`        | —                                                                  | The field or the settings row alone, where a chat draws the card                                                            |
+| `ticked`      | —                                                                  | How many options Send sends: `Send 2`                                                                                       |
+| `attached`    | —                                                                  | Only a Bot: images or files stand above the field ([BotAttachments](./BotAttachments.spec.md)), so Send works without words |
+| `limit`       | —                                                                  | Which reading of `ChatLimits` a mounting board shows                                                                        |
+| `textSize`    | —                                                                  | Pending: the pane font size                                                                                                 |
 
 ## Tokens
 

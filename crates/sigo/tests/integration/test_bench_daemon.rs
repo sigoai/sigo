@@ -178,6 +178,7 @@ fn the_runtime_finds_the_fake_brain() {
             operation_id: "op-1".to_owned(),
             untrusted_source: String::new(),
             opens_conversation: false,
+            attachment_ids: Vec::new(),
         };
         let _: SendBotMessageResponse = local
             .rpc()

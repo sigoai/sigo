@@ -5,7 +5,10 @@ use serde_json::Value;
 
 use crate::{
     ids::{ChatId, EventId, MessageId, PersonId, ThreadId},
-    inbox::{Addressee, DirectMessage, GroupMessage, Incoming, Quote, Said, Topic, Words},
+    inbox::{
+        Addressee, DirectMessage, GroupMessage, Incoming, Quote, Said, SentFile, SentFileKind,
+        Topic, Words,
+    },
     platform::PairingCode,
     store::Owner,
 };
@@ -243,14 +246,38 @@ fn addressee(mentions: &[Mention], bot: &PersonId) -> Addressee {
     to
 }
 
+/// Whether nothing is said but the name of this Bot.
+fn is_only_a_mention(text: &str, mentions: &[Mention], bot: &PersonId) -> bool {
+    let mut left = text.to_owned();
+    for mention in mentions {
+        if mention.open_id() == Some(bot.as_ref()) {
+            left = left.replace(&format!("@{}", mention.name), "");
+        }
+    }
+    left.trim().is_empty()
+}
+
 impl InGroup {
-    /// `None` when it is nothing that a person said in words.
+    /// `None` when it is nothing that a person said or sent.
     pub(super) fn received(self, bot: &PersonId) -> Option<Received> {
         if !self.0.is_by_a_person() {
             return None;
         }
         let MessageEvent { sender, message } = self.0;
-        let text = text(&message.kind, &message.content, &message.mentions)?;
+        let text = text(
+            &message.kind,
+            &message.content,
+            &message.mentions,
+            Files::Apart,
+        );
+        let files = files(&message.id, &message.kind, &message.content);
+        if text.is_none() && files.is_empty() {
+            return None;
+        }
+        // A mention beside a picture only says whom the picture is for.
+        let text = text
+            .filter(|text| files.is_empty() || !is_only_a_mention(text, &message.mentions, bot))
+            .unwrap_or_default();
         let to = addressee(&message.mentions, bot);
         // A thread is known by the message that it is under. That is there before the thread is,
         // which begins with the first answer. A message quoted outside of a thread is no such one.
@@ -274,6 +301,9 @@ impl InGroup {
                 // Nor that it was forwarded.
                 forwarded: false,
                 quoted: None,
+                files,
+                // The event has only the id of that message.
+                quoted_files: Vec::new(),
                 sent_at_ms: message.create_time.parse().ok()?,
             },
         };
@@ -287,11 +317,17 @@ fn direct(event: MessageEvent) -> Option<Received> {
     }
     let MessageEvent { sender, message } = event;
     let sent_at_ms = message.create_time.parse().ok()?;
-    let said = match message.kind.as_str() {
-        // Lark wrote it, such as that somebody joined.
-        "system" => return None,
-        kind => text(kind, &message.content, &message.mentions),
-    };
+    // Lark wrote it, such as that somebody joined.
+    if message.kind == "system" {
+        return None;
+    }
+    let text = text(
+        &message.kind,
+        &message.content,
+        &message.mentions,
+        Files::Apart,
+    );
+    let files = files(&message.id, &message.kind, &message.content);
     // A topic is known by the message that it is under, as a thread in a group is.
     let topic = message.top().filter(|top| is_id(top.as_ref()));
     let topic = topic.map(|top| Topic {
@@ -303,23 +339,23 @@ fn direct(event: MessageEvent) -> Option<Received> {
     // under is what its owner answered, so each message in it quotes the message at the top.
     let quoted = match &topic {
         Some(topic) => Some(MessageId::new(topic.thread.as_ref())).filter(|top| *top != message.id),
-        None => message.parent_id,
+        None => message.parent_id.filter(|parent| is_id(parent.as_ref())),
     };
-    let said = match said {
-        Some(text) => Said::Words(Words {
-            text,
-            sent_at_ms,
-            // Lark does not say that a message was forwarded.
-            forwarded: false,
-            quote: quoted.map(|parent| Quote {
-                message: parent,
-                by_bot: false,
-                text: None,
-            }),
-            topic,
+    let said = Said::from(Words {
+        text: text.unwrap_or_default(),
+        sent_at_ms,
+        // Lark does not say that a message was forwarded.
+        forwarded: false,
+        // Lark says only which message it is. What that one holds is asked for later.
+        quote: quoted.map(|parent| Quote {
+            message: parent,
+            by_bot: false,
+            text: None,
+            files: Vec::new(),
         }),
-        None => Said::NotText { sent_at_ms },
-    };
+        files,
+        topic,
+    });
     let pairing_code = match &said {
         Said::Words(words) => typed_code(&words.text),
         Said::NotText { .. } => None,
@@ -335,12 +371,29 @@ fn direct(event: MessageEvent) -> Option<Received> {
 
 /// The words of a message of this chat, as Lark gives it when it is asked for by its id.
 pub(super) fn read_words(item: Value, chat: &ChatId) -> Option<String> {
+    let item = in_chat(item, chat)?;
+    text(
+        &item.msg_type,
+        &item.body?.content,
+        &item.mentions,
+        Files::Named,
+    )
+}
+
+/// The pictures and files of a message of this chat, as Lark gives it.
+pub(super) fn read_files(item: Value, chat: &ChatId) -> Vec<SentFile> {
+    let Some(item) = in_chat(item, chat) else {
+        return Vec::new();
+    };
+    let content = item.body.map(|body| body.content).unwrap_or_default();
+    files(&item.message_id, &item.msg_type, &content)
+}
+
+/// `None` for a message of another chat, or one that was taken back.
+fn in_chat(item: Value, chat: &ChatId) -> Option<Listed> {
     let in_chat = item.get("chat_id").and_then(Value::as_str) == Some(chat.as_ref());
     let item: Listed = serde_json::from_value(item).ok()?;
-    if !in_chat || item.deleted {
-        return None;
-    }
-    text(&item.msg_type, &item.body?.content, &item.mentions)
+    (in_chat && !item.deleted).then_some(item)
 }
 
 /// A message as Lark lists it, which has other names for the same things than its event.
@@ -434,12 +487,65 @@ fn typed_code(text: &str) -> Option<PairingCode> {
         .then_some(PairingCode::Typed(digits))
 }
 
+/// Where the pictures and files inside of a formatted message go.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Files {
+    /// Beside the words, as [`files`] reads them.
+    Apart,
+    /// Into the words, by name only. The Bot learns that there was something, and can ask.
+    Named,
+}
+
+/// The pictures and files of a message, in its order, with those that a Bot does not take.
+fn files(message: &MessageId, kind: &str, content: &str) -> Vec<SentFile> {
+    // What Lark says of some kinds is no JSON.
+    let content: Value = serde_json::from_str(content).unwrap_or_default();
+    if kind != "post" {
+        return file(message, kind, &content).into_iter().collect();
+    }
+    let lines = content.get("content").and_then(Value::as_array);
+    lines
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_array)
+        .flatten()
+        .filter_map(|node| file(message, node["tag"].as_str()?, node))
+        .collect()
+}
+
+/// `None` when it is no picture and no file.
+fn file(message: &MessageId, kind: &str, content: &Value) -> Option<SentFile> {
+    let called = |name: &str| Some(content["file_name"].as_str().unwrap_or(name).to_owned());
+    let (kind, key, name) = match kind {
+        "image" | "img" => {
+            let key = content["image_key"].as_str().filter(|key| is_id(key))?;
+            (SentFileKind::Image, key, None)
+        }
+        "file" => {
+            let key = content["file_key"].as_str().filter(|key| is_id(key))?;
+            (SentFileKind::File, key, called("File"))
+        }
+        "audio" => (SentFileKind::NotAccepted, "", called("Voice message")),
+        "media" => (SentFileKind::NotAccepted, "", called("Video")),
+        "sticker" => (SentFileKind::NotAccepted, "", called("Sticker")),
+        "merge_forward" => (SentFileKind::NotAccepted, "", called("Forwarded messages")),
+        _ => return None,
+    };
+    Some(SentFile {
+        kind,
+        key: key.to_owned(),
+        message: message.clone(),
+        name,
+        size: None,
+    })
+}
+
 /// `None` when nothing in the message can be read.
-fn text(kind: &str, content: &str, mentions: &[Mention]) -> Option<String> {
+fn text(kind: &str, content: &str, mentions: &[Mention], files: Files) -> Option<String> {
     let content: Value = serde_json::from_str(content).ok()?;
     let text = match kind {
         "text" => content.get("text")?.as_str()?.to_owned(),
-        "post" => post(&content)?,
+        "post" => post(&content, files)?,
         _ => return None,
     };
     let text = with_names(&text, mentions);
@@ -469,7 +575,7 @@ fn with_names(text: &str, mentions: &[Mention]) -> String {
 }
 
 /// A message with formatting: a title, and lines of pieces. `None` when it holds pictures only.
-fn post(content: &Value) -> Option<String> {
+fn post(content: &Value, files: Files) -> Option<String> {
     let mut lines = Vec::new();
     let title = content["title"].as_str().unwrap_or_default();
     if !title.is_empty() {
@@ -477,6 +583,7 @@ fn post(content: &Value) -> Option<String> {
     }
     let mut readable = !title.trim().is_empty();
     for line in content["content"].as_array()? {
+        let mut held_a_file = false;
         let pieces = line.as_array().into_iter().flatten().map(|node| {
             let text = node["text"].as_str().unwrap_or_default();
             let words = match node["tag"].as_str().unwrap_or_default() {
@@ -496,7 +603,10 @@ fn post(content: &Value) -> Option<String> {
                 }
                 "hr" => "---".to_owned(),
                 "emotion" => format!(":{}:", node["emoji_type"].as_str().unwrap_or_default()),
-                // The Bot learns that there was something, and can ask.
+                "img" | "media" if files == Files::Apart => {
+                    held_a_file = true;
+                    return (String::new(), false);
+                }
                 "img" => return ("[Picture]".to_owned(), false),
                 "media" => return ("[Video]".to_owned(), false),
                 _ => text.to_owned(),
@@ -509,7 +619,9 @@ fn post(content: &Value) -> Option<String> {
             text.push_str(&words);
             readable |= said;
         }
-        lines.push(text);
+        if !held_a_file || !text.trim().is_empty() {
+            lines.push(text);
+        }
     }
     readable.then(|| lines.join("\n"))
 }
@@ -524,7 +636,7 @@ mod tests {
             "chat_type": "p2p", "message_type": kind, "content": content.to_string(),
             "mentions": mentions});
         let message: Message = serde_json::from_value(message).unwrap();
-        text(kind, &message.content, &message.mentions)
+        text(kind, &message.content, &message.mentions, Files::Named)
     }
 
     #[test]
@@ -593,6 +705,33 @@ mod tests {
             said("image", &json!({"image_key": "img_1"}), &json!([])),
             None
         );
+    }
+
+    #[test]
+    fn the_files_of_a_formatted_message_stand_beside_its_words() {
+        let content = json!({"title": "", "content": [
+            [{"tag": "img", "image_key": "img_1"}],
+            [{"tag": "text", "text": "Before "}, {"tag": "img", "image_key": "img_2"},
+             {"tag": "text", "text": "after"}],
+            [],
+            [{"tag": "media", "file_key": "file_1", "image_key": "img_3"}],
+            [{"tag": "img", "image_key": "../secret"}],
+            [{"tag": "text", "text": "End"}],
+        ]})
+        .to_string();
+        let text = text("post", &content, &[], Files::Apart);
+        assert_eq!(text.unwrap(), "Before after\n\nEnd");
+        let files = files(&MessageId::new("om_1"), "post", &content);
+        let read = files.iter().map(|file| (file.kind, file.key.as_str()));
+        assert_eq!(
+            read.collect::<Vec<_>>(),
+            [
+                (SentFileKind::Image, "img_1"),
+                (SentFileKind::Image, "img_2"),
+                (SentFileKind::NotAccepted, ""),
+            ]
+        );
+        assert_eq!(files[2].name.as_deref(), Some("Video"));
     }
 
     #[test]

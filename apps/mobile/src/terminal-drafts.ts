@@ -41,7 +41,10 @@ export interface BotDraftTarget {
   readonly environmentId: string;
   /** Bot ID inside that Environment. */
   readonly botId: string;
-  /** A Side conversation of the Bot, or `NEW_BOT_CONVERSATION`. None is its Main conversation. */
+  /**
+   * A conversation of its own: a Side conversation, `NEW_BOT_CONVERSATION`, or that of one Routine hit. None is the
+   * Main conversation.
+   */
   readonly conversationId?: string | undefined;
 }
 

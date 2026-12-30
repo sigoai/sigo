@@ -17,6 +17,7 @@ import {
 } from "../client.ts";
 import type {
   BotConversationTranscript,
+  BotMessageInput,
   SendBotMessageResponse,
   StopBotTurnResponse,
 } from "../contract.ts";
@@ -55,7 +56,7 @@ export interface OwnerConversation {
   readonly failed: boolean;
   readonly retry: () => void;
   /** The answer names the conversation of the message: a first message may land in one that it opened before. */
-  readonly send: UseMutationResult<SendBotMessageResponse, Error, string>;
+  readonly send: UseMutationResult<SendBotMessageResponse, Error, BotMessageInput>;
   readonly stop: UseMutationResult<StopBotTurnResponse, Error, string>;
 }
 
@@ -121,18 +122,25 @@ export function useOwnerConversation(
     if (source === "own") void cache.invalidateQueries({ queryKey: key });
   };
   /** A first message that is sent again is the same message, so the conversation opens once. */
-  const opening = useRef<{ readonly text: string; readonly operationId: string }>(undefined);
+  const opening = useRef<{ readonly said: string; readonly operationId: string }>(undefined);
   const send = useMutation({
     ...policy,
-    async mutationFn(text: string) {
+    async mutationFn(message: BotMessageInput) {
       requireLiveBot(target, conversation);
       const opens = source === "new";
-      const again = opens && opening.current?.text === text ? opening.current : undefined;
-      const operationId = again?.operationId ?? newOperationId();
-      if (opens) opening.current = { text, operationId };
+      const said = JSON.stringify([message.text, message.attachmentIds ?? []]);
+      const again = opens && opening.current?.said === said ? opening.current : undefined;
+      const operationId = again?.operationId ?? message.operationId ?? newOperationId();
+      if (opens) opening.current = { said, operationId };
       const response = await sendBotMessage(
         rpc,
-        { botId, conversationId: conversationId(), text, operationId, opensConversation: opens },
+        {
+          ...message,
+          botId,
+          conversationId: conversationId(),
+          operationId,
+          opensConversation: opens,
+        },
         mutationSignal?.(25_000),
       );
       opening.current = undefined;

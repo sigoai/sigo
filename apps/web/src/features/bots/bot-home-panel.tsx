@@ -362,6 +362,7 @@ function BotHomePageOf({
           initial={props.outsideConversations}
           saved={props.savedOutside}
           offline={offline}
+          computerName={props.computerName}
           id={view.page === "outside" ? view.id : undefined}
           onOpen={open}
         />

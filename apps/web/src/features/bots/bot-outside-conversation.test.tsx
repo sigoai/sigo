@@ -1,4 +1,5 @@
 import { createBotConversationStore } from "@sigo/bots/client";
+import { SkippedBotAttachmentReason } from "@sigo/daemon-protocol";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { describe, expect, test, vi } from "vitest";
@@ -39,6 +40,19 @@ describe("Outside conversations in Bot home", () => {
               text: "What happened?",
               source: { kind: "untrusted", label: "#eng" },
             }),
+            attachments: [
+              {
+                id: "att_1",
+                name: "payouts.csv",
+                mediaType: "text/csv",
+                size: 2048,
+                kind: { case: "file", value: {} },
+                bytes: { case: "kept", value: {} },
+              },
+            ],
+            skippedAttachments: [
+              { name: "talk.ogg", reason: SkippedBotAttachmentReason.NOT_ACCEPTED },
+            ],
           },
         ],
         activeTurnJson: JSON.stringify({
@@ -58,6 +72,12 @@ describe("Outside conversations in Bot home", () => {
     });
     expect(within(transcript).getByText("Mei")).toBeVisible();
     expect(within(transcript).getByText("What happened?")).toBeVisible();
+    expect(
+      within(transcript).getByRole("button", { name: "Save payouts.csv, 2 KB" }),
+    ).toBeEnabled();
+    expect(transcript).toHaveTextContent(
+      "talk.ogg was not added. Iris does not take voice messages.",
+    );
     expect(transcript.querySelector("input, textarea, [contenteditable]")).toBeNull();
     fireEvent.click(within(transcript).getByRole("button", { name: "Stop Iris" }));
     await waitFor(() =>

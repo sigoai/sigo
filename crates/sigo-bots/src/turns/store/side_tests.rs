@@ -72,6 +72,8 @@ impl Bench {
             display_text: format!("About {conversation}"),
             source: crate::MessageSource::TrustedDevice,
             quote: None,
+            attachments: crate::attachments::MessageAttachments::default(),
+            staged_in: None,
             prompt_text: format!("About {conversation}"),
             tainted: false,
             taint_source: None,
@@ -346,12 +348,18 @@ async fn each_conversation_goes_on_with_its_own_session_and_starts_fresh_alone()
     };
     bench
         .store
-        .upsert_cli_cursor(session(&bench.main(), "main-session"))
+        .upsert_cli_cursor(
+            session(&bench.main(), "main-session"),
+            crate::attachments::PicturesSeen::default(),
+        )
         .await
         .unwrap();
     bench
         .store
-        .upsert_cli_cursor(session(&side, "side-session"))
+        .upsert_cli_cursor(
+            session(&side, "side-session"),
+            crate::attachments::PicturesSeen::default(),
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -375,7 +383,10 @@ async fn each_conversation_goes_on_with_its_own_session_and_starts_fresh_alone()
 
     bench
         .store
-        .upsert_cli_cursor(session(&side, "side-again"))
+        .upsert_cli_cursor(
+            session(&side, "side-again"),
+            crate::attachments::PicturesSeen::default(),
+        )
         .await
         .unwrap();
     bench

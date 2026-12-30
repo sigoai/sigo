@@ -1,5 +1,7 @@
 //! Loopback Bot API. An update remains on Telegram until a poll confirms it.
 
+mod files;
+
 use super::{Boundary, Checkpoints, PATIENCE};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -27,6 +29,8 @@ struct State {
     rotated: bool,
     conflict: Conflict,
     polls: Vec<tokio::time::Instant>,
+    /// The newest update that a poll was given.
+    delivered: Option<i64>,
     deletions: Vec<Value>,
     disconnect_at: Option<usize>,
     attempts: Vec<Value>,
@@ -36,6 +40,7 @@ struct State {
     refused: std::collections::HashMap<i64, u16>,
     closed_topics: std::collections::HashSet<i64>,
     privacy_off: Option<bool>,
+    files: files::Files,
 }
 
 #[derive(Default)]
@@ -162,6 +167,17 @@ impl FakeTelegram {
         self.api.state.lock().await.fail_sends = fail;
     }
 
+    /// Until a poll was given this update. Telegram still keeps it.
+    pub async fn wait_until_delivered(&self, update: i64) {
+        tokio::time::timeout(PATIENCE, async {
+            while self.api.state.lock().await.delivered < Some(update) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("Telegram was never asked for the update");
+    }
+
     /// Until Telegram has forgotten every update. The Bot may not have begun them yet.
     pub async fn wait_for_ack(&self) {
         tokio::time::timeout(PATIENCE, async {
@@ -199,12 +215,22 @@ impl Api {
         }
         let mut bytes = vec![0; size];
         reader.read_exact(&mut bytes).await.unwrap();
-        let input: Value = serde_json::from_slice(&bytes).unwrap();
         let token = if self.state.lock().await.rotated {
             NEW_TOKEN
         } else {
             TOKEN
         };
+        if let Some(path) = path.strip_prefix(&format!("/file/bot{token}/")) {
+            let answer = self.state.lock().await.files.download(path);
+            match answer {
+                Some(answer) => {
+                    let _ = reader.into_inner().write_all(&answer).await;
+                }
+                None => std::future::pending().await,
+            }
+            return;
+        }
+        let input: Value = serde_json::from_slice(&bytes).unwrap();
         let result = match path.strip_prefix(&format!("/bot{token}/")) {
             Some("getMe") => {
                 json!({"id": 123_456_789, "is_bot": true, "first_name": "Ada", "username": "ada_bot", "can_read_all_group_messages": self.state.lock().await.privacy_off.unwrap_or(false)})
@@ -254,7 +280,19 @@ impl Api {
                     let _ = tokio::time::timeout(Duration::from_millis(200), arrived).await;
                     state = self.state.lock().await;
                 }
+                let ids = state.updates.iter().filter_map(|u| u["update_id"].as_i64());
+                state.delivered = state.delivered.max(ids.max());
                 json!(state.updates)
+            }
+            Some("getFile") => {
+                let found = self.state.lock().await.files.find(&input);
+                match found {
+                    Ok(file) => file,
+                    Err(answer) => {
+                        let _ = reader.into_inner().write_all(&answer).await;
+                        return;
+                    }
+                }
             }
             Some("sendChatAction") => {
                 self.state.lock().await.typing.push(input);

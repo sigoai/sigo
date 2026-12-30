@@ -15,12 +15,14 @@ use crate::readiness::NormalizedModelError;
 
 mod http;
 mod requests;
+mod sight;
 
 pub(crate) use http::{HttpClientError, build_http_client};
 pub(crate) use requests::{
     CredentialBalance, discover_custom_endpoint_models, fetch_credential_balance,
     probe_custom_endpoint, probe_model_provider,
 };
+pub(crate) use sight::probe_custom_sight;
 
 pub(crate) const PROVIDER_PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) const CUSTOM_DISCOVERY_TIMEOUT: Duration = Duration::from_secs(15);

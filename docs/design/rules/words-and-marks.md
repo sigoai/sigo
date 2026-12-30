@@ -98,6 +98,17 @@ A **Routine** has a page with what happened each time it started ([0233](../deci
 | A newer one came      | `fg-muted`                             | `A newer one took its place`                                       | None                                                                              |
 | Sigo turned it off    | The switch is off, the reason under it | `Turned off because …`                                             | `Change the time…`, `Reconnect`, `Choose repository…`, `Write to Iris` on a phone |
 
+## Images and files of a message
+
+What came with a message to a Bot stands above its words, and what went wrong is said where it happened, in plain gray text ([0237](../decisions/0237-images-and-files-stand-with-their-message.md)). The words of a failure are those of [ADR-0124](../../adr/0124-a-bot-conversation-takes-images-and-files.md). The page of a Task lists what its agents are handed, marked `Only you`, and a proposed Task names it before `Start`.
+
+| Where                           | Words                                                                                                                 |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| In its own place, while writing | `Not added.` with `Try again`; `This is over 20 MB. Choose a smaller one.`; `MacBook Pro is out of space.`            |
+| Under all of them               | `A message takes up to 10 attachments.`; `Iris’s model cannot see images.` with `Change model`                        |
+| In its own place, in the text   | `On its way from MacBook Pro`; `Removed by you`; `Removed to make room`; `Not moved`; `Shows when Mac mini is online` |
+| Under the message               | `pay-click.mov was not added. Iris does not take videos.`                                                             |
+
 ## Conversations of a Bot
 
 A Bot has a **Main conversation** and any number of **Side conversations** with its owner ([0238](../decisions/0238-a-bot-has-more-conversations-with-its-owner.md)). In the UI the first row is `Main conversation`, the list is `Conversations`, and a new one is `New conversation`. Never `thread`, `topic` or `session`: comments and chat apps have threads, and a session is a word of the code. The same words on every platform:

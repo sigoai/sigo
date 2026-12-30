@@ -60,7 +60,7 @@ export function BotConversationsScreen({
   const listed = conv.state.bot ?? conv.listedBot;
   const live = online && conv.readOnlySource !== "snapshot";
   const menu = useBotConversationMenu({
-    target: conv.outsideTarget,
+    target: conv.target,
     botId,
     botName: listed?.name ?? "The Bot",
     conversation: conv.liveConversation,

@@ -29,8 +29,11 @@ export const LARK_CALLBACK = "card.action.trigger";
 /** Without it the Bot works, and every message in a group needs a mention. */
 export const LARK_WHOLE_GROUP = "im:message.group_msg";
 
-/** Without it Sigo cannot read what was sent while nobody listened. */
+/** Without it Sigo cannot read what was sent while nobody listened, nor a message that somebody quotes. */
 export const LARK_READ = "im:message:readonly";
+
+/** Without it the Bot gets no picture and no file. */
+export const LARK_FILES = "im:resource";
 
 /** In the form that Permissions & Scopes imports. */
 export const LARK_PERMISSIONS_IMPORT: string = JSON.stringify(

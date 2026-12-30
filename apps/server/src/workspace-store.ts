@@ -25,7 +25,6 @@ import {
   type WorkspaceContentModule,
   type WorkspaceRosterSnapshot,
   type WorkspaceStoreKernel,
-  type WorkspaceSyncRpcContext,
 } from "@sigo/workspaces/server";
 
 import {
@@ -47,9 +46,10 @@ import {
 } from "./workspace-store-collab.ts";
 import {
   installCandidateRoster,
-  verifiedCandidate,
+  assertRecoveryCandidate,
   applyVerifiedRoster,
   assertVerifiedRoster,
+  readVerifiedRoster,
 } from "./workspace-store-roster.ts";
 import { TaskNumbers } from "./workspace-store-task-numbers.ts";
 import {
@@ -77,27 +77,25 @@ import { workspaceSyncAdapter } from "./workspace-sync-steps.ts";
 // member roster mirror, and hibernating WebSocket broadcast hub for one Workspace.
 
 export class WorkspaceStore extends WorkspaceStoreWithBodies {
-  override readonly admitWork = <T>(run: () => Promise<T>): Promise<T> => {
-    return withObjectAdmission(this.ctx, this.env.WORKSPACE_GRANTS, async (route) => {
+  override readonly admitWork = <T>(run: () => Promise<T>): Promise<T> =>
+    withObjectAdmission(this.ctx, this.env.WORKSPACE_GRANTS, async (route) => {
       this.recoveryGeneration = route.recoveryGeneration;
       return run();
     });
-  };
   private readonly numbers: TaskNumbers;
   private recoveryGeneration = 1;
+
   async installRecoveryRoster(
     operationId: string,
     digest: string,
     snapshot: WorkspaceRosterSnapshot,
   ) {
-    if (
-      !(await verifiedCandidate(this.ctx, operationId, digest, snapshot.workspaceId)) ||
-      (await this.hasPermanentPurge(snapshot.workspaceId))
-    )
-      throw new Error("Unverified candidate");
+    await assertRecoveryCandidate(this.ctx, operationId, digest, snapshot.workspaceId);
+    if (await this.hasPermanentPurge(snapshot.workspaceId)) throw new Error("Unverified candidate");
     await this.ensureMigrated();
     await installCandidateRoster(this.kernel, this.store, this.env.DB, snapshot);
   }
+
   async sealForRecovery(operationId: string) {
     await this.ctx.storage.put("sealed-operation", operationId);
     for (const socket of this.ctx.getWebSockets()) socket.close(1013, "workspace_recovering");
@@ -112,8 +110,10 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
   private readonly sockets: SyncSocketTransport<SocketAttachment>;
   private readonly revisions: CollabRevisionStore;
   protected readonly attachmentRefs: CollabAttachmentRefStore;
-  private readonly wsRpcHandler: WebSocketRPCHandler<WorkspaceSyncRpcContext>;
-  private readonly httpRpcHandler: FetchRPCHandler<WorkspaceSyncRpcContext>;
+  private readonly wsRpcHandler = new WebSocketRPCHandler(workspaceSyncRouter, {
+    plugins: [new HibernationPlugin()],
+  });
+  private readonly httpRpcHandler = new FetchRPCHandler(workspaceSyncRouter);
   private permanentlyDeleted = false;
 
   protected contentModules(env: WorkspaceStoreBindings): readonly WorkspaceContentModule[] {
@@ -146,10 +146,6 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
         this.migratedInInstance = false;
       },
     });
-    this.wsRpcHandler = new WebSocketRPCHandler(workspaceSyncRouter, {
-      plugins: [new HibernationPlugin()],
-    });
-    this.httpRpcHandler = new FetchRPCHandler(workspaceSyncRouter);
   }
 
   protected async hasPermanentPurge(id: string): Promise<boolean> {
@@ -172,11 +168,8 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
     });
   }
 
-  protected async verifiedRoster(id: string): Promise<WorkspaceRosterSnapshot> {
-    if (workspaceIdOf(this.ctx.id.name ?? "") !== id) throw new Error("Wrong Workspace identity");
-    const proof = await this.env.WORKSPACE_GRANTS.getByName(id).roster(id);
-    if (!proof) throw new WorkspaceStoreError("NOT_FOUND", "Workspace grants unavailable.");
-    return proof;
+  protected verifiedRoster(id: string): Promise<WorkspaceRosterSnapshot> {
+    return readVerifiedRoster(this.ctx, this.env.WORKSPACE_GRANTS, id);
   }
 
   /** Verify even on a warm socket. An equal version alone cannot attest a restored roster. */
@@ -388,9 +381,8 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
       });
     }
 
-    const prefix = workspaceSyncRpcBasePath(workspaceId);
     const result = await this.httpRpcHandler.handle(request, {
-      prefix,
+      prefix: workspaceSyncRpcBasePath(workspaceId),
       context: {
         kernel: this.kernel,
         executeMutation: this.executeMutation,

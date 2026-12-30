@@ -3,7 +3,7 @@
 use sigo_types::{
     BoxFuture,
     error::DomainError,
-    id::{BotId, ConversationId, DecisionCardId, OperationId, TurnId},
+    id::{AttachmentId, BotId, ConversationId, DecisionCardId, OperationId, TurnId},
 };
 
 use crate::{App, Overheard, Question, Result};
@@ -18,10 +18,73 @@ pub enum DirectSource<'a> {
     Opens(&'a ConversationId),
 }
 
+/// A picture or a file that arrived for a message. The message is sent after it.
+pub struct ArrivedFile<'a> {
+    /// That of the message. With the position it makes a repeat find what was kept before.
+    pub operation: &'a OperationId,
+    pub position: u32,
+    /// Empty where the chat app has none.
+    pub name: &'a str,
+    pub bytes: Vec<u8>,
+    /// It is of a message that this one quotes or forwards.
+    pub quoted: bool,
+}
+
+/// What a message brings beside its words, in the order of the message.
+#[derive(Clone, Debug, Default)]
+pub struct Attached {
+    pub kept: Vec<AttachmentId>,
+    pub skipped: Vec<Skipped>,
+}
+
+/// A message of which nothing reached the Bot, and that has no words either.
+pub struct NothingArrived<'a> {
+    pub bot: &'a BotId,
+    pub app: App,
+    /// The Main one when it is absent.
+    pub conversation: Option<&'a ConversationId>,
+    pub operation: OperationId,
+    /// Who sent it, in a group.
+    pub speaker: Option<&'a str>,
+    pub skipped: Vec<Skipped>,
+}
+
+/// A picture or a file that did not reach the Bot.
+#[derive(Clone, Debug)]
+pub struct Skipped {
+    pub name: String,
+    pub reason: SkipReason,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SkipReason {
+    NotAccepted,
+    TooLarge,
+    /// The message had more than one message may bring.
+    TooMany,
+    NotDownloaded,
+    /// The chat app wants the owner to allow this first.
+    NotPermitted {
+        permission: &'static str,
+    },
+    /// The same for a message that this one quotes.
+    QuoteNotPermitted {
+        permission: &'static str,
+    },
+    NotSaved,
+    /// The disk is full.
+    NoRoom,
+}
+
 pub trait Host: GroupHost + Send + Sync {
     /// An error says nothing about the Bot. Only `false` means that it is gone.
     fn bot_exists<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Result<bool>>;
     fn acquire_lease(&self) -> Box<dyn Send + Sync>;
+    /// Shows the owner in Sigo what did not arrive and why. The Bot is not asked anything.
+    fn show_nothing_arrived<'a>(
+        &'a self,
+        message: NothingArrived<'a>,
+    ) -> BoxFuture<'a, std::result::Result<(), DomainError>>;
     fn changed(&self);
     fn answer<'a>(
         &'a self,
@@ -47,8 +110,15 @@ pub trait Host: GroupHost + Send + Sync {
         db: &rusqlite::Connection,
         notice: &crate::RoutineNotice,
     ) -> std::result::Result<String, sigo_store::StoreError>;
+    /// Keeps a file for a message to this conversation, or to the Main one.
+    fn keep<'a>(
+        &'a self,
+        bot: &'a BotId,
+        conversation: Option<&'a ConversationId>,
+        file: ArrivedFile<'a>,
+    ) -> BoxFuture<'a, std::result::Result<AttachmentId, DomainError>>;
     /// Gives the Bot what its owner wrote in the direct chat. With `forwarded` the words are
-    /// somebody else's, which the owner passed on.
+    /// somebody else's, which the owner passed on. Without words, a message needs at least one file that was kept.
     fn send<'a>(
         &'a self,
         bot: &'a BotId,
@@ -56,6 +126,7 @@ pub trait Host: GroupHost + Send + Sync {
         operation: OperationId,
         text: &'a str,
         forwarded: bool,
+        attached: Attached,
         source: DirectSource<'a>,
     ) -> BoxFuture<'a, std::result::Result<TurnId, DomainError>>;
     /// `None` for a turn that this computer does not have.
@@ -157,6 +228,8 @@ pub struct GroupTurn<'a> {
     pub mentioned: bool,
     /// What was written in the thread since its last turn. It must never be saved.
     pub overheard: &'a [Overheard],
+    /// Without words, a message needs at least one file that was kept.
+    pub attached: Attached,
 }
 
 /// How far the reply to a group is.

@@ -30,12 +30,27 @@ function draftStore(
   conversation: string | undefined,
 ): PersistedStore<string> {
   const bot = `${paletteAccountKey(account)}:${encodeURIComponent(environmentId)}:${encodeURIComponent(botId)}`;
-  // Inline templates so the storage inventory can read the documented `sigo:bot-draft:v1:*` and
-  // `sigo:bot-draft:v2:*` prefixes. The Main conversation keeps the key that a Bot's draft always had.
-  const name =
-    conversation === undefined
-      ? `sigo:bot-draft:v1:${bot}`
-      : `sigo:bot-draft:v2:${bot}:${encodeURIComponent(conversation)}`;
+  return conversation === undefined ? mainDraftStore(bot) : sideDraftStore(bot, conversation);
+}
+
+// One function for each key, so that the storage inventory can read both prefixes. The Main conversation keeps the key
+// that a Bot's draft always had.
+function mainDraftStore(bot: string): PersistedStore<string> {
+  const name = `sigo:bot-draft:v1:${bot}`;
+  const existing = stores.get(name);
+  if (existing) return existing;
+  const store = createPersistedStore({
+    key: { name, medium: "localStorage", retention: "service" },
+    schema: z.string(),
+    storage: localPreferenceStorage,
+    defaultValue: "",
+  });
+  stores.set(name, store);
+  return store;
+}
+
+function sideDraftStore(bot: string, conversation: string): PersistedStore<string> {
+  const name = `sigo:bot-draft:v2:${bot}:${encodeURIComponent(conversation)}`;
   const existing = stores.get(name);
   if (existing) return existing;
   const store = createPersistedStore({
