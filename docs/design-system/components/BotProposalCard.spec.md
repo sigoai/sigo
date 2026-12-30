@@ -2,7 +2,7 @@
 board: BotProposalCard
 ---
 
-# BotProposalCard (Pending Implementation)
+# BotProposalCard
 
 A Bot offers its owner another Bot, and `Create` makes it. Board [BotProposalCard](../../design/BotProposalCard.dc.html), mounted by [DeskBotChat](../../design/DeskBotChat.dc.html) and [IOSBotChat](../../design/IOSBotChat.dc.html); [decision 0241](../../design/decisions/0241-a-bot-proposes-a-bot.md), rules [answering](../../design/rules/answering.md).
 
@@ -26,12 +26,12 @@ A Bot offers its owner another Bot, and `Create` makes it. Board [BotProposalCar
 
 ## Props mapping
 
-| Board      | Code                        | Notes                                                                  |
-| ---------- | --------------------------- | ---------------------------------------------------------------------- |
-| `platform` | -                           | Separate Web and Mobile components; Desktop shows the Web page         |
-| `state`    | The `new_bot` decision card | From its payload, its answer, and the readiness of the models          |
-| `bare`     | -                           | In a conversation it has no frame: it stands in the card at the bottom |
-| `focused`  | The keyboard focus          | Shows `⌘⏎` on `Create`, on the desk only                               |
+| Board      | Code                        | Notes                                                                                                                               |
+| ---------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `platform` | -                           | [Web and Desktop](../../../apps/web/src/ui/bot-proposal-card.tsx) and [Mobile](../../../apps/mobile/src/bots/bot-proposal-card.tsx) |
+| `state`    | The `new_bot` decision card | From its payload, its answer, and the readiness of the models                                                                       |
+| `bare`     | -                           | In a conversation it has no frame: it stands in the card at the bottom                                                              |
+| `focused`  | The keyboard focus          | The desk shows the shortcut when `Create` is enabled                                                                                |
 
 ## Tokens
 
@@ -50,7 +50,7 @@ A Bot offers its owner another Bot, and `Create` makes it. Board [BotProposalCar
 - The `section` is named by its question. The rows are a list of terms and values.
 - `Model` is a button with a menu, named with the model it has.
 - Offline and a failure are a `status` and move no focus.
-- `Create` is a click or `⌘⏎`, never a bare `⏎`.
+- Activate `Create` with a click, a tap or Enter on the focused button. On the desk, Command+Enter or Control+Enter on the card also creates the Bot.
 
 ## Do not
 

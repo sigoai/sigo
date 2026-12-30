@@ -25,8 +25,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=empty / written / agents / spaces / noAgent / dictating / starting / offline / noConnection / notSent | ios | not-started | 0 |
-| platform=android, state=empty / written / agents / spaces / noAgent / dictating / starting / offline / noConnection / notSent | android | not-started | 0 |
+| platform=ios, state=empty / written / agents / spaces / noAgent / dictating / starting / offline / noConnection / notSent | ios | partial | 1 |
+| platform=android, state=empty / written / agents / spaces / noAgent / dictating / starting / offline / noConnection / notSent | android | partial | 1 |
 
 State screenshots (run `pnpm design:render IOSCompose` into `docs/design/export/IOSCompose/`, 2×, not committed):
 

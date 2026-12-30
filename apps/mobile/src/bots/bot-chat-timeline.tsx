@@ -14,7 +14,7 @@ import { Pressable, Text, View } from "react-native";
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { BotDecisionCard, Button } from "../ui/index.ts";
+import { BotDecisionCard, Button, useColumnWidth } from "../ui/index.ts";
 import { FlashList, type FlashListRef } from "../ui/infra/flash-list/FlashList.ts";
 import { BotMarkdown } from "../ui/patterns/chat-thread/ChatMarkdown.tsx";
 import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
@@ -26,6 +26,7 @@ import {
 import { BotLiveActivity, ActivitySummaryBlock } from "./bot-chat-activity.tsx";
 import { botChatStyles as styles } from "./bot-chat-styles.ts";
 import { BotLiveReply } from "./bot-live-reply.tsx";
+import { BotProposalLine } from "./bot-proposal-card.tsx";
 import type { RoutineSelection } from "./bot-routine-conversation.tsx";
 import { routineTime } from "./bot-routine-list.tsx";
 import { BotSight } from "./bot-sight.tsx";
@@ -68,6 +69,7 @@ export function BotChatTimeline({
   taskCards,
   onProblem,
   onOpenOutside,
+  onOpenBot,
   onOpenRoutine,
   onChangeModel,
 }: {
@@ -86,10 +88,12 @@ export function BotChatTimeline({
   readonly taskCards: ReactNode;
   readonly onProblem: (text: string) => void;
   readonly onOpenRoutine: (selection: RoutineSelection) => void;
+  readonly onOpenBot: ((id: string) => void) | undefined;
   readonly onOpenOutside: (id: string) => void;
   readonly onChangeModel: () => void;
 }) {
   const colors = useThemeColors();
+  const side = 16 + Math.max(0, (useColumnWidth() - 680) / 2);
   const { hasEarlierMessages, loadEarlierMessages, loadingEarlier, state } = conversation;
   const botName = state.bot?.name ?? "The Bot";
   const withPicture = lastPictureMessage(state.items);
@@ -121,7 +125,7 @@ export function BotChatTimeline({
         onMomentumScrollEnd={timeline.onUserScrollEnd}
         onContentSizeChange={timeline.onContentSizeChange}
         keyboardShouldPersistTaps="handled"
-        contentContainerClassName="px-4 pb-6 pt-2"
+        contentContainerStyle={{ paddingTop: 8, paddingBottom: 24, paddingHorizontal: side }}
         testID="bot-chat-timeline"
         ItemSeparatorComponent={BotTimelineGap}
         ListHeaderComponent={
@@ -225,6 +229,14 @@ export function BotChatTimeline({
             );
           if (item.kind === "decision_card") {
             const card = cardsById.get(item.cardId);
+            if (card?.kind === "new_bot")
+              return (
+                <BotProposalLine
+                  card={card}
+                  device={mobileDeviceLabel().name}
+                  onOpenBot={onOpenBot}
+                />
+              );
             return card ? (
               <BotDecisionCard
                 key={card.id}

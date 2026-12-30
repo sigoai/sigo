@@ -78,13 +78,13 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, kind=proposal, state=open / longText / notSent / offline / files / resolved / resolvedElsewhere / declined, cause=none | android | partial | 0 |
 | platform=android, kind=guardrail / agentPermission, state=open, cause=none, asked=true / false | android | partial | 0 |
 | platform=desk, bare=true / false, kind=question / guardrail, state=open, cause=none | desktop | partial | 0 |
-| platform=desk, bare=true / false, kind=reconnect / connect / turnOn, state=open, cause=none | desktop | partial | 0 |
+| platform=desk, bare=true / false, kind=reconnect / connect / turnOn, state=open, cause=none | desktop | partial | 1 |
 | platform=desk, bare=true / false, kind=agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal, state=open, cause=none | desktop | partial | 0 |
 | platform=ios, bare=true / false, kind=question / guardrail, state=open, cause=none | ios | partial | 0 |
-| platform=ios, bare=true / false, kind=reconnect / connect / turnOn, state=open, cause=none | ios | partial | 0 |
+| platform=ios, bare=true / false, kind=reconnect / connect / turnOn, state=open, cause=none | ios | partial | 1 |
 | platform=ios, bare=true / false, kind=agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal, state=open, cause=none | ios | partial | 0 |
 | platform=android, bare=true / false, kind=question / guardrail, state=open, cause=none | android | partial | 0 |
-| platform=android, bare=true / false, kind=reconnect / connect / turnOn, state=open, cause=none | android | partial | 0 |
+| platform=android, bare=true / false, kind=reconnect / connect / turnOn, state=open, cause=none | android | partial | 1 |
 | platform=android, bare=true / false, kind=agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal, state=open, cause=none | android | partial | 0 |
 
 State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/export/BotDecisionCard/`, 2×, not committed):

@@ -1,11 +1,12 @@
 // Public props of the mobile terminal observer (phone stack and iPad detail column).
-import type { Dispatch, SetStateAction } from "react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
 
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import type { MobileEnvironmentProjectionState } from "./environment/environment-projection.ts";
 import type { AccessRefusal } from "./environment/join.ts";
 import type { PageHeader } from "./page-header/page-header.ts";
-import type { TerminalLink, TerminalPlace } from "./terminal-link.ts";
+import type { TerminalReach } from "./terminal-connection-banner.tsx";
+import type { TerminalLink } from "./terminal-link.ts";
 import type { TerminalDestinations, TerminalViewSwitch } from "./terminal-tools-menu.tsx";
 import type { TerminalModes } from "./ui/index.ts";
 
@@ -16,10 +17,14 @@ export interface TerminalObserverProps {
   environmentState?: MobileEnvironmentProjectionState | undefined;
   /** Whether this view is visible in the foreground; when false, aborts the observing stream to save power while keeping the native view mounted with the last frame. */
   active?: boolean | undefined;
-  /** Actual working directory and computer name; subtitle falls back to address and core when absent. */
-  place?: TerminalPlace | undefined;
-  /** Verification hint shown when opened from Inbox. */
-  hint?: string | undefined;
+  /** The name of the computer it runs on, for the notes. */
+  computer?: string | undefined;
+  /** The name of the agent in it; left out for a shell. */
+  agent?: string | undefined;
+  /** Why nothing arrives, when this device knows it by itself. */
+  reach?: TerminalReach | undefined;
+  /** What the agent asks and the way on after the answer, over the keys while nobody types. */
+  ask?: ReactNode;
   /** Optional controlled composer draft; when omitted, TerminalObserver binds to the in-memory terminal draft store. */
   draft?: string | undefined;
   setDraft?: Dispatch<SetStateAction<string>> | undefined;
@@ -43,9 +48,11 @@ export interface TerminalObserverProps {
   pageHeader?: PageHeader | undefined;
   viewSwitch?: TerminalViewSwitch | undefined;
   destinations?: TerminalDestinations | undefined;
-  /** Phone recovery action "Back to Spaces" on the unavailable / identity-mismatch banner; omitted on iPad where the sidebar stays visible. */
+  /** The way out while the computer does not answer. */
+  onHome?: (() => void) | undefined;
+  /** The way out of a terminal that cannot be opened any more. */
   onSpaces?: (() => void) | undefined;
-  /** iPad right pane: no Spaces recovery jump (the sidebar stays visible). */
+  /** iPad right pane: no way back, the list stays visible. */
   tablet?: boolean;
   /** Phone landscape with the keyboard open: the bar is hidden (see `pageHeader.hidden`) and More moves to a compact row. */
   headerHidden?: boolean;

@@ -65,7 +65,7 @@ async function openWorkspace() {
     key: "PAY",
   });
   const client = (version: number) => {
-    const call = async (procedure: string, input: unknown): Promise<unknown> => {
+    const call = async (procedure: string, input: object): Promise<unknown> => {
       const response = await started.fetch(
         `${workspaceSyncRpcBasePath(workspace.id)}/${procedure}`,
         {
@@ -74,8 +74,11 @@ async function openWorkspace() {
             Authorization: `Bearer ${owner.sessionToken}`,
             "Content-Type": "application/json",
             [WORKSPACE_SYNC_CONTRACT_HEADER]: String(version),
+            ...(version >= 6 && { "x-sigo-recovery-generation": "1" }),
           },
-          body: JSON.stringify({ json: input }),
+          body: JSON.stringify({
+            json: version >= 6 ? { ...input, recoveryGeneration: 1 } : input,
+          }),
         },
       );
       const text = await response.text();

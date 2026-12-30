@@ -34,7 +34,7 @@ export const ART = {
 
 const PLACE = { botId: "iris", conversationId: "iris" };
 /** Every picture is in the cache, so nothing is ever read. */
-const TARGET = { environmentKey: "gallery", environmentId: "gallery" } as BotActionTarget;
+export const TARGET = { environmentKey: "gallery", environmentId: "gallery" } as BotActionTarget;
 const cache = createSigoQueryClient();
 
 cache.setQueryData(copiesLeftKey({ ...PLACE, target: TARGET }, "copy"), ["Claude Code"]);

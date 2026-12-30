@@ -56,6 +56,8 @@ fn step(tool: Option<&str>) -> &'static str {
         "bot_update_memory" => "Writing a note",
         "bot_create_task" => "Creating a Task",
         PROPOSE_TASK => "Proposing a Task",
+        super::new_bot::PROPOSE_BOT => "Proposing a Bot",
+        super::questions::ASK_OWNER => "Asking you a question",
         "bot_dispatch_task" => "Starting a Task",
         "bot_restart_task" => "Starting a Task again",
         "bot_stop_task" => "Stopping a Task",
@@ -249,6 +251,8 @@ mod tests {
         let mut names: Vec<_> = builtin_tool_specs().into_iter().map(|t| t.name).collect();
         names.extend(foreman::tool_specs().into_iter().map(|t| t.name));
         names.push(super::super::proposals::tool().name);
+        names.push(super::super::questions::tool().name);
+        names.push(super::super::new_bot::tool().name);
         for name in names {
             assert_ne!(step(Some(&name)), "Using a connected service", "{name}");
         }

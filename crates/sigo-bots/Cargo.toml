@@ -21,7 +21,7 @@ sigo-attempts.workspace = true
 sigo-connectors.workspace = true
 sigo-host-state.workspace = true
 sigo-model-access.workspace = true
-sigo-platform = { workspace = true, features = ["digest"] }
+sigo-platform = { workspace = true, features = ["digest", "process"] }
 sigo-protocol.workspace = true
 sigo-routines.workspace = true
 sigo-rpc.workspace = true

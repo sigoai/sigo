@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { syncRoleSchema } from "./protocol.ts";
 import { syncChangeRecordSchema, syncMutateOutputSchema } from "./protocol.ts";
+import { createDefaultBroadcastChannel } from "./sync-broadcast-channel.ts";
 import type { SyncIndexedDbStore } from "./sync-idb.ts";
 import { syncMutationRejectionSchema, syncOptimisticOpSchema } from "./sync-outbox.ts";
 
@@ -173,6 +174,8 @@ export interface CreateSyncTabCoordinatorOptions {
   readonly broadcastChannelFactory?: SyncBroadcastChannelFactory | null | undefined;
   readonly leaseMs?: number | undefined;
   readonly heartbeatMs?: number | undefined;
+  readonly recovery?: { generation: number } | undefined;
+  readonly onNewGeneration?: () => void;
   readonly onMessage: (message: TabSyncMessage) => void;
   readonly onLeadershipChange: (isLeader: boolean) => void;
 }
@@ -183,37 +186,6 @@ const DEFAULT_HEARTBEAT_MS = 1_500;
 function sendOnChannel(channel: SyncBroadcastChannel, message: unknown): void {
   // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel.postMessage takes a single message argument with no targetOrigin.
   channel.postMessage(message);
-}
-
-function createDefaultBroadcastChannel(name: string): SyncBroadcastChannel | null {
-  if (typeof globalThis.BroadcastChannel === "undefined") return null;
-  const channel = new globalThis.BroadcastChannel(name);
-  const wrappers = new Map<(event: { readonly data: unknown }) => void, EventListener>();
-  return {
-    postMessage: (message) => {
-      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel.postMessage takes a single message argument with no targetOrigin.
-      channel.postMessage(message);
-    },
-    addEventListener: (type, listener) => {
-      const wrapped: EventListener = (event) => {
-        const data: unknown = "data" in event ? Reflect.get(event, "data") : undefined;
-        listener({ data });
-      };
-      wrappers.set(listener, wrapped);
-      channel.addEventListener(type, wrapped);
-    },
-    removeEventListener: (type, listener) => {
-      const wrapped = wrappers.get(listener);
-      if (wrapped) {
-        wrappers.delete(listener);
-        channel.removeEventListener(type, wrapped);
-      }
-    },
-    close: () => {
-      wrappers.clear();
-      channel.close();
-    },
-  };
 }
 
 interface WebLockManagerLike {
@@ -376,6 +348,15 @@ export function createSyncTabCoordinator(
       }
       return;
     }
+    if (options.recovery && parsed.data.type !== "access_revoked" && parsed.data.type !== "hello") {
+      const stamp = z.object({ recoveryGeneration: z.int().positive() }).safeParse(event.data);
+      if (!stamp.success) return;
+      if (stamp.data.recoveryGeneration !== options.recovery.generation) {
+        if (stamp.data.recoveryGeneration > options.recovery.generation)
+          options.onNewGeneration?.();
+        return;
+      }
+    }
     options.onMessage(parsed.data);
   };
 
@@ -402,7 +383,12 @@ export function createSyncTabCoordinator(
     broadcast(message: TabSyncMessage): void {
       if (disposed || !channel) return;
       try {
-        sendOnChannel(channel, message);
+        sendOnChannel(
+          channel,
+          options.recovery
+            ? { ...message, recoveryGeneration: options.recovery.generation }
+            : message,
+        );
       } catch {
         // Ignore postMessage errors if channel is closing.
       }

@@ -24,7 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=agent / keyboard / terminal / whole / changes / bots / tasks / calm / offline / spaces / compose / search / settings / settingsAccount / settingsPlan / settingsModels | ipad | not-started | 1 |
+| state=agent / keyboard / terminal / whole / changes / bots / tasks / calm / offline / spaces / compose / search / settings / settingsAccount / settingsPlan / settingsModels | ipad | partial | 2 |
 
 State screenshots (run `pnpm design:render IPadSplit` into `docs/design/export/IPadSplit/`, 2×, not committed):
 

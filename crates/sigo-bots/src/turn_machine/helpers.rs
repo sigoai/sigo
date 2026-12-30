@@ -119,7 +119,10 @@ pub(crate) fn recompute_counts(state: &mut BotDurableState) {
         state
             .cards
             .iter()
-            .filter(|card| card.status == CardStatus::Pending && card.kind != "setting")
+            .filter(|card| {
+                card.status == CardStatus::Pending
+                    && !matches!(card.kind.as_str(), "setting" | "new_bot")
+            })
             .count(),
     )
     .unwrap_or(u32::MAX);

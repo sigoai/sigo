@@ -85,12 +85,6 @@ pub(super) async fn dispatch(
                 Err(err) => rpc_shell_error(id, &err),
             }
         }
-        "test.alert.list" => shell_response(
-            id,
-            crate::menu_probe::shared()
-                .alerts()
-                .map(|alerts| json!({ "alerts": alerts })),
-        ),
         "test.tray.snapshot" => shell_response(id, store.with_hooks(|h| h.tray.clone())),
         "test.tray.click" => handle_tray_click(id, params, store, updater, computer).await,
         "test.runtimeMetrics.snapshot" => match crate::native_metrics::snapshot_json() {

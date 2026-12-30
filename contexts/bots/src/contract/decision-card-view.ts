@@ -7,6 +7,7 @@ import type {
   ErrorDecisionPayload,
   SettledQuestionAnswer,
 } from "./decision-payloads.ts";
+import { newBotLine } from "./new-bot.ts";
 import type { SettledLine } from "./review-view.ts";
 
 export interface TurnErrorStep {
@@ -62,6 +63,7 @@ export function decisionCardLine(
   when: string,
   currentDeviceLabel: string,
 ): SettledLine | undefined {
+  if (card.kind === "new_bot") return newBotLine(card, currentDeviceLabel);
   // Cards about a result, and old failures of a Task, are history also when nobody answered them.
   if (card.status === "pending" && card.kind !== "delivery") return undefined;
   if (card.status !== "answered")
@@ -86,7 +88,7 @@ export function decisionCardLine(
   };
 }
 
-function chosen(card: BotDecisionCardView): string {
+function chosen(card: Exclude<BotDecisionCardView, { kind: "new_bot" }>): string {
   switch (card.kind) {
     case "question":
       return (card.answer && replyText(card.answer, card.payload.questions)) || "Answered";

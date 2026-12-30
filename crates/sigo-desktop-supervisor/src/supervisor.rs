@@ -63,6 +63,7 @@ pub enum Action {
     Remove,
     Reconnect,
     TryAgain,
+    InstallCommand,
     RetryCore,
 }
 
@@ -304,6 +305,7 @@ impl SupervisorTask {
     pub async fn run(mut self) {
         let mut service = self.service.subscribe();
         let mut restarts = self.service.subscribe_restarts();
+        let mut command_issue = self.service.subscribe_command_issue();
         loop {
             let deadline = self.lost.look_at();
             tokio::select! {
@@ -322,6 +324,10 @@ impl SupervisorTask {
                     self.follow_service();
                 }
                 changed = restarts.changed() => {
+                    if changed.is_err() { break; }
+                    self.publish();
+                }
+                changed = command_issue.changed() => {
                     if changed.is_err() { break; }
                     self.publish();
                 }
@@ -435,6 +441,7 @@ impl SupervisorTask {
         let planned = self.pending == Some(Pending::Restart) || self.service.restarts();
         self.state.project(service, env.as_ref(), planned);
         self.state.surface = self.port.surface(&self.state.service, self.reached);
+        self.state.command_issue = self.service.command_issue();
         self.state.power = self.power.current_state();
         self.port.gate_input(!self.state.input_allowed);
         if self.state != *self.out.borrow() {

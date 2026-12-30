@@ -5,12 +5,15 @@ import * as Y from "yjs";
 
 import { replayGenerationDiff } from "./client-generation-replay.ts";
 import {
+  collabBinding,
   getDefaultCollabPersistence,
   type CollabPersistedDocument,
   type CollabPersistencePort,
 } from "./client-persistence.ts";
 import { computeDeleteSetDigest } from "./offline-sync-digest.ts";
 import {
+  COLLAB_CONTRACT_HEADER,
+  COLLAB_CONTRACT_VERSION,
   collabRoomSyncPath,
   collabRoomSyncResponseSchema,
   type CollabRoomSyncRequest,
@@ -78,16 +81,20 @@ function computePendingLocalUpdate(
   }
 }
 
-async function postSyncRequest(
+export async function postSyncRequest(
+  recoveryGeneration: number,
   url: string,
   token: string,
   body: CollabRoomSyncRequest,
   fetchImpl: typeof fetch,
   signal?: AbortSignal,
 ): Promise<CollabRoomSyncResponse> {
+  signal?.throwIfAborted();
   const response = await fetchImpl(url, {
     method: "POST",
     headers: {
+      [COLLAB_CONTRACT_HEADER]: String(COLLAB_CONTRACT_VERSION),
+      "x-sigo-recovery-generation": String(recoveryGeneration),
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
     },
@@ -123,6 +130,7 @@ async function postSyncRequest(
   if (!parsed.success) {
     throw new CollabOfflineSyncError("network", "Invalid offline sync response payload.");
   }
+  signal?.throwIfAborted();
   return parsed.data;
 }
 
@@ -155,7 +163,12 @@ async function persistCompleteDoc(
 export async function syncOfflineCollabDocument(
   options: SyncOfflineCollabDocumentOptions,
 ): Promise<CollabOfflineSyncResult> {
-  const persistence = options.persistence ?? getDefaultCollabPersistence();
+  const binding = collabBinding(options.workspaceId, options.serviceOrigin);
+  const generation = binding?.scope.recoveryGeneration ?? 1;
+  const signal = binding
+    ? AbortSignal.any([binding.controller.signal, ...(options.signal ? [options.signal] : [])])
+    : options.signal;
+  const persistence = options.persistence ?? getDefaultCollabPersistence(options.workspaceId);
   const fetchImpl = options.fetchImpl ?? fetch;
   const token = await options.getToken();
   if (!token) {
@@ -191,6 +204,7 @@ export async function syncOfflineCollabDocument(
       }
     }
     const requestBody: CollabRoomSyncRequest = {
+      ...(binding && { accountId: binding.scope.accountId }),
       ...(hasSyncedGeneration && {
         stateVector: toBase64(Y.encodeStateVector(localDoc)),
         generation: record.generation,
@@ -200,7 +214,14 @@ export async function syncOfflineCollabDocument(
     };
 
     const url = `${options.serviceOrigin}${collabRoomSyncPath(options.workspaceId, options.roomId)}`;
-    const firstResponse = await postSyncRequest(url, token, requestBody, fetchImpl, options.signal);
+    const firstResponse = await postSyncRequest(
+      generation,
+      url,
+      token,
+      requestBody,
+      fetchImpl,
+      signal,
+    );
 
     if (firstResponse.kind === "up_to_date") {
       if (firstResponse.pushed || !record?.syncedBase) {
@@ -265,15 +286,17 @@ export async function syncOfflineCollabDocument(
         const replayDelta = Y.encodeStateAsUpdate(recoveryDoc, beforeReplayVector);
         if (replayDelta.byteLength > 2) {
           const pushResponse = await postSyncRequest(
+            generation,
             url,
             token,
             {
+              ...(binding && { accountId: binding.scope.accountId }),
               stateVector: toBase64(Y.encodeStateVector(recoveryDoc)),
               generation: firstResponse.generation,
               update: toBase64(replayDelta),
             },
             fetchImpl,
-            options.signal,
+            signal,
           );
           if (pushResponse.kind === "delta") {
             const extraDelta = fromBase64(pushResponse.update);

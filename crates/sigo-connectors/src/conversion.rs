@@ -171,6 +171,7 @@ fn sign_in_request(
         })?,
         bot_id: optional_id(bot, INVALID_BOT)?,
         grant_level: level.map(grant_level).transpose()?,
+        from_proposal: false,
         reconnect: optional_id(reconnect, INVALID_CONNECTION)?,
     })
 }

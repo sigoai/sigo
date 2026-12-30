@@ -28,11 +28,11 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=guardrail / answered / answeredElsewhere / tasks / taskDetails | ios | partial | 0 |
+| platform=ios, state=guardrail / answered / answeredElsewhere / tasks / taskDetails | ios | partial | 1 |
 | platform=ios, state=loading / loadingSlow / connecting / offline / failed / update / gone | ios | partial | 0 |
 | platform=ios, state=noModel / signIn / limitReached / keyRejected | ios | partial | 0 |
 | platform=ios, state=model / modelProblem | ios | partial | 0 |
-| platform=ios, state=question / notSent / working / typing / modelError / interrupted / first | ios | partial | 0 |
+| platform=ios, state=question / notSent / working / typing / modelError / interrupted / first | ios | partial | 1 |
 | platform=ios, state=fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed | ios | partial | 1 |
 | platform=ios, state=freshDone | ios | partial | 0 |
 | platform=ios, state=reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect | ios | partial | 0 |
@@ -71,8 +71,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, state=model / modelProblem | android | not-started | 0 |
 | platform=android, state=fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed | android | not-started | 0 |
 | platform=android, state=freshDone | android | not-started | 0 |
-| platform=ios, state=newBot / newBotMade / newBotOpened | ios | not-started | 0 |
-| platform=android, state=newBot / newBotMade / newBotOpened | android | not-started | 0 |
+| platform=ios, state=newBot / newBotMade / newBotOpened | ios | partial | 0 |
+| platform=android, state=newBot / newBotMade / newBotOpened | android | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/IOSBotChat/`, 2×, not committed):
 

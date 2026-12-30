@@ -39,7 +39,11 @@ test("ScratchSheet renders one native header over a direct terminal body and pre
   expect(app.shows("id:fixture-geometry")).toBe(true);
   expect(app.shows("1164x850")).toBe(true);
 
-  // Zoom expands the sheet to cover the whole stage and hides the resign handle.
+  // The probe is 18px above the resting sheet. Hit testing includes native transforms.
+  await app.hover("id:fixture-stage-probe");
+  expect(app.shows("stage-hovered")).toBe(true);
+
+  // Zoom expands the sheet to cover the whole stage and hides the resize handle.
   await app.press("id:scratch-sheet-zoom");
   await app.waitFor("id:scratch-sheet");
   expect(app.shows("id:scratch-sheet-resize-handle")).toBe(false);
@@ -55,8 +59,12 @@ test("ScratchSheet renders one native header over a direct terminal body and pre
   await app.waitFor("id:scratch-sheet-resize-handle");
   expect(app.layout("id:scratch-sheet")?.height).toBe(342);
 
-  // Drag resize upward by 24px commits a clamped height and persists through the model.
-  await app.drag("id:scratch-sheet-resize-handle", { y: -24 });
+  // The sheet covers the probe before release, while the terminal keeps its original size.
+  await app.dragAndHold("id:scratch-sheet-resize-handle", { y: -24 });
+  expect(app.shows("text:1168x342")).toBe(true);
+  await app.hover("id:fixture-stage-probe");
+  expect(app.shows("stage-hovered")).toBe(false);
+  await app.drop();
   await app.waitUntil(() => app.shows("text:height:364"));
   expect(app.layout("id:scratch-sheet")?.height).toBe(366);
   expect(app.shows("text:stage:1164x850 pty:120x36")).toBe(true);

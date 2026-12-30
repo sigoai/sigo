@@ -602,20 +602,37 @@ async fn session_cursors_survive_another_conversations_reset() {
 
 #[tokio::test]
 async fn a_settled_place_question_survives_a_restart_before_the_engine_starts_the_wake() {
+    let (intent, payload) = crate::foreman::place_question(&"task_a".parse().unwrap(), "Fix login");
+    let prompt = answer_after_restart(&intent, &payload, "/project").await;
+    assert!(prompt.contains("Task task_a"));
+    assert!(prompt.contains("/project"));
+}
+
+#[tokio::test]
+async fn a_settled_owner_question_survives_a_restart_before_the_engine_starts_the_wake() {
+    let payload = serde_json::json!({
+        "turnId": "turn_g_bot_1", "title": "Which branch?", "prompt": "Which branch?",
+        "options": [{"key": "1", "label": "Main"}], "answerableOn": "typing", "allowFreeText": true
+    });
+    let prompt = answer_after_restart("branch", &payload, "Preview").await;
+    assert!(prompt.contains("Which branch?"));
+    assert!(prompt.contains("Preview"));
+}
+
+async fn answer_after_restart(intent: &str, payload: &Value, text: &str) -> String {
     let dir = std::env::temp_dir().join(format!("sigo-place-answer-{}", Uuid::new_v4()));
     ensure_private_dir(&dir).unwrap();
     let bot = "bot_1".parse().unwrap();
     let bots = BotStore::open_in_state_dir(&dir).await.unwrap();
     seed_test_bot(&bots, "bot_1").await;
     let store = TurnStore::new(bots.sqlite().clone());
-    let (intent, payload) = crate::foreman::place_question(&"task_a".parse().unwrap(), "Fix login");
     let card = store
-        .open_decision_card(&bot, "question", &intent, &payload, None, 2_000)
+        .open_decision_card(&bot, "question", intent, payload, None, 2_000)
         .await
         .unwrap()
         .unwrap()
         .card;
-    let answer = serde_json::json!({"kind":"text","text":"/project"});
+    let answer = serde_json::json!({"kind":"text","text":text});
     let settle = || store.answer_decision_card(&bot, &card.id, 1, &answer, "Mac", 3_000, None);
     assert!(matches!(
         settle().await.unwrap(),
@@ -632,16 +649,11 @@ async fn a_settled_place_question_survives_a_restart_before_the_engine_starts_th
     store.reconcile_on_startup(4_000, "Mac").await.unwrap();
     let turns = store.claim_waiting(&bot, 4_000).await.unwrap();
     assert_eq!(turns.len(), 1);
-    assert!(
-        turns[0]
-            .prompt_text
-            .as_ref()
-            .unwrap()
-            .contains("Task task_a")
-    );
-    assert!(turns[0].prompt_text.as_ref().unwrap().contains("/project"));
+    assert_eq!(turns[0].conversation_id, card.conversation_id);
+    let prompt = turns[0].prompt_text.clone().unwrap();
     bots.close().await;
     std::fs::remove_dir_all(&dir).unwrap();
+    prompt
 }
 
 #[tokio::test]

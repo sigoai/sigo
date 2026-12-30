@@ -1,41 +1,33 @@
 import type { ControlHolder } from "@sigo/terminals/contract";
-import { Text, View } from "react-native";
+import { useEffect } from "react";
+import { AccessibilityInfo } from "react-native";
 
-import { useThemeColors } from "./platform/theme/useThemeColors.ts";
-import { GlassBackdrop, Icon, RAD } from "./ui/index.ts";
-
-/** Mobile display label for the current holder: "This computer" for the desktop workbench, or "Another device" when unnamed. */
-export function holderLabel(holder: ControlHolder | undefined): string {
-  if (holder?.kind === "computer") return "This computer";
-  return holder?.name || "Another device";
-}
+import { TerminalNote } from "./ui/index.ts";
 
 /**
- * Other-input notice (IOSStateLostControl): shown when another device types while this device
- * holds control, indicating who typed and whose size drives the layout. Unsent text stays in the
- * composer; sending switches control back to this device. Dismissed after 10s or on next send.
+ * Someone types in this terminal somewhere else, so its lines have the width of that window (IOSTerminal
+ * `otherDevice`). What is written here stays; sending it, or `Fit to phone`, brings the terminal back to this size.
+ * It goes 10 s after the last key.
  */
-export function TerminalOtherInput({ holder }: { holder: ControlHolder | undefined }) {
-  const colors = useThemeColors();
+export function TerminalOtherInput({
+  holder,
+  computer,
+  onFit,
+}: {
+  readonly holder: ControlHolder | undefined;
+  /** The computer the terminal runs on; it may be the one that types. */
+  readonly computer: string | undefined;
+  readonly onFit: () => void;
+}) {
+  const who =
+    holder?.kind === "computer" ? (computer ?? "The computer") : holder?.name || "Another device";
+  useEffect(() => AccessibilityInfo.announceForAccessibility(`${who} is typing here`), [who]);
   return (
-    <View
-      accessibilityRole="alert"
+    <TerminalNote
       testID="terminal-other-input"
-      className="mx-3 my-1 flex-row items-start gap-3 overflow-hidden rounded-grouped px-4 py-banner-pad"
-    >
-      <GlassBackdrop shape={{ cornerRadius: RAD.grouped }} />
-      <View className="h-9 w-9 items-center justify-center rounded-lg bg-fill-key">
-        <Icon accessible={false} name="laptop-outline" size={18} color={colors.fg} />
-      </View>
-      <View className="flex-1 gap-0.5">
-        <Text className="text-body font-semibold text-fg">
-          {`${holderLabel(holder)} just typed in this terminal`}
-        </Text>
-        <Text className="text-label text-fg-muted">
-          Layout now follows the other device&apos;s size. Unsent text stays in the input; sending
-          switches back to this device.
-        </Text>
-      </View>
-    </View>
+      title={`${who} is typing here`}
+      text="The lines are as wide as its window. Your message brings them back to this size."
+      action={{ label: "Fit to phone", onPress: onFit }}
+    />
   );
 }

@@ -8,6 +8,7 @@ import {
   readGlobalIndexedDb,
   type SyncIdbFactory,
 } from "./sync-idb-factory.ts";
+import { advanceReplicaGeneration, generationOf, GENERATION_KEY } from "./sync-idb-generation.ts";
 import { adoptSupersededOutboxes, type SyncSupersededReplicas } from "./sync-idb-import.ts";
 import { createOutboxStorage, type SyncOutboxStorageAdapter } from "./sync-idb-outbox.ts";
 import {
@@ -64,6 +65,8 @@ export interface SyncDeltaInput {
 }
 
 export interface SyncIndexedDbStore {
+  readGeneration(): Promise<number>;
+  advanceGeneration(generation: number): Promise<void>;
   readonly partitions: SyncPartitionStorage;
   readonly dbName: string;
   readonly outboxStorage: SyncOutboxStorageAdapter;
@@ -175,18 +178,31 @@ export function createIndexedDbSyncStorage(
     }
   }
 
-  const writer = createReplicaWriter(getDb);
+  let generation = 1;
+  async function guard(tx: SyncReplicaTransaction) {
+    const stored = generationOf(await tx.objectStore(META_STORE).get(GENERATION_KEY));
+    if (stored !== generation) throw new Error("The Workspace changed. Reconnect before editing.");
+  }
+  const writer = createReplicaWriter(getDb, guard);
   const { clear: clearSnapshot, ...partitions } = createDeferredStorage(getDb, writer);
 
   return {
     partitions,
     dbName,
-    outboxStorage: createOutboxStorage(getDb),
+    outboxStorage: createOutboxStorage(getDb, guard),
+    async readGeneration() {
+      return generationOf(await (await getDb()).get(META_STORE, GENERATION_KEY));
+    },
+    async advanceGeneration(next) {
+      await advanceReplicaGeneration(await getDb(), next, clearSnapshot);
+      generation = next;
+    },
     async loadInitialState(): Promise<SyncPersistedState | null> {
       const db = await getDb();
       const tx = db.transaction([META_STORE, ROWS_STORE], "readonly");
       const metaStore = tx.objectStore(META_STORE);
       const rowsStore = tx.objectStore(ROWS_STORE);
+      if (generationOf(await metaStore.get(GENERATION_KEY)) !== generation) return null;
       const rawState: unknown = await metaStore.get(META_STATE_KEY);
       const parsedState = parseMetaState(rawState);
       const deferred = parsedState.data?.deferred?.collections;
@@ -328,6 +344,8 @@ export function createIndexedDbSyncStorage(
     async saveMetadata(input): Promise<void> {
       const db = await getDb();
       const tx = db.transaction(META_STORE, "readwrite");
+      if (generationOf(await tx.store.get(GENERATION_KEY)) !== generation)
+        throw new Error("Stale Workspace generation.");
       const existingRaw: unknown = await tx.store.get(META_STATE_KEY);
       const existing = parseMetaState(existingRaw);
       const nextRole =

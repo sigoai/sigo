@@ -18,6 +18,7 @@ import {
 } from "@sigo/cloud-environments/headless";
 import { useState } from "react";
 import { Modal, Pressable, ScrollView, Text, View } from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import type { AccountComputer } from "../inbox/account-inbox-feed.ts";
@@ -98,177 +99,180 @@ export function NewBotSheetView({
         </Pressable>
       </View>
 
-      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-        {error !== null && (
-          <Callout tone="destructive" alert testID="new-bot-error">
-            {error}
-          </Callout>
-        )}
+      {/* Not the shell's view: it takes its place from the top of the screen, and this sheet starts lower. */}
+      <KeyboardAvoidingView behavior="padding" automaticOffset style={styles.fill}>
+        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+          {error !== null && (
+            <Callout tone="destructive" alert testID="new-bot-error">
+              {error}
+            </Callout>
+          )}
 
-        {/* Halftone avatar + Change avatar + Name */}
-        <View className="flex-row items-center gap-3">
-          <View style={styles.avatarWrap}>
-            <BotAvatar seed={draft.avatar.seed} tone={draft.avatar.tone} size="lg" />
-            <Pressable
-              testID="new-bot-shuffle-avatar"
-              accessibilityRole="button"
-              accessibilityLabel="Change avatar"
-              hitSlop={10}
-              onPress={draft.onSwapAvatar}
-              style={[
-                styles.avatarSwapButton,
-                {
-                  backgroundColor: colors.surfaceFloat,
-                  borderColor: colors.lineHair,
-                },
-              ]}
-            >
-              <Icon accessible={false} name="refresh" size={12} color={colors.fgMuted} />
-            </Pressable>
-          </View>
-          <View className="min-w-0 flex-1 gap-1.5">
-            <Text className="text-label text-fg-muted">Name</Text>
-            <Input
-              testID="new-bot-name-input"
-              accessibilityLabel="Name"
-              value={draft.name}
-              onChangeText={draft.onNameChange}
-              placeholder="Name your Bot"
-              autoFocus
-              returnKeyType="done"
-              className="min-h-[40px] rounded-full bg-fill-regular px-4 text-body text-fg"
-            />
-          </View>
-        </View>
-
-        {/* Computer radiogroup */}
-        <View className="gap-2">
-          <Text className="text-label text-fg-muted">Computer</Text>
-          <View
-            accessibilityRole="radiogroup"
-            accessibilityLabel="Computer"
-            testID="new-bot-runtime-section"
-            className="gap-2.5"
-          >
-            <Pressable
-              testID="new-bot-runtime-local"
-              accessibilityRole="radio"
-              accessibilityLabel={`${local.title}. ${local.description}. ${local.note}`}
-              accessibilityState={{
-                checked: draft.runtime === "local",
-                selected: draft.runtime === "local",
-              }}
-              onPress={() => draft.onRuntimeChange("local")}
-              style={[
-                styles.runtimeCard,
-                draft.runtime === "local"
-                  ? [
-                      styles.runtimeCardSelected,
-                      { backgroundColor: selectedBg, borderColor: colors.accent },
-                    ]
-                  : [styles.runtimeCardUnselected, { backgroundColor: colors.fillRegular }],
-              ]}
-            >
-              <View className="flex-row items-center gap-2">
-                <Icon accessible={false} name="laptop-outline" size={16} color={colors.fg} />
-                <Text className="flex-1 text-body font-semibold text-fg">{local.title}</Text>
-              </View>
-              <Text className="text-label text-fg-muted">{local.description}</Text>
-              <Text testID="new-bot-runtime-local-note" className="text-label text-fg-subtle">
-                {local.note}
-              </Text>
-            </Pressable>
-
-            <View
-              style={[
-                styles.runtimeCard,
-                draft.runtime === "cloud"
-                  ? [
-                      styles.runtimeCardSelected,
-                      { backgroundColor: selectedBg, borderColor: colors.accent },
-                    ]
-                  : [styles.runtimeCardUnselected, { backgroundColor: colors.fillRegular }],
-              ]}
-            >
-              <View className="flex-row items-center gap-2">
-                <Pressable
-                  testID="new-bot-runtime-cloud"
-                  accessibilityRole="radio"
-                  accessibilityLabel={`${cloud.title}. ${cloud.description}. ${cloud.note}`}
-                  accessibilityState={{
-                    checked: draft.runtime === "cloud",
-                    selected: draft.runtime === "cloud",
-                    disabled: cloud.locked,
-                  }}
-                  disabled={cloud.locked}
-                  onPress={selectCloud}
-                  className="flex-1 flex-row items-center gap-2"
-                >
-                  <Icon
-                    accessible={false}
-                    name="cloud-outline"
-                    size={16}
-                    color={cloud.locked ? colors.fgMuted : colors.fg}
-                  />
-                  <Text
-                    className={`flex-1 text-body font-semibold ${
-                      cloud.locked ? "text-fg-muted" : "text-fg"
-                    }`}
-                  >
-                    {cloud.title}
-                  </Text>
-                </Pressable>
-                {cloud.upgradeLabel !== undefined && onUpgrade && (
-                  <Pressable
-                    testID="new-bot-upgrade-link"
-                    accessibilityRole="button"
-                    accessibilityLabel={cloud.upgradeLabel}
-                    hitSlop={8}
-                    onPress={() => {
-                      onClose();
-                      onUpgrade();
-                    }}
-                  >
-                    <Text className="text-label font-medium text-accent underline">
-                      {cloud.upgradeLabel}
-                    </Text>
-                  </Pressable>
-                )}
-              </View>
+          {/* Halftone avatar + Change avatar + Name */}
+          <View className="flex-row items-center gap-3">
+            <View style={styles.avatarWrap}>
+              <BotAvatar seed={draft.avatar.seed} tone={draft.avatar.tone} size="lg" />
               <Pressable
-                accessible={false}
-                disabled={cloud.locked}
-                onPress={selectCloud}
-                className="gap-0.5"
+                testID="new-bot-shuffle-avatar"
+                accessibilityRole="button"
+                accessibilityLabel="Change avatar"
+                hitSlop={10}
+                onPress={draft.onSwapAvatar}
+                style={[
+                  styles.avatarSwapButton,
+                  {
+                    backgroundColor: colors.surfaceFloat,
+                    borderColor: colors.lineHair,
+                  },
+                ]}
               >
-                <Text className="text-label text-fg-muted">{cloud.description}</Text>
-                <Text
-                  testID="new-bot-runtime-cloud-note"
-                  className={`text-label ${
-                    cloud.noteTone === "muted" ? "text-fg-muted" : "text-fg-subtle"
-                  }`}
-                >
-                  {cloud.note}
-                </Text>
+                <Icon accessible={false} name="refresh" size={12} color={colors.fgMuted} />
               </Pressable>
             </View>
+            <View className="min-w-0 flex-1 gap-1.5">
+              <Text className="text-label text-fg-muted">Name</Text>
+              <Input
+                testID="new-bot-name-input"
+                accessibilityLabel="Name"
+                value={draft.name}
+                onChangeText={draft.onNameChange}
+                placeholder="Name your Bot"
+                autoFocus
+                returnKeyType="done"
+                className="min-h-[40px] rounded-full bg-fill-regular px-4 text-body text-fg"
+              />
+            </View>
           </View>
-        </View>
-      </ScrollView>
 
-      <View style={styles.footer}>
-        <Button
-          variant="accent"
-          size="large"
-          full
-          testID="new-bot-submit"
-          disabled={!submit.enabled}
-          loading={submit.pending}
-          onPress={submit.onSubmit}
-        >
-          {submit.pending ? "Creating…" : "Create"}
-        </Button>
-      </View>
+          {/* Computer radiogroup */}
+          <View className="gap-2">
+            <Text className="text-label text-fg-muted">Computer</Text>
+            <View
+              accessibilityRole="radiogroup"
+              accessibilityLabel="Computer"
+              testID="new-bot-runtime-section"
+              className="gap-2.5"
+            >
+              <Pressable
+                testID="new-bot-runtime-local"
+                accessibilityRole="radio"
+                accessibilityLabel={`${local.title}. ${local.description}. ${local.note}`}
+                accessibilityState={{
+                  checked: draft.runtime === "local",
+                  selected: draft.runtime === "local",
+                }}
+                onPress={() => draft.onRuntimeChange("local")}
+                style={[
+                  styles.runtimeCard,
+                  draft.runtime === "local"
+                    ? [
+                        styles.runtimeCardSelected,
+                        { backgroundColor: selectedBg, borderColor: colors.accent },
+                      ]
+                    : [styles.runtimeCardUnselected, { backgroundColor: colors.fillRegular }],
+                ]}
+              >
+                <View className="flex-row items-center gap-2">
+                  <Icon accessible={false} name="laptop-outline" size={16} color={colors.fg} />
+                  <Text className="flex-1 text-body font-semibold text-fg">{local.title}</Text>
+                </View>
+                <Text className="text-label text-fg-muted">{local.description}</Text>
+                <Text testID="new-bot-runtime-local-note" className="text-label text-fg-subtle">
+                  {local.note}
+                </Text>
+              </Pressable>
+
+              <View
+                style={[
+                  styles.runtimeCard,
+                  draft.runtime === "cloud"
+                    ? [
+                        styles.runtimeCardSelected,
+                        { backgroundColor: selectedBg, borderColor: colors.accent },
+                      ]
+                    : [styles.runtimeCardUnselected, { backgroundColor: colors.fillRegular }],
+                ]}
+              >
+                <View className="flex-row items-center gap-2">
+                  <Pressable
+                    testID="new-bot-runtime-cloud"
+                    accessibilityRole="radio"
+                    accessibilityLabel={`${cloud.title}. ${cloud.description}. ${cloud.note}`}
+                    accessibilityState={{
+                      checked: draft.runtime === "cloud",
+                      selected: draft.runtime === "cloud",
+                      disabled: cloud.locked,
+                    }}
+                    disabled={cloud.locked}
+                    onPress={selectCloud}
+                    className="flex-1 flex-row items-center gap-2"
+                  >
+                    <Icon
+                      accessible={false}
+                      name="cloud-outline"
+                      size={16}
+                      color={cloud.locked ? colors.fgMuted : colors.fg}
+                    />
+                    <Text
+                      className={`flex-1 text-body font-semibold ${
+                        cloud.locked ? "text-fg-muted" : "text-fg"
+                      }`}
+                    >
+                      {cloud.title}
+                    </Text>
+                  </Pressable>
+                  {cloud.upgradeLabel !== undefined && onUpgrade && (
+                    <Pressable
+                      testID="new-bot-upgrade-link"
+                      accessibilityRole="button"
+                      accessibilityLabel={cloud.upgradeLabel}
+                      hitSlop={8}
+                      onPress={() => {
+                        onClose();
+                        onUpgrade();
+                      }}
+                    >
+                      <Text className="text-label font-medium text-accent underline">
+                        {cloud.upgradeLabel}
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
+                <Pressable
+                  accessible={false}
+                  disabled={cloud.locked}
+                  onPress={selectCloud}
+                  className="gap-0.5"
+                >
+                  <Text className="text-label text-fg-muted">{cloud.description}</Text>
+                  <Text
+                    testID="new-bot-runtime-cloud-note"
+                    className={`text-label ${
+                      cloud.noteTone === "muted" ? "text-fg-muted" : "text-fg-subtle"
+                    }`}
+                  >
+                    {cloud.note}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </ScrollView>
+
+        <View style={styles.footer}>
+          <Button
+            variant="accent"
+            size="large"
+            full
+            testID="new-bot-submit"
+            disabled={!submit.enabled}
+            loading={submit.pending}
+            onPress={submit.onSubmit}
+          >
+            {submit.pending ? "Creating…" : "Create"}
+          </Button>
+        </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

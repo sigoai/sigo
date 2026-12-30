@@ -113,6 +113,17 @@ public final class TerminalSurface {
         ghostty_surface_mouse_scroll(s, x, y, mods)
     }
 
+    /// A scroll that may reach the program. With terminal replies off the surface keeps the wheel from it as well
+    /// (`ios-terminal-replies.patch`), so they are on for this one call. Wheel reports carry the place of the pointer.
+    /// A finger always drifts sideways a little, which a program must not take for a wheel to the side.
+    func sendProgramScroll(y: Double, at point: CGPoint, mods: ghostty_input_scroll_mods_t) {
+        guard let s = surface else { return }
+        ghostty_surface_mouse_pos(s, point.x, point.y, ghostty_input_mods_e(rawValue: 0))
+        ghostty_surface_set_terminal_replies(s, true)
+        ghostty_surface_mouse_scroll(s, 0, y, mods)
+        ghostty_surface_set_terminal_replies(s, false)
+    }
+
     func preedit(_ text: String) {
         guard let s = surface else {
             TerminalDebugLog.log(.ime, "surface preedit ignored: missing surface")

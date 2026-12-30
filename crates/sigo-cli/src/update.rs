@@ -1,4 +1,4 @@
-//! `sigo update` (`--bootstrap`, `--install-command`, `--bin-dir`), command shim installation,
+//! `sigo update` (`--bootstrap`, `--bin-dir`), installation of the `sigo` command,
 //! and hidden internal migration-rehearsal / cutover entrypoints (ADR-0062, ADR-0068, ADR-0072).
 
 use std::fmt::Write as _;
@@ -17,7 +17,7 @@ use sigo_daemon_client::LocalClientError;
 use sigo_environment_store::account_state_dir;
 use sigo_host_state::{canonical_path, installed_state_dir};
 use sigo_os_service::{
-    daemon_registration, install_command_shim, installed_runtime_version,
+    SigoCommand, daemon_registration, install_command, installed_runtime_version,
     unregister_legacy_ts_services,
 };
 use sigo_release::{
@@ -26,7 +26,7 @@ use sigo_release::{
 };
 use sigo_store::read_instance_holder_async;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
-use sigo_types::update_lines::{ServiceOutcome, UpdateLine, UpdateProgress};
+use sigo_types::update_lines::{CommandOutcome, ServiceOutcome, UpdateLine, UpdateProgress};
 use sigo_updater::{
     CutoverOptions, DaemonOwner, RuntimeInstallResult, UpdateError, default_platform_verifier,
     install_bundled_runtime, install_verified_archive_release, noop_platform_verifier,
@@ -465,7 +465,8 @@ pub async fn trigger_remote_signed_update(
         return Ok(());
     }
 
-    let helper_exe = std::env::current_exe().map_err(SignedUpdateError::CurrentExecutable)?;
+    let helper_exe = sigo_platform::process::current_executable()
+        .map_err(SignedUpdateError::CurrentExecutable)?;
     Ok(spawn_detached_runtime_cutover(
         &helper_exe,
         &staged.version,
@@ -551,29 +552,55 @@ fn report_progress(output: &mut OutputWriter<'_>, progress: UpdateProgress) {
     }
 }
 
-/// Executes `sigo update [--bootstrap] [--install-command] [--bin-dir <dir>] [--computer <computer>]`.
+/// Installs the command of a bootstrapped runtime (ADR-0126). A build that must not touch the
+/// installed Sigo does it only in a directory that its caller names.
+fn install_bootstrap_command(home: &Path, bin_dir: Option<&str>) -> Option<CommandOutcome> {
+    if let Some(directory) = bin_dir {
+        installed_runtime_version(home)?;
+        return Some(SigoCommand::in_directory(home, Path::new(directory)).install());
+    }
+    let is_installer =
+        is_signed_release() || std::env::var(ENV_BOOTSTRAP_SERVICE).as_deref() == Ok("1");
+    is_installer.then(|| install_command(home)).flatten()
+}
+
+fn describe_command(command: &CommandOutcome) -> String {
+    match command {
+        CommandOutcome::Installed { path } => format!("Command installed at {path}."),
+        CommandOutcome::NotOnPath { path } => format!(
+            "Command installed at {path}. Add its directory to the PATH of your shell to run sigo."
+        ),
+        CommandOutcome::Occupied { path } => format!(
+            "The sigo command is not installed: another program is at {path}. Move it, then run this again."
+        ),
+        CommandOutcome::Failed { path, message } => format!(
+            "The sigo command is not installed at {path}: {message}. Fix this, then run this again."
+        ),
+    }
+}
+
+/// Executes `sigo update [--bootstrap] [--bin-dir <dir>] [--computer <computer>]`.
 pub async fn run_update(
     bootstrap: bool,
-    install_command: bool,
     bin_dir: Option<String>,
     computer: Option<String>,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
     if let Some(target_computer) = computer {
-        if bootstrap || install_command || bin_dir.is_some() {
+        if bootstrap || bin_dir.is_some() {
             return output.failure(&CliError::new(
                 ErrorCode::Usage,
-                "--computer cannot be combined with --bootstrap, --install-command, or --bin-dir.",
+                "--computer cannot be combined with --bootstrap or --bin-dir.",
                 "sigo computer update --help",
             ));
         }
         let result = crate::computer::run_update_remote(&target_computer, output).await;
         return output.finish(result);
     }
-    if bin_dir.is_some() && !install_command {
+    if bin_dir.is_some() && !bootstrap {
         return output.failure(&CliError::new(
             ErrorCode::Usage,
-            "--bin-dir requires --install-command.",
+            "--bin-dir requires --bootstrap.",
             UPDATE_NEXT,
         ));
     }
@@ -583,7 +610,7 @@ pub async fn run_update(
         return output.failure(&CliError::new(
             ErrorCode::Failed,
             "Choose an absolute path for the Sigo command.",
-            "Choose an unused directory with sigo update --install-command --bin-dir.",
+            "sigo update --bootstrap --bin-dir <absolute path>",
         ));
     }
 
@@ -592,8 +619,9 @@ pub async fn run_update(
         Err(err) => return output.failure(&err),
     };
     let state_dir = cli_state_dir();
+    let mut command = None;
     let result = if bootstrap {
-        let exe = match std::env::current_exe() {
+        let exe = match sigo_platform::process::current_executable() {
             Ok(path) => path,
             Err(err) => {
                 return output.failure(&CliError::new(
@@ -631,6 +659,8 @@ pub async fn run_update(
             &mut |progress| report_progress(output, progress),
         )
         .await;
+        // Also when the service failed: the command needs only the runtime.
+        command = install_bootstrap_command(&home, bin_dir.as_deref());
         match res {
             Ok(installed) => installed,
             Err(err) => {
@@ -669,23 +699,6 @@ pub async fn run_update(
         Vec::new()
     };
 
-    let command_path = if install_command {
-        let target_dir = bin_dir.map_or_else(|| home.join(".local").join("bin"), PathBuf::from);
-        match install_command_shim(&target_dir) {
-            Ok(path) => Some(path.to_string_lossy().into_owned()),
-            Err(err) => {
-                return output.failure(&CliError::from_domain(
-                    err.into(),
-                    FailureContext::Verbatim {
-                        next: "Choose an unused directory with sigo update --install-command --bin-dir.",
-                    },
-                ));
-            }
-        }
-    } else {
-        None
-    };
-
     let base_message = match result.service {
         _ if result.active => format!("Sigo {} is active.", result.version),
         Some(ServiceOutcome::TurnedOff) => format!(
@@ -700,10 +713,10 @@ pub async fn run_update(
             result.version
         ),
     };
-    let mut human = match &command_path {
-        Some(path) => format!("{base_message}\nCommand installed at {path}."),
-        None => base_message,
-    };
+    let mut human = base_message;
+    if let Some(command) = &command {
+        let _ = write!(human, "\n{}", describe_command(command));
+    }
     if !removed_legacy.is_empty() {
         let _ = write!(
             human,
@@ -722,7 +735,7 @@ pub async fn run_update(
             active: result.active,
             service: result.service,
             migration_duration_ms: result.migration_duration_ms,
-            command_path,
+            command,
         },
         &human,
     );

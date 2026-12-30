@@ -1,6 +1,5 @@
-// Mobile Settings > Models screen (`IOSModels`, ADR-0070 / Decision 0132).
-// Groups coding plans and API keys per computer, loads live balances on demand, and hosts
-// `AddProviderSheet` for adding, managing, replacing, disconnecting, and custom endpoints.
+// Settings > Models (`IOSModels`, ADR-0070, decision 0236): what every computer's Bots think with, and the
+// `AddProviderSheet` that adds, manages, replaces and disconnects it.
 import { startCodingPlanSignIn } from "@sigo/model-access/client";
 import {
   CODING_PLAN_SETUP,
@@ -9,38 +8,27 @@ import {
   type CodingPlanReadiness,
   type ModelCredentialSummary,
 } from "@sigo/model-access/contract";
-import { useComputerModelsOverviews, type ModelsPageQuickPick } from "@sigo/model-access/headless";
+import { useComputerModelsOverviews } from "@sigo/model-access/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useMutation } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 
 import type { Computer } from "../account/use-computers.ts";
 import { AddProviderSheet, type AddProviderInitialStep } from "../bots/add-provider/index.ts";
 import { useAccountBots } from "../bots/use-account-bots.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
-import { openLink } from "../platform/open-link.ts";
 import { useSheetWith } from "../ui/index.ts";
-import { buildRowsForComputer, formatComputerHeaderName } from "./models-screen-summary.ts";
+import { buildRowsForComputer } from "./models-screen-summary.ts";
 import {
   ModelsScreenSurface,
   type ModelsComputerSectionView,
-  type ModelsProviderRowAction,
   type ModelsProviderRowView,
+  type ModelsView,
 } from "./models-screen-surface.tsx";
 
-export {
-  summarizeModelsOverview,
-  summarizeModelsOverviews,
-  useAccountModelsSummary,
-} from "./models-screen-summary.ts";
-export {
-  ModelsScreenSurface,
-  type ModelsComputerSectionView,
-  type ModelsProviderRowAction,
-  type ModelsProviderRowView,
-  type ModelsScreenSurfaceProps,
-} from "./models-screen-surface.tsx";
+/** After this long the page says which computer it is waiting for. */
+const SLOW_AFTER_MS = 8000;
 
 interface ModelsSheetRequest {
   readonly environmentId: string;
@@ -54,12 +42,10 @@ interface ModelsSheetRequest {
 export function ModelsScreen({
   service,
   computers,
-  scrollProps,
   onOpenTerminal,
 }: {
   readonly service: URL;
   readonly computers: readonly Computer[] | undefined;
-  readonly scrollProps?: Record<string, unknown> | undefined;
   readonly onOpenTerminal?: ((reference: TerminalReference, title?: string) => void) | undefined;
 }) {
   const allComputers = computers ?? [];
@@ -72,17 +58,16 @@ export function ModelsScreen({
   const sheet = useSheetWith<ModelsSheetRequest>();
   const requestSeqRef = useRef(0);
 
-  const { overviewByEnv, balanceByCredentialId, anyOnlinePending, allOnlineFailed, retryAll } =
-    useComputerModelsOverviews(
-      onlineComputers.map((computer) => {
-        const connection = relayConnectionFor(service, computer.id);
-        return {
-          environmentId: computer.id,
-          queryKey: connection.id,
-          rpc: connection.rpc,
-        };
-      }),
-    );
+  const { overviewByEnv, anyOnlinePending, allOnlineFailed, retryAll } = useComputerModelsOverviews(
+    onlineComputers.map((computer) => {
+      const connection = relayConnectionFor(service, computer.id);
+      return {
+        environmentId: computer.id,
+        queryKey: connection.id,
+        rpc: connection.rpc,
+      };
+    }),
+  );
 
   const botNameById = new Map(accountBots.entries.map((entry) => [entry.bot.id, entry.bot.name]));
 
@@ -113,26 +98,39 @@ export function ModelsScreen({
     },
   });
 
-  const sections: ModelsComputerSectionView[] = allComputers.map((computer) => {
+  const sections = allComputers.map((computer): ModelsComputerSectionView => {
     const overview = computer.online ? overviewByEnv.get(computer.id) : undefined;
-    const rows = computer.online
-      ? buildRowsForComputer({ overview, botNameById, balanceByCredentialId })
-      : [];
-    const bareMessage = !computer.online
-      ? "Offline. Its providers show when it reconnects."
-      : "Nothing connected yet.";
     return {
       environmentId: computer.id,
-      displayName: formatComputerHeaderName(computer),
+      name: computer.name,
       online: computer.online,
-      rows,
-      bareMessage,
+      rows: buildRowsForComputer({ overview, botNameById }),
+      bare: !computer.online ? "Offline" : overview ? "Nothing yet" : "Not loaded yet",
     };
   });
 
-  const totalConnectedRows = sections.reduce((sum, section) => sum + section.rows.length, 0);
-  const isEmpty = !anyOnlinePending && !allOnlineFailed && totalConnectedRows === 0;
+  const loading = computers === undefined || anyOnlinePending;
+  const [slow, setSlow] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!loading) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [loading, attempt]);
+
   const primaryOnline = onlineComputers[0];
+  const view: ModelsView = loading
+    ? slow && primaryOnline
+      ? { kind: "slow", computerName: primaryOnline.name }
+      : { kind: "loading" }
+    : allOnlineFailed
+      ? { kind: "error" }
+      : sections.every((section) => section.rows.length === 0)
+        ? { kind: "empty" }
+        : { kind: "list", computers: sections };
 
   function openSheet(
     targetEnvId: string | undefined,
@@ -163,36 +161,11 @@ export function ModelsScreen({
     });
   }
 
-  function handleQuickPick(pick: ModelsPageQuickPick) {
-    if (!primaryOnline) {
-      Alert.alert(
-        "No computer online",
-        "Bring a computer online to connect a provider or sign in to a coding plan.",
-      );
+  function openRow(environmentId: string, row: ModelsProviderRowView) {
+    if (row.kind === "coding_plan") {
+      if (row.opens) signInMutation.mutate({ environmentId, codingPlan: row.codingPlan });
       return;
     }
-    if (pick.kind === "api_key") {
-      openSheet(primaryOnline.id, {
-        initialStep: "connect",
-        initialProviderId: pick.id,
-      });
-      return;
-    }
-    const overview = overviewByEnv.get(primaryOnline.id);
-    const plan = overview?.codingPlans.find((item) => item.codingPlan === pick.id);
-    if (plan?.readiness.state === "sign_in_required") {
-      signInMutation.mutate({ environmentId: primaryOnline.id, codingPlan: pick.id });
-      return;
-    }
-    if (plan?.readiness.state === "not_found") {
-      void openLink(CODING_PLAN_SETUP[pick.id].installGuideUrl);
-      return;
-    }
-    openSheet(primaryOnline.id, { initialStep: "list" });
-  }
-
-  function handleSelectRow(environmentId: string, row: ModelsProviderRowView) {
-    if (row.kind !== "api_key" || !row.credentialId || !row.providerId) return;
     openSheet(environmentId, {
       initialStep: "manage",
       initialProviderId: row.providerId,
@@ -200,25 +173,27 @@ export function ModelsScreen({
     });
   }
 
-  function handleRowAction(
-    environmentId: string,
-    row: ModelsProviderRowView,
-    action: ModelsProviderRowAction,
-  ) {
-    if (action.kind === "replace_key" && row.credentialId && row.providerId) {
-      openSheet(environmentId, {
-        initialStep: "replace",
-        initialProviderId: row.providerId,
-        initialCredentialId: row.credentialId,
-      });
+  function fixRow(environmentId: string, row: ModelsProviderRowView) {
+    if (row.kind === "coding_plan") {
+      openRow(environmentId, row);
       return;
     }
-    if (action.kind === "sign_in" && row.codingPlan) {
-      signInMutation.mutate({ environmentId, codingPlan: row.codingPlan });
-    }
+    openSheet(environmentId, {
+      initialStep: "replace",
+      initialProviderId: row.providerId,
+      initialCredentialId: row.credentialId,
+    });
   }
 
-  const activeSubject = sheet.subject;
+  // The sheet can only be asked to open once it is there, so it stands ready for the first computer that is online.
+  const activeSubject: ModelsSheetRequest | undefined =
+    sheet.subject ??
+    (primaryOnline && {
+      environmentId: primaryOnline.id,
+      computerName: primaryOnline.name,
+      initialStep: "list",
+      requestKey: 0,
+    });
   const activeOverview = activeSubject ? overviewByEnv.get(activeSubject.environmentId) : undefined;
   const activeCodingPlans: readonly CodingPlanReadiness[] = activeOverview?.codingPlans ?? [];
   const activeCredentials: readonly ModelCredentialSummary[] = activeOverview?.credentials ?? [];
@@ -231,16 +206,14 @@ export function ModelsScreen({
   return (
     <>
       <ModelsScreenSurface
-        isEmpty={isEmpty}
-        computers={sections}
-        loading={anyOnlinePending}
-        errorMessage={allOnlineFailed ? "Could not load models from your computers." : undefined}
-        scrollProps={scrollProps}
-        onRetry={retryAll}
-        onOpenAddProvider={(envId) => openSheet(envId, { initialStep: "list" })}
-        onQuickPick={handleQuickPick}
-        onSelectRow={handleSelectRow}
-        onRowAction={handleRowAction}
+        view={view}
+        onRetry={() => {
+          setAttempt((count) => count + 1);
+          retryAll();
+        }}
+        onAddProvider={(environmentId) => openSheet(environmentId, { initialStep: "list" })}
+        onSelectRow={openRow}
+        onFix={fixRow}
       />
 
       {activeSubject && (

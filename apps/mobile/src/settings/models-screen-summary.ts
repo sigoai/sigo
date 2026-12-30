@@ -3,187 +3,96 @@ import {
   botIdsUsingCredential,
   getCredentialDisplayName,
   getModelProvider,
-  type CredentialBalanceResult,
+  type CliSubscriptionKind,
   type ModelAccessOverviewResponse,
-  type ModelCredentialSummary,
 } from "@sigo/model-access/contract";
-import {
-  ADD_PROVIDER_CODING_PLANS,
-  modelAccessOverviewQueryOptions,
-  readinessLabel,
-  readinessTone,
-} from "@sigo/model-access/headless";
-import { useQueries } from "@tanstack/react-query";
+import { formatBotNameListAnd, readinessLabel } from "@sigo/model-access/headless";
 
-import type { Computer } from "../account/use-computers.ts";
-import { relayConnectionFor } from "../environment/relay.ts";
-import type { ModelsProviderRowAction, ModelsProviderRowView } from "./models-screen-surface.tsx";
+import type { ModelsProviderRowView } from "./models-screen-surface.tsx";
 
-const CODING_PLAN_META_BY_ID = new Map(ADD_PROVIDER_CODING_PLANS.map((meta) => [meta.id, meta]));
+/** What pays for a coding plan's agent. */
+const PLAN_NAME: Readonly<Record<CliSubscriptionKind, string>> = {
+  "claude-code": "Claude plan",
+  codex: "ChatGPT plan",
+  antigravity: "Google AI plan",
+};
 
-/** Summarize model setup across one or more computer overviews for Settings > Account > Models. */
-export function summarizeModelsOverviews(
-  overviews: readonly (ModelAccessOverviewResponse | undefined)[],
-): string {
-  const readyLabels: string[] = [];
-  let hasAttention = false;
-  let hasSignInRequired = false;
-
-  for (const overview of overviews) {
-    if (!overview) continue;
-    for (const credential of overview.credentials) {
-      if (credential.status === "invalid_key" || credential.status === "out_of_credit") {
-        hasAttention = true;
-      } else {
-        readyLabels.push(getCredentialDisplayName(credential));
-      }
-    }
-    for (const plan of overview.codingPlans) {
-      if (plan.readiness.state === "ready") {
-        readyLabels.push(plan.displayName);
-      } else if (plan.readiness.state === "sign_in_required") {
-        hasSignInRequired = true;
-      }
-    }
-  }
-
-  if (hasAttention) return "Needs attention";
-  if (readyLabels.length === 1) return readyLabels[0] ?? "Not set up";
-  if (readyLabels.length > 1) return `${readyLabels.length} connected`;
-  if (hasSignInRequired) return "Sign in required";
-  return "Not set up";
+/** What stopped, and who it stops: `Key rejected. Iris can't answer.` */
+function trouble(what: string, bots: readonly string[]): string {
+  return bots.length > 0 ? `${what}. ${formatBotNameListAnd(bots)} can't answer.` : `${what}.`;
 }
 
-/** Concise summary for a single computer overview (Settings > Account > Models row). */
-export function summarizeModelsOverview(overview: ModelAccessOverviewResponse | undefined): string {
-  return summarizeModelsOverviews(overview ? [overview] : []);
+function usedBy(bots: readonly string[]): string {
+  return `Used by ${bots.join(", ")}`;
 }
 
-/** Queries online computers' model overviews so Settings shows an accurate Models summary. */
-export function useAccountModelsSummary(
-  service: URL,
-  computers: readonly Computer[] | undefined,
-): string {
-  const onlineComputers = (computers ?? []).filter((computer) => computer.online);
-  const queries = useQueries({
-    queries: onlineComputers.map((computer) => {
-      const connection = relayConnectionFor(service, computer.id);
-      return modelAccessOverviewQueryOptions(connection.id, connection.rpc, undefined, true);
-    }),
-  });
-  return summarizeModelsOverviews(queries.map((query) => query.data));
-}
-
-export function formatComputerHeaderName(computer: Computer): string {
-  if (!computer.online) {
-    return `${computer.name} · offline`;
-  }
-  return computer.name;
-}
-
-function maskedKey(credential: ModelCredentialSummary): string {
-  return credential.keyLast4 ? `••••${credential.keyLast4}` : "";
-}
-
-export function buildRowsForComputer(input: {
+/**
+ * What Bots think with on one computer (board IOSModels). One that works says who uses it; one that does not says what
+ * happened and who it stops, with the button that fixes it, and comes first.
+ */
+export function buildRowsForComputer({
+  overview,
+  botNameById,
+}: {
   readonly overview: ModelAccessOverviewResponse | undefined;
   readonly botNameById: ReadonlyMap<string, string>;
-  readonly balanceByCredentialId: ReadonlyMap<string, CredentialBalanceResult>;
 }): readonly ModelsProviderRowView[] {
-  const { overview, botNameById, balanceByCredentialId } = input;
   if (!overview) return [];
-  const rows: ModelsProviderRowView[] = [];
+  const nameOf = (id: string) => botNameById.get(id) ?? id;
 
-  for (const plan of overview.codingPlans) {
-    if (plan.readiness.state === "not_found") continue;
-    const meta = CODING_PLAN_META_BY_ID.get(plan.codingPlan);
-    const usedIds = botIdsUsingCodingPlan(overview.botModels, plan.codingPlan);
-    const usedNames = usedIds.map((id) => botNameById.get(id) ?? id);
-    const tone = readinessTone(plan.readiness.state);
-    const baseStatus = readinessLabel(plan.readiness);
-    const statusLabel =
-      plan.readiness.state === "ready" && usedNames.length > 0
-        ? `Ready · used by ${usedNames.join(", ")}`
-        : baseStatus;
-    const action: ModelsProviderRowAction | undefined =
-      plan.readiness.state === "sign_in_required"
-        ? {
-            kind: "sign_in",
-            label: "Sign in",
-            accessibilityLabel: `Sign in to ${plan.displayName}`,
-            primary: false,
-          }
-        : undefined;
+  const plans = overview.codingPlans.flatMap((plan): ModelsProviderRowView[] => {
+    const { state } = plan.readiness;
+    if (state === "not_found") return [];
+    const bots = botIdsUsingCodingPlan(overview.botModels, plan.codingPlan).map(nameOf);
+    const paid = PLAN_NAME[plan.codingPlan];
+    const signIn = state === "sign_in_required";
+    const stopped = signIn && bots.length > 0;
+    const broken = stopped || (state !== "ready" && !signIn);
+    return [
+      {
+        id: `plan:${plan.codingPlan}`,
+        kind: "coding_plan",
+        name: plan.displayName,
+        line: broken
+          ? trouble(stopped ? "Signed out" : readinessLabel(plan.readiness), bots)
+          : signIn
+            ? `Sign in to use your ${paid}`
+            : bots.length > 0
+              ? usedBy(bots)
+              : `Your ${paid}`,
+        broken,
+        // There is nothing to open behind a plan that works: its agent keeps it.
+        opens: signIn,
+        ...(stopped && { fix: { kind: "sign_in" } as const }),
+        codingPlan: plan.codingPlan,
+      },
+    ];
+  });
 
-    rows.push({
-      id: `plan:${plan.codingPlan}`,
-      kind: "coding_plan",
-      markId: meta?.markId ?? "anthropic",
-      name: plan.displayName,
-      kindLabel: "Plan",
-      statusLabel,
-      tone,
-      ...(action !== undefined && { action }),
-      codingPlan: plan.codingPlan,
-    });
-  }
-
-  for (const credential of overview.credentials) {
-    const providerDef = getModelProvider(credential.provider);
-    const displayName = getCredentialDisplayName(credential);
-    const usedIds = botIdsUsingCredential(overview.botModels, credential.id);
-    const usedNames = usedIds.map((id) => botNameById.get(id) ?? id);
-    const balance = balanceByCredentialId.get(credential.id);
-    const masked = maskedKey(credential);
-
-    let statusLabel: string;
-    let tone: ModelsProviderRowView["tone"];
-    let action: ModelsProviderRowAction | undefined;
-
-    if (credential.status === "invalid_key") {
-      statusLabel = masked ? `Key rejected · ${masked}` : "Key rejected";
-      tone = "danger";
-      action = {
-        kind: "replace_key",
-        label: "Replace",
-        accessibilityLabel: `Replace ${displayName} key`,
-        primary: true,
-      };
-    } else if (credential.status === "out_of_credit") {
-      statusLabel = masked ? `Out of credit · ${masked}` : "Out of credit";
-      tone = "attention";
-      if (providerDef.usageUrl) {
-        action = {
-          kind: "add_credit",
-          label: "Add credit",
-          accessibilityLabel: `Add credit on ${displayName}`,
-          primary: false,
-          url: providerDef.usageUrl,
-        };
-      }
-    } else {
-      tone = "done";
-      const middle =
-        balance?.status === "available" && balance.formatted ? balance.formatted : masked;
-      const parts = ["Working"];
-      if (middle) parts.push(middle);
-      if (usedNames.length > 0) parts.push(usedNames.join(", "));
-      statusLabel = parts.join(" · ");
-    }
-
-    rows.push({
+  const keys = overview.credentials.map((credential): ModelsProviderRowView => {
+    const { usageUrl } = getModelProvider(credential.provider);
+    const bots = botIdsUsingCredential(overview.botModels, credential.id).map(nameOf);
+    const rejected = credential.status === "invalid_key";
+    const spent = credential.status === "out_of_credit";
+    return {
       id: `cred:${credential.id}`,
       kind: "api_key",
-      markId: credential.provider,
-      name: displayName,
-      kindLabel: "Key",
-      statusLabel,
-      tone,
-      ...(action !== undefined && { action }),
+      name: getCredentialDisplayName(credential),
+      line: rejected
+        ? trouble("Key rejected", bots)
+        : spent
+          ? trouble("No credit left", bots)
+          : bots.length > 0
+            ? usedBy(bots)
+            : "No Bot uses it yet",
+      broken: rejected || spent,
+      opens: true,
+      ...(rejected && { fix: { kind: "replace_key" } as const }),
+      ...(spent && usageUrl && { fix: { kind: "add_credit", url: usageUrl } as const }),
       credentialId: credential.id,
       providerId: credential.provider,
-    });
-  }
+    };
+  });
 
-  return rows;
+  return [...keys, ...plans].toSorted((a, b) => Number(b.broken) - Number(a.broken));
 }

@@ -520,6 +520,9 @@ export interface CodingPlanSignInTerminalRefVm {
   terminalId: string;
 }
 
+/** Why `sigo` does not run in a terminal, for Settings to explain (ADR-0126). */
+export type CommandIssue = "none" | "occupied" | "missing";
+
 export interface CommandPeekFrame {
   terminalId: string;
   title: string;
@@ -643,6 +646,7 @@ export interface ComputerPermissionsVm {
 export interface ComputerSnapshot {
   /** What the service does, which decides the page of the main window (ADR-0101). */
   service: HostService;
+  commandIssue: CommandIssue;
   actionError: string;
   actionInFlight: boolean;
   /** Active Host daemon PID (`0` when none). */
@@ -1229,9 +1233,6 @@ export type InboxTargetVm =
   | { kind: "terminal"; environmentId: string; coreId: string; terminalId: string }
   | { kind: "botConversation"; environmentId: string; botId: string; taskId: string }
   | { kind: "localTask"; environmentId: string; botId: string; taskId: string };
-
-/** Result of "Install sigo command". The dialog text for each one is fixed, so the reason goes to the log only. */
-export type InstallCommandOutcome = "installed" | "failed";
 
 export type JsAgentPreset = "claude" | "codex" | "openCode" | "antigravity" | "pi";
 
@@ -3021,10 +3022,8 @@ export interface SigoComputerModule {
   tryAgain(): Promise<ComputerSnapshot>;
   /** `Reconnect`, when the other devices lost this computer. */
   reconnect(): Promise<ComputerSnapshot>;
-  /** Whether the app ships a runtime for the command of `install_sigo_command`. */
-  canInstallSigoCommand(): boolean;
-  /** Installs `~/.local/bin/sigo`, which runs the installed runtime. */
-  installSigoCommand(): Promise<InstallCommandOutcome>;
+  /** `Try again` after the `sigo` command could not be installed. */
+  installCommand(): Promise<ComputerSnapshot>;
   /** Uninstalls the service and disables launch-at-login (`DP-007`). */
   removeSigo(): Promise<ComputerSnapshot>;
   /** Toggles "Start in the background at login" explicitly (`DP-020`). */
@@ -3250,8 +3249,6 @@ export interface SigoMenuProbeModule {
   pendingSelection(): Promise<Accessor<MenuSelectionRequest>>;
   /** Records the most recently opened popup menu model when `automation` is enabled. */
   recordPopup(payload: PopupMenu): void;
-  /** Records a native alert when `automation` is enabled. AppKit draws it, so no tree shows it. */
-  recordAlert(title: string, description: string): void;
   /** Marks the active popup menu closed while preserving its recorded model. */
   markClosed(): void;
   /** Returns the last recorded popup menu snapshot. */

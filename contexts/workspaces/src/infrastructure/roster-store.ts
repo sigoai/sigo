@@ -14,6 +14,7 @@ export async function readWorkspaceRosterSnapshot(
   workspaceId: string,
   memberProfiles?: MemberProfiles,
 ): Promise<WorkspaceRosterSnapshot | null> {
+  if (db.verifiedRoster) return db.verifiedRoster(workspaceId);
   const [workspaceRow] = await db
     .select({
       id: workspaces.id,

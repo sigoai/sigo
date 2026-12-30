@@ -1598,6 +1598,23 @@ struct SlowSkills {
 }
 
 impl SkillsPort for SlowSkills {
+    fn proposal_skill(
+        &self,
+        _: &rusqlite::Transaction<'_>,
+        _: &str,
+    ) -> Result<Option<sigo_skills::ProposalSkill>, sigo_store::StoreError> {
+        Ok(None)
+    }
+
+    fn bind_proposal_skills_tx(
+        &self,
+        _: &rusqlite::Transaction<'_>,
+        _: &BotId,
+        _: &[sigo_skills::ProposalSkill],
+    ) -> Result<Vec<String>, sigo_store::StoreError> {
+        Ok(Vec::new())
+    }
+
     fn prompt_section_for_bot<'a>(&'a self, _: &'a BotId) -> BoxFuture<'a, Option<String>> {
         let mut number = 0;
         self.asked.send_modify(|asked| {
@@ -1622,8 +1639,13 @@ impl SkillsPort for SlowSkills {
         Box::pin(async { None })
     }
 
-    fn bind_preset_official_skill<'a>(&'a self, _: &'a BotId, _: &'a str) -> BoxFuture<'a, ()> {
-        Box::pin(async {})
+    fn bind_preset_official_skill_tx(
+        &self,
+        _: &rusqlite::Transaction<'_>,
+        _: &BotId,
+        _: &str,
+    ) -> Result<(), sigo_store::StoreError> {
+        Ok(())
     }
 
     fn delete_bot_bindings<'a>(&'a self, _: &'a BotId) -> BoxFuture<'a, ()> {

@@ -279,7 +279,20 @@ pub(super) fn grant_sign_in_tx(
     let Some(grant) = grant else {
         return Ok(None);
     };
-    let level = if let Some(level) = grant.level {
+    let proposal: Option<String> = conn
+        .query_row(
+            "SELECT level FROM conn_proposal_grants WHERE bot_id = ?1 AND connector_id =
+          (SELECT connector_key FROM conn_connections WHERE id = ?2)",
+            params![grant.bot_id.as_str(), connection_id.as_str()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if proposal.as_deref() == Some("off") || (grant.from_proposal && proposal.is_none()) {
+        return Ok(None);
+    }
+    let level = if let Some(level) = proposal.as_deref().and_then(GrantLevel::parse) {
+        level
+    } else if let Some(level) = grant.level {
         level
     } else {
         let kept: Option<String> = conn
@@ -311,6 +324,11 @@ pub(crate) fn upsert_grant_tx(
     conn: &Connection,
     input: SetGrantInput,
 ) -> Result<StoredGrant, StoreError> {
+    conn.execute(
+        "UPDATE conn_proposal_grants SET level = 'off' WHERE bot_id = ?1 AND connector_id =
+          (SELECT connector_key FROM conn_connections WHERE id = ?2)",
+        params![input.bot_id.as_str(), input.connection_id.as_str()],
+    )?;
     if input.level != GrantLevel::Off {
         conn.execute(
             "UPDATE conn_grants SET level = 'off', updated_at = ?3
@@ -415,7 +433,7 @@ pub(super) fn save_mcp_manifest_tx(
     Ok(())
 }
 
-pub(super) fn query_connection_by_id(
+pub(crate) fn query_connection_by_id(
     conn: &Connection,
     environment_id: &EnvironmentId,
     connection_id: &ConnectionId,

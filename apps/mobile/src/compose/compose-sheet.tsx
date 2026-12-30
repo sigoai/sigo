@@ -1,0 +1,297 @@
+// Starting something new (board IOSCompose, decision 0234): one sentence, who does it, and where, both as last time or
+// as the list shows. Sending opens a terminal with the agent in it and leads to its chat.
+import { createUploadTray } from "@sigo/bots/client";
+import { LayoutEditRefused } from "@sigo/layout/client";
+import { useStore } from "@sigo/state/react";
+import type { TerminalReference } from "@sigo/terminals/contract";
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Text, useWindowDimensions, View } from "react-native";
+
+import { layoutEditErrorMessage } from "../account/layout-edit.ts";
+import type { Computer } from "../account/use-computers.ts";
+import { chatClientFor } from "../chat-client.ts";
+import {
+  formatRecordingElapsed,
+  mergeDictatedDraft,
+  useVoiceDictation,
+} from "../dictation/voice-dictation.ts";
+import { Wave } from "../dictation/wave.tsx";
+import { relayConnectionFor } from "../environment/relay.ts";
+import { computerSpacesStore } from "../inbox/computer-spaces-store.ts";
+import { accountSpaces } from "../inbox/space-list.ts";
+import { useMessagePictures } from "../message-pictures.tsx";
+import type { PickedPicture } from "../picture-sources.ts";
+import { composeChoiceStore } from "../storage/preferences-storage.ts";
+import { TERMINAL_PICTURE_LIMITS } from "../terminal-chat-pictures.ts";
+import { terminalDrafts } from "../terminal-drafts.ts";
+import type { TerminalPlace } from "../terminal-link.ts";
+import { AgentMark, Button, Sheet, type SheetController } from "../ui/index.ts";
+import { AgentMenu, COMPOSE_AGENTS, PlaceMenu } from "./compose-menu.tsx";
+import { Chip, ChipText, Frame, Picture, Problem, Send, Tool, Words } from "./compose-parts.tsx";
+import { composePlaces, defaultPlace, type ComposePlace } from "./compose-places.ts";
+import { sendFirstMessage } from "./send-first-message.ts";
+import { startTerminal, type ComposeAgent } from "./start-terminal.ts";
+
+export interface ComposeProps {
+  readonly service: URL;
+  readonly places: readonly ComposePlace[];
+  /** The key of the Space that the list shows. */
+  readonly shown: string | undefined;
+  /** What is written stays when the sheet is closed. */
+  readonly text: string;
+  readonly onText: (text: string) => void;
+  /** The phone itself has no connection. */
+  readonly offline: boolean;
+  /** What was started, to go to it. */
+  readonly onStarted: (reference: TerminalReference, title: string, place: TerminalPlace) => void;
+}
+
+export function ComposeSheet({
+  controller,
+  computers,
+  ...props
+}: Omit<ComposeProps, "places"> & {
+  readonly controller: SheetController<void>;
+  readonly computers: readonly Computer[];
+}) {
+  const reads = useStore(computerSpacesStore, (state) => state);
+  const { spaces } = accountSpaces(
+    computers.map(({ id }) => id),
+    reads,
+  );
+  return (
+    <Sheet controller={controller} testID="compose-sheet">
+      <ComposeBody
+        {...props}
+        places={composePlaces(computers, spaces, reads)}
+        onStarted={(...started) => {
+          controller.confirm();
+          props.onStarted(...started);
+        }}
+      />
+    </Sheet>
+  );
+}
+
+export function ComposeBody({
+  service,
+  places,
+  shown,
+  text,
+  onText,
+  offline,
+  onStarted,
+}: ComposeProps) {
+  const queryClient = useQueryClient();
+  const last = useStore(composeChoiceStore, (state) => state);
+  // Words that are there already (a search, a draft) need somebody to read them.
+  const [agent, setAgent] = useState<ComposeAgent>(
+    text.trim() !== "" && last.agent === "shell" ? "claude" : last.agent,
+  );
+  const [chosen, setChosen] = useState<string>();
+  const place = places.find(({ key }) => key === chosen) ?? defaultPlace(places, shown, last.place);
+  const [menu, setMenu] = useState<"agents" | "places">();
+  const [starting, setStarting] = useState(false);
+  const [failed, setFailed] = useState<string>();
+  // From the first accessibility size of iOS on, the two choices need a line of their own.
+  const large = useWindowDimensions().fontScale > 1.5;
+  const voice = useVoiceDictation({
+    onTranscript: (words) => onText(mergeDictatedDraft(text, words)),
+  });
+  const pictures = usePictures(setFailed);
+  const recording = voice.phase === "recording";
+  const bare = agent === "shell";
+  const { name = "", short = "" } = COMPOSE_AGENTS.find((item) => item.agent === agent) ?? {};
+  const away = !offline && place !== undefined && !place.online;
+  const other = away ? places.find(({ online }) => online) : undefined;
+  const ready = !starting && !offline && place?.online === true && (bare || text.trim() !== "");
+
+  async function start() {
+    if (!place || !ready) return;
+    setStarting(true);
+    setFailed(undefined);
+    const connection = relayConnectionFor(service, place.environmentId);
+    let reference: TerminalReference;
+    try {
+      reference = await startTerminal(connection, queryClient, place, agent);
+    } catch (error: unknown) {
+      setStarting(false);
+      setFailed(startFailure(error, place.computer));
+      return;
+    }
+    composeChoiceStore.setState({ agent, place: place.spaceId ? place.key : null });
+    const words = text.trim();
+    if (!bare) {
+      onText("");
+      void sendFirstMessage({
+        chat: chatClientFor(connection).terminal(reference),
+        drafts: terminalDrafts,
+        target: {
+          serviceOrigin: service.origin,
+          environmentId: place.environmentId,
+          reference,
+        },
+        text: words,
+        pictures: pictures.items,
+      });
+    }
+    onStarted(reference, bare ? "Terminal" : name, {
+      folder: place.name,
+      computer: place.computer,
+    });
+  }
+
+  if (menu === "agents")
+    return (
+      <Frame>
+        <AgentMenu
+          chosen={agent}
+          onChoose={(next) => {
+            setAgent(next);
+            setMenu(undefined);
+          }}
+        />
+      </Frame>
+    );
+  if (menu === "places")
+    return (
+      <Frame>
+        <PlaceMenu
+          places={places}
+          chosen={place?.key}
+          onChoose={(key) => {
+            setChosen(key);
+            setMenu(undefined);
+          }}
+        />
+      </Frame>
+    );
+  return (
+    <Frame>
+      {bare ? (
+        <View className="px-[4px] pb-[18px]">
+          <Text accessibilityRole="header" className="text-title-lg text-fg">
+            An empty terminal
+          </Text>
+          {place && (
+            <Text className="mt-[2px] text-body text-fg-muted">
+              {`It opens in ${place.name} on ${place.computer}.`}
+            </Text>
+          )}
+        </View>
+      ) : (
+        <>
+          {pictures.row}
+          <Words
+            text={text}
+            heard={recording ? voice.partial : undefined}
+            placeholder={`What should ${short} do?`}
+            onText={onText}
+          />
+        </>
+      )}
+      <Problem
+        text={
+          offline
+            ? "No connection. What you wrote is kept."
+            : away
+              ? `${place.computer} is offline.`
+              : (failed ?? pictures.problem ?? voice.notice ?? undefined)
+        }
+        danger={failed !== undefined && !offline && !away}
+        button={
+          other
+            ? { label: `Use ${other.computer}`, onPress: () => setChosen(other.key) }
+            : failed !== undefined && !offline && !away
+              ? { label: "Try again", onPress: () => void start() }
+              : undefined
+        }
+      />
+      {recording ? (
+        <View className="flex-row items-center gap-[10px]">
+          <Text className="pl-[4px] text-body tabular-nums text-fg-muted">
+            {formatRecordingElapsed(voice.elapsedSeconds)}
+          </Text>
+          <View className="flex-1 overflow-hidden">
+            <Wave tone="bg-fg-subtle" />
+          </View>
+          <Button variant="primary" onPress={() => void voice.release()} testID="compose-done">
+            Done
+          </Button>
+        </View>
+      ) : (
+        <View className={`flex-row items-center gap-[6px] ${large ? "flex-wrap" : ""}`}>
+          <Chip
+            label={`${name}, choose who does it`}
+            onPress={() => setMenu("agents")}
+            testID="compose-agent"
+          >
+            <AgentMark agent={bare ? null : agent} size={20} />
+            {!away && <ChipText>{short}</ChipText>}
+          </Chip>
+          <Chip
+            label={place ? `${place.name}, choose where` : "Choose where"}
+            onPress={() => setMenu("places")}
+            shrinks
+            testID="compose-place"
+          >
+            <ChipText>{place?.name ?? "Where"}</ChipText>
+          </Chip>
+          <View className="ml-auto flex-row items-center gap-[6px]">
+            {!bare && (
+              <>
+                <Tool label="Add picture" icon="image-outline" onPress={pictures.add} />
+                {voice.available && (
+                  <Tool label="Dictate" icon="mic-outline" onPress={() => void voice.pressIn()} />
+                )}
+              </>
+            )}
+            <Send
+              label={bare ? "Open terminal" : starting ? "Starting" : "Start"}
+              ready={ready}
+              busy={starting}
+              onPress={() => void start()}
+            />
+          </View>
+        </View>
+      )}
+      {pictures.sheet}
+    </Frame>
+  );
+}
+
+function startFailure(error: unknown, computer: string): string {
+  const said = layoutEditErrorMessage(error, "terminal");
+  if (!said.startsWith("Could not make")) return said;
+  return error instanceof LayoutEditRefused
+    ? `Not started. ${computer} refused it.`
+    : `Not sent. ${computer} did not reply.`;
+}
+
+/** The pictures that wait for the new terminal: they can be saved on the computer only once it is there. */
+function usePictures(onProblem: (problem: string | undefined) => void) {
+  const [tray] = useState(() => createUploadTray<PickedPicture>());
+  const { items, add, remove, sheet, problem } = useMessagePictures({
+    tray,
+    form: "jpeg",
+    limits: TERMINAL_PICTURE_LIMITS,
+  });
+  const row = items.length > 0 && (
+    <View className="flex-row gap-[14px] px-[4px] pb-[12px] pt-[4px]">
+      {items.map(({ id, picked }) => (
+        <Picture key={id} uri={picked.uri} onRemove={() => remove(id)} />
+      ))}
+    </View>
+  );
+  return {
+    items: items.map(({ picked }) => picked),
+    problem: problem || undefined,
+    add: () => {
+      onProblem(undefined);
+      add();
+    },
+    sheet,
+    row,
+  };
+}

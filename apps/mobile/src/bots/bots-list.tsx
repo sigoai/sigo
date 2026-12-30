@@ -1,0 +1,261 @@
+// The page of the Bots tab under its bar (IOSBotsList board, decision 0234): a list of chats in the order in which the
+// Bots were made. A row has the marks of a row of Terminals.
+import type { BotListStatus } from "@sigo/bots/headless";
+import type { ReactNode } from "react";
+import { Pressable, Text, useWindowDimensions, View } from "react-native";
+
+import { BotAvatar, EmptyArt, StateMark } from "../ui/index.ts";
+import { ChatCapsule } from "../ui/patterns/chat-thread/ChatNote.tsx";
+import { useAfter } from "../ui/patterns/chat-thread/useAfter.ts";
+import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
+import { botRows, spentBots, type AccountBotEntry, type BotRow } from "./bot-rows.ts";
+
+export interface SelectedBotRef {
+  readonly outsideId?: string;
+  readonly environmentId: string;
+  readonly botId: string;
+}
+
+export interface BotsListProps {
+  readonly entries: readonly AccountBotEntry[];
+  readonly now: number;
+  readonly status: BotListStatus;
+  /** The phone itself has no connection: what the page says then, and nothing on it moves. */
+  readonly stale?: string | undefined;
+  /** The Bot that is open beside the list on a wide screen. */
+  readonly selected?: SelectedBotRef | undefined;
+  readonly onRetry: () => void;
+  readonly onOpenBot: (ref: SelectedBotRef) => void;
+  readonly onNewBot: () => void;
+  readonly onSeePlans?: (() => void) | undefined;
+}
+
+const SHAPES_AFTER_MS = 300;
+const SHAPES = [
+  { name: 96, line: 210 },
+  { name: 132, line: 180 },
+  { name: 118, line: 150 },
+] as const;
+
+export function BotsList({
+  entries,
+  now,
+  status,
+  stale,
+  selected,
+  onRetry,
+  onOpenBot,
+  onNewBot,
+  onSeePlans,
+}: BotsListProps) {
+  if (entries.length === 0) {
+    if (status === "loading") return <Loading />;
+    if (status === "locked")
+      return (
+        <Blank
+          testID="bots-locked"
+          title="Open a computer to see its Bots"
+          text="This phone cannot read them until then."
+        />
+      );
+    if (status === "failed")
+      return (
+        <Blank
+          testID="bots-failed"
+          title="Could not load your Bots"
+          text="Check your connection and try again."
+        >
+          <ChatCapsule
+            label="Try again"
+            tone="strong"
+            testID="bots-failed-retry"
+            onPress={onRetry}
+          />
+        </Blank>
+      );
+    return (
+      <Blank
+        art
+        testID="bots-empty-state"
+        title="A Bot watches something for you"
+        text="New errors, pull requests or a nightly check. It does the work and tells you when it needs you."
+      >
+        <ChatCapsule
+          label="New Bot"
+          tone="primary"
+          testID="bots-empty-new-button"
+          onPress={onNewBot}
+        />
+      </Blank>
+    );
+  }
+  return (
+    <>
+      {stale !== undefined && (
+        <Text
+          accessibilityLiveRegion="polite"
+          testID="bots-stale"
+          className="px-[20px] pb-[6px] pt-[4px] text-body text-fg-muted"
+        >
+          {stale}
+        </Text>
+      )}
+      <CloudTime entries={entries} onSeePlans={onSeePlans} />
+      {botRows(entries, now).map((row) => (
+        <Row
+          key={row.key}
+          row={row}
+          still={stale !== undefined}
+          open={
+            selected?.environmentId === row.entry.environmentId &&
+            selected.botId === row.entry.bot.id
+          }
+          onPress={() =>
+            onOpenBot({ environmentId: row.entry.environmentId, botId: row.entry.bot.id })
+          }
+        />
+      ))}
+    </>
+  );
+}
+
+function Row({
+  row: { entry, line, needs, off, runs, time },
+  still,
+  open,
+  onPress,
+}: {
+  readonly row: BotRow;
+  readonly still: boolean;
+  readonly open: boolean;
+  readonly onPress: () => void;
+}) {
+  const { strong } = useChatLook();
+  // From the first accessibility size of iOS on, one line holds only a few words.
+  const large = useWindowDimensions().fontScale > 1.5;
+  const works = runs && !still;
+  const { avatar, id, name } = entry.bot;
+  return (
+    <Pressable
+      testID={`bot-row-${id}`}
+      accessibilityRole="button"
+      accessibilityState={{ selected: open }}
+      accessibilityLabel={[
+        name,
+        needs ? "needs you" : works ? "working" : "",
+        line,
+        time && `${time} ago`,
+      ]
+        .filter(Boolean)
+        .join(", ")}
+      onPress={onPress}
+      className={`min-h-[68px] flex-row items-center gap-[14px] py-[10px] ${open ? "mx-[8px] rounded-[16px] bg-fill-selected px-[12px]" : "px-[20px] active:bg-fill-regular"}`}
+    >
+      <View>
+        <BotAvatar seed={avatar.seed} tone={avatar.tone} muted={off} />
+        {needs && (
+          <View
+            accessible={false}
+            testID="row-needs-you"
+            className="absolute right-[-2px] top-[-2px] h-[15px] w-[15px] rounded-full border-[2px] border-surface-canvas bg-status-attention"
+          />
+        )}
+      </View>
+      <View className="min-w-0 flex-1">
+        <View className="flex-row items-center gap-[8px]">
+          <Text
+            numberOfLines={large ? 2 : 1}
+            className={`min-w-0 flex-1 text-title ${strong} ${off ? "text-fg-muted" : "text-fg"}`}
+          >
+            {name}
+          </Text>
+          {works && <StateMark state="working" />}
+          {time !== "" && <Text className="text-body tabular-nums text-fg-muted">{time}</Text>}
+        </View>
+        <Text
+          numberOfLines={large ? 3 : 1}
+          className={`text-body ${needs ? "text-fg" : "text-fg-muted"}`}
+        >
+          {line}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
+/** One message for the page; each Bot that is affected says so in its row. */
+function CloudTime({ entries, onSeePlans }: Pick<BotsListProps, "entries" | "onSeePlans">) {
+  const { strong } = useChatLook();
+  const spent = spentBots(entries);
+  if (!spent) return null;
+  return (
+    <View
+      testID="bots-cloud-time"
+      className="mx-[16px] mb-[8px] mt-[4px] gap-[4px] rounded-[28px] bg-surface-card-plain px-[18px] pb-[18px] pt-[16px]"
+    >
+      <Text accessibilityRole="header" className={`text-title text-fg ${strong}`}>
+        {"Today\u2019s cloud time is used up"}
+      </Text>
+      <Text className="text-body text-fg-muted">
+        {onSeePlans ? `${spent.text} ${spent.more}` : spent.text}
+      </Text>
+      {onSeePlans && (
+        <View className="mt-[12px]">
+          <ChatCapsule label="See plans" tone="strong" onPress={onSeePlans} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+function Loading() {
+  const visible = useAfter(SHAPES_AFTER_MS, "loading");
+  return (
+    <View accessibilityLabel="Loading Bots" testID="bots-loading">
+      {visible &&
+        SHAPES.map(({ name, line }) => (
+          <View
+            key={name}
+            accessible={false}
+            className="h-[68px] flex-row items-center gap-[14px] px-[20px]"
+          >
+            <View className="h-[44px] w-[44px] rounded-full bg-fill-strong" />
+            <View className="gap-[10px]">
+              <View className="h-[14px] rounded-full bg-fill-strong" style={{ width: name }} />
+              <View className="h-[12px] rounded-full bg-fill-strong" style={{ width: line }} />
+            </View>
+          </View>
+        ))}
+    </View>
+  );
+}
+
+function Blank({
+  art = false,
+  title,
+  text,
+  testID,
+  children,
+}: {
+  readonly art?: boolean;
+  readonly title: string;
+  readonly text: string;
+  readonly testID: string;
+  readonly children?: ReactNode;
+}) {
+  const { strong } = useChatLook();
+  return (
+    <View testID={testID} className="flex-1 items-center justify-center px-[20px] pb-[20px]">
+      {art && (
+        <View className="mb-[-52px] mt-[-40px]">
+          <EmptyArt shape="mark" size={330} />
+        </View>
+      )}
+      <Text accessibilityRole="header" className={`text-center text-title text-fg ${strong}`}>
+        {title}
+      </Text>
+      <Text className="mt-[4px] text-center text-body text-fg-muted">{text}</Text>
+      {children && <View className="mt-[18px]">{children}</View>}
+    </View>
+  );
+}

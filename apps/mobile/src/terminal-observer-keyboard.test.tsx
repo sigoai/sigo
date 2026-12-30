@@ -123,7 +123,6 @@ vi.mock("./terminal-tools-menu.tsx", async () => {
   };
 });
 vi.mock("./terminal-other-input.tsx", () => ({
-  holderLabel: () => "Another device",
   TerminalOtherInput: "OtherInput",
 }));
 vi.mock("./terminal-link.ts", () => ({ terminalPlaceSubtitle: () => "place" }));
@@ -134,6 +133,7 @@ vi.mock("./ui/index.ts", async () => {
   const keys = await import("./ui/patterns/terminal-key-bar/terminalKeys.ts");
   return {
     ...keys,
+    ...(await import("./test/terminal-parts.tsx")),
     Button: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) =>
       createElement("Text", props, children),
     TerminalMessageBox: ({
@@ -152,7 +152,6 @@ vi.mock("./ui/index.ts", async () => {
     decodeTerminalModes,
     Divider: "Divider",
     Spinner: "Spinner",
-    StatePanel: "StatePanel",
     Tag: ({ children }: { children?: ReactNode }) => createElement("Text", null, children),
     TerminalKeyBar: "TerminalKeyBar",
     Callout: ({ children, testID }: { children?: ReactNode; testID?: string }) =>
@@ -328,7 +327,7 @@ describe("PTY size while the system keyboard is up (decision 0129 section 6)", (
     keyboardUp(false, 160, 128);
     await settle();
     expect(channel.resize).not.toHaveBeenCalled();
-    expect(canvas().marginTop ?? 0).toBe(0);
+    expect(canvas().marginTop ?? 0).toBeCloseTo(0);
     await stop();
   });
 

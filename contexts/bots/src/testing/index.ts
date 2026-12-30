@@ -6,3 +6,5 @@ export {
   type DefaultBotResponderRequest,
   type DefaultBotResponderStep,
 } from "./scripted-bot-responder.ts";
+
+export { newBotCard } from "../proposal-fixtures.ts";

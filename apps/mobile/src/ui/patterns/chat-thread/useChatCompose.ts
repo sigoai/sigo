@@ -120,8 +120,6 @@ export function useChatCompose({
     problem: problem || (panel || question ? "" : (pictures?.problem ?? "")),
     canSend,
     submit: () => void submit(),
-    /** Sends these words as they are. */
-    say: (words: string) => void sendMessage(words),
     /** Sends one of the agent's own commands; pictures wait for the message they belong to. */
     run: live ? (command: string) => void sendMessage(command, false, []) : undefined,
     ticked: panel ? 0 : answering.ticked.length,

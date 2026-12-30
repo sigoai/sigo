@@ -5,9 +5,9 @@ import { act, createElement, useImperativeHandle, type ReactNode, type Ref } fro
 import { createRoot } from "test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { barItem, stackItemHeader } from "../page-header/testing.ts";
+import { headerSubviews, barItem, stackItemHeader } from "../page-header/testing.ts";
 import { botDrafts } from "../terminal-drafts.ts";
-import type { AccountBotEntry } from "./bot-preferences.ts";
+import type { AccountBotEntry } from "./bot-rows.ts";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 
 vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => false }));
@@ -25,6 +25,7 @@ vi.mock("react-native", async () => {
     ScrollView: host("ScrollView"),
     TextInput: host("TextInput"),
     Modal: host("Modal"),
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
     KeyboardAvoidingView: host("KeyboardAvoidingView"),
     ActivityIndicator: host("ActivityIndicator"),
     StyleSheet: {
@@ -76,11 +77,14 @@ vi.mock("../ui/index.ts", async () => {
     Button,
     DegradedNotice,
     Input,
+    useColumnWidth: () => 390,
     useSheet,
     Icon: host("Icon"),
     Chip: host("Chip"),
     GlassIconButton: host("GlassIconButton"),
-    SwipeActions: host("SwipeActions"),
+    EmptyArt: host("EmptyArt"),
+    StateMark: host("StateMark"),
+    TitleSwitcher: host("TitleSwitcher"),
     Callout: host("Callout"),
     EmptyState: host("EmptyState"),
     ListEmpty: host("ListEmpty"),
@@ -170,13 +174,6 @@ vi.mock("../ui/primitives/icon/Icon.tsx", async () => {
   const { createElement } = await import("react");
   return { Icon: (props: Record<string, unknown>) => createElement("Icon", props) };
 });
-vi.mock("../ui/infra/swipe-actions/SwipeActions.tsx", async () => {
-  const { createElement } = await import("react");
-  return {
-    SwipeActions: (props: Record<string, unknown>) =>
-      createElement("SwipeActions", props, props.children as never),
-  };
-});
 vi.mock("../ui/primitives/glass-icon-button/GlassIconButton.tsx", async () => {
   const { createElement } = await import("react");
   return {
@@ -209,7 +206,7 @@ vi.mock("./use-bot-conversation.ts", () => ({
   useBotConversation: () => ({ ...mockConvState.current, liveConversation: mockLiveConversation }),
 }));
 
-const { BotsListScreen, BotsSidebarSection } = await import("./bots-list-screen.tsx");
+const { BotsListScreen } = await import("./bots-list-screen.tsx");
 
 afterEach(() => {
   botDrafts.clearAll();
@@ -256,52 +253,37 @@ function sampleBot(id: string, overrides: Partial<BotSummary> = {}): BotSummary 
   };
 }
 
-describe("BotsListScreen and iPad BotsSidebarSection (IOSBotsList / IPadSplit)", () => {
+describe("BotsListScreen (IOSBotsList)", () => {
   it("offers a first Bot only when it is known that there are none", () => {
     const onRetry = vi.fn();
     const root = createRoot();
     const has = (testID: string) =>
       root.container.queryAll((node) => node.props.testID === testID).length > 0;
-    const show = (status: BotListStatus, sidebar: boolean) => {
-      const shared = { entries: [], prefs: { muted: [], pinned: [] }, now: 0, status, onRetry };
+    const show = (status: BotListStatus) =>
       act(() =>
         root.render(
-          sidebar ? (
-            <BotsSidebarSection
-              {...shared}
-              selected={undefined}
-              onSelectBot={vi.fn()}
-              onNewBot={vi.fn()}
-            />
-          ) : (
-            <BotsListScreen
-              {...shared}
-              onOpenBot={vi.fn()}
-              onNewBot={vi.fn()}
-              onToggleMute={vi.fn()}
-              onTogglePin={vi.fn()}
-            />
-          ),
+          <BotsListScreen
+            entries={[]}
+            now={0}
+            status={status}
+            onRetry={onRetry}
+            onOpenBot={vi.fn()}
+            onNewBot={vi.fn()}
+          />,
         ),
       );
-    };
-    for (const [sidebar, empty] of [
-      [false, "bots-empty-state"],
-      [true, "sidebar-bots-empty"],
-    ] as const) {
-      for (const status of ["loading", "locked", "failed"] as const) {
-        show(status, sidebar);
-        expect(has(`bots-${status}`)).toBe(true);
-        expect(has(empty)).toBe(false);
-      }
-      act(() => byTestId(root, "bots-failed-retry").props.onPress());
-      show("ready", sidebar);
-      expect(has(empty)).toBe(true);
+    for (const status of ["loading", "locked", "failed"] as const) {
+      show(status);
+      expect(has(`bots-${status}`)).toBe(true);
+      expect(has("bots-empty-state")).toBe(false);
     }
-    expect(onRetry).toHaveBeenCalledTimes(2);
+    act(() => byTestId(root, "bots-failed-retry").props.onPress());
+    show("ready");
+    expect(has("bots-empty-state")).toBe(true);
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it("renders Bot rows with amber pending counts, desaturated offline rows, and swipe-left Mute/Pin ONLY", () => {
+  it("renders Bot rows with the red dot, and one line of text as its bar", () => {
     const entries: AccountBotEntry[] = [
       {
         environmentId: "env-cloud",
@@ -324,40 +306,32 @@ describe("BotsListScreen and iPad BotsSidebarSection (IOSBotsList / IPadSplit)",
       root.render(
         <BotsListScreen
           entries={entries}
-          prefs={{ muted: [], pinned: [] }}
           now={3000}
           status="ready"
           onRetry={vi.fn()}
           onOpenBot={onOpenBot}
           onNewBot={onNewBot}
-          onToggleMute={vi.fn()}
-          onTogglePin={vi.fn()}
         />,
       ),
     );
 
-    // Swipe actions strictly contain only Pin and Mute (never approve or delete).
-    const swipe = byTestId(root, "bot-row-swipe-iris");
-    const actionKeys = (swipe.props.actions as Array<{ key: string }>).map((a) => a.key);
-    expect(actionKeys).toEqual(["pin", "mute"]);
-
-    // Amber pending count shown on Iris.
-    expect(byTestId(root, "bot-row-count-iris")).toBeDefined();
+    // The dot is on the mark; a Bot whose computer is away has none.
+    const dots = (id: string) =>
+      byTestId(root, `bot-row-${id}`).queryAll((n) => n.props.testID === "row-needs-you").length;
+    expect([dots("iris"), dots("pr")]).toEqual([1, 0]);
 
     // Tapping row opens full-screen BotConversation.
     act(() => byTestId(root, "bot-row-iris").props.onPress());
     expect(onOpenBot).toHaveBeenCalledWith({ environmentId: "env-cloud", botId: "iris" });
 
-    // Pinned native bar (decision 0126): large `Bots` title that collapses on scroll, trailing `New Bot` item,
-    // and no in-content title row scrolling away with the list.
+    // One line of text at the left of the pinned bar and no large title (rule T7).
     const header = stackItemHeader(root.container);
-    expect(header).toMatchObject({ hidden: false, title: "Bots", largeTitle: true });
+    expect(header).toMatchObject({ hidden: false, title: "", largeTitle: false });
+    const [leading] = headerSubviews(header, "ScreenStackHeaderLeftView");
+    expect(leading?.props).toMatchObject({ children: { props: { title: "Bots" } } });
     const newBot = barItem(header, "New Bot");
     expect(newBot).toMatchObject({ type: "button", icon: { type: "sfSymbol", name: "plus" } });
     expect(header.headerRightBarButtonItems).toHaveLength(1);
-    expect(
-      root.container.queryAll((n) => n.type === "Text" && n.props.children === "Bots"),
-    ).toHaveLength(0);
     expect(root.container.queryAll((n) => n.props.testID === "bots-new-button")).toHaveLength(0);
     expect(byTestId(root, "bots-list-screen").props.contentInsetAdjustmentBehavior).toBe(
       "automatic",
@@ -366,25 +340,6 @@ describe("BotsListScreen and iPad BotsSidebarSection (IOSBotsList / IPadSplit)",
       if (newBot?.type === "button") newBot.onPress();
     });
     expect(onNewBot).toHaveBeenCalledTimes(1);
-
-    // iPad sidebar section renders single-line rows and selects Bot.
-    const onSelectBot = vi.fn();
-    act(() =>
-      root.render(
-        <BotsSidebarSection
-          entries={entries}
-          prefs={{ muted: [], pinned: [] }}
-          now={3000}
-          status="ready"
-          onRetry={vi.fn()}
-          selected={{ environmentId: "env-cloud", botId: "iris" }}
-          onSelectBot={onSelectBot}
-          onNewBot={onNewBot}
-        />,
-      ),
-    );
-    act(() => byTestId(root, "sidebar-bot-pr").props.onPress());
-    expect(onSelectBot).toHaveBeenCalledWith({ environmentId: "env-mac", botId: "pr" });
     act(() => root.unmount());
   });
 });

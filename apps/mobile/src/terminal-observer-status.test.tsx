@@ -88,10 +88,12 @@ vi.mock("react-native", () => ({
   },
   BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
   Keyboard: keyboard,
+  Platform: { OS: "ios" },
   Pressable: "Pressable",
   ScrollView: "ScrollView",
   StyleSheet: { absoluteFill: {}, create: (styles: unknown) => styles },
   Text: "Text",
+  TextInput: "TextInput",
   View: "View",
 }));
 vi.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
@@ -122,7 +124,6 @@ vi.mock("./terminal-tools-menu.tsx", async () => {
   };
 });
 vi.mock("./terminal-other-input.tsx", () => ({
-  holderLabel: () => "Another device",
   TerminalOtherInput: "OtherInput",
 }));
 vi.mock("./terminal-link.ts", () => ({ terminalPlaceSubtitle: () => "place" }));
@@ -133,6 +134,7 @@ vi.mock("./ui/index.ts", async () => {
   const keys = await import("./ui/patterns/terminal-key-bar/terminalKeys.ts");
   return {
     ...keys,
+    ...(await import("./test/terminal-parts.tsx")),
     Button: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) =>
       createElement("Text", props, children),
     TerminalMessageBox: ({
@@ -151,7 +153,6 @@ vi.mock("./ui/index.ts", async () => {
     decodeTerminalModes,
     Divider: "Divider",
     Spinner: "Spinner",
-    StatePanel: "StatePanel",
     Tag: ({ children }: { children?: ReactNode }) => createElement("Text", null, children),
     TerminalKeyBar: "TerminalKeyBar",
     Callout: ({ children, testID }: { children?: ReactNode; testID?: string }) =>
@@ -213,7 +214,7 @@ describe("TerminalObserver 断线保帧", () => {
     await flush();
     expect(position()).toHaveLength(0);
 
-    act(() => horizontal()?.props.onContentSizeChange?.(644, 136));
+    act(() => horizontal()?.props.onContentSizeChange?.(676, 136));
     expect(position()[0]?.props.accessibilityLabel).toBe(
       "Viewport position: left, 80 columns total",
     );
@@ -229,13 +230,13 @@ describe("TerminalObserver 断线保帧", () => {
 
     act(() =>
       horizontal()?.props.onLayout({
-        nativeEvent: { layout: { x: 0, y: 0, width: 642, height: 128 } },
+        nativeEvent: { layout: { x: 0, y: 0, width: 674, height: 128 } },
       }),
     );
     expect(position()).toHaveLength(0);
     act(() =>
       horizontal()?.props.onLayout({
-        nativeEvent: { layout: { x: 0, y: 0, width: 680, height: 128 } },
+        nativeEvent: { layout: { x: 0, y: 0, width: 712, height: 128 } },
       }),
     );
     expect(position()).toHaveLength(0);
@@ -250,7 +251,7 @@ describe("TerminalObserver 断线保帧", () => {
       byTestID(renderer, "native-terminal").props.onResize({
         nativeEvent: { cols: 120, rows: 8, cellWidth: 8, cellHeight: 16, pixel: 1 },
       });
-      horizontal()?.props.onContentSizeChange?.(964, 136);
+      horizontal()?.props.onContentSizeChange?.(996, 136);
       horizontal()?.props.onScroll?.({ nativeEvent: { contentOffset: { x: 0 } } });
     });
     await flush();
@@ -310,10 +311,9 @@ describe("TerminalObserver 断线保帧", () => {
     const renderer = createRoot({ textComponentTypes: ["Text"] });
     act(() => renderer.render(<Harness environment={environment()} onAccessRequired={vi.fn()} />));
     const opening = byTestID(renderer, "terminal-loading");
-    expect(textOf(opening)).toBe("Opening terminal...");
     expect(opening.props).toMatchObject({
       accessible: true,
-      accessibilityLabel: "Opening terminal...",
+      accessibilityLabel: "Opening terminal",
       accessibilityRole: "progressbar",
       accessibilityState: { busy: true },
     });
@@ -329,7 +329,7 @@ describe("TerminalObserver 断线保帧", () => {
       stream.push(resizeEvent);
     });
     await flush();
-    expect(textOf(byTestID(renderer, "terminal-loading"))).toBe("Opening terminal...");
+    expect(byTestID(renderer, "terminal-loading")).toBeDefined();
     act(() => stream.push({ kind: "data", data: new Uint8Array() }));
     await flush();
     expect(byTestID(renderer, "terminal-loading")).toBeDefined();
@@ -361,10 +361,8 @@ describe("TerminalObserver 断线保帧", () => {
     expect(textOf(byTestID(renderer, "terminal-connection-banner"))).toContain(
       "Could not open terminal",
     );
-    const emptyFrame = byTestID(renderer, "terminal-no-frame");
-    expect(emptyFrame.props.title).toBe("No terminal frame yet");
-    expect(emptyFrame.props.message).toContain(
-      "Initial connection failed and there is no previous frame to show.",
+    expect(textOf(byTestID(renderer, "terminal-connection-banner-text"))).toContain(
+      "no previous frame to show",
     );
     const composer = byTestID(renderer, "terminal-message-box");
     expect(composer.props.readOnly).toBe(false);
@@ -394,9 +392,6 @@ describe("TerminalObserver 断线保帧", () => {
     act(() => initial.end());
     await flush();
     expect(env.join).toHaveBeenCalledOnce();
-    expect(
-      renderer.container.queryAll(({ props }) => props.testID === "terminal-no-frame"),
-    ).toHaveLength(0);
 
     act(() =>
       renderer.render(
@@ -404,9 +399,7 @@ describe("TerminalObserver 断线保帧", () => {
       ),
     );
     await flush();
-    expect(
-      renderer.container.queryAll(({ props }) => props.testID === "terminal-loading"),
-    ).toHaveLength(0);
+    expect(byTestID(renderer, "terminal-loading")).toBeDefined();
     expect(byTestID(renderer, "terminal-message-box").props.statusLabel).toBeUndefined();
     expect(
       renderer.container.queryAll(({ props }) => props.testID === "terminal-draft-notice"),
@@ -508,8 +501,8 @@ describe("TerminalObserver 断线保帧", () => {
     expect(
       renderer.container.queryAll((element) => element.props.testID === "terminal-message-box"),
     ).toHaveLength(0);
-    expect(byTestID(renderer, "terminal-no-frame").props.message).toContain(
-      "Return to Computers to reopen it.",
+    expect(textOf(byTestID(renderer, "terminal-connection-banner"))).toContain(
+      "Terminal link unavailable",
     );
   });
 
@@ -526,7 +519,7 @@ describe("TerminalObserver 断线保帧", () => {
 
     const notice = textOf(byTestID(renderer, "terminal-draft-notice"));
     expect(notice).toContain("This terminal is no longer available");
-    expect(notice).toContain("return to Computers");
+    expect(notice).toContain("go back to Terminals");
     expect(notice).not.toContain("After reconnecting");
     expect(notice).not.toContain("Unsent");
   });

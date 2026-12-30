@@ -235,6 +235,28 @@ const MIG_13_COMMENT_SUBJECTS: Migration = Migration {
     ",
 };
 
+const MIG_14_RECOVERY: Migration = Migration {
+    version: 14,
+    name: "workspace_recovery",
+    sql: "
+        ALTER TABLE replica_workspaces ADD COLUMN recovery_generation INTEGER NOT NULL DEFAULT 1;
+        CREATE TABLE replica_retired_writes (
+          scope_id TEXT NOT NULL,
+          workspace_id TEXT NOT NULL,
+          mutation_id TEXT NOT NULL,
+          PRIMARY KEY(scope_id, workspace_id, mutation_id),
+          FOREIGN KEY(scope_id, workspace_id) REFERENCES replica_workspaces(scope_id,id) ON DELETE CASCADE
+        );
+        CREATE TRIGGER retire_workspace_write AFTER DELETE ON replica_outbox
+          WHEN EXISTS (SELECT 1 FROM replica_workspaces WHERE scope_id=OLD.scope_id AND id=OLD.workspace_id)
+        BEGIN
+          INSERT OR IGNORE INTO replica_retired_writes VALUES(OLD.scope_id, OLD.workspace_id, OLD.mutation_id);
+        END;
+        ALTER TABLE replica_workspaces ADD COLUMN resetting INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE replica_outbox ADD COLUMN recovery_generation INTEGER NOT NULL DEFAULT 1;
+    ",
+};
+
 pub(crate) const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
     namespace: "workspace_replica",
     migrations: &[
@@ -251,5 +273,6 @@ pub(crate) const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
         MIG_11_TELL_UNSENT_CHANGES,
         MIG_12_REJECTED_STARTS,
         MIG_13_COMMENT_SUBJECTS,
+        MIG_14_RECOVERY,
     ],
 };

@@ -11,14 +11,19 @@ import type { ObserverControls } from "./terminal-observer-controls.tsx";
 import type { ObserverSession } from "./terminal-observer-session.ts";
 import { TerminalSystemPaste } from "./terminal-system-paste.tsx";
 import { motionDurations } from "./ui/foundation/motionTokens.ts";
-import { TerminalArrowPad, TerminalKeyBar, TerminalMessageBox } from "./ui/index.ts";
+import {
+  READING_COLUMN,
+  TerminalArrowPad,
+  TerminalKeyBar,
+  TerminalMessageBox,
+} from "./ui/index.ts";
 
 const KEY_BAR_HEIGHT = 48;
 /** Space under the key bar; the page around it keeps clear of the home indicator and the keyboard. */
 const KEY_BAR_BOTTOM = 6;
 const FADE_IN = FadeIn.duration(motionDurations.terminalInput);
 
-/** The message box card. It lies over the end of the terminal, so nothing moves or resizes when it opens. */
+/** The message box card. It lies over the end of the terminal, which moves up its last lines but keeps its size. */
 export function TerminalMessageBoxArea({
   session,
   controls,
@@ -73,10 +78,7 @@ export function TerminalMessageBoxArea({
 
   return (
     <LayoutAnimationConfig skipEntering>
-      <Animated.View
-        entering={FADE_IN}
-        className="w-full max-w-[576px] self-center px-[8px] pb-[6px] pt-[2px]"
-      >
+      <Animated.View entering={FADE_IN} className={`${READING_COLUMN} px-[16px] pb-[6px] pt-[2px]`}>
         <TerminalHistoryKeys
           enabled={historyRecall.enabled && !messageBoxReadOnly && !recording}
           onKey={historyRecall.step}
@@ -148,16 +150,13 @@ export function TerminalKeyBarArea({
   const { inputSurface, modifierKeys } = session;
   const { keyboardUp, messageBoxOpen } = inputSurface;
   const [barLeft, setBarLeft] = useState(0);
-  const [arrowsAt, setArrowsAt] = useState<number>();
-  const arrowsOpen = arrowsAt !== undefined && !controls.keysDisabled;
+  const { arrowsAt, setArrowsAt } = controls;
+  const arrowsOpen = arrowsAt !== undefined;
 
   return (
     <>
-      <View className="px-[12px] pt-[8px]" style={{ paddingBottom: KEY_BAR_BOTTOM }}>
-        <View
-          className="w-full max-w-[568px] self-center"
-          onLayout={({ nativeEvent }) => setBarLeft(nativeEvent.layout.x)}
-        >
+      <View className="px-[16px] pt-[8px]" style={{ paddingBottom: KEY_BAR_BOTTOM }}>
+        <View onLayout={({ nativeEvent }) => setBarLeft(nativeEvent.layout.x)}>
           <TerminalKeyBar
             disabled={controls.keysDisabled}
             modifiers={modifierKeys.modifiers}

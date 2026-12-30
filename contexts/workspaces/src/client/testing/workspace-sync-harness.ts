@@ -242,9 +242,11 @@ export interface TestHarness {
 }
 
 export function createTestHarness(options?: {
+  readonly recoveryGeneration?: number;
   readonly snapshotChunkSize?: number;
   readonly modules?: readonly WorkspaceContentModule[];
 }): TestHarness {
+  const recoveryGeneration = options?.recoveryGeneration ?? 1;
   const store = openNodeSqliteStore(":memory:");
   let currentTime = 1_700_000_000_000;
   let online = true;
@@ -264,7 +266,13 @@ export function createTestHarness(options?: {
         if (socketId === excludeSocketId || !entry.syncStreamId) continue;
         for (const stored of changes) {
           const change = syncChangeFor(stored, entry.accountId);
-          entry.ws.send(encodeHibernationRPCEvent(entry.syncStreamId, { type: "delta", change }));
+          entry.ws.send(
+            encodeHibernationRPCEvent(entry.syncStreamId, {
+              type: "delta",
+              recoveryGeneration,
+              change,
+            }),
+          );
         }
       }
     },
@@ -274,6 +282,7 @@ export function createTestHarness(options?: {
         entry.ws.send(
           encodeHibernationRPCEvent(entry.syncStreamId, {
             type: "roster_updated",
+            recoveryGeneration,
             workspaceKey: event.workspaceKey,
             role: event.role,
           }),
@@ -297,7 +306,9 @@ export function createTestHarness(options?: {
   let socketSeq = 0;
 
   function connectAs(accountId: string) {
-    return async (): Promise<WorkspaceSyncWebSocket> => {
+    return async (url: string): Promise<WorkspaceSyncWebSocket> => {
+      if (new URL(url).searchParams.get("recoveryGeneration") !== String(recoveryGeneration))
+        throw new Error("Workspace changed");
       if (!online) {
         throw new Error("Network offline");
       }
@@ -332,6 +343,7 @@ export function createTestHarness(options?: {
           : server;
         void wsHandler.message(wrappedServer, data, {
           context: {
+            recoveryGeneration,
             kernel,
             accountId,
             socketId,
@@ -359,10 +371,14 @@ export function createTestHarness(options?: {
         throw new TypeError("Failed to fetch: offline");
       }
       const req = input instanceof Request ? input : new Request(input, init);
+      if (new URL(req.url).pathname.endsWith("/recovery"))
+        return kernel.getMemberRole(accountId)
+          ? Response.json({ version: 1, phase: "open", recoveryGeneration })
+          : new Response(null, { status: 404 });
       const workspaceId = kernel.getWorkspaceId() ?? "ws-1";
       const result = await httpHandler.handle(req, {
         prefix: workspaceSyncRpcBasePath(workspaceId),
-        context: { kernel, accountId, adapter },
+        context: { kernel, accountId, adapter, recoveryGeneration },
       });
       return result.matched ? result.response : new Response(null, { status: 404 });
     };

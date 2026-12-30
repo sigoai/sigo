@@ -3,12 +3,7 @@ import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native";
 
 import type { LoanAction } from "./lending/lending-context.ts";
 import type { PageHeaderItem, PageHeaderMenuAction } from "./page-header/page-header.ts";
-import {
-  terminalToolInfo,
-  terminalToolOptions,
-  type TerminalToolKey,
-  type TerminalView,
-} from "./terminal-tools.ts";
+import { terminalToolOptions, type TerminalToolKey, type TerminalView } from "./terminal-tools.ts";
 import {
   ChoiceSheet,
   type ChoiceOption,
@@ -46,12 +41,8 @@ const SETTINGS_ROW = {
 } as const satisfies ChoiceOption<MenuChoice>;
 
 interface TerminalToolsMenuProps {
-  readonly address: string;
-  readonly coreId: string;
   readonly href: string;
   readonly terminalId: string | undefined;
-  readonly folder: string | undefined;
-  readonly computer: string | undefined;
   readonly viewSwitch?: TerminalViewSwitch | undefined;
   readonly destinations?: TerminalDestinations | undefined;
   /** Chat, when the agent has settings or limits to show. */
@@ -62,12 +53,8 @@ interface TerminalToolsMenuProps {
 
 /** Native iOS header menu with a sheet fallback for Android and the compact landscape trigger. */
 export function useTerminalTools({
-  address,
-  coreId,
   href,
   terminalId,
-  folder,
-  computer,
   viewSwitch,
   destinations,
   onSettings,
@@ -85,21 +72,18 @@ export function useTerminalTools({
   );
   const copyError = failedTarget && `Could not copy terminal ${failedTarget}`;
   const announcement = copyError ?? (copiedTarget && `Terminal ${copiedTarget} copied`);
-  const iosDestinations = Platform.OS === "ios" ? destinations : undefined;
   const tools = terminalToolOptions({
     canRead: onReadScreen !== undefined,
     canToggleHistory: history !== undefined,
     historyOn: history?.on === true,
     terminalId,
   });
-  const info = terminalToolInfo({ address, coreId, folder, computer });
-  const copyFailure = copyError && `${copyError}. Please try again.`;
-  const footer = iosDestinations ? copyFailure : copyFailure ? `${info}\n${copyFailure}` : info;
-  const fileCount = iosDestinations?.changes.count;
+  const footer = copyError && `${copyError}. Please try again.`;
+  const fileCount = destinations?.changes.count;
   const changesCount =
     fileCount === undefined ? undefined : `${fileCount} ${fileCount === 1 ? "file" : "files"}`;
   const settingsRows = onSettings ? [SETTINGS_ROW] : [];
-  const destinationsRows: ChoiceOption<MenuChoice>[] = iosDestinations
+  const destinationsRows: ChoiceOption<MenuChoice>[] = destinations
     ? [
         {
           value: "changes",
@@ -108,30 +92,31 @@ export function useTerminalTools({
           ...(changesCount !== undefined && { description: changesCount }),
         },
         ...settingsRows,
-        ...(iosDestinations.panes
+        ...(destinations.panes
           ? [
               {
                 value: "panes" as const,
-                label: "Panes",
+                label: "Other terminals",
                 icon: "grid-outline" as const,
-                description: String(iosDestinations.panes.count),
+                description: String(destinations.panes.count),
               },
             ]
           : []),
       ]
-    : [];
+    : settingsRows;
   const copyRows = tools.filter(({ value }) => value === "copy-id" || value === "copy");
   const loan = destinations?.loan;
   const loanRows: ChoiceOption<MenuChoice>[] = loan
     ? [{ value: "loan", label: loan.label, icon: "enter-outline" }]
     : [];
-  const primaryRows = iosDestinations
-    ? [...destinationsRows, ...loanRows]
-    : [
-        ...settingsRows,
-        ...loanRows,
-        ...tools.filter(({ value }) => value === "read" || value === "history"),
-      ];
+  const primaryRows = [
+    ...destinationsRows,
+    ...loanRows,
+    // The iPhone selects and scrolls in the terminal itself.
+    ...(Platform.OS === "ios"
+      ? []
+      : tools.filter(({ value }) => value === "read" || value === "history")),
+  ];
   const options = [
     ...primaryRows,
     ...copyRows.map((row, index) =>
@@ -160,13 +145,13 @@ export function useTerminalTools({
         viewSwitch?.onSelect(action);
         break;
       case "changes":
-        iosDestinations?.changes.open();
+        destinations?.changes.open();
         break;
       case "settings":
         onSettings?.();
         break;
       case "panes":
-        iosDestinations?.panes?.open();
+        destinations?.panes?.open();
         break;
       case "loan":
         loan?.run();
@@ -196,8 +181,8 @@ export function useTerminalTools({
     icon: "ellipsis-horizontal",
     accessibilityLabel: "More",
     testID: `${testID}-button`,
+    glass: false,
   } as const;
-  const [footerTitle = "", ...footerLines] = footer?.split("\n") ?? [];
   const barItem: PageHeaderItem =
     Platform.OS === "ios"
       ? {
@@ -215,12 +200,7 @@ export function useTerminalTools({
               },
             })),
           }),
-          ...(footer !== undefined && {
-            footer: {
-              title: footerTitle,
-              ...(footerLines.length > 0 && { subtitle: footerLines.join("\n") }),
-            },
-          }),
+          ...(footer !== undefined && { footer: { title: footer } }),
         }
       : { ...more, kind: "button", onPress: open };
 

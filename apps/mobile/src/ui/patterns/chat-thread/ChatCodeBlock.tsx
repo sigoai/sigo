@@ -64,7 +64,7 @@ export function ChatCodeBlock({
   const content =
     grammar && text.length < 16000 ? renderTokens(Prism.tokenize(text, grammar)) : text;
   return (
-    <View className="overflow-hidden rounded-[20px] bg-surface-card">
+    <View className="overflow-hidden rounded-[20px] bg-surface-card-plain">
       <View className="h-[44px] flex-row items-center justify-between gap-[8px] pl-[16px] pr-[6px]">
         <Text numberOfLines={1} className="flex-1 text-label text-fg-muted">
           {language ?? ""}

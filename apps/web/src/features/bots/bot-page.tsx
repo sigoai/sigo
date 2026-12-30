@@ -66,9 +66,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
   const [migrationDirection, setMigrationDirection] = useState<"to_cloud" | "to_local" | null>(
     null,
   );
-  /** The result whose changes the next words say. */
   const [changesTo, setChangesTo] = useState<LocalTaskCard>();
-  /** The Task that the person went to; what it asks comes first. */
   const [taskId, setTaskId] = useState<string>();
   const [composerDraft, setComposerDraft] = useBotDraft(environmentId, botId);
   const [claimedWebhookUrl, setClaimedWebhookUrl] = useState<BotChatWebhookUrl | null>(null);
@@ -118,13 +116,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
   const home = useBotHome(bot !== undefined, request);
   const cardsById = new Map(decisionCards.map((card) => [card.id, card]));
   const linked = decisionTarget(thread.decision, cardsById, localTasks, !canReadLive);
-  const livePreview = useLivePreview({
-    environmentId,
-    botId,
-    workbench,
-    desktopHost,
-    openPreview,
-  });
+  const livePreview = useLivePreview({ environmentId, botId, workbench, desktopHost, openPreview });
 
   const isPaused = bot?.status === "paused";
 
@@ -205,12 +197,23 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
     !conversations.some(({ hit }) => hit.state.kind === "reported") &&
     !localTasks.failed &&
     !localTasks.tasks?.length &&
-    isBotFirstMessageState({ items, activeTurn, hasEarlierMessages });
+    isBotFirstMessageState({
+      responsibility: bot.responsibility,
+      items,
+      activeTurn,
+      hasEarlierMessages,
+    });
   const asks = waitingAsks(thread.mainCards, localTasks.cards, {
     answering: activeTurn !== null,
     taskId,
     linked: linked?.key,
   });
+  const answerProblem =
+    answerDecision.variables?.cardId === asks[0]?.key && answerDecision.data?.ok === false
+      ? answerDecision.data.detail
+      : answerDecision.isError
+        ? "Not sent. Try again."
+        : undefined;
   const routineContext = {
     cards: decisionCards,
     openId: routine?.hit.conversationId,
@@ -376,7 +379,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
                   stopping={stopTurn.isPending}
                   updatingBot={updateBot.isPending}
                   answerPending={answerDecision.isPending || replyDecision.isPending}
-                  answerProblem={answerDecision.isError ? "Not sent. Try again." : undefined}
+                  answerProblem={answerProblem}
                   skills={skills}
                   draft={composerDraft}
                   onDraftChange={setComposerDraft}

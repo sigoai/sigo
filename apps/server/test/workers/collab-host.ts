@@ -1,3 +1,5 @@
+import { workspaceFileArchive } from "../../src/workspace-files.ts";
+export { WorkspaceGrants } from "../../src/api.ts";
 import { formatCollabRoomObjectName, type CollabRoomMetricEvent } from "@sigo/collab/schema";
 import { createWorkspaceDocumentsModule } from "@sigo/documents/server";
 import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
@@ -224,6 +226,22 @@ function createCollabTestTaskModule(): WorkspaceContentModule {
 }
 
 export class WorkspaceStore extends BaseServerWorkspaceStore {
+  private loseRestore = false;
+
+  loseNextRestore(): void {
+    this.loseRestore = true;
+  }
+
+  override async notifyWorkspaceRestored(
+    ...args: Parameters<BaseServerWorkspaceStore["notifyWorkspaceRestored"]>
+  ): Promise<void> {
+    if (this.loseRestore) {
+      this.loseRestore = false;
+      return;
+    }
+    await super.notifyWorkspaceRestored(...args);
+  }
+
   private failAnchorWrite = false;
   private anchorWriteAttempts = 0;
 
@@ -283,6 +301,7 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
             createCollabRoomsWorkspaceModule({
               collabRooms: env.COLLAB_ROOM,
               cloudStorage: env.CLOUD_STORAGE,
+              archive: workspaceFileArchive(env),
             }),
           ]
         : []),
@@ -572,11 +591,31 @@ export default {
         collabRoom: [...observedDoLookups.collabRoom],
       });
     }
-    if (url.pathname === "/__test/purge-workspace" && request.method === "POST") {
+    if (url.pathname === "/__test/lose-restore" && request.method === "POST") {
       const workspaceId = url.searchParams.get("workspaceId");
       if (!workspaceId) return Response.json({ error: "missing_workspace" }, { status: 400 });
-      await env.WORKSPACE_STORE.getByName(workspaceId).notifyWorkspacePurged();
-      return Response.json({ purged: true });
+      await (
+        env.WORKSPACE_STORE.getByName(workspaceId) as unknown as {
+          loseNextRestore(): Promise<void>;
+        }
+      ).loseNextRestore();
+      return Response.json({ scheduled: true });
+    }
+    if (url.pathname === "/__test/replay-roster" && request.method === "POST") {
+      const workspaceId = url.searchParams.get("workspaceId");
+      if (!workspaceId) return Response.json({ error: "missing_workspace" }, { status: 400 });
+      try {
+        await env.WORKSPACE_STORE.getByName(workspaceId).initWorkspace({
+          workspaceId,
+          workspaceKey: "PAY",
+          rosterVersion: 1,
+          deletedAt: null,
+          members: [{ accountId: "owner", role: "owner" }],
+        });
+      } catch {
+        return Response.json({ accepted: false }, { status: 409 });
+      }
+      return Response.json({ accepted: true });
     }
 
     const trackedEnv: ApiEnv = {

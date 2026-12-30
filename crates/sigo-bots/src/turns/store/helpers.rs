@@ -234,7 +234,7 @@ pub(super) fn name_attachments_tx(
     clippy::too_many_arguments,
     reason = "standalone decisions share the card and conversation transaction"
 )]
-pub(super) fn open_card_tx(
+pub(crate) fn open_card_tx(
     conn: &Connection,
     bot_id: &BotId,
     conversation: &ConversationId,
@@ -647,7 +647,7 @@ pub(crate) fn query_bot_cards(
     bot_id: &BotId,
 ) -> Result<Vec<DecisionCardView>, StoreError> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {} FROM bot_decision_cards WHERE scope_id = ?1 ORDER BY created_at, id",
+        "SELECT {} FROM bot_decision_cards WHERE scope_id = ?1 ORDER BY created_at, json_extract(payload_json, '$.proposalOrder'), id",
         card_columns()
     ))?;
     let rows = stmt.query_map([bot_id.as_str()], map_card_row)?;
@@ -661,7 +661,7 @@ pub(crate) fn query_cards_by_conversation(
     let mut stmt = conn.prepare(&format!(
         "SELECT {} FROM bot_decision_cards
          WHERE conversation_id = ?1
-         ORDER BY created_at ASC, id ASC",
+         ORDER BY created_at, json_extract(payload_json, '$.proposalOrder'), id",
         card_columns()
     ))?;
     let rows = stmt.query_map(params![conversation_id.as_str()], map_card_row)?;

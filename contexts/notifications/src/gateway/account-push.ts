@@ -1,36 +1,25 @@
-import { environmentLinks } from "@sigo/relay/schema";
-import { and, eq, ne, sql, type SQL } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 
-import { accountPushRegistrationSchema, type WorkspacePushPayload } from "../contract.ts";
-import { expo, failure, json, parse, sendResponseSchema } from "./expo.ts";
+import {
+  accountPushRegistrationSchema,
+  MAX_SEALED_PUSH_LENGTH,
+  PUSH_PLACEHOLDER,
+  pushAssociatedData,
+  type PushContent,
+  type SealedPushMessage,
+  type WorkspacePushPayload,
+  type WorkspacePushTarget,
+} from "../contract.ts";
+import {
+  deliverAccountAlert,
+  removeInvalidPhone,
+  type AccountPushOptions,
+} from "./account-delivery.ts";
+import { failure, json, parse } from "./expo.ts";
 import type { PushGatewayDatabase } from "./handler.ts";
-import { accountPushTokens, pushRegistrations } from "./schema.ts";
-
-// Account-level push delivery through the existing push gateway channel (ADR-0052, SIGO-593).
-// Looks up registered Expo push tokens from both direct account device registrations (`account_push_tokens`,
-// supporting mobile-only accounts without linked computers) and linked environments (`push_registrations`),
-// deduplicates by token, sends via Expo Push, and prunes invalidated DeviceNotRegistered tokens from both tables.
+import { accountPushDeliveries, accountPushTokens } from "./schema.ts";
 
 const ACCOUNT_PUSH_TTL_SECONDS = 24 * 60 * 60;
-
-export interface AccountPushOptions {
-  readonly db: PushGatewayDatabase;
-  readonly expoAccessToken?: string | undefined;
-  readonly now?: () => number;
-}
-
-export interface AccountPushInput {
-  readonly accountId: string;
-  readonly title: string;
-  readonly body: string;
-  readonly data: WorkspacePushPayload;
-  readonly collapseId?: string | undefined;
-}
-
-export interface AccountPushResult {
-  readonly sent: number;
-  readonly failed: number;
-}
 
 export interface AccountPushRegistrationActor {
   readonly id: string;
@@ -70,13 +59,7 @@ export async function handleAccountPushDevice(
     db.delete(accountPushTokens).where(and(owned, account.canRegister)),
     db
       .delete(accountPushTokens)
-      .where(
-        and(
-          eq(accountPushTokens.token, registration.token),
-          ne(accountPushTokens.accountId, account.id),
-          account.canRegister,
-        ),
-      ),
+      .where(and(eq(accountPushTokens.token, registration.token), account.canRegister)),
     db
       .insert(accountPushTokens)
       .select(
@@ -88,6 +71,11 @@ export async function handleAccountPushDevice(
             platform: sql`${registration.platform}`.as("platform"),
             registeredAt: sql`${now}`.as("registered_at"),
             development: sql`${Number(registration.development)}`.as("development"),
+            encryptionKey: sql`${registration.encryptionKey}`.as("encryption_key"),
+            gatewayCredential:
+              sql`${registration.gatewayCredential ? JSON.stringify(registration.gatewayCredential) : null}`.as(
+                "gateway_credential",
+              ),
           })
           .from(sql`(select 1)`)
           .where(account.canRegister),
@@ -104,129 +92,171 @@ export async function forgetAccountPushTokens(
   db: PushGatewayDatabase,
   accountId: string,
 ): Promise<void> {
-  await db.delete(accountPushTokens).where(eq(accountPushTokens.accountId, accountId));
-}
-
-interface TokenTarget {
-  readonly token: string;
-  readonly platform: string;
-  readonly envRegistrations: { readonly environmentId: string; readonly device: string }[];
-  readonly accountDevices: string[];
-}
-
-export async function sendAccountPush(
-  options: AccountPushOptions,
-  input: AccountPushInput,
-): Promise<AccountPushResult> {
-  const [accountRows, envRows] = await Promise.all([
-    options.db
-      .select({
-        device: accountPushTokens.device,
-        token: accountPushTokens.token,
-        platform: accountPushTokens.platform,
-      })
-      .from(accountPushTokens)
-      .where(eq(accountPushTokens.accountId, input.accountId)),
-    options.db
-      .select({
-        environmentId: pushRegistrations.environmentId,
-        device: pushRegistrations.device,
-        token: pushRegistrations.token,
-        platform: pushRegistrations.platform,
-      })
-      .from(pushRegistrations)
-      .innerJoin(
-        environmentLinks,
-        eq(environmentLinks.environmentId, pushRegistrations.environmentId),
-      )
-      .where(eq(environmentLinks.accountId, input.accountId)),
+  await db.batch([
+    db.delete(accountPushTokens).where(eq(accountPushTokens.accountId, accountId)),
+    db.delete(accountPushDeliveries).where(eq(accountPushDeliveries.accountId, accountId)),
   ]);
+}
 
-  if (accountRows.length === 0 && envRows.length === 0) return { sent: 0, failed: 0 };
-
-  const byToken = new Map<string, TokenTarget>();
-  for (const row of accountRows) {
-    const existing = byToken.get(row.token);
-    if (existing) {
-      existing.accountDevices.push(row.device);
-    } else {
-      byToken.set(row.token, {
-        token: row.token,
-        platform: row.platform,
-        envRegistrations: [],
-        accountDevices: [row.device],
-      });
-    }
-  }
-  for (const row of envRows) {
-    const existing = byToken.get(row.token);
-    if (existing) {
-      existing.envRegistrations.push({ environmentId: row.environmentId, device: row.device });
-    } else {
-      byToken.set(row.token, {
-        token: row.token,
-        platform: row.platform,
-        envRegistrations: [{ environmentId: row.environmentId, device: row.device }],
-        accountDevices: [],
-      });
-    }
-  }
-
-  let sent = 0;
-  let failed = 0;
-
-  for (const target of byToken.values()) {
-    const message = {
-      to: target.token,
-      title: input.title,
-      body: input.body,
-      data: input.data,
-      ttl: ACCOUNT_PUSH_TTL_SECONDS,
-      priority: "high" as const,
-      ...(target.platform === "ios" && {
-        interruptionLevel: "active" as const,
-        ...(input.collapseId !== undefined && { collapseId: input.collapseId }),
+async function seal(device: string, key: string, content: PushContent) {
+  const encoder = new TextEncoder();
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const secret = await crypto.subtle.importKey(
+    "raw",
+    Uint8Array.from(atob(key), (char) => char.charCodeAt(0)),
+    "AES-GCM",
+    false,
+    ["encrypt"],
+  );
+  const additionalData = encoder.encode(pushAssociatedData(device));
+  const text = Array.from(content.message ?? "");
+  let length = text.length;
+  while (true) {
+    const bytes = encoder.encode(
+      JSON.stringify({
+        ...content,
+        message: length === text.length ? content.message : text.slice(0, length).join("") + "...",
       }),
-    };
-
-    try {
-      const { data: ticket } = sendResponseSchema.parse(
-        await expo("send", message, options.expoAccessToken),
+    );
+    const size = bytes.length + iv.length + 16;
+    if (size <= (MAX_SEALED_PUSH_LENGTH * 3) / 4) {
+      const encrypted = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv, additionalData },
+        secret,
+        bytes,
       );
-      if (ticket.details?.error === "DeviceNotRegistered") {
-        for (const device of target.accountDevices) {
-          await options.db
-            .delete(accountPushTokens)
-            .where(
-              and(
-                eq(accountPushTokens.accountId, input.accountId),
-                eq(accountPushTokens.device, device),
-                eq(accountPushTokens.token, target.token),
-              ),
-            );
-        }
-        for (const reg of target.envRegistrations) {
-          await options.db
-            .delete(pushRegistrations)
-            .where(
-              and(
-                eq(pushRegistrations.environmentId, reg.environmentId),
-                eq(pushRegistrations.device, reg.device),
-                eq(pushRegistrations.token, target.token),
-              ),
-            );
-        }
-        failed += 1;
-      } else if (ticket.status === "ok") {
-        sent += 1;
-      } else {
-        failed += 1;
-      }
+      return btoa(String.fromCharCode(...iv, ...new Uint8Array(encrypted)));
+    }
+    if (!length) throw new Error("Workspace notification is too long.");
+    length = Math.max(0, length - (size - (MAX_SEALED_PUSH_LENGTH * 3) / 4));
+  }
+}
+
+interface AccountAlert {
+  accountId: string;
+  state: "blocked" | "handled";
+  title: string;
+  text: string;
+  deviceId?: string;
+}
+
+export async function sendMembershipAlert(
+  options: AccountPushOptions,
+  input: AccountAlert & { membership: WorkspacePushPayload; revision: string },
+): Promise<void> {
+  const { membership } = input;
+  const id =
+    membership.kind === "workspace_invitation" ? membership.invitationId : membership.transferId;
+  const subject = [membership.service, membership.workspaceId, membership.kind, id];
+  await sendAccountAlert(options, input, subject, input.revision, { membership });
+}
+
+export async function sendTaskMention(
+  options: AccountPushOptions,
+  input: {
+    accountId: string;
+    workspace: WorkspacePushTarget;
+    title: string;
+    text: string;
+    through: number;
+    state: "blocked" | "handled";
+    deviceId?: string;
+  },
+): Promise<void> {
+  const { workspace } = input;
+  const subject = [
+    workspace.service,
+    workspace.workspaceId,
+    workspace.taskId,
+    ...(workspace.documentId ? [workspace.documentId] : []),
+  ];
+  await sendAccountAlert(options, input, subject, input.through, {
+    workspace: { ...workspace, through: input.through },
+  });
+}
+
+async function sendAccountAlert(
+  options: AccountPushOptions,
+  input: AccountAlert,
+  subject: readonly (string | null)[],
+  revision: string | number,
+  target: Pick<PushContent, "workspace" | "membership">,
+): Promise<void> {
+  const { db } = options;
+  const { accountId, state } = input;
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify(subject)),
+  );
+  const collapse = btoa(String.fromCharCode(...new Uint8Array(digest)));
+  const alertId = JSON.stringify([collapse, revision, state]);
+  const registrations = await db
+    .select()
+    .from(accountPushTokens)
+    .where(eq(accountPushTokens.accountId, accountId));
+  const deliveries = await db
+    .select()
+    .from(accountPushDeliveries)
+    .where(
+      and(
+        eq(accountPushDeliveries.accountId, accountId),
+        eq(accountPushDeliveries.collapseId, collapse),
+      ),
+    );
+  const content: PushContent = {
+    deliveryId: crypto.randomUUID(),
+    state,
+    title: input.title,
+    message: state === "handled" ? null : input.text,
+    tail: [],
+    thread: collapse,
+    collapse,
+    request: null,
+    ...target,
+  };
+  let retry = false;
+  for (const registration of registrations) {
+    const { device, encryptionKey, token } = registration;
+    if (device === input.deviceId) continue;
+    const accepted = deliveries.filter((row) => row.device === device);
+    if (accepted.some((row) => row.alertId === alertId)) continue;
+    if (state === "handled" && !accepted.some((row) => row.token === token)) continue;
+    try {
+      const sealed = await seal(device, encryptionKey, content);
+      // Android needs data-only FCM delivery so the background task can decrypt before display.
+      const message: SealedPushMessage = {
+        data: { registration: device, sealed },
+        ttl: ACCOUNT_PUSH_TTL_SECONDS,
+        priority: "high",
+        ...(registration.platform === "ios" && {
+          ...PUSH_PLACEHOLDER,
+          mutableContent: true,
+          ...(state === "handled"
+            ? { interruptionLevel: "passive" }
+            : { interruptionLevel: "active", sound: "default" }),
+          collapseId: collapse,
+        }),
+      };
+      const data = await deliverAccountAlert(registration, message, options.expoAccessToken);
+      if (!data || data.details?.error === "DeviceNotRegistered") {
+        await removeInvalidPhone(db, registration);
+      } else if (data.status === "ok") {
+        await db
+          .insert(accountPushDeliveries)
+          .values({
+            accountId,
+            device,
+            alertId,
+            collapseId: collapse,
+            token,
+            acceptedAt: new Date(options.now?.() ?? Date.now()),
+            ticket: data.id ?? null,
+          })
+          .onConflictDoNothing();
+      } else retry = true;
     } catch {
-      // Best-effort account push: provider outages must not fail Workspace mutations.
-      failed += 1;
+      retry = true;
     }
   }
-
-  return { sent, failed };
+  if (retry) throw new Error("The Account alert was not accepted on every phone.");
 }

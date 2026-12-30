@@ -1,5 +1,5 @@
 import { useStore } from "@sigo/state/react";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActionSheetIOS, Platform } from "react-native";
 
 import {
@@ -54,7 +54,7 @@ export interface MessagePictures {
   readonly sheet: ReactNode;
 }
 
-/** The pictures that go with the next message: picked here, and uploaded by their tray right away. */
+/** The pictures that go with the next message: picked here, and uploaded when their tray has a destination. */
 export function useMessagePictures({
   tray,
   form,
@@ -70,22 +70,30 @@ export function useMessagePictures({
   const [problem, setProblem] = useState("");
   const sheet = useSheet<PictureWay>();
   const picking = useRef(false);
+  const lifetime = useRef<AbortSignal | undefined>(undefined);
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller.signal;
+    return () => controller.abort();
+  }, []);
   const files = form === "original";
   const ways = files ? [...WAYS, FILE] : WAYS;
 
   const room = () => count.max - tray.items.getState().length;
 
   async function pick(way: PictureWay) {
+    const signal = lifetime.current;
+    if (signal?.aborted || accessSignal?.aborted) return;
     try {
       const picked = await pickPictures(way, form, { most: room(), maxBytes: size.max });
-      if (accessSignal?.aborted || !picked) return;
+      if (signal?.aborted || accessSignal?.aborted || !picked) return;
       if (picked.length === 0) setProblem(NOTHING[way]);
       const fits = picked.filter((each) => !size.problem || (each.size ?? 0) <= size.max);
       if (size.problem && fits.length < picked.length) setProblem(size.problem);
       if (fits.length > room()) setProblem(count.problem);
       tray.add(fits.slice(0, room()));
     } catch {
-      if (!accessSignal?.aborted)
+      if (!signal?.aborted && !accessSignal?.aborted)
         setProblem(`The ${way === "file" ? "file" : "picture"} could not be added. Try again.`);
     } finally {
       picking.current = false;

@@ -191,7 +191,7 @@ The boards are drawn before any of it is built ([design index](../design/README.
 One cut, with step 1, for every call of this ADR. The numbers follow [ADR-0122](./0122-a-routine-hit-starts-its-own-conversation.md), which was built first and took Environment protocol 10, Bot conversation protocol 6 and bundle version 11.
 
 - **`sigo.bots.v1`:** `PutBotAttachment` takes the bytes and a name for a conversation and returns the record, or takes the bytes of an attachment that is `Awaited`, by its id, and refuses what does not match its hash. `SendBotMessageRequest` names staged attachments, and its text may be empty when it does. `ReadBotAttachment` returns the preview or the original. `RemoveBotAttachment` removes the bytes. A message of the owner and a reply of the Bot both carry attachments and skipped notes. All of them need a person, and the three that change something need remote writes.
-- **The Environment protocol goes from 10 to 11** ([ADR-0108](./0108-one-answer-to-compatibility.md)), and the Bot conversation protocol from 6 to 7: an older app would show a message of pictures as an empty one. Desktop is released before Web and Mobile.
+- **The Environment protocol goes from 11 to 12** ([ADR-0108](./0108-one-answer-to-compatibility.md)), and the Bot conversation protocol from 6 to 7: an older app would show a message of pictures as an empty one. Desktop is released before Web and Mobile.
 - **`bots.sqlite`:** one migration adds the attachments and the ids beside a turn message, and gives the stored chat-app messages their list of files.
 - **The migration bundle goes from 11 to 12**, and the part of the chat apps in it from 10 to 11. It carries the records, each with its hash, without the bytes. The inbound types of `sigo-chat-apps` travel in it with the files they name.
 - **`EncryptedBotReadSnapshot`** carries the records.
@@ -226,7 +226,7 @@ Every case names the next step. A failed attachment never holds back the words o
 5. A picture in a group reaches no other conversation: `bot_read_attachment` with its id in the Bot conversation is refused.
 6. Reading a file taints the turn, and an image of the owner does not.
 7. An agent that was handed a screenshot reads it, the diff of its result does not contain it, and `Remove` on the attachment leaves no copy of it on the computer once that Attempt has ended.
-8. An app that speaks protocol 10 shows `Update needed` on a computer that speaks 11, and the other way round.
+8. An app that speaks protocol 11 shows `Update needed` on a computer that speaks 12, and the other way round.
 9. A Bot that is moved shows its pictures on the new computer, and a move that was stopped half way goes on from another device.
 
 ## What this gives up

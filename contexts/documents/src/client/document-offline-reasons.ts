@@ -34,6 +34,7 @@ export interface DocumentOfflineOpenResult extends DocumentOfflineMutationResult
 }
 
 export interface CreateWorkspaceDocumentOfflineReasonsStoreOptions {
+  readonly cacheScope?: string;
   readonly workspaceId: string;
   readonly persistence?: DocumentOfflineReasonsPersistencePort | null | undefined;
 }
@@ -240,7 +241,10 @@ export function createWorkspaceDocumentOfflineReasonsStore(
     const put = [...putMap.values()];
     const deleteDocumentIds = [...evicted];
     if (persistence && (put.length > 0 || deleteDocumentIds.length > 0)) {
-      await persistence.applyBatch(workspaceId, { put, deleteDocumentIds });
+      await persistence.applyBatch(workspaceId, {
+        put: put.map((row) => ({ ...row, cacheScope: options.cacheScope })),
+        deleteDocumentIds,
+      });
     }
     return {
       changedRecords: put,
@@ -260,7 +264,11 @@ export function createWorkspaceDocumentOfflineReasonsStore(
       }
       const loaded = await persistence.listWorkspace(workspaceId);
       for (const row of loaded) {
-        if (!records.has(row.documentId) && hasAnyOfflineReason(row)) {
+        if (
+          row.cacheScope === options.cacheScope &&
+          !records.has(row.documentId) &&
+          hasAnyOfflineReason(row)
+        ) {
           records.set(row.documentId, row);
         }
       }
@@ -384,7 +392,10 @@ export function createWorkspaceDocumentOfflineReasonsStore(
       };
       records.set(documentId, updated);
       if (persistence) {
-        await persistence.applyBatch(workspaceId, { put: [updated], deleteDocumentIds: [] });
+        await persistence.applyBatch(workspaceId, {
+          put: [{ ...updated, cacheScope: options.cacheScope }],
+          deleteDocumentIds: [],
+        });
       }
       return updated;
     },

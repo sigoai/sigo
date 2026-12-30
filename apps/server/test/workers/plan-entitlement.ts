@@ -1,3 +1,4 @@
+export { WorkspaceGrants } from "../../src/api.ts";
 import { RecordingEmailSender } from "@sigo/notifications/email";
 import { createPlanWorkspaceEntitlement, type WorkspacePlanTier } from "@sigo/workspaces/server";
 import { z } from "zod";

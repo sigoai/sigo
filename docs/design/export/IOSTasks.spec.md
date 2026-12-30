@@ -26,8 +26,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios | ios | not-started | 0 |
-| platform=android | android | not-started | 0 |
+| platform=ios | ios | partial | 0 |
+| platform=android | android | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSTasks` into `docs/design/export/IOSTasks/`, 2×, not committed):
 

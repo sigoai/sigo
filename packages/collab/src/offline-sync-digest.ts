@@ -38,3 +38,9 @@ export async function computeDeleteSetDigest(doc: Y.Doc): Promise<string> {
   const hash = await crypto.subtle.digest("SHA-256", encoded);
   return toBase64UrlEncoded(new Uint8Array(hash));
 }
+
+export async function collabStateDigest(state: Uint8Array): Promise<string> {
+  return toBase64UrlEncoded(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(state))),
+  );
+}

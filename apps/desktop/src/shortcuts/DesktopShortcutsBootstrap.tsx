@@ -10,7 +10,6 @@ import {
   type ScratchSnapshot,
   type ShortcutsSnapshot,
   type SidebarChromeSnapshot,
-  SigoComputer,
   SigoExplainerReady,
   SigoLayout,
   SigoScratch,
@@ -37,7 +36,6 @@ import {
 import { buildApplicationMenuTree, updateMenuItem } from "./application-menu.ts";
 import { runComponentCommand } from "./command-handlers.ts";
 import { routeTerminalCreationCommand } from "./desktop-command-routing.ts";
-import { createInstallCommand } from "./install-command.ts";
 import {
   buildDesktopMenuItems,
   buildNshKeymapSpecs,
@@ -302,11 +300,6 @@ const MENU_SETTLE_MS = 100;
 export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps) {
   let lastTerminalCommand = 0;
 
-  const install = createInstallCommand();
-  const installItem = SigoComputer.canInstallSigoCommand()
-    ? { installCommand: () => void install() }
-    : {};
-
   effect(() => {
     const pending = (props.terminalCommands?.().requests ?? []).filter(
       (request) => request.sequence > lastTerminalCommand,
@@ -411,7 +404,6 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
             ...(props.updater && {
               updateItem: updateMenuItem(props.updater(), runFromMenu),
             }),
-            ...installItem,
           },
         ),
       );

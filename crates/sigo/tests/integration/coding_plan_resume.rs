@@ -1035,8 +1035,8 @@ echo "$n" > "$n_file"
 {read_prompt} > "$trace_dir/prompt_$n.txt"
 
 # The first prompt names the connections; a resumed session has them already.
-github=$(sed -n 's/.*"connectionId":"\([^"]*\)".*"service":"GitHub".*/\1/p' "$trace_dir/prompt_1.txt")
-added=$(sed -n 's/.*"connectionId":"\([^"]*\)".*"service":"127.0.0.1".*/\1/p' "$trace_dir/prompt_1.txt")
+github=$(sed -n '/<connections>/,/<\/connections>/s/.*"connectionId":"\([^"]*\)".*"service":"GitHub".*/\1/p' "$trace_dir/prompt_1.txt")
+added=$(sed -n '/<connections>/,/<\/connections>/s/.*"connectionId":"\([^"]*\)".*"service":"127.0.0.1".*/\1/p' "$trace_dir/prompt_1.txt")
 
 # Verify 401 on wrong token
 bad_code=$(/usr/bin/curl -sS -o /dev/null -w '%{{http_code}}' -X POST "$SIGO_MCP_URL" \

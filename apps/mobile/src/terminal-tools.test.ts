@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { terminalToolInfo, terminalToolOptions } from "./terminal-tools.ts";
+import { terminalToolOptions } from "./terminal-tools.ts";
 
 describe("Terminal More menu (IOSTerminal)", () => {
   test("keeps ID and link copy actions while the frame loads", () => {
@@ -12,8 +12,8 @@ describe("Terminal More menu (IOSTerminal)", () => {
         terminalId: "t1",
       }),
     ).toEqual([
-      { value: "copy-id", label: "Copy terminal ID", detail: "t1", icon: "copy-outline" },
-      { value: "copy", label: "Copy terminal link", icon: "link-outline" },
+      { value: "copy", label: "Copy link", icon: "link-outline" },
+      { value: "copy-id", label: "Copy ID for an agent", detail: "t1", icon: "copy-outline" },
     ]);
   });
 
@@ -28,14 +28,8 @@ describe("Terminal More menu (IOSTerminal)", () => {
     ).toEqual([
       { value: "read", label: "Read screen text" },
       { value: "history", label: "Scroll terminal history" },
-      {
-        value: "copy-id",
-        label: "Copy terminal ID",
-        detail: "vps/t3",
-        icon: "copy-outline",
-        separatorBefore: true,
-      },
-      { value: "copy", label: "Copy terminal link", icon: "link-outline" },
+      { value: "copy", label: "Copy link", icon: "link-outline", separatorBefore: true },
+      { value: "copy-id", label: "Copy ID for an agent", detail: "vps/t3", icon: "copy-outline" },
     ]);
     expect(
       terminalToolOptions({
@@ -54,20 +48,6 @@ describe("Terminal More menu (IOSTerminal)", () => {
         canToggleHistory: false,
         historyOn: false,
       }),
-    ).toEqual([{ value: "copy", label: "Copy terminal link", icon: "link-outline" }]);
-  });
-
-  test("always shows terminal address and core, and labels working directory when known", () => {
-    expect(
-      terminalToolInfo({ address: "t1", coreId: "core-1", folder: undefined, computer: undefined }),
-    ).toBe("Terminal t1 · core core-1");
-    expect(
-      terminalToolInfo({
-        address: "t1",
-        coreId: "core-1",
-        folder: "sigo",
-        computer: "MacBook Pro",
-      }),
-    ).toBe("Terminal t1 · core core-1\nWorking directory sigo · MacBook Pro");
+    ).toEqual([{ value: "copy", label: "Copy link", icon: "link-outline" }]);
   });
 });

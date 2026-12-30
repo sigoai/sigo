@@ -29,6 +29,31 @@ order before the automatic release on main. Older Desktop builds omit
 seeing a history loading error on an older build should update Desktop.
 See [ADR-0121](../../docs/adr/0121-document-revisions.md).
 
+## Workspace recovery prerequisite
+
+Before a Service release, provision the private file and backup Workers separately using
+`apps/server/wrangler.files.jsonc` and `apps/server/wrangler.backups.jsonc`. Use separate
+private buckets for each environment. Bind only the private service endpoints to the API.
+Keep the independent random `POINT_SIGNING_KEY` secret (at least 32 bytes), point and
+file buckets, and erasure privileges outside the online Service deployment identity.
+Retain verification key access throughout the 30-day window. Restrict the release read
+token to read-only access for the coverage bucket in addition to its existing permissions.
+Verify the deployed bindings and denial of direct access before claiming protection.
+
+Bootstrap existing Workspaces on a capture-capable release before permitting any destructive
+migration. Verify the grant journal and complete an independent export on the old schema.
+The five-minute scheduler writes `coverage.json` to `sigo-workspace-coverage[-staging]`.
+The release command checks this private object before applying D1 migrations and deploying
+the API, including releases that trigger lazy object migrations. Missing, failed, future or
+15-minute-old evidence blocks Service promotion. Web-only releases skip this check.
+
+Route the backup Worker's coverage error logs to the incident responder. A ten-minute gap
+raises an alert. At fifteen minutes the Worker records a durable incident and withholds release
+readiness. Check the Workspace scope, capture contention, missing dependencies and journal
+continuity, then verify a fresh sweep. Monitor absence of scheduler heartbeats independently.
+Self-hosted operators must configure the equivalent bindings and monitoring before treating
+their installation as verified. See the [storage dictionary](../../docs/agents/storage-dictionary.md#independent-workspace-recovery-points).
+
 ## Promotion flow
 
 The Release workflow uses the same path for a green push to `main` and

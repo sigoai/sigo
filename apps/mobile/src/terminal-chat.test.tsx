@@ -37,6 +37,7 @@ vi.mock("react-native", () => ({
 vi.mock("react-native-reanimated", async () =>
   (await import("./test/reanimated.ts")).createReanimatedMock(),
 );
+vi.mock("react-native-svg", async () => (await import("./test/bot-chat.tsx")).svgMock());
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 20, left: 0 }),
 }));
@@ -79,7 +80,6 @@ function screen(from: ChatComputer, props: Partial<Props> = {}) {
       tablet={false}
       now={Date.now()}
       cwd="/work/sigo"
-      onOpenTerminal={vi.fn()}
       onHome={vi.fn()}
       {...props}
     />
@@ -173,8 +173,9 @@ test("Antigravity has a Chat source whether hand-typed or launched from Create m
 // conversation's own state now, and its answer goes back the same way.
 test("draws the conversation, its request card from the Inbox, and answers through Quick reply", async () => {
   const mac = chatComputer(chatFull(asking(QUESTIONS.options)));
-  const onOpenTerminal = vi.fn();
-  const renderer = await open(mac, { onOpenTerminal });
+  const onOpen = vi.fn();
+  const next = { name: "relay", question: "Deploy now?", left: 2, onOpen };
+  const renderer = await open(mac, { next });
   expect(textOf(byTestID(renderer, "chat-messages"))).toContain("Wrap up SIGO-13");
   expect(textOf(byTestID(renderer, "request-card"))).toContain(
     "Mark the Android items as unverified and move on to done?",
@@ -191,8 +192,8 @@ test("draws the conversation, its request card from the Inbox, and answers throu
   // The card leaves at once, and what waits elsewhere takes its place.
   expect(shows(renderer, "request-card")).toBe(false);
   await settle(NEW_CARD_MS);
-  await press(renderer, "Next: relay, needs you. Deploy now?");
-  expect(onOpenTerminal).toHaveBeenCalledWith(other, "relay", undefined);
+  await press(renderer, "Next, 2 left. relay: Deploy now?");
+  expect(onOpen).toHaveBeenCalledOnce();
 });
 
 test("follows the conversation only while somebody can see it, and keeps the rows for the way back", async () => {

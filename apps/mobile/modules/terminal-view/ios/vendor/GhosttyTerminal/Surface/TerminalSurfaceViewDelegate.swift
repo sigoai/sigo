@@ -42,6 +42,12 @@ public protocol TerminalSurfaceCloseDelegate: TerminalSurfaceViewDelegate {
     func terminalDidClose(processAlive: Bool)
 }
 
+/// The viewport moved in the scrollback, or the scrollback grew. `rowsBelow` is zero at the end.
+@MainActor
+public protocol TerminalSurfaceScrollDelegate: TerminalSurfaceViewDelegate {
+    func terminalDidScroll(rowsBelow: UInt64)
+}
+
 // MARK: - Extended action delegates
 
 /// State of an OSC 9;4 / DECSET progress report.

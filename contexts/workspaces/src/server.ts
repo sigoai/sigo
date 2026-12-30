@@ -41,13 +41,8 @@ export {
   type InvitationEmailDeliveryInput,
   type InvitationEmailDeliveryStatus,
   type SendInvitationEmail,
-  type SendWorkspaceInvitationPush,
-  type WorkspaceInvitationPushInput,
 } from "./infrastructure/invitation-store.ts";
-export type {
-  SendWorkspaceTransferPush,
-  WorkspaceTransferPushInput,
-} from "./infrastructure/transfer-store.ts";
+export { deliverMembershipAlerts } from "./infrastructure/membership-alerts.ts";
 export {
   admitMember,
   checkCanJoinWorkspace,
@@ -65,8 +60,6 @@ export {
 } from "./infrastructure/member-store.ts";
 export {
   listAccountDeletionBlockingWorkspaces,
-  purgeAccountWorkspaces,
-  purgeExpiredWorkspaces,
   type AccountDeletionBlockingWorkspace,
   type AccountDeletionPendingTransfer,
 } from "./infrastructure/workspace-deletion-store.ts";
@@ -131,3 +124,9 @@ export {
   type SyncQueryStep,
   type WorkspaceSyncAdapter,
 } from "./server/workspace-sync-adapter.ts";
+export {
+  purgeAccountWorkspaces,
+  purgeExpiredWorkspaces,
+  readWorkspacePurge,
+  queueLateWorkspacePurge,
+} from "./infrastructure/workspace-purge-store.ts";

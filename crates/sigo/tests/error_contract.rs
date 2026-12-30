@@ -320,10 +320,17 @@ fn working_routes() -> Routes {
             ),
         ),
         (
+            format!("GET /v1/workspaces/{WORKSPACE}/recovery"),
+            (
+                200,
+                json!({ "version": 1, "phase": "open", "recoveryGeneration": 1 }),
+            ),
+        ),
+        (
             workspace_rpc("query"),
             (
                 200,
-                json!({ "json": { "result": [{
+                json!({ "json": { "recoveryGeneration": 1, "result": [{
                     "id": DOCUMENT, "shortId": "222222222222", "parentId": null, "sortKey": "aV",
                     "projectId": null, "title": "Guide", "icon": null, "createdBy": null,
                     "lastEditedBy": null, "lastEditedAt": 1, "deletedAt": null, "deletedBy": null,
@@ -336,7 +343,8 @@ fn working_routes() -> Routes {
             (
                 200,
                 json!({ "json": {
-                    "mode": "snapshot", "seq": 1, "workspaceKey": "PAY", "role": "owner",
+                    "recoveryGeneration": 1, "mode": "snapshot", "seq": 1,
+                    "workspaceKey": "PAY", "role": "owner",
                     "collections": [],
                 } }),
             ),
@@ -1230,14 +1238,7 @@ async fn service_failures() {
             fixture.run("unreachable / update", &["update", "--json"], ""),
             fixture.run(
                 "relative bin dir / update",
-                &[
-                    "update",
-                    "--bootstrap",
-                    "--install-command",
-                    "--bin-dir",
-                    "relative",
-                    "--json",
-                ],
+                &["update", "--bootstrap", "--bin-dir", "relative", "--json"],
                 "",
             ),
         ]

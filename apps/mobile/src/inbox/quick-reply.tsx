@@ -1,326 +1,247 @@
+// The menu of a held row in Terminals and in Search (IOSQuickReply): the end of the terminal, which opens it, then the
+// answers in the agent's own words, or `Open chat` where they cannot be read (rule A4), then what does no harm. An answer
+// can be taken back for five seconds. A request that was handled meanwhile shows as Stale request (IOSStateStale).
+import type { ChatAnswer } from "@sigo/conversations/client";
+import { useChat } from "@sigo/conversations/headless";
 import { useAccountInbox } from "@sigo/environment/headless";
-import type { InboxEntry, InboxMarkAction, InboxRequest } from "@sigo/terminals/contract";
-import { Modal, Pressable, ScrollView, Text, View } from "react-native";
+import { terminalPreviewKey, type InboxEntry, type InboxRequest } from "@sigo/terminals/contract";
+import { useState } from "react";
+import { Modal, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { useLoanAction } from "../lending/lending-context.ts";
-import { useMobilePlatform } from "../platform/theme/themeState.ts";
-import { useTerminalPalette } from "../platform/theme/useTerminalPalette.ts";
+import { compactElapsed } from "../account/pane-geometry.ts";
+import { useTerminalPreviews } from "../account/use-terminal-previews.ts";
+import { chatClientFor } from "../chat-client.ts";
+import { relayConnectionFor } from "../environment/relay.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { chooseTerminalView } from "../storage/preferences-storage.ts";
-import { Button, Callout, Icon, SkeletonList, type IconName } from "../ui/index.ts";
+import { Callout, SkeletonList, StateMark } from "../ui/index.ts";
 import type { AccountInboxFeed } from "./account-inbox-feed.ts";
-import { elapsed, isOffline } from "./inbox-view.ts";
+import { isOffline } from "./inbox-view.ts";
+import { HeldMenu, MenuRow, type QuickReplyActions } from "./quick-reply-menu.tsx";
 import { quickReplyStyles as styles } from "./quick-reply-styles.ts";
-import { quickReplyMenuItems, type QuickReplyMenuAction } from "./quick-reply-view.ts";
+import { HeldAnswer } from "./quick-reply-undo.tsx";
 import { StaleRequestPanel } from "./stale-request.tsx";
 import { useRequestPreview } from "./use-request-preview.ts";
 import { useWaitingChat } from "./waiting-answer.tsx";
 
-// Quick reply (IOSQuickReply): opened by long-pressing a Needs you entry in Inbox. The end of the terminal, which opens
-// it, then the answers in the agent's own words from the same service as the chat, or `Open chat` where they cannot be
-// read (rule A4), then what does no harm: Mark as read, Remind in 1 hour, Show in Spaces, Mute. A request that was
-// handled meanwhile shows as Stale request (IOSStateStale). In wide windows (iPad split), `inline` renders inside the
-// right pane without a modal sheet.
+/** An option with more letters than this makes the menu as wide as the page. */
+const LONG_OPTION = 28;
 
-export function QuickReply({
-  service,
-  feed,
-  entry,
-  request,
-  computerName,
-  now,
-  onClose,
-  onOpenTerminal,
-  onMark,
-  onShowInComputers,
-  inline = false,
-}: {
-  service: URL;
-  feed: AccountInboxFeed;
-  entry: InboxEntry;
-  request: InboxRequest;
-  computerName: string;
-  now: number;
-  onClose: () => void;
-  onOpenTerminal: () => void;
-  onMark: (action: InboxMarkAction) => void;
-  onShowInComputers: () => void;
-  /** Render inline in the iPad right pane instead of using a Modal. */
-  inline?: boolean;
-}) {
-  const colors = useThemeColors();
-  const terminalColors = useTerminalPalette();
+interface QuickReplyProps extends QuickReplyActions {
+  readonly feed: AccountInboxFeed;
+  /** What it waits for; left out for an agent that waits for nothing. */
+  readonly request?: InboxRequest | undefined;
+  readonly now: number;
+}
+
+/** Give it a `key` for each request: an answer that is still held leaves when the next menu takes its place. */
+export function QuickReply({ request, ...props }: QuickReplyProps) {
+  return request ? <Asking request={request} {...props} /> : <Resting {...props} />;
+}
+
+/** Whether its computer answers, and why not. */
+function useReach(feed: AccountInboxFeed, entry: InboxEntry) {
+  const { environmentId } = entry.reference;
+  const inbox = useAccountInbox(feed).find(({ computer }) => computer.id === environmentId);
+  return { online: inbox !== undefined && !isOffline(inbox), refused: inbox?.refused };
+}
+
+function Asking({ request, ...props }: QuickReplyProps & { readonly request: InboxRequest }) {
+  const { service, feed, entry, computerName, now, onClose, onOpenTerminal } = props;
   const { reference } = entry;
-  const inboxes = useAccountInbox(feed);
-  const computer = inboxes.find(({ computer }) => computer.id === reference.environmentId);
-  const online = !!computer && !isOffline(computer);
-  const connected = () => feed.connectionToken(reference.environmentId) !== undefined;
+  const colors = useThemeColors();
+  const { online, refused } = useReach(feed, entry);
   const { view, reload } = useRequestPreview(service, request, online);
-  const current = online && view.kind === "current";
-  const waiting = useWaitingChat(service, reference, online && view.kind !== "stale", onClose);
+  const waiting = useWaitingChat(service, reference, online && view.kind !== "stale");
   const { answering, known, answered } = waiting;
+  const [held, setHeld] = useState<{
+    readonly requestId: string;
+    readonly answer: ChatAnswer;
+    readonly label: string;
+  }>();
+  const [problem, setProblem] = useState("");
   // The menu shows one question's answers; what has to be ticked or asked in turn is answered in the chat.
   const question =
     waiting.request && answering.count === 1 && !answering.question?.several
       ? answering.question
       : undefined;
 
-  const loan = useLoanAction(entry);
-
-  function choose(action: QuickReplyMenuAction) {
-    if (action !== "space" && !connected()) return;
-    onClose();
-    if (action === "space") onShowInComputers();
-    else onMark(action);
-  }
-
-  function openTerminal() {
-    if (connected()) onOpenTerminal();
-  }
-
-  if (online && view.kind === "stale") {
-    const stale = (
-      <StaleRequestPanel
-        stale={view.stale}
-        message={entry.message}
-        askedAt={request.blockedAt}
-        computerName={computerName}
-        cwd={entry.cwd}
-        now={now}
-        onOpenTerminal={openTerminal}
-        onBack={onClose}
+  if (held) {
+    const chat = chatClientFor(relayConnectionFor(service, reference.environmentId)).terminal(
+      reference,
+    );
+    return (
+      <HeldAnswer
+        answer={held.label}
+        title={entry.title}
+        onUndo={() => setHeld(undefined)}
+        onSend={async (gone) => {
+          const refusal = await chat.answer(held.requestId, [held.answer]);
+          if (gone) return;
+          if (!refusal) return onClose();
+          setProblem(refusal.text);
+          setHeld(undefined);
+        }}
       />
     );
-    return inline ? (
-      <View style={[styles.fill, { backgroundColor: colors.surfaceCanvas }]}>{stale}</View>
-    ) : (
+  }
+
+  if (online && view.kind === "stale")
+    return (
       <Modal visible animationType="slide" onRequestClose={onClose}>
         <SafeAreaView style={[styles.fill, { backgroundColor: colors.surfaceCanvas }]}>
-          {stale}
+          <StaleRequestPanel
+            stale={view.stale}
+            message={entry.message}
+            askedAt={request.blockedAt}
+            computerName={computerName}
+            cwd={entry.cwd}
+            now={now}
+            onOpenTerminal={onOpenTerminal}
+            onBack={onClose}
+          />
         </SafeAreaView>
       </Modal>
     );
-  }
 
-  const content = (
-    <>
-      <View
-        accessibilityLabel={`Quick reply ${entry.title}`}
-        testID="quick-reply"
-        style={[
-          styles.card,
-          { backgroundColor: colors.surfaceCard, borderColor: colors.lineOverlayDivider },
-        ]}
-      >
-        <Pressable
-          testID="quick-reply-open"
-          accessibilityRole="button"
-          accessibilityLabel={`Open ${entry.title}`}
-          accessibilityState={{ disabled: !online }}
-          disabled={!online}
-          onPress={openTerminal}
-        >
-          <View style={styles.header}>
-            <View style={[styles.dot, { backgroundColor: colors.statusAttention }]} />
-            <View style={styles.heading}>
-              <Text numberOfLines={1} className="text-title font-semibold text-fg">
-                {entry.title}
-              </Text>
-              <Text className="text-label text-fg-subtle">
-                {`${computerName} · waited ${elapsed(request.blockedAt, now)}`}
-              </Text>
-            </View>
-          </View>
-          {current && (
-            <Text
-              testID="quick-reply-tail"
-              style={[
-                styles.tail,
-                {
-                  backgroundColor: terminalColors.background,
-                  color: terminalColors.foreground,
-                },
-              ]}
-              className="font-mono text-label"
-            >
-              {view.tail.join("\n") || " "}
-            </Text>
-          )}
-        </Pressable>
-        {!online && (
-          <View style={styles.inset}>
-            <Callout tone="warning" alert>
-              {computer?.refused ??
-                "Connection to this computer was lost. You can reply once reconnected."}
-            </Callout>
-          </View>
-        )}
-        {online && view.kind === "loading" && (
+  return (
+    <HeldMenu
+      {...props}
+      online={online}
+      wide={question?.options.some(({ label }) => label.length > LONG_OPTION) === true}
+      right={
+        <Text className="text-label tabular-nums text-fg-muted">
+          {compactElapsed(request.blockedAt, now)}
+        </Text>
+      }
+      end={online && view.kind === "current" ? view.tail : undefined}
+      note={
+        !online ? (
+          <Callout tone="warning" alert>
+            {refused ?? "Connection to this computer was lost. You can reply once reconnected."}
+          </Callout>
+        ) : view.kind === "loading" ? (
           <SkeletonList
             count={1}
             accessibilityLabel="Verifying request"
             itemClassName="h-[120px] w-full rounded-card"
-            className="px-3 pb-3"
           />
-        )}
-        {online && view.kind === "failed" && (
-          <View style={styles.inset}>
-            <Callout
-              tone="destructive"
-              alert
-              action={{ label: "Retry", onPress: reload }}
-              testID="quick-reply-failed"
-            >
-              Could not reach this computer. Nothing was sent.
-            </Callout>
-          </View>
-        )}
-        {answering.problem !== "" && (
-          <View style={styles.inset}>
-            <Callout tone="destructive" alert testID="quick-reply-problem">
-              {answering.problem}
-            </Callout>
-          </View>
-        )}
-      </View>
-      <View
-        accessibilityRole="menu"
-        accessibilityLabel="Actions"
-        style={[
-          styles.menu,
-          { backgroundColor: colors.surfaceFloat, borderColor: colors.lineOverlayDivider },
-        ]}
-      >
-        {question && (
+        ) : view.kind === "failed" ? (
+          <Callout
+            tone="destructive"
+            alert
+            action={{ label: "Retry", onPress: reload }}
+            testID="quick-reply-failed"
+          >
+            Could not reach this computer. Nothing was sent.
+          </Callout>
+        ) : problem === "" ? undefined : (
+          <Callout tone="destructive" alert testID="quick-reply-problem">
+            {problem}
+          </Callout>
+        )
+      }
+      first={
+        question ? (
           <View accessibilityLabel="Options" testID="quick-reply-options">
-            {question.options.map((option) => (
+            {question.options.map(({ id, label }) => (
               <MenuRow
-                key={option.id}
-                testID={`quick-reply-option-${option.id}`}
-                label={option.label}
+                key={id}
+                testID={`quick-reply-option-${id}`}
+                label={label}
                 strong
                 disabled={!answering.ready}
-                onPress={() => answering.choose(option)}
+                onPress={() => {
+                  setProblem("");
+                  if (waiting.request)
+                    setHeld({
+                      requestId: waiting.request.id,
+                      answer: { questionId: question.id, optionIds: [id] },
+                      label,
+                    });
+                }}
               />
             ))}
+            <View
+              className="mx-[18px] my-[6px] bg-line-hair"
+              style={{ height: StyleSheet.hairlineWidth }}
+            />
           </View>
-        )}
-        {online && known && !question && !answered && (
-          <MenuRow
-            testID="quick-reply-open-chat"
-            label="Open chat"
-            icon="chatbubble-outline"
-            strong
-            onPress={() => {
-              chooseTerminalView(reference, "chat");
-              openTerminal();
-            }}
-          />
-        )}
-        {online && known && !answered && (
-          <View style={[styles.separator, { backgroundColor: colors.lineHair }]} />
-        )}
-        {quickReplyMenuItems(entry).map((item) => (
-          <MenuRow
-            key={item.key}
-            testID={`quick-reply-menu-${item.key}`}
-            label={item.label}
-            icon={item.icon}
-            warn={item.warn}
-            disabled={!online && item.key !== "space"}
-            onPress={() => choose(item.key)}
-          />
-        ))}
-        {loan && (
-          <MenuRow
-            testID="quick-reply-menu-loan"
-            label={loan.label}
-            icon="enter-outline"
-            disabled={!online}
-            onPress={() => {
-              onClose();
-              loan.run();
-            }}
-          />
-        )}
-      </View>
-    </>
-  );
-
-  if (inline)
-    return (
-      <ScrollView
-        style={[styles.fill, { backgroundColor: colors.surfaceGrouped }]}
-        contentContainerStyle={styles.inline}
-      >
-        {content}
-        <Button size="regular" variant="secondary" testID="quick-reply-close" onPress={onClose}>
-          Close quick reply
-        </Button>
-      </ScrollView>
-    );
-
-  return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <SafeAreaView style={[styles.fill, { backgroundColor: colors.fillScrim }]}>
-        <ScrollView contentContainerStyle={styles.scroll}>
-          {content}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close quick reply"
-            testID="quick-reply-close"
-            style={styles.fill}
-            onPress={onClose}
-          />
-        </ScrollView>
-      </SafeAreaView>
-    </Modal>
+        ) : (
+          online &&
+          known &&
+          !answered && (
+            <MenuRow
+              testID="quick-reply-open-chat"
+              label="Open chat"
+              icon="chatbubble-outline"
+              onPress={() => {
+                chooseTerminalView(reference, "chat");
+                onOpenTerminal();
+              }}
+            />
+          )
+        )
+      }
+    />
   );
 }
 
-/** One thing to do; an answer keeps all its words and has no icon (rule A2). */
-function MenuRow({
-  label,
-  icon,
-  strong = false,
-  warn = false,
-  disabled = false,
-  testID,
-  onPress,
-}: {
-  readonly label: string;
-  readonly icon?: IconName;
-  readonly strong?: boolean;
-  readonly warn?: boolean | undefined;
-  readonly disabled?: boolean;
-  readonly testID: string;
-  readonly onPress: () => void;
-}) {
-  const colors = useThemeColors();
-  const ios = useMobilePlatform() === "ios";
-  const weight = strong ? (ios ? "font-semibold" : "font-medium") : "";
+/** An agent that works or has finished: what it does now, and `Stop` while it works. */
+function Resting(props: Omit<QuickReplyProps, "request">) {
+  const { service, feed, entry, now, onClose } = props;
+  const { reference } = entry;
+  const { online, refused } = useReach(feed, entry);
+  const environment = relayConnectionFor(service, reference.environmentId);
+  const { previews } = useTerminalPreviews(environment, [reference], online);
+  const text = previews[terminalPreviewKey(reference.coreId, reference.terminalId)];
+  const chat = chatClientFor(environment).terminal(reference);
+  const { state } = useChat(online ? chat : undefined, online ? 0 : undefined);
+  const [problem, setProblem] = useState("");
+  const works = entry.group === "active";
   return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="menuitem"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      className="active:bg-fill-selected"
-      style={[styles.menuRow, !ios && styles.menuRowAndroid]}
-    >
-      {icon && (
-        <Icon
-          accessible={false}
-          name={icon}
-          size={20}
-          color={warn ? colors.statusAttention : colors.fg}
-        />
-      )}
-      <Text className={`flex-1 text-title ${weight} ${warn ? "text-status-attention" : "text-fg"}`}>
-        {label}
-      </Text>
-    </Pressable>
+    <HeldMenu
+      {...props}
+      online={online}
+      right={
+        works && online ? (
+          <StateMark state="working" />
+        ) : (
+          <Text className="text-label tabular-nums text-fg-muted">
+            {compactElapsed(entry.since, now)}
+          </Text>
+        )
+      }
+      end={online ? text?.trimEnd().split("\n") : undefined}
+      note={
+        !online ? (
+          <Callout tone="warning" alert>
+            {refused ?? "Connection to this computer was lost."}
+          </Callout>
+        ) : problem === "" ? undefined : (
+          <Callout tone="destructive" alert testID="quick-reply-problem">
+            {problem}
+          </Callout>
+        )
+      }
+      last={
+        online &&
+        state?.mayType === true &&
+        state.status?.phase.case === "working" && (
+          <MenuRow
+            testID="quick-reply-stop"
+            label="Stop"
+            icon="stop-outline"
+            onPress={() => {
+              void chat.stop().then((refusal) => {
+                if (refusal) setProblem(refusal.text);
+                else onClose();
+              });
+            }}
+          />
+        )
+      }
+    />
   );
 }

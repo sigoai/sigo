@@ -136,6 +136,26 @@ pub(crate) async fn pull_workspace_replica(
         return PullOutcome::Offline;
     };
 
+    let generation = match client
+        .workspace_generation(credential.bearer.expose_secret(), workspace_id)
+        .await
+    {
+        Ok(generation) => generation,
+        Err(ServiceError::Unauthorized) => return PullOutcome::Unauthorized,
+        Err(ServiceError::NotFound | ServiceError::Forbidden { .. }) => {
+            return PullOutcome::Revoked;
+        }
+        Err(ServiceError::SyncContractMismatch { required_version }) => {
+            return PullOutcome::ContractMismatch(SyncContractMismatch { required_version });
+        }
+        Err(_) => return PullOutcome::Offline,
+    };
+    let Ok(store) = store
+        .observe_recovery(&credential.scope, workspace_id, generation)
+        .await
+    else {
+        return PullOutcome::Unavailable;
+    };
     let mut require_snapshot = false;
     for _attempt in 0..2 {
         if cancel.is_cancelled() {
@@ -153,6 +173,7 @@ pub(crate) async fn pull_workspace_replica(
                 credential.bearer.expose_secret(),
                 workspace_id,
                 since_seq,
+                generation,
             ) => res,
             () = cancel.cancelled() => return PullOutcome::Offline,
         };
@@ -292,32 +313,60 @@ where
     let mut require_snapshot = false;
 
     while !cancel.is_cancelled() {
-        let since_seq = if require_snapshot {
-            0
-        } else {
-            store
-                .checkpoint(&credential.scope, &workspace_id)
+        let outcome = async {
+            let generation = match client
+                .workspace_generation(credential.bearer.expose_secret(), &workspace_id)
                 .await
-                .ok()
-                .flatten()
-                .unwrap_or(0)
-        };
+            {
+                Ok(generation) => generation,
+                Err(ServiceError::NotFound | ServiceError::Forbidden { .. }) => {
+                    return StreamOutcome::Revoked;
+                }
+                Err(ServiceError::SyncContractMismatch { required_version }) => {
+                    return StreamOutcome::ContractMismatch(SyncContractMismatch {
+                        required_version,
+                    });
+                }
+                Err(_) => return StreamOutcome::Closed,
+            };
+            let Ok(store) = store
+                .observe_recovery(&credential.scope, &workspace_id, generation)
+                .await
+            else {
+                return StreamOutcome::Closed;
+            };
+            let since_seq = if require_snapshot {
+                0
+            } else {
+                store
+                    .checkpoint(&credential.scope, &workspace_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .unwrap_or(0)
+            };
 
-        let outcome = stream_once(
-            &client,
-            &store,
-            &credential,
-            &workspace_id,
-            since_seq,
-            &cancel,
-            &on_roster_changed,
-            || {
-                require_snapshot = false;
-                retry_ms = INITIAL_RETRY_MS;
-                on_caught_up();
-            },
-        )
-        .await;
+            stream_once(
+                &client,
+                &store,
+                &credential,
+                &workspace_id,
+                since_seq,
+                generation,
+                &cancel,
+                &on_roster_changed,
+                || {
+                    require_snapshot = false;
+                    retry_ms = INITIAL_RETRY_MS;
+                    on_caught_up();
+                },
+            )
+            .await
+        };
+        let outcome = tokio::select! {
+            res = outcome => res,
+            () = cancel.cancelled() => return Ok(()),
+        };
 
         if cancel.is_cancelled() {
             return Ok(());
@@ -355,6 +404,7 @@ async fn stream_once<F1, F2>(
     credential: &ReplicaCredential,
     workspace_id: &WorkspaceId,
     since_seq: i64,
+    generation: i64,
     cancel: &CancellationToken,
     on_roster_changed: &F1,
     mut on_caught_up: F2,
@@ -363,8 +413,12 @@ where
     F1: Fn(),
     F2: FnMut(),
 {
-    let connect_fut =
-        client.connect_workspace_sync(credential.bearer.expose_secret(), workspace_id, since_seq);
+    let connect_fut = client.connect_workspace_sync(
+        credential.bearer.expose_secret(),
+        workspace_id,
+        since_seq,
+        generation,
+    );
     let mut stream = tokio::select! {
         res = tokio::time::timeout(CATCH_UP_SILENCE_LIMIT, connect_fut) => match res {
             Ok(Ok(stream)) => stream,

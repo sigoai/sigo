@@ -129,6 +129,7 @@ export const ICON_SF_SYMBOLS = {
   star: "star.fill",
   "star-outline": "star",
   "stats-chart-outline": "chart.bar",
+  "stop-outline": "stop",
   stop: "stop.fill",
   "swap-horizontal": "arrow.left.arrow.right",
   "swap-horizontal-outline": "arrow.left.arrow.right",

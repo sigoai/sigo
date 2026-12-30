@@ -6,6 +6,7 @@ import { useWindowDimensions, View } from "react-native";
 import {
   ChatSettingsSheet,
   ChatThread,
+  JumpToLatest,
   RequestCard,
   useChatAnswer,
   WorkingText,
@@ -84,7 +85,7 @@ const states: Readonly<Record<string, ComponentProps<typeof ChatDemo>>> = {
   working: { snapshot: chatSnapshot({ status: STATUSES.working }) },
   steps: { snapshot: chatSnapshot({ rows: CHAT_STEP_ROWS }) },
   blocks: { snapshot: chatSnapshot({ rows: CHAT_BLOCK_ROWS }) },
-  result: { snapshot: chatSnapshot({ rows: CHAT_RESULT_ROWS }) },
+  result: { snapshot: chatSnapshot({ rows: CHAT_RESULT_ROWS }), newResult: true },
   typing: { snapshot: chatSnapshot(), draft: "Use the settled state from the board." },
   image: {
     snapshot: chatSnapshot(),
@@ -112,6 +113,8 @@ const states: Readonly<Record<string, ComponentProps<typeof ChatDemo>>> = {
   codexCommands: { ...CODEX, draft: "/" },
   codexSkills: { ...CODEX, draft: "Look at the menu and $de" },
   loading: { snapshot: chatSnapshot({}, LOADING) },
+  // The same as `loading`: the note comes after ten seconds.
+  loadingLong: { snapshot: chatSnapshot({}, LOADING) },
   notStarted: { snapshot: chatSnapshot({ rows: [], status: STATUSES.notStarted }) },
   unavailable: { snapshot: chatSnapshot({ rows: [], status: STATUSES.whole }) },
   noAgent: { snapshot: chatSnapshot({ rows: [], status: STATUSES.noAgent }) },
@@ -164,6 +167,18 @@ export const chatStateEntries: readonly GalleryEntry[] = [
         ),
       },
     ],
+  },
+  {
+    component: "JumpToLatest",
+    // It stands over the end of what scrolls, above the card.
+    states: [0, 2].map((unread): GalleryState => ({
+      label: unread === 0 ? "Nothing new" : `${unread} new`,
+      render: () => (
+        <View className="mt-[52px]">
+          <JumpToLatest unread={unread} onPress={noop} />
+        </View>
+      ),
+    })),
   },
   {
     component: "WorkingText",

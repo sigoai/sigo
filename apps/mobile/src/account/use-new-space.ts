@@ -6,9 +6,9 @@ import { Alert } from "react-native";
 
 import { getEnvironmentProjectionStore } from "../environment/environment-projection-store.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
+import { showComputer } from "../inbox/terminals-space-store.ts";
 import { editLayout, layoutEditErrorMessage, randomCreationId } from "./layout-edit.ts";
 import type { OpenedSpaceTarget } from "./space-target.ts";
-import { selectSpacesFilter } from "./spaces-filter.ts";
 import type { Computer } from "./use-computers.ts";
 
 type SpaceHost = Pick<Computer, "id" | "name">;
@@ -58,13 +58,13 @@ export function useNewSpace(service: URL, onOpen: (target: OpenedSpaceTarget) =>
     createSpace(service, queryClient, computer)
       .then(onOpen, (error: unknown) => {
         const closed = error instanceof ComputerNotOpen;
-        // Showing the computer is what connects to it, or asks it for access.
-        if (closed) selectSpacesFilter({ kind: "computer", id: computer.id });
         Alert.alert(
           "No new Space yet",
           closed
             ? `This phone was not connected to ${computer.name}. It connects now. Try again once its Spaces show.`
             : layoutEditErrorMessage(error, "Space"),
+          // Showing the computer is what connects to it, or asks it for access.
+          closed ? [{ text: "OK", onPress: () => showComputer(computer.id) }] : undefined,
         );
       })
       .finally(() => setCreating(false));

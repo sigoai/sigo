@@ -36,9 +36,9 @@ export function AccountRow({
   const leave = useSignOut(service, (unreached) =>
     navigate({ to: "/login", state: signedOutState(unreached) }),
   );
-  const { mentions = [] } = useAccountWorkspaceInbox();
-  // Only a mention waits for the person. What is only new never gets a dot (decision 0215).
-  const workspaces = mentions.length > 0 ? "Workspaces, someone waits for you" : "Workspaces";
+  const { waiting = [] } = useAccountWorkspaceInbox();
+  // Mentions and assignments wait for the person. What is only new never gets a dot (decision 0215).
+  const workspaces = waiting.length > 0 ? "Workspaces, someone waits for you" : "Workspaces";
   const name = user?.name ?? "Account";
   return (
     <footer aria-label="Account" className="m-0 flex flex-none flex-col gap-2 px-2.5 pt-2 pb-2.5">
@@ -95,7 +95,7 @@ export function AccountRow({
           className={cn(iconButtonClass, "relative")}
         >
           <FolderKanban aria-hidden="true" className="size-4" />
-          {mentions.length > 0 && (
+          {waiting.length > 0 && (
             <span
               aria-hidden="true"
               data-slot="workspaces-needs-you"

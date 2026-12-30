@@ -3,7 +3,7 @@ import { useAccountInbox as useInbox } from "@sigo/environment/headless";
 import { InboxResume, MAX_INBOX_SNAPSHOT_BYTES, readOfflineInbox } from "@sigo/terminals/client";
 import { useEffect, useState } from "react";
 
-import { refusalMessages } from "../account/computer-screen.tsx";
+import { refusalMessages } from "../account/refusal-messages.ts";
 import { subscribeInbox, syncOfflineInbox } from "../environment-api.ts";
 import { AccessRefused, ApprovalPending } from "../environment/join.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
@@ -25,8 +25,7 @@ function pendingRequestsKey(inboxes: readonly ComputerInbox[]) {
   );
 }
 
-const APPROVAL_REQUIRED =
-  "This computer requires new-device approval. Open it in Spaces and follow the instructions to approve on the computer.";
+const APPROVAL_REQUIRED = "This computer has to approve this phone first.";
 
 function refusalOf(error: unknown): string | undefined {
   if (error instanceof AccessRefused) return refusalMessages[error.reason];

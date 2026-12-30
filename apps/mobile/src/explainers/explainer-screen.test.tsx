@@ -54,7 +54,6 @@ function tryAgain() {
       <MobileExplainerScreen
         service={new URL("https://api.sigo.sh")}
         target={{ id: "explainer" }}
-        onBack={vi.fn()}
         onCloseReview={vi.fn()}
       />,
     ),

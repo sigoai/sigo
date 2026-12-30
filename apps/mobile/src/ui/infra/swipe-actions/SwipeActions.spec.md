@@ -8,7 +8,7 @@ Reveals quick swipe actions on mobile list rows.
 
 ## Structure
 
-Foreground row wraps caller children. Action trays on either side display equal-width icon-and-label buttons. Tapping an action closes the row before invoking the handler.
+Foreground row wraps caller children. Action trays on either side display equal-width buttons with an icon over a label. An action without an icon is words only, and its button is 88 wide (board [PhoneTerminals](../../../../../../docs/design/PhoneTerminals.dc.html), `state=swiped`). Tapping an action closes the row before invoking the handler.
 
 ## Variants
 
@@ -36,6 +36,7 @@ Closed shows only the foreground row. Swiping left reveals `actions`; swiping ri
 - `status-attention`: attention action background
 - `danger`: destructive action background
 - `fill-regular`: neutral action background
+- `fill-strong`: `strong` action background, the first of two gray ones
 - `fill-primary`: primary action background
 - `fg-on-accent`: foreground on accent action
 - `fg-on-primary`: foreground on primary action

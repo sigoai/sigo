@@ -10,3 +10,8 @@ export function useTerminalPalette(): TerminalPalette {
   const theme = useResolvedTheme();
   return terminalPalette(scheme, theme);
 }
+
+/** Whether the page of a terminal has the ground of the terminal: only while that follows the appearance of the app. */
+export function useTerminalGround(): boolean {
+  return useStore(terminalSchemeStore, (value) => value) === "theme";
+}

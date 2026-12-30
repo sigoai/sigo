@@ -112,6 +112,7 @@ skip = [
   { crate = "tendril@0.4", reason = "html5ever 0.27 (via nsh-base 0.10.1) requires tendril 0.4 while html5ever 0.40 uses 0.5" },
   { crate = "unicode-width@0.1", reason = "Build-only: miette 7 (via protox) requires unicode-width 0.1" },
   { crate = "winnow@0.7", reason = "Build-only: toml_edit 0.22 (via rust-i18n in nsh-core 0.10.1) requires winnow 0.7" },
+  { crate = "zruntime@0.2", reason = "secret-service 6.0.0 requires zruntime 0.2 while zbus 6.10.0 requires 0.3" },
 ]
 
 [sources]

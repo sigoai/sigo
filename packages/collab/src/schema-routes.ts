@@ -5,11 +5,13 @@ import {
   INLINE_ATTACHMENT_TYPES,
   COLLAB_MAX_STATE_BYTES,
   COLLAB_SIZE_WARNING_THRESHOLD_BYTES,
-  type CollabRoomRouteMatch,
-  type ParsedCollabRoomId,
-  type ParsedCollabRoomObjectName,
-  type WorkspaceAttachmentRouteMatch,
-} from "./schema.ts";
+} from "./schema-limits.ts";
+import type {
+  CollabRoomRouteMatch,
+  ParsedCollabRoomId,
+  ParsedCollabRoomObjectName,
+  WorkspaceAttachmentRouteMatch,
+} from "./schema-types.ts";
 
 const WORKSPACES_BASE_PATH = "/v1/workspaces";
 
@@ -54,7 +56,9 @@ export function parseCollabRoomId(roomId: string): ParsedCollabRoomId | null {
 export function parseCollabRoomObjectName(name: string): ParsedCollabRoomObjectName | null {
   const slashIndex = name.indexOf("/");
   if (slashIndex <= 0) return null;
-  const workspaceId = name.slice(0, slashIndex);
+  const bindingId = name.slice(0, slashIndex);
+  const [workspaceId, suffix, ...extra] = bindingId.split("~");
+  if (extra.length || (suffix !== undefined && !z.uuid().safeParse(suffix).success)) return null;
   const roomId = name.slice(slashIndex + 1);
   if (!workspaceId || !roomId || parseCollabRoomId(roomId) === null) return null;
   return { workspaceId, roomId };

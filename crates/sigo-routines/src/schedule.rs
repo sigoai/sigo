@@ -434,6 +434,30 @@ pub(crate) fn initial_condition_wake(
         .map(UnixMs)
 }
 
+/// A permanent greeting uses UTC. The Routine row and proposal card show the same
+/// trigger in the viewer's local time.
+pub fn bot_proposal_label(trigger: &RoutineTrigger) -> String {
+    if let RoutineTrigger::Schedule(schedule) = trigger
+        && let Some(cron) = parse_cron_expression(&schedule.cron)
+        && cron.dom_wildcard
+        && cron.months.len() == 12
+        && cron.minutes.len() == 1
+        && cron.hours.len() == 1
+        && let (Some(hour), Some(minute)) = (cron.hours.first(), cron.minutes.first())
+    {
+        let days = match cron.days_of_week.len() {
+            7 => Some("Every day"),
+            5 if cron.days_of_week.iter().copied().eq(1..=5) => Some("Weekdays"),
+            1 if cron.days_of_week.contains(&1) => Some("Mondays"),
+            _ => None,
+        };
+        if let Some(days) = days {
+            return format!("{days} at {hour:02}:{minute:02} UTC");
+        }
+    }
+    format_trigger_summary(trigger)
+}
+
 /// Formats a concise human-readable summary of a Routine trigger matching TS `formatTriggerSummary`.
 pub fn format_trigger_summary(trigger: &RoutineTrigger) -> String {
     match trigger {

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { negotiateEnvironmentProtocol } from "./contract.ts";
+import { environmentHello, negotiateEnvironmentProtocol } from "./contract.ts";
 
 it("selects the highest common version and only mutually advertised capabilities", () => {
   expect(
@@ -21,4 +21,18 @@ it.each([
       { protocolVersion: [daemonVersion], appVersion: "2.0.0", features: [] },
     ),
   ).toEqual({ kind: "incompatible", action });
+});
+
+it("requires the Bot attachment protocol on both sides", () => {
+  const current = environmentHello("2.0.0");
+  const old = { protocolVersion: [11], appVersion: "1.0.0", features: [] };
+  expect(current.protocolVersion).toEqual([12]);
+  expect(negotiateEnvironmentProtocol(current, old)).toEqual({
+    kind: "incompatible",
+    action: "update_daemon",
+  });
+  expect(negotiateEnvironmentProtocol(old, current)).toEqual({
+    kind: "incompatible",
+    action: "update_client",
+  });
 });

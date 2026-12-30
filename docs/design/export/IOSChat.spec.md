@@ -30,21 +30,21 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=ios, state=question / longOptions / many / several / permission / panel / password / signIn / answeredElsewhere | ios | partial | 0 |
-| platform=ios, state=working / steps / blocks / result / typing / image | ios | partial | 0 |
-| platform=ios, state=loading / notStarted / unavailable / error / offline | ios | partial | 0 |
+| platform=ios, state=working / steps / blocks / result / typing / image | ios | partial | 1 |
+| platform=ios, state=loading / loadingLong / notStarted / unavailable / error / offline | ios | partial | 0 |
 | platform=ios, state=longList / page / unsent / stopFailed / notSent / home / plan / agents / queued / mention / commandsMore / older | ios | partial | 0 |
 | platform=ios, state=attach | ios | partial | 0 |
 | platform=ios, state=menu | ios | partial | 0 |
 | platform=ios, state=settings / settingsModel | ios | partial | 0 |
-| platform=ios, state=next / loadingLong / largeText | ios | not-started | 0 |
+| platform=ios, state=next / largeText | ios | partial | 1 |
 | platform=ios, state=commands / commandsFilter / commandsLoading / commandsNone / commandsFailed / codexCommands / codexSkills | ios | partial | 0 |
-| platform=android, state=question / longOptions / working / menu / offline | android | not-started | 0 |
-| platform=android, state=result / next / notSent / largeText | android | not-started | 0 |
-| platform=android, state=many / several / longList / permission / panel / page / signIn / unsent / stopFailed / settings / settingsModel / password | android | not-started | 0 |
-| platform=android, state=commands / commandsFilter / commandsFailed / codexSkills | android | not-started | 0 |
-| platform=android, state=answeredElsewhere / steps / blocks / typing / image / loading / notStarted / unavailable / error / home / plan / agents / queued / mention / commandsMore / older / commandsLoading / commandsNone / codexCommands | android | not-started | 0 |
-| platform=android, state=attach | android | not-started | 0 |
-| platform=android, state=loadingLong | android | not-started | 0 |
+| platform=android, state=question / longOptions / working / menu / offline | android | partial | 0 |
+| platform=android, state=result / next / notSent / largeText | android | partial | 2 |
+| platform=android, state=many / several / longList / permission / panel / page / signIn / unsent / stopFailed / settings / settingsModel / password | android | partial | 0 |
+| platform=android, state=commands / commandsFilter / commandsFailed / codexSkills | android | partial | 0 |
+| platform=android, state=answeredElsewhere / steps / blocks / typing / image / loading / notStarted / unavailable / error / home / plan / agents / queued / mention / commandsMore / older / commandsLoading / commandsNone / codexCommands | android | partial | 0 |
+| platform=android, state=attach | android | partial | 0 |
+| platform=android, state=loadingLong | android | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOSChat/`, 2×, not committed):
 
@@ -82,6 +82,8 @@ State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOS
 | platform=ios, state=image | light | `IOSChat/platform-ios__state-image.light.png` |
 | platform=ios, state=loading | dark | `IOSChat/platform-ios__state-loading.dark.png` |
 | platform=ios, state=loading | light | `IOSChat/platform-ios__state-loading.light.png` |
+| platform=ios, state=loadingLong | dark | `IOSChat/platform-ios__state-loadingLong.dark.png` |
+| platform=ios, state=loadingLong | light | `IOSChat/platform-ios__state-loadingLong.light.png` |
 | platform=ios, state=notStarted | dark | `IOSChat/platform-ios__state-notStarted.dark.png` |
 | platform=ios, state=notStarted | light | `IOSChat/platform-ios__state-notStarted.light.png` |
 | platform=ios, state=unavailable | dark | `IOSChat/platform-ios__state-unavailable.dark.png` |
@@ -124,8 +126,6 @@ State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOS
 | platform=ios, state=settingsModel | light | `IOSChat/platform-ios__state-settingsModel.light.png` |
 | platform=ios, state=next | dark | `IOSChat/platform-ios__state-next.dark.png` |
 | platform=ios, state=next | light | `IOSChat/platform-ios__state-next.light.png` |
-| platform=ios, state=loadingLong | dark | `IOSChat/platform-ios__state-loadingLong.dark.png` |
-| platform=ios, state=loadingLong | light | `IOSChat/platform-ios__state-loadingLong.light.png` |
 | platform=ios, state=largeText | dark | `IOSChat/platform-ios__state-largeText.dark.png` |
 | platform=ios, state=largeText | light | `IOSChat/platform-ios__state-largeText.light.png` |
 | platform=ios, state=commands | dark | `IOSChat/platform-ios__state-commands.dark.png` |

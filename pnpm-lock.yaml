@@ -171,9 +171,15 @@ importers:
       '@sigo/cloud-environments':
         specifier: workspace:*
         version: link:../../contexts/cloud-environments
+      '@sigo/collab':
+        specifier: workspace:*
+        version: link:../../packages/collab
       '@sigo/commands':
         specifier: workspace:*
         version: link:../../packages/commands
+      '@sigo/comments':
+        specifier: workspace:*
+        version: link:../../contexts/comments
       '@sigo/connectors':
         specifier: workspace:*
         version: link:../../contexts/connectors
@@ -219,6 +225,9 @@ importers:
       '@sigo/streaming-render':
         specifier: workspace:*
         version: link:../../packages/streaming-render
+      '@sigo/tasks':
+        specifier: workspace:*
+        version: link:../../contexts/tasks
       '@sigo/terminals':
         specifier: workspace:*
         version: link:../../contexts/terminals

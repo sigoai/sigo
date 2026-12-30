@@ -9,6 +9,7 @@ import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 const SIZES = {
   xs: { px: 16, grid: 7 },
   sm: { px: 22, grid: 7 },
+  bar: { px: 28, grid: 9 },
   md: { px: 44, grid: 9 },
   lg: { px: 52, grid: 11 },
   xl: { px: 64, grid: 11 },
@@ -21,7 +22,7 @@ export interface BotAvatarProps {
   readonly seed: number;
   /** Accent tone index mapping to semantic `fgBot1`..`fgBot5` tokens. */
   readonly tone: BotAvatarTone;
-  /** Visual diameter: `xs` (16), `sm` (22 capsule/sidebar), `md` (44 list row), `lg` (52 sheet), `xl` (64 dialog). */
+  /** Visual diameter: `xs` (16), `sm` (22 capsule/sidebar), `bar` (28 `PageTitle`), `md` (44 list row), `lg` (52 sheet), `xl` (64 dialog). */
   readonly size?: BotAvatarSize | undefined;
   /** Desaturated state for offline or paused Bots (`IOSBotsList` `localOffline` / `quotaExhausted`). */
   readonly muted?: boolean | undefined;
