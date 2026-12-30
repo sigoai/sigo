@@ -5,10 +5,11 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
-import { initialWorkspaceSyncRequest } from "../../apps/server/test/workspace-sync-request.ts";
 import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import {
   workspaceSchema,
+  WORKSPACE_SYNC_CONTRACT_HEADER,
+  WORKSPACE_SYNC_CONTRACT_VERSION,
   workspaceSyncRpcBasePath,
 } from "../../contexts/workspaces/src/contract.ts";
 import { encodeWebToNativeBase64 } from "../../packages/desktop-bridge/src/index.ts";
@@ -59,14 +60,20 @@ async function seedWorkspaceWithTask(
   expect(createdWsRes.status).toBe(201);
   const workspace = workspaceSchema.parse(await createdWsRes.json());
 
-  const mutateRes = await site.service.fetch(
-    `${workspaceSyncRpcBasePath(workspace.id)}/mutate`,
-    initialWorkspaceSyncRequest(headers, {
-      mutationId: crypto.randomUUID(),
-      type: CREATE_TASK_MUTATION,
-      payload: { id: crypto.randomUUID(), title: taskTitle },
+  const mutateRes = await site.service.fetch(`${workspaceSyncRpcBasePath(workspace.id)}/mutate`, {
+    method: "POST",
+    headers: {
+      ...headers,
+      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+    },
+    body: JSON.stringify({
+      json: {
+        mutationId: crypto.randomUUID(),
+        type: CREATE_TASK_MUTATION,
+        payload: { id: crypto.randomUUID(), title: taskTitle },
+      },
     }),
-  );
+  });
   expect(mutateRes.status).toBe(200);
   return workspace;
 }

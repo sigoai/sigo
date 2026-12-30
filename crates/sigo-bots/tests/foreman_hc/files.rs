@@ -504,7 +504,6 @@ fn the_files_of_a_workspace_task_stay_on_the_computer() {
             office.shows(&bench, &[&picture]).await;
             let attempts = office.state.local_tasks().unwrap().attempts.clone();
             let start = sigo_bots::WorkspaceStart {
-                recovery_generation: 1,
                 service: "https://sigo.test".to_owned(),
                 account: "account".parse().unwrap(),
                 workspace: "workspace".parse().unwrap(),

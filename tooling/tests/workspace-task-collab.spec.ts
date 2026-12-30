@@ -4,8 +4,11 @@ import { join } from "node:path";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
-import { initialWorkspaceSyncRequest } from "../../apps/server/test/workspace-sync-request.ts";
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
+import {
+  WORKSPACE_SYNC_CONTRACT_HEADER,
+  WORKSPACE_SYNC_CONTRACT_VERSION,
+} from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
@@ -50,11 +53,15 @@ async function createTaskViaRpc(
   workspaceId: string,
   payload: Record<string, unknown>,
 ) {
-  const res = await service.fetch(
-    `/v1/workspaces/${workspaceId}/sync/rpc/mutate`,
-    initialWorkspaceSyncRequest(
-      { Authorization: `Bearer ${sessionToken}` },
-      {
+  const res = await service.fetch(`/v1/workspaces/${workspaceId}/sync/rpc/mutate`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${sessionToken}`,
+      "Content-Type": "application/json",
+      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+    },
+    body: JSON.stringify({
+      json: {
         mutationId: `seed-${crypto.randomUUID()}`,
         type: "tasks.create",
         payload: {
@@ -62,8 +69,8 @@ async function createTaskViaRpc(
           ...payload,
         },
       },
-    ),
-  );
+    }),
+  });
   expect(res.status).toBe(200);
   const parsed = (await res.json()) as {
     json?: { result?: { task?: { id: string; identifier: string; number: number } } };
@@ -79,10 +86,17 @@ async function readTaskMarkdownFromWorkspaceStore(
   workspaceId: string,
   taskId: string,
 ): Promise<string> {
-  const res = await service.fetch(
-    `/v1/workspaces/${workspaceId}/sync/rpc/pull`,
-    initialWorkspaceSyncRequest({ Authorization: `Bearer ${sessionToken}` }, { sinceSeq: 0 }),
-  );
+  const res = await service.fetch(`/v1/workspaces/${workspaceId}/sync/rpc/pull`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${sessionToken}`,
+      "Content-Type": "application/json",
+      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+    },
+    body: JSON.stringify({
+      json: { sinceSeq: 0 },
+    }),
+  });
   expect(res.status).toBe(200);
   const parsed = (await res.json()) as {
     json?: {

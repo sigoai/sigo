@@ -6,7 +6,6 @@ import { z } from "zod";
 
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
-import { initialWorkspaceSyncRequest } from "../../apps/server/test/workspace-sync-request.ts";
 import {
   CREATE_DOCUMENT_MUTATION,
   createDocumentId,
@@ -16,6 +15,8 @@ import {
 import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import {
   workspaceSchema,
+  WORKSPACE_SYNC_CONTRACT_HEADER,
+  WORKSPACE_SYNC_CONTRACT_VERSION,
   workspaceSyncRpcBasePath,
 } from "../../contexts/workspaces/src/contract.ts";
 import { desktopLaunchEnvironment } from "../dev/src/desktop-launch.ts";
@@ -48,13 +49,15 @@ async function serviceMutate(
   type: string,
   payload: Record<string, unknown>,
 ) {
-  const res = await service.fetch(
-    `${workspaceSyncRpcBasePath(workspaceId)}/mutate`,
-    initialWorkspaceSyncRequest(
-      { Authorization: `Bearer ${token}` },
-      { mutationId: crypto.randomUUID(), type, payload },
-    ),
-  );
+  const res = await service.fetch(`${workspaceSyncRpcBasePath(workspaceId)}/mutate`, {
+    method: "POST",
+    headers: {
+      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ json: { mutationId: crypto.randomUUID(), type, payload } }),
+  });
   expect(res.status, `mutate ${type}`).toBe(200);
   return z.object({ json: z.object({ result: z.unknown() }) }).parse(await res.json()).json.result;
 }

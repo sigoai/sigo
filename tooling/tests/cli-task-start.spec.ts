@@ -7,13 +7,16 @@ import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { created } from "../../apps/server/test/personal-access-tokens.ts";
-import { initialWorkspaceSyncRequest } from "../../apps/server/test/workspace-sync-request.ts";
 import { addWorkspaceMember, seedWorkspaces } from "../../apps/server/test/workspaces.ts";
 import {
   listTaskEventsResultSchema,
   taskContextSchema,
 } from "../../contexts/tasks/src/contract.ts";
-import { workspaceSyncRpcBasePath } from "../../contexts/workspaces/src/contract.ts";
+import {
+  WORKSPACE_SYNC_CONTRACT_HEADER,
+  WORKSPACE_SYNC_CONTRACT_VERSION,
+  workspaceSyncRpcBasePath,
+} from "../../contexts/workspaces/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
 import { cleanUp, coreRpc, startCore } from "./core-fixture.ts";
 import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
@@ -141,13 +144,17 @@ async function setup() {
       target = workspace,
       actor = owner,
     ) => {
-      const response = await service.fetch(
-        `${workspaceSyncRpcBasePath(target)}/${operation}`,
-        initialWorkspaceSyncRequest(
-          { Authorization: `Bearer ${actor.sessionToken}` },
-          { type, payload, ...(operation === "mutate" && { mutationId: randomUUID() }) },
-        ),
-      );
+      const response = await service.fetch(`${workspaceSyncRpcBasePath(target)}/${operation}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${actor.sessionToken}`,
+          "Content-Type": "application/json",
+          [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+        },
+        body: JSON.stringify({
+          json: { type, payload, ...(operation === "mutate" && { mutationId: randomUUID() }) },
+        }),
+      });
       expect(response.status).toBe(200);
       return z.object({ json: z.object({ result: z.unknown() }) }).parse(await response.json()).json
         .result;

@@ -186,10 +186,20 @@ export function usePushResponses(
     const workspacePush = decodeWorkspacePush(data);
     if (workspacePush) {
       store.setState({ failed: false });
-      open({ service: workspacePush.service, workspace: workspacePush.payload });
-      clearLastNotificationResponse();
-      store.setState({ response: undefined });
-      return;
+      void Promise.resolve(
+        open({ service: workspacePush.service, workspace: workspacePush.payload }),
+      )
+        .catch(() => {
+          if (stillCurrent()) store.setState({ failed: true });
+        })
+        .finally(() => {
+          if (!stillCurrent()) return;
+          clearLastNotificationResponse();
+          store.setState({ response: undefined });
+        });
+      return () => {
+        current = false;
+      };
     }
     // Local action-result notifications or actions requiring in-app confirmation open the Quick reply view.
     const toQuickReply =

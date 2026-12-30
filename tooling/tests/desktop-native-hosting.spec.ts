@@ -8,7 +8,6 @@ import { z } from "zod";
 
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
-import { initialWorkspaceSyncRequest } from "../../apps/server/test/workspace-sync-request.ts";
 import {
   CREATE_TASK_MUTATION,
   DELETE_TASK_MUTATION,
@@ -21,6 +20,8 @@ import {
   UPDATE_PROJECT_MUTATION,
   workspaceSchema,
   workspaceSyncRpcBasePath,
+  WORKSPACE_SYNC_CONTRACT_HEADER,
+  WORKSPACE_SYNC_CONTRACT_VERSION,
   WORKSPACE_SYNC_PROTOCOL,
 } from "../../contexts/workspaces/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
@@ -74,17 +75,21 @@ async function serviceMutate(
   type: string,
   payload: Record<string, unknown>,
 ) {
-  const res = await service.fetch(
-    `${workspaceSyncRpcBasePath(workspaceId)}/mutate`,
-    initialWorkspaceSyncRequest(
-      { Authorization: `Bearer ${token}` },
-      {
+  const res = await service.fetch(`${workspaceSyncRpcBasePath(workspaceId)}/mutate`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+    },
+    body: JSON.stringify({
+      json: {
         mutationId: crypto.randomUUID(),
         type,
         payload,
       },
-    ),
-  );
+    }),
+  });
   expect(res.status, `mutate ${type}`).toBe(200);
   return z.object({ json: z.object({ result: z.unknown() }) }).parse(await res.json()).json.result;
 }
@@ -96,10 +101,17 @@ async function serviceQuery(
   type: string,
   payload: Record<string, unknown>,
 ) {
-  const res = await service.fetch(
-    `${workspaceSyncRpcBasePath(workspaceId)}/query`,
-    initialWorkspaceSyncRequest({ Authorization: `Bearer ${token}` }, { type, payload }),
-  );
+  const res = await service.fetch(`${workspaceSyncRpcBasePath(workspaceId)}/query`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+    },
+    body: JSON.stringify({
+      json: { type, payload },
+    }),
+  });
   expect(res.status, `query ${type}`).toBe(200);
   return z.object({ json: z.object({ result: z.unknown() }) }).parse(await res.json()).json.result;
 }
@@ -616,7 +628,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
             });
 
             const syncRes = await openWs(
-              wsBase + "/v1/workspaces/" + encodeURIComponent(wsId) + "/sync?recoveryGeneration=1",
+              wsBase + "/v1/workspaces/" + encodeURIComponent(wsId) + "/sync",
               [${JSON.stringify(WORKSPACE_SYNC_PROTOCOL)}, token],
               false,
             );
@@ -854,10 +866,15 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
       .toBe(true);
 
     // Verify reordered sub-tasks persisted in server snapshot in exact order (`Confirm receipt` before `Check fees`).
-    const snapshotRes = await service.fetch(
-      `${workspaceSyncRpcBasePath(workspace.id)}/pull`,
-      initialWorkspaceSyncRequest({ Authorization: `Bearer ${jwt.token}` }, { sinceSeq: 0 }),
-    );
+    const snapshotRes = await service.fetch(`${workspaceSyncRpcBasePath(workspace.id)}/pull`, {
+      method: "POST",
+      headers: {
+        [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+        Authorization: `Bearer ${jwt.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ json: { sinceSeq: 0 } }),
+    });
     expect(snapshotRes.status).toBe(200);
     const pulled = z
       .object({
