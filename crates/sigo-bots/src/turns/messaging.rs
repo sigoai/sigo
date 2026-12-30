@@ -12,9 +12,8 @@ pub(super) enum MessageTarget<'a> {
     /// creates the conversation unless it did so earlier.
     NewSide(&'a str),
     Routine(&'a sigo_routines::RoutineTurn),
-    Direct {
-        quote: Option<&'a str>,
-    },
+    /// The Main conversation, for a caller that does not know its ID.
+    Main,
     Outside(&'a ConversationId, &'a OutsideMessage<'a>),
 }
 
@@ -43,6 +42,7 @@ impl TurnEngine {
             turn.bot_id.clone(),
             turn.operation_id.clone(),
             &turn.instructions,
+            None,
             super::MessageSource::TrustedDevice,
             MessageTarget::Routine(&turn),
         )
@@ -51,11 +51,14 @@ impl TurnEngine {
         .map_err(IntoDomainError::into_domain_error)
     }
 
+    /// `quote` is what the message passes on of somebody else's words. The model reads it as
+    /// untrusted content, in whichever conversation the message is for.
     pub(super) async fn submit_message(
         &self,
         bot_id: BotId,
         op_id: OperationId,
         text: &str,
+        quote: Option<&str>,
         source: super::MessageSource,
         target: MessageTarget<'_>,
     ) -> Result<SentMessage, TurnCommandError> {
@@ -64,10 +67,10 @@ impl TurnEngine {
         };
         let mut routine = None;
         let mut opens_side = false;
-        let (conversation, quote, outside) = match target {
+        let (conversation, outside) = match target {
             MessageTarget::Routine(turn) => {
                 routine = Some(turn);
-                (turn.conversation_id.clone(), None, None)
+                (turn.conversation_id.clone(), None)
             }
             MessageTarget::NewSide(id) => {
                 opens_side = true;
@@ -80,7 +83,7 @@ impl TurnEngine {
                     Some(earlier) => earlier,
                     None => named,
                 };
-                (id, None, None)
+                (id, None)
             }
             MessageTarget::Owner(id) if id != bot.owner_conversation_id.as_str() => {
                 let id = id
@@ -95,11 +98,12 @@ impl TurnEngine {
                 {
                     return Err(TurnCommandError::WrongConversation);
                 }
-                (id, None, None)
+                (id, None)
             }
-            MessageTarget::Owner(_) => (bot.owner_conversation_id.clone(), None, None),
-            MessageTarget::Direct { quote } => (bot.owner_conversation_id.clone(), quote, None),
-            MessageTarget::Outside(id, message) => (id.clone(), None, Some(message)),
+            MessageTarget::Owner(_) | MessageTarget::Main => {
+                (bot.owner_conversation_id.clone(), None)
+            }
+            MessageTarget::Outside(id, message) => (id.clone(), Some(message)),
         };
         // Idempotent replay before model-readiness check.
         if let Some(outcome) = self

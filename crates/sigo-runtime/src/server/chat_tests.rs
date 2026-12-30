@@ -13,6 +13,7 @@ mod lark_topics;
 mod notices;
 mod routines;
 mod slots;
+mod topics;
 
 use super::{
     Arc, MuxSession, PathBuf, RuntimeHostConfig, RuntimeHostError, RuntimeLifecycle,

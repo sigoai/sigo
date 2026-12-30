@@ -225,10 +225,7 @@ impl Context {
             .ok_or(Error::Missing)?;
         let quoted = self.quoted_part(connection, &owner, words).await?;
         let answers_a_notice = quoted.is_none();
-        // Bots takes forwarded words in Main only, as words that are not the owner's own. Until it
-        // takes them in another conversation they stay there, also from a topic (removed by
-        // SIGO-1483: Lark marks no message as forwarded).
-        let topic = words.topic.as_ref().filter(|_| !words.forwarded);
+        let topic = words.topic.as_ref();
         let mut targets = Vec::with_capacity(3);
         targets.extend(quoted.map(Target::Known));
         match topic {
@@ -270,13 +267,11 @@ impl Context {
             let source = match target {
                 Target::Known(id) => DirectSource::Conversation(id),
                 Target::Opens(id) => DirectSource::Opens(id),
-                Target::Main if words.forwarded => DirectSource::Forwarded,
-                Target::Main => DirectSource::Owner,
+                Target::Main => DirectSource::Main,
             };
-            let (bot, app) = (&connection.bot, connection.app);
-            let sent = self
-                .host
-                .send(bot, app, operation.clone(), &words.text, source);
+            let (bot, app, said) = (&connection.bot, connection.app, &words.text);
+            let (operation, forwarded) = (operation.clone(), words.forwarded);
+            let sent = self.host.send(bot, app, operation, said, forwarded, source);
             match sent.await {
                 Ok(turn) => {
                     #[cfg(feature = "test-support")]
