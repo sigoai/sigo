@@ -20,7 +20,11 @@ import {
   type UpdateTaskInput,
 } from "../contract.ts";
 import { applyTaskLabelDiff, type TaskLabelWriteOptions } from "./task-label-assignments.ts";
-import { resolveTaskStatusForTaskWrite, taskStatusMoveNotice } from "./task-status-resolution.ts";
+import {
+  resolveTaskStatusForTaskWrite,
+  taskStatusLookup,
+  taskStatusMoveNotice,
+} from "./task-status-resolution.ts";
 import { recordTaskFieldWrite } from "./task-status-writes.ts";
 import {
   assertActiveProject,
@@ -56,6 +60,28 @@ export function applyTaskUpdate(
   input: UpdateTaskInput,
   options?: TaskUpdateWriteOptions,
 ): TaskRow {
+  ensureStatusesPresent(ctx.tx, ctx.now);
+  return writeTask(ctx, input, options);
+}
+
+type TaskUpdater = (input: UpdateTaskInput, options?: TaskUpdateWriteOptions) => TaskRow;
+
+/** A batch changes Tasks, never the status definitions or their roles. */
+export function createBatchUpdater(ctx: WorkspaceMutationContext): TaskUpdater {
+  ensureStatusesPresent(ctx.tx, ctx.now);
+  let statuses: ReturnType<typeof taskStatusLookup> | undefined;
+  return (input, options) => {
+    if (input.statusId !== undefined) statuses ??= taskStatusLookup(ctx);
+    return writeTask(ctx, input, options, statuses);
+  };
+}
+
+function writeTask(
+  ctx: WorkspaceMutationContext,
+  input: UpdateTaskInput,
+  options?: TaskUpdateWriteOptions,
+  statuses?: ReturnType<typeof taskStatusLookup>,
+): TaskRow {
   const hasField =
     options?.work !== undefined ||
     options?.batch !== undefined ||
@@ -75,7 +101,6 @@ export function applyTaskUpdate(
     );
   }
 
-  ensureStatusesPresent(ctx.tx, ctx.now);
   const existing = readStoredTask(ctx.tx, input.id);
   if (!existing) {
     throw new WorkspaceStoreError("NOT_FOUND", "Task not found.");
@@ -111,7 +136,9 @@ export function applyTaskUpdate(
   let nextStatusRow: TaskStatusRow | null = null;
   let resolvedStatusWrite: ReturnType<typeof resolveTaskStatusForTaskWrite>;
   if (input.statusId !== undefined) {
-    resolvedStatusWrite = resolveTaskStatusForTaskWrite(ctx, input.statusId);
+    resolvedStatusWrite = statuses
+      ? statuses.resolve(input.statusId)
+      : resolveTaskStatusForTaskWrite(ctx, input.statusId);
     if (!resolvedStatusWrite) {
       throw new WorkspaceStoreError("INVALID_MUTATION", `Unknown Task status: ${input.statusId}`);
     }
@@ -256,7 +283,11 @@ export function applyTaskUpdate(
   if (nextProjectId !== previousProjectId)
     recordTaskFieldWrite(ctx, existing.id, "projectId", previousProjectId);
 
-  const previousCategory = nextStatusRow && readStatusById(ctx.tx, existing.status_id)?.category;
+  const previousCategory =
+    nextStatusRow &&
+    (statuses
+      ? statuses.category(existing.status_id)
+      : readStatusById(ctx.tx, existing.status_id)?.category);
   for (const ev of events) {
     const eventId = recordTaskEvent(ctx, {
       taskId: existing.id,

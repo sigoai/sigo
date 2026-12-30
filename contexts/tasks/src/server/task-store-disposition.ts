@@ -17,7 +17,7 @@ import { handleCreateTaskLabel } from "./task-label-store.ts";
 import { resolveTaskStatusForTaskWrite } from "./task-status-resolution.ts";
 import { readOwnedStatusWrite } from "./task-status-writes.ts";
 import { applyUndoableTaskBatch } from "./task-store-bulk.ts";
-import { applyTaskUpdate } from "./task-store-mutations.ts";
+import { createBatchUpdater } from "./task-store-mutations.ts";
 import { readStatusById, readStoredTask } from "./task-store-schema.ts";
 
 const descendantIdSchema = z.object({ id: z.string() });
@@ -118,8 +118,9 @@ export function handleUpdateManyTasks(
       : undefined;
   const skippedLabels: SkippedTaskLabel[] = [];
   const statusMoves: TaskStatusMoveNotice[] = [];
+  const update = createBatchUpdater(ctx);
   const tasks = input.ids.map((id) =>
-    applyTaskUpdate(ctx, { ...input.patch, id }, { batch: labelPlan, skippedLabels, statusMoves }),
+    update({ ...input.patch, id }, { batch: labelPlan, skippedLabels, statusMoves }),
   );
   return {
     tasks,
@@ -158,9 +159,9 @@ function applyUndoableLabelBatch(
   const plan = readBatchLabelPlan(ctx, edits);
   const skippedLabels: SkippedTaskLabel[] = [];
   const labelChanges: NonNullable<TaskBatchUpdateResult["labelChanges"]> = [];
+  const update = createBatchUpdater(ctx);
   const tasks = input.ids.map((id) =>
-    applyTaskUpdate(
-      ctx,
+    update(
       { id, labelOperationId: operation.data },
       {
         batch: plan,
@@ -191,6 +192,7 @@ export function handleUndoTaskDisposition(
     throw new WorkspaceStoreError("INVALID_MUTATION", "Each Task can appear only once.");
   }
   const statusMoves: TaskStatusMoveNotice[] = [];
+  const update = createBatchUpdater(ctx);
   const patches = targets.map(({ id, operationId }) => {
     const task = readStoredTask(ctx.tx, id);
     const statusId = readOwnedStatusWrite(ctx, id, operationId);
@@ -203,7 +205,7 @@ export function handleUndoTaskDisposition(
     return { id, statusId };
   });
   return {
-    tasks: patches.map((patch) => applyTaskUpdate(ctx, patch, { statusMoves })),
+    tasks: patches.map((patch) => update(patch, { statusMoves })),
     ...(statusMoves.length && { statusMoves }),
   };
 }

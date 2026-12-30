@@ -298,9 +298,12 @@ it("counts archived labels against the Workspace restore limit", async () => {
   try {
     await f.createLabel("triage", "Triage");
     await f.mutate("taskLabels.delete", { id: "triage" });
-    for (let index = 0; index < 500; index += 1) {
-      await f.createLabel(`label-${index}`, `Label ${index}`);
-    }
+    // Set up the limit directly. Creating one label at a time scans every existing label.
+    f.store
+      .run(`WITH RECURSIVE labels(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM labels WHERE n < 499)
+      INSERT INTO task_labels (id, name, name_key, color, created_by, updated_by, created_at, updated_at)
+      SELECT 'label-' || n, 'Label ' || n, 'label ' || n, color, created_by, updated_by, created_at, updated_at
+      FROM labels CROSS JOIN task_labels WHERE id = 'triage'`);
     await f.mutate("taskLabels.archive", { id: "label-0" });
     await expect(f.mutate("taskLabels.restore", { id: "triage" })).rejects.toThrow(
       "This Workspace has 500 labels, the most it can have.",
