@@ -7234,24 +7234,14 @@
       "board": "DeskBotNew",
       "state": {
         "platform": "desktop",
-        "state": "models|noModel"
+        "state": "models|noModel|thinking|chosen|key"
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/bots/new-bot-model-row.tsx#NewBotModelRow"
+        "component": "apps/web/src/features/bots/new-bot-model-row.tsx#NewBotModelRows"
       },
       "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "models"
-          },
-          "what": "The choice opens as an inline row of the three coding plans with their readiness; the board draws one menu.",
-          "reason": "The inline choice reuses the dialog's existing chip row.",
-          "ticket": "SIGO-638"
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "DeskBotNew",
@@ -7389,6 +7379,31 @@
       ]
     },
     {
+      "board": "IOSBotNew",
+      "state": {
+        "platform": "ios",
+        "state": "ready|places|models|thinking|chosen|key|cloud|noModel"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/new-bot-form.tsx#NewBotForm"
+      },
+      "fixture": "mobile-gallery:NewBotForm",
+      "status": "partial"
+    },
+    {
+      "board": "IOSBotNew",
+      "state": {
+        "platform": "android",
+        "state": "ready|places|models|thinking|chosen|key|cloud|noModel"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/new-bot-form.tsx#NewBotForm"
+      },
+      "status": "not-started"
+    },
+    {
       "board": "IOSTasks",
       "state": {
         "platform": "ios"
@@ -7464,7 +7479,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "model|modelProblem"
+        "state": "model|modelPlan|modelThinking|modelProblem"
       },
       "platform": "ios",
       "target": {
@@ -18446,7 +18461,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "android",
-        "state": "model|modelProblem"
+        "state": "model|modelPlan|modelThinking|modelProblem"
       },
       "platform": "android",
       "target": {

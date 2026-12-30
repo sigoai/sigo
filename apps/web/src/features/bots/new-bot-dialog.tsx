@@ -14,8 +14,13 @@ import {
   resolveNewBotRuntimeChoice,
   type NewBotRuntimeChoice,
 } from "@sigo/cloud-environments/headless";
-import { autoPickedCodingPlan, type CodingCliChoice } from "@sigo/model-access/contract";
-import { defaultAgentOptionId } from "@sigo/model-access/headless";
+import {
+  autoPickedCodingPlan,
+  codingPlanTarget,
+  type CodingCliChoice,
+  type ModelSlotTarget,
+} from "@sigo/model-access/contract";
+import { chosenModel, defaultAgentOptionId, newBotModelGroups } from "@sigo/model-access/headless";
 import { useNavigate } from "@tanstack/react-router";
 import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
 
@@ -39,7 +44,7 @@ import { settingsLink } from "../settings/settings-links.ts";
 import { BotSettingsChoice } from "./bot-settings-section.tsx";
 import { useCreateBotMutation } from "./bots-api.ts";
 import { useModelAccessMutations, useModelAccessOverview } from "./model-access-api.ts";
-import { NewBotModelRow, newBotModelChoices } from "./new-bot-model-row.tsx";
+import { NewBotModelRows } from "./new-bot-model-row.tsx";
 import { NewBotRow } from "./new-bot-row.tsx";
 
 export function toBotAgentDriver(choice: CodingCliChoice): BotAgentDriver {
@@ -61,8 +66,8 @@ export interface NewBotDialogViewProps {
   };
   readonly computer: { readonly name: string; readonly online: boolean };
   readonly runtimeChoice: NewBotRuntimeChoice;
-  /** `Model`, for a computer whose plans and keys are known. */
-  readonly modelRow?: ReactNode | undefined;
+  /** `Model` and `Thinking`, for a computer whose plans and keys are known. */
+  readonly modelRows?: ReactNode | undefined;
   /** How the sentence below the rows names the model; undefined while nothing is chosen. */
   readonly modelMeans?: string | undefined;
   readonly submit: {
@@ -78,11 +83,11 @@ export interface NewBotDialogViewProps {
 }
 
 /**
- * New Bot (DeskBotNew board, decisions 0052 and 0225): a name to type, and two rows that are already answered. One
+ * New Bot (DeskBotNew board, decisions 0052, 0225 and 0245): a name to type, and rows that are already answered. One
  * sentence says what they mean.
  */
 export function NewBotDialogView(props: NewBotDialogViewProps) {
-  const { open, onOpenChange, draft, computer, runtimeChoice, modelRow, submit, onSeePlans } =
+  const { open, onOpenChange, draft, computer, runtimeChoice, modelRows, submit, onSeePlans } =
     props;
   const nameId = useId();
   const disabledReason = resolveNewBotCreateDisabledReason({
@@ -183,7 +188,7 @@ export function NewBotDialogView(props: NewBotDialogViewProps) {
               </>
             )}
           </NewBotRow>
-          {modelRow}
+          {modelRows}
         </div>
         <p data-slot="new-bot-means" className="m-0 mt-2 text-label text-fg-subtle">
           {newBotMeans({
@@ -191,7 +196,7 @@ export function NewBotDialogView(props: NewBotDialogViewProps) {
             runtime: draft.runtime,
             computer,
             choice: runtimeChoice,
-            ...(modelRow !== undefined && { model: { means: props.modelMeans } }),
+            ...(modelRows !== undefined && { model: { means: props.modelMeans } }),
           })}
         </p>
         {submit.problem !== undefined && (
@@ -258,8 +263,6 @@ export function NewBotDialog({
   const recommendedChoice = defaultAgentOptionId(detectedClis);
   // Host daemon gives a new Bot the first Ready coding plan on its computer (ADR-0057).
   const autoPicked = autoPickedCodingPlan(modelOverview.data?.codingPlans ?? []);
-  const autoValue = autoPicked && `plan:${autoPicked.codingPlan}`;
-  const modelChoices = newBotModelChoices(modelOverview.data);
   const navigate = useNavigate();
   const modelAccess = useModelAccessMutations(environmentId);
 
@@ -272,7 +275,7 @@ export function NewBotDialog({
   const [name, setName] = useState(DEFAULT_NEW_BOT_NAME);
   const [avatar, setAvatar] = useState<BotAvatar>(DEFAULT_NEW_BOT_AVATAR);
   const [selectedRuntime, setSelectedRuntime] = useState<BotRuntimeTarget | null>(null);
-  const [chosenModel, setChosenModel] = useState<string>();
+  const [chosenBrain, setChosenBrain] = useState<ModelSlotTarget>();
   const [problem, setProblem] = useState<string>();
   const [wasOpen, setWasOpen] = useState(open);
 
@@ -282,7 +285,7 @@ export function NewBotDialog({
       setName(DEFAULT_NEW_BOT_NAME);
       setAvatar(DEFAULT_NEW_BOT_AVATAR);
       setSelectedRuntime(null);
-      setChosenModel(undefined);
+      setChosenBrain(undefined);
       setProblem(undefined);
     }
   }
@@ -290,7 +293,8 @@ export function NewBotDialog({
   const runtime: BotRuntimeTarget = selectedRuntime ?? runtimeChoice.defaultRuntime;
   const createBot = useCreateBotMutation(environmentId);
   const submitting = createBot.isPending || provisionCloud.isPending;
-  const model = modelChoices.find(({ value }) => value === (chosenModel ?? autoValue));
+  const brain = chosenBrain ?? (autoPicked && codingPlanTarget(autoPicked.codingPlan));
+  const model = chosenModel(newBotModelGroups(modelOverview.data, brain));
 
   async function submit() {
     const disabledReason = resolveNewBotCreateDisabledReason({
@@ -332,10 +336,10 @@ export function NewBotDialog({
       },
       {
         onSuccess(created) {
-          if (runtime === "local" && model && model.value !== autoValue) {
+          if (runtime === "local" && model && chosenBrain) {
             // `onCreated` may unmount this dialog, which would drop `mutate` callbacks.
             modelAccess.updateSlots
-              .mutateAsync({ botId: created.bot.id, brain: model.target })
+              .mutateAsync({ botId: created.bot.id, brain: chosenBrain })
               .catch(() => toast.error("Could not change the Bot model."));
           }
           onCreated(created.bot);
@@ -373,13 +377,13 @@ export function NewBotDialog({
         void navigate(settingsLink("plan"));
       }}
       modelMeans={model?.means}
-      modelRow={
+      modelRows={
         runtime === "local" ? (
-          <NewBotModelRow
+          <NewBotModelRows
             environmentId={environmentId}
-            choices={modelChoices}
-            chosen={model}
-            onChoose={setChosenModel}
+            overview={modelOverview.data}
+            brain={brain}
+            onChange={setChosenBrain}
           />
         ) : undefined
       }

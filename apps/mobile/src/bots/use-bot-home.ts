@@ -9,6 +9,7 @@ export type BotHomePage =
   | "task"
   | "settings"
   | "model"
+  | "thinking"
   | "asks"
   | "limits"
   | "chatApps"
@@ -27,6 +28,7 @@ export const BOT_HOME_TITLES: Readonly<Record<BotHomePage, string>> = {
   task: "Task",
   settings: "Settings",
   model: "Model",
+  thinking: "Thinking",
   asks: ANSWERING_TITLE,
   limits: "What Sigo makes sure of",
   chatApps: "Chat apps",
@@ -39,10 +41,11 @@ export const BOT_HOME_TITLES: Readonly<Record<BotHomePage, string>> = {
 
 /** The page that a page was opened from. `Tasks` and `Settings` have none. */
 export const BOT_HOME_PARENTS: Readonly<
-  Partial<Record<BotHomePage, "tasks" | "settings" | "asks" | "knowledge">>
+  Partial<Record<BotHomePage, "tasks" | "settings" | "model" | "asks" | "knowledge">>
 > = {
   task: "tasks",
   model: "settings",
+  thinking: "model",
   asks: "settings",
   limits: "asks",
   chatApps: "settings",

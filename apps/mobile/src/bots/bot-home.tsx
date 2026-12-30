@@ -181,6 +181,7 @@ function HomePage({
         <HomeText>Computer offline</HomeText>
       );
     case "model":
+    case "thinking":
       return (
         <BotModelSection
           service={place.service}
@@ -189,6 +190,8 @@ function HomePage({
           botName={bot.name}
           computerLabel={botComputerName(bot.runtime)}
           modelReadiness={modelReadiness}
+          thinkingOnly={view.page === "thinking"}
+          onOpenThinking={() => home.show({ page: "thinking" })}
           onOpenTerminal={props.onOpenTerminal}
         />
       );

@@ -7,12 +7,15 @@ import {
 } from "@sigo/bots/headless";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import { useProvisionCloudEnvironment } from "@sigo/cloud-environments/headless";
+import { updateModelSlots } from "@sigo/model-access/client";
+import type { ModelSlotTarget } from "@sigo/model-access/contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useEffect } from "react";
 
 import type { AccountComputer } from "../inbox/account-inbox-feed.ts";
 import { accountBotsStore } from "./account-bots-store.ts";
+import { alertModelNotSwitched } from "./alert-model-not-switched.ts";
 import { botComputerOnline, useMobileCloudUsage } from "./bot-computer.ts";
 import type { AccountBotEntry } from "./bot-rows.ts";
 import { mobileCloudOptions } from "./cloud-snapshots.ts";
@@ -28,6 +31,8 @@ export interface AccountBotsSnapshot {
   readonly createBotOnEnvironment: (
     environmentId: string,
     request: CreateBotRequest,
+    /** The model that was chosen for it; without one the computer picks. */
+    brain?: ModelSlotTarget,
   ) => Promise<BotSummary>;
 }
 
@@ -108,12 +113,14 @@ export function useAccountBots(
       const created = await provision.mutateAsync({ name: "Cloud computer" });
       return created.environmentId;
     },
-    async createBotOnEnvironment(environmentId, request) {
-      const created = await createBotOnEnvironment(
-        queryClient,
-        mobileBotTarget(service, environmentId),
-        request,
-      );
+    async createBotOnEnvironment(environmentId, request, brain) {
+      const target = mobileBotTarget(service, environmentId);
+      const created = await createBotOnEnvironment(queryClient, target, request);
+      // The Bot is there already, so a model that did not arrive is said and never undoes it.
+      if (brain)
+        await updateModelSlots(target.rpc, { botId: created.bot.id, brain }).catch(
+          alertModelNotSwitched,
+        );
       return created.bot;
     },
   };

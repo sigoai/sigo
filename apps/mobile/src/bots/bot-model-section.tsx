@@ -1,15 +1,17 @@
 import type { BotModelReadiness } from "@sigo/bots/contract";
 import {
   CODING_PLAN_SETUP,
-  codingPlanTarget,
   type ByokProviderId,
   type CliSubscriptionKind,
   type ModelCredentialSummary,
+  type ModelSlotTarget,
 } from "@sigo/model-access/contract";
 import {
-  credentialTarget,
+  chooseModel,
   modelAccessOverviewQueryOptions,
+  thinkingLevels,
   useModelAccessMutations,
+  withEffort,
 } from "@sigo/model-access/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useQuery } from "@tanstack/react-query";
@@ -19,8 +21,10 @@ import { Alert, View } from "react-native";
 import { relayConnectionFor } from "../environment/relay.ts";
 import { Button, useSheet } from "../ui/index.ts";
 import { AddProviderSheet } from "./add-provider/index.ts";
+import { alertModelNotSwitched } from "./alert-model-not-switched.ts";
 import { HomeText } from "./bot-home-parts.tsx";
 import { BotModelSectionSurface } from "./bot-model-section-surface.tsx";
+import { ThinkingList } from "./model-lists.tsx";
 import { useDiscoveryRefreshOnMount, useRefetchOnReadinessPush } from "./use-discovery-refresh.ts";
 
 export {
@@ -28,13 +32,9 @@ export {
   type BotModelSectionSurfaceProps,
 } from "./bot-model-section-surface.tsx";
 
-function alertModelNotSwitched() {
-  Alert.alert("Could not change the model", "Check the connection to this Bot and try again.");
-}
-
 /**
- * The page `Model` of a Bot (IOSBotChat `model`, ADR-0057, ADR-0070, decisions 0132 and 0225). Opening it looks again
- * for the agents of the computer.
+ * The page `Model` of a Bot (IOSBotChat `model`, ADR-0057, ADR-0070, decisions 0132, 0225 and 0245), and `Thinking`
+ * behind its first row. Opening either looks again for the agents of the computer.
  */
 export function BotModelSection({
   service,
@@ -43,6 +43,8 @@ export function BotModelSection({
   botName,
   computerLabel,
   modelReadiness,
+  thinkingOnly = false,
+  onOpenThinking,
   onOpenTerminal,
 }: {
   readonly service: URL;
@@ -51,6 +53,9 @@ export function BotModelSection({
   readonly botName?: string | undefined;
   readonly computerLabel: string;
   readonly modelReadiness?: BotModelReadiness | undefined;
+  /** Shows the levels in place of the models. */
+  readonly thinkingOnly?: boolean | undefined;
+  readonly onOpenThinking: () => void;
   /** Shows a terminal of this computer in the terminal view, as Bot cards do. */
   readonly onOpenTerminal: (reference: TerminalReference, title?: string) => void;
 }) {
@@ -92,19 +97,21 @@ export function BotModelSection({
     );
   }
 
-  function selectCodingPlan(codingPlan: CliSubscriptionKind) {
-    updateSlots.mutate(
-      { botId, brain: codingPlanTarget(codingPlan) },
-      { onError: alertModelNotSwitched },
-    );
-  }
+  const brain = overview.botModel?.brain;
+  const change = (next: ModelSlotTarget) =>
+    updateSlots.mutate({ botId, brain: next }, { onError: alertModelNotSwitched });
 
-  function selectCredential(credential: ModelCredentialSummary, modelId?: string) {
-    const target = credentialTarget(credential, overview?.botModels, overview?.botModel?.brain);
-    if (!target) return openAddProvider();
-    updateSlots.mutate(
-      { botId, brain: { ...target, ...(modelId !== undefined && { modelId }) } },
-      { onError: alertModelNotSwitched },
+  if (thinkingOnly) {
+    const thinking = thinkingLevels(overview, brain);
+    return brain && thinking ? (
+      <ThinkingList
+        thinking={thinking}
+        onSelect={(effort) => {
+          if (effort !== thinking.value) change(withEffort(brain, effort));
+        }}
+      />
+    ) : (
+      <HomeText>This model has no levels to choose.</HomeText>
     );
   }
 
@@ -129,9 +136,9 @@ export function BotModelSection({
         computerLabel={computerLabel}
         readiness={modelReadiness ?? overview.readiness}
         signingIn={signIn.pending}
-        onSelectCodingPlan={selectCodingPlan}
+        onSelectModel={(entry) => change(chooseModel(overview, brain, entry))}
+        onOpenThinking={onOpenThinking}
         onSignInCodingPlan={(codingPlan) => signIn.start(codingPlan)}
-        onSelectCredential={selectCredential}
         onReplaceCredential={openReplaceCredential}
         onAddProvider={openAddProvider}
       />

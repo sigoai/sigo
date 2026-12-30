@@ -8,6 +8,7 @@ import type { GalleryEntry } from "../gallery-types.ts";
 import {
   ANTHROPIC_OK_CREDENTIAL,
   ANTHROPIC_REJECTED_CREDENTIAL,
+  CODEX_CHOICES,
   DEFAULT_PLANS,
   codingPlan,
 } from "./feature-bots-fixtures.ts";
@@ -19,9 +20,9 @@ function renderBotModelState(overview: ModelAccessOverviewResponse) {
         overview={overview}
         computerLabel="the cloud computer"
         readiness={overview.readiness}
-        onSelectCodingPlan={noop}
+        onSelectModel={noop}
+        onOpenThinking={noop}
         onSignInCodingPlan={noop}
-        onSelectCredential={noop}
         onReplaceCredential={noop}
         onAddProvider={noop}
       />
@@ -76,7 +77,7 @@ function botOverview(
     const brain = {
       mode: "subscription_cli" as const,
       provider: "codex-app-server" as const,
-      modelId: "codex-default",
+      modelId: "default",
       cliKind: "codex" as const,
     };
     return {
@@ -106,6 +107,7 @@ function botOverview(
       credentials: [ANTHROPIC_OK_CREDENTIAL],
       detectedClis: [],
       codingPlans: DEFAULT_PLANS,
+      codingPlanChoices: [CODEX_CHOICES],
       botModel: {
         botId: "bot_iris",
         brain,
@@ -133,6 +135,7 @@ function botOverview(
       credentials: [ANTHROPIC_REJECTED_CREDENTIAL],
       detectedClis: [],
       codingPlans: DEFAULT_PLANS,
+      codingPlanChoices: [CODEX_CHOICES],
       botModel: {
         botId: "bot_iris",
         brain,
@@ -151,7 +154,7 @@ function botOverview(
   const defaultBrain = {
     mode: "subscription_cli" as const,
     provider: "codex-app-server" as const,
-    modelId: "codex-default",
+    modelId: "default",
     cliKind: "codex" as const,
   };
   return {
@@ -159,6 +162,7 @@ function botOverview(
     credentials: [ANTHROPIC_OK_CREDENTIAL],
     detectedClis: [],
     codingPlans: DEFAULT_PLANS,
+    codingPlanChoices: [CODEX_CHOICES],
     botModel: {
       botId: "bot_iris",
       brain: defaultBrain,

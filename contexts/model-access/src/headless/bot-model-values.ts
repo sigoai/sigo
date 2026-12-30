@@ -8,7 +8,7 @@ import {
   type CodingPlanReadiness,
   type ModelCredentialSummary,
   type ModelSlotTarget,
-} from "@sigo/model-access/contract";
+} from "../contract.ts";
 
 /** What the Model or Thinking row of Bot settings shows and offers (decision 0137). */
 export interface ModelValueRow {
@@ -35,8 +35,15 @@ function valueRow(value: string, choices: readonly CodingPlanChoice[]): ModelVal
 /** The thinking levels a coding plan model offers: its own, else the plan's. */
 function effortsOf(choices: CodingPlanChoices | undefined, modelId: string) {
   return (
-    choices?.models.find((model) => model.value === modelId)?.efforts ?? choices?.efforts ?? []
-  );
+    choices?.models.find((model) => model.value === modelId)?.efforts ??
+    choices?.efforts ??
+    []
+  ).map(({ value, name, description }) => ({ value, name: levelName(name), description }));
+}
+
+/** Codex names its levels by their ids; Claude Code already says `Extra high`. */
+function levelName(name: string): string {
+  return name === "xhigh" ? "Extra high" : name.charAt(0).toUpperCase() + name.slice(1);
 }
 
 /**
