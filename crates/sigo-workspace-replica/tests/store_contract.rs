@@ -1019,6 +1019,11 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
         conn.execute_batch(
             "DELETE FROM replica_entities WHERE collection = 'project_events';
              ALTER TABLE replica_sync DROP COLUMN needs_content_snapshot;
+             DROP TRIGGER retire_workspace_write;
+             DROP TABLE replica_retired_writes;
+             ALTER TABLE replica_outbox DROP COLUMN recovery_generation;
+             ALTER TABLE replica_workspaces DROP COLUMN recovery_generation;
+             ALTER TABLE replica_workspaces DROP COLUMN resetting;
              ALTER TABLE replica_outbox DROP COLUMN archived;
              ALTER TABLE replica_outbox DROP COLUMN contract_version;
              ALTER TABLE replica_outbox DROP COLUMN told_at;
