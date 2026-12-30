@@ -74,6 +74,10 @@ const WORKSPACE_HOME = [
  * Add a path only when the file genuinely talks about the shared container.
  */
 const WORKSPACE_CONSUMERS = [
+  // Lark sign-in resolves a Workspace address, then opens the Workspace after authentication.
+  /^contexts\/accounts\/src\/infrastructure\/lark-login\.ts$/,
+  /^apps\/web\/src\/features\/account\/(?:lark-address|lark-login|sign-in-page)\.tsx?$/,
+  /^apps\/web\/src\/features\/settings\/sign-in-methods\.tsx$/,
   // Explainer sharing relates Account-owned pages to one Workspace (ADR-0075).
   /^contexts\/terminals\/src\/(?:operation-approval|client\/proto-inbox-codec)\.ts$/,
   /^contexts\/explainers\/src\/(?:server|store|store-workspace-copy|search-contract|share-contract|share-store|comment-contract|mention-contract|agent-access-contract|follow-up-comment-contract|follow-up-proof|follow-up-store)\.ts$/,

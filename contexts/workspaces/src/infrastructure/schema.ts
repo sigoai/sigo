@@ -1,11 +1,4 @@
-import {
-  sql,
-  type BuildColumns,
-  type ColumnBuilderBase,
-  type HasDefault,
-  type IsPrimaryKey,
-  type NotNull,
-} from "drizzle-orm";
+import { sql, type HasDefault, type IsPrimaryKey, type NotNull } from "drizzle-orm";
 import {
   check,
   index,
@@ -15,22 +8,12 @@ import {
   text,
   uniqueIndex,
   type SQLiteBooleanBuilderInitial,
-  type SQLiteIntegerBuilderInitial,
-  type SQLiteTableWithColumns,
-  type SQLiteTextBuilderInitial as TextBuilder,
 } from "drizzle-orm/sqlite-core";
+
+import type { Int, Table, Text } from "./schema-types.ts";
 
 // Tables owned by `@sigo/workspaces` in the shared Cloud D1 database (ADR-0045).
 // Explicit snake_case columns; timestamps are epoch-millisecond integers; explicit types satisfy isolatedDeclarations.
-
-type Text<N extends string> = TextBuilder<N, [string, ...string[]], number | undefined>;
-type Int<N extends string> = SQLiteIntegerBuilderInitial<N>;
-type Table<N extends string, C extends Record<string, ColumnBuilderBase>> = SQLiteTableWithColumns<{
-  name: N;
-  schema: undefined;
-  columns: BuildColumns<N, C, "sqlite">;
-  dialect: "sqlite";
-}>;
 
 /**
  * Workspaces. `owner_account_id` mirrors the single Owner membership so the per-Owner key unique index and the
@@ -43,6 +26,7 @@ export const workspaces: Table<
   {
     id: IsPrimaryKey<NotNull<Text<"id">>>;
     ownerAccountId: NotNull<Text<"owner_account_id">>;
+    address: Text<"address">;
     name: NotNull<Text<"name">>;
     key: NotNull<Text<"key">>;
     color: NotNull<Text<"color">>;
@@ -58,6 +42,7 @@ export const workspaces: Table<
   {
     id: text("id").primaryKey(),
     ownerAccountId: text("owner_account_id").notNull(),
+    address: text("address"),
     name: text("name").notNull(),
     key: text("key").notNull(),
     color: text("color").notNull(),
@@ -460,4 +445,3 @@ export const workspaceMembershipAlerts: Table<
     index("workspace_membership_alerts_due_idx").on(table.due),
   ],
 );
-export type { Int, Text, Table };

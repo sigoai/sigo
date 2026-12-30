@@ -1,7 +1,8 @@
 import type { IsPrimaryKey, NotNull } from "drizzle-orm";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
-import { workspaces, type Table, type Text, type Int } from "./schema.ts";
+import type { Int, Table, Text } from "./schema-types.ts";
+import { workspaces } from "./schema.ts";
 
 // Opaque reference to the Accounts-owned connection. Each Workspace selects its own app.
 export const workspaceLarkApps: Table<
@@ -17,4 +18,16 @@ export const workspaceLarkApps: Table<
     .references(() => workspaces.id, { onDelete: "cascade" }),
   enabledAt: integer("enabled_at"),
   connectionId: text("connection_id").notNull().unique(),
+});
+
+// A claim survives even hard deletion. A former address can never point at another Workspace.
+export const workspaceAddresses: Table<
+  "workspace_addresses",
+  {
+    address: IsPrimaryKey<NotNull<Text<"address">>>;
+    workspaceId: NotNull<Text<"workspace_id">>;
+  }
+> = sqliteTable("workspace_addresses", {
+  address: text("address").primaryKey(),
+  workspaceId: text("workspace_id").notNull(),
 });

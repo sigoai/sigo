@@ -8,6 +8,7 @@
 // bindings (api-contract.ts, api-routes.ts).
 
 export * from "./contract/access-requests.ts";
+export * from "./contract/workspace-address.ts";
 export * from "./contract/api-contract.ts";
 export * from "./contract/api-routes.ts";
 export { WORKSPACE_ERROR_CODES, type WorkspaceErrorMap } from "./contract/errors.ts";

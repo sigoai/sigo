@@ -27,9 +27,20 @@ import {
   type AccountService,
   type AccountServiceConfig,
 } from "@sigo/accounts/server";
-import { invitationTokenSchema, workspaceIdSchema } from "@sigo/workspaces/contract";
+import {
+  invitationTokenSchema,
+  workspaceAddressSchema,
+  workspaceIdSchema,
+} from "@sigo/workspaces/contract";
 import { workspaceLarkApps as bindings, workspaces } from "@sigo/workspaces/schema";
-import { larkTarget, findWorkspace, liveOwnedWorkspaceExists } from "@sigo/workspaces/server";
+import {
+  claimWorkspaceAddress,
+  workspaceAddress,
+  larkAddressTarget,
+  larkTarget,
+  findWorkspace,
+  liveOwnedWorkspaceExists,
+} from "@sigo/workspaces/server";
 import { and, eq, isNull, notExists, sql } from "drizzle-orm";
 import { z } from "zod";
 
@@ -60,7 +71,7 @@ const unavailable = () => new Response(null, { status: 404 });
 
 export async function handleLark(context: Context): Promise<Response | undefined> {
   const { request, url, env, accounts, config, db } = context;
-  const match = /^\/v1\/workspaces\/([^/]+)\/lark(\/verification)?$/.exec(url.pathname);
+  const match = /^\/v1\/workspaces\/([^/]+)\/lark(\/verification|\/address)?$/.exec(url.pathname);
   const access = url.pathname === "/v1/lark/access";
   const browser = url.pathname === LARK_CALLBACK_PATH || url.pathname === LARK_AUTHORIZE_PATH;
   const login = url.pathname === LARK_LOGIN_PATH || url.pathname === LARK_DECISION_PATH;
@@ -134,14 +145,32 @@ export async function handleLark(context: Context): Promise<Response | undefined
         link: z.literal(true),
       })
       .safeParse(data);
-    if (linking.success) {
+    const linkAddress = z
+      .strictObject({
+        address: workspaceAddressSchema,
+        browser: larkProofSchema,
+        link: z.literal(true),
+      })
+      .safeParse(data);
+    if (linking.success || linkAddress.success) {
       const account = await accounts.authenticateRecentAppSession(request);
       if (!account) return cors.apply(request, json({ error: "sign_in_again" }, 403));
-      const { workspaceId, browser } = linking.data;
-      const target = (await larkSignInTargets(db, account)).find((item) => item.id === workspaceId);
+      const link = linking.success ? linking.data : linkAddress.data;
+      if (!link) return cors.apply(request, unavailable());
+      const target =
+        "address" in link
+          ? await larkAddressTarget(db, link.address)
+          : (await larkSignInTargets(db, account)).find((item) => item.id === link.workspaceId);
       const result =
         target &&
-        (await startLarkLogin(db, config, workspaceId, target.connection, browser, account));
+        (await startLarkLogin(
+          db,
+          config,
+          "target" in target ? target.target : target.id,
+          target.connection,
+          link.browser,
+          account,
+        ));
       return cors.apply(request, result ? json(result) : unavailable());
     }
     const verification = z
@@ -155,6 +184,25 @@ export async function handleLark(context: Context): Promise<Response | undefined
       const result =
         connection && (await startLarkLogin(db, config, workspaceId, connection, browser, account));
       return cors.apply(request, result ? json(result) : unavailable());
+    }
+    const address = z
+      .strictObject({ address: z.string().max(256), browser: larkProofSchema.optional() })
+      .safeParse(data);
+    if (address.success) {
+      const parsed = workspaceAddressSchema.safeParse(address.data.address);
+      const target = parsed.success ? await larkAddressTarget(db, parsed.data) : undefined;
+      const { browser } = address.data;
+      if (!browser)
+        return cors.apply(
+          request,
+          json(target ? { available: true, name: target.name } : { available: false }),
+        );
+      const result =
+        target && (await startLarkLogin(db, config, target.target, target.connection, browser));
+      return cors.apply(
+        request,
+        result && target ? json({ ...result, name: target.name }) : unavailable(),
+      );
     }
     const input = z
       .strictObject({ token: invitationTokenSchema, browser: larkProofSchema.optional() })
@@ -187,7 +235,17 @@ export async function handleLark(context: Context): Promise<Response | undefined
   if (!result.ok || !id.success) return unavailable();
   const owner = result.account.accountId;
   if (!(await stillOwner(owner, id.data))) return cors.apply(request, unavailable());
-  if (match?.[2]) {
+  if (match?.[2] === "/address") {
+    if (request.method !== "PUT") return unavailable();
+    const input = z
+      .strictObject({ address: workspaceAddressSchema })
+      .safeParse(await readJsonBody(request, 1024));
+    if (!input.success) return cors.apply(request, json({ error: "invalid_request" }, 400));
+    const { address } = input.data;
+    const saved = await claimWorkspaceAddress(db, id.data, owner, address);
+    return cors.apply(request, saved ? json({ address }) : json({ error: "address_taken" }, 409));
+  }
+  if (match?.[2] === "/verification") {
     if (request.method === "GET") {
       const review = await verificationReview(db, id.data);
       return cors.apply(request, review ? json(review) : unavailable());
@@ -223,7 +281,12 @@ async function settings({ request, url, db, config }: Context, owner: string, ta
   const [row] = await binding;
   if (request.method === "GET") {
     const callback = new URL(LARK_CALLBACK_PATH, config.serviceOrigin).href;
-    return json({ callback, app: row ? await larkApp(db, row.id) : null });
+    const address = await workspaceAddress(db, target);
+    return json({
+      callback,
+      app: row ? await larkApp(db, row.id) : null,
+      ...(address && { address }),
+    });
   }
   const data = await readJsonBody(request, 2048);
   const owned = liveOwnedWorkspaceExists(db, target, owner);

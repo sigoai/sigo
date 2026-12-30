@@ -23,6 +23,7 @@ const environmentSchema = z.object({
   SIGO_SERVICE_ORIGIN: origin,
   // Configured hosted Web origin. Self-hosted services without Web omit it (or leave it empty) and fall back to Desktop-only sign-in.
   SIGO_WEB_ORIGIN: optionalOrigin,
+  SIGO_LARK_ENABLED: optional,
   // Public Relay origin advertised in discovery (ADR-0040). A self-hosted combined Worker omits it and serves Relay itself.
   SIGO_RELAY_ORIGIN: origin.optional(),
   GITHUB_CLIENT_ID: optional,
@@ -68,6 +69,7 @@ export function readAccountServiceConfig(env: unknown): AccountServiceConfig | u
   return {
     secret: value.BETTER_AUTH_SECRET,
     serviceOrigin: value.SIGO_SERVICE_ORIGIN,
+    ...(value.SIGO_LARK_ENABLED === "true" && { lark: true }),
     ...(value.SIGO_WEB_ORIGIN && { webOrigin: value.SIGO_WEB_ORIGIN }),
     relayOrigin: value.SIGO_RELAY_ORIGIN ?? value.SIGO_SERVICE_ORIGIN,
     providers: { ...(github && { github }), ...(google && { google }) },

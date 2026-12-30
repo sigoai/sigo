@@ -24,7 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desktop, state=list / suggest / last / add / browser / added / remove / impact / removed / conflict / failed / offline / changed | desktop | not-started | 0 |
-| platform=web, state=list / suggest / last / add / browser / added / remove / impact / removed / conflict / failed / offline / changed | web | not-started | 0 |
+| platform=web, state=list / suggest / last / add / browser / added / remove / impact / removed / conflict / failed / offline / changed | web | partial | 2 |
 
 State screenshots (run `pnpm design:render DeskSignInMethods` into `docs/design/export/DeskSignInMethods/`, 2×, not committed):
 

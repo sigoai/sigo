@@ -8,6 +8,7 @@ import { copyText } from "../../ui/lib/clipboard.ts";
 import type { AccountTransport } from "../account/account-transport.ts";
 import { openBeside, openTab } from "../account/page-location.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
+import { WorkspaceAddressSettings } from "./workspace-address-settings.tsx";
 import { cancelLark, larkMessages, useLarkStatus, writeLark } from "./workspace-lark-api.ts";
 import { VerificationSettings } from "./workspace-lark-verification.tsx";
 
@@ -15,7 +16,7 @@ interface Props {
   transport: AccountTransport;
   id: string;
   name: string;
-  settings: z.infer<typeof larkSettingsSchema>;
+  settings: z.infer<typeof larkSettingsSchema> & { address?: string | undefined };
   refresh: () => void;
 }
 
@@ -309,6 +310,12 @@ export function WorkspaceLarkSettings(props: Props) {
     <>
       <SettingsGroup>
         <SettingsRow label="Company">{app.company}</SettingsRow>
+        <WorkspaceAddressSettings
+          transport={props.transport}
+          id={props.id}
+          address={props.settings.address}
+          refresh={props.refresh}
+        />
         <SettingsRow label="App ID">
           <span className="font-mono text-label">{app.appId}</span>
         </SettingsRow>

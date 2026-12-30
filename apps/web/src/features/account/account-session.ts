@@ -20,7 +20,7 @@ import {
   readDeviceReview,
   redeemHandoff,
 } from "./account-api.ts";
-import { clearLark, completeLarkLink, saveLarkResult } from "./lark-login.ts";
+import { clearLark, completeLarkLink, larkAddressFlow, saveLarkResult } from "./lark-login.ts";
 import { selectedService } from "./service-choice.ts";
 
 // Route data and auth guards for account routes: session and "My computers" are prefetched by route loaders and read from the same cache via useSuspenseQuery.
@@ -183,7 +183,11 @@ export async function requireAccount({
     void queryClient.prefetchQuery(session);
     return;
   }
-  const lark = returnPathFor(service, saveLarkResult(service, location.hash));
+  const savedPath = saveLarkResult(service, location.hash);
+  if (savedPath && larkAddressFlow(service)) {
+    throw redirect({ to: "/login", search: { service: service.origin }, replace: true });
+  }
+  const lark = returnPathFor(service, savedPath);
   if (lark) {
     saveReturnPath(service, undefined);
     throw redirect({ href: lark, replace: true });
@@ -201,9 +205,19 @@ export async function requireAccount({
         replace: true,
       });
     }
-    await completeLarkLink(service, location.hash, token);
+    const workspace = await completeLarkLink(service, location.hash, token);
     clearSessionInviteLinkSecrets(queryClient, service.origin);
     await resetServiceAccountQueries(queryClient, service.origin);
+    if (workspace && !back) {
+      throw redirect({
+        to: "/",
+        search: { service: service.origin, workspaces: workspace },
+        replace: true,
+      });
+    }
+    if (larkAddressFlow(service)) {
+      throw redirect({ to: "/login", search: { service: service.origin }, replace: true });
+    }
     throw back
       ? redirect({ href: back, replace: true })
       : redirect({ to: "/", search: {}, replace: true });

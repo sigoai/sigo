@@ -12,7 +12,7 @@ import {
 } from "../../ui/index.ts";
 import { Brand } from "../account/account-chrome.tsx";
 import { isOfficial } from "../account/service-choice.ts";
-import { PROVIDERS } from "../account/sign-in-page.tsx";
+import { PROVIDERS } from "../account/sign-in-providers.tsx";
 import type { WorkspaceJoinViewProps } from "./workspace-join-chrome.tsx";
 import {
   CheckBadgeIcon,

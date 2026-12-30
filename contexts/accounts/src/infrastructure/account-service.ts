@@ -227,6 +227,7 @@ function metadata(request: Request, config: AccountServiceConfig) {
     providers: accountProviderSchema.options.filter((provider) =>
       provider === "apple" ? !!config.apple : !!config.providers[provider],
     ),
+    ...(config.lark && config.webOrigin && { lark: true }),
     jwks: new URL(ACCOUNT_AUTH_PATH + "/jwks", config.serviceOrigin).href,
     ...(config.webOrigin && { web: config.webOrigin }),
     relay: config.relayOrigin,

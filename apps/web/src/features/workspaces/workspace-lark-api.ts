@@ -6,6 +6,7 @@ import {
   larkStatusSchema,
   type LarkFailure,
 } from "@sigo/accounts/contract";
+import { workspaceAddressSchema } from "@sigo/workspaces/contract";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 
@@ -28,7 +29,9 @@ export function useWorkspaceLark(id: string, owner: boolean) {
       const response = await transport.fetch(new Request(endpoint(transport, id), { signal }));
       if (response.status === 404) return null;
       if (!response.ok) throw new Error("Lark settings unavailable");
-      return larkSettingsSchema.parse(await response.json());
+      return larkSettingsSchema
+        .extend({ address: workspaceAddressSchema.optional() })
+        .parse(await response.json());
     },
   });
   return { transport, query };

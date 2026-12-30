@@ -1,7 +1,7 @@
 import { sql, type IsPrimaryKey, type NotNull } from "drizzle-orm";
 import { check, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
-import type { Int, Text, Table } from "./schema.ts";
+import type { Int, Text, Table } from "./schema-types.ts";
 
 // Permanent decisions have no foreign key to disposable Workspace rows. Never import them
 // from a Workspace recovery point or remove them when cleaning up delivery records.

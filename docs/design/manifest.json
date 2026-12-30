@@ -19374,9 +19374,9 @@
           "state": {
             "state": "connected|saved"
           },
-          "what": "Only company, App ID, App Secret replacement and the departure notice appear",
-          "reason": "Workspace address, verification, automatic joining and app changes have their own delivery tickets.",
-          "ticket": "SIGO-1559"
+          "what": "The connected group includes address editing and verification alongside the company and app details",
+          "reason": "Automatic joining and app changes have their own delivery tickets.",
+          "ticket": "SIGO-1563"
         },
         {
           "state": {
@@ -19413,9 +19413,9 @@
           "state": {
             "state": "connected|saved"
           },
-          "what": "Only company, App ID, App Secret replacement and the departure notice appear",
-          "reason": "Workspace address, verification, automatic joining and app changes have their own delivery tickets.",
-          "ticket": "SIGO-1559"
+          "what": "The connected group includes address editing and verification alongside the company and app details",
+          "reason": "Automatic joining and app changes have their own delivery tickets.",
+          "ticket": "SIGO-1563"
         },
         {
           "state": {
@@ -19487,6 +19487,18 @@
           "what": "The heading uses the shared Web sign-in brand mark",
           "reason": "The account pages share the Sigo mark used on WebPair",
           "ticket": "SIGO-1560"
+        },
+        {
+          "state": { "state": "login" },
+          "what": "Continue with Lark appears in the shared Web sign-in card",
+          "reason": "The WebPair page keeps provider history, server selection and account notices together.",
+          "ticket": "SIGO-1563"
+        },
+        {
+          "state": { "state": "address|remembered|checking|unknown|unavailable|limited|offline" },
+          "what": "The address form uses the shared brand mark and capsule input. Unknown and unavailable addresses show the same recovery message",
+          "reason": "Shared controls follow the Web sign-in style. The Service keeps disconnected, deleted and unknown Workspaces indistinguishable.",
+          "ticket": "SIGO-1563"
         }
       ]
     },
@@ -19513,6 +19525,18 @@
           "what": "The heading uses the shared Web sign-in brand mark",
           "reason": "The account pages share the Sigo mark used on WebPair",
           "ticket": "SIGO-1560"
+        },
+        {
+          "state": { "state": "login" },
+          "what": "Continue with Lark appears in the shared Web sign-in card",
+          "reason": "The WebPair page keeps provider history, server selection and account notices together.",
+          "ticket": "SIGO-1563"
+        },
+        {
+          "state": { "state": "address|remembered|checking|unknown|unavailable|limited|offline" },
+          "what": "The address form uses the shared brand mark and capsule input. Unknown and unavailable addresses show the same recovery message",
+          "reason": "Shared controls follow the Web sign-in style. The Service keeps disconnected, deleted and unknown Workspaces indistinguishable.",
+          "ticket": "SIGO-1563"
         }
       ]
     },

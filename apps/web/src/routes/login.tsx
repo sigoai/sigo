@@ -11,6 +11,7 @@ import {
   returnPathSchema,
 } from "../features/account/account-session.ts";
 import { AccountLoadError } from "../features/account/account-states.tsx";
+import { larkAddressFlow } from "../features/account/lark-login.ts";
 import { selectedService } from "../features/account/service-choice.ts";
 import { LoginPage } from "../features/account/sign-in-page.tsx";
 import { enforceShell } from "../features/environment/shell-guard.ts";
@@ -31,7 +32,7 @@ export const Route = createFileRoute("/login")({
     }
     enforceShell(context, { requestSignIn: true });
     const service = selectedService(search, context.desktopHost);
-    if (!service) return;
+    if (!service || larkAddressFlow(service)) return;
     if (
       await context.queryClient.ensureQueryData(accountSessionQuery(service, context.desktopHost))
     ) {

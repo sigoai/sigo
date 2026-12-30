@@ -50,6 +50,7 @@ export const serviceMetadataSchema: z.ZodObject<{
   providers: z.ZodArray<typeof accountProviderSchema>;
   jwks: z.ZodURL;
   web: z.ZodOptional<z.ZodURL>;
+  lark: z.ZodOptional<z.ZodBoolean>;
   relay: z.ZodURL;
 }> = z.object({
   service: z.literal("sigo"),
@@ -58,6 +59,7 @@ export const serviceMetadataSchema: z.ZodObject<{
   jwks: z.url(),
   /** Web origin allowed to sign in to the service (SIGO_WEB_ORIGIN): omitted when self-hosted without Web. */
   web: z.url().optional(),
+  lark: z.boolean().optional(),
   /**
    * Relay origin for Environment WebSockets and the Live Preview proxy (ADR-0040). The official Service uses a separate
    * origin; a self-hosted Service sets it to its own origin. Clients build every transport URL from this value, so it

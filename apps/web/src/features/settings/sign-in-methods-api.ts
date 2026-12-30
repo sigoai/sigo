@@ -9,11 +9,12 @@ import { z } from "zod";
 
 import { readAccountBearerToken } from "../account/account-api.ts";
 import { useBrowserAccountSession } from "../account/account-session.ts";
+import { launchLark } from "../account/lark-login.ts";
 import { leaveApp, pageRouteOr } from "../account/page-location.ts";
 import { startCompanyLark } from "../workspaces/workspace-lark-authorization.ts";
 
 export type Method = SignInMethodsList["methods"][number];
-export type Provider = AccountProvider | { target: string };
+export type Provider = AccountProvider | { target: string } | { address: string };
 
 async function request(service: URL, method: string, body?: object, signal?: AbortSignal) {
   const token = readAccountBearerToken(service);
@@ -51,7 +52,15 @@ export function useMethods(service: URL, suggest = false) {
 
 export async function addMethod(service: URL, provider: Provider) {
   if (typeof provider !== "string") {
-    leaveApp(await startCompanyLark(service, provider.target, pageRouteOr(), true));
+    if ("address" in provider) {
+      const bearer = readAccountBearerToken(service);
+      if (!bearer) throw new Error("session_required");
+      leaveApp(
+        await launchLark(service, { address: provider.address, link: true }, pageRouteOr(), bearer),
+      );
+    } else {
+      leaveApp(await startCompanyLark(service, provider.target, pageRouteOr(), true));
+    }
     return;
   }
   const response = await request(service, "POST", { provider });

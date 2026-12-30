@@ -406,7 +406,10 @@ test("An existing app session links explicitly. A competing link can only switch
   const first = (await signIn(token, browser)).get("pending");
   const second = (await signIn(token, browser)).get("pending");
   expect((await decide(first, browser, "link")).status).toBe(401);
-  expect(await (await decide(first, browser, "link", other)).json()).toEqual({ linked: true });
+  expect(await (await decide(first, browser, "link", other)).json()).toEqual({
+    linked: true,
+    workspace: id,
+  });
   expect((await decide(first, browser, "link", owner)).status).toBe(409);
   const conflict = await (await decide(second, browser, "link", owner)).json();
   const parsed = z.object({ conflict: z.literal("Ada"), pending: z.string() }).parse(conflict);

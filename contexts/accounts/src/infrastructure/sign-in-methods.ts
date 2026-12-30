@@ -231,7 +231,13 @@ export async function handleSignInMethods({
     return cors.apply(
       request,
       Response.json(
-        { methods: current.methods, available: current.available, lark: current.lark, fresh },
+        {
+          methods: current.methods,
+          available: current.available,
+          lark: current.lark,
+          fresh,
+          ...(hooks.targets && { larkAddress: true }),
+        },
         { headers },
       ),
     );

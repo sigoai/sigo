@@ -4,13 +4,15 @@ import {
   larkProofSchema,
   larkLaunchSchema,
 } from "@sigo/accounts/contract";
+import { workspaceIdSchema } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
 import { readAccountBearerToken } from "./account-api.ts";
+import { rememberLarkAddress, rememberedAddressSchema } from "./lark-address.ts";
 
 const decision = z.union([
-  z.object({ handoff: z.string() }),
-  z.object({ linked: z.literal(true) }),
+  z.object({ handoff: z.string(), workspace: workspaceIdSchema }),
+  z.object({ linked: z.literal(true), workspace: workspaceIdSchema }),
   z.object({ conflict: z.string(), pending: larkProofSchema }),
 ]);
 const result = z.discriminatedUnion("lark", [
@@ -21,6 +23,7 @@ const result = z.discriminatedUnion("lark", [
 const flow = z.object({
   browser: larkProofSchema,
   path: z.string(),
+  address: rememberedAddressSchema.optional(),
   result: z
     .union([
       result,
@@ -66,7 +69,15 @@ async function post(service: URL, path: string, body: object, bearer?: string) {
   });
   if (!response.ok)
     throw new Error(
-      response.status === 409 ? "expired" : response.status === 429 ? "limited" : "failed",
+      response.status === 404 && "address" in body
+        ? "unavailable"
+        : response.status === 403
+          ? "sign_in_again"
+          : response.status === 409
+            ? "expired"
+            : response.status === 429
+              ? "limited"
+              : "failed",
     );
   return response.json();
 }
@@ -105,7 +116,14 @@ export async function launchLark(
   const { launch } = larkLaunchSchema.parse(response);
   const url = new URL(launch);
   if (url.origin !== service.origin) throw new Error("failed");
-  sessionStorage.setItem(key(service), JSON.stringify({ browser, path }));
+  const address =
+    "address" in target && !target.link
+      ? rememberedAddressSchema.parse({
+          address: target.address,
+          name: z.object({ name: z.string() }).parse(response).name,
+        })
+      : undefined;
+  sessionStorage.setItem(key(service), JSON.stringify({ browser, path, address }));
   return url.href;
 }
 
@@ -126,6 +144,11 @@ export function larkResult(service: URL, path: string) {
   return saved?.path === path ? saved.result : undefined;
 }
 
+export function larkAddressFlow(service: URL) {
+  const saved = read(service);
+  return saved?.address && saved.result ? { ...saved.address, result: saved.result } : undefined;
+}
+
 export function linkLark(service: URL, url: URL) {
   const saved = read(service);
   if (saved?.result?.lark !== "choice") throw new Error("expired");
@@ -137,7 +160,15 @@ export function linkLark(service: URL, url: URL) {
 
 export async function completeLarkLink(service: URL, hash: string, bearer: string) {
   const saved = read(service);
-  const attempt = new URLSearchParams(hash).get("linkAttempt");
+  const params = new URLSearchParams(hash);
+  const attempt = params.get("linkAttempt");
+  if (saved?.address && !attempt && !saved.linkAttempt) {
+    clearLark(service);
+    const workspace = workspaceIdSchema.safeParse(params.get("workspace"));
+    if (!workspace.success) return;
+    rememberLarkAddress(service, saved.address);
+    return workspace.data;
+  }
   if (!attempt || saved?.linkAttempt !== attempt || saved.result?.lark !== "choice") {
     clearLark(service);
     return;
@@ -152,7 +183,11 @@ export async function completeLarkLink(service: URL, hash: string, bearer: strin
       "link",
       bearer,
     );
-    if ("linked" in response) return;
+    if ("linked" in response) {
+      if (!saved.address) return;
+      rememberLarkAddress(service, saved.address);
+      return response.workspace;
+    }
     if ("conflict" in response) {
       saveConflict(service, saved, response);
       return;
@@ -163,7 +198,12 @@ export async function completeLarkLink(service: URL, hash: string, bearer: strin
   }
   sessionStorage.setItem(
     key(service),
-    JSON.stringify({ browser: saved.browser, path: saved.path, result: next }),
+    JSON.stringify({
+      browser: saved.browser,
+      path: saved.path,
+      address: saved.address,
+      result: next,
+    }),
   );
 }
 
@@ -175,7 +215,7 @@ function saveConflict(
   const result = { lark: "conflict", name: response.conflict, pending: response.pending } as const;
   sessionStorage.setItem(
     key(service),
-    JSON.stringify({ browser: saved.browser, path: saved.path, result }),
+    JSON.stringify({ browser: saved.browser, path: saved.path, address: saved.address, result }),
   );
   return result;
 }

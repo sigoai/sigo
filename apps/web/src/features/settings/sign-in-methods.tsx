@@ -1,4 +1,5 @@
 import type { SignInMethodsList } from "@sigo/accounts/contract";
+import { workspaceAddressSchema } from "@sigo/workspaces/contract";
 import { useMutation } from "@tanstack/react-query";
 import { useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
@@ -10,6 +11,7 @@ import {
   DialogDescription,
   DialogFooter,
   DialogTitle,
+  Input,
   SettingsGroup,
   SettingsRow,
 } from "../../ui/index.ts";
@@ -31,6 +33,7 @@ const errors: Record<string, string> = {
     "The method was added. Another account uses that email, so your email stayed the same.",
   identity_taken:
     "That sign-in belongs to another account. Use a different account with this provider.",
+  unavailable: "Check the Workspace address or ask the Owner to confirm Lark is set up.",
   sign_in_again: "Sign in again before changing your methods.",
   last_method: "Add another method before you remove this one.",
   changed: "Your methods changed on another device. Review the list before removing a method.",
@@ -138,6 +141,8 @@ function MethodDialog({
   close: () => void;
   pending: boolean;
 }) {
+  const [address, setAddress] = useState<string>();
+  const parsed = workspaceAddressSchema.safeParse(address);
   const add = selection === "add";
   const name = add ? "" : names[selection.provider];
   const others = methods.methods
@@ -192,6 +197,36 @@ function MethodDialog({
               Continue with Lark for {target.name}
             </Button>
           ))}
+        {add &&
+          methods.larkAddress &&
+          (address === undefined ? (
+            <Button variant="secondary" disabled={pending} onClick={() => setAddress("")}>
+              Continue with Lark by address
+            </Button>
+          ) : (
+            <form
+              className="flex flex-col gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (parsed.success && !pending) onAdd({ address: parsed.data });
+              }}
+            >
+              <Input
+                label="Workspace address"
+                value={address}
+                autoCapitalize="none"
+                spellCheck={false}
+                disabled={pending}
+                error={
+                  address && !parsed.success && "Check the address or ask the Workspace Owner."
+                }
+                onChange={(event) => setAddress(event.target.value)}
+              />
+              <Button type="submit" loading={pending} disabled={!parsed.success}>
+                Continue with Lark
+              </Button>
+            </form>
+          ))}
         <DialogFooter>
           <Button disabled={pending} variant="secondary" onClick={close}>
             Cancel
@@ -237,12 +272,12 @@ export function SignInMethods({ service }: { service: URL }) {
   const [error, setError] = useState(result && result !== "added" ? errors[result] : undefined);
   const change = useMutation({
     mutationFn: (method: Provider | Method) =>
-      typeof method === "string" || "target" in method
+      typeof method === "string" || "target" in method || "address" in method
         ? addMethod(service, method)
         : removeMethod(service, method),
     retry: false,
     onSuccess: async (_, method) => {
-      if (typeof method === "string" || "target" in method) return;
+      if (typeof method === "string" || "target" in method || "address" in method) return;
       setSelection(undefined);
       setMessage(names[method.provider] + " removed.");
       await query.refetch();
@@ -270,7 +305,7 @@ export function SignInMethods({ service }: { service: URL }) {
     setError(undefined);
     setSelection(item);
   };
-  const add = (methods.available.length > 0 || methods.lark.length > 0) && (
+  const add = (methods.available.length > 0 || methods.lark.length > 0 || methods.larkAddress) && (
     <Button
       variant="primary"
       className="self-start"

@@ -23,11 +23,13 @@ export const signInMethodsSchema: z.ZodObject<{
   available: z.ZodArray<typeof accountProviderSchema>;
   lark: z.ZodArray<typeof target>;
   fresh: z.ZodBoolean;
+  larkAddress: z.ZodOptional<z.ZodBoolean>;
 }> = z.object({
   methods: z.array(method),
   available: z.array(accountProviderSchema),
   lark: z.array(target),
   fresh: z.boolean(),
+  larkAddress: z.boolean().optional(),
 });
 export type SignInMethodsList = z.infer<typeof signInMethodsSchema>;
 export const removeMethodSchema: z.ZodObject<{

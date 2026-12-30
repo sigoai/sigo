@@ -80,6 +80,7 @@ export interface AccountServiceConfig {
   >;
   /** Sign in with Apple; client_secret is signed per request with the developer key. */
   apple?: AppleConfig;
+  lark?: boolean;
 }
 
 /** Data outside the account service that changes with account lifecycle; wired by the composition root (Worker) to other contexts. */

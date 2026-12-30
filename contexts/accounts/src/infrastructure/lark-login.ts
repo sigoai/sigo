@@ -98,7 +98,10 @@ export async function finishLogin(
   if (!claimed) return failed;
   await verified(row.target, identity.accountId);
   if (row.owner) return new URLSearchParams({ lark: "verified" });
-  return new URLSearchParams({ handoff: await handoff(db, service, identity.accountId) });
+  return new URLSearchParams({
+    workspace: row.target,
+    handoff: await handoff(db, service, identity.accountId),
+  });
 }
 
 export async function decideLark(
@@ -111,7 +114,10 @@ export async function decideLark(
   connected: (target: string, connection: string) => Promise<boolean>,
   verified: (target: string, accountId: string) => Promise<void>,
 ): Promise<
-  { handoff: string } | { linked: true } | { conflict: string; pending: string } | undefined
+  | { handoff: string; workspace: string }
+  | { linked: true; workspace: string }
+  | { conflict: string; pending: string }
+  | undefined
 > {
   const active = and(
     eq(attempts.intent, "login"),
@@ -144,7 +150,7 @@ export async function decideLark(
       .returning({ id: attempts.id });
     if (claimed) {
       await verified(row.target, existing.accountId);
-      return { handoff: await handoff(db, service, existing.accountId) };
+      return { workspace: row.target, handoff: await handoff(db, service, existing.accountId) };
     }
     return;
   }
@@ -207,8 +213,8 @@ export async function decideLark(
   if (claimed.length) {
     await verified(row.target, accountId);
     return action === "create"
-      ? { handoff: await handoff(db, service, accountId) }
-      : { linked: true };
+      ? { workspace: row.target, handoff: await handoff(db, service, accountId) }
+      : { linked: true, workspace: row.target };
   }
   const [owner] = await db
     .select({ name: accounts.name })
