@@ -26,7 +26,7 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | platform=desk, block=tasks / task / taskWaits / taskAgain / tasksStuck | desktop | partial | 1 |
 | platform=desk, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou | desktop | not-started | 0 |
-| platform=desk, block=waitsTurn | desktop | partial | 0 |
+| platform=desk, block=waitsTurn | desktop | implemented | 0 |
 | platform=desk, block=tasks / task / taskWaits / taskAgain / tasksStuck | web | partial | 1 |
 | platform=desk, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou | web | not-started | 0 |
 | platform=desk, block=waitsTurn | web | partial | 0 |

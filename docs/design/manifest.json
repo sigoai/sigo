@@ -16881,7 +16881,7 @@
         "component": "apps/web/src/features/bots/bot-turn-waits.tsx#BotTurnWaits"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "implemented"
     },
     {
       "board": "DeskBotChat",
@@ -17783,7 +17783,7 @@
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "implemented"
     },
     {
       "board": "DeskBotChat",
@@ -17799,7 +17799,7 @@
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "implemented"
     },
     {
       "board": "DeskBotChat",
@@ -17814,7 +17814,7 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "status": "partial",
+      "status": "implemented",
       "fixture": "manual:verify-desktop"
     },
     {
@@ -17830,7 +17830,7 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "status": "partial",
+      "status": "implemented",
       "fixture": "manual:verify-desktop"
     },
     {
@@ -17846,7 +17846,7 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "status": "partial",
+      "status": "implemented",
       "fixture": "manual:verify-desktop",
       "exceptions": [
         {
@@ -17855,6 +17855,14 @@
           },
           "what": "The dialog has the compact confirm size and a filled Cancel",
           "reason": "It is the shared COMPACT_CONFIRM_CLASS of every question in the Web workbench"
+        },
+        {
+          "state": {
+            "state": "sideDelete"
+          },
+          "what": "The dialog lies over the page of the Bot, and the sidebar is not dimmed",
+          "reason": "The dialog is part of the Web page in the window, and the sidebar is native",
+          "ticket": "SIGO-1486"
         }
       ]
     },
@@ -17872,7 +17880,7 @@
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "implemented"
     },
     {
       "board": "DeskBotChat",
@@ -17887,7 +17895,7 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "status": "partial",
+      "status": "implemented",
       "fixture": "manual:verify-desktop"
     },
     {
@@ -17903,7 +17911,7 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "status": "partial",
+      "status": "implemented",
       "fixture": "manual:verify-desktop"
     },
     {
@@ -17920,7 +17928,7 @@
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "implemented"
     },
     {
       "board": "DeskBotChat",
