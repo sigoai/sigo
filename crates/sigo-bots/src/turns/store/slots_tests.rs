@@ -180,6 +180,32 @@ async fn the_list_says_what_a_turn_waits_for_only_while_the_slots_are_taken() {
 }
 
 #[tokio::test]
+async fn a_rename_and_an_archive_still_say_what_the_turn_waits_for() {
+    let bench = Bench::new().await;
+    for side in 1..=4 {
+        bench
+            .says(&format!("side_{side}"), &format!("turn_{side}"), true)
+            .await;
+    }
+    let (store, bot) = (&bench.store, &bench.bot);
+    let waiting = "side_4".parse().unwrap();
+    let OwnerChange::Done(renamed) = store.rename_side(bot, &waiting, "Later").await.unwrap()
+    else {
+        panic!("not renamed");
+    };
+    let OwnerChange::Done((archived, _)) = store.archive_side(bot, &waiting, 3_000).await.unwrap()
+    else {
+        panic!("not archived");
+    };
+    let turn = |listed: crate::records::BotConversationSummary| {
+        listed.waiting_turn.map(|wait| wait.turn_id.to_string())
+    };
+    assert_eq!(turn(renamed).as_deref(), Some("turn_4"));
+    assert_eq!(turn(archived).as_deref(), Some("turn_4"));
+    bench.close().await;
+}
+
+#[tokio::test]
 async fn a_routine_hit_takes_no_slot_while_a_turn_waits() {
     let bench = Bench::new().await;
     bench.a_routine_hit().await;

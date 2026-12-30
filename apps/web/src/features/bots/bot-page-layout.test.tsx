@@ -230,7 +230,22 @@ test("a Side conversation has its name and the way back in the title row", () =>
       place="Studio"
       muted={false}
       routine={undefined}
-      side="Refunds after a partial capture"
+      side={{
+        kind: "side",
+        id: "side_refunds",
+        summary: {
+          id: "side_refunds",
+          scope: "side",
+          title: "Refunds after a partial capture",
+          titleSource: "first_words",
+          lastMessagePreview: "",
+          lastMessageSeq: 0,
+          readSeq: 0,
+          unread: false,
+          lastActivityAt: 0,
+          archivedAt: null,
+        },
+      }}
       onBack={onBack}
     />,
   );

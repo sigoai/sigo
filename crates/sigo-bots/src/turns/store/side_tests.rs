@@ -6,6 +6,8 @@ use sigo_store::ensure_private_dir;
 use sigo_types::id::{BotId, ConversationId};
 use uuid::Uuid;
 
+mod changes;
+
 pub(super) struct Bench {
     dir: std::path::PathBuf,
     bots: BotStore,

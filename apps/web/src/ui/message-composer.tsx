@@ -20,6 +20,8 @@ type MessageComposerProps = {
   top?: ReactNode;
   /** What the words are for when that is not above: one line, with a cross that gives the field back. */
   about?: { text: string; clear: string; onClear: () => void } | undefined;
+  /** Plain words above the field about what the next message does, such as that it brings an archived conversation back. */
+  note?: string | undefined;
   /** Answers ticked above; Send takes them along, also without a word. */
   ticked?: number;
   placeholder?: string | undefined;
@@ -52,6 +54,7 @@ function MessageComposer({
   name,
   top,
   about,
+  note,
   ticked = 0,
   placeholder,
   value,
@@ -118,6 +121,14 @@ function MessageComposer({
             <X aria-hidden="true" className="size-3" strokeWidth={2} />
           </button>
         </div>
+      )}
+      {note && (
+        <p
+          data-slot="message-composer-note"
+          className="m-0 flex-none px-4.5 pt-2.5 text-label text-fg-muted"
+        >
+          {note}
+        </p>
       )}
       {/* `+` and Send stay on the draft's last line as it grows. */}
       <div className="flex flex-none items-end gap-1 p-2">

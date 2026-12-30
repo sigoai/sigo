@@ -1,4 +1,4 @@
-import type { BotSummary } from "@sigo/bots/contract";
+import type { BotSummary, OpenBotConversation } from "@sigo/bots/contract";
 import { ChevronLeft } from "lucide-react";
 import {
   createContext,
@@ -15,6 +15,8 @@ import { flushSync } from "react-dom";
 import { BotAvatar, cn } from "../../ui/index.ts";
 import { useShortcut } from "../keyboard/shortcuts.ts";
 import { isComposingKey } from "../keyboard/terminal-keyboard-scope.ts";
+import type { BotConversationActions } from "./bot-conversation-menu.tsx";
+import { BotConversationTitleName } from "./bot-conversation-title.tsx";
 import { BotConversationUnreadMark } from "./bot-conversation-unread-mark.tsx";
 import { CloseBotHomeContext } from "./bot-home-card.tsx";
 import { BOT_HOME_TABS, type BotHomeTab } from "./bot-home-view.ts";
@@ -266,14 +268,17 @@ export function BotPageTitle({
   muted,
   routine,
   side,
+  changes,
   onBack,
 }: {
   readonly bot: BotSummary;
   readonly place: string;
   readonly muted: boolean;
   readonly routine: string | undefined;
-  /** The name of the Side conversation that stands in the place of the Main conversation, or `New conversation`. */
-  readonly side?: string | undefined;
+  /** What stands in the place of the conversation. A Side conversation and `New conversation` give the row their name. */
+  readonly side?: OpenBotConversation | undefined;
+  /** What the owner can do with the Side conversation now. */
+  readonly changes?: BotConversationActions | undefined;
   readonly onBack: () => void;
 }) {
   const avatar = (
@@ -285,7 +290,9 @@ export function BotPageTitle({
       muted={muted}
     />
   );
-  if (routine === undefined && side === undefined)
+  const stored = side?.kind === "side" ? side.summary : undefined;
+  const aside = side?.kind === "new" || side?.kind === "side";
+  if (routine === undefined && !aside)
     return (
       <>
         {avatar}
@@ -311,7 +318,16 @@ export function BotPageTitle({
         <ChevronLeft className="size-4" aria-hidden="true" />
       </button>
       {routine === undefined && avatar}
-      <h1 className="m-0 truncate text-body font-semibold text-fg">{routine ?? side}</h1>
+      {routine === undefined ? (
+        <BotConversationTitleName
+          id={stored?.id}
+          name={stored?.title ?? "New conversation"}
+          archived={stored?.archivedAt != null}
+          actions={changes}
+        />
+      ) : (
+        <h1 className="m-0 truncate text-body font-semibold text-fg">{routine}</h1>
+      )}
       <span
         data-slot="bot-place"
         className={cn(

@@ -170,6 +170,33 @@ where
         self.state.list_bot_conversations(&request).await
     }
 
+    async fn rename_bot_conversation(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: sigo_protocol::bots::v1::RenameBotConversationRequest,
+    ) -> Result<sigo_protocol::bots::v1::RenameBotConversationResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.turns.rename_conversation(&request).await
+    }
+
+    async fn archive_bot_conversation(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: sigo_protocol::bots::v1::ArchiveBotConversationRequest,
+    ) -> Result<sigo_protocol::bots::v1::ArchiveBotConversationResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.turns.archive_conversation(&request).await
+    }
+
+    async fn delete_bot_conversation(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: sigo_protocol::bots::v1::DeleteBotConversationRequest,
+    ) -> Result<sigo_protocol::bots::v1::DeleteBotConversationResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.turns.delete_conversation(&request).await
+    }
+
     async fn update_bot(
         &self,
         _caller: A::WorkbenchCtx,

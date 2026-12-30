@@ -4,7 +4,8 @@ use super::lark_direct::{MESSAGE, OWNER, Paired, Setup};
 use super::*;
 use sigo_chat_apps::test_support::{APP_ID, APP_SECRET, Sent, direct_message, in_thread, listed};
 use sigo_protocol::bots::v1::{
-    BotConversationItem, BotConversationSummary, BotSnapshotsServiceClient, ImportMigrationRequest,
+    ArchiveBotConversationRequest, BotConversationItem, BotConversationSummary,
+    BotSnapshotsServiceClient, DeleteBotConversationRequest, ImportMigrationRequest,
     ListBotConversationsRequest,
 };
 
@@ -97,6 +98,32 @@ impl Paired {
             .unwrap();
     }
 
+    /// The owner archives a Side conversation in Sigo.
+    async fn archive(&self, conversation: &str) {
+        let request = ArchiveBotConversationRequest {
+            bot_id: self.bot.clone(),
+            conversation_id: conversation.to_owned(),
+        };
+        let archived = BotsServiceClient::new(self.runtime.rpc.clone())
+            .archive_bot_conversation(&request, RpcCallOptions::default())
+            .await
+            .unwrap();
+        assert!(archived.conversation.unwrap().archived_at.is_some());
+    }
+
+    /// The owner deletes a Side conversation in Sigo.
+    async fn delete(&self, conversation: &str) {
+        let request = DeleteBotConversationRequest {
+            bot_id: self.bot.clone(),
+            conversation_id: conversation.to_owned(),
+        };
+        let deleted = BotsServiceClient::new(self.runtime.rpc.clone())
+            .delete_bot_conversation(&request, RpcCallOptions::default())
+            .await
+            .unwrap();
+        assert!(deleted.deleted);
+    }
+
     /// The owner writes in the topic under `top`, in reply to another message than the top one.
     async fn say_under(&self, message: &str, text: &str, top: &str, parent: &str) {
         let mut kept = in_thread(listed(message, OWNER, text, 1_800_000_000_000), top);
@@ -179,29 +206,6 @@ async fn restart(paired: Paired) -> Paired {
     setup.lark.wait_connected(false).await;
     let runtime = setup.start();
     // As on Lark, what is said before that comes only with a repeat.
-    setup.lark.wait_connected(true).await;
-    Paired {
-        setup,
-        runtime,
-        bot,
-    }
-}
-
-/// Changes a Side conversation in what Bots has stored, while the Runtime is stopped. The owner
-/// has no call yet that archives or deletes one (removed by SIGO-1482).
-async fn with_stored(paired: Paired, change: &str, conversation: &str) -> Paired {
-    let Paired {
-        setup,
-        runtime,
-        bot,
-    } = paired;
-    runtime.stop().await;
-    setup.lark.wait_connected(false).await;
-    let db = rusqlite::Connection::open(setup.dir.join("bots.sqlite")).unwrap();
-    db.pragma_update(None, "foreign_keys", true).unwrap();
-    assert_eq!(db.execute(change, [conversation]).unwrap(), 1);
-    drop(db);
-    let runtime = setup.start();
     setup.lark.wait_connected(true).await;
     Paired {
         setup,
@@ -434,8 +438,7 @@ async fn a_message_in_the_topic_of_an_archived_conversation_brings_it_back() {
     paired.settled().await;
     let topic = paired.topics().await.remove(0).id;
     paired.answered(&topic, 1).await;
-    let archive = "UPDATE bot_conversations SET archived_at = 1800000000000 WHERE id = ?1";
-    let paired = with_stored(paired, archive, &topic).await;
+    paired.archive(&topic).await;
     assert!(paired.topics().await[0].archived_at.is_some());
 
     let app = paired.lark();
@@ -462,8 +465,7 @@ async fn a_message_in_the_topic_of_a_deleted_conversation_opens_a_new_one() {
     paired.knows_its_messages(1).await;
     let deleted = paired.topics().await.remove(0).id;
     paired.answered(&deleted, 1).await;
-    let delete = "DELETE FROM bot_conversations WHERE id = ?1";
-    let paired = with_stored(paired, delete, &deleted).await;
+    paired.delete(&deleted).await;
     assert_eq!(paired.topics().await.len(), 0);
 
     let app = paired.lark();
@@ -838,8 +840,7 @@ async fn a_topic_under_a_message_whose_conversation_is_gone_opens_a_side_convers
     paired.settled().await;
     let deleted = paired.topics().await.remove(0).id;
     paired.answered(&deleted, 2).await;
-    let delete = "DELETE FROM bot_conversations WHERE id = ?1";
-    let paired = with_stored(paired, delete, &deleted).await;
+    paired.delete(&deleted).await;
 
     let app = paired.lark();
     app.say_in_topic("om_3", OWNER, "Who signs off?", &answer)

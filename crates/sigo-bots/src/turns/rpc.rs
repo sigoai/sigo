@@ -12,7 +12,7 @@ use sigo_types::id::{BotId, DecisionCardId, OperationId, TurnId};
 
 use super::{TurnEngine, decisions::CardAnswer, messaging::StopOutcome};
 
-fn invalid_request(message: &'static str) -> Trailer {
+pub(super) fn invalid_request(message: &'static str) -> Trailer {
     Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
 }
 

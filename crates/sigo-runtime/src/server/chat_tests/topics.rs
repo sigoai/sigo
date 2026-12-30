@@ -1,7 +1,10 @@
 //! A topic of the owner's private chat on Telegram is a Side conversation (ADR-0116, SIGO-1483).
 
 use super::*;
-use sigo_protocol::bots::v1::{BotConversationSummary, ListBotConversationsRequest};
+use sigo_protocol::bots::v1::{
+    ArchiveBotConversationRequest, BotConversationSummary, DeleteBotConversationRequest,
+    ListBotConversationsRequest,
+};
 
 const HELLO: &str = "Hello from Ada.";
 /// The owner, whose private chat has the same id.
@@ -160,13 +163,30 @@ impl Chat {
             .unwrap();
     }
 
-    /// Changes a Side conversation in what Bots has stored. The owner has no call yet that
-    /// archives or deletes one (removed by SIGO-1482).
-    async fn with_stored(self, change: &str, conversation: &str) -> Self {
-        let changed = |db: &rusqlite::Connection| {
-            assert_eq!(db.execute(change, [conversation]).unwrap(), 1);
+    /// The owner archives a Side conversation in Sigo.
+    async fn archive(&self, conversation: &str) {
+        let request = ArchiveBotConversationRequest {
+            bot_id: self.bot.clone(),
+            conversation_id: conversation.to_owned(),
         };
-        self.changed(changed).await
+        let archived = BotsServiceClient::new(self.runtime.rpc.clone())
+            .archive_bot_conversation(&request, RpcCallOptions::default())
+            .await
+            .unwrap();
+        assert!(archived.conversation.unwrap().archived_at.is_some());
+    }
+
+    /// The owner deletes a Side conversation in Sigo.
+    async fn delete(&self, conversation: &str) {
+        let request = DeleteBotConversationRequest {
+            bot_id: self.bot.clone(),
+            conversation_id: conversation.to_owned(),
+        };
+        let deleted = BotsServiceClient::new(self.runtime.rpc.clone())
+            .delete_bot_conversation(&request, RpcCallOptions::default())
+            .await
+            .unwrap();
+        assert!(deleted.deleted);
     }
 
     /// What the owner said in a conversation, in its order.
@@ -426,8 +446,7 @@ async fn a_message_in_the_topic_of_an_archived_conversation_brings_it_back() {
     chat.settled().await;
     let topic = chat.topics().await.remove(0).id;
     chat.answered(&topic, 1).await;
-    let archive = "UPDATE bot_conversations SET archived_at = 1800000000000 WHERE id = ?1";
-    let chat = chat.with_stored(archive, &topic).await;
+    chat.archive(&topic).await;
     assert!(chat.topics().await[0].archived_at.is_some());
 
     chat.say_in_topic(702, TOPIC, "And the notes?").await;
@@ -449,8 +468,7 @@ async fn a_message_in_the_topic_of_a_deleted_conversation_opens_a_new_one() {
     chat.knows_its_messages(1).await;
     let deleted = chat.topics().await.remove(0).id;
     chat.answered(&deleted, 1).await;
-    let delete = "DELETE FROM bot_conversations WHERE id = ?1";
-    let chat = chat.with_stored(delete, &deleted).await;
+    chat.delete(&deleted).await;
     assert_eq!(chat.topics().await.len(), 0);
 
     chat.say_in_topic(702, TOPIC, "And the notes?").await;

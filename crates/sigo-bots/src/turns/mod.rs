@@ -36,6 +36,7 @@ pub(crate) mod reply;
 pub use reply::Overheard;
 pub(crate) use reply::TurnReply;
 mod rpc;
+mod side_changes;
 mod state_machine;
 pub(crate) mod store;
 mod supervisor;
@@ -151,6 +152,14 @@ enum TurnCommandError {
         "Choose an API model for this Bot. The current model is not verified for Outside conversations."
     )]
     ModelNotIsolated,
+    #[error("Conversation not found for this Bot.")]
+    ConversationNotFound,
+    /// Only a Side conversation is renamed, archived or deleted by its owner.
+    #[error("Only a Side conversation can be {asked}. This is {this_is}.")]
+    NotSide {
+        asked: &'static str,
+        this_is: &'static str,
+    },
     #[error("Decision card not found.")]
     DecisionNotFound,
     #[error("Bot \"{0}\" is paused.")]
@@ -186,9 +195,13 @@ impl IntoDomainError for TurnCommandError {
         let (kind, code) = match self {
             Self::BotNotFound => (ErrorKind::NotFound, codes::BOT_NOT_FOUND),
             Self::ModelNotIsolated => (ErrorKind::FailedPrecondition, codes::MODEL_NOT_READY),
-            Self::InvalidAnswer | Self::WrongConversation => {
+            Self::InvalidAnswer | Self::WrongConversation | Self::ConversationNotFound => {
                 (ErrorKind::InvalidArgument, codes::INVALID_REQUEST)
             }
+            Self::NotSide { .. } => (
+                ErrorKind::FailedPrecondition,
+                codes::BOT_CONVERSATION_NOT_SIDE,
+            ),
             Self::DecisionNotFound => (ErrorKind::NotFound, codes::DECISION_NOT_FOUND),
             Self::BotPaused(_) => (ErrorKind::FailedPrecondition, codes::BOT_PAUSED),
             Self::AtCapacity | Self::TurnActive(_) => {

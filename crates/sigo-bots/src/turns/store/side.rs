@@ -121,6 +121,26 @@ pub(crate) fn list_conn(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// One listed conversation: Main or a Side conversation.
+pub(super) fn summary_conn(
+    conn: &Connection,
+    bot: &BotId,
+    conversation: &ConversationId,
+) -> Result<Option<BotConversationSummary>, StoreError> {
+    let mut listed = conn
+        .query_row(
+            &format!(
+                "SELECT {SUMMARY_COLUMNS} FROM bot_conversations
+                 WHERE bot_id = ?1 AND id = ?2 AND kind = 'owner' AND scope IN ('main', 'side')"
+            ),
+            [bot.as_str(), conversation.as_str()],
+            map_summary,
+        )
+        .optional()?;
+    super::slots::add_waits(conn, bot, listed.as_mut_slice())?;
+    Ok(listed)
+}
+
 impl super::TurnStore {
     /// The conversations of the Bot with its owner that a list shows.
     pub(crate) async fn owner_conversations(
@@ -146,21 +166,7 @@ impl super::TurnStore {
     ) -> Result<Option<BotConversationSummary>, StoreError> {
         let (bot, conversation) = (bot.clone(), conversation.clone());
         self.sqlite
-            .read_async(move |conn| {
-                let mut listed = conn
-                    .query_row(
-                        &format!(
-                            "SELECT {SUMMARY_COLUMNS} FROM bot_conversations
-                             WHERE bot_id = ?1 AND id = ?2 AND kind = 'owner'
-                               AND scope IN ('main', 'side')"
-                        ),
-                        [bot.as_str(), conversation.as_str()],
-                        map_summary,
-                    )
-                    .optional()?;
-                super::slots::add_waits(conn, &bot, listed.as_mut_slice())?;
-                Ok(listed)
-            })
+            .read_async(move |conn| summary_conn(conn, &bot, &conversation))
             .await
     }
 

@@ -35,7 +35,7 @@ use sigo_bots::{
     pending_intent_counts, reconcile_on_startup, sorted_cards, sorted_tool_calls, sorted_turns,
     step,
 };
-use sigo_bots::{BotStore, InsertBotRecord, TurnStore};
+use sigo_bots::{BotStore, InsertBotRecord, OwnerChange, TurnStore};
 use sigo_store::ensure_private_dir;
 use sigo_types::id::{BotId, ConversationId, DecisionCardId, OperationId, ToolCallId, TurnId};
 use sigo_types::test_support::PropTier;

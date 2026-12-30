@@ -368,6 +368,16 @@ export {
 } from "./contract/conversation-list-schemas.ts";
 export { botTurnWaitLine } from "./contract/turn-wait.ts";
 export {
+  archiveBotConversationResponseSchema,
+  botConversationTargetSchema,
+  deleteBotConversationResponseSchema,
+  renameBotConversationRequestSchema,
+  type ArchiveBotConversationResponse,
+  type BotConversationTarget,
+  type DeleteBotConversationResponse,
+  type RenameBotConversationRequest,
+} from "./contract/conversation-change-schemas.ts";
+export {
   NEW_BOT_CONVERSATION,
   botConversationListView,
   openBotConversation,

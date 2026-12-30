@@ -114,3 +114,8 @@ export {
   type OwnerConversationPlace,
   type OwnerConversationSource,
 } from "./use-owner-conversation.ts";
+export {
+  botConversationChangeProblem,
+  useBotConversationChanges,
+  type BotConversationChanges,
+} from "./use-bot-conversation-changes.ts";

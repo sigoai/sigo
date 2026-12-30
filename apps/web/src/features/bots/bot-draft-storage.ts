@@ -1,6 +1,7 @@
+import { NEW_BOT_CONVERSATION } from "@sigo/bots/contract";
 import { createPersistedStore, createStore, type PersistedStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { z } from "zod";
 
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
@@ -78,6 +79,40 @@ export function useBotDraft(
       if (store) writeDraft(store, value);
     },
   ];
+}
+
+/**
+ * Forgets what was typed in the Side conversations that a Bot no longer has: a conversation that was deleted, here or
+ * on another device, takes its unsent words with it. `kept` is the list as the computer itself gave it, so nothing is
+ * forgotten on a guess; without it nothing is forgotten.
+ */
+export function useForgetDeletedBotDrafts(
+  environmentId: string,
+  botId: string,
+  kept: readonly (string | undefined)[] | undefined,
+): void {
+  const account = usePaletteAccount();
+  const accountKey = account && paletteAccountKey(account);
+  const keptIds = kept?.filter((id) => id !== undefined).join("\n");
+  useEffect(() => {
+    if (accountKey === undefined || keptIds === undefined) return;
+    const prefix = `sigo:bot-draft:v2:${accountKey}:${encodeURIComponent(environmentId)}:${encodeURIComponent(botId)}:`;
+    const keep = new Set([NEW_BOT_CONVERSATION, ...keptIds.split("\n")].map(encodeURIComponent));
+    try {
+      const names = new Set([
+        ...Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)),
+        ...stores.keys(),
+      ]);
+      for (const name of names) {
+        if (!name?.startsWith(prefix) || keep.has(name.slice(prefix.length))) continue;
+        const store = stores.get(name);
+        if (store) store.clear();
+        else localStorage.removeItem(name);
+      }
+    } catch {
+      // Storage that cannot be listed has nothing to clean up.
+    }
+  }, [accountKey, environmentId, botId, keptIds]);
 }
 
 export type BotDraftScope =

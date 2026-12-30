@@ -514,6 +514,8 @@ impl BotSnapshotPublisher {
                             env.kind.as_str(),
                             "turn_finished"
                                 | "bots_updated"
+                                | "conversation_updated"
+                                | "conversation_deleted"
                                 | "decision_card_updated"
                                 | "documents_updated"
                                 | "bot_deleted"
