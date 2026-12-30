@@ -12,7 +12,7 @@ import { Miniflare, type MiniflareOptions, type WorkerOptions } from "miniflare"
 import { unstable_getMiniflareWorkerOptions } from "wrangler";
 import { z } from "zod";
 
-import { applyMigrations, applyPendingMigrations } from "./d1.ts";
+import { initializeEmptyDatabase, applyPendingMigrations } from "./d1.ts";
 import { bindGrantFixtures, grantFixtureWorker } from "./grant-fixtures.ts";
 
 const STARTUP_TIMEOUT_MS = 20_000;
@@ -495,7 +495,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
       await waitForWorkerOrigin(replacement, signal);
       const database = await untilAborted(replacement.getD1Database("DB"), signal);
       await untilAborted(
-        options.persistRoot ? applyPendingMigrations(database) : applyMigrations(database),
+        options.persistRoot ? applyPendingMigrations(database) : initializeEmptyDatabase(database),
         signal,
       );
       signal.throwIfAborted();
