@@ -30,6 +30,10 @@ const APP_SESSION_OR_JWT: AccountCredentialPolicy = {
   allow: SESSION_OR_JWT_CREDENTIAL,
   appSessionOnly: true,
 };
+export const LARK_SETTINGS_POLICIES = {
+  read: APP_SESSION_OR_JWT,
+  write: APP_SESSION_ONLY,
+};
 const PUBLIC: AccountCredentialPolicy = { kind: "public" };
 const ENV_SIGNED: AccountCredentialPolicy = {
   kind: "non_account",
@@ -81,13 +85,16 @@ export const API_ROUTE_POLICIES = {
         "GET /v1/lark/authorize": PUBLIC,
         "GET /v1/lark/access": ANY_ACCOUNT,
         "GET /v1/lark/verify": PUBLIC,
-        "PUT /v1/workspaces/:id/lark/address": APP_SESSION_OR_JWT,
-        "GET|PUT|PATCH /v1/workspaces/:id/lark/verification": APP_SESSION_OR_JWT,
-        "GET|POST /v1/workspaces/:id/lark/changes": APP_SESSION_OR_JWT,
+        "PUT /v1/workspaces/:id/lark/address": LARK_SETTINGS_POLICIES.write,
+        "GET /v1/workspaces/:id/lark/verification": LARK_SETTINGS_POLICIES.read,
+        "PUT|PATCH /v1/workspaces/:id/lark/verification": LARK_SETTINGS_POLICIES.write,
+        "GET /v1/workspaces/:id/lark/changes": LARK_SETTINGS_POLICIES.read,
+        "POST /v1/workspaces/:id/lark/changes": LARK_SETTINGS_POLICIES.write,
         "POST /v1/lark/login": PUBLIC,
         "POST /v1/lark/decision": PUBLIC,
         "GET /api/auth/callback/lark": PUBLIC,
-        "GET|POST|PUT|PATCH|DELETE /v1/workspaces/:id/lark": APP_SESSION_OR_JWT,
+        "GET /v1/workspaces/:id/lark": LARK_SETTINGS_POLICIES.read,
+        "POST|PUT|PATCH|DELETE /v1/workspaces/:id/lark": LARK_SETTINGS_POLICIES.write,
       },
     },
   },

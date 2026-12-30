@@ -1,5 +1,6 @@
 import {
   accountAcceptsRegistration,
+  evaluateCredential,
   readAccountProfiles,
   readAccountProfilesByEmails,
   WebCors,
@@ -21,6 +22,7 @@ import {
 } from "@sigo/workspaces/contract";
 import { handleWorkspacesRequest, type WorkspaceEntitlement } from "@sigo/workspaces/server";
 
+import { LARK_SETTINGS_POLICIES } from "./api-route-policies.ts";
 import type { CollabRoom } from "./collab-room.ts";
 import { openDatabase, type Database } from "./database.ts";
 import { companyProof } from "./lark-verification.ts";
@@ -178,6 +180,7 @@ export async function handleWorkspacesApi(
   if (!(await accounts.consumeRateLimit(request, WORKSPACES_RATE_LIMIT))) {
     return rateLimitedResponse(cors, request);
   }
+  const account = await accounts.authenticate(request);
   const response =
     (await handleWorkspacesRequest(request, {
       // The command handler holds an intent while reading its own unconfirmed D1 writes.
@@ -201,10 +204,13 @@ export async function handleWorkspacesApi(
           finish: (workspace, token, applied) => journal.finish(workspace, token, applied),
         };
       },
-      accountId: (await accounts.authenticate(request))?.accountId,
+      accountId: account?.accountId,
       ...(deps.larkEnabled && {
         lark: async (owner: string) => {
-          if ((await accounts.authenticateAppSession(request)) !== owner) return;
+          const policy =
+            request.method === "GET" ? LARK_SETTINGS_POLICIES.read : LARK_SETTINGS_POLICIES.write;
+          const check = evaluateCredential(account, policy.allow, policy);
+          if (!check.ok || check.account.accountId !== owner) return;
           return larkSettings({ request, db, accounts, config, grants: deps.grants }, owner);
         },
       }),

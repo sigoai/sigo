@@ -1,9 +1,10 @@
-import { checkServiceMetadata } from "@sigo/accounts/contract";
+import { accountTokenSchema, checkServiceMetadata } from "@sigo/accounts/contract";
 import { afterEach, expect, test } from "vitest";
 import { z } from "zod";
 
-import { createTestAccount, type TestAccount } from "./accounts.ts";
+import { createTestAccount, createTestSession, type TestAccount } from "./accounts.ts";
 import { fakeLark } from "./fake-lark.ts";
+import { bearer, created } from "./personal-access-tokens.ts";
 import { startService, type TestService } from "./service.ts";
 import { addWorkspaceMember, seedWorkspaces } from "./workspaces.ts";
 
@@ -60,6 +61,53 @@ test("Only the Owner can see setup or change it, with the Service's own redirect
     await addWorkspaceMember(db, id, account, { role });
     expect((await settings(account)).status).toBe(404);
     expect((await settings(account, "POST", {})).status).toBe(404);
+  }
+});
+
+async function exchange(sessionToken: string) {
+  const response = await service.fetch("/api/auth/token", { headers: bearer(sessionToken) });
+  expect(response.status).toBe(200);
+  return accountTokenSchema.parse(await response.json()).token;
+}
+
+test("Desktop can read Lark settings with an Owner's app JWT but needs a session to write", async () => {
+  const owner = await setup();
+  const desktop = { ...owner, sessionToken: await exchange(owner.sessionToken) };
+  const response = await settings(desktop);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    callback: "https://sigo.example.test/api/auth/callback/lark",
+    app: null,
+  });
+  expect((await settings(desktop, "POST", credentials)).status).toBe(404);
+  const { attempt, callback, cookie } = await start(owner);
+  expect((await service.fetch(callback, { headers: { cookie } })).status).toBe(200);
+  const confirm = { attempt, company: "Acme" };
+  expect((await settings(desktop, "PUT", confirm)).status).toBe(404);
+  expect((await settings(owner, "PUT", confirm)).status).toBe(200);
+  expect((await settings(desktop, "GET", undefined, "/verification")).status).toBe(200);
+  expect((await settings(desktop, "GET", undefined, "/changes")).status).toBe(200);
+  lark.setSecret("rotated-key");
+  expect((await settings(desktop, "PATCH", { secret: "rotated-key" })).status).toBe(404);
+  expect((await settings(desktop, "PUT", { address: "acme" }, "/address")).status).toBe(404);
+  expect((await settings(desktop, "PUT", { pending: [] }, "/verification")).status).toBe(404);
+});
+
+test("Lark settings hide the Workspace from non-Owners and non-app credentials", async () => {
+  const owner = await setup();
+  const db = await service.d1();
+  const member = await createTestAccount(db);
+  await addWorkspaceMember(db, id, member);
+  const cli = await createTestSession(db, owner.accountId, undefined, false);
+  const pat = await created(service, owner.sessionToken, { name: "Agent", expiresInDays: 7 });
+  for (const sessionToken of [
+    await exchange(member.sessionToken),
+    cli,
+    await exchange(cli),
+    pat.token,
+    await exchange(pat.token),
+  ]) {
+    expect((await settings({ ...owner, sessionToken })).status).toBe(404);
   }
 });
 
