@@ -41,7 +41,7 @@ function git(cwd, ...args) {
 /** Contract files on the branch point with main, so a rewritten or deleted file cannot hide a break. */
 export function readMergeBaseContracts(cwd) {
   const contracts = new Map();
-  const head = git(cwd, "rev-parse", "HEAD");
+  const head = git(cwd, "rev-parse", "HEAD")?.trim();
   const client = head && clientRelease(cwd, head);
   for (const ref of client ? [client.service] : ["origin/main", "main"]) {
     const base = git(cwd, "merge-base", ref, "HEAD")?.trim();
