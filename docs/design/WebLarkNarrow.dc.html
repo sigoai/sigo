@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Web · Lark on a narrow screen</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<dc-import name="WebLarkLogin" theme="{{theme}}" state="{{state}}" hint-size="320px,640px"></dc-import>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"state":{"editor":"enum","options":["login","link","cancelled","address","remembered","checking","unknown","unavailable","limited","offline","mismatch","failed","expired","choice","suggest","existing","conflict","desktop","approve","cli"],"default":"login"},"$preview":{"width":320,"height":640}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const state = this.props.state ?? 'login';
+    const is = (...names) => names.includes(state);
+    return { theme, state };
+  }
+}
+</script>
+</body>
+</html>

@@ -1315,6 +1315,48 @@
       "w": 390,
       "x": 9400,
       "y": 1260
+    },
+    "DeskLarkSetup.dc.html": {
+      "x": 32000,
+      "y": 1200,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Workspace settings · Lark"
+    },
+    "DeskSignInMethods.dc.html": {
+      "x": 33520,
+      "y": 1200,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Sign-in methods"
+    },
+    "WebLarkLogin.dc.html": {
+      "x": 35040,
+      "y": 1200,
+      "w": 1440,
+      "h": 900,
+      "title": "Web · Sign in with Lark"
+    },
+    "WebLarkNarrow.dc.html": {
+      "x": 36560,
+      "y": 1200,
+      "w": 320,
+      "h": 640,
+      "title": "Web · Lark on a narrow screen"
+    },
+    "IOSLarkLogin.dc.html": {
+      "x": 38080,
+      "y": 1200,
+      "w": 390,
+      "h": 844,
+      "title": "iOS · Sign in with Lark"
+    },
+    "IOSSignInMethods.dc.html": {
+      "x": 39600,
+      "y": 1200,
+      "w": 390,
+      "h": 844,
+      "title": "iOS · Sign-in methods"
     }
   },
   "createdOnFiles": {
@@ -1555,7 +1597,13 @@
     "IOSTaskDetail.dc.html",
     "IOSBotRoutine.dc.html",
     "BotLarkCards.dc.html",
-    "EarlierVersions.dc.html"
+    "EarlierVersions.dc.html",
+    "DeskLarkSetup.dc.html",
+    "DeskSignInMethods.dc.html",
+    "WebLarkLogin.dc.html",
+    "WebLarkNarrow.dc.html",
+    "IOSLarkLogin.dc.html",
+    "IOSSignInMethods.dc.html"
   ],
   "pages": [],
   "title": "Sigo design boards"

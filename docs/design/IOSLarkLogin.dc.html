@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iOS · Sign in with Lark</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.phone{position:relative;width:390px;height:844px;overflow:hidden;background:var(--surface-canvas);color:var(--fg);font:17px/22px -apple-system,'SF Pro Text',Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.phone.android{font:16px/22px Roboto,system-ui,sans-serif}
+.phone *{box-sizing:border-box}
+.phone h1,.phone h2,.phone p{margin:0}
+.phone h1{font-size:28px;line-height:34px;font-weight:700;text-wrap:balance}
+.phone h2{font-size:22px;line-height:28px;font-weight:600;flex:1}
+.phone p{color:var(--fg-muted);text-wrap:pretty}
+.phone button{display:flex;align-items:center;justify-content:center;min-height:50px;gap:8px;padding:0 16px;border:0;border-radius:999px;font:inherit;font-weight:600;background:var(--fill-strong);color:var(--fg)}
+.phone button.primary{background:var(--fill-primary);color:var(--fg-on-primary)}
+.phone button.plain{background:transparent;font-weight:500}
+.phone button.danger{background:var(--danger);color:var(--fg-on-danger)}
+.phone button[aria-disabled=true]{color:var(--fg-muted);background:var(--fill-regular)}
+.phone .stack{display:flex;flex-direction:column;gap:8px;margin-top:24px}
+.phone .problem{color:var(--danger);font-size:15px;line-height:20px}
+.phone .sheet{position:absolute;z-index:8;bottom:0;left:0;right:0;border-radius:34px 34px 0 0;background:var(--surface-modal);padding:8px 20px 34px}
+.phone .grab{display:block;border-radius:999px;background:var(--fill-strong);width:36px;height:5px;margin:0 auto 12px}
+.phone .bar{display:flex;align-items:center;gap:10px}
+.phone button.icon{padding:0;width:44px;min-height:44px}
+.phone.android .sheet{border-radius:28px 28px 0 0}
+.phone.android button{min-height:48px}
+.phone.android button.icon{width:48px}
+.phone.android h2{font-weight:500}
+.phone .scrim{position:absolute;z-index:7;inset:0;background:var(--fill-scrim)}
+.phone .foot{position:absolute;bottom:0;left:0;right:0;padding:0 20px 26px;text-align:center}
+.phone .foot h1{font-size:30px;line-height:36px;letter-spacing:-.02em}
+.phone .foot p{margin:10px auto 0;max-width:320px}
+.phone .foot .problem{margin-top:16px}
+.phone .art{position:absolute;left:-45px;top:-38px;width:480px;height:480px}
+.phone .apple{background:var(--fg);color:var(--surface-canvas)}
+.phone .alternatives{display:flex;gap:8px}
+.phone .alternatives button{flex:1}
+.phone .sheet p{margin-top:8px}
+.phone .sheet input{font:inherit;color:var(--fg);border:0;background:var(--fill-regular);box-shadow:inset 0 0 0 2px var(--line-focus);width:100%;height:50px;border-radius:16px;padding:0 14px}
+.phone label{display:block;color:var(--fg-muted);margin:20px 0 6px;font-size:15px;line-height:20px}
+</style>
+</helmet>
+
+<!-- The browser shows WebLarkNarrow after the phone opens Lark. On return, resume the same invitation or account sheet. A cancelled sign-in keeps the address on this server. -->
+<section class="{{themeClass}} phone {{platform}}" aria-label="Sign in">
+  <sc-if value="{{signIn}}" hint-placeholder-val="{{ true }}">
+    <div class="art" aria-hidden="true"><dc-import name="EmptyArt" theme="{{theme}}" shape="mark" hint-size="480px,480px"></dc-import></div>
+    <div class="foot">
+      <h1>Your agents work while you are out</h1>
+      <p>They work on your computers and ask you here when they need a decision.</p>
+
+      <div class="stack">
+        <button type="button" class="apple">Continue with Apple</button>
+        <div class="alternatives"><button type="button">GitHub</button><button type="button">Google</button></div>
+        <button type="button">Continue with Lark</button>
+        <button type="button" class="plain">Scan code on computer</button>
+      </div>
+      <button type="button" style="width:100%;font-size:15px" class="plain">Use self-hosted server</button>
+    </div>
+  </sc-if>
+  <sc-if value="{{join}}" hint-placeholder-val="{{ false }}">
+    <div aria-hidden="true"><dc-import name="PhoneTerminals" theme="{{theme}}" platform="{{platform}}" state="open" hint-size="390px,844px"></dc-import></div>
+  </sc-if>
+  <sc-if value="{{sheet}}" hint-placeholder-val="{{ false }}">
+    <div class="scrim" aria-hidden="true"></div>
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="title">
+      <span class="grab" aria-hidden="true"></span>
+      <header class="bar"><h1 id="title" style="flex:1">{{title}}</h1><button type="button" class="icon" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M6 18L18 6"></path></svg></button></header>
+      <p>{{body}}</p>
+      <sc-if value="{{address}}" hint-placeholder-val="{{ false }}">
+        <label for="address">Workspace address</label>
+        <input id="address" value="{{value}}" aria-invalid="{{invalid}}" aria-describedby="{{description}}">
+      </sc-if>
+      <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p class="problem" role="alert" id="problem">{{problem}}</p></sc-if>
+      <div class="stack">
+        <button type="button" class="primary" aria-disabled="{{disabled}}">{{primary}}</button>
+        <sc-if value="{{other}}" hint-placeholder-val="{{ false }}"><button type="button" class="plain">{{other}}</button></sc-if>
+      </div>
+    </section>
+  </sc-if>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["welcome","link","cancelled","address","remembered","unknown","unavailable","checking","offline","browser","failed","mismatch","suggest"],"default":"welcome"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const state = this.props.state ?? 'welcome';
+    const is = (...names) => names.includes(state);
+
+    const platform = this.props.platform ?? 'ios';
+    const ios = platform === 'ios';
+    const frame = { theme, platform, ios, android: !ios, themeClass: (ios ? 'si-' : 'sa-') + theme };
+
+    const welcome = is('welcome');
+    const join = is('link', 'cancelled', 'mismatch');
+    const address = is('address', 'remembered', 'unknown', 'unavailable', 'checking', 'offline');
+    const problem = {
+      cancelled: 'You cancelled sign-in. Try again or choose another way.',
+      unknown: 'No Workspace has this address. Check the spelling or ask the Owner.',
+      unavailable: 'Lark sign-in is off here. Ask the Owner to set it up or use another method.',
+      offline: 'You are offline. Reconnect and try again.',
+      failed: 'Lark could not sign you in. Ask the Owner to check the app, then try again.'
+    }[state] ?? '';
+    const page = {
+      mismatch: { title: 'Payments is for Acme', body: 'Use your Acme account in Lark to join this Workspace.', primary: 'Use another account' },
+      browser: { title: 'Finish in your browser', body: 'Sign in with Lark, then come back here.', primary: 'Open browser again', other: 'Cancel' },
+      suggest: { title: 'Add another way to sign in', body: 'Keep access to your account if you leave Acme or lose your Lark account.', primary: 'Add method', other: 'Later' }
+    }[state] ?? {};
+    return {
+      ...frame, signIn: !join, join, address, sheet: !welcome, problem,
+      title: join ? 'Join Payments?' : 'Sign in with Lark',
+      body: join ? 'Leen invited you to join as a Member. Sign in to continue.' :
+        is('remembered') ? 'You last signed in to Payments. Use the same address or enter another.' : 'Ask your Workspace Owner for the address.',
+      primary: is('checking') ? 'Checking address…' : 'Continue with Lark',
+      other: join ? 'Other ways to sign in' : 'Back',
+      value: is('address') ? '' : is('unknown') ? 'acm' : 'acme',
+      invalid: String(!!problem), description: problem ? 'problem' : '',
+      disabled: String(is('address', 'checking', 'offline')), ...page
+    };
+  }
+}
+</script>
+</body>
+</html>

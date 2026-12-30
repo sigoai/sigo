@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iOS · Sign-in methods</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.phone{position:relative;width:390px;height:844px;overflow:hidden;background:var(--surface-canvas);color:var(--fg);font:17px/22px -apple-system,'SF Pro Text',Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.phone.android{font:16px/22px Roboto,system-ui,sans-serif}
+.phone *{box-sizing:border-box}
+.phone h1,.phone h2,.phone p{margin:0}
+.phone h1{font-size:28px;line-height:34px;font-weight:700;text-wrap:balance}
+.phone h2{font-size:22px;line-height:28px;font-weight:600;flex:1}
+.phone p{color:var(--fg-muted);text-wrap:pretty}
+.phone button{display:flex;align-items:center;justify-content:center;min-height:50px;gap:8px;padding:0 16px;border:0;border-radius:999px;font:inherit;font-weight:600;background:var(--fill-strong);color:var(--fg)}
+.phone button.primary{background:var(--fill-primary);color:var(--fg-on-primary)}
+.phone button.plain{background:transparent;font-weight:500}
+.phone button.danger{background:var(--danger);color:var(--fg-on-danger)}
+.phone button[aria-disabled=true]{color:var(--fg-muted);background:var(--fill-regular)}
+.phone .stack{display:flex;flex-direction:column;gap:8px;margin-top:24px}
+.phone .problem{color:var(--danger);font-size:15px;line-height:20px}
+.phone .sheet{position:absolute;z-index:8;bottom:0;left:0;right:0;border-radius:34px 34px 0 0;background:var(--surface-modal);padding:8px 20px 34px}
+.phone .grab{display:block;border-radius:999px;background:var(--fill-strong);width:36px;height:5px;margin:0 auto 12px}
+.phone .bar{display:flex;align-items:center;gap:10px}
+.phone button.icon{padding:0;width:44px;min-height:44px}
+.phone.android .sheet{border-radius:28px 28px 0 0}
+.phone.android button{min-height:48px}
+.phone.android button.icon{width:48px}
+.phone.android h2{font-weight:500}
+.phone .scrim{position:absolute;z-index:7;inset:0;background:var(--fill-scrim)}
+.phone .settings{position:absolute;z-index:6;inset:56px 0 0;background:var(--surface-grouped);padding:10px 20px 28px;border-radius:34px 34px 0 0}
+.phone.android .settings{inset:0;border-radius:0}
+.phone .group{background:var(--surface-card);border-radius:24px;margin-top:24px;padding:0 16px}
+.phone .row{display:flex;align-items:center;min-height:64px;gap:10px}
+.phone .row+.row{box-shadow:inset 0 1px 0 var(--line)}
+.phone .row span{flex:1}
+.phone .row small{display:block;color:var(--fg-muted);font-size:15px;line-height:20px}
+.phone .row button{background:transparent;padding:0;font-size:15px}
+.phone .row button[aria-disabled=true]{color:var(--fg-muted)}
+.phone .note{font-size:15px;line-height:20px;padding:10px 16px 0}
+.phone .sheet p{margin-top:10px}
+.phone .sheet ul{margin:16px 0 0;padding-left:24px}
+</style>
+</helmet>
+
+<!-- Open from Account in Settings. The last method cannot be removed. Refresh the impact list before asking again if the person's methods or Workspaces change. -->
+<section class="{{themeClass}} phone {{platform}}" aria-label="Settings">
+  <sc-if value="{{ios}}" hint-placeholder-val="{{ true }}">
+    <div aria-hidden="true"><dc-import name="IOSSettings" theme="{{theme}}" platform="ios" state="account" hint-size="390px,844px"></dc-import></div>
+  </sc-if>
+  <main class="settings">
+    <sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><span class="grab" aria-hidden="true"></span></sc-if>
+    <header class="bar">
+      <button type="button" class="icon" aria-label="Back to Account"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"></path></svg></button>
+      <h2>Sign-in methods</h2>
+      <sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><button type="button" class="icon" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M6 18L18 6"></path></svg></button></sc-if>
+    </header>
+    <div class="group">
+      <sc-for list="{{methods}}" as="method" hint-placeholder-count="2">
+        <div class="row"><span>{{method.provider}}<small>{{method.name}}</small></span><button type="button" aria-label="Remove {{method.provider}}" aria-disabled="{{only}}">Remove…</button></div>
+      </sc-for>
+    </div>
+    <sc-if value="{{hint}}" hint-placeholder-val="{{ false }}"><p class="note">{{hint}}</p></sc-if>
+    <div class="stack"><button type="button" class="primary">Add method…</button></div>
+    <sc-if value="{{notice}}" hint-placeholder-val="{{ false }}"><p class="note" role="status">{{notice}}</p></sc-if>
+    <sc-if value="{{error}}" hint-placeholder-val="{{ false }}"><p role="alert" class="note problem">{{error}}</p></sc-if>
+  </main>
+  <sc-if value="{{dialog}}" hint-placeholder-val="{{ false }}">
+    <div class="scrim" aria-hidden="true"></div>
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="method-title">
+      <span class="grab" aria-hidden="true"></span>
+      <h2 id="method-title">{{title}}</h2>
+      <p>{{body}}</p>
+      <sc-if value="{{impact}}" hint-placeholder-val="{{ false }}"><ul><li>Payments</li><li>Design Crit</li></ul></sc-if>
+      <div class="stack">
+        <sc-if value="{{add}}" hint-placeholder-val="{{ true }}">
+          <button type="button">Continue with Apple</button>
+          <button type="button">Continue with Google</button>
+          <button type="button">Continue with Lark</button>
+        </sc-if>
+        <sc-if value="{{action}}" hint-placeholder-val="{{ true }}"><button type="button" class="{{tone}}">{{action}}</button></sc-if>
+        <button type="button" class="plain">Cancel</button>
+      </div>
+    </section>
+  </sc-if>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["list","suggest","last","add","browser","added","remove","impact","removed","conflict","failed","offline","changed"],"default":"list"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const state = this.props.state ?? 'list';
+    const is = (...names) => names.includes(state);
+
+    const platform = this.props.platform ?? 'ios';
+    const ios = platform === 'ios';
+    const frame = { theme, platform, ios, android: !ios, themeClass: (ios ? 'si-' : 'sa-') + theme };
+
+    const lark = !is('removed', 'changed', 'add', 'browser', 'conflict');
+    const github = !is('last', 'suggest');
+    const add = is('add');
+    const impact = is('impact');
+    const dialog = add || impact || is('remove', 'browser', 'conflict');
+    const page = {
+      add: { title: 'Add a sign-in method', body: 'Sign in with the account you want to add.' },
+      browser: { title: 'Finish in your browser', body: 'Sign in with Lark, then return here.', action: 'Open browser again' },
+      remove: { title: 'Remove GitHub?', body: 'You can still sign in with Lark. Your Bots and computers stay with you.', action: 'Remove GitHub' },
+      impact: { title: 'Remove Lark?', body: 'You can still sign in with GitHub. Your access to these Workspaces pauses until you verify again.', action: 'Remove Lark' },
+      conflict: { title: 'Lark is already linked', body: 'This Lark account belongs to acme-zio. Switch to that account to use it.', action: 'Switch account' }
+    }[state] ?? {};
+    const methods = [];
+    if (lark) methods.push({ provider: 'Lark', name: 'Acme' });
+    if (github) methods.push({ provider: 'GitHub', name: 'zio-314' });
+    return {
+
+      ...frame, action: '', ...page, methods, only: String(methods.length === 1), dialog, add, impact,
+      hint: is('suggest') ? 'Keep access to your account if you leave Acme or lose your Lark account.' :
+        methods.length === 1 ? 'Add another method before you remove this one.' : '',
+      tone: is('remove', 'impact') ? 'danger' : 'primary',
+      notice: { added: 'Lark added.', removed: 'Lark removed.', changed: 'Your methods changed on another device. Review the list before removing a method.' }[state] ?? '',
+      error: { failed: 'Google did not finish signing you in. Add the method again.', offline: 'You are offline. Reconnect and try again.' }[state] ?? ''
+    };
+  }
+}
+</script>
+</body>
+</html>
