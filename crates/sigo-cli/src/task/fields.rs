@@ -8,8 +8,9 @@ use serde_json::{Map, Value, json};
 use sigo_service_client::{ServiceClient, WorkspaceRole};
 use sigo_types::id::{AccountId, TaskLabelId, WorkspaceId};
 use sigo_workspace_replica::{
-    TaskAssignee, TaskFilters, TaskLabel, TaskListRow, TaskRow, TaskStatusRow,
-    find_task_status_by_name, suggest_task_statuses,
+    TaskAssignee, TaskFilters, TaskLabel, TaskListRow, TaskRow, TaskStatusCategory, TaskStatusRole,
+    TaskStatusRow, find_task_status_by_name, resolve_task_status, suggest_task_statuses,
+    task_status_for_role,
 };
 
 use super::TaskWriteOptions;
@@ -43,6 +44,42 @@ pub(super) async fn read_task_list(
             "sigo task list",
         )),
     }
+}
+
+pub(super) fn normalized_filter(
+    value: Option<&str>,
+    max: usize,
+) -> Result<Option<String>, CliError> {
+    let Some(raw) = value else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.chars().count() > max {
+        return Err(CliError::new(
+            ErrorCode::Usage,
+            "A Task filter exceeds its supported length.",
+            "sigo task list --help",
+        ));
+    }
+    Ok(Some(trimmed.to_owned()))
+}
+
+pub(super) fn completed_status(statuses: &[TaskStatusRow]) -> Option<&TaskStatusRow> {
+    if let Some(accepted) = task_status_for_role(statuses, TaskStatusRole::Accepted) {
+        return Some(accepted);
+    }
+    let mut completed: Vec<&TaskStatusRow> = statuses
+        .iter()
+        .filter(|s| {
+            s.category == TaskStatusCategory::Completed
+                && resolve_task_status(&s.id, statuses).is_some_and(|resolved| resolved.id == s.id)
+        })
+        .collect();
+    completed.sort_by_key(|s| s.position);
+    completed.into_iter().next()
 }
 
 pub(super) fn resolve_status_argument<'a>(

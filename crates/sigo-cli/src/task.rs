@@ -11,9 +11,8 @@ use sigo_service_client::GUEST_REFUSAL_MESSAGE;
 use sigo_workspace_replica::{
     CREATE_TASK_MUTATION, CacheInfo, POST_COMMENT_MUTATION, ReplicaMutation,
     TASK_COMMENT_LENGTH_RULE, TaskAssignee, TaskComment, TaskCommentThreadView, TaskFilters,
-    TaskListRow, TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole,
-    TaskStatusRow, UPDATE_TASK_MUTATION, parse_task_identifier, resolve_task_status,
-    task_status_for_role, validate_replica_mutation,
+    TaskListRow, TaskPriority, TaskProjectContext, TaskRow, TaskStatusRow, UPDATE_TASK_MUTATION,
+    parse_task_identifier, resolve_task_status, validate_replica_mutation,
 };
 use uuid::Uuid;
 
@@ -21,7 +20,10 @@ mod comments;
 mod fields;
 
 use comments::{comment_thread_text, find_comment_thread};
-use fields::{assignee_argument, read_task_list, resolve_assignee, resolve_task_fields};
+use fields::{
+    assignee_argument, completed_status, normalized_filter, read_task_list, resolve_assignee,
+    resolve_task_fields,
+};
 
 use crate::codes::ErrorCode;
 use crate::comment_mentions::link_mentions;
@@ -135,24 +137,6 @@ struct TaskWriteConfirmedCommentRecord<'a> {
     comment: &'a TaskComment,
 }
 
-fn normalized_filter(value: Option<&str>, max: usize) -> Result<Option<String>, CliError> {
-    let Some(raw) = value else {
-        return Ok(None);
-    };
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Ok(None);
-    }
-    if trimmed.chars().count() > max {
-        return Err(CliError::new(
-            ErrorCode::Usage,
-            "A Task filter exceeds its supported length.",
-            "sigo task list --help",
-        ));
-    }
-    Ok(Some(trimmed.to_owned()))
-}
-
 fn assert_can_send(workspace: &Workspace, mutation_type: &str) -> Result<(), CliError> {
     if !workspace.role.may_send(mutation_type) {
         return Err(CliError::new(
@@ -162,21 +146,6 @@ fn assert_can_send(workspace: &Workspace, mutation_type: &str) -> Result<(), Cli
         ));
     }
     Ok(())
-}
-
-fn completed_status(statuses: &[TaskStatusRow]) -> Option<&TaskStatusRow> {
-    if let Some(accepted) = task_status_for_role(statuses, TaskStatusRole::Accepted) {
-        return Some(accepted);
-    }
-    let mut completed: Vec<&TaskStatusRow> = statuses
-        .iter()
-        .filter(|s| {
-            s.category == TaskStatusCategory::Completed
-                && resolve_task_status(&s.id, statuses).is_some_and(|resolved| resolved.id == s.id)
-        })
-        .collect();
-    completed.sort_by_key(|s| s.position);
-    completed.into_iter().next()
 }
 
 async fn read_task_reference(
@@ -1077,7 +1046,7 @@ pub async fn run_comment(
 mod tests {
     use super::fields::resolve_status_argument;
     use super::*;
-    use sigo_workspace_replica::default_task_statuses;
+    use sigo_workspace_replica::{TaskStatusRole, default_task_statuses};
     use std::path::PathBuf;
 
     fn shared_statuses() -> Vec<TaskStatusRow> {
