@@ -4,7 +4,7 @@ use super::{
     BTreeMap, BTreeSet, CHANGES_LOADING, EnvironmentClientError, FilePeekSlice,
     FilesChangeEntryInfo, FilesChangeEntrySlice, FilesChangeStatusInfo, FilesEntryKindInfo,
     FilesRailEntrySlice, FilesRailSlice, FilesRootKindInfo, FilesState, RailPhase, SEARCH_LIMIT,
-    UnixMs, files_error_message,
+    SearchOutcome, UnixMs, files_error_message,
 };
 
 pub(super) fn build_rail_slice(state: &FilesState, now: UnixMs) -> FilesRailSlice {
@@ -49,7 +49,12 @@ pub(super) fn build_rail_slice(state: &FilesState, now: UnixMs) -> FilesRailSlic
         }
     }
 
-    let entries = if let Some(search) = &state.search {
+    let (search, error) = match state.search.as_ref() {
+        Some(SearchOutcome::Matches(answer)) => (Some(answer), None),
+        Some(SearchOutcome::Failed(message)) => (None, Some(message)),
+        None => (None, None),
+    };
+    let entries = if let Some(search) = search {
         search
             .entries
             .iter()
@@ -111,8 +116,8 @@ pub(super) fn build_rail_slice(state: &FilesState, now: UnixMs) -> FilesRailSlic
         loading: state.phase == RailPhase::Loading,
         filter_open: state.filter_open,
         filter_query: state.filter_query.clone(),
-        filter_total_matches: state.search.as_ref().map(|search| search.total_matches),
-        filter_truncated: state.search.as_ref().is_some_and(|search| search.truncated),
+        filter_total_matches: search.map(|search| search.total_matches),
+        filter_truncated: search.is_some_and(|search| search.truncated),
         filter_limit: SEARCH_LIMIT,
         selected_path: state.selected_path.clone(),
         entries,
@@ -121,7 +126,7 @@ pub(super) fn build_rail_slice(state: &FilesState, now: UnixMs) -> FilesRailSlic
         changes_file_count,
         changes_added,
         changes_removed,
-        error: state.error.clone(),
+        error: state.error.as_ref().or(error).cloned(),
     }
 }
 
