@@ -127,14 +127,14 @@ export function readServiceRelay(service: URL, signal?: AbortSignal): Promise<UR
   return relayOrigins.get(service, signal);
 }
 
-const handoffResults = new Map<string, Promise<boolean>>();
+const handoffResults = new Map<string, Promise<string | undefined>>();
 
 /**
- * Redeem the sign-in result from the URL hash at most once: stores the Bearer token on success and returns whether sign-in failed.
+ * Redeem the sign-in result from the URL hash at most once: store and return the exact Bearer token on success.
  * Repeated calls for the same token (e.g. route guard re-runs) share the same promise so the one-time token is never redeemed twice.
  */
-export function redeemHandoff(service: URL, handoff: WebHandoff): Promise<boolean> {
-  if (handoff.kind === "error") return Promise.resolve(true);
+export function redeemHandoff(service: URL, handoff: WebHandoff): Promise<string | undefined> {
+  if (handoff.kind === "error") return Promise.resolve(undefined);
   let result = handoffResults.get(handoff.token);
   if (!result) {
     result = (async () => {
@@ -145,7 +145,7 @@ export function redeemHandoff(service: URL, handoff: WebHandoff): Promise<boolea
         await authorizeWebService(service.origin);
         saveToken(service, token);
       }
-      return !token;
+      return token;
     })();
     handoffResults.set(handoff.token, result);
   }

@@ -138,7 +138,7 @@ function Waiting({
       {showCompany ? (
         <Company
           name={name}
-          company={status.data.company}
+          company={status.data?.company ?? null}
           pending={action.isPending}
           confirm={(value) => action.mutate(value)}
         />

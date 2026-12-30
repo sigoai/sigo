@@ -16,7 +16,12 @@ import {
 } from "../../ui/index.ts";
 import { useBrowserAccountSession } from "../account/account-session.ts";
 import { useAccountScope, useAccountTransport } from "../account/account-transport.ts";
-import { clearLark, decideLark, larkResult, startVerification } from "../account/lark-login.ts";
+import {
+  clearLark,
+  linkVerification,
+  larkResult,
+  startVerification,
+} from "../account/lark-login.ts";
 import { leaveApp } from "../account/page-location.ts";
 
 const reviewSchema = z.object({
@@ -195,7 +200,7 @@ export function VerificationNotice({
     mutationFn: async () => {
       if (!service) throw new Error("Reconnect");
       if (choice && !action.isError) {
-        const response = await decideLark(service, choice.pending, "link");
+        const response = await linkVerification(service, choice.pending);
         if ("linked" in response) {
           clearLark(service);
           window.location.reload();
