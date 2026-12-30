@@ -86,10 +86,18 @@ pub fn shown_title(title: &str) -> String {
     after_leading
 }
 
-/// Whether a shown title is only the agent's name. Claude Code shows it until it has named the
-/// session, and it never names one that starts with a very short prompt.
+/// Whether a shown title is only an agent's default name or an inherited shell title.
+/// Claude Code and Antigravity show these until they name the session, and may never name one
+/// started with a short prompt or with terminal titles disabled.
 pub fn is_unnamed_session(shown: &str) -> bool {
-    shown == "Claude Code"
+    let live = clean(shown);
+    if live.is_empty() || looks_like_path(shown) || looks_like_user_at_host(&live) {
+        return true;
+    }
+    matches!(
+        live.to_ascii_lowercase().as_str(),
+        "claude code" | "antigravity" | "antigravity cli" | "agy" | "new conversation"
+    )
 }
 
 /// The title a session goes by: the terminal's own, or the first prompt while the agent has not
@@ -147,6 +155,24 @@ fn looks_like_path(title: &str) -> bool {
     matches!(stripped.as_bytes(), [drive, b':', b'\\', ..] if drive.is_ascii_alphabetic())
 }
 
+/// Whether `live` starts with a shell `user@host` token (e.g. `alice@macbook:~/repo`), without
+/// falsely rejecting titles that mention scoped packages (`@sigo/layout`) or handles (`@alice`).
+fn looks_like_user_at_host(live: &str) -> bool {
+    let first = live.split_whitespace().next().unwrap_or("");
+    let Some((user, rest)) = first.split_once('@') else {
+        return false;
+    };
+    !user.is_empty()
+        && !rest.is_empty()
+        && user
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        && rest
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+}
+
 /// Derive a tab display label matching `herdr-app` `defaults/mods/tabs/main.js` and
 /// `contexts/environment/src/tab-label.ts`.
 pub fn tab_label(
@@ -195,9 +221,13 @@ pub fn tab_label(
         let title = shown_title(&lead_term.title);
         let live = clean(&title);
         let path = looks_like_path(&title);
-        let has_rejected = TAB_REJECT_SUBSTRINGS
-            .iter()
-            .any(|needle| live.contains(needle));
+        let has_rejected = TAB_REJECT_SUBSTRINGS.iter().any(|needle| {
+            if *needle == "@" {
+                looks_like_user_at_host(&live)
+            } else {
+                live.contains(needle)
+            }
+        });
         let telling = !live.is_empty()
             && live != lead_term.address
             && live != prog.name
@@ -278,10 +308,39 @@ mod tests {
     fn a_session_claude_code_has_not_named_goes_by_its_first_prompt() {
         let labels = BTreeMap::from([(SIGO_PROMPT_LABEL.to_owned(), "What changed?".to_owned())]);
         assert_eq!(session_title("✳ Claude Code", &labels), "What changed?");
+        assert_eq!(session_title("Antigravity", &labels), "What changed?");
+        assert_eq!(session_title("agy", &labels), "What changed?");
+        assert_eq!(session_title("", &labels), "What changed?");
+        assert_eq!(session_title("~/repos/sigo", &labels), "What changed?");
+        assert_eq!(
+            session_title("jojo@macbook:~/repos", &labels),
+            "What changed?"
+        );
         assert_eq!(session_title("⠂ Fix login", &labels), "Fix login");
         assert_eq!(
             session_title("✳ Claude Code", &BTreeMap::new()),
             "Claude Code"
+        );
+    }
+
+    #[test]
+    fn rejects_user_at_host_without_rejecting_scoped_package_or_handle_titles() {
+        let panes = vec!["t1".to_owned()];
+        let user_host = vec![TabLabelTerminal {
+            address: "t1".into(),
+            title: "jojo@macbook: ~/repos/sigo".into(),
+            program: Some(agent_prog("antigravity", "Antigravity")),
+        }];
+        assert_eq!(tab_label(None, &panes, &user_host, false), "Antigravity");
+
+        let scoped_pkg = vec![TabLabelTerminal {
+            address: "t1".into(),
+            title: "Fix @sigo/layout build".into(),
+            program: Some(agent_prog("antigravity", "Antigravity")),
+        }];
+        assert_eq!(
+            tab_label(None, &panes, &scoped_pkg, false),
+            "Fix @sigo/layout build"
         );
     }
 }
