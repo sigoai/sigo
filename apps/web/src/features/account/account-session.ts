@@ -162,6 +162,8 @@ function returnPathOf(location: ParsedLocation): string | undefined {
  * - When the URL hash carries a sign-in handoff result, redeem it first, then return to the saved pre-sign-in path (keeping the one-time token out of the URL), or go to `/login` with a notice on failure;
  * - When unauthenticated, redirect to `/login` with `redirect` set to the original path.
  * Does not block when no service is available; the page prompts the user to open a service link.
+ * Does not block in Desktop either: what is on this computer shows without the Service, and each page of
+ * the account waits for the session in its own place.
  */
 export async function requireAccount({
   queryClient,
@@ -177,12 +179,7 @@ export async function requireAccount({
   if (!service) return;
   const session = accountSessionQuery(service, desktopHost);
   if (desktopHost) {
-    try {
-      await queryClient.ensureQueryData(session);
-    } catch (error) {
-      if (!isCancelledError(error) || queryClient.getQueryData(session.queryKey) !== null)
-        throw error;
-    }
+    void queryClient.prefetchQuery(session);
     return;
   }
   const handoff = readWebHandoff(location.hash);
@@ -224,12 +221,10 @@ export async function withAccountSession<T>(
     queryClient,
     service,
     location,
-    desktopHost,
   }: {
     queryClient: QueryClient;
     service: URL;
     location: ParsedLocation;
-    desktopHost?: DesktopHost | undefined;
   },
   load: () => Promise<T>,
 ): Promise<T> {
@@ -239,10 +234,6 @@ export async function withAccountSession<T>(
     if (!(error instanceof AccountSessionExpired)) throw error;
     clearSessionInviteLinkSecrets(queryClient, service.origin);
     await clearServiceAccountQueries(queryClient, service.origin);
-    if (desktopHost) {
-      desktopHost.requestNativeSignIn("expired", service.origin);
-      throw error;
-    }
     throw toSignIn(location);
   }
 }

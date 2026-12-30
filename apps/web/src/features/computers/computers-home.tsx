@@ -5,8 +5,9 @@ import { accountSessionQuery } from "../account/account-session.ts";
 import { MissingService } from "../account/account-states.tsx";
 import { selectedService } from "../account/service-choice.ts";
 import { DesktopHostAuthPending } from "../desktop-host/desktop-host-auth-pending.tsx";
+import type { DesktopHost } from "../desktop-host/desktop-host.ts";
 import { DesktopHostSurface } from "../desktop-host/desktop-web-tab-pool.tsx";
-import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
+import { useDesktopHost, useDesktopHostSnapshot } from "../desktop-host/use-desktop-host.ts";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
 import { linkedWorkspaceResource } from "../workspaces/workspaces-links.ts";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
@@ -20,30 +21,22 @@ export function ComputersHome() {
   const desktopHost = useDesktopHost();
   const service = selectedService(route.useSearch(), desktopHost);
   if (!service) return <MissingService />;
+  if (desktopHost) return <DesktopHome service={service} desktopHost={desktopHost} />;
   return <SignedInHome service={service} />;
+}
+
+/** Only native ends the account here. A Service that does not answer leaves the tabs as they are. */
+function DesktopHome({ service, desktopHost }: { service: URL; desktopHost: DesktopHost }) {
+  const account = useDesktopHostSnapshot(desktopHost);
+  if (account?.status === "signed_out")
+    return <DesktopHostAuthPending service={service} desktopHost={desktopHost} />;
+  return <DesktopHostSurface desktopHost={desktopHost} service={service} />;
 }
 
 function SignedInHome({ service }: { service: URL }) {
   const search = route.useSearch();
-  const desktopHost = useDesktopHost();
-  const session = useSuspenseQuery(accountSessionQuery(service, desktopHost)).data;
-  if (!session) {
-    return desktopHost ? (
-      <DesktopHostAuthPending service={service} desktopHost={desktopHost} />
-    ) : null;
-  }
-  if (desktopHost) {
-    const initialRoute =
-      typeof window !== "undefined" ? `${window.location.pathname}${window.location.search}` : "/";
-    return (
-      <DesktopHostSurface
-        desktopHost={desktopHost}
-        service={service}
-        accountName={session.user.name}
-        initialRoute={initialRoute}
-      />
-    );
-  }
+  const session = useSuspenseQuery(accountSessionQuery(service)).data;
+  if (!session) return null;
   if (search.explainers) {
     return (
       <div className="workbench-cover text-fg">
