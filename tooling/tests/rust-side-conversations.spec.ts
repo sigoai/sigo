@@ -167,7 +167,7 @@ test("a Side conversation has the prompt of Main and its tools except the two th
         .tools.map((tool) => tool.name)
         .toSorted();
     const system = (body: string) =>
-      JSON.stringify(z.object({ system: z.unknown() }).parse(JSON.parse(body)).system);
+      z.object({ system: z.string() }).parse(JSON.parse(body)).system;
     // The answer to these two starts a turn in Main, so no other conversation may ask with them.
     const mainOnly = ["bot_ask_owner", "bot_propose_bot"];
     const ofMain = toolNames(requests[0]!.body);
@@ -176,7 +176,12 @@ test("a Side conversation has the prompt of Main and its tools except the two th
     expect(toolNames(requests[1]!.body)).toEqual(
       [...ofMain.filter((name) => !mainOnly.includes(name)), "bot_name_conversation"].toSorted(),
     );
-    expect(system(requests[1]!.body)).toBe(system(requests[0]!.body));
+    // The prompt of Main goes on with what a Bot that it proposes could be connected to.
+    const [shared, forProposals] = system(requests[0]!.body).split(
+      "\n\nConnections available for a new Bot proposal only.",
+    );
+    expect(forProposals).toBeDefined();
+    expect(system(requests[1]!.body)).toBe(shared);
 
     requests[1]!.reply.call("bot_update_memory", { entry: "The owner prefers teal." });
     await answer(2, "Noted.");
