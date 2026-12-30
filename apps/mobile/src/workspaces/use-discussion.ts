@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 
 import type { PushInbox } from "../app-signals.ts";
 import { decodePush } from "../push-notifications.ts";
+import { useLarkAccess } from "./lark-access.tsx";
 import { needsUpdate, workspaceClient, type TaskOutbox } from "./task-outbox.ts";
 import { markTaskRead } from "./task-read.ts";
 import { readTask, saveTask } from "./task-storage.ts";
@@ -33,7 +34,9 @@ export function useDiscussion(
   const { workspaceId, commentId } = target;
   const key = subjectKey(subject);
   const snapshot = { workspaceId, subject, commentId };
-  const { scope, entries } = useStore(outbox.store, (value) => value);
+  const { scope, entries, suspended } = useStore(outbox.store, (value) => value);
+  const access = useLarkAccess(service, suspended.has(workspaceId));
+  const verification = access.data?.find((item) => item.id === workspaceId);
   const drafts = [...entries.values()].filter(
     ({ thread }) => subjectKey(thread.subject) === key && thread.workspaceId === workspaceId,
   );
@@ -47,7 +50,7 @@ export function useDiscussion(
       key,
       subject.kind === "document" ? commentId : null,
     ],
-    enabled: !!scope,
+    enabled: !!scope && !suspended.has(workspaceId),
     networkMode: "always",
     gcTime: 0,
     retry: false,
@@ -70,7 +73,11 @@ export function useDiscussion(
         subject.kind === "document"
           ? documentThreadSchema.nullable().parse(result)
           : taskContextSchema.nullable().parse(result);
-      if (scope && outbox.store.getState().scope === scope)
+      if (
+        scope &&
+        outbox.store.getState().scope === scope &&
+        !outbox.store.getState().suspended.has(workspaceId)
+      )
         void saveTask(scope, snapshot, context).catch(() => undefined);
       return context;
     },
@@ -85,6 +92,13 @@ export function useDiscussion(
   useEffect(() => {
     if (updateRequired) outbox.pause(workspaceId);
   }, [updateRequired, workspaceId, outbox]);
+  const restricted =
+    workspaceErrorCode(query.error) === "MEMBER_PAUSED" ||
+    suspended.has(workspaceId) ||
+    verification?.status === "paused";
+  useEffect(() => {
+    if (restricted) outbox.suspend(workspaceId);
+  }, [restricted, workspaceId, outbox]);
   const removed =
     workspaceErrorCode(query.error) === "NOT_FOUND" ||
     workspaceErrorCode(query.error) === "FORBIDDEN";
@@ -93,7 +107,8 @@ export function useDiscussion(
     if (removed && scope)
       void saveTask(scope, { workspaceId, subject, commentId }, null).catch(() => undefined);
   }, [removed, scope, workspaceId, subject, commentId]);
-  const context = removed ? null : query.data === undefined ? saved.data?.context : query.data;
+  const context =
+    removed || restricted ? null : query.data === undefined ? saved.data?.context : query.data;
   const stale = offline && !!context;
   const savedAt = query.data ? query.dataUpdatedAt : saved.data?.saved;
   const { refetch } = query;
@@ -154,7 +169,9 @@ export function useDiscussion(
     stale,
     savedAt,
     removed,
-    drafts,
+    restricted,
+    verification,
+    drafts: restricted ? [] : drafts,
     members: members.data ?? [],
     updateRequired,
   };

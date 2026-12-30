@@ -14,6 +14,7 @@ export function WorkspaceJoinOverlay({
   onUseAnotherAccount,
   onGoToInbox,
   onRequestSignIn,
+  onLarkSignIn,
 }: {
   readonly service: WorkspaceJoinSheetProps["service"];
   readonly target: WorkspaceJoinSheetProps["target"];
@@ -23,6 +24,7 @@ export function WorkspaceJoinOverlay({
   readonly onUseAnotherAccount: WorkspaceJoinSheetProps["onUseAnotherAccount"];
   readonly onGoToInbox: WorkspaceJoinSheetProps["onGoToInbox"];
   readonly onRequestSignIn: WorkspaceJoinSheetProps["onRequestSignIn"];
+  readonly onLarkSignIn: WorkspaceJoinSheetProps["onLarkSignIn"];
 }) {
   return (
     <WorkspaceJoinSheet
@@ -34,6 +36,7 @@ export function WorkspaceJoinOverlay({
       onUseAnotherAccount={onUseAnotherAccount}
       onGoToInbox={onGoToInbox}
       onRequestSignIn={onRequestSignIn}
+      onLarkSignIn={onLarkSignIn}
     />
   );
 }

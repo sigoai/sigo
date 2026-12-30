@@ -151,6 +151,8 @@ export function workspaceNotificationSummary(notification: AccountNotification):
   switch (notification.kind) {
     case "explainer_public_removed":
       return "Sigo turned off your public Explainer link";
+    case "member_paused":
+      return `${notification.actorName} needs to verify with Lark to return to ${notification.workspace.name}`;
     case "invitation_accepted":
       return `${notification.actorName} joined ${notification.workspace.name}`;
     case "removed_from_workspace":

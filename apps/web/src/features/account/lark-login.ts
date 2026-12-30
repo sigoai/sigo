@@ -9,9 +9,11 @@ import { z } from "zod";
 
 import { readAccountBearerToken } from "./account-api.ts";
 import { rememberLarkAddress, rememberedAddressSchema } from "./lark-address.ts";
+import { leaveApp } from "./page-location.ts";
 
 const decision = z.union([
   z.object({ handoff: z.string(), workspace: workspaceIdSchema }),
+  z.object({ mobile: z.uuid(), workspace: workspaceIdSchema }),
   z.object({ linked: z.literal(true), workspace: workspaceIdSchema }),
   z.object({ conflict: z.string(), pending: larkProofSchema }),
 ]);
@@ -22,6 +24,7 @@ const result = z.discriminatedUnion("lark", [
 ]);
 const flow = z.object({
   browser: larkProofSchema,
+  mobile: z.uuid().optional(),
   path: z.string(),
   address: rememberedAddressSchema.optional(),
   result: z
@@ -131,6 +134,19 @@ export async function launchLark(
 export function saveLarkResult(service: URL, hash: string) {
   const saved = read(service);
   const params = new URLSearchParams(hash);
+  const mobile = z
+    .object({ mobile: z.uuid(), browser: larkProofSchema })
+    .safeParse(Object.fromEntries(params));
+  if (mobile.success) {
+    const choice = result.safeParse(Object.fromEntries(params));
+    if (choice.data?.lark !== "choice") return;
+    const path = "/login?" + new URLSearchParams({ service: service.origin });
+    sessionStorage.setItem(
+      key(service),
+      JSON.stringify({ ...mobile.data, path, result: choice.data }),
+    );
+    return path;
+  }
   if (!saved || !params.has("lark")) return;
   if (saved.existingLark) {
     sessionStorage.setItem(
@@ -155,7 +171,9 @@ export function larkResult(service: URL, path: string) {
 
 export function larkAddressFlow(service: URL) {
   const saved = read(service);
-  return saved?.address && saved.result ? { ...saved.address, result: saved.result } : undefined;
+  return (saved?.address || saved?.mobile) && saved.result
+    ? { ...saved.address, result: saved.result }
+    : undefined;
 }
 
 export async function linkWithExistingLark(service: URL, address: string) {
@@ -208,6 +226,10 @@ export async function completeLarkLink(service: URL, hash: string, bearer: strin
       "link",
       bearer,
     );
+    if ("mobile" in response) {
+      leaveApp("sigo://lark?attempt=" + response.mobile);
+      return;
+    }
     if ("linked" in response) {
       if (!saved.address) return;
       rememberLarkAddress(service, saved.address);
@@ -225,6 +247,7 @@ export async function completeLarkLink(service: URL, hash: string, bearer: strin
     key(service),
     JSON.stringify({
       browser: saved.browser,
+      mobile: saved.mobile,
       path: saved.path,
       address: saved.address,
       result: next,
@@ -240,7 +263,13 @@ function saveConflict(
   const result = { lark: "conflict", name: response.conflict, pending: response.pending } as const;
   sessionStorage.setItem(
     key(service),
-    JSON.stringify({ browser: saved.browser, path: saved.path, address: saved.address, result }),
+    JSON.stringify({
+      browser: saved.browser,
+      mobile: saved.mobile,
+      path: saved.path,
+      address: saved.address,
+      result,
+    }),
   );
   return result;
 }
@@ -250,6 +279,11 @@ export async function decideLark(service: URL, pending: string, action: "create"
   if (!saved) throw new Error("expired");
   const response = await submitDecision(service, saved.browser, pending, action);
   if ("conflict" in response) return saveConflict(service, saved, response);
+  if ("mobile" in response) {
+    clearLark(service);
+    leaveApp("sigo://lark?attempt=" + response.mobile);
+    return;
+  }
   if ("handoff" in response) return response;
   throw new Error("failed");
 }

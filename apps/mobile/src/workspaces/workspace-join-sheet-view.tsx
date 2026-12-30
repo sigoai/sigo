@@ -63,6 +63,7 @@ export interface WorkspaceJoinSheetViewProps {
   readonly onWithdrawRequest: () => void;
   readonly onGoToInbox: () => void;
   readonly onSignIn: () => void;
+  readonly onLark?: (() => void) | undefined;
 }
 
 export function WorkspaceJoinSheetView({
@@ -80,6 +81,7 @@ export function WorkspaceJoinSheetView({
   onWithdrawRequest,
   onGoToInbox,
   onSignIn,
+  onLark,
 }: WorkspaceJoinSheetViewProps) {
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
@@ -119,6 +121,8 @@ export function WorkspaceJoinSheetView({
         : undefined;
 
   const primary = (() => {
+    if (onLark)
+      return { label: "Continue with Lark", onPress: onLark, testID: "workspace-join-lark" };
     switch (state.kind) {
       case "ready":
         return {
@@ -160,6 +164,8 @@ export function WorkspaceJoinSheetView({
   })();
 
   const secondary = (() => {
+    if (state.kind === "signedOut" && onLark)
+      return { label: "Other ways to sign in", onPress: onSignIn, testID: "workspace-join-signin" };
     switch (state.kind) {
       case "ready":
         return state.source === "invitation"

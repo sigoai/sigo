@@ -12,6 +12,7 @@ import {
 import type { AccountService } from "./account-service.ts";
 import type { AccountsDatabase, AccountServiceConfig } from "./auth.ts";
 import { finishLogin } from "./lark-login.ts";
+import { mobileClient, mobileReturn } from "./lark-mobile.ts";
 import { random, digest } from "./lark-proof.ts";
 import { authorizeLark, checkLarkApp, larkProblem, readLarkUser } from "./lark-provider.ts";
 import { larkApps as apps, larkAttempts as attempts } from "./lark-schema.ts";
@@ -61,6 +62,7 @@ export async function startLarkLogin(
   connection: string,
   browser: string,
   accountId?: string,
+  client: "web" | "verification" | "mobile" = "web",
 ): Promise<{ attempt: string; launch: string } | undefined> {
   const [app] = await db.select().from(apps).where(eq(apps.id, connection));
   if (!app || !config.webOrigin) return;
@@ -71,7 +73,7 @@ export async function startLarkLogin(
     target,
     connection,
     ...(accountId && { owner: accountId }),
-    client: "web",
+    client: client === "mobile" ? await mobileClient(browser) : client,
     intent: "login",
     region: app.region,
     appId: app.appId,
@@ -224,14 +226,17 @@ export async function finishLark(
   if (row.intent === "login" && row.connection && config.webOrigin) {
     const target = new URL("/", config.webOrigin);
     target.searchParams.set("service", config.serviceOrigin);
-    target.hash = (
-      await finishLogin(db, accounts, row, row.connection, result, verified)
-    ).toString();
+    const outcome = await finishLogin(db, accounts, row, row.connection, result, verified);
+    target.hash = outcome.toString();
+    const mobile = row.client.startsWith("lark-mobile:") && !outcome.has("browser");
+    const location = mobile
+      ? mobileReturn(row.id) + (outcome.size ? "&" + outcome : "")
+      : target.href;
     return new Response(null, {
       status: 302,
       headers: {
         ...headers,
-        Location: target.href,
+        Location: location,
         "Set-Cookie": cookie.name + "=" + cookie.attributes + "; Max-Age=0",
       },
     });

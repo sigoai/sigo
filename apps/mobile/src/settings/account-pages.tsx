@@ -6,6 +6,7 @@ import { Pressable, Text, View } from "react-native";
 
 import { useAccountDeletion } from "../account/account-deletion.tsx";
 import { isOfficial } from "../account/service-choice.ts";
+import { useSignInMethods } from "../account/sign-in-methods.ts";
 import {
   appearancePreferenceStore,
   type AppearancePreference,
@@ -203,6 +204,7 @@ export function AccountPage({
   account,
   usage,
   window = false,
+  accountId,
   onOpen,
   onDelete,
   ...leave
@@ -211,6 +213,7 @@ export function AccountPage({
   readonly account: SettingsAccount;
   readonly usage: ShownUsage | null | undefined;
   readonly window?: boolean;
+  readonly accountId?: string | undefined;
   readonly onOpen: (page: SettingsPage) => void;
   readonly onDelete?: (() => Promise<void>) | undefined;
 }) {
@@ -230,6 +233,9 @@ export function AccountPage({
             testID="settings-plan"
           />
         )}
+        {accountId && (
+          <MethodsRow service={service} account={accountId} open={() => onOpen("methods")} />
+        )}
         <Row
           name="Confirm computer sign-in"
           more
@@ -246,6 +252,21 @@ export function AccountPage({
       )}
     </>
   );
+}
+
+function MethodsRow({
+  service,
+  account,
+  open,
+}: {
+  service: URL;
+  account: string;
+  open: () => void;
+}) {
+  const methods = useSignInMethods(service, account);
+  return methods.data ? (
+    <Row name="Sign-in methods" more onPress={open} testID="settings-methods" />
+  ) : null;
 }
 
 function DeleteRow(props: {

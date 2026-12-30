@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, IconButton, useCopy } from "../ui/index.ts";
 import { CommentBody } from "./comment-body.tsx";
 import { DocumentHeader } from "./document-header.tsx";
+import { LarkAccessNotice } from "./lark-access.tsx";
 import { TaskOpenError } from "./task-open-error.tsx";
 import type { TaskOutbox } from "./task-outbox.ts";
 import { Reply } from "./task-reply.tsx";
@@ -51,6 +52,8 @@ export function TaskDetail({
     stale,
     savedAt,
     removed,
+    restricted,
+    verification,
     drafts,
     members,
     updateRequired,
@@ -122,7 +125,7 @@ export function TaskDetail({
             </Button>
           )}
           <Text className="min-w-0 flex-1 text-body font-semibold text-fg">
-            {task?.identifier ?? (document ? "Document" : target.title)}
+            {restricted ? kind : (task?.identifier ?? (document ? "Document" : target.title))}
           </Text>
         </View>
         <ScrollView
@@ -230,27 +233,40 @@ export function TaskDetail({
                 </View>
               ) : null,
             )}
-          {query.isPending && !offline && !context && (
+          {restricted && (
+            <LarkAccessNotice
+              service={service}
+              workspaceId={target.workspaceId}
+              item={verification}
+              onVerified={() => {
+                outbox.restoreAccess(target.workspaceId);
+                void query.refetch();
+              }}
+            />
+          )}
+          {query.isPending && !offline && !context && !restricted && (
             <Text className="mt-4 text-body text-fg-muted">Loading {kind}...</Text>
           )}
-          {(updateRequired || (offline && !context && !removed)) && (
+          {!restricted && (updateRequired || (offline && !context && !removed)) && (
             <TaskOpenError
               kind={kind}
               updateRequired={updateRequired}
               retry={() => void query.refetch()}
             />
           )}
-          {(removed || context === null || (deleted && !thread)) && !updateRequired && (
-            <Text accessibilityRole="alert" className="text-body text-fg">
-              {removed
-                ? subject.kind === "document"
-                  ? "You no longer have access to this Document."
-                  : "You are no longer a member of this Workspace."
-                : deleted
-                  ? "This comment was deleted."
-                  : "This " + kind + " was deleted."}
-            </Text>
-          )}
+          {!restricted &&
+            (removed || context === null || (deleted && !thread)) &&
+            !updateRequired && (
+              <Text accessibilityRole="alert" className="text-body text-fg">
+                {removed
+                  ? subject.kind === "document"
+                    ? "You no longer have access to this Document."
+                    : "You are no longer a member of this Workspace."
+                  : deleted
+                    ? "This comment was deleted."
+                    : "This " + kind + " was deleted."}
+              </Text>
+            )}
           {unavailable && !!unsent && (
             <View className="gap-3 py-4">
               <Text selectable className="text-body text-fg">

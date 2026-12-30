@@ -16,6 +16,7 @@ vi.mock("../ui/index.ts", () => ({
   LoadingPanel: "LoadingPanel",
   useSheet: () => ({}),
 }));
+vi.mock("./lark-address.tsx", () => ({ useLarkAddress: () => ({}) }));
 vi.mock("./accounts-sheet.tsx", () => ({ AccountsSheet: "AccountsSheet" }));
 vi.mock("../home-tabs.tsx", () => ({ HomeTabs: "HomeTabs" }));
 vi.mock("./use-account.ts", () => ({

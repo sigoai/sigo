@@ -3,7 +3,7 @@
 import type { InboxEntry, TerminalReference } from "@sigo/terminals/contract";
 import type { AccountNotification, WorkspaceInboxItem } from "@sigo/workspaces/contract";
 import { useState } from "react";
-import { Platform } from "react-native";
+import { Platform, View } from "react-native";
 
 import { ComputerAccessBody } from "../account/computer-access-body.tsx";
 import { NoComputerGuide } from "../account/no-computer-guide.tsx";
@@ -17,6 +17,7 @@ import { useMobilePlatform } from "../platform/theme/themeState.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { supportsLiquidGlass } from "../ui/foundation/liquidGlass.ts";
 import { Sheet, TitleSwitcher, useSheetWith } from "../ui/index.ts";
+import { LarkAccessNotice, useLarkAccess } from "../workspaces/lark-access.tsx";
 import type { TaskWaiting } from "../workspaces/task-waiting.ts";
 import type { AccountInboxFeed, ComputerInbox } from "./account-inbox-feed.ts";
 import { ComputerFeeds } from "./computer-feeds.tsx";
@@ -116,6 +117,7 @@ export function TerminalsScreen({
     initialVerification,
     openTerminal,
   });
+  const access = useLarkAccess(service, live);
   const { view, chosen, computers, still, hasRows, loading, inPage, oldNote, reachOf } = terminals;
   const showSpaceOf = (entry: InboxEntry) => {
     const { environmentId } = entry.reference;
@@ -282,6 +284,12 @@ export function TerminalsScreen({
         {foreground !== undefined && reachOf(foreground) === "live" && (
           <DeviceRequests service={service} environmentId={foreground} live={live} />
         )}
+        {!chosen &&
+          access.data?.map((item) => (
+            <View key={item.id} className="px-5">
+              <LarkAccessNotice service={service} workspaceId={item.id} item={item} />
+            </View>
+          ))}
         {hasRows ? (
           <TerminalsGroups
             view={view}

@@ -17,11 +17,15 @@ import {
 import { useState } from "react";
 import { Modal, Pressable, View } from "react-native";
 
+import type { NextAccount } from "../account/switch-account.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Callout, Icon, LoadingPanel } from "../ui/index.ts";
 import { planPurchase, type PurchaseUpgrade } from "./storekit-upgrade.ts";
+import { useLarkJoin } from "./use-lark-join.ts";
 import { WorkspaceJoinSheetView } from "./workspace-join-sheet-view.tsx";
 import {
+  joinFailureMessage,
+  requestAccessErrorMessage,
   deriveInboxFallbackJoinState,
   deriveMobileInvitationState,
   deriveMobileInviteLinkState,
@@ -41,37 +45,6 @@ import { mobileWorkspacesApi } from "./workspaces-api.ts";
 // opened from push notification, universal/deep link (`/join/<token>` or invite link), or Inbox.
 // Implements ready, otherAccount, upgrade (StoreKit seam), expired (plus revoked/linkOff), and removed states.
 
-function joinFailureMessage(error: unknown): string {
-  switch (workspaceErrorCode(error)) {
-    case WORKSPACE_ERROR_CODES.invitationExpired:
-      return "This invitation has expired.";
-    case WORKSPACE_ERROR_CODES.invitationRevoked:
-    case WORKSPACE_ERROR_CODES.invitationAlreadyAccepted:
-      return "This invitation is no longer valid.";
-    case WORKSPACE_ERROR_CODES.inviteLinkInvalid:
-      return "This invite link no longer works.";
-    case WORKSPACE_ERROR_CODES.memberLimitReached:
-      return "This Workspace has reached its limit of 200 people.";
-    case WORKSPACE_ERROR_CODES.joinLimitReached:
-      return "On Free, you can join one other Workspace as a Member.";
-    default:
-      return "Could not join this Workspace. Please try again.";
-  }
-}
-
-function requestAccessErrorMessage(error: unknown): string {
-  switch (workspaceErrorCode(error)) {
-    case WORKSPACE_ERROR_CODES.accessRequestRateLimited:
-      return "You can only request access to this Workspace once every 24 hours.";
-    case WORKSPACE_ERROR_CODES.accessRequestAlreadyPending:
-      return "Your access request is already pending.";
-    case WORKSPACE_ERROR_CODES.notFound:
-      return "This Workspace is no longer available.";
-    default:
-      return "Could not request access. Please try again.";
-  }
-}
-
 export interface WorkspaceJoinSheetProps {
   readonly service: URL;
   readonly target: MobileWorkspaceJoinTarget | undefined;
@@ -82,6 +55,7 @@ export interface WorkspaceJoinSheetProps {
   readonly onUseAnotherAccount: () => Promise<void> | void;
   readonly onGoToInbox: () => void;
   readonly onRequestSignIn: () => void;
+  readonly onLarkSignIn?: ((next: NextAccount) => Promise<void>) | undefined;
 }
 
 export function WorkspaceJoinSheet({
@@ -94,6 +68,7 @@ export function WorkspaceJoinSheet({
   onUseAnotherAccount,
   onGoToInbox,
   onRequestSignIn,
+  onLarkSignIn,
 }: WorkspaceJoinSheetProps) {
   if (!target) return null;
   return (
@@ -115,6 +90,7 @@ export function WorkspaceJoinSheet({
         onUseAnotherAccount={onUseAnotherAccount}
         onGoToInbox={onGoToInbox}
         onRequestSignIn={onRequestSignIn}
+        onLarkSignIn={onLarkSignIn}
       />
     </Modal>
   );
@@ -130,12 +106,14 @@ function WorkspaceJoinSheetContent({
   onUseAnotherAccount,
   onGoToInbox,
   onRequestSignIn,
+  onLarkSignIn,
 }: Omit<WorkspaceJoinSheetProps, "target" | "purchaseUpgrade"> & {
   readonly target: MobileWorkspaceJoinTarget;
   readonly purchaseUpgrade: PurchaseUpgrade | undefined;
 }) {
   const api = mobileWorkspacesApi(service);
   const colors = useThemeColors();
+  const [verificationRequired, setVerificationRequired] = useState(false);
   const [forceUpgrade, setForceUpgrade] = useState(false);
   const [joinedWorkspace, setJoinedWorkspace] = useState<Workspace>();
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -164,7 +142,17 @@ function WorkspaceJoinSheetContent({
   const createAccessRequest = useCreateAccessRequest(api);
   const withdrawAccessRequest = useWithdrawAccessRequest(api);
 
+  const lark = useLarkJoin({
+    service,
+    target,
+    viewer,
+    onLarkSignIn,
+    setFeedback,
+    setVerificationRequired,
+    refetchPreview,
+  });
   const busy =
+    lark.verifying ||
     upgrading ||
     acceptInvitation.isPending ||
     declineInvitation.isPending ||
@@ -203,6 +191,11 @@ function WorkspaceJoinSheetContent({
         onJoined?.(result.workspace);
       }
     } catch (error) {
+      if (workspaceErrorCode(error) === WORKSPACE_ERROR_CODES.larkVerificationRequired) {
+        setVerificationRequired(true);
+        setFeedback("Verify your company in Lark to join as a Member.");
+        return;
+      }
       if (workspaceErrorCode(error) === WORKSPACE_ERROR_CODES.joinLimitReached) {
         setForceUpgrade(true);
         await refetchPreview();
@@ -262,7 +255,10 @@ function WorkspaceJoinSheetContent({
       const created = await createAccessRequest.mutateAsync({ target: requestTarget });
       setRequestSentId(created.id);
     } catch (error) {
-      setFeedback(requestAccessErrorMessage(error));
+      if (workspaceErrorCode(error) === WORKSPACE_ERROR_CODES.larkVerificationRequired) {
+        setVerificationRequired(true);
+        setFeedback("Verify your company in Lark to request access.");
+      } else setFeedback(requestAccessErrorMessage(error));
     }
   }
 
@@ -375,6 +371,11 @@ function WorkspaceJoinSheetContent({
 
   return (
     <WorkspaceJoinSheetView
+      onLark={
+        verificationRequired || (resolvedState.kind === "signedOut" && lark.available)
+          ? () => void lark.continueWithLark(resolvedState)
+          : undefined
+      }
       state={resolvedState}
       busy={busy}
       feedback={feedback}

@@ -76,7 +76,7 @@ const WORKSPACE_HOME = [
  */
 const WORKSPACE_CONSUMERS = [
   // Lark sign-in resolves a Workspace address, then opens the Workspace after authentication.
-  /^contexts\/accounts\/src\/infrastructure\/lark-login\.ts$/,
+  /^contexts\/accounts\/src\/infrastructure\/lark-(?:login|mobile)\.ts$/,
   /^apps\/web\/src\/features\/account\/(?:lark-address|lark-login|sign-in-page)\.tsx?$/,
   /^apps\/web\/src\/features\/settings\/sign-in-methods\.tsx$/,
   // Explainer sharing relates Account-owned pages to one Workspace (ADR-0075).
@@ -114,7 +114,8 @@ const WORKSPACE_CONSUMERS = [
   /^apps\/mobile\/src\/(?:android-push|app-signals|mobile-launch|push-notifications)\.ts$/,
   /^apps\/mobile\/src\/explainers\/explainer-(?:(?:data|comments|sharing)\.ts|(?:ask|screen|search|discussion|interactions|share-sheet)\.tsx)$/,
   /^apps\/mobile\/src\/inbox\//,
-  /^apps\/mobile\/src\/account\/account-home\.tsx$/,
+  /^apps\/mobile\/src\/account\/(?:account-home|lark-address|lark-login)\.tsx?$/,
+  /^apps\/mobile\/src\/settings\/sign-in-methods\.tsx$/,
   /^apps\/mobile\/src\/security\/access-scopes\.ts$/,
 ];
 

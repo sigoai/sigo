@@ -7,6 +7,7 @@ import {
   ACCOUNT_SESSION_LIFETIME_SECONDS,
   type AccountsDatabase,
 } from "./auth.ts";
+import { prepareMobileHandoff } from "./lark-mobile.ts";
 import { random, digest } from "./lark-proof.ts";
 import {
   larkApps as apps,
@@ -30,6 +31,17 @@ async function handoff(db: AccountsDatabase, service: AccountService, accountId:
     expiresAt: new Date(now.getTime() + ACCOUNT_SESSION_LIFETIME_SECONDS * 1000),
   });
   return service.webHandoff(token);
+}
+
+async function signInResult(
+  db: AccountsDatabase,
+  service: AccountService,
+  row: Attempt,
+  accountId: string,
+) {
+  const token = await handoff(db, service, accountId);
+  if (row.client.startsWith("lark-mobile:")) return prepareMobileHandoff(db, row, token);
+  return { workspace: row.target, handoff: token };
 }
 
 export async function finishLogin(
@@ -59,10 +71,12 @@ export async function finishLogin(
     );
   if (!identity) {
     const pending = random();
+    const browser = row.client.startsWith("lark-mobile:") && !row.owner ? random() : undefined;
     const [saved] = await db
       .update(attempts)
       .set({
         pending: await digest(pending),
+        ...(browser && { webProof: await digest(browser) }),
         openId: result.openId,
         tenantKey: result.tenantKey,
         company: app.company,
@@ -70,7 +84,14 @@ export async function finishLogin(
       })
       .where(and(eq(attempts.id, row.id), gt(attempts.expiresAt, Date.now())))
       .returning({ id: attempts.id });
-    return saved ? new URLSearchParams({ lark: "choice", pending, company: app.company }) : failed;
+    return saved
+      ? new URLSearchParams({
+          lark: "choice",
+          pending,
+          company: app.company,
+          ...(browser && { mobile: row.id, browser }),
+        })
+      : failed;
   }
   if (row.owner && row.owner !== identity.accountId)
     return new URLSearchParams({ lark: "identity_taken" });
@@ -98,10 +119,8 @@ export async function finishLogin(
   if (!claimed) return failed;
   await verified(row.target, identity.accountId);
   if (row.owner) return new URLSearchParams({ lark: "verified" });
-  return new URLSearchParams({
-    workspace: row.target,
-    handoff: await handoff(db, service, identity.accountId),
-  });
+  const signed = await signInResult(db, service, row, identity.accountId);
+  return "mobile" in signed ? new URLSearchParams() : new URLSearchParams(signed);
 }
 
 export async function decideLark(
@@ -116,6 +135,7 @@ export async function decideLark(
 ): Promise<
   | { handoff: string; workspace: string }
   | { linked: true; workspace: string }
+  | { mobile: string; workspace: string }
   | { conflict: string; pending: string }
   | undefined
 > {
@@ -150,7 +170,7 @@ export async function decideLark(
       .returning({ id: attempts.id });
     if (claimed) {
       await verified(row.target, existing.accountId);
-      return { workspace: row.target, handoff: await handoff(db, service, existing.accountId) };
+      return signInResult(db, service, row, existing.accountId);
     }
     return;
   }
@@ -212,8 +232,8 @@ export async function decideLark(
       : (await db.batch([insert, consume]))[1];
   if (claimed.length) {
     await verified(row.target, accountId);
-    return action === "create"
-      ? { workspace: row.target, handoff: await handoff(db, service, accountId) }
+    return action === "create" || (!row.owner && row.client.startsWith("lark-mobile:"))
+      ? signInResult(db, service, row, accountId)
       : { linked: true, workspace: row.target };
   }
   const [owner] = await db

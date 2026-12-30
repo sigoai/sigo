@@ -60,6 +60,7 @@ export {
   larkApp,
   replaceLarkSecret,
 } from "./infrastructure/lark-connection.ts";
+export { claimMobileHandoff } from "./infrastructure/lark-mobile.ts";
 export { decideLark } from "./infrastructure/lark-login.ts";
 
 export { configuredProviders, freshSession } from "./infrastructure/sign-in-methods.ts";

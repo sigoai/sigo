@@ -8,6 +8,7 @@ import {
 import {
   authenticateForPolicy,
   configuredProviders,
+  claimMobileHandoff,
   finishLark,
   decideLark,
   launchLark,
@@ -80,7 +81,9 @@ export async function handleLark(context: Context): Promise<Response | undefined
   if (env.SIGO_LARK_ENABLED !== "true") {
     return browser ? unavailable() : cors.apply(request, unavailable());
   }
-  if (login && (!config.webOrigin || request.headers.get("origin") !== config.webOrigin))
+  const origin = request.headers.get("origin");
+  const mobile = login && !origin;
+  if (login && (!config.webOrigin || (!mobile && origin !== config.webOrigin)))
     return unavailable();
   if (browser || request.method !== "GET") {
     const bucket = login ? "lark-login" : browser ? "lark-browser" : "lark-settings";
@@ -111,6 +114,19 @@ export async function handleLark(context: Context): Promise<Response | undefined
   };
   if (login) {
     if (request.method !== "POST") return unavailable();
+    let data = await readJsonBody(request, 1024);
+    if (mobile) {
+      const input = z.looseObject({ mobile: larkProofSchema }).safeParse(data);
+      if (!input.success) return unavailable();
+      const { mobile: proof, ...body } = input.data;
+      if (url.pathname === LARK_DECISION_PATH && "attempt" in body) {
+        const attempt = z.strictObject({ attempt: z.uuid() }).safeParse(body);
+        if (!attempt.success) return unavailable();
+        const result = await claimMobileHandoff(db, attempt.data.attempt, proof);
+        return result ? json(result) : json({ error: "expired" }, 409);
+      }
+      data = { ...body, browser: proof };
+    }
     if (url.pathname === LARK_DECISION_PATH) {
       const input = z
         .strictObject({
@@ -118,9 +134,10 @@ export async function handleLark(context: Context): Promise<Response | undefined
           browser: larkProofSchema,
           action: z.enum(["create", "link", "switch"]),
         })
-        .safeParse(await readJsonBody(request, 1024));
+        .safeParse(data);
       if (!input.success) return cors.apply(request, json({ error: "invalid_request" }, 400));
       const { pending, browser, action } = input.data;
+      if (mobile && action !== "link") return unavailable();
       const account =
         action === "link"
           ? (await accounts.authenticateRecentAppSession(request))?.accountId
@@ -139,7 +156,8 @@ export async function handleLark(context: Context): Promise<Response | undefined
       );
       return cors.apply(request, result ? json(result) : json({ error: "expired" }, 409));
     }
-    const data = await readJsonBody(request, 1024);
+    const launch = (target: string, connection: string, proof: string, account?: string) =>
+      startLarkLogin(db, config, target, connection, proof, account, mobile ? "mobile" : "web");
     const linking = z
       .strictObject({
         workspaceId: workspaceIdSchema,
@@ -165,9 +183,7 @@ export async function handleLark(context: Context): Promise<Response | undefined
           : (await larkSignInTargets(db, account)).find((item) => item.id === link.workspaceId);
       const result =
         target &&
-        (await startLarkLogin(
-          db,
-          config,
+        (await launch(
           "target" in target ? target.target : target.id,
           target.connection,
           link.browser,
@@ -183,8 +199,7 @@ export async function handleLark(context: Context): Promise<Response | undefined
       if (!account) return cors.apply(request, unavailable());
       const { workspaceId, browser } = verification.data;
       const connection = await verificationTarget(db, workspaceId);
-      const result =
-        connection && (await startLarkLogin(db, config, workspaceId, connection, browser, account));
+      const result = connection && (await launch(workspaceId, connection, browser, account));
       return cors.apply(request, result ? json(result) : unavailable());
     }
     const address = z
@@ -199,8 +214,7 @@ export async function handleLark(context: Context): Promise<Response | undefined
           request,
           json(target ? { available: true, name: target.name } : { available: false }),
         );
-      const result =
-        target && (await startLarkLogin(db, config, target.target, target.connection, browser));
+      const result = target && (await launch(target.target, target.connection, browser));
       return cors.apply(
         request,
         result && target ? json({ ...result, name: target.name }) : unavailable(),
@@ -212,9 +226,7 @@ export async function handleLark(context: Context): Promise<Response | undefined
     if (!input.success) return cors.apply(request, json({ error: "invalid_request" }, 400));
     const target = await larkTarget(db, input.data.token);
     if (!input.data.browser) return cors.apply(request, json({ available: !!target }));
-    const result =
-      target &&
-      (await startLarkLogin(db, config, target.target, target.connection, input.data.browser));
+    const result = target && (await launch(target.target, target.connection, input.data.browser));
     return cors.apply(request, result ? json(result) : unavailable());
   }
   const stillOwner = async (owner: string, target: string) =>

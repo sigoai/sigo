@@ -78,6 +78,7 @@ vi.mock("../push-notifications.ts", () => ({ syncPushPreference: async () => und
 vi.mock("../account/service-choice.ts", () => ({
   isOfficial: (service: URL) => service.host === "sigo.test",
 }));
+vi.mock("../account/lark-address.tsx", () => ({ LarkAddress: "LarkAddress" }));
 vi.mock("../account/accounts-sheet.tsx", () => ({ AccountsSheet: "AccountsSheet" }));
 vi.mock("../account/device-confirm.tsx", () => ({ DeviceConfirmScreen: "DeviceConfirmScreen" }));
 vi.mock("../account/account-deletion.tsx", () => ({ useAccountDeletion: () => system.deletion }));

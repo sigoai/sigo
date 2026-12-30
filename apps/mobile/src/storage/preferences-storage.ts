@@ -129,6 +129,17 @@ export const lastSignInProviderStore = createPersistedStore<
   register: true,
 });
 
+export const lastLarkAddressStore = createPersistedStore({
+  key: { name: "sigo.last-lark-address", medium: "expo-sqlite/kv-store", retention: "device" },
+  schema: z.record(
+    serviceSchema,
+    z.object({ address: z.string().min(1).max(63), name: z.string() }),
+  ),
+  storage: sqlite,
+  defaultValue: {},
+  register: true,
+});
+
 export const MIN_TERMINAL_FONT_SIZE = 4;
 export const MAX_TERMINAL_FONT_SIZE = 64;
 

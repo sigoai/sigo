@@ -32,7 +32,12 @@ export type ServiceProblem = Extract<ServiceProbe, { ok: false }>;
 /** Signed out, `problem` says what is wrong with the server. The page to sign in stays all the same. */
 export type AccountState =
   | Extract<MobileAccountState, { kind: "signed_in" }>
-  | { kind: "signed_out"; providers: readonly AccountProvider[]; problem?: ServiceProblem }
+  | {
+      kind: "signed_out";
+      providers: readonly AccountProvider[];
+      lark?: boolean;
+      problem?: ServiceProblem;
+    }
   | { kind: "unreachable" }
   | { kind: "loading" };
 

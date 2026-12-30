@@ -5,6 +5,7 @@ import {
   accountProviderSchema,
   isAllowedWebOrigin,
   SIGN_IN_METHODS_PATH,
+  MOBILE_SCHEME,
   type AccountProvider,
 } from "../contract.ts";
 import type { AccountsDatabase, AccountServiceConfig, AuthRuntime } from "./auth.ts";
@@ -14,6 +15,7 @@ import { accountSessions, authVerifications } from "./schema.ts";
 import { freshSession } from "./sign-in-methods.ts";
 
 const purpose = "sign-in-method";
+const phone = MOBILE_SCHEME + "://lark-method";
 const headers = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
 const launchData = z.strictObject({
   provider: accountProviderSchema,
@@ -30,13 +32,13 @@ export async function startMethod(
   session: string,
   available: AccountProvider[],
 ): Promise<Response> {
-  const origin = request.headers.get("origin");
   const input = z
-    .strictObject({ provider: accountProviderSchema })
+    .strictObject({ provider: accountProviderSchema, mobile: z.literal(true).optional() })
     .safeParse(await readJsonBody(request, 1024));
+  const origin = request.headers.get("origin") ?? (input.data?.mobile ? phone : null);
   if (
     !origin ||
-    !isAllowedWebOrigin(config.webOrigin, origin) ||
+    (origin !== phone && !isAllowedWebOrigin(config.webOrigin, origin)) ||
     !input.success ||
     !available.includes(input.data.provider)
   )
@@ -75,18 +77,24 @@ export async function launchMethod(
     )
     .returning({ value: authVerifications.value });
   const data = launchData.safeParse(parseJson(claim?.value ?? ""));
-  if (!data.success || !isAllowedWebOrigin(config.webOrigin, data.data.origin)) return expired();
+  if (
+    !data.success ||
+    (data.data.origin !== phone && !isAllowedWebOrigin(config.webOrigin, data.data.origin))
+  )
+    return expired();
   const { provider, origin, session } = data.data;
   const [row] = await db
     .select({ token: accountSessions.token })
     .from(accountSessions)
     .where(and(eq(accountSessions.id, session), freshSession(db, undefined, session)));
   if (!row) return expired();
-  const target = new URL("/", origin);
-  target.searchParams.set("service", config.serviceOrigin);
-  target.searchParams.set("settings", "methods");
+  const target = origin === phone ? new URL(phone) : new URL("/", origin);
+  if (origin !== phone) {
+    target.searchParams.set("service", config.serviceOrigin);
+    target.searchParams.set("settings", "methods");
+    target.searchParams.set("methodProvider", provider);
+  }
   target.searchParams.set("methodResult", "added");
-  target.searchParams.set("methodProvider", provider);
   const response = await auth.linkMethod(session, row.token, provider, target.href);
   if (!response.ok) return expired();
   const result = z.object({ url: z.url() }).safeParse(await response.json());

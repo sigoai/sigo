@@ -10,6 +10,7 @@ import {
   SyncUpgradeRequiredError,
 } from "@sigo/workspaces/client";
 import { WORKSPACE_SYNC_CONTRACT_VERSION } from "@sigo/workspaces/contract";
+import { workspaceErrorCode } from "@sigo/workspaces/headless";
 import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 
@@ -17,6 +18,7 @@ import { readStoredBearer } from "../account/account-client.ts";
 import { bearerReceipt, mobileAccess } from "../security/access-scopes.ts";
 import {
   emptyReply,
+  eraseWorkspace,
   loadReplies,
   restore,
   saveReply,
@@ -70,12 +72,18 @@ type Entry = { thread: Thread; reply: Reply; sending: boolean };
 type State = {
   scope?: Scope;
   ready: boolean;
+  suspended: ReadonlySet<string>;
   failed: boolean;
   entries: ReadonlyMap<string, Entry>;
 };
 
 export class TaskOutbox {
-  readonly store = createStore<State>(() => ({ ready: false, failed: false, entries: new Map() }));
+  readonly store = createStore<State>(() => ({
+    ready: false,
+    failed: false,
+    entries: new Map(),
+    suspended: new Set(),
+  }));
   private cache: QueryClient;
   private active = false;
   private readonly saving = new Set<string>();
@@ -102,8 +110,10 @@ export class TaskOutbox {
       .then((rows) => {
         if (this.store.getState().scope !== scope) return;
         const entries = new Map<string, Entry>();
-        for (const row of rows ?? [])
-          entries.set(threadKey(row.thread), { ...row, sending: false });
+        for (const row of rows ?? []) {
+          if (!this.store.getState().suspended.has(row.thread.workspaceId))
+            entries.set(threadKey(row.thread), { ...row, sending: false });
+        }
         this.store.setState({ entries, ready: true });
         this.flush();
       })
@@ -160,7 +170,7 @@ export class TaskOutbox {
 
   change(thread: Thread, draft: Draft) {
     const { scope, entries, ready } = this.store.getState();
-    if (!scope || !ready) return;
+    if (!scope || !ready || this.store.getState().suspended.has(thread.workspaceId)) return;
     const entry = entries.get(threadKey(thread));
     void this.persist(scope, {
       thread,
@@ -220,7 +230,9 @@ export class TaskOutbox {
         const current = this.store.getState().entries.get(threadKey(thread));
         if (!current || this.store.getState().scope !== scope) return;
         const rejection = classifyWorkspaceMutationRejection(error, mutation);
-        if (needsUpdate(error)) {
+        if (workspaceErrorCode(error) === "MEMBER_PAUSED") {
+          this.suspend(thread.workspaceId);
+        } else if (needsUpdate(error)) {
           this.pause(thread.workspaceId);
         } else if (rejection?.code === "CONFLICT" && rejection.data == null) {
           // comments.post reports an existing comment ID after the receipt expires.
@@ -235,6 +247,28 @@ export class TaskOutbox {
         clearTimeout(timeout);
         this.requests.delete(controller);
       });
+  }
+
+  suspend(workspaceId: string) {
+    const { scope, entries, suspended } = this.store.getState();
+    if (!scope || suspended.has(workspaceId)) return;
+    this.store.setState({
+      suspended: new Set([...suspended, workspaceId]),
+      entries: new Map(
+        [...entries].filter(([, entry]) => entry.thread.workspaceId !== workspaceId),
+      ),
+    });
+    this.cache.removeQueries({
+      queryKey: ["task-snapshot", scope.session, scope.origin, workspaceId],
+    });
+    void eraseWorkspace(scope, workspaceId).catch(() => {
+      if (this.store.getState().scope === scope) this.store.setState({ failed: true });
+    });
+  }
+
+  restoreAccess(workspaceId: string) {
+    const suspended = new Set(this.store.getState().suspended);
+    if (suspended.delete(workspaceId)) this.store.setState({ suspended });
   }
 
   pause(workspaceId: string) {

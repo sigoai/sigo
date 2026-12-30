@@ -20,7 +20,7 @@ import {
   documentResult,
   documentSubject,
   documentTarget,
-  DocumentNotification,
+  taskPage,
 } from "./testing/task-detail-fixture.tsx";
 const dismiss = vi.hoisted(() => vi.fn());
 const platform = vi.hoisted(() => ({ OS: "ios" }));
@@ -358,40 +358,42 @@ it("returns from the Android Task to the same page and queues a reply offline", 
   }
 });
 
-function taskPage(commentId: string | null = target.commentId, document = false) {
-  const root = createRoot();
-  const client = createTestQueryClient();
-  const byId = (id: string) => root.container.queryAll((node) => node.props.testID === id)[0];
-  const text = () =>
-    root.container
-      .queryAll((node) => node.type === "Text")
-      .flatMap((node) => node.children)
-      .join(" ");
-  return {
-    byId,
-    text,
-    nodes: root.container,
-    async open() {
-      await act(async () =>
-        root.render(
-          <QueryClientProvider client={client}>
-            {document ? <DocumentNotification /> : <Page commentId={commentId} />}
-          </QueryClientProvider>,
-        ),
-      );
-      if (document) await act(async () => byId("tap-document")?.props.onPress());
-    },
-    close() {
-      act(() => root.unmount());
-      client.clear();
-    },
-    async send(value: string) {
-      await vi.waitFor(() => expect(byId("reply-input")?.props.editable).toBe(true));
-      act(() => byId("reply-input")?.props.onChangeText(value));
-      await act(async () => byId("reply-send")?.props.onPress());
-    },
-  };
-}
+it("removes the local discussion when access pauses and offers verification", async () => {
+  let paused = false;
+  vi.stubGlobal("fetch", async (request: Request | URL) => {
+    if (String(request).endsWith("/v1/lark/access"))
+      return Response.json({
+        workspaces: [
+          { id: "payments", name: "Payments", company: "Acme", status: "paused", deadline: 1 },
+        ],
+      });
+    return paused
+      ? refusal("MEMBER_PAUSED", 404, "Workspace access paused.")
+      : Response.json({ json: { recoveryGeneration: 1, result } });
+  });
+  const first = taskPage();
+  const second = taskPage();
+  const offline = taskPage();
+  try {
+    await first.open();
+    await vi.waitFor(() => expect(first.text()).toContain("Pay suppliers"));
+    first.close();
+    paused = true;
+    await second.open();
+    await vi.waitFor(() => expect(second.text()).toContain("paused"));
+    expect(second.text()).not.toContain("Pay suppliers");
+    expect(second.byId("continue-with-lark")).toBeDefined();
+    second.close();
+    onlineManager.setOnline(false);
+    await offline.open();
+    await vi.waitFor(() => expect(offline.text()).toContain("Could not open this Task"));
+    expect(offline.text()).not.toContain("Pay suppliers");
+  } finally {
+    offline.close();
+    onlineManager.setOnline(true);
+    vi.unstubAllGlobals();
+  }
+});
 
 it("renders authorized Workspace images and opens only safe links", async () => {
   const path = "/v1/workspaces/payments/attachments/image123";

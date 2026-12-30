@@ -415,6 +415,70 @@ async function redeem(handoff: string | null) {
     .parse(await session.json()).user;
 }
 
+test("A phone can claim a Lark sign-in once, only with its own proof", async () => {
+  const { owner, token } = await connected();
+  const mobile = "a".repeat(43);
+  const login = await service.fetch("/v1/lark/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ token, mobile }),
+  });
+  const { launch, attempt } = z
+    .object({ launch: z.url(), attempt: z.uuid() })
+    .parse(await login.json());
+  const redirect = await service.fetch(launch);
+  const cookie = z.string().parse(redirect.headers.get("set-cookie")?.split(";")[0]);
+  const callback = await service.fetch(
+    lark.authorize(z.url().parse(redirect.headers.get("location"))),
+    { headers: { cookie } },
+  );
+  expect(callback.headers.get("location")).toBe("sigo://lark?attempt=" + attempt);
+  const claim = (proof: string) =>
+    service.fetch("/v1/lark/decision", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ attempt, mobile: proof }),
+    });
+  expect((await claim("b".repeat(43))).status).toBe(409);
+  const result = z.object({ handoff: z.string() }).parse(await (await claim(mobile)).json());
+  expect((await redeem(result.handoff)).id).toBe(owner.accountId);
+  expect((await claim(mobile)).status).toBe(409);
+});
+
+test.each(["create", "link"])(
+  "The browser can choose %s for a phone without receiving its session",
+  async (action) => {
+    const { owner, token } = await connected();
+    const mobile = "a".repeat(43);
+    lark.setUser("ou_unknown");
+    const login = await service.fetch("/v1/lark/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token, mobile }),
+    });
+    const attempt = z.object({ attempt: z.uuid() }).parse(await login.clone().json()).attempt;
+    const choice = await finishSignIn(login);
+    expect(choice.get("mobile")).toBe(attempt);
+    expect(choice.get("browser")).not.toBe(mobile);
+    const response = await decide(
+      choice.get("pending"),
+      z.string().parse(choice.get("browser")),
+      action,
+      owner,
+    );
+    expect(await response.json()).toEqual({ mobile: attempt, workspace: id });
+    const claim = await service.fetch("/v1/lark/decision", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ attempt, mobile }),
+    });
+    const account = await redeem(
+      z.object({ handoff: z.string() }).parse(await claim.json()).handoff,
+    );
+    expect(account.id === owner.accountId).toBe(action === "link");
+  },
+);
+
 test("A linked colleague uses the regular Web handoff without another choice", async () => {
   const { owner, token } = await connected();
   const result = await signIn(token, "a".repeat(43));

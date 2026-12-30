@@ -70,6 +70,7 @@ export function WorkspaceLarkLogin({
       if (!pending) throw new Error("expired");
       if (action === "switch") await signOut(service);
       const response = await decideLark(service, pending, action);
+      if (!response) return;
       if ("lark" in response) {
         setNewConflict(response);
         return;
@@ -261,7 +262,9 @@ export function WorkspaceLarkLogin({
               disabled={begin.isPending}
               onClick={() => {
                 clearLark(service);
-                onBack();
+                if (previous?.mobile)
+                  leaveApp("sigo://lark?attempt=" + previous.mobile + "&lark=cancelled");
+                else onBack();
               }}
             >
               {choice || conflict

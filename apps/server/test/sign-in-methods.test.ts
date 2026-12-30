@@ -87,8 +87,14 @@ async function setup(email: string) {
   return account;
 }
 
-async function link(token: string, beforeCallback?: () => Promise<void>) {
-  const response = await request(token, "POST", { provider: "github" });
+async function link(token: string, beforeCallback?: () => Promise<void>, mobile = false) {
+  const response = mobile
+    ? await service.fetch(path, {
+        method: "POST",
+        headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+        body: JSON.stringify({ provider: "github", mobile: true }),
+      })
+    : await request(token, "POST", { provider: "github" });
   expect(response.status).toBe(200);
   const { launch } = z.object({ launch: z.url() }).parse(await response.json());
   const jar = new CookieJar();
@@ -104,9 +110,20 @@ async function link(token: string, beforeCallback?: () => Promise<void>) {
   const result = await service.fetch(callback.href, { headers: { cookie: jar.header() } });
   expect(result.status).toBe(302);
   const target = new URL(z.url().parse(result.headers.get("location")));
-  expect(target.origin).toBe(service.webOrigin);
+  expect(mobile ? target.href : target.origin).toBe(
+    mobile ? "sigo://lark-method?methodResult=added" : service.webOrigin,
+  );
   return target.searchParams.get("methodResult");
 }
+
+test("A phone links a provider to its active Account and returns without a session in the URL", async () => {
+  const account = await setup("placeholder@lark-sub.invalid");
+  expect(await link(account.sessionToken, undefined, true)).toBe("added");
+  expect(list.parse(await (await request(account.sessionToken)).json()).methods).toMatchObject([
+    { provider: "github" },
+    { provider: "lark" },
+  ]);
+});
 
 test("A verified provider replaces a placeholder and signs in to the same Account", async () => {
   const account = await setup("placeholder@lark-sub.invalid");

@@ -135,7 +135,7 @@ export function deviceReviewQueryOptions(
 
 export type MobileAccountState =
   | { kind: "unavailable"; problem: Extract<ServiceProbe, { ok: false }> }
-  | { kind: "signed_out"; providers: AccountProvider[] }
+  | { kind: "signed_out"; providers: AccountProvider[]; lark?: boolean }
   | { kind: "signed_in"; name: string; email: string };
 
 export function accountProbeQueryOptions(
@@ -148,7 +148,11 @@ export function accountProbeQueryOptions(
     async queryFn({ signal }) {
       const result = await probe(signal);
       return result.ok
-        ? { kind: "signed_out", providers: result.metadata.providers }
+        ? {
+            kind: "signed_out",
+            providers: result.metadata.providers,
+            ...(result.metadata.lark && { lark: true }),
+          }
         : { kind: "unavailable", problem: result };
     },
     enabled,

@@ -85,6 +85,7 @@ export function WelcomeScreen({
   signInFailed,
   accountDeleted,
   onSignIn,
+  onLark,
   onSwitchAccount,
   onChangeService,
   onScan,
@@ -95,6 +96,7 @@ export function WelcomeScreen({
   readonly signingIn: AccountProvider | undefined;
   readonly signInFailed: AccountProvider | undefined;
   readonly accountDeleted: boolean;
+  readonly onLark?: (() => void) | undefined;
   readonly onSignIn: (provider: AccountProvider) => void;
   /** Only while this phone has other accounts. */
   readonly onSwitchAccount?: (() => void) | undefined;
@@ -132,6 +134,7 @@ export function WelcomeScreen({
         }
         problem={problem()}
         onSignIn={onSignIn}
+        onLark={onLark}
         onScan={onScan}
       />
       {onSwitchAccount && (

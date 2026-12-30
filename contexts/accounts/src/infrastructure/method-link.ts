@@ -2,7 +2,7 @@ import { getOAuthState } from "better-auth/api";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { isAllowedWebOrigin } from "../contract.ts";
+import { isAllowedWebOrigin, MOBILE_SCHEME } from "../contract.ts";
 import type { AccountsDatabase, AccountServiceConfig } from "./auth.ts";
 import { accounts } from "./schema.ts";
 import { freshSession } from "./sign-in-methods.ts";
@@ -65,8 +65,12 @@ export function methodLink(
       const location = headers?.get("Location");
       if (!location) return;
       const target = new URL(location, config.serviceOrigin);
+      const phone =
+        target.protocol === MOBILE_SCHEME + ":" &&
+        target.host === "lark-method" &&
+        !target.pathname;
       if (
-        !isAllowedWebOrigin(config.webOrigin, target.origin) ||
+        (!phone && !isAllowedWebOrigin(config.webOrigin, target.origin)) ||
         target.searchParams.get("methodResult") !== "added"
       )
         return;
@@ -79,6 +83,7 @@ export function methodLink(
             : error
               ? "failed"
               : notice;
+      if (phone) target.searchParams.delete("cookie");
       target.searchParams.delete("error");
       target.searchParams.delete("error_description");
       target.searchParams.set("methodResult", outcome);
