@@ -80,7 +80,7 @@ export function BotRoutineConversation({
     { id: conversationId, source: "own" },
     { online, newOperationId: randomUUID },
   );
-  const place = { ...draftTarget, conversationId };
+  const place = { ...draftTarget, conversationId, ofRoutine: true };
   const [draft, setDraft] = useBotDraft(place);
   const pictures = useBotPictures({ target, place, computerName: computer, live: online });
   const [notSent, setNotSent] = useState("");

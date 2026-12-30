@@ -46,6 +46,8 @@ export interface BotDraftTarget {
    * Main conversation.
    */
   readonly conversationId?: string | undefined;
+  /** `conversationId` is that of a Routine hit, which is in no list of conversations. */
+  readonly ofRoutine?: boolean;
 }
 
 export interface UseTerminalDraftOptions {
@@ -119,7 +121,7 @@ function resolveTerminalDraft(
 
 function resolveBotDraft(target: BotDraftTarget): DraftAddress {
   const origin = normalizeServiceOrigin(target.serviceOrigin);
-  const { environmentId, botId, conversationId } = target;
+  const { environmentId, botId, conversationId, ofRoutine } = target;
   return {
     // The Main conversation keeps the key that the draft of a Bot always had.
     key: JSON.stringify([
@@ -127,6 +129,7 @@ function resolveBotDraft(target: BotDraftTarget): DraftAddress {
       origin,
       environmentId,
       botId,
+      ...(ofRoutine ? ["routine"] : []),
       ...(conversationId === undefined ? [] : [conversationId]),
     ]),
     scope: { origin, environmentId },
@@ -373,7 +376,10 @@ export function createBotDraftStore(): BotDraftStore {
           (conversationId) => resolveBotDraft({ ...bot, conversationId }).key,
         ),
       );
-      bucket.clearWhere((name) => name.startsWith(prefix) && !keep.has(name));
+      const ofRoutines = `${prefix}"routine",`;
+      bucket.clearWhere(
+        (name) => name.startsWith(prefix) && !name.startsWith(ofRoutines) && !keep.has(name),
+      );
     },
     useDraft: (target, options) => bucket.useEntry(resolveBotDraft(target), options),
   };
