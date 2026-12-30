@@ -1,14 +1,16 @@
-//! Gives a Claude Code session that Claude Code has not named the first thing the user asked in it,
-//! as the `sigo.prompt` label of its terminal, so every client shows the same name for it.
+//! Gives a Claude Code or Antigravity session that has not named itself the first thing the user
+//! asked in it, as the `sigo.prompt` label of its terminal, so every client shows the same name.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 use herdr_client::labels::SIGO_PROMPT_LABEL;
 use herdr_client::tab_label::{is_unnamed_session, shown_title};
-use sigo_conversations::{CLAUDE_CODE_APP, TerminalFacts, claude_first_prompt};
+use sigo_conversations::{
+    ANTIGRAVITY_APP, CLAUDE_CODE_APP, TerminalFacts, agy_first_prompt, claude_first_prompt,
+};
 use sigo_inbox::{AgentProjectionManager, TerminalReference};
 use tokio_util::task::TaskTracker;
 
@@ -17,17 +19,39 @@ use crate::streams::TerminalStreamManager;
 /// The transcript gets the prompt a moment after the agent says that it works.
 const SETTLE: Duration = Duration::from_secs(1);
 
+#[derive(Clone)]
+pub(crate) struct PromptHomes {
+    pub(crate) claude: PathBuf,
+    pub(crate) agy: PathBuf,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PromptAgent {
+    ClaudeCode,
+    Antigravity,
+}
+
+impl PromptAgent {
+    fn from_app(app: Option<&str>) -> Option<Self> {
+        match app {
+            Some(CLAUDE_CODE_APP) => Some(Self::ClaudeCode),
+            Some(ANTIGRAVITY_APP) => Some(Self::Antigravity),
+            _ => None,
+        }
+    }
+}
+
 pub(crate) fn spawn(
     tasks: &TaskTracker,
     agents: AgentProjectionManager,
     streams: TerminalStreamManager,
-    claude_home: PathBuf,
+    homes: PromptHomes,
     shutdown: CancellationToken,
 ) {
     tasks.spawn(async move {
         tokio::select! {
             () = shutdown.cancelled() => {}
-            () = keep_prompts(&agents, &streams, &claude_home) => {}
+            () = keep_prompts(&agents, &streams, &homes) => {}
         }
     });
 }
@@ -35,7 +59,7 @@ pub(crate) fn spawn(
 async fn keep_prompts(
     agents: &AgentProjectionManager,
     streams: &TerminalStreamManager,
-    claude_home: &Path,
+    homes: &PromptHomes,
 ) {
     let mut versions = agents.subscribe_version();
     let mut looked = HashMap::new();
@@ -47,13 +71,13 @@ async fn keep_prompts(
         };
         let mut now = HashMap::new();
         for entry in projected.inbox.entries {
-            if entry.agent.as_deref() != Some(CLAUDE_CODE_APP) {
+            let Some(agent) = PromptAgent::from_app(entry.agent.as_deref()) else {
                 continue;
-            }
+            };
             // A prompt always comes with one of these.
             let at = (entry.created_at, entry.turn, entry.state);
             if looked.get(&entry.reference) != Some(&at) {
-                keep_prompt(streams, claude_home, &entry.reference).await;
+                keep_prompt(streams, homes, &entry.reference, agent).await;
             }
             now.insert(entry.reference, at);
         }
@@ -63,8 +87,9 @@ async fn keep_prompts(
 
 async fn keep_prompt(
     streams: &TerminalStreamManager,
-    claude_home: &Path,
+    homes: &PromptHomes,
     reference: &TerminalReference,
+    agent: PromptAgent,
 ) {
     // Only this computer's own sessions: the files of another machine are not here.
     let Some((_, session)) = streams.find_core_session(&reference.core_id).await else {
@@ -78,8 +103,11 @@ async fn keep_prompt(
         return;
     }
     let pid = TerminalFacts::from_local_terminal(&terminal, false).pid;
-    let home = claude_home.to_path_buf();
-    let prompt = claude_first_prompt(&home, pid).await.unwrap_or_default();
+    let prompt = match agent {
+        PromptAgent::ClaudeCode => claude_first_prompt(&homes.claude, pid).await,
+        PromptAgent::Antigravity => agy_first_prompt(&homes.agy, pid).await,
+    }
+    .unwrap_or_default();
     let current = terminal
         .labels
         .get(SIGO_PROMPT_LABEL)
@@ -189,7 +217,16 @@ time.sleep(600)
         )
         .agents;
         agents.spawn(shutdown.clone());
-        spawn(&tasks, agents.clone(), streams, claude_home, shutdown);
+        spawn(
+            &tasks,
+            agents.clone(),
+            streams,
+            PromptHomes {
+                claude: claude_home,
+                agy: root.join("agy"),
+            },
+            shutdown,
+        );
         agents.ensure_started();
 
         let mut title = String::new();

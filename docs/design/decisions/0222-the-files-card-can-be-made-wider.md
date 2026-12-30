@@ -17,12 +17,12 @@ The right rail could be dragged from 280 to 480px ([0159](./0159-desktop-narrow-
 
 - The gap at the left of the Files card can be dragged, and moved with the arrow keys once it has the focus. The card is 264px at first and goes from 220 to 480px. The width is remembered.
 - The page keeps at least 480px. A smaller window takes from the card first and gives it back when there is room again.
-- While the edge is dragged only the card moves. The panes take their new size once, when it is let go.
+- Inline, the panes and the Files card share one resizable group, so dragging the edge resizes both sides in real time while keeping the 8px gap constant (matching Bot home), and persists the final width on release.
 
 ## Rationale
 
-Every new size of a pane makes the program in it draw its whole screen again. An agent would do so dozens of times during one drag.
+Deferred pane resizing caused the Files card to overlap the panes while dragging left and left a blank void while dragging right, feeling broken compared to Bot home. Resizing both panels together inside `ResizablePanelGroup` keeps both cards aligned on every frame.
 
 ## Rejected alternatives
 
-- **Panes that follow the pointer.** See above.
+- **Only moving the Files card during drag.** Felt unresponsive when dragging left because the adjacent pane did not follow until release.

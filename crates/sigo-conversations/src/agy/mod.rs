@@ -6,6 +6,7 @@ pub(crate) mod skills;
 pub(crate) mod transcript;
 
 use std::fs;
+use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -23,12 +24,61 @@ use crate::adapter::{
     Adapter, AdapterPaths, Change, Choices, Conversation, Found, Setting, Settings, TerminalFacts,
     Unreadable, VersionRange,
 };
+use crate::constants::truncate_chars;
 use crate::keys::{Completes, KeyFacts, OwnWords, Refusal};
 use crate::limits::{Reading, Window};
-use crate::log::Source;
+use crate::log::{Line, Source};
 use crate::look::{Field, ScreenFacts};
+use crate::model::{Entry, MessageKind};
 use crate::paint::Screen;
 use crate::words;
+
+const FIRST_PROMPT_MAX_BYTES: u64 = 4 * 1024 * 1024;
+const FIRST_PROMPT_MAX_CHARS: usize = 80;
+
+/// The first line the user wrote in the Antigravity session that `pid` runs, short enough for a name.
+pub async fn agy_first_prompt(agy_home: &Path, pid: Option<u32>) -> Option<String> {
+    let pid = pid?;
+    let home = agy_home.to_owned();
+    crate::worker::run(&CancellationToken::new(), move |_| first_prompt(&home, pid))
+        .await
+        .flatten()
+}
+
+fn first_prompt(agy_home: &Path, pid: u32) -> Option<String> {
+    let id = find_agy_lock_for_pid(pid, agy_home).ok()??;
+    let conversation_id = id.parse().ok()?;
+    let full = agy_transcript_path(agy_home, &conversation_id);
+    if let Some(prompt) = first_prompt_from_transcript(&full) {
+        return Some(prompt);
+    }
+    let compact = full.with_file_name("transcript.jsonl");
+    first_prompt_from_transcript(&compact)
+}
+
+fn first_prompt_from_transcript(path: &Path) -> Option<String> {
+    let transcript = fs::File::open(path).ok()?;
+    let mut parser = AgyLineParser::default();
+    BufReader::new(transcript.take(FIRST_PROMPT_MAX_BYTES))
+        .lines()
+        .map_while(Result::ok)
+        .find_map(|line| {
+            let Line::Entries { entries, .. } = parser.parse(&line) else {
+                return None;
+            };
+            entries.into_iter().find_map(|entry| match entry {
+                Entry::Message(message) if message.kind == MessageKind::User => {
+                    let first = message
+                        .text
+                        .lines()
+                        .map(str::trim)
+                        .find(|line| !line.is_empty())?;
+                    Some(truncate_chars(first, FIRST_PROMPT_MAX_CHARS))
+                }
+                _ => None,
+            })
+        })
+}
 
 pub(crate) static ADAPTER: Adapter = Adapter {
     app: ANTIGRAVITY_APP,
@@ -460,5 +510,29 @@ mod tests {
             Usage::Cost
         );
         assert_eq!(read_usage("nothing"), Usage::Groups(Vec::new()));
+    }
+
+    #[test]
+    fn extracts_first_user_prompt_from_agy_transcript() {
+        let dir = std::env::temp_dir().join(format!("sigo-agy-prompt-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("transcript_full.jsonl");
+        fs::write(
+            &file,
+            concat!(
+                r#"{"type":"SYSTEM_MESSAGE","step_index":0,"content":"system"}"#,
+                "\n",
+                r#"{"type":"USER_INPUT","step_index":1,"content":"<USER_REQUEST>\nFix Antigravity tab title fallback\nSecond line ignored\n</USER_REQUEST>"}"#,
+                "\n",
+                r#"{"type":"USER_INPUT","step_index":2,"content":"<USER_REQUEST>\nLater message\n</USER_REQUEST>"}"#,
+                "\n"
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            first_prompt_from_transcript(&file).as_deref(),
+            Some("Fix Antigravity tab title fallback")
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 }

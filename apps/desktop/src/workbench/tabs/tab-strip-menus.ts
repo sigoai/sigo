@@ -1,16 +1,14 @@
-import type { AgentAvailabilityVm, ScratchSnapshot, TabItemSliceVm } from "sigo-native";
+import type { AgentAvailabilityVm, ScratchSnapshot } from "sigo-native";
 
 import {
-  AGENT_STATE_WORDS,
   agentMenuIcon,
   type DesktopMenuEntry,
-  foldTailLabel,
   getBrandAsset,
   type IconName,
   menuLabel,
 } from "../../ui/index.ts";
 import { scratchDisabledHint } from "../scratch/scratch-sheet-model.ts";
-import { AGENT_PRESETS, type AgentPresetId, tabMark } from "./tab-strip-model.ts";
+import { AGENT_PRESETS, type AgentPresetId } from "./tab-strip-model.ts";
 
 export interface CreateMenuActions {
   readonly start: (what: AgentPresetId | "terminal") => void;
@@ -103,37 +101,8 @@ export function createMenu(
   ];
 }
 
-/** Agents among the tabs out of view, for the tail before their number. */
-export function hiddenStates(hidden: readonly TabItemSliceVm[]) {
-  const marks = hidden.map(tabMark);
-  const needs = marks.filter((mark) => mark === "needs").length;
-  const working = marks.filter((mark) => mark === "working").length;
-  const more = `${hidden.length} more ${hidden.length === 1 ? "tab" : "tabs"}`;
-  return {
-    needs,
-    working,
-    label: [more, foldTailLabel(needs, working)].filter(Boolean).join(", "),
-  };
-}
-
-/** The tabs out of view, behind their number. */
-export function moreTabsMenu(
-  hidden: readonly TabItemSliceVm[],
-  select: (tabId: string) => void,
-): readonly DesktopMenuEntry[] {
-  return hidden.map((tab) => {
-    const mark = tabMark(tab);
-    return {
-      id: `tab-${tab.id}`,
-      label: menuLabel(tab.title, mark ? AGENT_STATE_WORDS[mark] : null),
-      icon: agentMenuIcon(tab.program.programKey, tab.program.isAgent ? "agent" : "shell"),
-      onSelect: () => select(tab.id),
-    };
-  });
-}
-
 /**
- * The menu of a tab. `index` is its place among all tabs of the Space, also the ones out of view.
+ * The menu of a tab. `index` is its place among all tabs of the Space.
  * `agent` has the rows of the agent in it, as in the sidebar (decision 0181); `null` without one.
  */
 export function tabMenu(

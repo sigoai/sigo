@@ -101,20 +101,35 @@ test("arrow keys go through the tabs, a drag or the menu moves one", async () =>
   expect(app.shows('{"type":"moveTab","spaceId":"space-1","tabId":"tab-2","index":3}')).toBe(true);
 });
 
-test("tabs that do not fit are behind a number, and the front one is always in view", async () => {
+test("overflowing tabs scroll horizontally and open a searchable tab list popover with direct close", async () => {
   const app = await openStrip({ tabs: "many" });
-  expect(app.shows("label:4 more tabs, 1 needs you, 1 working")).toBe(true);
-  expect(app.shows("id:tab-tab-8")).toBe(false);
+  expect(app.shows("id:tab-scroll")).toBe(true);
+  // Every tab remains mounted in the scrollable strip rather than being swapped out.
+  expect(app.shows("id:tab-tab-8")).toBe(true);
+  expect(app.shows("label:10 tabs, 2 need you, 2 working")).toBe(true);
+
   await app.press("id:tab-more");
-  await app.press("id:btn-menu");
-  expect(
-    app.shows(
-      "Tidy up the design review notes | Move the pairing page to the new dialog (needs you) | Update dependencies | Check the Android build (working)",
-    ),
-  ).toBe(true);
-  await app.press("id:pick-tab-tab-8");
+  await app.waitFor("id:tab-list-popover");
+  expect(app.shows("id:tab-list-item-tab-8")).toBe(true);
+
+  // Filter tabs via search input inside the popover.
+  await app.type("id:tab-list-search", "Android");
+  expect(app.shows("id:tab-list-item-tab-10")).toBe(true);
+  expect(app.shows("id:tab-list-item-tab-8")).toBe(false);
+
+  await app.press("id:tab-list-search-clear");
+  expect(app.shows("id:tab-list-item-tab-8")).toBe(true);
+
+  // Direct close removes a background tab without switching the active tab.
+  await app.press("id:tab-list-close-tab-9");
+  expect(app.shows("id:tab-list-item-tab-9")).toBe(false);
+  expect(app.shows("id:tab-tab-9")).toBe(false);
+  expect(app.shows("id:tab-close-tab-1")).toBe(true);
+
+  // Selecting a tab in the popover switches to it and keeps all sibling tabs in place.
+  await app.press("id:tab-list-item-tab-8");
   expect(app.shows("id:tab-close-tab-8")).toBe(true);
-  expect(app.shows("id:tab-tab-6")).toBe(false);
+  expect(app.shows("id:tab-tab-6")).toBe(true);
   expect(app.shows("id:tab-tab-5")).toBe(true);
 });
 
@@ -213,10 +228,11 @@ test("while Command is held the icons are keys, and nothing else changes", async
   expect(app.shows("id:tab-key-tab-1")).toBe(false);
 });
 
-test("the key of a tab is its place among all tabs, also when others are out of view", async () => {
+test("the key of a tab is its place among all tabs, also when the strip overflows", async () => {
   const app = await openStrip({ tabs: "many" });
   await app.press("id:tab-more");
-  await app.press("id:pick-tab-tab-8");
+  await app.waitFor("id:tab-list-popover");
+  await app.press("id:tab-list-item-tab-8");
   await app.press("id:btn-command-down");
   await app.waitFor("id:tab-key-tab-8");
   expect(tabKey(app, "tab-5")).toBe("5");

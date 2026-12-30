@@ -9,8 +9,8 @@ export interface DeskMainStageProps {
   readonly dimWorkbench?: Accessor<boolean>;
   readonly slots: DeskShellMainStageSlots;
   readonly recovery: () => JSX.Element;
-  /** The sidebar is open beside the stage, and its padding is the gap at the left of the cards. */
-  readonly besideSidebar: Accessor<boolean>;
+  /** The inline Files card sits beside the stage inside the same resizable panel group. */
+  readonly rightRailInline?: Accessor<boolean>;
   /** A Space is in front, so its tabs are above the cards. */
   readonly tabs: Accessor<boolean>;
   /** Room for the sidebar button and window controls in the title row of a page. */
@@ -62,15 +62,13 @@ export function DeskMainStage(props: DeskMainStageProps) {
     return inset > 0 ? CARD_GAP + inset : 0;
   });
   const dimmed = computed(() => Boolean(props.dimWorkbench?.()) && showWorkbench());
+  const trailingGap = computed(() => (props.rightRailInline?.() ? CARD_GAP / 2 : CARD_GAP));
   const frame = { top: CARD_GAP, right: CARD_GAP, bottom: CARD_GAP, left: CARD_GAP };
 
   return (
     <View
       testID="desk-main-stage"
-      class="relative flex-1 overflow-hidden bg-surface-ground"
-      style={{
-        marginLeft: props.besideSidebar() ? -CARD_GAP : 0,
-      }}
+      class="relative flex-1 size-full overflow-hidden bg-surface-ground"
     >
       <View
         testID="desktop-workbench-stage-host"
@@ -81,7 +79,7 @@ export function DeskMainStage(props: DeskMainStageProps) {
           visibility: showWorkbench() ? "visible" : "hidden",
           pointerEvents: showWorkbench() && !dimmed() ? "auto" : "none",
           opacity: dimmed() ? 0.75 : 1,
-          right: CARD_GAP + props.hiddenWorkbenchRailWidth(),
+          right: trailingGap() + props.hiddenWorkbenchRailWidth(),
         }}
       >
         {props.slots.workbench
@@ -97,6 +95,7 @@ export function DeskMainStage(props: DeskMainStageProps) {
         class="absolute flex-col"
         style={{
           ...frame,
+          right: trailingGap(),
           ...(props.tabs() ? { top: PANES_TOP } : {}),
           ...shown(showEmptyWork()),
         }}
@@ -126,6 +125,7 @@ export function DeskMainStage(props: DeskMainStageProps) {
         style={{
           ...frame,
           top: PANES_TOP,
+          right: trailingGap(),
           visibility: showWorkbench() || showEmptyWork() ? "visible" : "hidden",
           pointerEvents: "box-none",
         }}
