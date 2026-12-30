@@ -26,6 +26,21 @@ service BotsService {
   rpc SendBotMessage(SendBotMessageRequest) returns (SendBotMessageResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
     option (sigo.rpc.v1.person_only) = true;
+    option (sigo.rpc.v1.requires_remote_write) = true;
+  }
+  // Stores the bytes of one Attachment (ADR-0124). A new one is staged until `SendBotMessage` names it.
+  rpc PutBotAttachment(PutBotAttachmentRequest) returns (PutBotAttachmentResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+    option (sigo.rpc.v1.requires_remote_write) = true;
+  }
+  rpc ReadBotAttachment(ReadBotAttachmentRequest) returns (ReadBotAttachmentResponse) {
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  rpc RemoveBotAttachment(RemoveBotAttachmentRequest) returns (RemoveBotAttachmentResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+    option (sigo.rpc.v1.requires_remote_write) = true;
   }
   rpc StopBotTurn(StopBotTurnRequest) returns (StopBotTurnResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
@@ -140,6 +155,150 @@ message BotConversationItem {
   int64 created_at = 9 [jstype = JS_NUMBER];
   string payload_json = 10;
   string conversation_id = 11;
+  // In the order of the message. Only a message of a person and a reply of the Bot have any.
+  repeated BotAttachment attachments = 12;
+  // What came with the message and was not taken.
+  repeated SkippedBotAttachment skipped_attachments = 13;
+}
+
+// An image or a file that came with one message. Only the state of its bytes changes.
+message BotAttachment {
+  string id = 1;
+  // As the sender named it. Untrusted: show it as plain text.
+  string name = 2;
+  // Of the original, from its bytes. "application/octet-stream" when Sigo does not know it.
+  string media_type = 3;
+  uint64 size = 4 [jstype = JS_NUMBER];
+  // Decided by the bytes, never by the name.
+  oneof kind {
+    BotImage image = 5;
+    BotFile file = 6;
+  }
+  oneof bytes {
+    BotAttachmentKept kept = 7;
+    BotAttachmentAwaited awaited = 8;
+    BotAttachmentRemoved removed = 9;
+  }
+  // It came with a message that this one quotes or forwards, so it is not the sender's own.
+  bool quoted = 10;
+}
+
+// Sigo decoded it, so a client may draw it. The size is the one that a person sees.
+message BotImage {
+  uint32 width = 1;
+  uint32 height = 2;
+}
+
+// Never drawn and never opened in place, only saved.
+message BotFile {}
+
+message BotAttachmentKept {}
+
+// The Bot moved, and the bytes are still on the computer it came from.
+message BotAttachmentAwaited {
+  string environment_id = 1;
+  string computer_name = 2;
+}
+
+message BotAttachmentRemoved {
+  BotAttachmentRemovedReason reason = 1;
+}
+
+enum BotAttachmentRemovedReason {
+  BOT_ATTACHMENT_REMOVED_REASON_UNSPECIFIED = 0;
+  BOT_ATTACHMENT_REMOVED_REASON_BY_OWNER = 1;
+  // To make room for newer ones.
+  BOT_ATTACHMENT_REMOVED_REASON_NO_ROOM = 2;
+  // The Bot moved without it.
+  BOT_ATTACHMENT_REMOVED_REASON_NOT_MOVED = 3;
+}
+
+message SkippedBotAttachment {
+  // Can be empty. Untrusted: show it as plain text.
+  string name = 1;
+  SkippedBotAttachmentReason reason = 2;
+}
+
+enum SkippedBotAttachmentReason {
+  SKIPPED_BOT_ATTACHMENT_REASON_UNSPECIFIED = 0;
+  // A voice message, a video or anything else that a Bot does not take.
+  SKIPPED_BOT_ATTACHMENT_REASON_NOT_ACCEPTED = 1;
+  SKIPPED_BOT_ATTACHMENT_REASON_TOO_LARGE = 2;
+  // The message had more than one message takes.
+  SKIPPED_BOT_ATTACHMENT_REASON_TOO_MANY = 3;
+  // The chat app did not hand it over.
+  SKIPPED_BOT_ATTACHMENT_REASON_NOT_DOWNLOADED = 4;
+  // The chat app does not let the Bot read files.
+  SKIPPED_BOT_ATTACHMENT_REASON_NOT_PERMITTED = 5;
+  // The computer could not save it, for another reason than a full disk.
+  SKIPPED_BOT_ATTACHMENT_REASON_NOT_SAVED = 6;
+  // The disk of the computer is full.
+  SKIPPED_BOT_ATTACHMENT_REASON_NO_ROOM = 7;
+}
+
+// Attachments are seen in their own conversation only.
+message BotAttachmentRef {
+  string conversation_id = 1;
+  string attachment_id = 2;
+}
+
+message NewBotAttachment {
+  string conversation_id = 1;
+  // Made up once for each Attachment. A repeated ID stores nothing new.
+  string operation_id = 2;
+  // Can be empty, as for a pasted picture.
+  string name = 3;
+}
+
+message PutBotAttachmentRequest {
+  string bot_id = 1;
+  oneof target {
+    NewBotAttachment new = 2;
+    // One whose bytes are awaited after a move. Bytes that do not match its hash are refused.
+    BotAttachmentRef awaited = 3;
+  }
+  bytes data = 4;
+}
+
+message PutBotAttachmentResponse {
+  BotAttachment attachment = 1;
+}
+
+enum BotAttachmentForm {
+  BOT_ATTACHMENT_FORM_UNSPECIFIED = 0;
+  // A small picture for the timeline. Only an image has one.
+  BOT_ATTACHMENT_FORM_PREVIEW = 1;
+  BOT_ATTACHMENT_FORM_ORIGINAL = 2;
+}
+
+message ReadBotAttachmentRequest {
+  string bot_id = 1;
+  BotAttachmentRef attachment = 2;
+  BotAttachmentForm form = 3;
+}
+
+message ReadBotAttachmentResponse {
+  bytes data = 1;
+  // Of `data`. A preview can have another one than its original.
+  string media_type = 2;
+}
+
+message RemoveBotAttachmentRequest {
+  string bot_id = 1;
+  oneof target {
+    // A staged one is deleted. One of a message loses its bytes and keeps its record.
+    BotAttachmentRef one = 2;
+    // Ends a move: everything of the Bot that is still awaited becomes "not moved".
+    bool rest_of_move = 3;
+  }
+}
+
+message RemoveBotAttachmentResponse {
+  // The records that stay, as they are now. Empty for a staged one.
+  repeated BotAttachment attachments = 1;
+  // The CLIs, as a person knows them, whose session files may still have a copy: Sigo did not find a file of a session
+  // that may hold it, or could not delete one.
+  repeated string copies_may_remain_in = 2;
 }
 
 message BotImports {
@@ -264,10 +423,13 @@ message SaveBotDocumentResponse {
 
 message SendBotMessageRequest {
   string bot_id = 1;
+  // Can be empty when the message has an Attachment.
   string text = 2;
   string operation_id = 3;
   string untrusted_source = 4;
   string conversation_id = 5;
+  // Staged with `PutBotAttachment` for this conversation, in the order of the message.
+  repeated string attachment_ids = 6;
 }
 
 message SendBotMessageResponse {
@@ -892,6 +1054,13 @@ message OutsideOrigin {
   string source_label = 4;
 }
 
+// An Attachment that the Bot named for a Task. The Task keeps its id and no bytes.
+message TaskAttachment {
+  // The conversation it came to, which reading it asks for.
+  string conversation_id = 1;
+  BotAttachment attachment = 2;
+}
+
 message LocalTask {
   optional OutsideOrigin outside_origin = 21;
   string id = 1;
@@ -928,6 +1097,9 @@ message LocalTask {
   // The core that the unfinished Attempt needs cannot be reached, so what its agent does is not
   // known. Sigo keeps trying. Not stored: it says something about now.
   bool core_unreachable = 30;
+  // What the agents of this Task are handed, in order. Only the owner sees them: they stay on this
+  // computer, also for a Workspace Task.
+  repeated TaskAttachment attachments = 22;
   // 15 to 19 are for the queue and waiting for a limit (SIGO-1327).
   // The last terminal a person lent for this Task, also after it was taken back.
   optional LentWork lent = 20;

@@ -1,0 +1,174 @@
+{
+  "anthropic": [
+    {
+      "id": "claude-sonnet-4-6",
+      "displayName": "Claude Sonnet 4.6",
+      "contextWindow": 200000,
+      "maxTokens": 16384,
+      "seesImages": true,
+      "recommended": true,
+      "priceSummary": "$3 / $15 per 1M",
+      "description": "Fast, strong at code and tool use."
+    },
+    {
+      "id": "claude-opus-4-6",
+      "displayName": "Claude Opus 4.6",
+      "contextWindow": 200000,
+      "maxTokens": 16384,
+      "seesImages": true,
+      "recommended": false,
+      "priceSummary": "$15 / $75 per 1M",
+      "description": "Deep reasoning for complex engineering tasks."
+    },
+    {
+      "id": "claude-haiku-4-5",
+      "displayName": "Claude Haiku 4.5",
+      "contextWindow": 200000,
+      "maxTokens": 8192,
+      "seesImages": true,
+      "recommended": false,
+      "priceSummary": "$1 / $5 per 1M",
+      "description": "Lightweight and fast for routine tasks."
+    }
+  ],
+  "openai": [
+    {
+      "id": "gpt-5",
+      "displayName": "GPT-5",
+      "contextWindow": 400000,
+      "maxTokens": 16384,
+      "seesImages": true,
+      "recommended": true,
+      "priceSummary": "$1.25 / $10 per 1M",
+      "description": "Flagship reasoning and coding model."
+    },
+    {
+      "id": "gpt-5-mini",
+      "displayName": "GPT-5 mini",
+      "contextWindow": 400000,
+      "maxTokens": 16384,
+      "seesImages": true,
+      "recommended": false,
+      "priceSummary": "$0.25 / $2 per 1M",
+      "description": "Fast and economical for everyday tasks."
+    },
+    {
+      "id": "gpt-4.1",
+      "displayName": "GPT-4.1",
+      "contextWindow": 1047576,
+      "maxTokens": 32768,
+      "seesImages": true,
+      "recommended": false,
+      "priceSummary": "$2 / $8 per 1M",
+      "description": "Long context with reliable tool calling."
+    }
+  ],
+  "google": [
+    {
+      "id": "gemini-2.5-pro",
+      "displayName": "Gemini 2.5 Pro",
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "seesImages": true,
+      "recommended": true,
+      "priceSummary": "$1.25 / $10 per 1M",
+      "description": "Strong coding and long-context reasoning."
+    },
+    {
+      "id": "gemini-2.5-flash",
+      "displayName": "Gemini 2.5 Flash",
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "seesImages": true,
+      "recommended": false,
+      "priceSummary": "$0.30 / $2.50 per 1M",
+      "description": "Fast and affordable with 1M context."
+    }
+  ],
+  "openrouter": [
+    {
+      "id": "anthropic/claude-sonnet-4-6",
+      "displayName": "Claude Sonnet 4.6",
+      "contextWindow": 200000,
+      "maxTokens": 16384,
+      "seesImages": true,
+      "recommended": true,
+      "priceSummary": "$3 / $15 per 1M",
+      "description": "Fast, strong at code and tool use."
+    },
+    {
+      "id": "openai/gpt-5",
+      "displayName": "GPT-5",
+      "contextWindow": 400000,
+      "maxTokens": 16384,
+      "seesImages": true,
+      "recommended": false,
+      "priceSummary": "$1.25 / $10 per 1M",
+      "description": "OpenAI flagship via OpenRouter."
+    },
+    {
+      "id": "google/gemini-2.5-pro",
+      "displayName": "Gemini 2.5 Pro",
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "seesImages": true,
+      "recommended": false,
+      "priceSummary": "$1.25 / $10 per 1M",
+      "description": "Long-context reasoning via OpenRouter."
+    },
+    {
+      "id": "deepseek/deepseek-chat-v3-0324",
+      "displayName": "DeepSeek V3",
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      "seesImages": false,
+      "recommended": false,
+      "priceSummary": "$0.28 / $0.88 per 1M",
+      "description": "Low-cost general coding model."
+    }
+  ],
+  "deepseek": [
+    {
+      "id": "deepseek-chat",
+      "displayName": "DeepSeek Chat",
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      "seesImages": false,
+      "recommended": true,
+      "priceSummary": "$0.28 / $0.42 per 1M",
+      "description": "Fast coding and tool use at low cost."
+    },
+    {
+      "id": "deepseek-reasoner",
+      "displayName": "DeepSeek Reasoner",
+      "contextWindow": 128000,
+      "maxTokens": 16384,
+      "seesImages": false,
+      "recommended": false,
+      "priceSummary": "$0.28 / $0.42 per 1M",
+      "description": "Extended chain-of-thought reasoning."
+    }
+  ],
+  "kimi": [
+    {
+      "id": "kimi-k2.5",
+      "displayName": "Kimi K2.5",
+      "contextWindow": 256000,
+      "maxTokens": 16384,
+      "seesImages": true,
+      "recommended": true,
+      "priceSummary": "$0.60 / $2.50 per 1M",
+      "description": "Flagship Kimi model for coding and agents."
+    },
+    {
+      "id": "kimi-k2-turbo-preview",
+      "displayName": "Kimi K2 Turbo",
+      "contextWindow": 256000,
+      "maxTokens": 16384,
+      "seesImages": false,
+      "recommended": false,
+      "priceSummary": "$1.15 / $8 per 1M",
+      "description": "High-speed Kimi model for interactive work."
+    }
+  ]
+}

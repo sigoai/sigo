@@ -1,3 +1,4 @@
+import { createUploadTray } from "@sigo/bots/client";
 import type { ChatTerminal } from "@sigo/conversations/client";
 import {
   ChatRefusalCode,
@@ -8,9 +9,10 @@ import {
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
-import { useComposerImages } from "./chat-composer-images.tsx";
 import { collapsed, expanded } from "./chat-composer-paste.ts";
 import { withTextBack, type ChatDraftSlot, type ReturnedMessage } from "./chat-drafts.ts";
+import { chatImageDestination } from "./chat-image-destination.ts";
+import { AGENT_IMAGES, useComposerImages } from "./use-composer-images.ts";
 
 /**
  * What is written in the message field, and why the last thing sent from it did not go in. It is kept for the next
@@ -30,7 +32,13 @@ export function useChatDraft(
   /** Send was pressed, and the message waits for its images. */
   const [waiting, setWaiting] = useState(false);
   const nextCaret = useRef<number | undefined>(undefined);
-  const images = useComposerImages(chat, kept?.images ?? [], setRefusal);
+  const [tray] = useState(() => createUploadTray<File>(kept?.images));
+  const images = useComposerImages(tray, AGENT_IMAGES, () => undefined);
+  // What is not uploaded when the composer goes is in the draft, and the next one uploads it.
+  useEffect(() => {
+    tray.connect(chatImageDestination(chat, (problem) => setRefusal(notSent(problem))));
+    return () => tray.connect(undefined);
+  }, [tray, chat]);
   // Long pastes by number, while their stand-ins are in the draft.
   const pastes = useRef(new Map(kept?.pastes));
 
@@ -40,7 +48,7 @@ export function useChatDraft(
   }, [draftSlot, text, images.images, refusal]);
   const takeBack = useEffectEvent((back: ReturnedMessage) => {
     setText((current) => withTextBack(current, back.text));
-    images.restore(back.images);
+    tray.restore(back.images);
     setRefusal(back.refusal);
   });
   useEffect(() => draftSlot.show((back) => takeBack(back)), [draftSlot]);
@@ -77,16 +85,15 @@ export function useChatDraft(
     if (waiting || (!text.trim() && images.images.length === 0)) return;
     const words = take();
     setWaiting(true);
-    const batch = await images.settle();
+    const batch = await tray.settle();
     setWaiting(false);
     // Without one of its images the message would say something else. A failed upload has said why.
-    if (batch === "failed") return setText((current) => withTextBack(current, words));
-    if (batch === "left") return giveBack({ text: words, refusal: closedTooEarly() });
-    const paths = batch.map(({ path }) => path);
+    if (batch === "unsaved") return setText((current) => withTextBack(current, words));
+    if (batch === "left") return giveBack({ text: words, refusal: notSent(CLOSED_TOO_EARLY) });
+    const paths = batch.map(({ savedAs }) => savedAs);
     const refused = await chat.send({ text: words, images: paths, replaceDraft });
     if (refused) return giveBack({ text: words, images: batch, refusal: refused });
     setReplaces(false);
-    for (const { url } of batch) URL.revokeObjectURL(url);
   }
 
   async function runCommand(command: string) {
@@ -129,8 +136,7 @@ export function useChatDraft(
   };
 }
 
-const closedTooEarly = () =>
-  createProto(ChatRefusalSchema, {
-    code: ChatRefusalCode.NOT_SENT,
-    text: "Not sent. The chat closed before the images were uploaded.",
-  });
+const CLOSED_TOO_EARLY = "Not sent. The chat closed before the images were uploaded.";
+
+const notSent = (text: string) =>
+  createProto(ChatRefusalSchema, { code: ChatRefusalCode.NOT_SENT, text });

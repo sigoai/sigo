@@ -7,6 +7,7 @@ import { Text, View } from "react-native";
 import { backItem } from "../page-header/page-header.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { ScreenModal } from "../page-header/screen-modal.tsx";
+import type { BotDraftTarget } from "../terminal-drafts.ts";
 import type { BotBlock } from "./bot-chat-top.tsx";
 import { BotRoutineConversation, type RoutineSelection } from "./bot-routine-conversation.tsx";
 import { BotRoutineDetail } from "./bot-routine-detail.tsx";
@@ -28,6 +29,7 @@ function BotRoutinePage({
   back,
   online,
   target,
+  draftTarget,
   bot,
   computer,
   now,
@@ -44,6 +46,7 @@ function BotRoutinePage({
   readonly back: () => void;
   readonly online: boolean;
   readonly target: BotActionTarget;
+  readonly draftTarget: BotDraftTarget;
   readonly bot: BotSummary;
   readonly computer: string;
   readonly now: number;
@@ -102,6 +105,8 @@ function BotRoutinePage({
             answering={answering}
             onAnswer={onAnswer}
             problem={problem}
+            draftTarget={draftTarget}
+            onChangeModel={onModel}
             onShow={() =>
               show({
                 kind: "detail",
@@ -125,7 +130,7 @@ export function useBotRoutinePages({
   view,
   setView,
   conv,
-  botId,
+  draftTarget,
   decision,
   home,
   live,
@@ -139,7 +144,7 @@ export function useBotRoutinePages({
   readonly view: RoutineView;
   readonly setView: (view: RoutineView) => void;
   readonly conv: BotConversationActions;
-  readonly botId: string;
+  readonly draftTarget: BotDraftTarget;
   readonly decision: string | undefined;
   readonly home: BotHomeController;
   readonly live: boolean;
@@ -152,6 +157,7 @@ export function useBotRoutinePages({
 }) {
   const { taken, page: routine } = view;
   const { state } = conv;
+  const { botId } = draftTarget;
   const { bot, decisionCards } = state;
   function showRoutine(page: RoutinePage | undefined) {
     setView({ taken, page });
@@ -192,13 +198,14 @@ export function useBotRoutinePages({
       showRoutine({ kind: "chat", selection, fromDetail: false }),
     openDetail: (row: RoutineSummary) =>
       home.leave(() => showRoutine({ kind: "detail", routineId: row.id, name: row.name })),
-    page: bot && routine && conv.outsideTarget && (
+    page: bot && routine && (
       <BotRoutinePage
         page={routine}
         show={showRoutine}
         back={backFromRoutine}
         online={live}
-        target={conv.outsideTarget}
+        target={conv.target}
+        draftTarget={draftTarget}
         bot={bot}
         computer={environmentName}
         now={now}

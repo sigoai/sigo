@@ -10,7 +10,8 @@ use common::{FakeActivity, clock, open_state};
 use sigo_bots::{BOT_CONVERSATION_PROTOCOL_VERSION, BotsServiceState, BotsStore, Config};
 use sigo_protocol::bots::v1::{
     BotAvatar, BotConversationItem, CreateBotRequest, DeleteBotRequest, GetBotRequest,
-    MarkBotReadRequest, OutsideConversation, SaveBotDocumentRequest, SendBotMessageRequest,
+    MarkBotReadRequest, NewBotAttachment, OutsideConversation, PutBotAttachmentRequest,
+    SaveBotDocumentRequest, SendBotMessageRequest, put_bot_attachment_request::Target,
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::id::BotId;
@@ -98,6 +99,7 @@ async fn bots_facade_crud_materials_protocol_and_fake_clock_work_without_runtime
                 text: "Wrong conversation".to_owned(),
                 operation_id: "op_wrong_conversation".to_owned(),
                 untrusted_source: String::new(),
+                attachment_ids: Vec::new(),
             })
             .await
             .unwrap_err();
@@ -198,6 +200,7 @@ async fn turn_error_without_model_access_opens_error_decision_card() {
             text: "Hello".to_owned(),
             operation_id: "op_contract_turn_error".to_owned(),
             untrusted_source: String::new(),
+            attachment_ids: Vec::new(),
         })
         .await
         .unwrap();
@@ -285,6 +288,7 @@ async fn active_turns_token_cancels_in_flight_turn_at_durable_checkpoint() {
             text: "Start a slow turn".to_owned(),
             operation_id: "op_contract_drain".to_owned(),
             untrusted_source: String::new(),
+            attachment_ids: Vec::new(),
         })
         .await
         .unwrap();
@@ -339,4 +343,67 @@ async fn active_turns_token_cancels_in_flight_turn_at_durable_checkpoint() {
     state.close().await;
     hold.abort();
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn an_attachment_that_is_never_sent_is_gone_after_a_day() {
+    let root = std::env::temp_dir().join(format!("sigo-bots-staged-{}", Uuid::new_v4()));
+    let state_dir = root.join("state");
+    sigo_store::ensure_private_dir(&state_dir).unwrap();
+    let clock = clock();
+    let start = async || {
+        open_state(
+            &state_dir,
+            "env-staged",
+            None,
+            &FakeActivity::new(),
+            Some(Arc::clone(&clock)),
+            common::SavedSocket(None),
+        )
+        .await
+    };
+    let state = start().await;
+    let bot = create_blank_bot(&state, "Ada").await;
+    let mut picture = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(3, 2)
+        .write_to(&mut picture, image::ImageFormat::Png)
+        .unwrap();
+    let put = |operation: &str| PutBotAttachmentRequest {
+        bot_id: bot.clone(),
+        target: Some(Target::New(NewBotAttachment {
+            conversation_id: bot.clone(),
+            operation_id: operation.to_owned(),
+            name: String::new(),
+        })),
+        data: picture.get_ref().clone(),
+    };
+    let first = state.put_attachment(put("first")).await.unwrap();
+    let first = first.attachment.unwrap();
+    assert_eq!(first.name, "image.png");
+    clock.advance(Duration::from_secs(86_399));
+    let second = state.put_attachment(put("second")).await.unwrap();
+    let second = second.attachment.unwrap().id;
+    let files = || {
+        let dir = state_dir.join("bots").join(&bot).join("attachments");
+        let mut names: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| !name.contains('.'))
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(files().len(), 2);
+    clock.advance(Duration::from_secs(1));
+    // The next upload clears it, and so does a start.
+    let third = state.put_attachment(put("third")).await.unwrap();
+    let mut left = vec![second, third.attachment.unwrap().id];
+    left.sort();
+    assert_eq!(files(), left);
+    state.close().await;
+    clock.advance(Duration::from_hours(24));
+    let state = start().await;
+    assert_eq!(files(), Vec::<String>::new());
+    state.close().await;
+    std::fs::remove_dir_all(root).unwrap();
 }

@@ -10,7 +10,12 @@ use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::{IntoDomainError, codes};
 use sigo_types::id::{BotId, DecisionCardId, OperationId, TurnId};
 
-use super::{TurnEngine, decisions::CardAnswer, messaging::StopOutcome};
+use super::{
+    TurnEngine,
+    decisions::CardAnswer,
+    messaging::{Said, StopOutcome},
+};
+use crate::attachments::MessageAttachments;
 
 fn invalid_request(message: &'static str) -> Trailer {
     Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
@@ -32,7 +37,17 @@ impl TurnEngine {
             .trim()
             .parse()
             .map_err(|_| invalid_request("Invalid SendBotMessageRequest."))?;
-        if text.is_empty() || text.chars().count() > 32_000 {
+        let attachments = MessageAttachments {
+            ids: req
+                .attachment_ids
+                .iter()
+                .map(|id| id.parse())
+                .collect::<Result<_, _>>()
+                .map_err(|_| invalid_request("Invalid SendBotMessageRequest."))?,
+            skipped: Vec::new(),
+        };
+        let says_something = !text.is_empty() || attachments.carry_a_message();
+        if !says_something || text.chars().count() > 32_000 {
             return Err(invalid_request("Invalid SendBotMessageRequest."));
         }
 
@@ -44,13 +59,16 @@ impl TurnEngine {
             .submit_message(
                 bot_id,
                 op_id,
-                text,
-                if untrusted_source.is_empty() {
-                    super::MessageSource::TrustedDevice
-                } else {
-                    super::MessageSource::Untrusted {
-                        label: untrusted_source.to_owned(),
-                    }
+                Said {
+                    text,
+                    source: if untrusted_source.is_empty() {
+                        super::MessageSource::TrustedDevice
+                    } else {
+                        super::MessageSource::Untrusted {
+                            label: untrusted_source.to_owned(),
+                        }
+                    },
+                    attachments,
                 },
                 super::messaging::MessageTarget::Owner(&req.conversation_id),
             )

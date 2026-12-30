@@ -1,3 +1,5 @@
+use crate::attachments::Attachment;
+use crate::turns::request_images::IMAGE_TOKENS;
 use crate::turns::store::JUDGE_TURN_KIND;
 use serde_json::Value;
 use sigo_types::id::{ConversationItemId, TurnId};
@@ -10,13 +12,16 @@ use super::types::{
     DecisionCardState, TurnEffect, TurnError, TurnState, TurnStatus,
 };
 use crate::turns::compaction::{
-    extract_constraint_candidates, format_compaction_summary, verify_constraint_candidates,
+    extract_constraint_candidates, format_compaction_summary, join_recap, split_recap,
+    verify_constraint_candidates,
 };
 use crate::turns::taint::compute_intent_hash;
 
 pub(crate) struct CompactionInput<'a> {
     pub transcript: String,
     pub owner: Vec<&'a str>,
+    /// What came with the messages that the cut leaves behind, oldest first.
+    pub attachments: Vec<&'a Attachment>,
     pub through: u32,
 }
 
@@ -36,7 +41,7 @@ pub(crate) fn compaction_input(
     items.sort_by_key(|item| item.seq);
     let mut spans = std::collections::HashMap::new();
     let mut lines = Vec::new();
-    for item in items {
+    for &item in &items {
         let Some(id) = item.turn_id.as_ref() else {
             continue;
         };
@@ -71,7 +76,12 @@ pub(crate) fn compaction_input(
             }
             _ => continue,
         };
-        span.2 = span.2.saturating_add(estimate_tokens(&text));
+        // Counted for a model that sees none too: this does not know the model, and a turn less stays.
+        let images = item.attachments.iter().filter(|one| one.is_kept_image());
+        span.2 = span
+            .2
+            .saturating_add(estimate_tokens(&text))
+            .saturating_add(images.count() * IMAGE_TOKENS);
         lines.push((item.seq, owner, text));
     }
     let mut keep = u32::MAX;
@@ -108,6 +118,11 @@ pub(crate) fn compaction_input(
     lines.retain(|line| line.0 <= through);
     CompactionInput {
         through,
+        attachments: items
+            .iter()
+            .filter(|item| item.seq <= through)
+            .flat_map(|item| &item.attachments)
+            .collect(),
         owner: lines.iter().filter_map(|line| line.1).collect(),
         transcript: lines
             .into_iter()
@@ -149,17 +164,20 @@ pub(crate) fn decide_compaction_commit(
         now,
         prev_mirror.map_or(&[], |mirror| mirror.constraints.as_slice()),
     );
-    let summary = match summary {
+    let previous = prev_mirror.map(|mirror| split_recap(&mirror.summary));
+    let words = match summary {
         Some(s) => s
             .chars()
             .take(crate::turns::compaction::SUMMARY_LIMIT)
             .collect(),
         None => format_compaction_summary(
-            prev_mirror.map(|m| m.summary.as_str()),
+            previous.as_ref().map(|(words, _)| *words),
             &input.transcript,
             instructions,
         ),
     };
+    let listed = previous.map(|(_, listed)| listed).unwrap_or_default();
+    let summary = join_recap(words, listed, &input.attachments);
     let next_epoch = prev_mirror.map_or(1, |mirror| mirror.compaction_epoch.saturating_add(1));
     let tainted = state.context_tainted();
     let record = CompactionMirrorState {

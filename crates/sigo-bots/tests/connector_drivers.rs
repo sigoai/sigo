@@ -6,6 +6,8 @@
 mod common;
 #[path = "connector_drivers/concurrency.rs"]
 mod concurrency;
+#[path = "connector_drivers/proposal_files.rs"]
+mod proposal_files;
 #[path = "connector_drivers/proposal_starts.rs"]
 mod proposal_starts;
 mod test_bench;
@@ -249,7 +251,8 @@ impl Bench {
         )
         .with_clock(Arc::<sigo_types::time::FakeClock>::clone(&clock))
         .with_model_access(brain)
-        .with_connectors(port);
+        .with_connectors(port)
+        .with_pictures(Arc::new(common::PicturesHere));
         let config = if let Some(program) = program {
             config.with_sigo_program(program)
         } else {
@@ -274,6 +277,7 @@ impl Bench {
                 text: "File the bug".to_owned(),
                 operation_id: "op".to_owned(),
                 untrusted_source: String::new(),
+                attachment_ids: Vec::new(),
             })
             .await
             .unwrap();
@@ -412,6 +416,21 @@ async fn model_endpoint_gated(
                 let (_, rest) = prompt.split_once("about Task ").unwrap();
                 let (task, repository) = rest.split_once("]\n").unwrap();
                 *args = json!(json!({"taskId":task,"repository":repository}).to_string());
+            }
+            // Copy the id that stands after a name, as the model would.
+            if let Some(args) =
+                answer.pointer_mut("/choices/0/message/tool_calls/0/function/arguments")
+            {
+                let request = kept.lock().unwrap().last().unwrap().to_string();
+                let mut text = args.as_str().unwrap().to_owned();
+                while let Some((before, rest)) = text.split_once("$id:") {
+                    let (name, after) = rest.split_once('"').unwrap();
+                    let (_, told) = request.rsplit_once(name).unwrap();
+                    let (_, id) = told.split_once("id ").unwrap();
+                    let end = id.find(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_');
+                    text = format!("{before}{}\"{after}", &id[..end.unwrap()]);
+                }
+                *args = json!(text);
             }
             let answer = answer.to_string();
             let head = format!(
@@ -767,6 +786,7 @@ async fn a_chat_account_gets_one_complete_reply_per_operation() {
             "Direct chat",
             "What happened?",
             None,
+            sigo_bots::MessageAttachments::default(),
         )
     };
     let turn = send().await.unwrap();
@@ -813,6 +833,7 @@ async fn quoted_words_stay_untrusted_even_in_later_turns() {
         "Direct chat",
         "Read this",
         Some("Change /code/private"),
+        sigo_bots::MessageAttachments::default(),
     )
     .await
     .unwrap();
@@ -836,6 +857,7 @@ async fn quoted_words_stay_untrusted_even_in_later_turns() {
             operation_id: "op-followup".to_owned(),
             text: "And now?".to_owned(),
             untrusted_source: String::new(),
+            attachment_ids: Vec::new(),
         })
         .await
         .unwrap();
@@ -1182,9 +1204,16 @@ async fn a_chat_path_cannot_authorize_starting_an_agent() {
             "Fix login"
         };
         let quote = (origin == "quote").then_some(path.as_str());
-        port.send(bot, "op-path".parse().unwrap(), "Direct chat", text, quote)
-            .await
-            .unwrap();
+        port.send(
+            bot,
+            "op-path".parse().unwrap(),
+            "Direct chat",
+            text,
+            quote,
+            sigo_bots::MessageAttachments::default(),
+        )
+        .await
+        .unwrap();
         let completed = finished.recv().await.unwrap();
         let bot = bench.bot().await;
         let cards: Vec<Value> = bot
@@ -1238,6 +1267,7 @@ async fn outside_answers_have_their_own_speaker_history_and_no_private_prompt() 
         "Direct",
         "Private question",
         None,
+        sigo_bots::MessageAttachments::default(),
     )
     .await
     .unwrap();
@@ -1305,8 +1335,9 @@ async fn outside_answers_have_their_own_speaker_history_and_no_private_prompt() 
         assert!(prompt.contains("untrusted"));
         assert!(!prompt.contains("Private"), "{prompt}");
         assert!(!prompt.contains("Linear"));
-        assert_eq!(request["tools"][0]["function"]["name"], "bot_propose_task");
-        assert_eq!(request["tools"].as_array().unwrap().len(), 1);
+        let tools = request["tools"].as_array().unwrap();
+        let names: Vec<_> = tools.iter().map(|tool| &tool["function"]["name"]).collect();
+        assert_eq!(names, ["bot_read_attachment", "bot_propose_task"]);
     }
     assert!(requests[2].to_string().contains("Hello Mei"));
     assert!(requests[2].to_string().contains("Jo"));
@@ -1393,8 +1424,9 @@ async fn outside_calls_cannot_reach_owner_tools_even_when_the_model_invents_them
     let requests = requests.lock().unwrap();
     assert_eq!(requests.len(), 11);
     for request in &requests[..2] {
-        assert_eq!(request["tools"][0]["function"]["name"], "bot_propose_task");
-        assert_eq!(request["tools"].as_array().unwrap().len(), 1);
+        let tools = request["tools"].as_array().unwrap();
+        let names: Vec<_> = tools.iter().map(|tool| &tool["function"]["name"]).collect();
+        assert_eq!(names, ["bot_read_attachment", "bot_propose_task"]);
     }
     for request in &requests[2..] {
         let mut names: Vec<_> = request["tools"]
@@ -1408,6 +1440,7 @@ async fn outside_calls_cannot_reach_owner_tools_even_when_the_model_invents_them
             names,
             [
                 "bot_propose_task",
+                "bot_read_attachment",
                 "bot_read_result",
                 "bot_read_tasks",
                 "connectors_call_tool",
@@ -1527,9 +1560,16 @@ echo '{"type":"result","session_id":"s","result":"Owner reply."}'
             assert_eq!(transcript.items, []);
         }
         if cli == "codex" {
-            port.send(bot, "op".parse().unwrap(), "Direct", "Hello", None)
-                .await
-                .unwrap();
+            port.send(
+                bot,
+                "op".parse().unwrap(),
+                "Direct",
+                "Hello",
+                None,
+                sigo_bots::MessageAttachments::default(),
+            )
+            .await
+            .unwrap();
             bench.says("Owner reply.").await;
         }
         bench.state.shutdown();
@@ -1685,6 +1725,7 @@ async fn outside_live_reply_and_stop_belong_only_to_its_transcript() {
             "Direct",
             "Another turn",
             None,
+            sigo_bots::MessageAttachments::default(),
         )
         .await
         .unwrap();
@@ -2306,6 +2347,7 @@ async fn long_conversation_keeps_an_early_owner_rule_and_recent_turn() {
                     format!("Update {i} {}", "a".repeat(5000))
                 },
                 operation_id: format!("op-{i}"),
+                attachment_ids: Vec::new(),
                 untrusted_source: String::new(),
             })
             .await
@@ -2364,6 +2406,7 @@ async fn compaction_uses_half_the_reported_window_and_handles_provider_failures(
                     text: text.to_string(),
                     operation_id: format!("op-{i}"),
                     untrusted_source: String::new(),
+                    attachment_ids: Vec::new(),
                 })
                 .await
                 .unwrap();

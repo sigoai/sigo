@@ -288,6 +288,7 @@ impl Computer {
                 display_text: text.to_owned(),
                 source: crate::MessageSource::TrustedDevice,
                 quote: None,
+                attachments: crate::MessageAttachments::default(),
                 prompt_text: text.to_owned(),
                 tainted,
                 taint_source: None,
@@ -439,24 +440,6 @@ impl Service {
             .get(path)
             .cloned()
             .unwrap_or_else(|| panic!("no upload at {path}"))
-    }
-}
-
-/// Gives a bundle the shape from before Local Tasks, without any work in it.
-fn make_earlier(bundle: &mut Value, version: u32) {
-    bundle["version"] = json!(version);
-    let core = bundle["core"].as_object_mut().unwrap();
-    core["bot"]
-        .as_object_mut()
-        .unwrap()
-        .remove("ownerConversationScope");
-    core.remove("routineHits");
-    core.remove("routineDeliveries");
-    core.remove("work");
-    core.remove("outsideConversations");
-    core.insert("nextTaskNumber".to_owned(), json!(3));
-    for list in ["tasks", "delegatedAnswers", "proofs"] {
-        core.insert(list.to_owned(), json!([]));
     }
 }
 
@@ -670,14 +653,6 @@ async fn a_migration_bundle_leaves_the_webhook_secret_behind() {
         items.contains("Enter the webhook secret of Deploy Hook again"),
         "{items}"
     );
-
-    // An earlier version sends the secret, so nothing has to be entered.
-    let mut earlier = bundle;
-    make_earlier(&mut earlier, 1);
-    earlier["routines"]["routines"][0]["webhookRoute"]["hmacSecret"] = json!(HMAC_SECRET);
-    target.import(&earlier, &bot).await.unwrap();
-    let items = target.bundle(&bot).await["core"]["items"].to_string();
-    assert!(!items.contains("Enter the webhook secret"), "{items}");
 }
 
 #[tokio::test]
@@ -729,24 +704,6 @@ async fn a_moved_bot_does_not_remember_what_it_forgot() {
     // The person still reads all of it.
     let items = target.bundle(&bot).await["core"]["items"].to_string();
     assert!(items.contains("OUTSIDE TEXT"), "{items}");
-
-    // Without the position nobody knows what the Bot forgot, so the context counts as tainted.
-    let mut unknown = source.bundle(&bot).await;
-    unknown["version"] = json!(5);
-    let core = unknown["core"].as_object_mut().unwrap();
-    for key in [
-        "routineHits",
-        "routineDeliveries",
-        "outsideConversations",
-        "context",
-    ] {
-        core.remove(key);
-    }
-    target.import(&unknown, &bot).await.unwrap();
-    assert_eq!(
-        target.bundle(&bot).await["core"]["context"]["tainted"],
-        json!(true)
-    );
 }
 
 #[tokio::test]
@@ -847,22 +804,38 @@ async fn a_moved_bot_keeps_its_context_taint() {
         target.bundle(&tainted).await["core"]["context"]["tainted"],
         json!(true)
     );
+}
 
-    // An earlier version does not say, so the context counts as tainted.
-    let mut earlier = bundle;
-    make_earlier(&mut earlier, 1);
-    earlier["core"].as_object_mut().unwrap().remove("context");
-    target.import(&earlier, &clean).await.unwrap();
+#[tokio::test]
+async fn a_bundle_of_another_version_is_refused_and_says_which_computer_to_update() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let mut bundle = source.bundle(&bot).await;
+    assert_eq!(bundle["version"], 12);
+    for (version, says) in [
+        (
+            11,
+            "This Bot comes from an older version of Sigo. Update Sigo on the computer it comes \
+             from, then move it again.",
+        ),
+        (
+            13,
+            "This Bot comes from a newer version of Sigo. Update Sigo on this computer, then move \
+             it again.",
+        ),
+    ] {
+        bundle["version"] = json!(version);
+        let refused = import_migration(&target.bots, target.import_request(&bundle, &bot)).await;
+        let refused = refused.unwrap_err();
+        assert_eq!(
+            (refused.domain_code.as_str(), refused.message.as_str()),
+            ("invalid_bundle", says)
+        );
+    }
     assert_eq!(
-        target.bundle(&clean).await["core"]["context"]["tainted"],
-        json!(true)
-    );
-
-    let mut later = source.bundle(&clean).await;
-    later["version"] = json!(12);
-    assert_eq!(
-        target.import(&later, &clean).await,
-        Err("invalid_bundle".to_owned())
+        target.bots.core.bot_store.get_bot(&bot).await.unwrap(),
+        None
     );
 }
 
@@ -1071,7 +1044,6 @@ async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
     let target = Computer::new(&"env-target".parse().unwrap()).await;
     let bot = source.create_bot().await;
     let mut bundle = source.bundle(&bot).await;
-    assert_eq!(bundle["version"], 11);
     let outside = outside_conversation(&bot);
     bundle["core"]["outsideConversations"] = json!([outside]);
     target.import(&bundle, &bot).await.unwrap();
@@ -1147,6 +1119,7 @@ async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
             operation_id: "op_attempt".to_owned(),
             text: "Try to write here".to_owned(),
             untrusted_source: String::new(),
+            attachment_ids: Vec::new(),
         })
         .await
         .unwrap_err();
@@ -1200,6 +1173,119 @@ async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
     assert_eq!(items[1]["conversationId"], "group_1");
 }
 
+/// The record of a picture that came with the only message of [`outside_conversation`].
+fn moved_picture(id: &str, position: u32, bytes: &Value) -> Value {
+    json!({
+        "conversationId": "group_1", "itemId": "item_group_1", "position": position,
+        "sha256": "ab".repeat(32), "createdAt": 100,
+        "record": {
+            "id": id, "name": "error.png", "mediaType": "image/png", "size": 412_000,
+            "kind": {"type": "image", "width": 1440, "height": 900}, "quoted": false,
+            "bytes": bytes
+        }
+    })
+}
+
+#[tokio::test]
+async fn a_move_carries_the_records_of_attachments_and_the_read_snapshot_shows_them() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let mut bundle = source.bundle(&bot).await;
+    assert_eq!(bundle["core"]["attachments"], json!([]));
+    bundle["core"]["outsideConversations"] = json!([outside_conversation(&bot)]);
+    let awaited =
+        json!({"state": "awaited", "environmentId": "env-first", "computerName": "Mac mini"});
+    let no_room = json!({"state": "removed", "reason": "no_room"});
+    bundle["core"]["attachments"] = json!([
+        moved_picture("att_1", 0, &json!({"state": "kept"})),
+        moved_picture("att_2", 1, &awaited),
+        moved_picture("att_3", 2, &no_room),
+    ]);
+    let named = json!([{"task_id": "task_1", "position": 0, "attachment_id": "att_1",
+        "name": "error.png"}]);
+    bundle["core"]["work"]["bot_task_attachments"] = named.clone();
+    bundle["core"]["decisionCards"] = json!([{
+        "id":"proposal","botId":bot,"conversationId":"group_1","turnId":"turn_group_1",
+        "kind":"question","status":"pending","version":1,
+        "origin":{"conversationId":"group_1","speaker":"Mei","sourceLabel":"#eng","title":"Engineering"},
+        "payload":{"title":"Fix login","prompt":"Proposed Task",
+            "proposal":{"description":"Fix redirect","checklist":["Sign in"],"attachmentIds":["att_3","att_1"]},
+            "answerableOn":"trusted_device","allowFreeText":false,
+            "options":[{"key":"start","label":"Start"},{"key":"decline","label":"Don't start"}]},
+        "createdAt":110,"updatedAt":110,
+    }]);
+    target.import(&bundle, &bot).await.unwrap();
+
+    let not_moved = json!({"state": "removed", "reason": "not_moved"});
+    let arrived = [
+        moved_picture("att_1", 0, &not_moved),
+        moved_picture("att_2", 1, &not_moved),
+        moved_picture("att_3", 2, &no_room),
+    ];
+    let moved = target.bundle(&bot).await;
+    assert_eq!(moved["core"]["attachments"], json!(arrived));
+    assert_eq!(moved["core"]["work"]["bot_task_attachments"], named);
+    // A proposal that waits names them on the new computer too, and the bundle has each record once.
+    let card = &moved["core"]["decisionCards"][0];
+    assert_eq!(
+        card["payload"]["proposal"]["attachmentIds"],
+        json!(["att_3", "att_1"])
+    );
+    assert!(card.get("attachments").is_none());
+
+    let service = Service::default();
+    let env = target.host.link(&service.start().await);
+    let publisher = open_publisher(&target, &Revocations::default()).await;
+    assert_eq!(publisher.publish_all_now().await.bots_published, 1);
+    let read = service.upload(&format!("/v1/environments/{env}/bots/{bot}/read-snapshot"));
+    let aad = bot_read_snapshot_aad(&env, &bot, read["snapshotSeq"].as_i64().unwrap());
+    let key = publisher.key();
+    let key = key.key_base64_url.expose_secret();
+    let snapshot = decrypt_e2e_json(key, &aad, read["ciphertext"].as_str().unwrap()).unwrap();
+    let records = arrived.map(|mut one| one["record"].take());
+    assert_eq!(
+        snapshot["outsideConversations"][0]["items"][0]["attachments"],
+        json!(records)
+    );
+    assert_eq!(
+        snapshot["decisionCards"][0]["attachments"],
+        json!([records[2], records[0]])
+    );
+}
+
+#[tokio::test]
+async fn a_record_without_its_message_does_not_arrive() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let mut bundle = source.bundle(&bot).await;
+    bundle["core"]["outsideConversations"] = json!([outside_conversation(&bot)]);
+    let picture = moved_picture("att_1", 0, &json!({"state": "kept"}));
+    bundle["core"]["attachments"] = json!([picture]);
+
+    let mut elsewhere = bundle.clone();
+    elsewhere["core"]["attachments"][0]["itemId"] = json!("item_other");
+    let mut no_hash = bundle.clone();
+    no_hash["core"]["attachments"][0]["sha256"] = json!("");
+    let mut by_itself = bundle.clone();
+    by_itself["core"]["outsideConversations"][0]["items"][0]["attachments"] =
+        json!([picture["record"]]);
+    let mut left_out = bundle.clone();
+    left_out["core"]
+        .as_object_mut()
+        .unwrap()
+        .remove("attachments");
+    for invalid in [elsewhere, no_hash, by_itself, left_out] {
+        let refused = target.import(&invalid, &bot).await;
+        assert_eq!(refused, Err("invalid_bundle".to_owned()));
+    }
+    assert_eq!(
+        target.bots.core.bot_store.get_bot(&bot).await.unwrap(),
+        None
+    );
+}
+
 /// Gives `bot` the Task `t1`, whose agent runs and has a question open.
 fn seed_running_task(source: &Computer, bot: &BotId) {
     let id = bot.clone();
@@ -1242,111 +1328,6 @@ impl Computer {
             .unwrap()
             .tasks
     }
-}
-
-#[tokio::test]
-async fn a_snapshot_from_before_local_tasks_arrives_as_local_tasks() {
-    let source = Computer::new(&"env-source".parse().unwrap()).await;
-    let target = Computer::new(&"env-target".parse().unwrap()).await;
-    let bot = source.create_bot().await;
-    let mut bundle = source.bundle(&bot).await;
-    make_earlier(&mut bundle, 2);
-    bundle["core"]["soul"] = json!(
-        "# Iris\n\n\n## Default Guardrails\n\n\
-         - Merging to main requires explicit human approval.\n\
-         - Pause on login, 2FA, or credential prompts.\n\
-         - Limit each single coding session to at most 2 hours.\n"
-    );
-    bundle["core"]["bot"]["autonomyLevel"] = json!("all_except_guardrails");
-    bundle["core"]["bot"]["guardrails"] = json!([
-        { "id": "max_run_duration", "label": "Time", "description": "", "enabled": true,
-          "nonDelegable": true, "maxDurationMs": 7_200_000 },
-        { "id": "mine", "label": "Mine", "description": "", "enabled": false,
-          "nonDelegable": true, "pattern": "deploy" },
-    ]);
-    bundle["core"]["tasks"] = json!([
-        { "id": "task_done", "botId": bot, "number": 1, "title": "Fix the login page",
-          "source": "conversation", "status": "done", "attemptCount": 1, "retryCount": 0,
-          "maxRetries": 2, "read": true, "createdAt": 100, "updatedAt": 400, "completedAt": 390,
-          "acceptanceCriteria": [{ "id": "c1", "text": "It works", "status": "verified" }] },
-        { "id": "task_running", "botId": bot, "number": 2, "title": "Rename the module",
-          "source": "conversation", "status": "in_progress", "attemptCount": 1, "retryCount": 0,
-          "maxRetries": 2, "read": false, "createdAt": 100, "updatedAt": 200,
-          "acceptanceCriteria": [] },
-    ]);
-    bundle["core"]["delegatedAnswers"] = json!([
-        { "id": "del_1", "botId": bot, "taskId": "task_done", "taskNumber": 1, "runId": "run_1",
-          "question": "Run the tests?", "answer": "yes", "policyReason": "Routine",
-          "corrected": false, "createdAt": 150 },
-    ]);
-    bundle["core"]["proofs"] = json!([
-        { "id": "proof_1", "botId": bot, "taskId": "task_done", "taskNumber": 1, "runId": "run_1",
-          "title": "Fix the login page", "elapsedMs": 1, "additions": 1, "deletions": 1,
-          "summary": ["Fixed it"], "criteria": [], "checks": [], "media": [],
-          "preview": { "state": "unavailable" }, "totalFiles": 1, "createdAt": 200,
-          "updatedAt": 200, "files": [
-              { "path": "a.ts", "status": "modified", "add": 1, "del": 1, "diff": "-a\n+b\n" }] },
-    ]);
-
-    target.import(&bundle, &bot).await.unwrap();
-    let tasks = target.tasks(&bot).await;
-    let task = |id: &str| tasks.iter().find(|task| task.id == id).unwrap();
-    let done = task("task_done");
-    assert_eq!(done.state(), LocalTaskState::Done);
-    assert_eq!(done.checklist, ["It works"]);
-    assert_eq!(done.revisions[0].summary, "Fixed it");
-    assert_eq!(done.attempts[0].id, "run_1");
-    assert_eq!(done.agent_requests[0].answer, "yes");
-    let running = task("task_running");
-    assert_eq!(running.state(), LocalTaskState::NeedsYou);
-    assert_eq!(running.attempts[0].state(), TaskAttemptState::Lost);
-
-    let moved = target
-        .bots
-        .core
-        .bot_store
-        .get_bot(&bot)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(moved.autonomy_level, "answer_for_me");
-    assert_eq!((moved.needs_you_count, moved.in_progress_count), (1, 0));
-    let rules: Vec<_> = moved
-        .guardrails
-        .iter()
-        .map(|rule| rule.id.as_str())
-        .collect();
-    assert_eq!(rules, ["mine"]);
-    let soul = target
-        .bots
-        .core
-        .files
-        .read_document(&bot, "soul")
-        .await
-        .unwrap();
-    assert!(!soul.unwrap().contains("2 hours"));
-
-    // It moves on in the new form, and again onto a computer that still has it.
-    let onward = target.bundle(&bot).await;
-    assert_eq!(onward["version"], json!(11));
-    assert_eq!(onward["core"].get("tasks"), None);
-    source.import(&onward, &bot).await.unwrap();
-    source.import(&onward, &bot).await.unwrap();
-    assert_eq!(source.tasks(&bot).await, target.tasks(&bot).await);
-    let patch: String = source
-        .bots
-        .core
-        .store
-        .sqlite()
-        .read(|conn| {
-            Ok(
-                conn.query_row("SELECT patch FROM task_delivery_patches", [], |row| {
-                    row.get(0)
-                })?,
-            )
-        })
-        .unwrap();
-    assert_eq!(patch, "-a\n+b\n");
 }
 
 #[tokio::test]
@@ -1771,7 +1752,7 @@ async fn a_move_keeps_pending_webhooks_and_latest_call_authority_out_of_read_his
 }
 
 #[tokio::test]
-async fn a_waiting_hit_moves_without_a_transcript_and_old_bundles_still_open() {
+async fn a_waiting_hit_moves_without_a_transcript() {
     let source = Computer::new(&"env-source".parse().unwrap()).await;
     let target = Computer::new(&"env-target".parse().unwrap()).await;
     let bot = source.create_bot().await;
@@ -1800,9 +1781,4 @@ async fn a_waiting_hit_moves_without_a_transcript_and_old_bundles_still_open() {
         target.import(&bundle, &bot).await,
         Err("invalid_bundle".to_owned())
     );
-    for version in [8, 10] {
-        bundle["version"] = json!(version);
-        target.import(&bundle, &bot).await.unwrap();
-        assert_eq!(target.bundle(&bot).await["core"]["routineHits"], json!([]));
-    }
 }

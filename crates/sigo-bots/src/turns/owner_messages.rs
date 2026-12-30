@@ -6,9 +6,12 @@ use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 use sigo_types::id::{BotId, ConversationId, DecisionCardId, OperationId, TurnId};
 use tokio::sync::broadcast;
 
+use super::messaging::Said;
+use super::store::UnansweredMessage;
 use super::{Overheard, TurnEngine};
 use super::{TurnCommandError, messaging::MessageTarget};
 use crate::OutsideAccess;
+use crate::attachments::{Attachment, MessageAttachments, SkippedAttachment, StageAttachment};
 
 #[derive(Debug, thiserror::Error)]
 pub enum OutsideError {
@@ -56,7 +59,13 @@ pub struct OutsideMessage<'a> {
     /// What others wrote there since the last turn. The model reads it as untrusted content, and it is
     /// never saved.
     pub overheard: &'a [Overheard],
+    pub attachments: &'a MessageAttachments,
 }
+
+static NO_ATTACHMENTS: MessageAttachments = MessageAttachments {
+    ids: Vec::new(),
+    skipped: Vec::new(),
+};
 
 impl<'a> OutsideMessage<'a> {
     /// Words that somebody addressed to the Bot.
@@ -66,6 +75,7 @@ impl<'a> OutsideMessage<'a> {
             text,
             mentioned: true,
             overheard: &[],
+            attachments: &NO_ATTACHMENTS,
         }
     }
 }
@@ -316,7 +326,7 @@ impl OwnerMessages {
             speaker: display_label(message.speaker)?,
             ..message
         };
-        validate_message(text, None, 32_000)?;
+        validate_message(text, None, 32_000, message.attachments)?;
         let label = self
             .0
             .core
@@ -330,8 +340,11 @@ impl OwnerMessages {
             .submit_message(
                 bot_id.clone(),
                 operation_id,
-                text,
-                MessageSource::Untrusted { label },
+                Said {
+                    text,
+                    source: MessageSource::Untrusted { label },
+                    attachments: message.attachments.clone(),
+                },
                 MessageTarget::Outside(conversation_id, &message),
             )
             .await
@@ -354,7 +367,7 @@ impl OwnerMessages {
     ) -> Result<Option<TurnId>, DomainError> {
         let label = label.trim();
         let text = text.trim();
-        let source = chat_source(label, text, None, 4_000)?;
+        let source = chat_source(label, text, None, 4_000, &NO_ATTACHMENTS)?;
         let answer = serde_json::json!({"kind": "text", "text": sigo_routines::scrub_webhook_tokens(text).0});
         match Box::pin(self.0.settle_decision(
             bot_id,
@@ -390,6 +403,70 @@ impl OwnerMessages {
             .map_err(IntoDomainError::into_domain_error)
     }
 
+    /// Stores what a chat app delivered for a message that is sent after it. The message names it by
+    /// its id. A repeat after a crash returns the same one.
+    pub async fn stage_attachment(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        new: StageAttachment<'_>,
+    ) -> Result<Attachment, DomainError> {
+        self.0
+            .core
+            .stage_attachment(bot, conversation, new)
+            .await
+            .map_err(IntoDomainError::into_domain_error)
+    }
+
+    /// Shows the owner a message of which nothing arrived, with the reasons. The Bot is not asked
+    /// anything, and reads of it with the next message. Without `conversation` it is the Main one.
+    /// `speaker` is who sent it to an Outside conversation, and `app` the name of the chat app.
+    pub async fn show_nothing_arrived(
+        &self,
+        bot: &BotId,
+        conversation: Option<&ConversationId>,
+        operation: &OperationId,
+        app: &str,
+        speaker: Option<&str>,
+        skipped: Vec<SkippedAttachment>,
+    ) -> Result<(), DomainError> {
+        let shown = async {
+            let core = &self.0.core;
+            let summary = core.bot_store.get_bot(bot).await?;
+            let summary = summary.ok_or(TurnCommandError::BotNotFound)?;
+            let conversation = conversation.unwrap_or(&summary.owner_conversation_id);
+            let label = match speaker {
+                Some(_) => core.turn_store.outside_source(bot, conversation).await?,
+                None => None,
+            };
+            let source = match label {
+                Some(label) => MessageSource::Untrusted { label },
+                None => MessageSource::ChatAccount {
+                    label: app.to_owned(),
+                },
+            };
+            let message = UnansweredMessage {
+                bot: bot.clone(),
+                conversation: conversation.clone(),
+                // The operation itself stays free: a turn that is found by it owes a reply.
+                operation: format!("{operation}:nothing-arrived").parse()?,
+                turn: format!("turn_{}", super::short_hex_12()).parse()?,
+                source,
+                speaker: speaker.map(ToOwned::to_owned),
+                skipped,
+                now_ms: core.now_ms(),
+            };
+            let item = core.turn_store.insert_unanswered_message(message).await?;
+            if let Some(item) = item {
+                core.emit_changed_items(&[item]).await;
+            }
+            Ok(())
+        };
+        shown
+            .await
+            .map_err(|error: TurnCommandError| error.into_domain_error())
+    }
+
     /// The owner quoted a report sent to their direct chat. This is an owner
     /// message with chat provenance, never another Routine turn.
     pub async fn reply_to_report(
@@ -399,15 +476,19 @@ impl OwnerMessages {
         operation: OperationId,
         label: &str,
         text: &str,
+        attachments: MessageAttachments,
     ) -> Result<TurnId, DomainError> {
         let text = text.trim();
-        let source = chat_source(label.trim(), text, None, 32_000)?;
+        let source = chat_source(label.trim(), text, None, 32_000, &attachments)?;
         self.0
             .submit_message(
                 bot,
                 operation,
-                text,
-                source,
+                Said {
+                    text,
+                    source,
+                    attachments,
+                },
                 MessageTarget::Owner(conversation.as_str()),
             )
             .await
@@ -422,17 +503,17 @@ impl OwnerMessages {
         label: &str,
         text: &str,
         quote: Option<&str>,
+        attachments: MessageAttachments,
     ) -> Result<TurnId, DomainError> {
         let text = text.trim();
-        let source = chat_source(label.trim(), text, quote, 32_000)?;
+        let source = chat_source(label.trim(), text, quote, 32_000, &attachments)?;
+        let said = Said {
+            text,
+            source,
+            attachments,
+        };
         self.0
-            .submit_message(
-                bot_id,
-                operation_id,
-                text,
-                source,
-                MessageTarget::Direct { quote },
-            )
+            .submit_message(bot_id, operation_id, said, MessageTarget::Direct { quote })
             .await
             .map(|sent| sent.turn_id)
             .map_err(IntoDomainError::into_domain_error)
@@ -452,9 +533,10 @@ fn chat_source(
     text: &str,
     quote: Option<&str>,
     limit: usize,
+    attachments: &MessageAttachments,
 ) -> Result<MessageSource, DomainError> {
     display_label(label)?;
-    validate_message(text, quote, limit)?;
+    validate_message(text, quote, limit, attachments)?;
     Ok(MessageSource::ChatAccount {
         label: label.to_owned(),
     })
@@ -475,8 +557,13 @@ fn display_label(label: &str) -> Result<&str, DomainError> {
     Ok(label)
 }
 
-fn validate_message(text: &str, quote: Option<&str>, limit: usize) -> Result<(), DomainError> {
-    if text.is_empty()
+fn validate_message(
+    text: &str,
+    quote: Option<&str>,
+    limit: usize,
+    attachments: &MessageAttachments,
+) -> Result<(), DomainError> {
+    if (text.is_empty() && !attachments.carry_a_message())
         || text.encode_utf16().count() + quote.map_or(0, |q| q.encode_utf16().count()) > limit
     {
         return Err(DomainError::new(

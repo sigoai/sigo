@@ -7,7 +7,9 @@ import { z } from "zod";
 
 import { openBotSettings } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
+import { solidPng } from "./clipboard-image-fixture.ts";
 import { startCore } from "./core-fixture.ts";
+import { recordDesignShot } from "./design-shot.ts";
 import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
 
 // SIGO-806: Custom endpoint connect flow (DeskAddProvider step=custom, ADR-0070, Decision 0132).
@@ -84,7 +86,10 @@ test.describe("Custom endpoint flow (SIGO-806)", () => {
       fakeAnthropic = await startFakeModelProvider({
         validApiKeys: [anthropicKey],
         models: ["claude-gw-sonnet", "claude-gw-haiku"],
-        replyText: ({ model }) => `Custom Anthropic reply from ${model}`,
+        replyText: ({ model, body }) =>
+          JSON.stringify(body).includes("Which two colors")
+            ? "Blue and yellow."
+            : `Custom Anthropic reply from ${model}`,
         tls: { key: tls.key, cert: tls.cert },
       });
 
@@ -175,9 +180,39 @@ test.describe("Custom endpoint flow (SIGO-806)", () => {
         timeout: 30_000,
       });
 
+      // The model answered no colors when it was shown a picture (SIGO-1497), so a picture is said not to be seen:
+      // above the field before it is sent, and under the message after it.
+      const addImage = async (color: readonly [number, number, number]) => {
+        await page.getByRole("button", { name: "Message actions" }).click();
+        const choosing = page.waitForEvent("filechooser");
+        await page.getByRole("menuitem", { name: "Add image\u2026" }).click();
+        const buffer = solidPng(640, 400, color);
+        await (await choosing).setFiles({ name: "pay.png", mimeType: "image/png", buffer });
+        await expect(page.getByText(/^Uploading/)).toBeHidden();
+      };
+      const tray = page.locator('[data-slot="bot-attachment-tray"]');
+      const cannotSee = page.getByText("Nova\u2019s model cannot see images.");
+      const asked = fakeOpenAi.requests.length;
+      await addImage([200, 40, 40]);
+      await expect(tray.getByText("Nova\u2019s model cannot see images.")).toBeVisible();
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+      await expect(tray).toBeHidden();
+      await expect(page.getByRole("button", { name: "Open pay.png" })).toBeVisible();
+      await expect(cannotSee).toHaveCount(1);
+      // The turn runs, and nothing asked the model about its sight again.
+      await expect(page.getByText("Custom OpenAI reply from llama3.3:70b")).toHaveCount(2, {
+        timeout: 30_000,
+      });
+      expect(fakeOpenAi.requests.slice(asked).filter(({ isProbe }) => isProbe)).toEqual([]);
+      await recordDesignShot(page, {
+        board: "DeskBotChat",
+        state: { platform: "desktop", panel: "closed", state: "cannotSee" },
+        theme: "dark",
+      });
+
       // 7. Connect a SECOND custom endpoint on the same computer speaking Anthropic API (with key).
-      await openBotSettings(page, "model");
-      // Add provider… ends the Provider menu (decision 0137).
+      // Where the line leads.
+      await page.getByRole("button", { name: "Change model" }).click();
       await section.locator('[data-slot="bot-model-provider"]').click();
       await page.locator('[data-slot="add-provider-row-button"]').click();
       await expect(addDialog).toBeVisible();
@@ -216,6 +251,16 @@ test.describe("Custom endpoint flow (SIGO-806)", () => {
       await expect(page.getByText("Custom Anthropic reply from claude-gw-sonnet")).toBeVisible({
         timeout: 30_000,
       });
+
+      // This model named the colors: nothing is said any more, also not of a new picture.
+      await expect(cannotSee).toHaveCount(0);
+      await addImage([40, 200, 40]);
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Open pay.png" })).toHaveCount(2);
+      await expect(page.getByText("Custom Anthropic reply from claude-gw-sonnet")).toHaveCount(2, {
+        timeout: 30_000,
+      });
+      await expect(cannotSee).toHaveCount(0);
     } finally {
       await localEnv?.dispose();
       await fakeOpenAi?.close();

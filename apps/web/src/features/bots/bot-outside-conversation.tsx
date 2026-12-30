@@ -2,6 +2,7 @@ import {
   formatBotRelativeTime,
   type BotSummary,
   outsideMessages,
+  skippedAttachmentLines,
   type OutsideTranscript,
   type OutsideConversation,
 } from "@sigo/bots/contract";
@@ -14,12 +15,13 @@ import {
 import { useState } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
 
-import { BotAvatar, Skeleton, StatusDot } from "../../ui/index.ts";
+import { BotAvatar, Skeleton, SkippedAttachmentNotes, StatusDot } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
 import { thinScrollPointer } from "../../ui/lib/thin-scroll.ts";
 import { BotFreshStartDialog } from "./bot-fresh-start.tsx";
 import { BOT_HOME_BAR_TITLE_CLASS, BotHomeCardBar, BotHomePage } from "./bot-home-card.tsx";
 import { BOT_HOME_TITLES, type BotHomeView } from "./bot-home-view.ts";
+import { MessageAttachments, type AttachmentReach } from "./bot-message-attachments.tsx";
 import {
   BOT_SETTINGS_PILL_ACTION_CLASS,
   BOT_SETTINGS_ROW_BUTTON_CLASS,
@@ -36,6 +38,7 @@ export function OutsidePages({
   target,
   initial,
   offline,
+  computerName,
   saved,
   id,
   onOpen,
@@ -44,6 +47,7 @@ export function OutsidePages({
   readonly target: BotActionTarget;
   readonly initial: readonly OutsideConversation[] | undefined;
   readonly offline: boolean;
+  readonly computerName: string;
   readonly saved: readonly OutsideWindow[] | undefined;
   /** The conversation that is open. One that is not known here leaves the list. */
   readonly id: string | undefined;
@@ -59,6 +63,7 @@ export function OutsidePages({
         target={target}
         outside={outside}
         offline={offline}
+        computerName={computerName}
         saved={saved?.find((window) => window.id === outside.id)}
         onBack={() => onOpen({ page: "outsideList" })}
       />
@@ -140,6 +145,7 @@ export function OutsidePage({
   target,
   outside,
   offline,
+  computerName,
   saved,
   onBack,
 }: {
@@ -147,6 +153,7 @@ export function OutsidePage({
   readonly target: BotActionTarget;
   readonly outside: OutsideConversation;
   readonly offline: boolean;
+  readonly computerName: string;
   readonly saved: OutsideWindow | undefined;
   readonly onBack: () => void;
 }) {
@@ -190,9 +197,9 @@ export function OutsidePage({
       ) : (
         <OutsideConversationView
           bot={bot}
+          reach={{ target, online: !offline, computerName }}
           outside={outside}
           transcript={transcript}
-          offline={offline}
           stopping={stopping}
           notStopped={notStopped}
           onStop={stop}
@@ -217,24 +224,24 @@ export function OutsidePage({
 
 export function OutsideConversationView({
   bot,
+  reach,
   outside,
   transcript,
-  offline,
   stopping,
   notStopped,
   onStop,
   onFresh,
 }: {
-  readonly bot: Pick<BotSummary, "name" | "avatar">;
+  readonly bot: Pick<BotSummary, "id" | "name" | "avatar">;
+  readonly reach: AttachmentReach;
   readonly outside: OutsideConversation;
   readonly transcript: OutsideTranscript;
-  readonly offline: boolean;
   readonly stopping: boolean;
   readonly notStopped: boolean;
   readonly onStop: () => void;
   readonly onFresh: () => void;
 }) {
-  const canAct = !offline && !outside.ended;
+  const canAct = reach.online && !outside.ended;
   const working = transcript.activeTurn !== null;
   const reset = transcript.items.at(-1);
   const justReset = reset?.kind === "system_notice" && reset.code === "context_reset";
@@ -243,10 +250,16 @@ export function OutsideConversationView({
       aria-label={`Conversation in ${outside.sourceLabel}`}
       className="flex min-h-0 flex-col text-fg"
     >
-      <OutsideMessages bot={bot} transcript={transcript} sourceLabel={outside.sourceLabel} />
+      <OutsideMessages
+        bot={bot}
+        conversationId={outside.id}
+        transcript={transcript}
+        sourceLabel={outside.sourceLabel}
+        reach={reach}
+      />
       <footer className="mx-2 mb-2 flex items-center gap-3 rounded-card bg-fill-faint py-2.5 pr-2.5 pl-3.5 text-body text-fg-muted">
         <div className="min-w-0 flex-1 wrap-anywhere">
-          {offline ? (
+          {!reach.online ? (
             <>
               <p className="m-0 font-semibold text-fg">Computer offline</p>
               These are the last messages on this device. Newer ones show when the computer is back.
@@ -295,10 +308,14 @@ export function OutsideConversationView({
 
 function OutsideMessages({
   bot,
+  conversationId,
   transcript,
   sourceLabel,
+  reach,
 }: {
-  readonly bot: Pick<BotSummary, "name" | "avatar">;
+  readonly bot: Pick<BotSummary, "id" | "name" | "avatar">;
+  readonly conversationId: string;
+  readonly reach: AttachmentReach;
   readonly transcript: OutsideTranscript;
   readonly sourceLabel: string;
 }) {
@@ -350,6 +367,17 @@ function OutsideMessages({
                       {line}
                     </p>
                   ))}
+                  {message.attachments.length > 0 && (
+                    <div className="my-1.5 flex flex-col items-start gap-1.5">
+                      <MessageAttachments
+                        reach={reach}
+                        message={{ botId: bot.id, conversationId }}
+                        attachments={message.attachments}
+                        side="start"
+                        botName={bot.name}
+                      />
+                    </div>
+                  )}
                   {message.text && (
                     <p
                       dir="auto"
@@ -358,6 +386,13 @@ function OutsideMessages({
                       {message.text}
                     </p>
                   )}
+                  <SkippedAttachmentNotes
+                    lines={skippedAttachmentLines(message.skippedAttachments, {
+                      botName: bot.name,
+                      computerName: reach.computerName,
+                    })}
+                    side="start"
+                  />
                   {message.working && (
                     <p role="status" className="mt-0.5 mb-0 text-body text-fg-muted">
                       {message.working} {Math.max(0, Math.floor((now - message.createdAt) / 1000))}s

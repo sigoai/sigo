@@ -192,11 +192,11 @@ fn add_conversation_windows(
     save_windows(snapshot, &windows)?;
     let base = serde_json::to_vec(snapshot).map_err(std::io::Error::other)?;
     let mut remaining = MAX_READ_SNAPSHOT_JSON_BYTES.saturating_sub(base.len());
-    let mut stmt = conn.prepare(
-        "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
-         FROM bot_conversation_items WHERE conversation_id = ?1 AND seq < ?2
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {} FROM bot_conversation_items WHERE conversation_id = ?1 AND seq < ?2
          ORDER BY seq DESC LIMIT ?3",
-    )?;
+        crate::store::item_columns()
+    ))?;
     for _ in 0..limit {
         let mut added = false;
         for window in &mut windows {
@@ -843,10 +843,10 @@ mod tests {
         assert_eq!(res.hot_items[0]["seq"], 6);
         assert_eq!(res.hot_items[1]["seq"], 7);
         assert_eq!(res.archive_chunks.len(), 3);
-        assert_eq!(res.archive_chunks[0].page_id.as_str(), "v6-page-1-2");
+        assert_eq!(res.archive_chunks[0].page_id.as_str(), "v7-page-1-2");
         assert_eq!(res.archive_chunks[0].from_seq, 1);
         assert_eq!(res.archive_chunks[0].to_seq, 2);
-        assert_eq!(res.archive_chunks[1].page_id.as_str(), "v6-page-3-4");
-        assert_eq!(res.archive_chunks[2].page_id.as_str(), "v6-page-5-5");
+        assert_eq!(res.archive_chunks[1].page_id.as_str(), "v7-page-3-4");
+        assert_eq!(res.archive_chunks[2].page_id.as_str(), "v7-page-5-5");
     }
 }

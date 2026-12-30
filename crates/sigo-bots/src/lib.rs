@@ -6,10 +6,12 @@
 //! trait implementations.
 
 mod approval_text;
+mod attachments;
 use sigo_attempts::attempt_machine;
 use sigo_attempts::attempts;
 mod bots_rpc;
 mod bots_service;
+mod cli_sessions;
 mod config;
 mod conversions;
 mod core;
@@ -30,6 +32,13 @@ mod store;
 mod turn_machine;
 mod turns;
 
+pub use attachments::{
+    Attachment, AttachmentBytes, AttachmentKind, ForModel, MAX_ATTACHMENT_BYTES,
+    MAX_MESSAGE_ATTACHMENTS, MAX_OUTSIDE_STORED_BYTES, MAX_OWNER_STORED_BYTES, MessageAttachments,
+    PICTURE_WORKER_ARGUMENT, Picture, PictureFrom, PicturePort, PictureRead, PictureRefusal,
+    Preview, RemovedReason, SkippedAttachment, SkippedReason, StageAttachment, prepare_picture,
+    run_picture_worker,
+};
 pub use attempt_machine::{
     AgentReply, AgentRequest, AnswerStatus, AskedOf, Attempt, AttemptEffect, AttemptEnd, AttemptId,
     AttemptInput, AttemptOrigin, AttemptRefused, AttemptStatus, AttemptTerminal, BlankFeedback,
@@ -46,8 +55,9 @@ pub use attempts::{
 };
 pub use bots_rpc::{BotsRpc, TasksRpc};
 pub use bots_service::BotsServiceState;
+pub use cli_sessions::CliSessionFolders;
 pub use config::{
-    ActivityLease, ActivityPort, Config, ConnectorsPort, MigrationPort, ModelAccessPort,
+    ActivityLease, ActivityPort, Config, ConnectorsPort, Held, MigrationPort, ModelAccessPort,
     ProposalCardOpener, RoutinesPort, SavedCoreSelectionPort, SkillsPort,
 };
 pub use conversions::BOT_CONVERSATION_PROTOCOL_VERSION;
@@ -85,7 +95,7 @@ pub use turn_machine::{
     TurnError, TurnEvent, TurnSnapshot, TurnState, TurnStatus, apply_effect, pending_intent_counts,
     reconcile_on_startup, sorted_cards, sorted_tool_calls, sorted_turns, step,
 };
-pub use turns::adapters::minimum_isolated_cli_version;
+pub use turns::adapters::{cli_sees_images, minimum_isolated_cli_version};
 pub use turns::provider::ResolvedBrainTarget;
 pub use turns::store::{DecisionCardView, TurnStore};
 pub use turns::{

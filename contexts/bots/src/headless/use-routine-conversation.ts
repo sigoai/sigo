@@ -8,6 +8,7 @@ import {
 import { useEffect, useRef } from "react";
 
 import { getRoutineConversation, markBotRead, sendBotMessage, stopBotTurn } from "../client.ts";
+import type { BotMessageInput } from "../contract.ts";
 import { botMutationPolicy, requireLiveBot, type BotActionTarget } from "./bot-actions.ts";
 import { botMutationScope, patchBotCatalog } from "./bot-cache.ts";
 import { botQueryKeys } from "./bot-query-options.ts";
@@ -21,7 +22,11 @@ export function useRoutineConversation(
   newOperationId: () => string,
 ): {
   readonly transcript: UseQueryResult<Awaited<ReturnType<typeof getRoutineConversation>>>;
-  readonly send: UseMutationResult<Awaited<ReturnType<typeof sendBotMessage>>, Error, string>;
+  readonly send: UseMutationResult<
+    Awaited<ReturnType<typeof sendBotMessage>>,
+    Error,
+    BotMessageInput
+  >;
   readonly stop: UseMutationResult<void, Error, string>;
 } {
   const cache = useQueryClient();
@@ -42,11 +47,16 @@ export function useRoutineConversation(
   const refresh = () => cache.invalidateQueries({ queryKey: key });
   const send = useMutation({
     ...policy,
-    mutationFn(text: string) {
+    mutationFn(message: BotMessageInput) {
       checkLive();
       return sendBotMessage(
         rpc,
-        { botId, conversationId, text, operationId: newOperationId() },
+        {
+          ...message,
+          botId,
+          conversationId,
+          operationId: message.operationId ?? newOperationId(),
+        },
         mutationSignal?.(25000),
       );
     },

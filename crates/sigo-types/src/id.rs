@@ -238,6 +238,8 @@ define_ids! {
     ConversationId: 128, is_opaque;
     ConversationItemId: 128, is_opaque;
     OperationId: 128, is_opaque;
+    /// An image or a file that came with a message in a Bot's conversation. It names files too.
+    AttachmentId: 64, is_slug;
     /// An **Attempt** of a Bot on a Local Task.
     AttemptId: 128, is_opaque;
     /// Delivery evidence captured at the end of an Attempt.

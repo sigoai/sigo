@@ -9,7 +9,7 @@ pub struct InGroup<'a> {
     pub chat: &'a str,
     /// The message that its thread is under.
     pub thread: Option<&'a str>,
-    /// The message that it quotes outside of a thread.
+    /// The message that it quotes. In a thread it is the first one, unless this says another.
     pub quotes: Option<&'a str>,
     pub person: &'a str,
     /// `@Ada` mentions the Bot, `@all` everyone, and any other name the person `ou_<name>`.
@@ -43,9 +43,9 @@ pub(super) fn group_message(said: InGroup<'_>) -> (Value, Value) {
     let mut message = json!({"message_id": said.id, "create_time": "1800000000000",
         "update_time": "1800000000000", "chat_id": said.chat, "chat_type": "group",
         "message_type": "text", "content": content, "mentions": mentions});
-    if let Some(above) = said.thread.or(said.quotes) {
-        message["root_id"] = json!(above);
-        message["parent_id"] = json!(above);
+    if let Some(top) = said.thread.or(said.quotes) {
+        message["root_id"] = json!(top);
+        message["parent_id"] = json!(said.quotes.unwrap_or(top));
     }
     if let Some(thread) = said.thread {
         message["thread_id"] = json!(thread.replacen("om_", "omt_", 1));

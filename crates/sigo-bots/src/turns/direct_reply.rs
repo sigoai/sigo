@@ -7,7 +7,8 @@ use sigo_types::{
 };
 
 use super::{
-    OwnerMessages, TurnCommandError, connection_waits::REQUEST_CONNECTION, proposals::PROPOSE_TASK,
+    OwnerMessages, TurnCommandError, attachment_text::READ_ATTACHMENT,
+    connection_waits::REQUEST_CONNECTION, proposals::PROPOSE_TASK,
 };
 use crate::turn_machine::TurnStatus;
 
@@ -51,6 +52,7 @@ fn step(tool: Option<&str>) -> &'static str {
         "bot_read_result" => "Reading the result of a Task",
         "bot_read_terminals" => "Looking at the terminals",
         "bot_read_materials" => "Reading my notes",
+        READ_ATTACHMENT => "Reading a file",
         "bot_update_memory" => "Writing a note",
         "bot_create_task" => "Creating a Task",
         PROPOSE_TASK => "Proposing a Task",

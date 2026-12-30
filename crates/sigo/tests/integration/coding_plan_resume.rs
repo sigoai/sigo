@@ -237,6 +237,13 @@ async fn poll_bot(
     }
 }
 
+/// Shell for a fake `claude`: prints the text of the one user message on stdin, and fails on any
+/// other input. Without the switch, Claude Code would send each file that the prompt names with `@path`.
+const READ_CLAUDE_PROMPT: &str = r#"python3 -c 'import json, os, sys
+assert os.environ["CLAUDE_CODE_DISABLE_ATTACHMENTS"] == "1"
+[block] = json.load(sys.stdin)["message"]["content"]
+sys.stdout.write(block["text"])'"#;
+
 fn assistant_texts(resp: &GetBotResponse) -> Vec<String> {
     resp.items
         .iter()
@@ -295,13 +302,14 @@ n=$(cat "$n_file" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "$n_file"
 printf '%s\n%s' "$PWD" "$(ls -A)" > "$trace_dir/claude_$n.cwd"
-input=$(cat)
+input=$(tee "$trace_dir/claude_$n.stdin" | {read_prompt})
 printf 'ARGS:%s\nPROMPT:\n%s\n' "$*" "$input" > "$trace_dir/claude_$n.log"
 echo '{{"type":"stream_event","event":{{"type":"message_start","message":{{"id":"msg_c'"$n"'"}}}}}}'
 echo '{{"type":"stream_event","event":{{"type":"content_block_delta","index":0,"delta":{{"type":"text_delta","text":"Claude reply '"$n"'"}}}}}}'
 echo '{{"type":"result","session_id":"claude_sess_777","result":"Claude reply '"$n"'","usage":{{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":4096}}}}'
 "#,
-        trace = trace_dir.display()
+        trace = trace_dir.display(),
+        read_prompt = READ_CLAUDE_PROMPT,
     );
 
     // Fake Codex CLI
@@ -458,6 +466,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
                     operation_id: format!("op_{}_1", case.trace_prefix),
                     text: secret_turn1.clone(),
                     untrusted_source: String::new(),
+                    attachment_ids: Vec::new(),
                 },
                 RpcCallOptions::default(),
             )
@@ -535,6 +544,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
                     operation_id: format!("op_{}_2", case.trace_prefix),
                     text: turn2_text.clone(),
                     untrusted_source: String::new(),
+                    attachment_ids: Vec::new(),
                 },
                 RpcCallOptions::default(),
             )
@@ -575,6 +585,23 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
                 "claude" => {
                     assert!(log.contains("--setting-sources  "));
                     assert!(log.contains("--strict-mcp-config"));
+                    assert!(log.contains("--input-format stream-json"));
+                    let stdin = fs::read_to_string(trace_dir.join(format!("claude_{n}.stdin")));
+                    let stdin = stdin.unwrap();
+                    assert_eq!(stdin.lines().count(), 1, "{stdin}");
+                    let message: Value = serde_json::from_str(&stdin).unwrap();
+                    let (_, prompt) = log.split_once("PROMPT:\n").unwrap();
+                    let prompt = prompt.strip_suffix('\n').unwrap();
+                    assert_eq!(
+                        message,
+                        json!({
+                            "type": "user",
+                            "message": {
+                                "role": "user",
+                                "content": [{ "type": "text", "text": prompt }],
+                            },
+                        })
+                    );
                 }
                 _ => {}
             }
@@ -657,7 +684,7 @@ n_file="$trace_dir/inv.count"
 n=$(cat "$n_file" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "$n_file"
-input=$(cat)
+input=$({read_prompt})
 printf 'ARGS:%s\nPROMPT:\n%s\n' "$*" "$input" > "$trace_dir/inv_$n.log"
 
 # Simulate provider session-not-found error once when resuming sess_4!
@@ -670,7 +697,8 @@ long=""
 if [ "$n" = 3 ]; then long=$(printf '%065000d' 0); fi
 echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'"}}'
 "#,
-        trace = trace_dir.display()
+        trace = trace_dir.display(),
+        read_prompt = READ_CLAUDE_PROMPT,
     );
     install_fake_cli(&root, "claude", &claude_script);
 
@@ -717,6 +745,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
                 operation_id: "inv_op_1".to_owned(),
                 text: "MUST: Always keep latency below 5ms".to_owned(),
                 untrusted_source: String::new(),
+                attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
         )
@@ -739,6 +768,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
                 operation_id: "inv_op_2".to_owned(),
                 text: "After model switch".to_owned(),
                 untrusted_source: String::new(),
+                attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
         )
@@ -781,6 +811,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
                 operation_id: "inv_op_3".to_owned(),
                 text: "After soul edit".to_owned(),
                 untrusted_source: String::new(),
+                attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
         )
@@ -821,6 +852,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
                 operation_id: "inv_op_4".to_owned(),
                 text: "After compaction".to_owned(),
                 untrusted_source: String::new(),
+                attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
         )
@@ -847,6 +879,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
                 operation_id: "inv_op_5".to_owned(),
                 text: "Trigger resume fallback".to_owned(),
                 untrusted_source: String::new(),
+                attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
         )
@@ -999,7 +1032,7 @@ n_file="$trace_dir/mcp.count"
 n=$(cat "$n_file" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "$n_file"
-cat > "$trace_dir/prompt_$n.txt"
+{read_prompt} > "$trace_dir/prompt_$n.txt"
 
 # The first prompt names the connections; a resumed session has them already.
 github=$(sed -n '/<connections>/,/<\/connections>/s/.*"connectionId":"\([^"]*\)".*"service":"GitHub".*/\1/p' "$trace_dir/prompt_1.txt")
@@ -1045,7 +1078,8 @@ fi
 
 echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n"' complete."}}'
 "#,
-        trace = trace_dir.display()
+        trace = trace_dir.display(),
+        read_prompt = READ_CLAUDE_PROMPT,
     );
     install_fake_cli(&root, "claude", &claude_script);
 
@@ -1183,6 +1217,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
                 operation_id: "mcp_op_1".to_owned(),
                 text: "Check release notes and remember them".to_owned(),
                 untrusted_source: String::new(),
+                attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
         )
@@ -1310,6 +1345,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
                 operation_id: "mcp_op_2".to_owned(),
                 text: "Look the notes up".to_owned(),
                 untrusted_source: String::new(),
+                attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
         )
@@ -1341,6 +1377,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
                 operation_id: "mcp_op_3".to_owned(),
                 text: "Check release notes again".to_owned(),
                 untrusted_source: String::new(),
+                attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
         )
@@ -1479,6 +1516,7 @@ exit 1
                 operation_id: "sup_op_1".to_owned(),
                 text: "Hang please".to_owned(),
                 untrusted_source: String::new(),
+                attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
         )
@@ -1517,6 +1555,7 @@ exit 1
                 operation_id: "sup_op_2".to_owned(),
                 text: "Hit quota limit".to_owned(),
                 untrusted_source: String::new(),
+                attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
         )

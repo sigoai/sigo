@@ -3,8 +3,11 @@
 //! [`Context::accept`] admits an event and stores it, after which the chat app may forget it.
 //! [`work`] then gives it to the Bot, also after a restart. What is not admitted is never stored.
 
+mod files;
 pub(crate) mod store;
 mod work;
+
+pub(crate) use files::{Brought, Reader};
 
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{ConversationId, DecisionCardId, OperationId};
@@ -30,7 +33,7 @@ const GROUP_AGE_MS: i64 = 1_800_000;
 /// What a chat app's module makes of an event that concerns the Bot.
 pub(crate) enum Incoming {
     Direct(DirectMessage),
-    /// Text from a person in a group, whoever it is for.
+    /// What a person said or sent in a group, whoever it is for.
     Group {
         from: PersonId,
         to: Addressee,
@@ -66,10 +69,22 @@ pub(crate) struct DirectMessage {
 
 pub(crate) enum Said {
     Words(Words),
-    /// A picture, a file or anything else that the Bot cannot take.
+    /// A voice message, a video or anything else that the Bot cannot take, and no words.
     NotText {
         sent_at_ms: i64,
     },
+}
+
+impl From<Words> for Said {
+    fn from(words: Words) -> Self {
+        if words.text.trim().is_empty() && !words.files.iter().any(SentFile::is_taken) {
+            Self::NotText {
+                sent_at_ms: words.sent_at_ms,
+            }
+        } else {
+            Self::Words(words)
+        }
+    }
 }
 
 impl Said {
@@ -85,10 +100,38 @@ impl Said {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Words {
+    /// Empty when the message is only a picture.
     pub text: String,
     pub sent_at_ms: i64,
     pub forwarded: bool,
     pub quote: Option<Quote>,
+    /// In the order of the message.
+    pub files: Vec<SentFile>,
+}
+
+/// A picture or a file of a message, as the chat app keeps it. The bytes are never stored here: this
+/// is what it takes to ask for them, also after a restart (ADR-0124).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct SentFile {
+    pub kind: SentFileKind,
+    /// What the chat app calls the bytes. Never an address, which could hold a token.
+    pub key: String,
+    /// The message that holds it, which the chat app may want to know beside the key.
+    pub message: MessageId,
+    pub name: Option<String>,
+    /// In bytes, where the message says it.
+    pub size: Option<u64>,
+}
+
+/// What the message calls it. Whether a [`Self::File`] is a picture is known from its bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum SentFileKind {
+    Image,
+    File,
+    /// A voice message, a video or anything else that a Bot does not take. It is never asked for.
+    NotAccepted,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -97,6 +140,7 @@ pub(crate) struct Quote {
     pub message: MessageId,
     pub by_bot: bool,
     pub text: Option<String>,
+    pub files: Vec<SentFile>,
 }
 
 /// What a person said in a group. It is stored only when the core admits it as said to the Bot.
@@ -113,9 +157,14 @@ pub(crate) struct GroupMessage {
     pub message: MessageId,
     /// Absent where the message does not say it, and the chat app has to be asked.
     pub speaker: Option<String>,
+    /// Empty when the message is only a picture, with or without a mention of the Bot.
     pub text: String,
     pub forwarded: bool,
     pub quoted: Option<String>,
+    /// In the order of the message.
+    pub files: Vec<SentFile>,
+    /// Of the message that this one quotes.
+    pub quoted_files: Vec<SentFile>,
     pub sent_at_ms: i64,
 }
 
@@ -126,7 +175,7 @@ pub(crate) struct GroupMessage {
 pub(crate) enum Work {
     /// The owner spoke in the direct chat.
     Direct(Words),
-    /// The owner sent something that is not text, and is told so.
+    /// The owner sent something that the Bot cannot take, and is told so.
     #[serde(rename_all = "camelCase")]
     NotText { chat: ChatId },
     /// The code that the owner typed was right, and the answer shows that sending works too.
@@ -199,7 +248,43 @@ pub(crate) fn group_is_fresh(sent_at_ms: i64, now: i64) -> bool {
     is_fresh(sent_at_ms, GROUP_AGE_MS, now)
 }
 
+impl SentFile {
+    /// Whether a Bot takes such a thing, so that it is asked for.
+    fn is_taken(&self) -> bool {
+        self.kind != SentFileKind::NotAccepted
+    }
+
+    /// What stands for it in words, where nobody asks for its bytes.
+    fn placeholder(&self) -> String {
+        match (self.kind, &self.name) {
+            (SentFileKind::Image, _) => "[Picture]".to_owned(),
+            (SentFileKind::NotAccepted, Some(name)) => format!("[{name}]"),
+            (SentFileKind::File | SentFileKind::NotAccepted, _) => "[File]".to_owned(),
+        }
+    }
+}
+
 impl GroupMessage {
+    /// Whether the person said or sent anything that a turn could answer.
+    pub(crate) fn has_something(&self) -> bool {
+        !self.text.trim().is_empty() || self.files.iter().any(SentFile::is_taken)
+    }
+
+    /// Whether files are asked for with it, or may be.
+    pub(crate) fn brings_files(&self) -> bool {
+        let mut files = self.files.iter().chain(&self.quoted_files);
+        self.quotes.is_some() || files.any(SentFile::is_taken)
+    }
+
+    /// The words of a message that is not for the Bot, with the names of what came with it. They
+    /// stand first, where a long text does not push them out.
+    pub(crate) fn beside(&self) -> String {
+        let prompt = self.prompt();
+        let files = self.files.iter().map(SentFile::placeholder);
+        let words = (!prompt.trim().is_empty()).then_some(prompt);
+        files.chain(words).collect::<Vec<_>>().join("\n")
+    }
+
     /// The words for the model. What is not the speaker's own says so.
     pub(crate) fn prompt(&self) -> String {
         let mut prompt = if self.forwarded {
@@ -303,14 +388,13 @@ impl Context {
                 false
             }
             Verdict::Work(work) => {
-                let turn = matches!(
-                    *work,
-                    Work::Direct(_)
-                        | Work::Group {
-                            mentioned: true,
-                            ..
-                        }
-                );
+                let turn = match &*work {
+                    Work::Direct(_) => true,
+                    Work::Group {
+                        mentioned, message, ..
+                    } => *mentioned && message.has_something(),
+                    _ => false,
+                };
                 self.store
                     .receive(&connection.id, &event, Some(*work))
                     .await?

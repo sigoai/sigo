@@ -50,6 +50,18 @@ vi.mock("expo-linking", () => ({ createURL: (path: string) => `sigo://${path}` }
 vi.mock("expo-apple-authentication", () => ({ isAvailableAsync: async () => false }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 
+// What a page saves goes through native modules; tests see the files in `disk` and the calls on the mocks.
+vi.mock("expo-file-system", async () => (await import("./expo-files.ts")).expoFileSystemMock);
+vi.mock("expo-media-library", () => ({
+  Asset: { create: vi.fn(async () => ({})) },
+  requestPermissionsAsync: vi.fn(async () => ({ granted: true })),
+}));
+vi.mock("react-native-quick-base64", () => ({
+  fromByteArray: (bytes: Uint8Array) => Buffer.from(bytes).toString("base64"),
+  toByteArray: (text: string) => new Uint8Array(Buffer.from(text, "base64")),
+}));
+vi.mock("expo-sharing", () => ({ shareAsync: vi.fn(async () => undefined) }));
+
 // Message box history keys wrap a native view; tests drive `onKey` on this host element instead.
 vi.mock("../terminal-history-keys.tsx", async () => {
   const { createElement } = await import("react");
@@ -117,8 +129,14 @@ vi.mock("expo-image-manipulator", () => ({
   ImageManipulator: { manipulate: vi.fn() },
   SaveFormat: { JPEG: "jpeg" },
 }));
+vi.mock("expo-document-picker", () => ({
+  getDocumentAsync: vi.fn(async () => ({ canceled: true, assets: null })),
+}));
 vi.mock("expo-image-picker", () => ({
+  launchCameraAsync: vi.fn(async () => ({ canceled: true, assets: null })),
   launchImageLibraryAsync: vi.fn(async () => ({ canceled: true, assets: null })),
+  requestCameraPermissionsAsync: vi.fn(async () => ({ granted: true })),
+  UIImagePickerPreferredAssetRepresentationMode: { Current: "current" },
 }));
 
 // Keyboard-driven motion runs on the UI thread natively; tests render its hosts as plain elements: the provider passes

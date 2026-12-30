@@ -1,3 +1,4 @@
+import type { BotAttachment, SkippedAttachment } from "./attachments.ts";
 import { botReplyText, type BotActivityEntry } from "./bot-summary-schemas.ts";
 import type { OutsideTranscript } from "./bot-wire-schemas.ts";
 
@@ -9,7 +10,10 @@ export type OutsideMessage =
       readonly speaker: string;
       readonly bot: boolean;
       readonly createdAt: number;
+      /** Can be empty when something came with the message. */
       readonly text: string;
+      readonly attachments: readonly BotAttachment[];
+      readonly skippedAttachments: readonly SkippedAttachment[];
       readonly activity: readonly string[];
       readonly working: string | undefined;
     };
@@ -34,6 +38,8 @@ export function outsideMessages(
         bot: false,
         createdAt: item.createdAt,
         text: item.text,
+        attachments: item.attachments ?? [],
+        skippedAttachments: item.skippedAttachments ?? [],
         activity: [],
         working: undefined,
       });
@@ -52,6 +58,8 @@ export function outsideMessages(
         bot: true,
         createdAt: item.createdAt,
         text: botReplyText(item.parts),
+        attachments: item.attachments ?? [],
+        skippedAttachments: item.skippedAttachments ?? [],
         activity: [...new Set([...(activity.get(item.turnId) ?? []), ...reads])],
         working: undefined,
       });
@@ -76,6 +84,8 @@ export function outsideMessages(
       bot: true,
       createdAt: active.startedAt,
       text: botReplyText(active.parts),
+      attachments: [],
+      skippedAttachments: [],
       activity: reads,
       working:
         status?.status === "tool" && status.toolName

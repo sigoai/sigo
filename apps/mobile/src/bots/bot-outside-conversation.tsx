@@ -18,6 +18,11 @@ import { PageStack } from "../page-header/page-stack.tsx";
 import { ScreenModal } from "../page-header/screen-modal.tsx";
 import { BotAvatar, Button, WorkingText, useSheet } from "../ui/index.ts";
 import { FlashList } from "../ui/infra/flash-list/FlashList.ts";
+import {
+  BotAttachments,
+  BotAttachmentsProvider,
+  BotSkippedAttachments,
+} from "./bot-attachments.tsx";
 import { BotFreshStartSheet } from "./bot-fresh-start-sheet.tsx";
 
 interface OutsidePageProps {
@@ -27,6 +32,7 @@ interface OutsidePageProps {
   readonly saved: readonly OutsideWindow[] | undefined;
   readonly id: string;
   readonly offline: boolean;
+  readonly computerName: string;
   readonly now: number;
   readonly onBack: () => void;
 }
@@ -64,6 +70,7 @@ function LiveOutside({
   bot,
   target,
   offline,
+  computerName,
   now,
   saved,
   outside,
@@ -95,7 +102,13 @@ function LiveOutside({
       </View>
     );
   return (
-    <>
+    <BotAttachmentsProvider
+      target={target}
+      live={!offline}
+      botName={bot.name}
+      computerName={computerName}
+      items={transcript.items}
+    >
       <BotOutsideConversation
         bot={bot}
         outside={outside}
@@ -117,7 +130,7 @@ function LiveOutside({
         freshStart={freshStart}
         onDone={fresh.cancel}
       />
-    </>
+    </BotAttachmentsProvider>
   );
 }
 
@@ -133,7 +146,7 @@ export function BotOutsideConversation({
   onFresh,
   animateActivity = true,
 }: {
-  readonly bot: Pick<BotSummary, "name" | "avatar">;
+  readonly bot: Pick<BotSummary, "id" | "name" | "avatar">;
   readonly outside: OutsideConversation;
   readonly transcript: OutsideTranscript;
   readonly offline: boolean;
@@ -189,7 +202,22 @@ export function BotOutsideConversation({
                     {line}
                   </Text>
                 ))}
+                {item.attachments.length > 0 && (
+                  <View className="my-1.5">
+                    <BotAttachments
+                      attachments={item.attachments}
+                      botId={bot.id}
+                      conversationId={outside.id}
+                      side="start"
+                    />
+                  </View>
+                )}
                 {item.text !== "" && <Text className="text-title text-fg">{item.text}</Text>}
+                <BotSkippedAttachments
+                  skipped={item.skippedAttachments}
+                  botName={bot.name}
+                  side="start"
+                />
                 {item.working && (
                   <View className="flex-row items-center gap-1">
                     {animateActivity ? (

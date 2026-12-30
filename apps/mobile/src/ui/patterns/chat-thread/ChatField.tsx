@@ -79,6 +79,12 @@ export interface ChatFieldProps {
   readonly whenEmpty?: ReactNode;
   /** The control left of the text. */
   readonly leading?: ReactNode;
+  /** The control left of Send. */
+  readonly beforeSend?: ReactNode;
+  /** There is nothing to send, and `beforeSend` has the place of Send. */
+  readonly hidesSend?: boolean | undefined;
+  /** What is written is on its way, and cannot be changed. */
+  readonly locked?: boolean | undefined;
   /** The pictures that go with the message, above it. */
   readonly pictures?: ReactNode;
 }
@@ -101,6 +107,9 @@ export function ChatField({
   secret = false,
   whenEmpty,
   leading,
+  beforeSend,
+  hidesSend = false,
+  locked = false,
   pictures,
 }: ChatFieldProps) {
   const colors = useThemeColors();
@@ -126,12 +135,15 @@ export function ChatField({
             className="flex-row items-end justify-end"
             style={editor.expanded ? { flex: 1 } : undefined}
           >
+            {beforeSend}
             {onStop ? (
               <StopButton onPress={onStop} />
             ) : empty && whenEmpty ? (
               whenEmpty
             ) : (
-              <SendButton ticked={ticked} canSend={canSend} waiting={waiting} onPress={onSend} />
+              !hidesSend && (
+                <SendButton ticked={ticked} canSend={canSend} waiting={waiting} onPress={onSend} />
+              )
             )}
           </View>
         </View>
@@ -146,6 +158,7 @@ export function ChatField({
             placeholderTextColor={colors.fgMuted}
             {...textSelectionColors(colors, platform)}
             value={value}
+            editable={!locked}
             onChangeText={onChangeText}
             autoFocus={autoFocus}
             onFocus={() => onFocusChange?.(true)}
@@ -337,14 +350,20 @@ function StopButton({ onPress }: { readonly onPress: () => void }) {
 }
 
 /** The plus before the text. */
-export function ChatFieldAttach({ onPress }: { readonly onPress: () => void }) {
+export function ChatFieldAttach({
+  label = "Add a picture",
+  onPress,
+}: {
+  readonly label?: string;
+  readonly onPress: () => void;
+}) {
   const colors = useThemeColors();
   const { field: row } = useChatLook();
   return (
     <Pressable
       testID="chat-field-attach"
       accessibilityRole="button"
-      accessibilityLabel="Add a picture"
+      accessibilityLabel={label}
       onPress={onPress}
       className="items-center justify-center active:opacity-70"
       style={{ width: row, height: row }}

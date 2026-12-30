@@ -7,6 +7,7 @@ use sigo_types::id::{BotId, EnvironmentId};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use crate::attachments::ProgramPictures;
 use crate::attempt_machine::AttemptId;
 use crate::attempts::{AttemptExecutor, AttemptsError};
 use crate::config::{ActivityPort, Config, RoutinesPort, SkillsPort};
@@ -24,6 +25,7 @@ use crate::presets::{
 };
 use crate::records::{BotAvatar, BotConversationItem, BotDocument, BotSummary};
 use crate::store::{BotStore, InsertBotRecord};
+use crate::turns::adapters::launch::delete_left_directories;
 use crate::turns::{TurnEngine, TurnEnginePorts, TurnSupervisor};
 
 mod foreman_work;
@@ -90,7 +92,20 @@ impl BotsServiceState {
             &config.state_dir,
             Arc::clone(&config.clock),
             Arc::clone(&config.activity),
+            config
+                .pictures
+                .clone()
+                .unwrap_or_else(|| Arc::new(ProgramPictures::new(config.sigo_program.clone()))),
+            config.cli_session_folders.clone(),
         );
+        if let Err(error) = core.attachments.clean_up(core.now_ms()).await {
+            // They only take room until the next start.
+            tracing::warn!(%error, "Files of attachments without a record could not be deleted");
+        }
+        core.cli_sessions.sweep().await;
+        if let Err(error) = delete_left_directories(&core.state_dir) {
+            tracing::warn!(%error, "The directories of earlier turns could not be deleted");
+        }
         drop_time_limit_from_souls(&core).await;
         let supervisor = TurnSupervisor::new(
             Arc::clone(&core),
@@ -142,6 +157,14 @@ impl BotsServiceState {
             migration_blocked: config.migration_blocked,
             migration: config.migration,
         })
+    }
+
+    /// Deletes what conversations that are gone left on the disk. The next start does it otherwise.
+    pub async fn forget_deleted_conversations(&self) {
+        if let Err(error) = self.core.attachments.delete_unrecorded().await {
+            tracing::warn!(%error, "Files of deleted conversations could not be deleted");
+        }
+        self.core.cli_sessions.sweep().await;
     }
 
     pub async fn close(&self) {
@@ -368,6 +391,7 @@ impl BotsServiceState {
             port.committed();
         }
         let _ = self.core.files.delete_bot_files(bot_id).await;
+        self.core.cli_sessions.sweep().await;
         if let Some(skills) = self.skills.as_ref() {
             skills.delete_bot_bindings(bot_id).await;
         }
@@ -678,6 +702,8 @@ mod tests {
             &dir,
             Arc::new(SystemClock),
             Arc::new(NoActivity),
+            Arc::new(ProgramPictures::new(None)),
+            crate::cli_sessions::CliSessionFolders::default(),
         );
         let id: BotId = "bot_fixed".parse().unwrap();
         let materials = dir.join("bots").join(id.as_str());

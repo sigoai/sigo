@@ -100,7 +100,7 @@ async function open(
   first: Parameters<typeof botConversation>[0],
   props: Partial<Parameters<typeof BotChatScreen>[0]> = {},
 ) {
-  conversation.current = botConversation({ outsideTarget: target, ...first });
+  conversation.current = botConversation({ target, ...first });
   const client = createTestQueryClient();
   const chat = (more: typeof props = {}) => (
     <QueryClientProvider client={client}>
@@ -445,7 +445,7 @@ describe("BotChatScreen (IOSBotChat), a Bot proposal", () => {
     expect(byTestID(root, "chat-field-input").props.placeholder).toBe("Or say what to change");
     type(root, "Only on Mondays");
     await press(root, "Send");
-    expect(conversation.current.sendMessage).toHaveBeenCalledWith("Only on Mondays");
+    expect(conversation.current.sendMessage).toHaveBeenCalledWith({ text: "Only on Mondays" });
     expect(conversation.current.answerCard).not.toHaveBeenCalled();
     await press(root, "Show full text");
     expect(textOf(root.container)).toContain(responsibility);

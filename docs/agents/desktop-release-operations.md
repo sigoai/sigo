@@ -1,12 +1,14 @@
 # Desktop Release Operations
 
-## Environment protocol 10 (SIGO-1445)
+## Environment protocol 12 (SIGO-1475)
 
-Release Desktop first and verify that its update feed offers Environment protocol 10 before
-releasing Web and Mobile (ADR-0108). Routines use the Bot model (ADR-0122). Earlier clients
-expect separate model fields in Routine and Bot settings. The Host daemon and clients must
-agree on protocol 10. Update Sigo on the computer if it still speaks version 9 or earlier,
-or on the device if the client is older. Terminal records stay at revision 10.
+Release Desktop first and verify that its update feed offers Environment protocol 12 before
+releasing Web and Mobile (ADR-0108). A message to a Bot carries images and files (ADR-0124),
+and since protocol 10 Routines use the Bot model (ADR-0122). The Host daemon and clients must
+agree on protocol 12, and the Bot conversation is at protocol 7. Update Sigo on the computer
+if it still speaks version 11 or earlier, or on the device if the client is older. A Bot moves
+only between computers that both write migration bundle 12. Terminal records stay at
+revision 10.
 
 ## Auto-update feed (`updates.sigo.sh`)
 

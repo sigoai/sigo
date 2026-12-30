@@ -24,7 +24,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | state=remove / removeFailed | web | implemented | 0 |
 | state=list / offline / empty | web | partial | 1 |
-| state=menu / approval / add / addServer / loading / slow / failed | web | not-started | 0 |
+| state=menu / approval / add / addServer / slow / failed | web | not-started | 0 |
+| state=loading | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render WebEnvironments` into `docs/design/export/WebEnvironments/`, 2×, not committed):
 
@@ -48,12 +49,12 @@ State screenshots (run `pnpm design:render WebEnvironments` into `docs/design/ex
 | state=add | light | `WebEnvironments/state-add.light.png` |
 | state=addServer | dark | `WebEnvironments/state-addServer.dark.png` |
 | state=addServer | light | `WebEnvironments/state-addServer.light.png` |
-| state=loading | dark | `WebEnvironments/state-loading.dark.png` |
-| state=loading | light | `WebEnvironments/state-loading.light.png` |
 | state=slow | dark | `WebEnvironments/state-slow.dark.png` |
 | state=slow | light | `WebEnvironments/state-slow.light.png` |
 | state=failed | dark | `WebEnvironments/state-failed.dark.png` |
 | state=failed | light | `WebEnvironments/state-failed.light.png` |
+| state=loading | dark | `WebEnvironments/state-loading.dark.png` |
+| state=loading | light | `WebEnvironments/state-loading.light.png` |
 
 ## Shared components
 

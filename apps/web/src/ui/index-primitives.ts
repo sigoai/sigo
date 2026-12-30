@@ -49,6 +49,23 @@ export { BotProposalCard, type BotProposalCardProps } from "./bot-proposal-card.
 export { BotDecisionCard } from "./bot-decision-card.tsx";
 export type { BotDecisionCardProps } from "./bot-decision-card.tsx";
 export { BottomNotice } from "./bottom-notice.tsx";
+export {
+  FileRow,
+  MessagePictures,
+  PictureTile,
+  PictureViewer,
+  MessageNote,
+  SkippedAttachmentNotes,
+  type FileSaving,
+  type MessageSide,
+} from "./bot-attachments.tsx";
+export {
+  AttachmentDropArea,
+  BotAttachmentTray,
+  DropNotice,
+  type BotAttachmentTrayProps,
+} from "./bot-attachment-tray.tsx";
+export { CannotSeeImages } from "./cannot-see-images.tsx";
 export { BotIdeas, LocalTaskRows, NobodyMark, TaskSign } from "./bot-blocks.tsx";
 export { DecisionCardNote } from "./decision-card-note.tsx";
 export type { DecisionCardPlace, NeedsYouPlace } from "./decision-card-parts.tsx";

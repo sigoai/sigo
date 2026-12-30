@@ -5,10 +5,11 @@ import { useState, type Dispatch, type SetStateAction } from "react";
 import type { ChatAnswering } from "../request-card/useChatAnswer.ts";
 import type { ChatPicture } from "./ChatPictures.tsx";
 
-/** The pictures that go with the next message, saved on the computer as they are added. */
+/** The pictures that go with the next message, uploaded as they are added. */
 export interface ChatPictureDraft {
   readonly items: readonly ChatPicture[];
-  readonly set: Dispatch<SetStateAction<readonly ChatPicture[]>>;
+  /** Takes them out for a message that goes, and returns what puts them back if it did not. */
+  readonly take: () => () => void;
   readonly remove: (id: string) => void;
   /** Offers the ways to add one. */
   readonly add: () => void;
@@ -70,14 +71,14 @@ export function useChatCompose({
       question === undefined &&
       snapshot.connection === "waiting" &&
       snapshot.state?.mayType === true);
-  const pending = items.some(({ path, failed }) => path === undefined && !failed);
+  const pending = items.some(({ savedAs, failed }) => savedAs === undefined && !failed);
   const canSend =
     sends &&
     (panel
       ? value !== ""
       : answers
         ? answering.ready && (answering.ticked.length > 0 || text !== "")
-        : (text !== "" || items.length > 0) && items.every(({ path }) => path !== undefined));
+        : (text !== "" || items.length > 0) && items.every(({ savedAs }) => savedAs !== undefined));
 
   function setValue(next: SetStateAction<string>) {
     setProblem("");
@@ -91,13 +92,13 @@ export function useChatCompose({
     setUnsent(undefined);
     setEdits(false);
     onSent();
-    const paths = withPictures.flatMap(({ path }) => path ?? []);
-    if (withPictures.length > 0) pictures?.set([]);
+    const paths = withPictures.flatMap(({ savedAs }) => savedAs ?? []);
+    const giveBack = withPictures.length > 0 ? pictures?.take() : undefined;
     const refusal = await chat.send({ text: message, images: paths, replaceDraft });
     if (!refusal) return;
     // A message that did not go in comes back for the person to send again or edit.
     onDraftChange((current) => current || message);
-    if (withPictures.length > 0) pictures?.set((now) => (now.length > 0 ? now : withPictures));
+    giveBack?.();
     if (refusal.code === ChatRefusalCode.DRAFT) setUnsent(refusal.draft);
     else setProblem(refusal.text);
   }

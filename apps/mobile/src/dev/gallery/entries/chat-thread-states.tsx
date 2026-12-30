@@ -47,7 +47,7 @@ function ChatDemo({
         now={FIXED_NOW}
         draft={draft}
         onDraftChange={setDraft}
-        pictures={{ items: [], set: noop, remove: noop, add: noop, problem: "" }}
+        pictures={{ items: [], take: () => noop, remove: noop, add: noop, problem: "" }}
         onOpenChanges={noop}
         onHome={noop}
         {...props}
@@ -92,10 +92,10 @@ const states: Readonly<Record<string, ComponentProps<typeof ChatDemo>>> = {
     draft: "Make the card match this",
     pictures: {
       items: [
-        { id: "first", uri: "", path: "/tmp/first.png" },
+        { id: "first", uri: "", savedAs: "/tmp/first.png" },
         { id: "second", uri: "" },
       ],
-      set: noop,
+      take: () => noop,
       remove: noop,
       add: noop,
       problem: "",

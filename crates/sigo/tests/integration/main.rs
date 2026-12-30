@@ -1,6 +1,7 @@
 //! Consolidated integration test binary for `sigo` (reduces 15 link units to 1).
 
 mod agent_blackbox;
+mod bot_attachments;
 mod bot_durable_turns_sigkill;
 mod cli;
 mod coding_plan_resume;

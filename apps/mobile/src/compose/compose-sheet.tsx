@@ -1,10 +1,11 @@
 // Starting something new (board IOSCompose, decision 0234): one sentence, who does it, and where, both as last time or
 // as the list shows. Sending opens a terminal with the agent in it and leads to its chat.
+import { createUploadTray } from "@sigo/bots/client";
 import { LayoutEditRefused } from "@sigo/layout/client";
 import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Text, useWindowDimensions, View } from "react-native";
 
 import { layoutEditErrorMessage } from "../account/layout-edit.ts";
@@ -19,8 +20,10 @@ import { Wave } from "../dictation/wave.tsx";
 import { relayConnectionFor } from "../environment/relay.ts";
 import { computerSpacesStore } from "../inbox/computer-spaces-store.ts";
 import { accountSpaces } from "../inbox/space-list.ts";
+import { useMessagePictures } from "../message-pictures.tsx";
+import type { PickedPicture } from "../picture-sources.ts";
 import { composeChoiceStore } from "../storage/preferences-storage.ts";
-import { usePicturePicker, type PictureSource } from "../terminal-chat-pictures.tsx";
+import { TERMINAL_PICTURE_LIMITS } from "../terminal-chat-pictures.ts";
 import { terminalDrafts } from "../terminal-drafts.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { AgentMark, Button, Sheet, type SheetController } from "../ui/index.ts";
@@ -268,33 +271,27 @@ function startFailure(error: unknown, computer: string): string {
 
 /** The pictures that wait for the new terminal: they can be saved on the computer only once it is there. */
 function usePictures(onProblem: (problem: string | undefined) => void) {
-  const [items, setItems] = useState<readonly PictureSource[]>([]);
-  const [problem, setProblem] = useState("");
-  const life = useRef<AbortController | undefined>(undefined);
-  useEffect(() => {
-    const controller = new AbortController();
-    life.current = controller;
-    return () => controller.abort();
-  }, []);
-  const { add, sheet } = usePicturePicker({
-    taken: items.length,
-    signal: () => life.current?.signal,
-    onPick: (source) => setItems((current) => [...current, source]),
-    onProblem: (text) => {
-      setProblem(text);
-      onProblem(undefined);
-    },
+  const [tray] = useState(() => createUploadTray<PickedPicture>());
+  const { items, add, remove, sheet, problem } = useMessagePictures({
+    tray,
+    form: "jpeg",
+    limits: TERMINAL_PICTURE_LIMITS,
   });
   const row = items.length > 0 && (
     <View className="flex-row gap-[14px] px-[4px] pb-[12px] pt-[4px]">
-      {items.map((source) => (
-        <Picture
-          key={source.uri}
-          uri={source.uri}
-          onRemove={() => setItems((current) => current.filter((item) => item !== source))}
-        />
+      {items.map(({ id, picked }) => (
+        <Picture key={id} uri={picked.uri} onRemove={() => remove(id)} />
       ))}
     </View>
   );
-  return { items, problem: problem || undefined, add, sheet, row };
+  return {
+    items: items.map(({ picked }) => picked),
+    problem: problem || undefined,
+    add: () => {
+      onProblem(undefined);
+      add();
+    },
+    sheet,
+    row,
+  };
 }

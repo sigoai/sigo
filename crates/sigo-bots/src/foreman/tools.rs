@@ -6,7 +6,8 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use sigo_tasks::{NewLocalTask, TaskAuthor, TaskDescription, TaskTextError, TaskTitle};
-use sigo_types::id::{BotId, TaskId};
+use sigo_types::error::{DomainError, ErrorKind, codes};
+use sigo_types::id::{AttachmentId, BotId, TaskId, TurnId};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -14,12 +15,16 @@ use super::named_places::{Naming, naming};
 use super::requests::{BadAnswer, ToBot, Took, answer_of_bot};
 use super::state;
 use super::terminals::TerminalCallError;
+use crate::attachments::{
+    MAX_TASK_ATTACHMENTS, NotNamed, also_name_for_task_tx, conversation_of_turn, name_for_task_tx,
+};
 use crate::attempt_machine::{
     AttemptId, AttemptInput, AttemptTerminal, CannotLend, EventId, Feedback, MAX_SEND_BACKS,
     RequestId, SupervisorCommand, TaskWork, WorkDirectory,
 };
 use crate::attempts::{AttemptsError, MAX_PLACES, check_directory, is_sigos, new_attempt_id};
 use crate::evidence::{CheckRefused, Finding, GivenCheck, ItemCheck, judge};
+use crate::lending::Draft;
 use crate::local_tasks::{LocalTaskWork, MAX_FEEDBACK_CHARS, of_task};
 use crate::turns::provider::BrainToolSpec;
 
@@ -134,6 +139,8 @@ struct Create {
     checklist: Vec<String>,
     repository: Option<PathBuf>,
     directory: Option<PathBuf>,
+    #[serde(default)]
+    attachments: Vec<AttachmentId>,
 }
 
 #[derive(Deserialize)]
@@ -145,6 +152,8 @@ struct WriteTask {
     description: String,
     #[serde(default)]
     checklist: Vec<String>,
+    #[serde(default)]
+    attachments: Vec<AttachmentId>,
 }
 
 #[derive(Deserialize)]
@@ -153,6 +162,9 @@ struct Start {
     task_id: TaskId,
     repository: Option<PathBuf>,
     directory: Option<PathBuf>,
+    /// Beside those that the Task names already.
+    #[serde(default)]
+    attachments: Vec<AttachmentId>,
 }
 
 #[derive(Deserialize)]
@@ -173,6 +185,9 @@ struct SendBack {
     feedback: String,
     #[serde(default)]
     checks: Vec<GivenCheck>,
+    /// Beside those that the Task names already.
+    #[serde(default)]
+    attachments: Vec<AttachmentId>,
 }
 
 #[derive(Deserialize)]
@@ -217,7 +232,7 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
     vec![
         spec(
             "bot_create_task",
-            "Create a Task and start a coding agent on it. The agent sees only the title, the description and the checklist, so write down everything it needs. If you do not know where the work belongs, give neither repository nor directory: Sigo then asks the owner. Never guess a path.",
+            "Create a Task and start a coding agent on it. The agent sees only the title, the description, the checklist and the attachments you name, so write down everything it needs. If you do not know where the work belongs, give neither repository nor directory: Sigo then asks the owner. Never guess a path.",
             json!({
                 "title": { "type": "string", "minLength": 1, "maxLength": 200, "description": "One line that names the work." },
                 "description": { "type": "string", "maxLength": 20000, "description": "What to do and why, in Markdown." },
@@ -229,6 +244,7 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
                 },
                 "repository": text(REPOSITORY),
                 "directory": text(DIRECTORY),
+                "attachments": attachments(),
             }),
             &["title"],
         ),
@@ -245,6 +261,7 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
                 "taskId": text("The Task."),
                 "repository": text(REPOSITORY),
                 "directory": text(DIRECTORY),
+                "attachments": more_attachments(),
             }),
             &["taskId"],
         ),
@@ -277,6 +294,7 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
                 "attemptId": text("The Attempt that delivered the result."),
                 "feedback": { "type": "string", "minLength": 1, "maxLength": MAX_FEEDBACK_CHARS, "description": "What the agent must change, and how you noticed." },
                 "checks": checks(),
+                "attachments": more_attachments(),
             }),
             &["taskId", "attemptId", "feedback", "checks"],
         ),
@@ -287,6 +305,7 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
                 "taskId": text("The Task."),
                 "repository": text(REPOSITORY),
                 "directory": text(DIRECTORY),
+                "attachments": more_attachments(),
             }),
             &["taskId"],
         ),
@@ -322,6 +341,7 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
                     "maxItems": 30,
                     "description": "What must be true when the work is done, one line each."
                 },
+                "attachments": attachments(),
             }),
             &["taskId", "title", "checklist"],
         ),
@@ -347,6 +367,28 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
     ]
 }
 
+/// The Attachments that a Task hands to its agents.
+pub(crate) fn attachments() -> Value {
+    ids_of_attachments(
+        "The ids of images and files of this conversation that the agent needs, also of files that you cannot open yourself. Every agent on the Task gets its own copies, outside its working directory.",
+    )
+}
+
+fn more_attachments() -> Value {
+    ids_of_attachments(
+        "The ids of images and files of this conversation that the agent needs beside those the Task already has, such as a screenshot that came later. The Task keeps them.",
+    )
+}
+
+fn ids_of_attachments(description: &str) -> Value {
+    json!({
+        "type": "array",
+        "maxItems": MAX_TASK_ATTACHMENTS,
+        "items": { "type": "string", "minLength": 1 },
+        "description": description,
+    })
+}
+
 /// The findings for the checklist of a Task.
 fn checks() -> Value {
     json!({
@@ -368,16 +410,21 @@ fn checks() -> Value {
     })
 }
 
-/// Runs the tool `name` for `bot`. `call` identifies the tool call, which changes a Task once.
+/// Runs the tool `name` for `bot` in `turn`. `call` identifies the tool call, which changes a Task once.
 pub(crate) async fn run_tool(
     work: &LocalTaskWork,
     state_dir: &Path,
     bot: &BotId,
-    call: &str,
+    (turn, call): (&TurnId, &str),
     name: &str,
     args: &Value,
 ) -> Result<ForemanAnswer, ForemanError> {
-    let foreman = Foreman { work, bot, call };
+    let foreman = Foreman {
+        work,
+        bot,
+        turn,
+        call,
+    };
     match name {
         "bot_create_task" => foreman.create(state_dir, parse(args)?).await,
         "bot_read_tasks" => foreman.read(&parse(args)?).await,
@@ -391,6 +438,7 @@ pub(crate) async fn run_tool(
                     state_dir,
                     &start.task_id,
                     Some(directory),
+                    start.attachments,
                     |attempt, directory| SupervisorCommand::Dispatch { attempt, directory },
                 )
                 .await
@@ -403,6 +451,7 @@ pub(crate) async fn run_tool(
                     state_dir,
                     &start.task_id,
                     directory,
+                    start.attachments,
                     |attempt, directory| SupervisorCommand::Restart { attempt, directory },
                 )
                 .await
@@ -443,10 +492,11 @@ const MAY_WAIT: &str = "Sigo runs 3 agents at once, so it begins when a place is
 const WHEN_IT_WAITS: &str = "It gets your message when it next waits for one.";
 const _: () = assert!(MAX_PLACES == 3, "MAY_WAIT names the number");
 
-pub(super) struct Foreman<'a> {
-    pub(super) work: &'a LocalTaskWork,
-    pub(super) bot: &'a BotId,
-    pub(super) call: &'a str,
+struct Foreman<'a> {
+    work: &'a LocalTaskWork,
+    bot: &'a BotId,
+    turn: &'a TurnId,
+    call: &'a str,
 }
 
 /// Outside readers can see the work and its result IDs. The owner's answers, the agent's
@@ -521,6 +571,44 @@ pub(crate) fn create_task_in(
     LocalTaskWork::take_on_in(tx, bot, &new.id, now)
 }
 
+/// Has `task` name `ids`, in the transaction that creates or changes it. `turn` can name only what came
+/// to its own conversation.
+pub(crate) fn name_attachments_in(
+    tx: &rusqlite::Transaction<'_>,
+    task: &TaskId,
+    turn: &TurnId,
+    ids: &[AttachmentId],
+) -> Result<(), AttemptsError> {
+    let conversation = conversation_of_turn(tx, turn)?.ok_or(AttemptsError::NotFound)?;
+    name_for_task_tx(tx, task, &conversation, ids).map_err(|error| not_named(&error))
+}
+
+/// The same for ones that come after those that the Task names already.
+fn also_name_attachments_in(
+    tx: &rusqlite::Transaction<'_>,
+    task: &TaskId,
+    turn: &TurnId,
+    ids: &[AttachmentId],
+) -> Result<(), AttemptsError> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let conversation = conversation_of_turn(tx, turn)?.ok_or(AttemptsError::NotFound)?;
+    also_name_for_task_tx(tx, task, &conversation, ids).map_err(|error| not_named(&error))
+}
+
+/// The text goes to the model.
+fn not_named(error: &NotNamed) -> AttemptsError {
+    let (kind, code) = match error {
+        NotNamed::Unknown(_) => (ErrorKind::NotFound, codes::ATTACHMENT_NOT_FOUND),
+        NotNamed::TooMany | NotNamed::Full(_) => {
+            (ErrorKind::InvalidArgument, codes::TOO_MANY_ATTACHMENTS)
+        }
+        NotNamed::Store(_) => (ErrorKind::Internal, codes::INTERNAL_ERROR),
+    };
+    AttemptsError::Task(DomainError::new(kind, code, error.to_string()))
+}
+
 pub(crate) fn place_question(task: &TaskId, title: &str) -> (String, Value) {
     let payload = json!({
         "title": "Where should this be done?",
@@ -533,24 +621,31 @@ pub(crate) fn place_question(task: &TaskId, title: &str) -> (String, Value) {
     (format!("{PLACE_QUESTION}:{task}"), payload)
 }
 
+/// The Task `id`, if `bot` works it.
+pub(super) async fn own(
+    work: &LocalTaskWork,
+    bot: &BotId,
+    id: &TaskId,
+) -> Result<TaskId, ForemanError> {
+    let task = id.clone();
+    let worked_by = work
+        .attempts
+        .snapshot(move |_, conn| LocalTaskWork::bot_of(conn, &task))
+        .await;
+    match worked_by {
+        Ok(worked_by) if worked_by == *bot => Ok(id.clone()),
+        Ok(_) | Err(AttemptsError::NotFound) => Err(ForemanError::UnknownTask(id.clone())),
+        Err(error) => Err(error.into()),
+    }
+}
+
 impl Foreman<'_> {
-    fn event(&self) -> EventId {
-        EventId::new(format!("bot:{}", self.call))
+    async fn own(&self, id: &TaskId) -> Result<TaskId, ForemanError> {
+        own(self.work, self.bot, id).await
     }
 
-    /// The Task `id`, if this Bot works it.
-    pub(super) async fn own(&self, id: &TaskId) -> Result<TaskId, ForemanError> {
-        let task = id.clone();
-        let bot = self
-            .work
-            .attempts
-            .snapshot(move |_, conn| LocalTaskWork::bot_of(conn, &task))
-            .await;
-        match bot {
-            Ok(bot) if bot == *self.bot => Ok(id.clone()),
-            Ok(_) | Err(AttemptsError::NotFound) => Err(ForemanError::UnknownTask(id.clone())),
-            Err(error) => Err(error.into()),
-        }
+    fn event(&self) -> EventId {
+        EventId::new(format!("bot:{}", self.call))
     }
 
     /// Refuses a directory of the owner that the owner did not name. A Worktree of Sigo is none.
@@ -592,11 +687,13 @@ impl Foreman<'_> {
         let attempt = new_attempt_id();
         let started = place.is_some();
         let (tasks, bot, event) = (self.work.tasks, self.bot.clone(), self.event());
+        let (turn, attachments) = (self.turn.clone(), create.attachments);
         let (id, dispatched) = (task.clone(), attempt.clone());
         self.work
             .attempts
             .transaction(move |attempts, tx, now_ms| {
                 create_task_in(tx, tasks, &bot, &new, now_ms)?;
+                name_attachments_in(tx, &id, &turn, &attachments)?;
                 if let Some(directory) = place {
                     let dispatch = AttemptInput::Supervisor(SupervisorCommand::Dispatch {
                         attempt: dispatched,
@@ -632,7 +729,12 @@ impl Foreman<'_> {
         let task = self.own(&write.task_id).await?;
         let title = TaskTitle::try_from(write.title.as_str())?;
         let description = TaskDescription::with_checklist(&write.description, &write.checklist)?;
-        let words = Some((title, description));
+        let words = Some(Draft {
+            title,
+            description,
+            turn: self.turn.clone(),
+            attachments: write.attachments,
+        });
         if !self.work.write_draft(&task, words).await? {
             return Err(ForemanError::NothingToWrite(write.task_id));
         }
@@ -668,6 +770,7 @@ impl Foreman<'_> {
         state_dir: &Path,
         task: &TaskId,
         directory: Option<WorkDirectory>,
+        attachments: Vec<AttachmentId>,
         command: fn(AttemptId, WorkDirectory) -> SupervisorCommand,
     ) -> Result<ForemanAnswer, ForemanError> {
         let task = self.own(task).await?;
@@ -680,7 +783,7 @@ impl Foreman<'_> {
         };
         self.may_work_in(state_dir, &directory).await?;
         let attempt = new_attempt_id();
-        self.apply(&task, command(attempt.clone(), directory))
+        self.apply(&task, command(attempt.clone(), directory), attachments)
             .await?;
         Ok(ForemanAnswer::plain(
             format!(
@@ -714,6 +817,7 @@ impl Foreman<'_> {
             SupervisorCommand::Present {
                 result: result.clone(),
             },
+            Vec::new(),
         );
         let work = work.await?;
         let number = work.revisions.last().map_or(0, |it| it.number.0);
@@ -741,6 +845,7 @@ impl Foreman<'_> {
                 attempt: attempt.clone(),
                 feedback,
             },
+            back.attachments,
         );
         let work = work.await?;
         let lent = work
@@ -782,16 +887,17 @@ impl Foreman<'_> {
         Ok((work, checks))
     }
 
-    /// Applies `command` and stores what the Bot found, or neither.
+    /// Applies `command` and stores what the Bot found and what the Task names more, or nothing.
     async fn decide(
         &self,
         task: &TaskId,
         result: &AttemptId,
         checks: Vec<ItemCheck>,
         command: SupervisorCommand,
+        attachments: Vec<AttachmentId>,
     ) -> Result<TaskWork, ForemanError> {
         let (task, result, event) = (task.clone(), result.clone(), self.event());
-        let bot = self.bot.clone();
+        let (bot, turn) = (self.bot.clone(), self.turn.clone());
         let input = AttemptInput::Supervisor(command);
         let decided = self
             .work
@@ -800,6 +906,7 @@ impl Foreman<'_> {
                 if attempts.supervisor(tx, &task)? != sigo_tasks::LocalAssignee::Bot(bot) {
                     return Err(crate::AttemptRefused::NotAskedOfYou.into());
                 }
+                also_name_attachments_in(tx, &task, &turn, &attachments)?;
                 let work = attempts.apply_in(tx, &task, event, input, now_ms)?;
                 sigo_tasks::LocalTasks::set_checks(tx, &result, &checks)?;
                 Ok(work)
@@ -815,7 +922,7 @@ impl Foreman<'_> {
         let Some(AttemptTerminal::Bot(terminal)) = unfinished else {
             return Err(ForemanError::NothingToStop);
         };
-        self.apply(&task, SupervisorCommand::Stop { terminal })
+        self.apply(&task, SupervisorCommand::Stop { terminal }, Vec::new())
             .await?;
         Ok(ForemanAnswer::plain(
             format!("Stopped the agent on Task {task}. The Task is still open."),
@@ -866,13 +973,16 @@ impl Foreman<'_> {
         ))
     }
 
+    /// Applies `command` and has the Task name `attachments` too, or neither.
     async fn apply(
         &self,
         task: &TaskId,
         command: SupervisorCommand,
+        attachments: Vec<AttachmentId>,
     ) -> Result<TaskWork, ForemanError> {
         let input = AttemptInput::Supervisor(command);
         let (bot, task, event) = (self.bot.clone(), task.clone(), self.event());
+        let turn = self.turn.clone();
         Ok(self
             .work
             .attempts
@@ -880,6 +990,7 @@ impl Foreman<'_> {
                 if attempts.supervisor(tx, &task)? != sigo_tasks::LocalAssignee::Bot(bot) {
                     return Err(crate::AttemptRefused::NotAskedOfYou.into());
                 }
+                also_name_attachments_in(tx, &task, &turn, &attachments)?;
                 attempts.apply_in(tx, &task, event, input, now_ms)
             })
             .await?)

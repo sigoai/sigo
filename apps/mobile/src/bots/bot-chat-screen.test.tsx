@@ -440,10 +440,13 @@ describe("BotChatScreen (IOSBotChat), the message field", () => {
     expect(conv.sendMessage).not.toHaveBeenCalled();
     expect(field(root).value).toBe("Also open a task for Chrome");
     expect(shows(root, "bot-voice-transcribed-hint")).toBe(true);
-    expect(shows(root, "bot-chat-mic")).toBe(false);
+    expect(shows(root, "bot-chat-mic")).toBe(true);
+    expect(shows(root, "chat-field-send")).toBe(true);
 
     await press(root, "Send");
-    expect(conv.sendMessage).toHaveBeenCalledExactlyOnceWith("Also open a task for Chrome");
+    expect(conv.sendMessage).toHaveBeenCalledExactlyOnceWith({
+      text: "Also open a task for Chrome",
+    });
     expect(shows(root, "bot-voice-transcribed-hint")).toBe(false);
     act(() => root.unmount());
   });
@@ -466,7 +469,9 @@ describe("BotChatScreen (IOSBotChat), the message field", () => {
     show({ ...saved, readOnlySource: "live" }, { online: true });
     expect(shows(root, "bot-chat-connecting")).toBe(false);
     await press(root, "Send");
-    expect(conversation.current.sendMessage).toHaveBeenCalledExactlyOnceWith("Hello");
+    expect(conversation.current.sendMessage).toHaveBeenCalledExactlyOnceWith({
+      text: "Hello",
+    });
     expect(field(root).value).toBe("");
     act(() => root.unmount());
   });
@@ -559,7 +564,7 @@ it("opens the matching Routine report from a push even when Main is empty", asyn
     state: { kind: "reported", report: "Hello" },
   } as const;
   conversation.current = botConversation({
-    outsideTarget: target,
+    target,
     routineReports: [
       { name: "Wrong", hit: { ...hit, botId: "other", conversationId: "wrong" } },
       { name: "Daily", hit },

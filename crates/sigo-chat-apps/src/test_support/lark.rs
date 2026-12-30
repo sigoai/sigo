@@ -6,6 +6,7 @@
 //! [`FakeLark::repeat_unconfirmed`].
 
 mod cards;
+mod files;
 mod groups;
 mod refusals;
 
@@ -173,6 +174,8 @@ struct State {
     messages: Vec<Sent>,
     /// What people wrote, as Lark lists it.
     history: Vec<Value>,
+    /// What pictures and files of messages hold.
+    files: Vec<files::File>,
     /// What people wrote in groups, each with the message that its thread is under.
     in_groups: Vec<(Value, Option<String>)>,
     /// What the groups are called.
@@ -232,6 +235,7 @@ impl FakeLark {
                 hanging: Vec::new(),
                 messages: Vec::new(),
                 history: Vec::new(),
+                files: Vec::new(),
                 in_groups: Vec::new(),
                 groups: Vec::new(),
                 without_threads: Vec::new(),
@@ -251,17 +255,24 @@ impl FakeLark {
                 next_event: 1,
             }),
         });
-        let server = Arc::clone(&api);
-        let task = tokio::spawn(async move {
-            while let Ok((socket, _)) = listener.accept().await {
-                tokio::spawn(Arc::clone(&server).serve(socket));
-            }
-        });
         Self {
+            task: listen(&api, listener),
             api,
             checkpoints: Checkpoints::default(),
-            task,
         }
+    }
+
+    /// The computer has no network: no connection comes about.
+    pub async fn leave_network(&mut self) {
+        self.task.abort();
+        // The address is free once the task is gone.
+        let _ = (&mut self.task).await;
+        self.disconnect().await;
+    }
+
+    pub async fn return_to_network(&mut self) {
+        let listener = TcpListener::bind(self.api.address).await.unwrap();
+        self.task = listen(&self.api, listener);
     }
 
     pub fn client(&self) -> crate::Lark {
@@ -638,6 +649,15 @@ impl FakeLark {
     }
 }
 
+fn listen(api: &Arc<Api>, listener: TcpListener) -> tokio::task::JoinHandle<()> {
+    let server = Arc::clone(api);
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            tokio::spawn(Arc::clone(&server).serve(socket));
+        }
+    })
+}
+
 impl Drop for FakeLark {
     fn drop(&mut self) {
         self.task.abort();
@@ -919,7 +939,8 @@ impl State {
                 json!({"code": 0, "msg": "success", "data": {"items": [listed_from_bot(sent)]}})
             }
             _ if path.starts_with(SEND) => {
-                let mut said = self.in_groups.iter().map(|(message, _)| message);
+                let in_groups = self.in_groups.iter().map(|(message, _)| message);
+                let mut said = in_groups.chain(&self.history);
                 match said.find(|message| path.rsplit('/').next() == message["message_id"].as_str()) {
                     Some(message) => {
                         json!({"code": 0, "msg": "success", "data": {"items": [message]}})
@@ -1045,6 +1066,12 @@ impl Api {
             let fault = state.faults.iter().position(|fault| fault.path == route);
             if let Some(fault) = fault.and_then(|index| state.faults.remove(index)) {
                 (fault.status, fault.headers, fault.body)
+            } else if authorized
+                && state.presence == Presence::On
+                && let Some(bytes) = state.file(&target)
+            {
+                drop(state);
+                return respond(reader, 200, "Content-Type: image/png\r\n", &bytes).await;
             } else {
                 let answer = if lists && authorized {
                     state.list(target.split_once('?').map_or("", |(_, query)| query))
@@ -1077,10 +1104,18 @@ impl Api {
         } else {
             answer.to_string()
         };
-        let response = format!(
-            "HTTP/1.1 {status} Status\r\nContent-Type: application/json\r\n{headers}Connection: close\r\nContent-Length: {}\r\n\r\n{answer}",
-            answer.len()
-        );
-        let _ = reader.into_inner().write_all(response.as_bytes()).await;
+        let headers = format!("Content-Type: application/json\r\n{headers}");
+        respond(reader, status, &headers, answer.as_bytes()).await;
     }
+}
+
+async fn respond(socket: BufReader<TcpStream>, status: u16, headers: &str, body: &[u8]) {
+    let head = format!(
+        "HTTP/1.1 {status} Status\r\n{headers}Connection: close\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    );
+    let _ = socket
+        .into_inner()
+        .write_all(&[head.as_bytes(), body].concat())
+        .await;
 }

@@ -10,3 +10,14 @@ export function useBlobSource(bytes: Uint8Array, mime: string): RefObject<HTMLIm
   }, [bytes, mime]);
   return image;
 }
+
+/** Shows a file that the person chose. */
+export function useFileSource(file: File): RefObject<HTMLImageElement | null> {
+  const image = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const url = URL.createObjectURL(file);
+    image.current?.setAttribute("src", url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  return image;
+}

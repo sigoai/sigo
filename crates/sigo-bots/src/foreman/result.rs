@@ -8,7 +8,7 @@ use serde_json::Value;
 use sigo_types::id::{BotId, TaskId};
 
 use super::state::{fence_up_to, totals};
-use super::tools::{Foreman, ForemanError, parse};
+use super::tools::{ForemanError, own, parse};
 use crate::attempt_machine::AttemptId;
 use crate::evidence::{ChangeKind, Changes, Commands, Evidence, RanCommand};
 use crate::local_tasks::LocalTaskWork;
@@ -38,12 +38,7 @@ pub(crate) async fn read_result(
     args: &Value,
 ) -> Result<String, ForemanError> {
     let read: Read = parse(args)?;
-    let foreman = Foreman {
-        work,
-        bot,
-        call: "",
-    };
-    let task = foreman.own(&read.task_id).await?;
+    let task = own(work, bot, &read.task_id).await?;
     let attempt = read.attempt_id;
     let (id, file) = (attempt.clone(), read.file.clone());
     let attempts = &work.attempts;

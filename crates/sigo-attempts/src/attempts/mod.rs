@@ -10,6 +10,7 @@ mod chat_hook;
 mod cleanup;
 mod earlier_work;
 mod evidence_rows;
+mod files;
 pub mod guardrails;
 mod launcher;
 mod loans;
@@ -30,6 +31,7 @@ pub use workspace::{
 };
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use rusqlite::{Connection, Transaction};
@@ -47,6 +49,7 @@ pub use self::bot_terminals::TerminalGuard;
 pub use self::cleanup::{Discarded, discard, is_sigos, others_work_in, was_made_by_sigo};
 pub use self::earlier_work::EarlierWork;
 pub use self::evidence_rows::KeptWorktree;
+pub use self::files::{AttemptFiles, FileBytes, Handed, NotHanded, TaskFile, TaskFiles};
 pub use self::launcher::AttemptLauncher;
 pub use self::loans::{AgentIs, Giving, HeldLoan, Loan, NewLoan};
 pub use self::message_waits::MessageWait;
@@ -132,6 +135,12 @@ impl From<DomainError> for AttemptsError {
 
 impl From<rusqlite::Error> for AttemptsError {
     fn from(error: rusqlite::Error) -> Self {
+        Self::Store(error.into())
+    }
+}
+
+impl From<std::io::Error> for AttemptsError {
+    fn from(error: std::io::Error) -> Self {
         Self::Store(error.into())
     }
 }
@@ -316,6 +325,11 @@ impl Attempts {
         &self.sqlite
     }
 
+    /// Where Sigo keeps its state, with the database in it.
+    fn state_dir(&self) -> &Path {
+        self.sqlite.path().parent().unwrap_or(Path::new(""))
+    }
+
     /// Runs `change` in one write transaction, then has its effects carried out. An error rolls
     /// all of it back.
     pub async fn transaction<T: Send + 'static>(
@@ -370,7 +384,7 @@ impl Attempts {
                 let now_ms = this.clock.now().0;
                 let changed = change(&this, &tx, now_ms);
                 if changed.is_ok() {
-                    let unfinished = needs_recovery(&tx)?;
+                    let unfinished = needs_recovery(&tx, this.state_dir())?;
                     if unfinished {
                         this.set_recovery_hint(true)?;
                     }
@@ -694,7 +708,11 @@ impl Attempts {
         &self,
         executor: &dyn AttemptExecutor,
     ) -> Result<bool, AttemptsError> {
-        let unfinished = self.sqlite.read_async(needs_recovery).await?;
+        let state_dir = self.state_dir().to_owned();
+        let unfinished = self
+            .sqlite
+            .read_async(move |conn| needs_recovery(conn, &state_dir))
+            .await?;
         if unfinished {
             return Ok(true);
         }
@@ -906,8 +924,11 @@ impl Attempts {
     }
 }
 
-pub fn needs_recovery(conn: &Connection) -> Result<bool, StoreError> {
-    Ok(has_unfinished_attempts(conn)? || workspace::has_pending_work(conn)?)
+/// Whether something is left that only a running Runtime can carry on, or clean up.
+pub fn needs_recovery(conn: &Connection, state_dir: &Path) -> Result<bool, StoreError> {
+    Ok(has_unfinished_attempts(conn)?
+        || workspace::has_pending_work(conn)?
+        || files::has_copies(state_dir))
 }
 
 pub fn has_unfinished_attempts(conn: &Connection) -> Result<bool, StoreError> {

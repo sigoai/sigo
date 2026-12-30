@@ -6,7 +6,7 @@ use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 use sigo_tasks::{MAX_TITLE_CHARS, NewLocalTask, TaskAuthor, TaskDescription, TaskTitle};
 use sigo_types::error::{DomainError, ErrorKind, codes};
-use sigo_types::id::{BotId, TaskId, TerminalRef};
+use sigo_types::id::{AttachmentId, BotId, TaskId, TerminalRef, TurnId};
 use uuid::Uuid;
 
 use crate::attempt_machine::{
@@ -37,6 +37,14 @@ pub(crate) struct Offered {
     pub agent: String,
     pub directory: String,
     pub mode: PermissionMode,
+}
+
+/// What a Bot writes as the Task of a loan, in `turn`.
+pub(crate) struct Draft {
+    pub title: TaskTitle,
+    pub description: TaskDescription,
+    pub turn: TurnId,
+    pub attachments: Vec<AttachmentId>,
 }
 
 pub use sigo_attempts::agent_status::PermissionMode;
@@ -241,7 +249,7 @@ impl LocalTaskWork {
     pub(crate) async fn write_draft(
         &self,
         task: &TaskId,
-        words: Option<(TaskTitle, TaskDescription)>,
+        words: Option<Draft>,
     ) -> Result<bool, AttemptsError> {
         let (tasks, task) = (self.tasks, task.clone());
         let write = move |attempts: &Attempts, tx: &Transaction<'_>, now_ms: i64| {
@@ -253,11 +261,18 @@ impl LocalTaskWork {
             if !wanted {
                 return Ok(false);
             }
-            if let Some((title, description)) = words {
+            if let Some(Draft {
+                title,
+                description,
+                turn,
+                attachments,
+            }) = words
+            {
                 let version = attempts.requirements_in(tx, &task)?.version;
                 tasks
                     .edit(tx, &task, version, &title, &description, now_ms)
                     .map_err(of_task)?;
+                crate::foreman::name_attachments_in(tx, &task, &turn, &attachments)?;
             }
             attempts.words_changed(tx, &task, now_ms)?;
             Ok(true)

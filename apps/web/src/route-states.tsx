@@ -1,15 +1,23 @@
 import { Link, useRouter } from "@tanstack/react-router";
 
-import { Alert, AlertDescription, Button, buttonVariants, cn, Skeleton } from "./ui/index.ts";
+import { Alert, AlertDescription, Button, buttonVariants, cn, LoadingMark } from "./ui/index.ts";
 
 // Default route-level loading and error states (set as defaults in the route factory): shown while route loaders prefetch page data; routes can override as needed.
 
+/**
+ * Before the session is known the page to come may be sign-in or any page of the workbench, so this
+ * takes the shape of none of them. It fills the window, or the place of the page inside the shell.
+ */
 export function RoutePending() {
   return (
-    <main role="status" className="flex items-center gap-3">
-      <Skeleton className="h-4 w-48" />
-      <span className="sr-only">Loading…</span>
-    </main>
+    <div
+      role="status"
+      data-slot="route-pending"
+      className="col-span-full row-span-full grid min-h-dvh flex-1 place-items-center in-data-[slot=desktop-page-card]:min-h-0 in-[.workbench-shell]:min-h-0"
+    >
+      <LoadingMark />
+      <span className="sr-only">Loading</span>
+    </div>
   );
 }
 

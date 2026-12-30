@@ -126,15 +126,13 @@ impl OverheardLines {
     pub(super) fn message(&self, turn: &TurnId) -> Option<BrainMessage> {
         let lines = self.0.lock_unpoisoned().get(turn)?.join("\n");
         let wrapped = wrap_untrusted_content(&lines, Some("others in this thread"));
-        Some(BrainMessage {
-            role: "user".to_owned(),
-            text: format!(
+        Some(BrainMessage::new(
+            "user",
+            format!(
                 "What was written in this thread since your last turn, and was not for you:\n{}",
                 wrapped.wrapped
             ),
-            tool_name: None,
-            tool_call_id: None,
-        })
+        ))
     }
 
     pub(super) fn forget(&self, turn: &TurnId) {

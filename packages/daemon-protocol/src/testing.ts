@@ -14,8 +14,9 @@ export interface FakeRpcCall {
   readonly signal: AbortSignal | undefined;
 }
 
+/** Bytes are one value, not a list of fields. */
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
+  return typeof value === "object" && value !== null && !(value instanceof Uint8Array);
 }
 
 /** Drop empty strings, which proto3 does not send, so tests see only the fields a caller set. */

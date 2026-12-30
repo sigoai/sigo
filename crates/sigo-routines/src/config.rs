@@ -69,6 +69,8 @@ pub trait RoutineTurnPort: Send + Sync {
         conversation: &sigo_types::id::ConversationId,
         deleting: bool,
     ) -> Result<bool, sigo_store::StoreError>;
+    /// After the commit that deleted the conversations of a Routine: what they had on the disk goes.
+    fn conversations_removed(&self) -> sigo_types::BoxFuture<'_, ()>;
     fn start(&self, turn: RoutineTurn) -> sigo_types::BoxFuture<'_, Result<(), DomainError>>;
 }
 

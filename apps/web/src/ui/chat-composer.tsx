@@ -9,7 +9,7 @@ import {
   ComposerSendButton,
   ComposerStopButton,
 } from "./chat-composer-buttons.tsx";
-import { CHAT_IMAGE_TYPES, ComposerImages } from "./chat-composer-images.tsx";
+import { ComposerImages } from "./chat-composer-images.tsx";
 import {
   ComposerPicker,
   composerRowId,
@@ -364,7 +364,7 @@ export function ChatComposer({
             <input
               ref={picker}
               type="file"
-              accept={CHAT_IMAGE_TYPES}
+              accept={images.accept}
               multiple
               hidden
               onChange={({ target: files }) => {

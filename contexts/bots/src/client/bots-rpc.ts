@@ -1,9 +1,11 @@
-import { BotsService, type DaemonRpcClient } from "@sigo/daemon-protocol";
+import { BotAttachmentForm, BotsService, type DaemonRpcClient } from "@sigo/daemon-protocol";
 
 import {
   BOT_CONVERSATION_PROTOCOL_VERSION,
   type AnswerDecisionCardRequest,
   type AnswerDecisionCardResponse,
+  type BotAttachment,
+  type BotAttachmentData,
   type BotDocumentKind,
   type CreateBotRequest,
   type CreateBotResponse,
@@ -14,6 +16,9 @@ import {
   type OutsideTranscript,
   type ListBotsResponse,
   type MarkBotReadResponse,
+  type PutBotAttachmentRequest,
+  type ReadBotAttachmentRequest,
+  type RemoveBotAttachmentRequest,
   type ReplyDecisionCardRequest,
   type ReplyDecisionCardResponse,
   type SaveBotDocumentResponse,
@@ -34,6 +39,8 @@ import {
   decodeGetBotResponse,
   decodeListBotsResponse,
   decodeMarkBotReadResponse,
+  decodeBotAttachment,
+  decodePutBotAttachmentResponse,
   decodeReplyDecisionCardResponse,
   decodeSaveBotDocumentResponse,
   decodeSendBotMessageResponse,
@@ -221,6 +228,7 @@ export async function sendBotMessage(
       text: request.text,
       operationId: request.operationId,
       untrustedSource: request.untrustedSource ?? "",
+      attachmentIds: [...(request.attachmentIds ?? [])],
     },
     signal && { signal },
   );
@@ -229,6 +237,67 @@ export async function sendBotMessage(
     throw new BotConversationError("invalid_response");
   }
   return result;
+}
+
+/** Uploads one Attachment. It waits, for up to a day, until a message of its conversation names it. */
+export async function putBotAttachment(
+  rpc: DaemonRpcClient,
+  request: PutBotAttachmentRequest,
+  signal?: AbortSignal,
+): Promise<BotAttachment> {
+  const { botId, conversationId, operationId, name, data } = request;
+  const reply = await rpc.unary(
+    BotsService.method.putBotAttachment,
+    { botId, target: { case: "new", value: { conversationId, operationId, name } }, data },
+    signal && { signal },
+  );
+  return decodePutBotAttachmentResponse(reply);
+}
+
+/** An Attachment never changes, so what was read once can be kept. */
+export async function readBotAttachment(
+  rpc: DaemonRpcClient,
+  request: ReadBotAttachmentRequest,
+  signal?: AbortSignal,
+): Promise<BotAttachmentData> {
+  const { botId, conversationId, attachmentId, form } = request;
+  const { data, mediaType } = await rpc.unary(
+    BotsService.method.readBotAttachment,
+    {
+      botId,
+      attachment: { conversationId, attachmentId },
+      form: form === "preview" ? BotAttachmentForm.PREVIEW : BotAttachmentForm.ORIGINAL,
+    },
+    signal && { signal },
+  );
+  return { data, mediaType };
+}
+
+export interface RemovedAttachment {
+  readonly attachment: BotAttachment | undefined;
+  /** The CLIs whose session files may still have a copy, as a person knows them. */
+  readonly copiesMayRemainIn: readonly string[];
+}
+
+/**
+ * Removes one Attachment from the computer. A staged one is deleted, and nothing is returned. One of a message loses its
+ * bytes for good, and its record is returned as it is now; the message is also sent again on the event stream.
+ */
+export async function removeBotAttachment(
+  rpc: DaemonRpcClient,
+  request: RemoveBotAttachmentRequest,
+  signal?: AbortSignal,
+): Promise<RemovedAttachment> {
+  const { botId, conversationId, attachmentId } = request;
+  const { attachments, copiesMayRemainIn } = await rpc.unary(
+    BotsService.method.removeBotAttachment,
+    { botId, target: { case: "one", value: { conversationId, attachmentId } } },
+    signal && { signal },
+  );
+  return {
+    attachment: attachments[0] && decodeBotAttachment(attachments[0]),
+    copiesMayRemainIn,
+  };
 }
 
 export async function stopBotTurn(

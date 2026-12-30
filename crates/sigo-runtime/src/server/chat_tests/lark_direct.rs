@@ -359,16 +359,19 @@ async fn others_are_told_once_an_hour_and_other_bots_never() {
 }
 
 #[tokio::test]
-async fn what_is_not_text_is_said_to_be_unreadable() {
+async fn what_the_bot_cannot_take_is_said_to_be_unreadable() {
     let paired = Setup::paired(None).await;
     let app = paired.lark();
     for (message, kind, content) in [
-        ("om_1", "image", json!({"image_key": "img_1"})),
+        ("om_1", "audio", json!({"file_key": "file_2"})),
+        ("om_4", "media", json!({"file_key": "file_3"})),
+        ("om_5", "sticker", json!({"file_key": "file_4"})),
         (
-            "om_2",
-            "file",
-            json!({"file_key": "file_1", "file_name": "a.pdf"}),
+            "om_6",
+            "merge_forward",
+            json!("Merged and Forwarded Message"),
         ),
+        ("om_7", "location", json!({"name": "Here"})),
     ] {
         app.push(MESSAGE, direct_message(message, OWNER, kind, &content))
             .await;
@@ -378,11 +381,14 @@ async fn what_is_not_text_is_said_to_be_unreadable() {
         direct_message("om_3", OWNER, "system", &json!({"template": "x"})),
     )
     .await;
-    let sent = app.wait_until_sent(3).await;
+    let sent = app.wait_until_sent(6).await;
     paired.settled().await;
-    let only_text = "I can only read text for now. Tell me in words what you want me to see.";
-    assert_eq!(words(&sent[1..]), [only_text, only_text]);
-    assert_eq!(app.sent().await.len(), 3);
+    let accepted =
+        "I can read text, pictures and files. I cannot listen to voice messages or watch videos.";
+    assert_eq!(words(&sent[1..]), [accepted; 5]);
+    assert_eq!(app.sent().await.len(), 6);
+    // A reaction would say that the Bot looks at it.
+    assert_eq!(app.reactions().await, []);
     assert_eq!(paired.said_by_the_owner().await, Vec::<String>::new());
     paired.end().await;
 }

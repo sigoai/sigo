@@ -96,6 +96,7 @@ skip = [
   { crate = "io-lifetimes@2", reason = "io-extras 0.19 (via cap-std in nsh-core 0.10.1) requires io-lifetimes 2 while cap-primitives 4 uses 3" },
   { crate = "itertools@0.11", reason = "nsh-base 0.10.1 transitive dependency requires itertools 0.11 while workspace uses 0.15" },
   { crate = "markup5ever@0.12", reason = "html5ever 0.27 (via nsh-base 0.10.1) requires markup5ever 0.12 while html5ever 0.40 uses 0.40" },
+  { crate = "miniz_oxide@0.8", reason = "png 0.18 (via image 0.25) requires miniz_oxide 0.8 while flate2 1.1 uses 0.9" },
   { crate = "phf@0.11", reason = "html5ever 0.27 (via nsh-base 0.10.1) requires phf 0.11 while html5ever 0.40 uses 0.14" },
   { crate = "phf_codegen@0.11", reason = "Build-only: html5ever 0.27 (via nsh-base 0.10.1) requires phf_codegen 0.11" },
   { crate = "phf_generator@0.11", reason = "Build-only: html5ever 0.27 (via nsh-base 0.10.1) requires phf_generator 0.11" },

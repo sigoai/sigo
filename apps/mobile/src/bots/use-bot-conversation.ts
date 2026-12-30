@@ -2,6 +2,7 @@ import type { answerDecisionCard, BotConversationStore } from "@sigo/bots/client
 import type {
   BotDecisionAnswer,
   BotDocumentKind,
+  BotMessageInput,
   BotSummary,
   OpenLivePreviewResponse,
   UpdateBotPolicyRequest,
@@ -31,7 +32,8 @@ import { useBotLocalTasks, type BotLocalTasks } from "./use-bot-local-tasks.ts";
 export interface BotConversationActions {
   readonly state: BotConversationViewState;
   readonly routineReports?: readonly RoutineSelection[];
-  readonly outsideTarget?: BotActionTarget | undefined;
+  /** The computer of the Bot, for what is read beside the conversation. */
+  readonly target: BotActionTarget;
   readonly savedOutside?: readonly OutsideWindow[] | undefined;
   /** The Bot as the list shows it, for the page before the conversation is there. */
   readonly listedBot?: BotSummary | undefined;
@@ -50,7 +52,7 @@ export interface BotConversationActions {
   readonly hasEarlierMessages?: boolean | undefined;
   readonly loadingEarlier?: boolean | undefined;
   readonly loadEarlierMessages?: (() => Promise<void>) | undefined;
-  readonly sendMessage: (text: string) => Promise<void>;
+  readonly sendMessage: (message: BotMessageInput) => Promise<void>;
   readonly stopTurn: (turnId: string) => Promise<void>;
   readonly answerCard: (
     cardId: string,
@@ -130,7 +132,7 @@ export function useBotConversation({
   return {
     state: conversation.view,
     routineReports: reports.conversations,
-    outsideTarget: target,
+    target,
     savedOutside: snapshot?.snapshot.outsideConversations,
     listedBot,
     liveConversation: conversation.conversation,
@@ -151,9 +153,8 @@ export function useBotConversation({
     hasEarlierMessages: conversation.hasEarlierMessages,
     loadingEarlier: conversation.loadingEarlier,
     loadEarlierMessages: conversation.loadEarlierMessages,
-    async sendMessage(text) {
-      const trimmed = text.trim();
-      if (trimmed) await mutations.sendMessage.mutateAsync(trimmed);
+    async sendMessage(message) {
+      await mutations.sendMessage.mutateAsync(message);
     },
     async stopTurn(turnId) {
       await mutations.stopTurn.mutateAsync(turnId);

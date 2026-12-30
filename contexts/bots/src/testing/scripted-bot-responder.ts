@@ -248,6 +248,33 @@ export function createRoutineAwareBotResponder(
   };
 }
 
+const READ_ATTACHMENT = "bot_read_attachment";
+
+/** Wrap a responder so that `"read the file"` reads the last file that Sigo names in the message, and says what is in it. */
+export function createFileReadingBotResponder(
+  baseResponder: (request: DefaultBotResponderRequest) => DefaultBotResponderStep,
+): (request: DefaultBotResponderRequest) => DefaultBotResponderStep {
+  return (request) => {
+    const lastMsg = request.messages[request.messages.length - 1];
+    if (lastMsg?.role === "toolResult" && lastMsg.toolName === READ_ATTACHMENT)
+      return { kind: "text", text: `The file says: ${lastMsg.text}` };
+    const [attachmentId] = lastMsg?.text.match(/\batt_\w+/g)?.slice(-1) ?? [];
+    if (
+      lastMsg?.role === "user" &&
+      /\bread the file\b/i.test(lastMsg.text) &&
+      attachmentId &&
+      request.toolNames.includes(READ_ATTACHMENT)
+    )
+      return {
+        kind: "tool_call",
+        id: `file_read_${randomBytes(4).toString("hex")}`,
+        name: READ_ATTACHMENT,
+        args: { attachmentId },
+      };
+    return baseResponder(request);
+  };
+}
+
 const REQUEST_CONNECTION = "connectors_request_connection";
 
 /**
@@ -305,6 +332,6 @@ export function createScriptedBotResponder(): (
   request: DefaultBotResponderRequest,
 ) => DefaultBotResponderStep {
   return createRoutineAwareBotResponder(
-    createConnectorAwareBotResponder(createDefaultBotResponder()),
+    createConnectorAwareBotResponder(createFileReadingBotResponder(createDefaultBotResponder())),
   );
 }

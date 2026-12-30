@@ -45,10 +45,12 @@ sigo-platform = { workspace = true, features = ["fd"] }
 [dev-dependencies]
 aws-lc-rs.workspace = true
 base64.workspace = true
+image.workspace = true
 sigo-chat-apps = { workspace = true, features = ["test-support"] }
 sigo-types = { workspace = true, features = ["test-support"] }
 sigo-bots = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+tracing-subscriber = { workspace = true, features = ["fmt", "registry", "std"] }
 uuid = { workspace = true, features = ["v4"] }
 
 [lints]

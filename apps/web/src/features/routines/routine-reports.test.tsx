@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
 import { BotChatTimeline } from "../bots/bot-chat-timeline.tsx";
+import { homeTasks } from "../bots/testing/home-tasks.ts";
 import { iris } from "../bots/testing/iris.ts";
 
 test("Main links just the report first line in time order, skipping quiet hits", () => {
@@ -52,10 +53,12 @@ test("Main links just the report first line in time order, skipping quiet hits",
       taskCards={null}
       conversation={createBotConversationStore(iris.id)}
       environmentId={iris.environmentId}
+      reach={{ target: homeTasks().target, online: true, computerName: "Mac mini" }}
       hasEarlierMessages={false}
       loadingEarlier={false}
       onLoadEarlier={vi.fn()}
       onOpenOutside={vi.fn()}
+      onChangeModel={vi.fn()}
     />,
   );
   const row = screen.getByRole("button", { name: /Digest.*Two changes/ });

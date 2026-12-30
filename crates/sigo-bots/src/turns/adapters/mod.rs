@@ -6,8 +6,9 @@ use sigo_types::id::{CliSessionId, ModelId, ToolCallId};
 pub(crate) mod antigravity;
 pub(crate) mod claude;
 pub(crate) mod codex;
-mod launch;
+pub(crate) mod launch;
 pub(crate) mod mcp_bridge;
+mod prompt;
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -27,9 +28,10 @@ use self::claude::{
 use self::codex::build_codex_args;
 use self::launch::{TurnDirectory, provider_command};
 use self::mcp_bridge::{CliMcpBridge, MCP_SERVER_NAME};
+use self::prompt::Prompt;
+use crate::cli_sessions::UsedSessions;
 use crate::turns::provider::{
-    BrainMessage, ModelToolCall, ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome,
-    ProviderStreamEvent,
+    ModelToolCall, ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent,
 };
 
 /// The minimum verified [major, minor, patch] for an Outside conversation.
@@ -43,6 +45,25 @@ pub fn minimum_isolated_cli_version(adapter: &str) -> Option<[u32; 3]> {
         "antigravity-acp" => antigravity::MINIMUM_ISOLATED_VERSION,
         _ => None,
     }
+}
+
+/// The version from which the model of an adapter was seen to get pictures with a prompt (ADR-0124).
+fn minimum_seeing_cli_version(adapter: &str) -> Option<[u32; 3]> {
+    match adapter {
+        "claude-agent-sdk" => claude::MINIMUM_SEEING_VERSION,
+        "antigravity-acp" => antigravity::MINIMUM_SEEING_VERSION,
+        "codex-app-server" => codex::MINIMUM_SEEING_VERSION,
+        _ => None,
+    }
+}
+
+/// Whether an adapter gives images to its model, with the CLI version that was detected. Without a
+/// version it does not.
+#[must_use]
+pub fn cli_sees_images(adapter: &str, version: Option<[u32; 3]>) -> bool {
+    version
+        .zip(minimum_seeing_cli_version(adapter))
+        .is_some_and(|(installed, minimum)| installed >= minimum)
 }
 
 pub(crate) const UNEXPECTED_TOOL: &str = "unexpected_tool";
@@ -100,30 +121,6 @@ pub(crate) struct CliTurnUsage {
     pub cache_write: Option<u64>,
 }
 
-/// Formats the prompt text sent to a coding-plan CLI.
-pub(crate) fn format_prompt_payload(
-    mode_delta: bool,
-    system_prompt: &str,
-    messages: &[BrainMessage],
-) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    if !mode_delta && !system_prompt.is_empty() {
-        parts.push(format!("<system>\n{system_prompt}\n</system>"));
-    }
-    for msg in messages {
-        match msg.role.as_str() {
-            "user" => parts.push(format!("[User]: {}", msg.text)),
-            "assistant" => parts.push(format!("[Assistant]: {}", msg.text)),
-            _ => {
-                let name = msg.tool_name.as_deref().unwrap_or("tool");
-                let call_id = msg.tool_call_id.as_ref().map_or("", |id| id.as_str());
-                parts.push(format!("[ToolResult {name} ({call_id})]: {}", msg.text));
-            }
-        }
-    }
-    parts.join("\n\n")
-}
-
 pub(crate) fn is_default_model_placeholder(adapter: &str, model_id: &ModelId) -> bool {
     let norm = model_id.as_str().trim().to_ascii_lowercase();
     if norm.is_empty() || norm == "default" {
@@ -143,14 +140,14 @@ pub(crate) fn is_default_model_placeholder(adapter: &str, model_id: &ModelId) ->
     false
 }
 
-pub(crate) fn build_cli_args(
+fn build_cli_args(
     adapter: &str,
     model_id: &ModelId,
     effort: Option<&str>,
     mode_delta: bool,
     cli_session_id: Option<&CliSessionId>,
     mcp_bridge: Option<&CliMcpBridge>,
-    prompt: &str,
+    prompt: &Prompt,
 ) -> Vec<String> {
     match adapter {
         "claude-agent-sdk" => build_claude_args(
@@ -166,8 +163,9 @@ pub(crate) fn build_cli_args(
             mode_delta,
             cli_session_id,
             mcp_bridge.map(|bridge| bridge.url.as_str()),
+            prompt,
         ),
-        _ => build_antigravity_args(model_id, effort, mode_delta, cli_session_id, prompt),
+        _ => build_antigravity_args(model_id, effort, mode_delta, cli_session_id, &prompt.text()),
     }
 }
 
@@ -595,6 +593,19 @@ fn denied_message(denied: &[String]) -> String {
     )
 }
 
+fn keep_no_session(adapter: &str, args: &mut Vec<String>) -> std::io::Result<()> {
+    match adapter {
+        "codex-app-server" => args.insert(1, "--ephemeral".to_owned()),
+        "claude-agent-sdk" => args.push("--no-session-persistence".to_owned()),
+        _ => {
+            return Err(std::io::Error::other(
+                "This CLI cannot disable session persistence.",
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Runs one supervised Coding plan CLI turn (`claude`, `codex`, `agy`), exposing declared tools
 /// through `CliMcpBridge`, enforcing first-event/idle deadlines, and streaming incremental events.
 pub(crate) async fn invoke_coding_plan_cli(
@@ -606,6 +617,12 @@ pub(crate) async fn invoke_coding_plan_cli(
     event_tx: mpsc::Sender<ProviderStreamEvent>,
     mut cancel_rx: watch::Receiver<bool>,
 ) -> ProviderStepOutcome {
+    let prompt = tokio::select! {
+        _ = cancel_rx.wait_for(|&v| v) => {
+            return ProviderStepOutcome::Aborted { partial_text: String::new() };
+        }
+        prompt = Prompt::of(req) => prompt,
+    };
     let deadlines = CliTurnDeadlines::from_env();
     let agent_name = agent_display_name(adapter).to_owned();
     let agent_label = Path::new(executable_path)
@@ -626,7 +643,7 @@ pub(crate) async fn invoke_coding_plan_cli(
             resets_at: None,
         })
     };
-    let directory = match TurnDirectory::create() {
+    let directory = match TurnDirectory::create(&req.state_dir) {
         Ok(directory) => directory,
         Err(err) => return start_failed(err),
     };
@@ -649,7 +666,6 @@ pub(crate) async fn invoke_coding_plan_cli(
             Err(err) => return start_failed(err),
         }
     }
-    let prompt = format_prompt_payload(req.mode_delta, &req.system_prompt, &req.messages);
     let mut args = build_cli_args(
         adapter,
         model_id,
@@ -660,22 +676,20 @@ pub(crate) async fn invoke_coding_plan_cli(
         &prompt,
     );
 
-    if req.ephemeral {
-        match adapter {
-            "codex-app-server" => args.insert(1, "--ephemeral".to_owned()),
-            "claude-agent-sdk" => args.push("--no-session-persistence".to_owned()),
-            _ => {
-                return start_failed(std::io::Error::other(
-                    "This CLI cannot disable session persistence.",
-                ));
-            }
-        }
+    if adapter == "codex-app-server"
+        && let Err(err) = codex::write_pictures(&prompt, &directory.0).await
+    {
+        return start_failed(err);
+    }
+
+    if req.sessions.is_none()
+        && let Err(err) = keep_no_session(adapter, &mut args)
+    {
+        return start_failed(err);
     }
     let mut cmd = provider_command(executable_path, &args, mcp_bridge.as_ref());
-    if adapter == "claude-agent-sdk"
-        && let Some(dir) = claude::config_dir()
-    {
-        cmd.env("CLAUDE_CONFIG_DIR", dir);
+    if adapter == "claude-agent-sdk" {
+        claude::set_environment(&mut cmd, &directory.0);
     }
     let mut child = match cmd.current_dir(&directory.0).spawn() {
         Ok(c) => c,
@@ -683,15 +697,22 @@ pub(crate) async fn invoke_coding_plan_cli(
     };
 
     let child_pid = child.id();
+    let mut sessions = UsedSessions::new(req.sessions.as_ref(), adapter);
+    sessions.note(req.cli_session_id.as_ref()).await;
 
+    let input = match adapter {
+        "claude-agent-sdk" => claude::user_message(&prompt),
+        "codex-app-server" => codex::prompt_text(&prompt),
+        _ => String::new(),
+    };
+    // Pictures do not fit into the pipe. Written beside the reading, they hold up neither a stop nor
+    // a deadline when the CLI does not read them.
+    let mut stdin_tasks = tokio::task::JoinSet::new();
     if let Some(mut stdin) = child.stdin.take() {
-        if adapter == "claude-agent-sdk" || adapter == "codex-app-server" {
-            let mut bytes = prompt.into_bytes();
-            bytes.push(b'\n');
-            let _ = stdin.write_all(&bytes).await;
+        stdin_tasks.spawn(async move {
+            let _ = stdin.write_all(input.as_bytes()).await;
             let _ = stdin.shutdown().await;
-        }
-        drop(stdin);
+        });
     }
 
     let mut stderr_tasks = tokio::task::JoinSet::new();
@@ -788,6 +809,7 @@ pub(crate) async fn invoke_coding_plan_cli(
                 && !sid.is_empty()
             {
                 output.captured_session_id = sid.parse().ok();
+                sessions.note(output.captured_session_id.as_ref()).await;
             }
             if unexpected_tool(adapter, &obj, &allowed_tool_names) {
                 output.terminal_error = Some((
@@ -845,6 +867,7 @@ pub(crate) async fn invoke_coding_plan_cli(
     if let Some(b) = mcp_bridge {
         b.close();
     }
+    sessions.end().await;
 
     output.finish(
         req,

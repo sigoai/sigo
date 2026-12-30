@@ -63,6 +63,7 @@ pub(crate) fn make_item(
         kind: kind.to_owned(),
         turn_id: turn_id.map(ToOwned::to_owned),
         payload,
+        attachments: Vec::new(),
         created_at,
     }
 }

@@ -1,25 +1,30 @@
-import type {
-  BotConversationItem as ProtoBotConversationItem,
-  BotDocument as ProtoBotDocument,
-  BotSummary as ProtoBotSummary,
-  AnswerDecisionCardResponse as ProtoAnswerDecisionCardResponse,
-  CreateBotResponse as ProtoCreateBotResponse,
-  DeleteBotResponse as ProtoDeleteBotResponse,
-  GetBotDocumentResponse as ProtoGetBotDocumentResponse,
-  GetBotResponse as ProtoGetBotResponse,
-  ListBotsResponse as ProtoListBotsResponse,
-  MarkBotReadResponse as ProtoMarkBotReadResponse,
-  ReplyDecisionCardResponse as ProtoReplyDecisionCardResponse,
-  SaveBotDocumentResponse as ProtoSaveBotDocumentResponse,
-  SendBotMessageResponse as ProtoSendBotMessageResponse,
-  StopBotTurnResponse as ProtoStopBotTurnResponse,
-  StreamBotsResponse,
-  UpdateBotResponse as ProtoUpdateBotResponse,
+import {
+  BotAttachmentRemovedReason,
+  SkippedBotAttachmentReason,
+  type BotAttachment as ProtoBotAttachment,
+  type PutBotAttachmentResponse as ProtoPutBotAttachmentResponse,
+  type BotConversationItem as ProtoBotConversationItem,
+  type BotDocument as ProtoBotDocument,
+  type BotSummary as ProtoBotSummary,
+  type AnswerDecisionCardResponse as ProtoAnswerDecisionCardResponse,
+  type CreateBotResponse as ProtoCreateBotResponse,
+  type DeleteBotResponse as ProtoDeleteBotResponse,
+  type GetBotDocumentResponse as ProtoGetBotDocumentResponse,
+  type GetBotResponse as ProtoGetBotResponse,
+  type ListBotsResponse as ProtoListBotsResponse,
+  type MarkBotReadResponse as ProtoMarkBotReadResponse,
+  type ReplyDecisionCardResponse as ProtoReplyDecisionCardResponse,
+  type SaveBotDocumentResponse as ProtoSaveBotDocumentResponse,
+  type SendBotMessageResponse as ProtoSendBotMessageResponse,
+  type StopBotTurnResponse as ProtoStopBotTurnResponse,
+  type StreamBotsResponse,
+  type UpdateBotResponse as ProtoUpdateBotResponse,
 } from "@sigo/daemon-protocol";
 
 import {
   activeBotTurnSchema,
   answerDecisionCardResponseSchema,
+  botAttachmentSchema,
   botConversationItemSchema,
   botDecisionCardViewSchema,
   botDocumentSchema,
@@ -31,6 +36,7 @@ import {
   sendBotMessageResponseSchema,
   stopBotTurnResponseSchema,
   type AnswerDecisionCardResponse,
+  type BotAttachment,
   type BotConversationItem,
   type BotDocument,
   type BotStreamEvent,
@@ -110,6 +116,56 @@ export function decodeBotDocument(proto: ProtoBotDocument): BotDocument {
   });
 }
 
+const REMOVED_REASONS: Record<BotAttachmentRemovedReason, string | undefined> = {
+  [BotAttachmentRemovedReason.BY_OWNER]: "by_owner",
+  [BotAttachmentRemovedReason.NO_ROOM]: "no_room",
+  [BotAttachmentRemovedReason.NOT_MOVED]: "not_moved",
+  [BotAttachmentRemovedReason.UNSPECIFIED]: undefined,
+};
+
+const SKIPPED_REASONS: Record<SkippedBotAttachmentReason, string | undefined> = {
+  [SkippedBotAttachmentReason.NOT_ACCEPTED]: "not_accepted",
+  [SkippedBotAttachmentReason.TOO_LARGE]: "too_large",
+  [SkippedBotAttachmentReason.TOO_MANY]: "too_many",
+  [SkippedBotAttachmentReason.NOT_DOWNLOADED]: "not_downloaded",
+  [SkippedBotAttachmentReason.NOT_PERMITTED]: "not_permitted",
+  [SkippedBotAttachmentReason.NOT_SAVED]: "not_saved",
+  [SkippedBotAttachmentReason.NO_ROOM]: "no_room",
+  [SkippedBotAttachmentReason.UNSPECIFIED]: undefined,
+};
+
+function attachmentBytes({ bytes }: ProtoBotAttachment): unknown {
+  switch (bytes.case) {
+    case "kept":
+      return { state: "kept" };
+    case "awaited":
+      return { state: "awaited", ...bytes.value };
+    case "removed":
+      return { state: "removed", reason: REMOVED_REASONS[bytes.value.reason] };
+    case undefined:
+      return undefined;
+  }
+}
+
+export function decodeBotAttachment(proto: ProtoBotAttachment): BotAttachment {
+  return botAttachmentSchema.parse({
+    id: proto.id,
+    name: proto.name,
+    mediaType: proto.mediaType,
+    size: proto.size,
+    kind: proto.kind.case && { type: proto.kind.case, ...proto.kind.value },
+    bytes: attachmentBytes(proto),
+    quoted: proto.quoted,
+  });
+}
+
+export function decodePutBotAttachmentResponse(
+  proto: ProtoPutBotAttachmentResponse,
+): BotAttachment {
+  if (!proto.attachment) throw new BotConversationError("invalid_response");
+  return decodeBotAttachment(proto.attachment);
+}
+
 export function decodeBotConversationItem(proto: ProtoBotConversationItem): BotConversationItem {
   const payload: unknown = JSON.parse(proto.payloadJson);
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
@@ -123,6 +179,15 @@ export function decodeBotConversationItem(proto: ProtoBotConversationItem): BotC
     seq: proto.seq,
     createdAt: proto.createdAt,
     kind: proto.kind,
+    ...(proto.attachments.length > 0 && {
+      attachments: proto.attachments.map(decodeBotAttachment),
+    }),
+    ...(proto.skippedAttachments.length > 0 && {
+      skippedAttachments: proto.skippedAttachments.map(({ name, reason }) => ({
+        name,
+        reason: SKIPPED_REASONS[reason],
+      })),
+    }),
   });
 }
 

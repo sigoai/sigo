@@ -3,7 +3,7 @@
 # Component · BotDecisionCard bot decision card (BotDecisionCard)
 
 - Source: [BotDecisionCard.dc.html](../BotDecisionCard.dc.html)
-- Source hash: `sha256:91660896b64c1be1`
+- Source hash: `sha256:5c25eb768018db3b`
 - Page title: Component · Bot decision card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -18,7 +18,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desk / ios / android | "desk" |
 | `kind` | enum | question / guardrail / setting / reconnect / connect / turnOn / agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal / agentAnswers / proposal | "question" |
-| `state` | enum | open / longOptions / longText / outsideText / note / confirm / notSent / signingIn / notSignedIn / offline / resolved / resolvedElsewhere / declined / stale | "open" |
+| `state` | enum | open / longOptions / longText / outsideText / note / confirm / notSent / signingIn / notSignedIn / offline / files / resolved / resolvedElsewhere / declined / stale | "open" |
 | `cause` | enum | none / worktree / gaveUp / lost / model / interrupted | "none" |
 | `asked` | boolean | true / false | false |
 | `focused` | boolean | true / false | false |
@@ -71,11 +71,11 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, kind=agentQuestion / agentPermission, state=note, cause=none | ios | partial | 0 |
 | platform=ios, kind=agentGuardrail, state=longText, cause=none | ios | partial | 0 |
 | platform=ios, kind=agentAnswers, state=open / note, cause=none | ios | partial | 0 |
-| platform=desk, kind=proposal, state=open / longText / notSent / offline / resolved / resolvedElsewhere / declined, cause=none | desktop | partial | 0 |
+| platform=desk, kind=proposal, state=open / longText / notSent / offline / files / resolved / resolvedElsewhere / declined, cause=none | desktop | partial | 0 |
 | platform=desk, kind=guardrail / agentPermission, state=open, cause=none, asked=true / false | desktop | partial | 0 |
-| platform=ios, kind=proposal, state=open / longText / notSent / offline / resolved / resolvedElsewhere / declined, cause=none | ios | partial | 0 |
+| platform=ios, kind=proposal, state=open / longText / notSent / offline / files / resolved / resolvedElsewhere / declined, cause=none | ios | partial | 0 |
 | platform=ios, kind=guardrail / agentPermission, state=open, cause=none, asked=true / false | ios | partial | 0 |
-| platform=android, kind=proposal, state=open / longText / notSent / offline / resolved / resolvedElsewhere / declined, cause=none | android | partial | 0 |
+| platform=android, kind=proposal, state=open / longText / notSent / offline / files / resolved / resolvedElsewhere / declined, cause=none | android | partial | 0 |
 | platform=android, kind=guardrail / agentPermission, state=open, cause=none, asked=true / false | android | partial | 0 |
 | platform=desk, bare=true / false, kind=question / guardrail, state=open, cause=none | desktop | partial | 0 |
 | platform=desk, bare=true / false, kind=reconnect / connect / turnOn, state=open, cause=none | desktop | partial | 1 |
@@ -479,6 +479,8 @@ State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/ex
 | platform=desk, kind=proposal, state=notSent, cause=none | light | `BotDecisionCard/platform-desk__kind-proposal__state-notSent__cause-none.light.png` |
 | platform=desk, kind=proposal, state=offline, cause=none | dark | `BotDecisionCard/platform-desk__kind-proposal__state-offline__cause-none.dark.png` |
 | platform=desk, kind=proposal, state=offline, cause=none | light | `BotDecisionCard/platform-desk__kind-proposal__state-offline__cause-none.light.png` |
+| platform=desk, kind=proposal, state=files, cause=none | dark | `BotDecisionCard/platform-desk__kind-proposal__state-files__cause-none.dark.png` |
+| platform=desk, kind=proposal, state=files, cause=none | light | `BotDecisionCard/platform-desk__kind-proposal__state-files__cause-none.light.png` |
 | platform=desk, kind=proposal, state=resolved, cause=none | dark | `BotDecisionCard/platform-desk__kind-proposal__state-resolved__cause-none.dark.png` |
 | platform=desk, kind=proposal, state=resolved, cause=none | light | `BotDecisionCard/platform-desk__kind-proposal__state-resolved__cause-none.light.png` |
 | platform=desk, kind=proposal, state=resolvedElsewhere, cause=none | dark | `BotDecisionCard/platform-desk__kind-proposal__state-resolvedElsewhere__cause-none.dark.png` |
@@ -501,6 +503,8 @@ State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/ex
 | platform=ios, kind=proposal, state=notSent, cause=none | light | `BotDecisionCard/platform-ios__kind-proposal__state-notSent__cause-none.light.png` |
 | platform=ios, kind=proposal, state=offline, cause=none | dark | `BotDecisionCard/platform-ios__kind-proposal__state-offline__cause-none.dark.png` |
 | platform=ios, kind=proposal, state=offline, cause=none | light | `BotDecisionCard/platform-ios__kind-proposal__state-offline__cause-none.light.png` |
+| platform=ios, kind=proposal, state=files, cause=none | dark | `BotDecisionCard/platform-ios__kind-proposal__state-files__cause-none.dark.png` |
+| platform=ios, kind=proposal, state=files, cause=none | light | `BotDecisionCard/platform-ios__kind-proposal__state-files__cause-none.light.png` |
 | platform=ios, kind=proposal, state=resolved, cause=none | dark | `BotDecisionCard/platform-ios__kind-proposal__state-resolved__cause-none.dark.png` |
 | platform=ios, kind=proposal, state=resolved, cause=none | light | `BotDecisionCard/platform-ios__kind-proposal__state-resolved__cause-none.light.png` |
 | platform=ios, kind=proposal, state=resolvedElsewhere, cause=none | dark | `BotDecisionCard/platform-ios__kind-proposal__state-resolvedElsewhere__cause-none.dark.png` |
@@ -523,6 +527,8 @@ State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/ex
 | platform=android, kind=proposal, state=notSent, cause=none | light | `BotDecisionCard/platform-android__kind-proposal__state-notSent__cause-none.light.png` |
 | platform=android, kind=proposal, state=offline, cause=none | dark | `BotDecisionCard/platform-android__kind-proposal__state-offline__cause-none.dark.png` |
 | platform=android, kind=proposal, state=offline, cause=none | light | `BotDecisionCard/platform-android__kind-proposal__state-offline__cause-none.light.png` |
+| platform=android, kind=proposal, state=files, cause=none | dark | `BotDecisionCard/platform-android__kind-proposal__state-files__cause-none.dark.png` |
+| platform=android, kind=proposal, state=files, cause=none | light | `BotDecisionCard/platform-android__kind-proposal__state-files__cause-none.light.png` |
 | platform=android, kind=proposal, state=resolved, cause=none | dark | `BotDecisionCard/platform-android__kind-proposal__state-resolved__cause-none.dark.png` |
 | platform=android, kind=proposal, state=resolved, cause=none | light | `BotDecisionCard/platform-android__kind-proposal__state-resolved__cause-none.light.png` |
 | platform=android, kind=proposal, state=resolvedElsewhere, cause=none | dark | `BotDecisionCard/platform-android__kind-proposal__state-resolvedElsewhere__cause-none.dark.png` |
@@ -727,6 +733,13 @@ Only semantic elements, control flow (if / each) and component references are ke
       - ul
         - each `{{card.done}}` as `d`
           - li “{{d}}”
+    - if `{{card.files}}`
+      - h4 “Files for the agent”
+      - ul
+        - each `{{card.files}}` as `f`
+          - li
+            - “{{f.name}}”
+            - “{{f.fact}}”
     - if `{{card.codeHead}}`
       - p “{{card.codeHead}}”
     - if `{{card.code}}`
@@ -802,6 +815,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Asked by”
 - “in”
 - “It is done when”
+- “Files for the agent”
 - “Show full text”
 - “Your message”
 - “Connect {{v.name}}”
@@ -924,6 +938,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “UPDATE orders SET region = 'eu-”
 - “' WHERE shard =”
 - “Keep the button where it is and show how far the download is. Merchants with fewer than 1,000 payouts should not notice a change. The month report is made at night and is not part of this.”
+- “Removed by you”
 - “Tell Iris”
 - “You told Iris what to try”
 - “Started again”

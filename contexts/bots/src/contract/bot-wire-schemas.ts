@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { MAX_MESSAGE_ATTACHMENTS } from "./attachments.ts";
 import { botSummarySchema, type BotSummary } from "./bot-summary-schemas.ts";
 import {
   activeBotTurnSchema,
@@ -212,15 +213,55 @@ export interface SendBotMessageRequest {
   readonly operationId: string;
   /** Optional untrusted external source label (e.g., `"github:issue"`, `"webhook:sentry"`): wraps text in randomized nonce fence and marks turn tainted. */
   readonly untrustedSource?: string | undefined;
+  /** Staged with `putBotAttachment` for this conversation, in the order of the message. */
+  readonly attachmentIds?: readonly string[] | undefined;
 }
 
-export const sendBotMessageRequestSchema: z.ZodType<SendBotMessageRequest> = z.object({
-  conversationId: conversationIdSchema,
-  botId: botIdSchema,
-  text: z.string().trim().min(1).max(32_000),
-  operationId: z.string().min(1).max(128),
-  untrustedSource: z.string().trim().min(1).max(160).optional(),
-});
+/** What the owner writes in a conversation: words, Attachments that are staged for it, or both. */
+export type BotMessageInput = Pick<SendBotMessageRequest, "text" | "attachmentIds"> & {
+  /** For another try of a message that went without an answer. Without it, it is a new one. */
+  readonly operationId?: string | undefined;
+};
+
+export const sendBotMessageRequestSchema: z.ZodType<SendBotMessageRequest> = z
+  .object({
+    conversationId: conversationIdSchema,
+    botId: botIdSchema,
+    text: z.string().trim().max(32_000),
+    operationId: z.string().min(1).max(128),
+    untrustedSource: z.string().trim().min(1).max(160).optional(),
+    attachmentIds: z.array(z.string().min(1).max(64)).max(MAX_MESSAGE_ATTACHMENTS).optional(),
+  })
+  .refine(({ text, attachmentIds }) => text.length > 0 || (attachmentIds?.length ?? 0) > 0);
+
+export interface PutBotAttachmentRequest {
+  readonly botId: string;
+  readonly conversationId: string;
+  /** Made up once for each Attachment. A repeat stores nothing new. */
+  readonly operationId: string;
+  /** Can be empty, as for a pasted picture. */
+  readonly name: string;
+  readonly data: Uint8Array;
+}
+
+export interface ReadBotAttachmentRequest {
+  readonly botId: string;
+  readonly conversationId: string;
+  readonly attachmentId: string;
+  /** Only an image has a preview. */
+  readonly form: "preview" | "original";
+}
+
+export interface RemoveBotAttachmentRequest {
+  readonly botId: string;
+  readonly conversationId: string;
+  readonly attachmentId: string;
+}
+
+export interface BotAttachmentData {
+  readonly data: Uint8Array;
+  readonly mediaType: string;
+}
 
 export interface SendBotMessageResponse {
   readonly conversationId: string;

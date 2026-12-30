@@ -37,6 +37,7 @@ export {
   SidebarTrigger,
   useSidebar,
 } from "./sidebar.tsx";
+export { LoadingMark } from "./loading-mark.tsx";
 export { Skeleton } from "./skeleton.tsx";
 export { InitialTile } from "./initial-tile.tsx";
 export type { InitialTileProps } from "./initial-tile.tsx";

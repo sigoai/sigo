@@ -5,7 +5,7 @@ use super::{
     ModelNotReady, MutexExt, ProviderFailure, ProviderStreamEvent, ResolvedBrainTarget,
     ResolvedModelTarget, StartupRecoveryReport, StoreError, StreamEventEnvelope, TurnEngine, Value,
     WAKE_TURN_KIND, bot_document_to_json, bot_item_to_json, bot_summary_to_json, clip_str, codes,
-    compute_cli_cursor_prefix_hash, model_readiness_to_json,
+    compute_cli_cursor_prefix_hash, model_readiness_to_json, request_images,
 };
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::id::{BotId, ConversationId, ConversationItemId, TurnId};
@@ -73,7 +73,7 @@ impl TurnEngine {
             );
         }
         for card in &started.cards {
-            self.emit_card_updated(card, &started.bot);
+            self.core.emit_card_updated(card, &started.bot);
         }
         if !started.cards.is_empty() {
             self.emit_bots_updated().await;
@@ -460,12 +460,14 @@ impl TurnEngine {
                 executable_path,
                 model_id,
                 effort,
+                sees_images,
             } => ResolvedBrainTarget::SubscriptionCli {
                 adapter,
                 cli_kind,
                 executable_path,
                 model_id,
                 effort,
+                sees_images,
             },
             ResolvedModelTarget::HttpApi {
                 credential_id,
@@ -474,6 +476,7 @@ impl TurnEngine {
                 base_url,
                 api_key,
                 model_id,
+                sees_images,
             } => ResolvedBrainTarget::HttpApi {
                 credential_id,
                 provider,
@@ -481,6 +484,7 @@ impl TurnEngine {
                 base_url,
                 api_key,
                 model_id,
+                sees_images,
             },
         })
     }
@@ -569,10 +573,12 @@ impl TurnEngine {
                 return;
             };
             if let Some(FinishedCliSession {
+                target,
                 adapter,
                 model_id,
                 cli_session_id,
                 compaction_epoch,
+                pictures,
             }) = cli_session
                 && let Ok(Some(kind)) = self
                     .core
@@ -580,12 +586,14 @@ impl TurnEngine {
                     .conversation_kind(bot_id, &conversation_id)
                     .await
                 && let Some(last) = items.last()
-                && let Ok((post_system_prompt, post_history, post_epoch)) = self
+                && let Ok((post_system_prompt, mut post_history, post_epoch)) = self
                     .build_completed_history_prompt(bot_id, &last.conversation_id, kind, last.seq)
                     .await
                 && post_epoch == compaction_epoch
                 && !post_history.is_empty()
             {
+                request_images::choose(&self.core.attachments, bot_id, target, &mut post_history)
+                    .await;
                 let prefix_hash = compute_cli_cursor_prefix_hash(
                     adapter,
                     model_id,
@@ -595,16 +603,20 @@ impl TurnEngine {
                 let _ = self
                     .core
                     .turn_store
-                    .upsert_cli_cursor(CliCursorRecord {
-                        conversation_id: conversation_id.clone(),
-                        bot_id: bot_id.to_owned(),
-                        adapter: adapter.to_owned(),
-                        compaction_epoch: post_epoch,
-                        cli_session_id,
-                        synced_message_count: u32::try_from(post_history.len()).unwrap_or(u32::MAX),
-                        prefix_hash,
-                        updated_at: finished_at,
-                    })
+                    .upsert_cli_cursor(
+                        CliCursorRecord {
+                            conversation_id: conversation_id.clone(),
+                            bot_id: bot_id.to_owned(),
+                            adapter: adapter.to_owned(),
+                            compaction_epoch: post_epoch,
+                            cli_session_id,
+                            synced_message_count: u32::try_from(post_history.len())
+                                .unwrap_or(u32::MAX),
+                            prefix_hash,
+                            updated_at: finished_at,
+                        },
+                        pictures,
+                    )
                     .await;
             }
 

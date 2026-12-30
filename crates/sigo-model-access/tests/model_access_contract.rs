@@ -194,6 +194,7 @@ impl Fixture {
             EnvironmentId::try_from("env-contract".to_owned()).unwrap(),
             dir.clone(),
             TaskTracker::new(),
+            |adapter, version| adapter == "claude-agent-sdk" && version == Some([2, 1, 358]),
         )
         .with_clock(Arc::<FakeClock>::clone(&clock));
         let stats = Arc::new(ActivityStats::new());
@@ -468,6 +469,7 @@ fn exported_credentials_redact_secrets_and_errors_project_to_domain_error() {
         base_url: "http://127.0.0.1".to_owned(),
         api_key: sentinel.to_owned().into(),
         model_id: "m".parse().unwrap(),
+        sees_images: false,
     };
     let rendered = format!("{target:?} {target:#?}");
     assert!(!rendered.contains(sentinel), "{rendered}");

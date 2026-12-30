@@ -45,7 +45,7 @@ pub(crate) fn temp_dir(prefix: &str) -> PathBuf {
 
 /// Lists direct child PIDs of `parent_pid` whose command line includes `--internal-runtime`.
 #[cfg(unix)]
-fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
+pub(crate) fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
     let out = Command::new("ps")
         .args(["-o", "pid=,ppid=,command=", "-ax"])
         .output()
@@ -73,7 +73,7 @@ fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
 
 pub(crate) struct SpawnedDaemon {
     child: Child,
-    pid: u32,
+    pub(crate) pid: u32,
 }
 
 impl SpawnedDaemon {

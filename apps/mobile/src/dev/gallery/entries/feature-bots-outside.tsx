@@ -6,9 +6,10 @@ import { BotOutsideConversation } from "../../../bots/bot-outside-conversation.t
 import { BotOutsideList } from "../../../bots/bot-outside-list.tsx";
 import { FIXED_NOW, noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
+import { EXPORT_FILE, EXPORT_PICTURE, GalleryAttachments } from "./feature-bots-attachments.tsx";
 
 const minute = 60_000;
-const bot = { name: "Iris", avatar: { seed: 1, tone: 1 } } as const;
+const bot = { id: "iris", name: "Iris", avatar: { seed: 1, tone: 1 } } as const;
 const conversations: readonly OutsideConversation[] = [
   {
     title: "The payout export times out",
@@ -119,6 +120,23 @@ const transcript: OutsideTranscript = {
   ],
 };
 
+/** An image and a file came with two of the messages. */
+const withAttachments: OutsideTranscript = {
+  ...transcript,
+  items: transcript.items.map((row) => {
+    if (row.id === "q") return { ...row, attachments: [EXPORT_PICTURE] };
+    if (row.id === "q2")
+      return {
+        ...row,
+        text: "Iris, is November in here complete?",
+        attachments: [EXPORT_FILE],
+      };
+    return row.id === "a2" && row.kind === "assistant_message"
+      ? { ...row, parts: [{ kind: "text", id: "all", text: "Yes, all 1,204 payouts are there." }] }
+      : row;
+  }),
+};
+
 export const outsideGalleryEntries: readonly GalleryEntry[] = [
   {
     component: "BotOwnerMessage",
@@ -127,6 +145,7 @@ export const outsideGalleryEntries: readonly GalleryEntry[] = [
         label: "state=viaTelegram",
         render: () => (
           <BotOwnerMessage
+            botName="Iris"
             item={{
               id: "owner",
               kind: "user_message",
@@ -160,43 +179,47 @@ export const outsideGalleryEntries: readonly GalleryEntry[] = [
   },
   {
     component: "BotOutsideConversation",
-    states: ["idle", "working", "offline", "ended"].map((state) => ({
+    states: ["idle", "working", "offline", "ended", "pictures"].map((state) => ({
       label: `state=${state}`,
       render: () => (
-        <View className="h-[640px]">
-          <BotOutsideConversation
-            animateActivity={false}
-            bot={bot}
-            outside={{ ...outside, ended: state === "ended" }}
-            transcript={
-              state === "working"
-                ? {
-                    ...transcript,
-                    items: transcript.items.slice(0, 3),
-                    activeTurn: {
-                      conversationId: outside.id,
-                      turnId: "t2",
-                      startedAt: FIXED_NOW - 12000,
-                      parts: [
-                        {
-                          kind: "status",
-                          id: "status",
-                          status: "tool",
-                          toolName: "Reading how the month report is made",
-                        },
-                      ],
-                    },
-                  }
-                : transcript
-            }
-            now={FIXED_NOW}
-            offline={state === "offline"}
-            onStop={noop}
-            stopping={false}
-            notStopped={false}
-            onFresh={noop}
-          />
-        </View>
+        <GalleryAttachments>
+          <View className="h-[640px]">
+            <BotOutsideConversation
+              animateActivity={false}
+              bot={bot}
+              outside={{ ...outside, ended: state === "ended" }}
+              transcript={
+                state === "working"
+                  ? {
+                      ...transcript,
+                      items: transcript.items.slice(0, 3),
+                      activeTurn: {
+                        conversationId: outside.id,
+                        turnId: "t2",
+                        startedAt: FIXED_NOW - 12000,
+                        parts: [
+                          {
+                            kind: "status",
+                            id: "status",
+                            status: "tool",
+                            toolName: "Reading how the month report is made",
+                          },
+                        ],
+                      },
+                    }
+                  : state === "pictures"
+                    ? withAttachments
+                    : transcript
+              }
+              now={FIXED_NOW}
+              offline={state === "offline"}
+              onStop={noop}
+              stopping={false}
+              notStopped={false}
+              onFresh={noop}
+            />
+          </View>
+        </GalleryAttachments>
       ),
     })),
   },

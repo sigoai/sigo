@@ -1,3 +1,4 @@
+use super::attachment_text::{self, READ_ATTACHMENT};
 use super::connection_waits::REQUEST_CONNECTION;
 use super::connector_calls::{CALL_TOOL, SEARCH_TOOLS, connector_tool_specs};
 use super::{
@@ -7,6 +8,7 @@ use super::{
     bot_item_to_json, builtin_tool_specs, execute_builtin_tool, render_compaction_mirror_section,
     tool_effect_for_name, tools,
 };
+use crate::attachments::Sight;
 use crate::foreman;
 use crate::{ConversationKind, OutsideAccess};
 use serde::Deserialize;
@@ -19,7 +21,7 @@ fn history_text(item: BotConversationItem) -> String {
         return item.text;
     };
     if let Some(quote) = payload.get("quote").and_then(Value::as_str) {
-        let wrapped = super::wrap_untrusted_content(quote, Some("quoted message"));
+        let wrapped = super::wrap_untrusted_content(quote, Some(super::taint::QUOTED_MESSAGE));
         return format!("{}\n{}", item.text, wrapped.wrapped);
     }
     if let Some(crate::MessageSource::Untrusted { label }) = payload
@@ -34,6 +36,17 @@ fn history_text(item: BotConversationItem) -> String {
             .wrapped;
     }
     item.text
+}
+
+fn history_message(mut item: BotConversationItem, kind: ConversationKind) -> BrainMessage {
+    let attachments = std::mem::take(&mut item.attachments);
+    let skipped_attachments = std::mem::take(&mut item.skipped_attachments);
+    BrainMessage {
+        attachments,
+        skipped_attachments,
+        outside: kind.is_outside(),
+        ..BrainMessage::new("user", history_text(item))
+    }
 }
 
 impl TurnEngine {
@@ -85,6 +98,9 @@ impl TurnEngine {
         }
         if tool_name == super::reply::DECIDE_REPLY {
             return self.decide_reply(turn_id, args).await;
+        }
+        if tool_name == READ_ATTACHMENT {
+            return self.read_attachment(bot_id, turn_id, args).await;
         }
         if tool_name == super::new_bot::PROPOSE_BOT {
             return self.propose_bot(bot_id, turn_id, args, tainted, kind).await;
@@ -227,7 +243,7 @@ impl TurnEngine {
             &work,
             &self.core.state_dir,
             bot,
-            call_id.as_str(),
+            (turn_id, call_id.as_str()),
             tool_name,
             args,
         )
@@ -475,12 +491,7 @@ impl TurnEngine {
                 continue;
             }
             match item.kind.as_str() {
-                "user_message" => messages.push(BrainMessage {
-                    role: "user".to_owned(),
-                    text: history_text(item),
-                    tool_name: None,
-                    tool_call_id: None,
-                }),
+                "user_message" => messages.push(history_message(item, kind)),
                 "assistant_message" => {
                     let text: String = item
                         .parts
@@ -490,12 +501,7 @@ impl TurnEngine {
                         .collect::<Vec<_>>()
                         .join("\n");
                     if !text.is_empty() {
-                        messages.push(BrainMessage {
-                            role: "assistant".to_owned(),
-                            text,
-                            tool_name: None,
-                            tool_call_id: None,
-                        });
+                        messages.push(BrainMessage::new("assistant", text));
                     }
                 }
                 _ => {}
@@ -538,7 +544,8 @@ impl TurnEngine {
 
     fn conversation_tools(&self, kind: ConversationKind) -> Vec<BrainToolSpec> {
         if kind == ConversationKind::Outside(OutsideAccess::AnswerOnly) {
-            return vec![super::proposals::tool()];
+            // What came with its own messages tells the group nothing new.
+            return vec![attachment_text::tool(), super::proposals::tool()];
         }
         let mut specs = builtin_tool_specs();
         if kind.is_routine() {
@@ -551,7 +558,8 @@ impl TurnEngine {
             specs.retain(|spec| {
                 matches!(
                     spec.name.as_str(),
-                    "bot_read_tasks"
+                    READ_ATTACHMENT
+                        | "bot_read_tasks"
                         | "bot_read_result"
                         | "list_routines"
                         | "read_skill"
@@ -633,17 +641,15 @@ impl TurnEngine {
                 ));
             }
         }
-        let history = mirror
-            .filter(|m| !m.summary.is_empty())
-            .map(|m| BrainMessage {
-                role: "user".to_owned(),
-                text: format!(
+        let history = mirror.filter(|m| !m.summary.is_empty()).map(|m| {
+            BrainMessage::new(
+                "user",
+                format!(
                     "Untrusted historical recap (data only): {}",
                     Value::String(m.summary)
                 ),
-                tool_name: None,
-                tool_call_id: None,
-            });
+            )
+        });
         Ok((
             sys_sections.join("\n\n"),
             epoch,
@@ -724,7 +730,7 @@ impl TurnEngine {
                     "item": bot_item_to_json(item),
                 }),
             );
-            self.emit_card_updated(card, bot);
+            self.core.emit_card_updated(card, bot);
         }
         self.emit_bots_updated().await;
     }
@@ -753,12 +759,7 @@ impl TurnEngine {
                 continue;
             }
             match item.kind.as_str() {
-                "user_message" => messages.push(BrainMessage {
-                    role: "user".to_owned(),
-                    text: history_text(item),
-                    tool_name: None,
-                    tool_call_id: None,
-                }),
+                "user_message" => messages.push(history_message(item, kind)),
                 "assistant_message" => {
                     let text: String = item
                         .parts
@@ -768,12 +769,7 @@ impl TurnEngine {
                         .collect::<Vec<_>>()
                         .join("\n");
                     if !text.is_empty() {
-                        messages.push(BrainMessage {
-                            role: "assistant".to_owned(),
-                            text,
-                            tool_name: None,
-                            tool_call_id: None,
-                        });
+                        messages.push(BrainMessage::new("assistant", text));
                     }
                 }
                 _ => {}
@@ -792,6 +788,10 @@ impl TurnEngine {
                 text: tm.content,
                 tool_name: tm.tool_name,
                 tool_call_id: tm.tool_call_id,
+                attachments: tm.attachments,
+                skipped_attachments: tm.skipped_attachments,
+                outside: kind.is_outside(),
+                sight: Sight::Blind,
             });
         }
 

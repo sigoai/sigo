@@ -39,12 +39,12 @@ body{margin:0}
   </sc-if>
 </main>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["idle","asked","working","stopped","notStopped","fresh","forgotten","ended","offline","loading","loadingLong","failed","confirm","starting","answering","unconfirmed"],"default":"idle"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["idle","asked","working","stopped","notStopped","fresh","forgotten","ended","offline","loading","loadingLong","failed","pictures","confirm","starting","answering","unconfirmed"],"default":"idle"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'ios', ios = platform === 'ios';
     const strong = ios ? 600 : 500, heavy = ios ? 700 : 400, tap = ios ? 50 : 48;
-    // idle to failed: as in OutsideConversation. confirm to unconfirmed: Start fresh was pressed. answering: somebody wrote meanwhile, and it goes on to confirm by itself; unconfirmed: the computer did not reply
+    // idle to pictures: as in OutsideConversation. confirm to unconfirmed: Start fresh was pressed. answering: somebody wrote meanwhile, and it goes on to confirm by itself; unconfirmed: the computer did not reply
     const state = this.props.state ?? 'idle';
     const asks = ['confirm', 'starting', 'answering', 'unconfirmed'].includes(state), wrong = state === 'unconfirmed', waits = state === 'answering' || state === 'starting';
     const big = 'width: 100%; min-height: ' + tap + 'px; flex: none; margin-top: 24px; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-weight: ' + strong + ';';

@@ -11,6 +11,7 @@ import {
   OutsideList,
 } from "../../features/bots/bot-outside-conversation.tsx";
 import { GalleryState } from "../gallery-frame.tsx";
+import { GALLERY_REACH } from "./bot-attachments-fixtures.ts";
 import { conversations, outside, transcript } from "./bot-outside-fixtures.ts";
 import { BotPanelFrame } from "./bot-panel-frame.tsx";
 
@@ -47,9 +48,9 @@ export function OutsideGallery({ bot }: { readonly bot: BotSummary }) {
           </BotHomeCardBar>
           <OutsideConversationView
             bot={bot}
+            reach={GALLERY_REACH}
             outside={outside}
             transcript={transcript}
-            offline={false}
             stopping={false}
             notStopped={false}
             onStop={noop}

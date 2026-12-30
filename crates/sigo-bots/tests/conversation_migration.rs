@@ -301,6 +301,51 @@ async fn owner_history_stays_separate_while_outside_decisions_reach_the_owner() 
     store.close().await;
 }
 
+#[tokio::test]
+async fn attachments_leave_the_stored_messages_as_they_were() {
+    let mut sample = Sample::new();
+    let plan = SchemaPlan {
+        namespace: "bots",
+        migrations: &schema_plan().migrations[..35],
+    };
+    rehearse_and_apply(&sample.path, &mut sample.db, &plan).unwrap();
+    sample
+        .db
+        .execute_batch(
+            "INSERT INTO bot_turn_messages (id, bot_id, conversation_id, turn_id, seq, role, content,
+                 tainted, created_at)
+             VALUES ('kept-message', 'aa', 'aa', 't1', 90, 'user', 'My own words', 1, 7)",
+        )
+        .unwrap();
+    let stored = |db: &Connection| {
+        [
+            "SELECT id, turn_id, seq, role, content, tainted, created_at FROM bot_turn_messages ORDER BY id",
+            "SELECT id, conversation_id, seq, kind, turn_id, payload_json FROM bot_conversation_items ORDER BY id",
+            "SELECT id, conversation_id, status, prompt_text, updated_at FROM bot_turns ORDER BY id",
+        ]
+        .map(|query| rows(db, query))
+    };
+    let before = stored(&sample.db);
+    rehearse_bots(&sample.path).unwrap();
+    assert_eq!(stored(&sample.db), before);
+
+    let store = BotStore::open_path(sample.path.clone()).await.unwrap();
+    let items = store.list_items(&"aa".parse().unwrap()).await.unwrap();
+    assert_ne!(items.len(), 0);
+    assert!(items.iter().all(|item| item.attachments.is_empty()));
+    let messages = TurnStore::new(store.sqlite().clone())
+        .list_turn_messages(&"aa".parse().unwrap(), &"t1".parse().unwrap())
+        .await
+        .unwrap();
+    let kept = messages.last().unwrap();
+    assert_eq!(kept.content, "My own words");
+    assert_eq!(
+        (kept.attachments.len(), kept.skipped_attachments.len()),
+        (0, 0)
+    );
+    store.close().await;
+}
+
 #[test]
 fn scope_upgrade_preserves_outside_history_and_rejects_drift() {
     let mut sample = Sample::new();

@@ -375,6 +375,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
                     config.environment_id.clone(),
                     config.state_dir.clone(),
                     lifecycle.tracker.clone(),
+                    sigo_bots::cli_sees_images,
                 ),
                 sqlite.clone(),
                 Arc::new(BotStoreExistsPort::new(bots_store.clone())),
@@ -438,6 +439,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         })
         .await?;
 
+    let opened_chat_apps = Arc::new(std::sync::OnceLock::new());
     let bots_services = bots_store
         .try_map(async |store| {
             let mut bots_config = BotsConfig::new(
@@ -452,6 +454,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
                 Arc::<HostClient>::clone(&host),
             )
             .with_migration_blocked(migration_blocked)
+            .with_cli_session_folders(sigo_bots::CliSessionFolders::of_user())
             .with_attempt_terminals(Arc::new(DaemonAttemptTerminals {
                 state_dir: config.state_dir.clone(),
                 tracker: lifecycle.tracker.clone(),
@@ -459,17 +462,15 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
             }));
             bots_config.workspace_work = Some(Arc::<HostClient>::clone(&host));
             if database.chat_apps.ready().is_some() {
-                bots_config.migration = Some(Arc::new(chat_apps::Migration(
-                    lifecycle.accounts_changed.clone(),
-                )));
+                bots_config.migration = Some(chat_apps::migration(&lifecycle, &opened_chat_apps));
             }
             if let Some(state) = model_access_state.ready() {
                 bots_config = bots_config
                     .with_model_access(Arc::new(ModelAccessAdapter::new(Arc::clone(state))));
             }
             #[cfg(test)]
-            if let Some(model) = &lifecycle.model {
-                bots_config = bots_config.with_model_access(Arc::clone(model));
+            {
+                bots_config = chat_tests::in_a_test(bots_config, lifecycle.model.as_ref());
             }
             if let Some(state) = skills_state.ready() {
                 bots_config =
@@ -528,6 +529,9 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         })
         .await
         .map_err(|err| RuntimeHostError::Io(std::io::Error::other(err)))?;
+    if let Some(chat_apps) = chat_apps.ready() {
+        let _ = opened_chat_apps.set(chat_apps.downgrade());
+    }
     let router = rpc::router(
         &bots_services,
         &routines_state,

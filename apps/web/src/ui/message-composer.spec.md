@@ -12,7 +12,7 @@ The one card at the bottom of a Bot conversation: what waits on top, and the mes
 - `top`: what waits, above a hairline. It scrolls by itself when it is longer than the page has room for, with the app's one thin scrollbar.
 - `about`: one line that says what the words are for when that is not above, such as `Changes to Fix Safari pay click`, with a cross.
 - Field row: `align-items: flex-end`, gap 4, padding 8.
-- Leading `+` (shown when `actions` or `onAttach` is passed): 28px ghost circle (`radius-capsule`, no fill, `fg-muted` 16px icon, 2px vertical margin), `fill-hover` on hover and while its menu is open.
+- Leading `+` (shown when `actions` or `images` is passed; `images` adds `Add image…` and `Add file…` first): 28px ghost circle (`radius-capsule`, no fill, `fg-muted` 16px icon, 2px vertical margin), `fill-hover` on hover and while its menu is open.
 - Textarea: in a label padded 4; starts at one line, 15 / 24 (`body-xl`), grows up to eight lines, `fg-subtle` placeholder.
 - Send button: 32px solid circle, `fill-primary` fill, `fg-on-primary` upward arrow; `fill-faint` with an `fg-subtle` arrow while `sendDisabled`. While the Bot works (`onStop`) and the draft is blank, the slot is Stop: the same circle with a filled square, a spinner while `stopping`.
 
@@ -30,12 +30,12 @@ When disabled, textarea and all buttons disable at 50% opacity. Clicking Send or
 
 ## Props mapping
 
-| Board            | Code           | Notes                                                                        |
-| ---------------- | -------------- | ---------------------------------------------------------------------------- |
-| Placeholder copy | `placeholder`  | Supplied by caller (e.g. `Message Iris`)                                     |
-| `+` menu         | `actions`      | Menu items; `onAttach` instead for a direct attach action; neither hides `+` |
-| Send button      | `onSend`       | Receives trimmed draft text                                                  |
-| `sendDisabled`   | `sendDisabled` | The model is not ready: the draft stays editable, Send does not send         |
+| Board            | Code           | Notes                                                                |
+| ---------------- | -------------- | -------------------------------------------------------------------- |
+| Placeholder copy | `placeholder`  | Supplied by caller (e.g. `Message Iris`)                             |
+| `+` menu         | `actions`      | Menu items, under those of `images`; neither hides `+`               |
+| Send button      | `onSend`       | Receives trimmed draft text                                          |
+| `sendDisabled`   | `sendDisabled` | The model is not ready: the draft stays editable, Send does not send |
 
 Code also accepts `name` (who reads the message: it names the field and Stop), controlled `value` / `onValueChange`, and `onStop` / `stopping`.
 

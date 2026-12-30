@@ -330,6 +330,14 @@ impl sigo_routines::RoutineTurnPort for RoutineStarter {
         sigo_host_state::set_routine_recovery(&self.state_dir, true)
     }
 
+    fn conversations_removed(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            if let Some(bots) = self.bots.upgrade() {
+                bots.forget_deleted_conversations().await;
+            }
+        })
+    }
+
     fn start(&self, turn: sigo_routines::RoutineTurn) -> BoxFuture<'_, Result<(), DomainError>> {
         Box::pin(async move {
             let bots = self.bots.upgrade().ok_or_else(|| {

@@ -116,12 +116,13 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"agent":{"editor":"enum","options":["claude","codex","agy"],"default":"claude"},"state":{"editor":"enum","options":["idle","typing","working","queue","notSent","image","imageWaiting","plus","mention","mentionBot","command","commandMore","commandFilter","commandLoading","commandNone","commandFailed","skill","skillFilter","model","effort","permissions","settingFailed","limits","limitNear"],"default":"idle"},"bare":{"editor":null},"who":{"editor":null},"placeholder":{"editor":null},"off":{"editor":null},"text":{"editor":null},"part":{"editor":null},"ticked":{"editor":null},"textSize":{"editor":null},"limit":{"editor":null},"$preview":{"width":640,"height":380}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"agent":{"editor":"enum","options":["claude","codex","agy"],"default":"claude"},"state":{"editor":"enum","options":["idle","typing","working","queue","notSent","image","imageWaiting","plus","mention","mentionBot","plusBot","command","commandMore","commandFilter","commandLoading","commandNone","commandFailed","skill","skillFilter","model","effort","permissions","settingFailed","limits","limitNear"],"default":"idle"},"bare":{"editor":null},"who":{"editor":null},"placeholder":{"editor":null},"off":{"editor":null},"text":{"editor":null},"part":{"editor":null},"ticked":{"editor":null},"attached":{"editor":null},"textSize":{"editor":null},"limit":{"editor":null},"$preview":{"width":640,"height":380}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     // typing: a message of several lines. working: the agent works, Stop takes the place of Send. queue: a message written meanwhile; it waits its turn. notSent: it stays in the field, and Send is how to try again (rule A14).
     // mentionBot: in the field of a Bot, @ names another Bot or a Task (decision 0225). plus, mention: menus for what goes into the message. model, effort, permissions: the agent's own settings; model is drawn while the agent works. settingFailed: the agent kept what it had. limits: the ring with its card open; limitNear: 80% or more, so words stand beside the ring
+    // plusBot: + in the field of a Bot, where @ names a Bot or a Task, so a file is chosen as an image is (decision 0237)
     // command: `/` alone, the groups from the top. commandMore: the same list moved on to its end with the arrow keys. commandFilter: `/de`, one ranked list. commandLoading, commandNone, commandFailed: what stands there when there is no list.
     // skill, skillFilter: Codex's `$`, skills only, at the start or after a space; for the other agents `$` is plain text and no menu opens
     const state = this.props.state ?? 'idle';
@@ -130,6 +131,8 @@ class Component extends DCLogic {
     const bare = !!this.props.bare, off = this.props.off === true || this.props.off === 'true';
     // part: in a chat the field is the last row of the card at the bottom (board ChatThread) and the settings stand under that card, so the two are mounted apart. ticked: how many options of a question are ticked; Send sends them, and says so
     const part = this.props.part ?? '', ticked = Number(this.props.ticked ?? 0);
+    // attached: images or files stand above the field (board BotAttachments), so there is something to send without a word
+    const attached = this.props.attached === true || this.props.attached === 'true';
     const agentName = this.props.who ?? { codex: 'Codex', agy: 'Antigravity', claude: 'Claude Code' }[who];
     const size = Number(this.props.textSize ?? 14) + 1, line = Math.round(size * 1.6);
     const working = state === 'working' || state === 'queue' || state === 'model';
@@ -145,6 +148,7 @@ class Component extends DCLogic {
     const pick = (width, chosen, list) => list.map(([name, note]) => item(name, note, { width, check: name === chosen, on: name === chosen }));
     const menus = {
       plus: () => make('Add to the message', 224, 0, [item('Add image…', '', { on: true, icon: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 16l5-5 5 5 3-3 5 5' }), item('Add file', '@', { icon: fileIcon })], { role: 'menu' }),
+      plusBot: () => make('Add to the message', 224, 0, [item('Add image…', '', { on: true, icon: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 16l5-5 5 5 3-3 5 5' }), item('Add file…', '', { icon: fileIcon })], { role: 'menu' }),
       mention: () => make('Files matching keymap', 420, 0, [file('keymap.ts', 'packages/keymap/src', true), file('keymap.test.ts', 'packages/keymap/src'), file('keymap-settings.tsx', 'apps/desktop/src/settings'), file('keymap.md', 'docs')]),
       // Bots first, because asking one is what @ is for here; then the Tasks of this Bot, the ones that go on first. A Bot says what it does, or why it cannot answer now
       mentionBot: () => make('Bots and Tasks', 420, 0, [item('PR acceptance', 'Tries pull requests before you see them', { on: true, who: 'acceptance' }), item('Sentry on-call', 'Mac mini is offline', { who: 'sentry', quiet: true }), item('Make the checkout page open faster', 'Claude Code', { who: 'claude', apart: true }), item('Let two coupons work together', 'Codex', { who: 'codex' })]),
@@ -227,10 +231,10 @@ class Component extends DCLogic {
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', agentName,
       placeholder: this.props.placeholder ?? 'Message ' + agentName,
-      menu: menus[state] ? menus[state]() : null, picker: pickers[state] ? pickers[state]() : null, plusOpen: String(state === 'plus'),
+      menu: menus[state] ? menus[state]() : null, picker: pickers[state] ? pickers[state]() : null, plusOpen: String(state.startsWith('plus')),
       empty: !written, parts: written, settings, note, hasField: part !== 'row', hasRow: part !== 'field' && (settings.length > 0 || !!note),
       images: withImages ? [['Picture 1', true], ['Picture 2', false]].map(([label, busy]) => ({ label, busy, style: 'display: block; border-radius: var(--radius-row); background: var(--surface-ground);' + (busy ? ' opacity: .4;' : '') })) : null,
-      canStop: working, canSend: !working || !!written, sendOff: String(!written && !ticked || off), sendText: ticked ? 'Send ' + ticked : '', sendLabel: ticked ? 'Send ' + ticked + ' answers' : 'Send',
+      canStop: working, canSend: !working || !!written, sendOff: String(!written && !ticked && !attached || off), sendText: ticked ? 'Send ' + ticked : '', sendLabel: ticked ? 'Send ' + ticked + ' answers' : 'Send',
       // Mounted in a conversation the ring is closed; limit names another reading than the usual one
       limits: this.props.who ? null : { reading: this.props.limit ?? (state === 'limitNear' ? 'near' : agy ? 'groups' : 'normal'), closed: String(state !== 'limits') },
       s: {
@@ -239,8 +243,8 @@ class Component extends DCLogic {
         area: 'flex: 1; height: ' + line + 'px; padding: 0; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: ' + size + 'px; line-height: ' + line + 'px;',
         text: 'flex: 1; min-width: 0; padding: 4px; font-size: ' + size + 'px; line-height: ' + line + 'px; overflow-wrap: anywhere;',
         caret: 'display: inline-block; width: 1.5px; height: 18px; margin-left: 1px; vertical-align: -4px; background: var(--accent);',
-        plus: 'width: 30px; height: 30px; margin: 1px 0; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: ' + (state === 'plus' ? 'var(--fill-regular); color: var(--fg)' : 'transparent; color: var(--fg-muted)') + ';',
-        send: (ticked ? 'height: 32px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-weight: 500; font-variant-numeric: tabular-nums;' : round) + ((written || ticked) && !off ? ' background: var(--fill-primary); color: var(--fg-on-primary);' : ' background: var(--fill-regular); color: var(--fg-muted);'),
+        plus: 'width: 30px; height: 30px; margin: 1px 0; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: ' + (state.startsWith('plus') ? 'var(--fill-regular); color: var(--fg)' : 'transparent; color: var(--fg-muted)') + ';',
+        send: (ticked ? 'height: 32px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-weight: 500; font-variant-numeric: tabular-nums;' : round) + ((written || ticked || attached) && !off ? ' background: var(--fill-primary); color: var(--fg-on-primary);' : ' background: var(--fill-regular); color: var(--fg-muted);'),
         stop: round + ' background: var(--fill-regular); color: var(--fg);',
         spin: 'color: var(--fg); font-family: var(--font-mono); font-size: 15px; line-height: 16px;',
         note: 'flex: 1; min-width: 0; padding: 0 6px; text-align: ' + (settings.length ? 'right' : 'left') + '; font-size: 12px; line-height: 16px; color: ' + (state === 'notSent' ? 'var(--danger)' : 'var(--fg-subtle)') + ';',

@@ -2,11 +2,12 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sigo_tasks::{TaskDescription, TaskTitle};
-use sigo_types::id::{BotId, TurnId};
+use sigo_types::id::{AttachmentId, BotId, TurnId};
 
 use super::{
     TurnEngine, provider::BrainToolSpec, store::ToolExecutionResult, tools::ExecutedToolOutcome,
 };
+use crate::attachments::NotNamed;
 use crate::{ConversationKind, QuestionAccess};
 
 pub(super) const PROPOSE_TASK: &str = "bot_propose_task";
@@ -21,7 +22,8 @@ pub(super) fn tool() -> BrainToolSpec {
                 "messageSeq":{"type":"integer","minimum":1,"description":"The number from the Message heading of the request."},
                 "title":{"type":"string","minLength":1,"maxLength":200},
                 "description":{"type":"string","minLength":1},
-                "checklist":{"type":"array","minItems":1,"items":{"type":"string","minLength":1}}
+                "checklist":{"type":"array","minItems":1,"items":{"type":"string","minLength":1}},
+                "attachments":crate::foreman::attachments()
             },
             "required":["messageSeq","title","description","checklist"]
         }),
@@ -44,6 +46,8 @@ struct Draft {
     title: String,
     description: String,
     checklist: Vec<String>,
+    #[serde(default)]
+    attachments: Vec<AttachmentId>,
 }
 
 impl Draft {
@@ -58,6 +62,7 @@ impl Draft {
                 .into_iter()
                 .map(|item| item.trim().to_owned())
                 .collect(),
+            attachments: draft.attachments,
         };
         let description =
             TaskDescription::with_checklist(&draft.description, &draft.checklist).ok()?;
@@ -105,16 +110,20 @@ impl TurnEngine {
             "answerableOn":QuestionAccess::TrustedDevice, "allowFreeText":false,
             "options":[{"key":"start","label":"Start"},{"key":"decline","label":"Don't start"}]
         });
-        let Ok(opened) = self
-            .core
-            .turn_store
-            .open_proposal(bot, turn, draft.message_seq, payload, self.core.now_ms())
+        let (seq, now) = (draft.message_seq, self.core.now_ms());
+        let store = &self.core.turn_store;
+        let opened = match store
+            .open_proposal(bot, turn, seq, payload, draft.attachments, now)
             .await
-        else {
-            return result(
-                "Sigo could not ask the owner. Check the request message number and try again.",
-                true,
-            );
+        {
+            Ok(opened) => opened,
+            Err(NotNamed::Store(_)) => {
+                return result(
+                    "Sigo could not ask the owner. Check the request message number and try again.",
+                    true,
+                );
+            }
+            Err(refused) => return result(&refused.to_string(), true),
         };
         if opened.created {
             if let Ok(work) = &self.ports.local_tasks {

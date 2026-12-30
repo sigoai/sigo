@@ -13,9 +13,7 @@ import { botComputerName } from "@sigo/model-access/headless";
 import { useRef, useState } from "react";
 import { Text, View, type TextInputInstance } from "react-native";
 
-import { mergeDictatedDraft, useVoiceDictation } from "../dictation/voice-dictation.ts";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
-import { useBotDraft } from "../terminal-drafts.ts";
 import type { FlashListRef } from "../ui/infra/flash-list/FlashList.ts";
 import { AfterAnswer } from "../ui/patterns/chat-thread/ChatNextStep.tsx";
 import { BotChatComposer } from "./bot-chat-composer.tsx";
@@ -36,6 +34,7 @@ import { LivePreviewModal } from "./live-preview-sheet.tsx";
 import { LocalTaskChangesPage } from "./local-task-card.tsx";
 import { useBotChatHandlers } from "./use-bot-chat-handlers.ts";
 import { useBotConversation } from "./use-bot-conversation.ts";
+import { useBotField } from "./use-bot-field.ts";
 import { useBotHome } from "./use-bot-home.ts";
 import { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
 import { useDiscoveryRefreshOnForeground } from "./use-discovery-refresh.ts";
@@ -67,13 +66,11 @@ export function BotChatScreen({
   voiceBackend,
 }: BotChatScreenProps) {
   const home = useBotHome();
-  const [draft, setDraft] = useBotDraft({ serviceOrigin: service.origin, environmentId, botId });
-  /** The Task that the person went to, so what it asks comes first. */
+  const draftTarget = { serviceOrigin: service.origin, environmentId, botId };
   const [taskId, setTaskId] = useState<string>();
   const [changesTo, setChangesTo] = useState<LocalTaskCard>();
   const [changes, setChanges] = useState<ReviewChangesRef>();
   const [outsideId, setOutsideId] = useState(initialOutside);
-  /** Something was answered here, and no message went out after it. */
   const [answered, setAnswered] = useState(false);
   const input = useRef<TextInputInstance>(null);
   const list = useRef<FlashListRef<BotTimelineItem>>(null);
@@ -91,15 +88,16 @@ export function BotChatScreen({
     environmentName,
     now,
   });
-  const voice = useVoiceDictation({
-    backend: voiceBackend,
-    // Decision 0053: what was said is written into the field, and never sent by itself.
-    onTranscript: (transcript) => setDraft((current) => mergeDictatedDraft(current, transcript)),
+  const live = online && conv.readOnlySource !== "snapshot";
+  const { draft, setDraft, pictures, voice, forget } = useBotField({
+    bot: draftTarget,
+    conversation: conv,
+    computerName: environmentName,
+    live,
+    voiceBackend,
   });
-  const { problem, setProblem, answerCard, replyCard, send, stop } = useBotChatHandlers(
-    conv,
-    setDraft,
-  );
+  const handlers = useBotChatHandlers(conv, setDraft, pictures);
+  const { problem, setProblem, answerCard, replyCard, send, stop } = handlers;
   const say = (text: string | null) => setProblem(text === null ? null : { text });
   const livePreview = useLivePreview({ conversation: conv, setNotice: say });
 
@@ -115,7 +113,6 @@ export function BotChatScreen({
   const freshNotice = useFreshStartNotice(bot);
   const listed = bot ?? conv.listedBot;
   const name = listed?.name ?? botName;
-  const live = online && conv.readOnlySource !== "snapshot";
   const quotaExhausted =
     quotaExhaustedProp || Boolean(conv.quotaExhausted) || bot?.status === "quota_exhausted";
   let block: BotBlock | undefined;
@@ -159,7 +156,7 @@ export function BotChatScreen({
     view,
     setView,
     conv,
-    botId,
+    draftTarget,
     decision,
     home,
     live,
@@ -231,8 +228,10 @@ export function BotChatScreen({
           <BotChatTimeline
             scroll={{ list, timeline, scrollProps }}
             conversation={conv}
+            computerName={environmentName}
             items={botTimelineItems(state.items, cardsById, activeTurn?.turnId, routines.reports)}
             onOpenRoutine={routines.openReport}
+            onChangeModel={() => home.open({ page: "model" })}
             onOpenBot={onOpenBot}
             cardsById={cardsById}
             now={now}
@@ -272,7 +271,7 @@ export function BotChatScreen({
           top={
             bot && {
               bot,
-              target: conv.outsideTarget,
+              target: conv.target,
               proposal: lend.proposal,
               askProblem: problemOfAsk ? problem.text : undefined,
               busy: conv.answeringCardId !== null,
@@ -282,7 +281,6 @@ export function BotChatScreen({
               environmentName,
               queuedEvents: conv.queuedEvents ?? 0,
               resetTimeLabel,
-              // It applies once the Bot can run.
               modelReadiness: quotaExhausted ? undefined : state.modelReadiness,
               signingIn: codingPlanSignIn.pending,
               connectorCards,
@@ -312,6 +310,8 @@ export function BotChatScreen({
           inputRef={input}
           draft={draft}
           onDraftChange={setDraft}
+          pictures={pictures}
+          target={conv.target}
           changesTo={changesTo}
           onChangesTo={setChangesTo}
           onSend={(words) => {
@@ -345,7 +345,7 @@ export function BotChatScreen({
           documents={state.documents}
           outsideConversations={state.outsideConversations}
           onOpenRoutine={routines.openDetail}
-          outsideTarget={conv.outsideTarget}
+          outsideTarget={conv.target}
           onOpenOutside={(id) => home.leave(() => setOutsideId(id))}
           onTryAgain={conv.retry}
           modelReadiness={state.modelReadiness}
@@ -374,7 +374,7 @@ export function BotChatScreen({
           onTogglePause={() => conv.updateBotAction(bot.status === "paused" ? "resume" : "pause")}
           onDeleteBot={async () => {
             await conv.removeBot();
-            setDraft("");
+            forget();
             home.leave(onDeleted);
           }}
           onOpenTerminal={(reference, title) => home.leave(() => onOpenTerminal(reference, title))}
@@ -387,15 +387,16 @@ export function BotChatScreen({
         onClose={livePreview.close}
       />
       {connectorCards.sheet}
-      {bot && outsideId !== undefined && conv.outsideTarget && (
+      {bot && outsideId !== undefined && (
         <BotOutsidePage
           key={outsideId}
           bot={bot}
-          target={conv.outsideTarget}
+          target={conv.target}
           conversations={state.outsideConversations}
           saved={conv.savedOutside}
           id={outsideId}
           offline={!live}
+          computerName={environmentName}
           now={now}
           onBack={() => setOutsideId(undefined)}
         />

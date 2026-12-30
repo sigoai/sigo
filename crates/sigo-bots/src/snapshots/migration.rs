@@ -4,8 +4,9 @@ use sigo_types::id::{
     BotId, ConversationId, EnvironmentId, IdError, MigrationId, RoutineId, TaskId,
 };
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -21,11 +22,12 @@ use crate::bots_service::BotsServiceState;
 
 use super::migration_helpers::{
     ImportDestination, export_skills_bundle, import_bot_core_tx, import_skills_tx,
+    is_valid_sha256_hex,
 };
 use super::moved_work::{MovedRows, WorkUnderWay, read_moved_rows};
+use crate::attachments::MovedAttachment;
 use crate::attempts::AttemptsError;
-use crate::earlier_tasks::soul_without_time_limit;
-use crate::records::BotSummary;
+use crate::records::{BotConversationItem, BotSummary};
 use crate::snapshots::crypto::{
     SnapshotCryptoError, bot_migration_bundle_aad, decrypt_e2e_json, encrypt_e2e_json,
     generate_snapshot_key, sha256_hex_str,
@@ -39,19 +41,14 @@ use sigo_routines::{
     generate_webhook_crypto_material,
 };
 
-/// Version 2 leaves the webhook secrets behind and says what the model context holds (SIGO-1265,
-/// SIGO-1230). Version 3 carries Local Tasks with their Attempts in place of the work from before
-/// ADR-0103. Version 4 has no own-write switch in a connector grant and names the kinds of a
-/// connection anew (SIGO-1354). Version 5 records message and answer sources (SIGO-1388).
-/// Version 6 carries each Outside conversation and its checkpoint (ADR-0105).
-/// Version 7 carries Task proposals, origin and pending lines.
-/// Version 8 carries the Telegram account, pairing and delivery records without credentials.
-/// Version 9 includes group admissions, routing, and queued group replies.
-/// Version 10 carries an account on each chat app (ADR-0119).
-/// Version 11 pairs each Routine hit with its private conversation (ADR-0122).
-const BUNDLE_VERSION: u32 = 11;
-const WITH_LOCAL_TASKS: u32 = 3;
-const WITH_CHAT_ACCOUNTS: u32 = 8;
+/// The one form that this build writes and reads. Version 12 carries the records of Attachments, each
+/// with its hash and without its bytes (ADR-0124). Any other version is refused with the computer to
+/// update, because a part that nobody reads would be lost without a word.
+const BUNDLE_VERSION: u32 = 12;
+
+/// How long a move waits for the turns at work before it asks the owner.
+const TURN_WAIT: Duration = Duration::from_secs(5);
+const LOOK_AGAIN: Duration = Duration::from_millis(20);
 
 #[derive(Debug, Error)]
 pub(super) enum MigrationError {
@@ -71,8 +68,18 @@ pub(super) enum MigrationError {
     Decryption(#[source] SnapshotCryptoError),
     #[error("Invalid migration bundle payload.")]
     InvalidBundle(#[source] serde_json::Error),
-    #[error("Migration bundle version or botId mismatch.")]
+    #[error("Migration bundle content or botId mismatch.")]
     BundleMismatch,
+    #[error(
+        "This Bot comes from an older version of Sigo. Update Sigo on the computer it comes from, \
+         then move it again."
+    )]
+    EarlierVersion,
+    #[error(
+        "This Bot comes from a newer version of Sigo. Update Sigo on this computer, then move it \
+         again."
+    )]
+    LaterVersion,
     #[error("{0}")]
     Store(#[from] StoreError),
     #[error("{0}")]
@@ -102,9 +109,10 @@ impl IntoDomainError for MigrationError {
             Self::BotNotFound => (ErrorKind::NotFound, codes::BOT_NOT_FOUND),
             Self::HashMismatch => (ErrorKind::InvalidArgument, codes::HASH_MISMATCH),
             Self::Decryption(_) => (ErrorKind::InvalidArgument, codes::DECRYPTION_FAILED),
-            Self::InvalidBundle(_) | Self::BundleMismatch => {
-                (ErrorKind::InvalidArgument, codes::INVALID_BUNDLE)
-            }
+            Self::InvalidBundle(_)
+            | Self::BundleMismatch
+            | Self::EarlierVersion
+            | Self::LaterVersion => (ErrorKind::InvalidArgument, codes::INVALID_BUNDLE),
             Self::Store(_) | Self::Document(_) | Self::RoutineRead(_) => (ErrorKind::Internal, ""),
         };
         DomainError::new(kind, code, self.to_string())
@@ -184,27 +192,15 @@ pub struct BotCoreMigrationData {
     pub bot: Value,
     pub soul: String,
     pub memory: String,
-    #[serde(default)]
     pub items: Vec<Value>,
-    #[serde(default)]
     pub decision_cards: Vec<Value>,
-    #[serde(default)]
-    pub outside_conversations: Option<Vec<OutsideMigrationData>>,
-    pub routine_hits: Option<Vec<super::moved_routines::RoutineHistory>>,
-    pub routine_deliveries: Option<Vec<sigo_routines::MovedDelivery>>,
-    /// Since version 3.
-    #[serde(default)]
-    pub work: Option<MovedRows>,
-    /// Up to version 2, like the next two.
-    #[serde(default, skip_serializing)]
-    pub tasks: Vec<Value>,
-    #[serde(default, skip_serializing)]
-    pub delegated_answers: Vec<Value>,
-    #[serde(default, skip_serializing)]
-    pub proofs: Vec<Value>,
-    /// A bundle of version 1 has none.
-    #[serde(default)]
-    pub context: Option<ContextMigrationData>,
+    pub outside_conversations: Vec<OutsideMigrationData>,
+    pub routine_hits: Vec<super::moved_routines::RoutineHistory>,
+    pub routine_deliveries: Vec<sigo_routines::MovedDelivery>,
+    /// Those of every conversation above. No item names them.
+    pub attachments: Vec<MovedAttachment>,
+    pub work: MovedRows,
+    pub context: ContextMigrationData,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -241,12 +237,21 @@ impl OutsideMigrationData {
                     last_activity_at: outside.last_activity_at,
                     access_level,
                     read_seq,
-                    items: items.iter().map(bot_item_to_json).collect(),
+                    items: items.iter().map(bundled_item).collect(),
                     context,
                 })
             })
             .collect()
     }
+}
+
+/// An item without its Attachments, whose records stand beside the conversations with their hashes.
+pub(super) fn bundled_item(item: &BotConversationItem) -> Value {
+    let mut value = bot_item_to_json(item);
+    if let Some(fields) = value.as_object_mut() {
+        fields.remove("attachments");
+    }
+    value
 }
 
 /// What the model context holds of the conversation: `summary` and `constraints` in place of the
@@ -262,16 +267,6 @@ pub struct ContextMigrationData {
 }
 
 impl ContextMigrationData {
-    /// Nobody knows what the Bot forgot, so all of the conversation counts, as tainted.
-    pub(super) fn unknown() -> Self {
-        Self {
-            compacted_through_seq: 0,
-            summary: String::new(),
-            constraints: Vec::new(),
-            tainted: true,
-        }
-    }
-
     pub(super) fn read(
         conn: &Connection,
         conversation: &ConversationId,
@@ -358,7 +353,12 @@ pub(super) async fn build_migration_bundle(
             let conn = &*tx;
             let owner = crate::store::main_conversation(conn, &bid)?;
             let items = crate::store::query_items_by_conversation(conn, &owner)?;
-            let cards = crate::turns::store::query_bot_cards(conn, &bid)?;
+            let mut cards = crate::turns::store::query_bot_cards(conn, &bid)?;
+            // The records are in the bundle once, and a proposal names them by their ids.
+            for card in &mut cards {
+                card.attachments.clear();
+            }
+            let attachments = MovedAttachment::read_all(conn, &bid)?;
             let work = read_moved_rows(conn, &bid)?;
             let skills = export_skills_bundle(conn, &bid)?;
             let grants = sigo_connectors::ConnectorsServiceState::export_bot_grants(conn, &bid)?;
@@ -381,20 +381,18 @@ pub(super) async fn build_migration_bundle(
                 bot: bot_summary_to_json(&bot),
                 soul,
                 memory,
-                items: items.iter().map(bot_item_to_json).collect(),
+                items: items.iter().map(bundled_item).collect(),
                 decision_cards: cards
                     .iter()
                     .map(serde_json::to_value)
                     .collect::<Result<_, _>>()
                     .map_err(std::io::Error::other)?,
-                work: Some(work),
-                tasks: Vec::new(),
-                delegated_answers: Vec::new(),
-                proofs: Vec::new(),
-                context: Some(context),
-                outside_conversations: Some(outside),
-                routine_hits: Some(hits),
-                routine_deliveries: Some(deliveries),
+                work,
+                context,
+                outside_conversations: outside,
+                routine_hits: hits,
+                routine_deliveries: deliveries,
+                attachments,
             };
             Ok((core, skills, grants, extensions))
         })
@@ -471,6 +469,24 @@ pub(super) async fn build_migration_bundle(
     }))
 }
 
+/// Whether every turn of the Bot ended within a short wait. One that just began is stored before it
+/// runs, so the store has the last word.
+async fn wait_for_turns(bots: &BotsServiceState, bot: &BotId) -> Result<bool, StoreError> {
+    let ended = async {
+        loop {
+            bots.turns.wait_for_turn_idle(bot).await;
+            if !bots.turns.turn_store().has_unfinished_turns(bot).await? {
+                return Ok(());
+            }
+            tokio::time::sleep(LOOK_AGAIN).await;
+        }
+    };
+    match tokio::time::timeout(TURN_WAIT, ended).await {
+        Ok(ended) => ended.map(|()| true),
+        Err(_) => Ok(false),
+    }
+}
+
 pub(super) async fn export_bot_migration(
     bots: &Arc<BotsServiceState>,
     req: ExportMigration,
@@ -481,6 +497,13 @@ pub(super) async fn export_bot_migration(
     }
 
     let work = bots.local_tasks()?;
+    // Before anything is looked at, so that no message begins a turn after it.
+    let held = match &bots.migration {
+        Some(port) if !matches!(req.mode, ActiveTaskMode::CheckOnly) => {
+            Some(port.hold(&bot_id).await?)
+        }
+        _ => None,
+    };
     let mut waiting = work.under_way(&bot_id).await?;
     let mut interrupted_task_ids = Vec::new();
     let turns = bots.turns.turn_store();
@@ -491,9 +514,9 @@ pub(super) async fn export_bot_migration(
         match req.mode {
             ActiveTaskMode::CheckOnly => return Ok(ExportResult::ActiveTasks(waiting)),
             ActiveTaskMode::Wait => {
-                bots.turns.wait_for_turn_idle(&bot_id).await;
+                let ended = wait_for_turns(bots, &bot_id).await?;
                 waiting = work.under_way(&bot_id).await?;
-                if !waiting.active.is_empty() || turns.has_unfinished_turns(&bot_id).await? {
+                if !waiting.active.is_empty() || !ended {
                     return Ok(ExportResult::ActiveTasks(waiting));
                 }
             }
@@ -541,6 +564,9 @@ pub(super) async fn export_bot_migration(
     );
     let ciphertext = encrypt_e2e_json(key.expose_secret(), &aad, &bundle)?;
     let content_hash = sha256_hex_str(&ciphertext);
+    if let Some(held) = held {
+        held.until_moved();
+    }
 
     Ok(ExportResult::Ready {
         migration_id,
@@ -571,21 +597,19 @@ fn valid_outside_speaker(item: &Value, source_label: &str) -> bool {
 
 fn validate_conversations(bundle: &BotMigrationBundle, bot: &BotId) -> Result<(), MigrationError> {
     let core = &bundle.core;
-    let Some(outside) = &core.outside_conversations else {
-        return Err(MigrationError::BundleMismatch);
-    };
+    let outside = &core.outside_conversations;
     let owner: ConversationId = core
         .bot
         .get("ownerConversationId")
         .and_then(Value::as_str)
         .and_then(|id| id.parse().ok())
         .ok_or(MigrationError::BundleMismatch)?;
-    let mut ids = std::collections::HashSet::from([owner.clone()]);
+    let mut ids = HashSet::from([owner.clone()]);
     let belongs = |item: &Value, id: &ConversationId| {
         item["botId"].as_str() == Some(bot.as_str())
             && item["conversationId"].as_str() == Some(id.as_str())
     };
-    if core.context.is_none() || core.items.iter().any(|item| !belongs(item, &owner)) {
+    if core.items.iter().any(|item| !belongs(item, &owner)) {
         return Err(MigrationError::BundleMismatch);
     }
     for conversation in outside {
@@ -652,6 +676,53 @@ fn validate_conversations(bundle: &BotMigrationBundle, bot: &BotId) -> Result<()
     Ok(())
 }
 
+/// Every record belongs to a message that is in the bundle, and no item names one by itself.
+fn validate_attachments(core: &BotCoreMigrationData) -> Result<(), MigrationError> {
+    let outside = core.outside_conversations.iter().map(|one| &one.items);
+    let routine = core
+        .routine_hits
+        .iter()
+        .filter_map(|history| history.conversation.as_ref())
+        .map(|thread| &thread.items);
+    let mut messages = HashSet::new();
+    for item in std::iter::once(&core.items)
+        .chain(outside)
+        .chain(routine)
+        .flatten()
+    {
+        if item.get("attachments").is_some() {
+            return Err(MigrationError::BundleMismatch);
+        }
+        if matches!(
+            item["kind"].as_str(),
+            Some("user_message" | "assistant_message")
+        ) {
+            messages.insert((item["conversationId"].as_str(), item["id"].as_str()));
+        }
+    }
+    let fits = |moved: &MovedAttachment| {
+        let message = (
+            Some(moved.conversation_id.as_str()),
+            Some(moved.item_id.as_str()),
+        );
+        messages.contains(&message) && is_valid_sha256_hex(&moved.sha256)
+    };
+    if core.attachments.iter().all(fits) {
+        Ok(())
+    } else {
+        Err(MigrationError::BundleMismatch)
+    }
+}
+
+/// Decides by the version alone, before anything else of another form is read.
+fn read_bundle(decrypted: Value) -> Result<BotMigrationBundle, MigrationError> {
+    match decrypted.get("version").and_then(Value::as_u64) {
+        Some(version) if version < u64::from(BUNDLE_VERSION) => Err(MigrationError::EarlierVersion),
+        Some(version) if version > u64::from(BUNDLE_VERSION) => Err(MigrationError::LaterVersion),
+        _ => serde_json::from_value(decrypted).map_err(MigrationError::InvalidBundle),
+    }
+}
+
 pub(super) async fn import_bot_migration(
     bots: &Arc<BotsServiceState>,
     req: ImportMigration,
@@ -668,91 +739,26 @@ pub(super) async fn import_bot_migration(
     );
     let decrypted = decrypt_e2e_json(req.key.expose_secret(), &aad, &req.ciphertext)
         .map_err(MigrationError::Decryption)?;
-    let mut bundle: BotMigrationBundle =
-        serde_json::from_value(decrypted).map_err(MigrationError::InvalidBundle)?;
-    let bundle_bot_id = bundle.core.bot.get("id").and_then(Value::as_str);
-    if !(1..=BUNDLE_VERSION).contains(&bundle.version)
-        || (bundle.extensions.is_some()
-            && (bots.migration.is_none() || bundle.version < WITH_CHAT_ACCOUNTS))
-        || bundle_bot_id != Some(bot_id.as_str())
+    let bundle = read_bundle(decrypted)?;
+    let core = &bundle.core;
+    if core.bot.get("id").and_then(Value::as_str) != Some(bot_id.as_str())
+        || core
+            .bot
+            .get("ownerConversationScope")
+            .and_then(Value::as_str)
+            != Some("main")
+        || (bundle.extensions.is_some() && bots.migration.is_none())
         || bundle.routines.bot_id != bot_id
-        || (bundle.version >= 11) != bundle.core.routine_hits.is_some()
-        || (bundle.version >= 11) != bundle.core.routine_deliveries.is_some()
-        || bundle
-            .core
+        || core
             .routine_deliveries
             .iter()
-            .flatten()
             .any(|delivery| bots.routines.is_none() || !delivery.belongs_to(&bundle.routines))
-        || (bots.routines.is_none()
-            && bundle
-                .core
-                .routine_hits
-                .as_ref()
-                .is_some_and(|hits| !hits.is_empty()))
-        || (bundle.version >= WITH_LOCAL_TASKS) != bundle.core.work.is_some()
-        || (bundle.version >= 6) != bundle.core.outside_conversations.is_some()
+        || (bots.routines.is_none() && !core.routine_hits.is_empty())
     {
         return Err(MigrationError::BundleMismatch);
     }
-
-    // A bundle written before scopes only had Main and Outside conversations.
-    if bundle
-        .core
-        .bot
-        .get("ownerConversationScope")
-        .is_some_and(|scope| scope != "main")
-    {
-        return Err(MigrationError::BundleMismatch);
-    }
-    if bundle.version >= 6 {
-        validate_conversations(&bundle, &bot_id)?;
-    }
-    // Older bundles did not carry the provenance of individual messages. Missing provenance
-    // cannot be attributed to a Trusted device, so it cannot grant directory access.
-    if bundle.version < 5 {
-        for item in &mut bundle.core.items {
-            if item.get("kind").and_then(Value::as_str) == Some("user_message")
-                && let Some(fields) = item.as_object_mut()
-                && !fields.contains_key("source")
-            {
-                let source = crate::MessageSource::Untrusted {
-                    label: "External content".to_owned(),
-                };
-                fields.insert("source".to_owned(), serde_json::json!(source));
-            }
-        }
-        for card in &mut bundle.core.decision_cards {
-            if card.get("kind").and_then(Value::as_str) != Some("question") {
-                continue;
-            }
-            let payload = card
-                .as_object_mut()
-                .ok_or(MigrationError::BundleMismatch)?
-                .entry("payload")
-                .or_insert_with(|| serde_json::json!({}));
-            if payload.is_null() {
-                *payload = serde_json::json!({});
-            }
-            let fields = payload
-                .as_object_mut()
-                .ok_or(MigrationError::BundleMismatch)?;
-            let access = if fields.get("taskId").is_none_or(Value::is_null) {
-                crate::QuestionAccess::Typing
-            } else {
-                crate::QuestionAccess::TrustedDevice
-            };
-            fields.insert("answerableOn".to_owned(), serde_json::json!(access));
-            if let Some(answer) = card.get_mut("answer").and_then(Value::as_object_mut) {
-                answer.insert(
-                    "source".to_owned(),
-                    serde_json::json!(crate::MessageSource::Untrusted {
-                        label: "External content".to_owned()
-                    }),
-                );
-            }
-        }
-    }
+    validate_conversations(&bundle, &bot_id)?;
+    validate_attachments(core)?;
 
     // Pre-generate fresh destination X25519 key pairs outside the SQLite transaction.
     let mut prepared_keys: HashMap<RoutineId, PreparedWebhookKeys> = HashMap::new();
@@ -769,13 +775,10 @@ pub(super) async fn import_bot_migration(
         }
     }
 
-    let soul = (bundle.version < WITH_LOCAL_TASKS)
-        .then(|| soul_without_time_limit(&bundle.core.soul))
-        .flatten();
     // Write Bot SOUL.md and MEMORY.md to disk first.
     bots.core
         .files
-        .write_document(&bot_id, "soul", soul.as_ref().unwrap_or(&bundle.core.soul))
+        .write_document(&bot_id, "soul", &bundle.core.soul)
         .await?;
     bots.core
         .files
@@ -789,13 +792,7 @@ pub(super) async fn import_bot_migration(
     let sqlite = bots.core.bot_store.sqlite();
     let timestamp = bots.core.now_ms();
     let work = bots.local_tasks()?.clone();
-    let imported_tasks = bundle
-        .core
-        .work
-        .as_ref()
-        .map_or(bundle.core.tasks.len(), |work| {
-            work.get("task_tasks").map_or(0, Vec::len)
-        });
+    let imported_tasks = bundle.core.work.get("task_tasks").map_or(0, Vec::len);
     let imported_tasks_count = u32::try_from(imported_tasks).unwrap_or(u32::MAX);
     let imported_routines_count = u32::try_from(bundle.routines.routines.len()).unwrap_or(u32::MAX);
     let target_bot_id = bot_id.clone();
@@ -834,7 +831,7 @@ pub(super) async fn import_bot_migration(
                 UnixMs(timestamp),
             )?;
             if let Some(port) = migration {
-                port.import(&tx, &target_bot_id, bundle.version, bundle.extensions)?;
+                port.import(&tx, &target_bot_id, bundle.extensions)?;
             }
             let repoint_targets = match routines_for_import.as_ref() {
                 Some(routines) => routines.import_migration_routines_tx(
@@ -847,10 +844,10 @@ pub(super) async fn import_bot_migration(
                 )?,
                 None => Vec::new(),
             };
-            for delivery in bundle.core.routine_deliveries.iter().flatten() {
+            for delivery in &bundle.core.routine_deliveries {
                 delivery.restore(&tx, &target_bot_id)?;
             }
-            for history in bundle.core.routine_hits.iter().flatten() {
+            for history in &bundle.core.routine_hits {
                 history.hit.restore(&tx, timestamp)?;
             }
             tx.commit()?;
@@ -860,6 +857,10 @@ pub(super) async fn import_bot_migration(
 
     if let Some(port) = &bots.migration {
         port.committed();
+    }
+    // The next start does it otherwise.
+    if let Err(error) = bots.core.attachments.delete_unrecorded().await {
+        tracing::warn!(%error, %bot_id, "Files of the replaced Bot could not be deleted");
     }
     bots.turns.auto_assign_ready_coding_plan(&bot_id).await;
     bots.core.emit_bots_updated().await;

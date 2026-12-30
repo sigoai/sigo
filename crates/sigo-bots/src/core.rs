@@ -1,21 +1,29 @@
 //! Shared constructor-wired Bot aggregate state: stores, material files, clock, activity leases,
 //! and the revisioned live stream event bus (ADR-0082).
-use sigo_types::id::{BotId, EnvironmentId};
+use sigo_types::id::{AttachmentId, BotId, ConversationId, EnvironmentId};
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use crate::records::{BotDocument, BotSummary};
+use crate::records::{BotConversationItem, BotDocument, BotSummary};
 use serde_json::Value;
 use sigo_types::time::Clock;
 use tokio::sync::broadcast;
 
+use crate::attachments::{
+    Attachment, AttachmentBytes, AttachmentError, Attachments, PicturePort, PicturesSeen,
+    StageAttachment,
+};
+use crate::cli_sessions::{CliSessionFolders, CliSessions, Left, SessionsOfTurn};
 use crate::config::ActivityPort;
 use crate::files::BotFileStore;
 use crate::store::{BotStore, BotsStore};
 use crate::turns::store::TurnStore;
-use crate::turns::{StreamEventEnvelope, bot_document_to_json, bot_summary_to_json};
+use crate::turns::{
+    StreamEventEnvelope, bot_document_to_json, bot_item_to_json, bot_summary_to_json,
+};
 
 pub(crate) struct BotCore {
     pub environment_id: EnvironmentId,
@@ -24,6 +32,8 @@ pub(crate) struct BotCore {
     pub bot_store: BotStore,
     pub turn_store: TurnStore,
     pub files: BotFileStore,
+    pub attachments: Arc<Attachments>,
+    pub cli_sessions: Arc<CliSessions>,
     pub state_dir: PathBuf,
     pub clock: Arc<dyn Clock>,
     pub activity: Arc<dyn ActivityPort>,
@@ -32,6 +42,10 @@ pub(crate) struct BotCore {
 }
 
 impl BotCore {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub(crate) fn new(
         environment_id: EnvironmentId,
         environment_name: Option<String>,
@@ -39,11 +53,16 @@ impl BotCore {
         state_dir: &Path,
         clock: Arc<dyn Clock>,
         activity: Arc<dyn ActivityPort>,
+        pictures: Arc<dyn PicturePort>,
+        cli_session_folders: CliSessionFolders,
     ) -> Arc<Self> {
         let sqlite = store.sqlite().clone();
         let bot_store = store.inner().clone();
-        let turn_store = TurnStore::new(sqlite);
+        let turn_store = TurnStore::new(sqlite.clone());
         let files = BotFileStore::new(state_dir.join("bots"));
+        let cli_sessions =
+            CliSessions::new(sqlite.clone(), cli_session_folders, Arc::clone(&clock));
+        let attachments = Arc::new(Attachments::new(sqlite, files.clone(), pictures));
         let (events_tx, _) = broadcast::channel(512);
         Arc::new(Self {
             environment_id,
@@ -52,6 +71,8 @@ impl BotCore {
             bot_store,
             turn_store,
             files,
+            attachments,
+            cli_sessions: Arc::new(cli_sessions),
             state_dir: state_dir.to_owned(),
             clock,
             activity,
@@ -116,6 +137,102 @@ impl BotCore {
                 event_json,
             });
         }
+    }
+
+    /// Stores an Attachment and tells the clients which older ones had to go for it.
+    pub(crate) async fn stage_attachment(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        new: StageAttachment<'_>,
+    ) -> Result<Attachment, AttachmentError> {
+        let now_ms = self.now_ms();
+        let staged = self.attachments.stage(bot, conversation, new, now_ms).await;
+        let (attachment, changed) = staged?;
+        if !changed.is_empty() {
+            self.emit_changed_items(&changed).await;
+        }
+        Ok(attachment)
+    }
+
+    /// `pictures` from before the messages of the turn were read.
+    pub(crate) fn sessions_of_turn(
+        &self,
+        conversation: &ConversationId,
+        pictures: &PicturesSeen,
+    ) -> SessionsOfTurn {
+        SessionsOfTurn::new(&self.cli_sessions, conversation, pictures)
+    }
+
+    /// The owner removes an Attachment, see [`Attachments::remove`]. Also returns the CLIs that may
+    /// keep a copy of it in the files of their sessions.
+    pub(crate) async fn remove_attachment(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        id: &AttachmentId,
+    ) -> Result<(Option<BotConversationItem>, BTreeSet<&'static str>), AttachmentError> {
+        // From before the removal, or another sweep could find first what this one has to report.
+        let sweeper = self.cli_sessions.sweeper().await;
+        let item = self.attachments.remove(bot, conversation, id).await?;
+        let left = sweeper.sweep().await?.into_iter();
+        let left = left.filter(|left| left.conversation == *conversation);
+        Ok((item, left.map(|Left { agent, .. }| agent).collect()))
+    }
+
+    pub(crate) fn emit_card_updated(
+        &self,
+        card: &crate::turns::store::DecisionCardView,
+        bot: &BotSummary,
+    ) {
+        let rev = self.next_revision();
+        self.emit_event(
+            "decision_card_updated",
+            rev,
+            Some(&card.bot_id),
+            &serde_json::json!({
+                "kind": "decision_card_updated",
+                "revision": rev,
+                "botId": card.bot_id,
+                "card": card,
+                "bot": bot_summary_to_json(bot),
+            }),
+        );
+    }
+
+    /// Items that are older than what they hold now, and the open proposals that name what changed.
+    /// A client replaces the one of the Main conversation with the same id, and reads an open Outside
+    /// conversation again.
+    pub(crate) async fn emit_changed_items(&self, items: &[BotConversationItem]) {
+        for item in items {
+            let rev = self.next_revision();
+            self.emit_event(
+                "conversation_item",
+                rev,
+                Some(&item.bot_id),
+                &serde_json::json!({
+                    "kind": "conversation_item",
+                    "revision": rev,
+                    "botId": item.bot_id,
+                    "item": bot_item_to_json(item),
+                }),
+            );
+        }
+        let gone: Vec<_> = items
+            .iter()
+            .flat_map(|item| &item.attachments)
+            .filter(|attachment| matches!(attachment.bytes, AttachmentBytes::Removed { .. }))
+            .map(|attachment| attachment.id.clone())
+            .collect();
+        match self.turn_store.open_proposals_naming(gone).await {
+            Ok(changed) => {
+                for (card, bot) in &changed {
+                    self.emit_card_updated(card, bot);
+                }
+            }
+            Err(error) => tracing::warn!(%error, "An open proposal was not sent again"),
+        }
+        self.emit_bots_updated().await;
     }
 
     pub(crate) async fn emit_bots_updated(&self) {

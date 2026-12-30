@@ -114,7 +114,9 @@ pub(crate) async fn open_state_with_brain(
     )
     .await
     .with_sigo_program(executable.with_file_name("sigo"))
-    .with_model_access(Arc::new(CliModelAccess { executable }));
+    .with_model_access(Arc::new(CliModelAccess { executable }))
+    // `HOME` is a folder of the bench.
+    .with_cli_session_folders(sigo_bots::CliSessionFolders::of_user());
     config.attempt_executor = None;
     Arc::new(BotsServiceState::open(config).await.unwrap())
 }
@@ -185,6 +187,20 @@ impl AttemptExecutor for NoTerminals {
     }
 }
 
+/// Reads pictures in this process. What a program of its own adds is tested beside it, and with the
+/// real `sigo` in `crates/sigo/tests/integration/bot_attachments.rs`.
+pub(crate) struct PicturesHere;
+
+impl sigo_bots::PicturePort for PicturesHere {
+    fn read<'a>(
+        &'a self,
+        bytes: &'a [u8],
+        _: sigo_bots::PictureFrom,
+    ) -> BoxFuture<'a, std::io::Result<sigo_bots::PictureRead>> {
+        Box::pin(std::future::ready(Ok(sigo_bots::prepare_picture(bytes))))
+    }
+}
+
 async fn config(
     state_dir: &Path,
     environment_id: &str,
@@ -206,6 +222,7 @@ async fn config(
         Arc::new(saved),
     )
     .with_attempt_executor(Arc::new(NoTerminals))
+    .with_pictures(Arc::new(PicturesHere))
     .with_clock(match clock {
         Some(clock) => clock,
         None => Arc::new(SystemClock),
@@ -326,7 +343,8 @@ pub(crate) fn clock() -> Arc<FakeClock> {
     Arc::new(FakeClock::new(UnixMs(1_760_000_000_000)))
 }
 
-/// Resolves every Bot to one fake Codex executable.
+/// Resolves every Bot to one fake executable. A file `<executable>.version` beside it says which
+/// version was detected; without one it is the version that Sigo was probed with.
 pub(crate) struct CliModelAccess {
     pub executable: PathBuf,
 }
@@ -362,6 +380,8 @@ impl ModelAccessPort for CliModelAccess {
         } else {
             ("codex-app-server", "codex", "gpt-5-codex")
         };
+        let detected = std::fs::read_to_string(self.executable.with_extension("version"));
+        let cli_version = detected.map_or([2, 1, 358], |v| serde_json::from_str(&v).unwrap());
         Box::pin(async move {
             Ok(ResolvedModelTarget::SubscriptionCli {
                 adapter: adapter.to_owned(),
@@ -369,6 +389,7 @@ impl ModelAccessPort for CliModelAccess {
                 executable_path: self.executable.to_string_lossy().into_owned(),
                 model_id: model_id.parse().unwrap(),
                 effort: None,
+                sees_images: sigo_bots::cli_sees_images(adapter, Some(cli_version)),
             })
         })
     }
@@ -467,6 +488,7 @@ impl ModelAccessPort for HttpModelAccess {
                 base_url: self.base_url.clone(),
                 api_key: SecretString::new("test-key".to_owned()),
                 model_id: "test-model".parse().unwrap(),
+                sees_images: false,
             })
         })
     }

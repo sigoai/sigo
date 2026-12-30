@@ -3,7 +3,7 @@
 # Desktop · What a Bot sends in Lark (BotLarkCards)
 
 - Source: [BotLarkCards.dc.html](../BotLarkCards.dc.html)
-- Source hash: `sha256:ce199d2713d81ac4`
+- Source hash: `sha256:e2fe6f47a716a38c`
 - Page title: Desktop · What a Bot sends in Lark
 - Group: Desktop / Web
 - Preview size: 680 × 760
@@ -84,9 +84,10 @@ Only semantic elements, control flow (if / each) and component references are ke
         - p
           - if `{{m.at}}` “{{m.at}}”
           - “{{m.text}}”
-      - if `{{m.picture}}`
-        - div role=“img” aria-label=“A screenshot”
+      - if `{{m.voice}}`
+        - p role=“img” aria-label=“A voice message”
           - svg
+          - “{{m.voice}}”
       - if `{{m.card}}`
         - article aria-label=“Card from Iris”
           - if `{{m.card.title}}`
@@ -132,7 +133,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Chat in Lark, sketched”
-- “A screenshot”
+- “A voice message”
 - “Card from Iris”
 - “Stop”
 - “Day”
@@ -225,9 +226,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “You answered: The last 30 days”
 - “Reading the receipts of 30 days”
 - “header, markdown, markdown; then”
-- “Not a text message”
-- “For pictures, files, voice and stickers, until Iris can read them.”
-- “I can only read text for now. Tell me in words what you want me to see.”
+- “Something Iris does not take”
+- “For voice, video, stickers and forwarded chats.”
+- “I can read text, pictures and files. I cannot listen to voice messages or watch videos.”
 - “Somebody else, direct chat”
 - “At most once an hour. It does not say who the owner is.”
 - “Priya”

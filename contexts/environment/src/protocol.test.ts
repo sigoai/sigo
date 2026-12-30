@@ -23,10 +23,10 @@ it.each([
   ).toEqual({ kind: "incompatible", action });
 });
 
-it("requires the new Bot proposal protocol on both sides", () => {
+it("requires the Bot attachment protocol on both sides", () => {
   const current = environmentHello("2.0.0");
-  const old = { protocolVersion: [10], appVersion: "1.0.0", features: [] };
-  expect(current.protocolVersion).toEqual([11]);
+  const old = { protocolVersion: [11], appVersion: "1.0.0", features: [] };
+  expect(current.protocolVersion).toEqual([12]);
   expect(negotiateEnvironmentProtocol(current, old)).toEqual({
     kind: "incompatible",
     action: "update_daemon",

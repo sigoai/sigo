@@ -4,10 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ComputerRead } from "../inbox/computer-spaces-store.ts";
 import type { AccountSpace } from "../inbox/space-list.ts";
+import type { PickedPicture } from "../picture-sources.ts";
 import { composePlaces, defaultPlace } from "./compose-places.ts";
 import { sendFirstMessage } from "./send-first-message.ts";
-
-vi.mock("react-native-quick-base64", () => ({ toByteArray: () => new Uint8Array([1]) }));
 
 describe("where a new agent starts", () => {
   const read = (loading = false) =>
@@ -49,7 +48,7 @@ describe("where a new agent starts", () => {
 
 describe("the first message", () => {
   const target = {} as never;
-  function setup(refusal?: string) {
+  function setup(refusal?: string, pictures: readonly PickedPicture[] = []) {
     const store = createStore<{ connection: string; state?: { mayType: boolean } }>(() => ({
       connection: "connecting",
     }));
@@ -70,7 +69,7 @@ describe("the first message", () => {
       drafts,
       target,
       text: "Fix the test",
-      pictures: [],
+      pictures,
     });
     return { store, drafts, chat, sent };
   }
@@ -85,6 +84,37 @@ describe("the first message", () => {
     await sent;
     expect(chat.send).toHaveBeenCalledExactlyOnceWith({ text: "Fix the test", images: [] });
     expect(drafts.get()).toBe("");
+  });
+
+  it("reads and saves a picture only once the new terminal takes messages", async () => {
+    const bytes = new Uint8Array([1]);
+    const read = vi.fn(async () => bytes);
+    const { store, chat, sent } = setup(undefined, [
+      { uri: "photo", name: "a.png", mediaType: "image/png", read },
+    ]);
+    expect(read).not.toHaveBeenCalled();
+    store.setState({ connection: "live", state: { mayType: true } });
+    await sent;
+    expect(chat.putImage).toHaveBeenCalledExactlyOnceWith(bytes, "image/png");
+    expect(chat.send).toHaveBeenCalledExactlyOnceWith({
+      text: "Fix the test",
+      images: ["/tmp/a.png"],
+    });
+  });
+
+  it("keeps the draft when the picture cannot be read", async () => {
+    const { store, drafts, chat, sent } = setup(undefined, [
+      {
+        uri: "photo",
+        name: "a.png",
+        mediaType: "image/png",
+        read: vi.fn().mockRejectedValue(new Error("Missing photo")),
+      },
+    ]);
+    store.setState({ connection: "live", state: { mayType: true } });
+    await sent;
+    expect(chat.send).not.toHaveBeenCalled();
+    expect(drafts.get()).toBe("Fix the test");
   });
 
   it("stays in the field when the agent never listens, or does not take it", async () => {

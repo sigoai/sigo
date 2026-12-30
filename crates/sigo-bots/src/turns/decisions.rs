@@ -1,3 +1,4 @@
+use crate::attachments::MessageAttachments;
 use serde_json::Value;
 use sigo_types::id::{BotId, ConversationItemId, DecisionCardId, OperationId, TurnId};
 
@@ -56,13 +57,19 @@ impl TurnEngine {
         turn_id: Option<TurnId>,
     ) -> Result<Option<(TurnRecord, Option<ConversationItemId>)>, StoreError> {
         let store = &self.core.turn_store;
-        let (kind, prompt_text, original, item_id) = if let Some(turn_id) = turn_id {
+        let (kind, prompt_text, attachments, original, item_id) = if let Some(turn_id) = turn_id {
             let turn = store.get_turn(&turn_id).await?;
             let Some(turn) = turn.filter(|turn| turn.bot_id == card.bot_id) else {
                 return Ok(None);
             };
             let prompt = turn.prompt_text.clone().unwrap_or_default();
-            (turn.kind.clone(), prompt, Some(turn), None)
+            (
+                turn.kind.clone(),
+                prompt,
+                MessageAttachments::default(),
+                Some(turn),
+                None,
+            )
         } else {
             let Some(item_id) = item_id else {
                 return Ok(None);
@@ -74,7 +81,17 @@ impl TurnEngine {
                 Some(turn_id) => store.get_turn(turn_id).await?,
                 None => None,
             };
-            ("user".to_owned(), item.text, turn, Some(item.id))
+            let attachments = MessageAttachments {
+                ids: item.attachments.into_iter().map(|one| one.id).collect(),
+                skipped: item.skipped_attachments,
+            };
+            (
+                "user".to_owned(),
+                item.text,
+                attachments,
+                turn,
+                Some(item.id),
+            )
         };
         let input = InsertQuietTurnInput {
             bot_id: card.bot_id.clone(),
@@ -84,6 +101,7 @@ impl TurnEngine {
                 .map_err(io::Error::other)?,
             kind,
             prompt_text,
+            attachments,
             // What is sent again keeps its taint even after a clean context start.
             tainted: original.is_none_or(|original| original.tainted),
             only_when_idle: false,
@@ -450,6 +468,7 @@ impl TurnEngine {
             display_text: text.to_owned(),
             source: crate::MessageSource::TrustedDevice,
             quote: None,
+            attachments: MessageAttachments::default(),
             prompt_text: prompt,
             tainted: false,
             taint_source: None,

@@ -22,6 +22,7 @@ fn runtime_provider_target_secret_never_renders() {
         base_url: "http://127.0.0.1".to_owned(),
         api_key: sentinel(),
         model_id: "m".parse().unwrap(),
+        sees_images: false,
     });
 }
 
@@ -66,7 +67,7 @@ async fn snapshot_key_is_redacted_in_debug_and_keeps_its_file_format() {
     assert_eq!(
         raw,
         format!(
-            "{{\n  \"keyId\": \"{}\",\n  \"keyBase64Url\": \"{key}\",\n  \"revocationEpoch\": 0,\n  \"published\": false,\n  \"snapshotVersion\": 6\n}}\n",
+            "{{\n  \"keyId\": \"{}\",\n  \"keyBase64Url\": \"{key}\",\n  \"revocationEpoch\": 0,\n  \"published\": false,\n  \"snapshotVersion\": 7\n}}\n",
             created.material.key_id
         )
     );
@@ -81,7 +82,7 @@ async fn an_idle_upgrade_republishes_snapshots_without_replacing_the_key() {
     let mut file: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     file["published"] = serde_json::json!(true);
-    for version in [None, Some(5), Some(6)] {
+    for version in [None, Some(6), Some(7)] {
         if let Some(version) = version {
             file["snapshotVersion"] = serde_json::json!(version);
         } else {
@@ -90,7 +91,7 @@ async fn an_idle_upgrade_republishes_snapshots_without_replacing_the_key() {
         std::fs::write(&path, file.to_string()).unwrap();
         let restored = load_or_create_snapshot_key(&dir, 3).await.unwrap();
         assert_eq!(restored.material.key_id, original.material.key_id);
-        assert_eq!(restored.published, version == Some(6));
+        assert_eq!(restored.published, version == Some(7));
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
