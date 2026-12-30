@@ -1,11 +1,11 @@
 ---
-id: 0251
+id: 0252
 title: "Terminals on the phone says when it is updating, and only what is new is bold"
 group: Mobile (decided 2026-12-29)
 date: 2026-12-30
 ---
 
-# 0251 Terminals on the phone says when it is updating, and only what is new is bold
+# 0252 Terminals on the phone says when it is updating, and only what is new is bold
 
 > 2026-12-30, asked for by the owner. Drawn, not built. Follows [0250](./0250-a-row-on-the-phone-is-one-line.md). Boards: [`PhoneTerminals`](../PhoneTerminals.dc.html) with [`IOSInbox`](../IOSInbox.dc.html) and [`AndroidInbox`](../AndroidInbox.dc.html).
 
