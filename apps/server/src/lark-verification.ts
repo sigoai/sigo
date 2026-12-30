@@ -13,7 +13,7 @@ import {
 } from "./schema.ts";
 import type { WorkspaceGrantLog } from "./workspace-grant-log.ts";
 import { snapshotOf } from "./workspace-grant-pause.ts";
-import { readGrants } from "./workspace-grant-state.ts";
+import { beforeSchema, readGrants } from "./workspace-grant-state.ts";
 import { recoverWorkspace, type RecoveryBindings } from "./workspace-recovery.ts";
 
 const grace = 7 * 86400000;
@@ -118,7 +118,9 @@ const intent = z.object({
   ),
 });
 
-function expectedState(current: Grants, change: z.infer<typeof intent>) {
+const grantState = z.object({ id: z.string(), ...beforeSchema.shape });
+
+function expectedState(current: z.infer<typeof grantState>, change: z.infer<typeof intent>) {
   const changed = new Map(change.members.map((m) => [m.accountId, m]));
   const rosterChanged = current.members.some(
     (m) => changed.has(m.accountId) && m.paused !== changed.get(m.accountId)?.paused,
@@ -196,7 +198,7 @@ export async function reconcileLark(id: string, log: WorkspaceGrantLog, db: D1Da
   const last = await log.latest(id);
   if (!last || last.event !== "intent" || last.operation !== "larkVerification" || !last.subject)
     return;
-  const before = JSON.parse(last.state) as Grants;
+  const before = grantState.parse(JSON.parse(last.state));
   const next = expectedState(before, intent.parse(JSON.parse(last.subject)));
   const actual = JSON.stringify(await readGrants(db, id));
   if (actual !== last.state && actual !== JSON.stringify(next))
@@ -222,6 +224,10 @@ export async function changeVerification(
   const change = await plan(openDatabase(DB), current, request);
   if (!change) return "owner" in request ? null : snapshotOf(current);
   const next = expectedState(current, change);
+  // Arm recovery before D1 can commit. The sweep skips already reconciled Members,
+  // so an interrupted reply or roster push needs its own durable wake-up.
+  if (next.rosterVersion !== current.rosterVersion && (await storage.getAlarm()) === null)
+    await storage.setAlarm(Date.now() + 2000);
   const event = {
     operation: "larkVerification",
     actor: "owner" in request ? request.owner : null,
@@ -361,10 +367,16 @@ export async function sweepVerification(env: ApiEnv, time: number) {
   const rows = await roster(openDatabase(env.DB)).where(
     and(isNotNull(bindings.enabledAt), isNull(workspaces.deletedAt)),
   );
+  const failures: unknown[] = [];
   for (const row of rows) {
     if (row.enabledAt === null) continue;
     const due = row.verifiedAt !== null || row.enabledAt + grace <= time;
-    if (row.verified ? row.paused || row.verifiedAt === null : !row.paused && due)
+    if (row.verified ? !row.paused && row.verifiedAt !== null : row.paused || !due) continue;
+    try {
       await reconcileMember(env, row.id, row.accountId, time);
+    } catch (error) {
+      failures.push(error);
+    }
   }
+  if (failures.length) throw new AggregateError(failures, "Lark verification sweep failed");
 }

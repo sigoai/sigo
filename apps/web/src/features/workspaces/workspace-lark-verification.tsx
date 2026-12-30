@@ -1,4 +1,5 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { workspacesQueryKeys } from "@sigo/workspaces/headless";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { z } from "zod";
 
@@ -166,8 +167,11 @@ export function useVerificationAccess() {
   const { service } = useAccountScope();
   const transport = useAccountTransport();
   const account = useBrowserAccountSession(service).data?.user.id;
+  const client = useQueryClient();
+  const queryKey = ["service", transport?.origin, "lark-access", account];
   return useQuery({
-    queryKey: ["service", transport?.origin, "lark-access", account],
+    queryKey,
+    refetchOnWindowFocus: "always",
     enabled: !!transport && !!account,
     refetchInterval: 30000,
     retry: false,
@@ -178,7 +182,20 @@ export function useVerificationAccess() {
       );
       if (response.status === 404) return [];
       if (!response.ok) throw new Error("Retry loading Workspace access");
-      return accessSchema.parse(await response.json()).workspaces;
+      const next = accessSchema.parse(await response.json()).workspaces;
+      const previous = client.getQueryData<typeof next>(queryKey);
+      // A different device may have restored access. Keep the notice visible
+      // until the list catches up, so a stale list cannot look like removal.
+      if (
+        previous?.some(
+          (item) =>
+            item.status === "paused" &&
+            !next.some((row) => row.id === item.id && row.status === "paused"),
+        )
+      ) {
+        await client.invalidateQueries({ queryKey: workspacesQueryKeys.scope(transport.origin) });
+      }
+      return next;
     },
   });
 }

@@ -79,6 +79,8 @@ export interface ServiceOptions extends ServiceFaults {
   port?: number;
   /** Fixed Relay listen port; browser tests pass it together with `port`. */
   relayPort?: number;
+  /** Drop the first paused roster push after the grant journal commits. */
+  interruptPausedRoster?: boolean;
   /** Reject standby registration while serving the ordinary Relay WebSocket endpoints. */
   rejectStandbyRegistration?: boolean;
   restoreRetiredHost?: boolean;
@@ -261,8 +263,37 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
   };
   function config(faults: ServiceFaults): MiniflareOptions {
     const relayFault = faults.relayCleanupUnavailable || faults.relayPublicationUnavailable;
+    const serverBundleOptions = builtWorkerOptions(
+      "server",
+      SERVER,
+      serverBundle(options),
+      options.bundleRoot,
+    );
     const server = {
-      ...builtWorkerOptions("server", SERVER, serverBundle(options), options.bundleRoot),
+      ...serverBundleOptions,
+      ...(options.interruptPausedRoster && {
+        modules: [
+          {
+            type: "ESModule" as const,
+            path: join(serverBundleOptions.modulesRoot, "roster-fault.js"),
+            contents: `
+              export * from "./index.js";
+              export { default } from "./index.js";
+              import { WorkspaceStore as Store } from "./index.js";
+              export class WorkspaceStore extends Store {
+                pushRoster(snapshot) {
+                  if (!this.ctx.storage.kv.get("interrupted") && snapshot.paused?.length) {
+                    this.ctx.storage.kv.put("interrupted", true);
+                    throw new Error("Simulated roster outage");
+                  }
+                  return super.pushRoster(snapshot);
+                }
+              }
+            `,
+          },
+          ...serverBundleOptions.modules,
+        ],
+      }),
       d1Databases,
       r2Buckets: {
         ...(!faults.explainerPublicContentUnavailable && {
