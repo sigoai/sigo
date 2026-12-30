@@ -99,6 +99,24 @@ export function BotConversationUnreadMark({ unread }: { unread: boolean }) {
   );
 }
 `,
+  // The phone has its own one file.
+  "apps/mobile/src/bots/bot-conversation-unread-mark.tsx": `
+import { StatusDot } from "../ui/index.ts";
+export function BotConversationUnreadMark({ unread }: { unread: boolean }) {
+  return (
+    <>
+      {unread && <StatusDot status="done" size="lg" />}
+      {unread && <StatusDot status="attention" />}
+    </>
+  );
+}
+`,
+  "apps/mobile/src/bots/unread-elsewhere-bad.tsx": `
+import { StatusDot } from "../ui/index.ts";
+export function A({ unread }: { unread: boolean }) {
+  return unread && <StatusDot status="done" size="lg" />;
+}
+`,
   "apps/web/src/features/bots/unread-elsewhere-bad.tsx": `
 import { StatusDot } from "../../ui/index.ts";
 export function A({ unread }: { unread: boolean }) {
@@ -190,6 +208,8 @@ const EXPECTED = {
   "apps/web/src/features/unread-bad.tsx": { "no-unread-dot": 3 },
   "apps/web/src/features/bots/bot-conversation-unread-mark.tsx": { "no-unread-dot": 2 },
   "apps/web/src/features/bots/unread-elsewhere-bad.tsx": { "no-unread-dot": 1 },
+  "apps/mobile/src/bots/bot-conversation-unread-mark.tsx": { "no-unread-dot": 1 },
+  "apps/mobile/src/bots/unread-elsewhere-bad.tsx": { "no-unread-dot": 1 },
   "apps/web/src/features/dim-bad.tsx": { "no-dim-unfocused-pane": 5 },
   "apps/web/src/features/emoji-bad.tsx": { "no-emoji-icon": 4 },
 };
