@@ -14890,7 +14890,17 @@
         "component": "apps/web/src/features/workspaces/workspace-join-page.tsx#WorkspaceJoinPage"
       },
       "fixture": "e2e:tooling/tests/workspaces.spec.ts#Owner invites by email, invitee previews and joins via /join, and both see each other in Members",
-      "status": "implemented"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "ended"
+          },
+          "what": "An ended invitation or disabled Invite link offers Continue with Lark when verification is required to request access.",
+          "reason": "The recipient can verify by token and request access without learning the Workspace ID.",
+          "ticket": "SIGO-1564"
+        }
+      ]
     },
     {
       "board": "WebWorkspaceJoin",
@@ -14914,7 +14924,17 @@
         "component": "apps/web/src/features/workspaces/workspace-join-page.tsx#WorkspaceJoinPage"
       },
       "fixture": "e2e:tooling/tests/workspaces.spec.ts#Owner invites by email, invitee previews and joins via /join, and both see each other in Members",
-      "status": "implemented"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "ended"
+          },
+          "what": "An ended invitation or disabled Invite link offers Continue with Lark when verification is required to request access.",
+          "reason": "The recipient can verify by token and request access without learning the Workspace ID.",
+          "ticket": "SIGO-1564"
+        }
+      ]
     },
     {
       "board": "WebWorkspaceJoin",

@@ -18,6 +18,36 @@ vi.mock("@tanstack/react-router", async () => {
   };
 });
 
+test.each(["expired", "revoked", "linkOff"] as const)(
+  "An ended %s lets a signed-in recipient verify before requesting access",
+  async (kind) => {
+    const user = userEvent.setup();
+    const onRequestAccess = vi.fn();
+    const viewer = { email: "mei@example.com", name: "Mei" };
+    render(
+      <WorkspaceJoinView
+        state={kind === "expired" ? { kind, viewer, inviterName: "Leen" } : { kind, viewer }}
+        service={new URL("https://api.sigo.sh")}
+        providers={[]}
+        providersPending={false}
+        actionPending={false}
+        actionError="Verify your company in Lark to request access."
+        verification="Continue with Lark"
+        onJoin={vi.fn()}
+        onDecline={vi.fn()}
+        onRequestAccess={onRequestAccess}
+        onOpenWorkspace={vi.fn()}
+        onSignIn={vi.fn()}
+        onUseAnotherAccount={vi.fn()}
+        onUpgrade={vi.fn()}
+        onNotNow={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Continue with Lark" }));
+    expect(onRequestAccess).toHaveBeenCalledTimes(1);
+  },
+);
+
 describe("WorkspaceJoinView upgrade state", () => {
   test("renders WebWorkspaceJoin upgrade copy, Upgrade to join, and Not now", async () => {
     const user = userEvent.setup();

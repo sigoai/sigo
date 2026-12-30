@@ -61,6 +61,7 @@ export async function startLarkLogin(
   connection: string,
   browser: string,
   accountId?: string,
+  client: "web" | "verification" = "web",
 ): Promise<{ attempt: string; launch: string } | undefined> {
   const [app] = await db.select().from(apps).where(eq(apps.id, connection));
   if (!app || !config.webOrigin) return;
@@ -71,7 +72,7 @@ export async function startLarkLogin(
     target,
     connection,
     ...(accountId && { owner: accountId }),
-    client: "web",
+    client,
     intent: "login",
     region: app.region,
     appId: app.appId,

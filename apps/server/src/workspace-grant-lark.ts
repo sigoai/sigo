@@ -45,6 +45,7 @@ const intent = z.object({
       accountId: z.string(),
       verifiedAt: z.int().optional(),
       paused: z.literal(true).optional(),
+      deadline: z.int().optional(),
     }),
   ),
 });
@@ -68,6 +69,7 @@ function expectedState(current: z.infer<typeof grantState>, change: z.infer<type
         role: m.role,
         ...(next.paused && { paused: true as const }),
         ...(next.verifiedAt != null && { verifiedAt: next.verifiedAt }),
+        ...(next.deadline != null && { deadline: next.deadline }),
       };
     }),
   };
@@ -155,6 +157,7 @@ async function plan(
         accountId: person.accountId,
         paused: true as const,
         verifiedAt: person.verifiedAt ?? undefined,
+        deadline: person.deadline ?? undefined,
       },
     ],
   };
@@ -337,7 +340,7 @@ export async function changeVerification(
         .set({
           paused: Number(!!member.paused),
           verifiedAt: member.verifiedAt ?? null,
-          verificationDeadline: null,
+          verificationDeadline: member.deadline ?? null,
         })
         .where(
           and(

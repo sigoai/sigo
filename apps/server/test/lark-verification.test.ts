@@ -38,10 +38,11 @@ async function authorize(response: Response) {
   return service.fetch(callback, { headers: { cookie } });
 }
 
-async function start(interruptPausedRoster = false) {
+async function start(interruptPausedRoster = false, recordEmail = false) {
   lark.setUser("ou_ada");
   service = await startService({
     interruptPausedRoster,
+    ...(recordEmail && { email: "recording" as const }),
     outbound: lark.outbound,
     origin: "https://sigo.example.test",
     bindings: { SIGO_LARK_ENABLED: "true" },
@@ -297,8 +298,8 @@ test("A Member Invite link requires Lark verification before admission", async (
   });
 });
 
-async function verifiedWorkspace() {
-  await start();
+async function verifiedWorkspace(recordEmail = false) {
+  await start(false, recordEmail);
   const db = await service.d1();
   const owner = await createTestAccount(db);
   const colleague = await createTestAccount(db);
@@ -340,6 +341,57 @@ test("A blocked Member invitation stays pending, and a Guest invitation needs no
   expect((await verifyAddress(colleague)).status).toBe(200);
   expect(await (await accept()).json()).toMatchObject({ workspace: { role: "member" } });
 });
+
+test.each(["inviteLink", "invitation"] as const)(
+  "A signed-in colleague can verify for an Access request from an ended %s without learning the Workspace ID",
+  async (kind) => {
+    const { owner, colleague } = await verifiedWorkspace(kind === "invitation");
+    let token: string;
+    if (kind === "inviteLink") {
+      const link = await request(owner, path + "/invite-link", "PUT", { enabled: true });
+      token = z.object({ token: z.string() }).parse(await link.json()).token;
+      await request(owner, path + "/invite-link", "PUT", { enabled: false });
+    } else {
+      const invite = await request(owner, path + "/invitations", "POST", {
+        emails: [colleague.email],
+        role: "member",
+      });
+      const { results } = z
+        .object({ results: z.tuple([z.object({ invitation: z.object({ id: z.string() }) })]) })
+        .parse(await invite.json());
+      const link = z.url().parse((await service.sentEmails())[0]?.links[0]);
+      token = new URL(link).pathname.split("/").at(-1) ?? "";
+      await request(owner, path + "/invitations/" + results[0].invitation.id + "/revoke", "POST");
+    }
+    const ask = () =>
+      request(colleague, "/v1/workspaces/access-requests", "POST", { target: { kind, token } });
+    expect((await ask()).status).toBe(403);
+    expect(await (await request(colleague, "/v1/lark/login", "POST", { token })).json()).toEqual({
+      available: false,
+    });
+    const browser = "a".repeat(43);
+    const launch = await request(colleague, "/v1/lark/login", "POST", {
+      token,
+      browser,
+      verify: true,
+    });
+    expect(launch.status).toBe(200);
+    lark.setUser("ou_colleague");
+    const callback = await authorize(launch);
+    const params = new URLSearchParams(
+      new URL(z.url().parse(callback.headers.get("location"))).hash.slice(1),
+    );
+    const pending = params.get("pending");
+    const link = (person: TestAccount) =>
+      request(person, "/v1/lark/decision", "POST", { pending, browser, action: "link" });
+    expect((await link(owner)).status).toBe(409);
+    expect(await (await link(colleague)).json()).toEqual({ linked: true });
+    expect((await request(colleague, path)).status).toBe(404);
+    const created = await ask();
+    expect(created.status).toBe(201);
+    expect(await created.text()).not.toContain(id);
+  },
+);
 
 test("A verified colleague without an invitation requests access by default and joins after approval", async () => {
   const { owner, colleague, review } = await verifiedWorkspace();
@@ -414,6 +466,9 @@ test.each(["promotion", "transfer"])(
     expect((await request(member, path)).status).toBe(200);
     await sweep(deadline);
     expect((await request(member, path)).status).toBe(404);
+    expect(await (await request(member, "/v1/lark/access")).json()).toMatchObject({
+      workspaces: [{ id, deadline, status: "paused" }],
+    });
     expect((await request(currentOwner, path)).status).toBe(200);
     expect((await verify(member)).status).toBe(200);
     expect((await request(member, path)).status).toBe(200);

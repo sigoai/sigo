@@ -20,6 +20,7 @@ import {
 } from "@sigo/accounts/server";
 import {
   invitationTokenSchema,
+  isInviteLinkToken,
   larkChangesSchema,
   larkChangeSchema,
   workspaceAddressSchema,
@@ -28,10 +29,11 @@ import {
 import { workspaceLarkApps as bindings, workspaces } from "@sigo/workspaces/schema";
 import {
   claimWorkspaceAddress,
+  findWorkspace,
   larkAddressTarget,
   larkTarget,
-  findWorkspace,
   liveOwnedWorkspaceExists,
+  resolveTargetWorkspaceId,
 } from "@sigo/workspaces/server";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -173,6 +175,28 @@ export async function handleLark(context: Context): Promise<Response | undefined
           link.browser,
           account,
         ));
+      return cors.apply(request, result ? json(result) : unavailable());
+    }
+    const requestAccess = z
+      .strictObject({
+        token: invitationTokenSchema,
+        browser: larkProofSchema,
+        verify: z.literal(true),
+      })
+      .safeParse(data);
+    if (requestAccess.success) {
+      const account = await accounts.authenticateAppSession(request);
+      if (!account) return cors.apply(request, unavailable());
+      const { token, browser } = requestAccess.data;
+      const id = await resolveTargetWorkspaceId(db, {
+        kind: isInviteLinkToken(token) ? "inviteLink" : "invitation",
+        token,
+      });
+      const connection = id && (await verificationTarget(db, id));
+      const result =
+        id &&
+        connection &&
+        (await startLarkLogin(db, config, id, connection, browser, account, "verification"));
       return cors.apply(request, result ? json(result) : unavailable());
     }
     const verification = z

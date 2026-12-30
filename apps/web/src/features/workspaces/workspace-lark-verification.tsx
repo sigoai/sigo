@@ -16,9 +16,10 @@ import {
   SettingsRow,
   Switch,
 } from "../../ui/index.ts";
+import { readAccountBearerToken } from "../account/account-api.ts";
 import { useBrowserAccountSession } from "../account/account-session.ts";
 import { useAccountScope, useAccountTransport } from "../account/account-transport.ts";
-import { clearLark, linkVerification, larkResult } from "../account/lark-login.ts";
+import { clearLark, launchLark, linkVerification, larkResult } from "../account/lark-login.ts";
 import { leaveApp } from "../account/page-location.ts";
 import { startCompanyLark } from "./workspace-lark-authorization.ts";
 
@@ -333,7 +334,7 @@ export function VerificationNotice({
   );
 }
 
-export function useLarkVerification(workspaceId: string, origin?: URL) {
+export function useLarkVerification(workspaceId: string, origin?: URL, token?: string) {
   const scope = useAccountScope();
   const service = origin ?? scope.service;
   const path = window.location.pathname + window.location.search;
@@ -350,6 +351,12 @@ export function useLarkVerification(workspaceId: string, origin?: URL) {
           return;
         }
         throw new Error("Lark belongs to another Account");
+      }
+      if (token) {
+        const bearer = readAccountBearerToken(service);
+        if (!bearer) throw new Error("session_required");
+        leaveApp(await launchLark(service, { token, verify: true }, path, bearer));
+        return;
       }
       leaveApp(await startCompanyLark(service, workspaceId, path));
     },

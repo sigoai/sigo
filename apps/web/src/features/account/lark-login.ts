@@ -12,7 +12,7 @@ import { rememberLarkAddress, rememberedAddressSchema } from "./lark-address.ts"
 
 const decision = z.union([
   z.object({ handoff: z.string(), workspace: workspaceIdSchema }),
-  z.object({ linked: z.literal(true), workspace: workspaceIdSchema }),
+  z.object({ linked: z.literal(true), workspace: workspaceIdSchema.optional() }),
   z.object({ conflict: z.string(), pending: larkProofSchema }),
 ]);
 const result = z.discriminatedUnion("lark", [
