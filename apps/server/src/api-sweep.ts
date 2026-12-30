@@ -35,7 +35,11 @@ export async function sweepApi(env: ApiEnv): Promise<void> {
     ),
     logFailure(
       "Workspace purge",
-      purgeExpiredWorkspaces(db, Date.now(), createWorkspaceStorePort(env.WORKSPACE_STORE)),
+      purgeExpiredWorkspaces(
+        db,
+        Date.now(),
+        createWorkspaceStorePort(env.WORKSPACE_STORE, env.WORKSPACE_GRANTS),
+      ),
     ),
   ]);
   const failures = results.flatMap((result) =>

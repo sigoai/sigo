@@ -14,7 +14,6 @@ import {
 } from "@sigo/workspaces/headless";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Lock } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { LimitNotice } from "../../ui/index.ts";
@@ -42,9 +41,10 @@ import { useKnownWorkspaces } from "./use-known-workspaces.ts";
 import { useWorkspacesForeignLinks } from "./use-workspaces-foreign-links.ts";
 import { workspaceFailureMessage } from "./workspace-copy.ts";
 import { WorkspaceNoAccessRemoved, WorkspaceNoAccessRequest } from "./workspace-no-access.tsx";
+import { RecoveryButton, RecoveryGate } from "./workspace-recovery.tsx";
 import { WorkspaceSettingsDialog } from "./workspace-settings-dialog.tsx";
 import { WorkspaceSharePopover } from "./workspace-share-popover.tsx";
-import { WorkspaceSwitcher } from "./workspace-switcher.tsx";
+import { WorkspaceSwitcher, OnlyYou } from "./workspace-switcher.tsx";
 import { workspaceTaskViewLink } from "./workspace-task-links.ts";
 import { WorkspaceWaitingMentions } from "./workspace-waiting-mentions.tsx";
 import { useWorkspacesApi } from "./workspaces-api.ts";
@@ -241,36 +241,33 @@ function SignedInWorkspacesView({
   });
 
   const viewLink = workspaceTaskViewLink(activeWorkspace?.id, requested, taskSearch, navigate);
+  const switcher =
+    workspaces.isSuccess || hasCachedList ? (
+      <WorkspaceSwitcher
+        workspaces={list}
+        current={activeWorkspace}
+        deleted={deleted.data ?? []}
+        onSelect={(id) => {
+          const next = list.find((item) => item.id === id);
+          setTracked(next ? { id: next.id, name: next.name } : undefined);
+          void navigate(workspacesLink(id));
+        }}
+        onRestore={(id) => restore.mutate({ id })}
+        onNewWorkspace={() => setCreating(true)}
+        onOpenSettings={() => void navigate(workspaceSettingsLink())}
+      />
+    ) : (
+      // Until the list loads there is nothing to switch to, so the top bar shows a plain title instead.
+      <h1 className="m-0 px-2 text-body-lg font-semibold text-fg">Workspaces</h1>
+    );
   const content = (
     <div data-slot="workspaces-view" className="workspaces-view flex-1">
       <header
         data-slot="workspace-top-bar"
         className="@container/workspace-bar flex h-11 min-w-0 items-center gap-1.5 pr-2.5 pl-3"
       >
-        {workspaces.isSuccess || hasCachedList ? (
-          <WorkspaceSwitcher
-            workspaces={list}
-            current={activeWorkspace}
-            deleted={deleted.data ?? []}
-            onSelect={(id) => {
-              const next = list.find((item) => item.id === id);
-              setTracked(next ? { id: next.id, name: next.name } : undefined);
-              void navigate(workspacesLink(id));
-            }}
-            onRestore={(id) => restore.mutate({ id })}
-            onNewWorkspace={() => setCreating(true)}
-            onOpenSettings={() => void navigate(workspaceSettingsLink())}
-          />
-        ) : (
-          // Until the list loads there is nothing to switch to, so the top bar shows a plain title instead.
-          <h1 className="m-0 px-2 text-body-lg font-semibold text-fg">Workspaces</h1>
-        )}
-        {activeWorkspace?.memberCount === 1 && (
-          <span className="inline-flex flex-none items-center gap-1 pr-1.5 text-label text-fg-subtle">
-            <Lock aria-hidden="true" className="size-3" />
-            Only you
-          </span>
-        )}
+        {switcher}
+        {activeWorkspace?.memberCount === 1 && <OnlyYou />}
         {activeWorkspace && (
           <WorkspaceTabsPill
             workspaceName={activeWorkspace.name}
@@ -289,6 +286,7 @@ function SignedInWorkspacesView({
             </p>
           )}
         <span className="flex-1" />
+        {activeWorkspace && <RecoveryButton />}
         {activeWorkspace && <WorkspaceOfflineStatus />}
         {activeWorkspace && (
           <WorkspaceSharePopover
@@ -419,7 +417,9 @@ function SignedInWorkspacesView({
         });
       }}
     >
-      {content}
+      <RecoveryGate active={!!activeWorkspace} switcher={switcher}>
+        {content}
+      </RecoveryGate>
     </WorkspacesTasksSyncGate>
   );
 }

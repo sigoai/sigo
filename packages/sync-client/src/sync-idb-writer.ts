@@ -46,14 +46,20 @@ export async function writeReplica(
  * Another tab that takes over reads the stored cursor and gets the rest from the Service, and so does the
  * next start. Only the connection that lost a write goes on without it, so this is kept in memory.
  */
-export function createReplicaWriter(getDb: () => Promise<IDBPDatabase>): SyncReplicaWriter {
+export function createReplicaWriter(
+  getDb: () => Promise<IDBPDatabase>,
+  guard: (tx: SyncReplicaTransaction) => Promise<void>,
+): SyncReplicaWriter {
   let behind = false;
 
   return {
     isBehind: () => behind,
     async write(task, { startsOver } = { startsOver: false }) {
       try {
-        await writeReplica(await getDb(), task);
+        await writeReplica(await getDb(), async (tx) => {
+          await guard(tx);
+          await task(tx);
+        });
         if (startsOver) behind = false;
       } catch (error) {
         behind = true;

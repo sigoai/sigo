@@ -1,10 +1,8 @@
-import { WORKSPACE_RESTORE_WINDOW_MS } from "../contract.ts";
 import {
   ENTITY_PURGE_ALARM_PREFIX,
   ENTITY_PURGE_RETRY_MS,
   entityPurgeAlarmOwner,
   entityPurgeTargetSchema,
-  KERNEL_PURGE_ALARM_OWNER,
   nextCounterTx,
   readMeta,
 } from "./workspace-store-kernel-sql.ts";
@@ -111,12 +109,17 @@ export async function dispatchEntityPurge(
 }
 
 /** Permanently purges the Workspace's DO storage after invoking `onWorkspacePurged` hooks. */
-export async function purgeKernelWorkspace(runtime: WorkspaceStoreKernelRuntime): Promise<void> {
+export async function purgeKernelWorkspace(
+  runtime: WorkspaceStoreKernelRuntime,
+  workspaceId: string,
+): Promise<void> {
   runtime.ensureMigrated();
   const now = runtime.now();
   const hookCtx = runtime.createHookContext(now);
+  if (!workspaceId || (hookCtx.workspaceId && hookCtx.workspaceId !== workspaceId))
+    throw new Error("Workspace purge identity mismatch");
   for (const mod of runtime.modules) {
-    await mod.hooks?.onWorkspacePurged?.(hookCtx);
+    await mod.hooks?.onWorkspacePurged?.({ ...hookCtx, workspaceId });
   }
   await runtime.onCloseAllSockets?.("workspace_purged");
   await runtime.onPurgeStorage?.();
@@ -128,15 +131,7 @@ export async function handleKernelAlarm(runtime: WorkspaceStoreKernelRuntime): P
   const now = runtime.now();
   const dueRows = runtime.sync.dueAlarms(now);
 
-  const deletedAtRaw = readMeta(runtime.store, "deleted_at");
-  if (deletedAtRaw !== undefined && dueRows.some((row) => row.owner === KERNEL_PURGE_ALARM_OWNER)) {
-    const deletedAt = Number.parseInt(deletedAtRaw, 10);
-    if (Number.isFinite(deletedAt) && now >= deletedAt + WORKSPACE_RESTORE_WINDOW_MS) {
-      await purgeKernelWorkspace(runtime);
-      return;
-    }
-  }
-
+  // A lost restore push can leave an expired local deadline. Only the D1 sweep decides expiry.
   const purgeRetries: { entityType: string; entityId: string }[] = [];
   await runtime.sync.processAlarms(now, dueRows, ({ owner }) => {
     if (!owner.startsWith(ENTITY_PURGE_ALARM_PREFIX)) return undefined;

@@ -13,6 +13,7 @@ import { unstable_getMiniflareWorkerOptions } from "wrangler";
 import { z } from "zod";
 
 import { applyMigrations, applyPendingMigrations } from "./d1.ts";
+import { bindGrantFixtures, grantFixtureWorker } from "./grant-fixtures.ts";
 
 const STARTUP_TIMEOUT_MS = 20_000;
 const SERVER = "sigo-server";
@@ -65,6 +66,7 @@ export interface ServiceFaults {
 }
 
 export interface ServiceOptions extends ServiceFaults {
+  workspaceBackups?: boolean;
   /** Run the built combined Service and Relay Worker used by self-hosted deployments. */
   selfHosted?: boolean;
   /** Public API origin; Seam 1 uses a synthetic https origin, while browser tests pass the real listen address. */
@@ -246,6 +248,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
     EXPLAINER_CONTENT: options.persistRoot ? "sigo-explainers" : randomUUID(),
     EXPLAINER_PUBLIC_CONTENT: options.persistRoot ? "sigo-explainers-public" : randomUUID(),
   };
+  const archiveBucket = options.persistRoot ? "sigo-workspace-files" : randomUUID();
   const outbound = options.outbound;
   const outboundOptions = outbound && { outboundService: (request: Request) => outbound(request) };
   const sharedOptions = {
@@ -274,15 +277,20 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
         SIGO_SERVICE_ORIGIN: origin.origin,
         ...(webOrigin !== "" && { SIGO_WEB_ORIGIN: webOrigin }),
         SIGO_RELAY_ORIGIN: relayOrigin.origin,
+        ...(!options.selfHosted && !options.bundleRoot && { WORKSPACE_FILE_ENVIRONMENT: "local" }),
         BETTER_AUTH_SECRET: TEST_AUTH_SECRET,
         ...TEST_PROVIDER_BINDINGS,
         // Performance budgets measure the store as deployed, without outgoing row checks.
         ...(!options.bulkTasksHost && { SIGO_VERIFY_SYNC_CONTRACT: "1" }),
         ...options.bindings,
       },
-      ...(relayFault && {
-        serviceBindings: { RELAY_CONTROL: RELAY_CONTROL_OUTAGE },
-      }),
+      serviceBindings: {
+        ...(options.workspaceBackups && { WORKSPACE_BACKUPS: "workspace-backups" }),
+        RELAY_CONTROL: relayFault
+          ? RELAY_CONTROL_OUTAGE
+          : { name: RELAY, entrypoint: "RelayControl" },
+        ...(!options.bundleRoot && { WORKSPACE_FILE_ARCHIVE: "file-archive" }),
+      },
       ...outboundOptions,
     };
     if (options.selfHosted) {
@@ -297,6 +305,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
             bindings,
             ...outboundOptions,
           },
+          grantFixtureWorker,
         ],
       };
     }
@@ -361,6 +370,55 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
       workers: [
         server,
         relay,
+        ...(options.workspaceBackups
+          ? [
+              {
+                name: "workspace-backups",
+                compatibilityDate: "2026-02-01",
+                compatibilityFlags: ["nodejs_compat"],
+                modules: true as const,
+                script: readFileSync(
+                  fileURLToPath(
+                    new URL("../dist/test-backup/workspace-backup-host.js", import.meta.url).href,
+                  ),
+                  "utf8",
+                ),
+                bindings: { ENVIRONMENT: "local", POINT_SIGNING_KEY: randomUUID() },
+                d1Databases,
+                r2Buckets: {
+                  ...r2Buckets,
+                  FILES: archiveBucket,
+                  POINTS: randomUUID(),
+                  AUDIT: randomUUID(),
+                  OPERATORS: randomUUID(),
+                  READINESS: randomUUID(),
+                },
+                durableObjects: {
+                  WORKSPACE_GRANTS: grantFixtureWorker.durableObjects.GRANTS,
+                  WORKSPACE_STORE: grantFixtureWorker.durableObjects.STORE,
+                  COLLAB_ROOM: grantFixtureWorker.durableObjects.ROOMS,
+                },
+              },
+            ]
+          : []),
+        ...(!options.bundleRoot
+          ? [
+              {
+                name: "file-archive",
+                compatibilityDate: "2026-02-01",
+                modules: true as const,
+                script: readFileSync(
+                  fileURLToPath(
+                    new URL("../dist/files/workspace-file-archive-worker.js", import.meta.url).href,
+                  ),
+                  "utf8",
+                ),
+                r2Buckets: { FILES: archiveBucket },
+                bindings: { ENVIRONMENT: "local" },
+              },
+            ]
+          : []),
+        grantFixtureWorker,
         ...(options.bindings?.SIGO_PUBLIC_EXPLAINERS_ORIGIN
           ? [
               {
@@ -530,7 +588,12 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
       };
       await relay.restoreRetiredHost(generation);
     },
-    d1: () => currentWorker().getD1Database("DB", SERVER),
+    d1: async () => {
+      const worker = currentWorker();
+      const db = await worker.getD1Database("DB", SERVER);
+      bindGrantFixtures(db, worker);
+      return db;
+    },
     r2: () => currentWorker().getR2Bucket("CLOUD_STORAGE", SERVER),
     get miniflare() {
       return currentWorker();

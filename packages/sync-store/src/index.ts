@@ -51,6 +51,8 @@ export interface SyncOutgoingRow {
 }
 
 export interface SyncStoreOptions {
+  /** Scoped schemas have a composite key on (recovery_generation, mutation_id). */
+  readonly receiptScope?: { generation(): number; conflict(): Error };
   readonly store: SqliteStore;
   readonly now?: (() => number) | undefined;
   readonly schema?: NamespaceMigrationSet | undefined;
@@ -174,12 +176,14 @@ export class SyncStore {
 
   hasMutationReceipt(mutationId: string, actorAccountId: string, type: string): boolean {
     this.ensureMigrated();
+    const generation = this.options.receiptScope?.generation();
     return (
       this.options.store.get(
-        `SELECT 1 FROM ${this.tables.mutations} WHERE mutation_id = ? AND actor_account_id = ? AND mutation_type = ?`,
+        `SELECT 1 FROM ${this.tables.mutations} WHERE mutation_id = ? AND actor_account_id = ? AND mutation_type = ? ${generation === undefined ? "" : "AND recovery_generation=?"}`,
         mutationId,
         actorAccountId,
         type,
+        ...(generation === undefined ? [] : [generation]),
       ) !== undefined
     );
   }
@@ -190,18 +194,28 @@ export class SyncStore {
     const { store, changeLogRetentionMs, mutationRetentionMs } = this.options;
     const output = store.transaction((tx) => {
       const access = input.authorize(tx);
-      const existing = readRecordedMutation(tx, this.tables.mutations, input.mutationId);
+      const scope = this.options.receiptScope;
+      const generation = scope?.generation();
+      const existing = readRecordedMutation(
+        tx,
+        this.tables.mutations,
+        input.mutationId,
+        generation,
+      );
       if (existing) {
-        this.checkChanges(existing.changes);
-        return existing;
+        const { actorAccountId, type, ...receipt } = existing;
+        if (scope && (actorAccountId !== input.actorAccountId || type !== input.type))
+          throw scope.conflict();
+        this.checkChanges(receipt.changes);
+        return receipt;
       }
       const write = this.createWrite(tx, now, input.actorAccountId);
       const result = input.apply(write.context, access) ?? null;
       const seq = readSeq(tx, this.tables.meta);
       tx.run(
         `INSERT INTO ${this.tables.mutations}
-         (mutation_id, mutation_type, actor_account_id, seq, result_json, changes_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+         (mutation_id, mutation_type, actor_account_id, seq, result_json, changes_json, created_at${generation === undefined ? "" : ", recovery_generation"})
+         VALUES (?, ?, ?, ?, ?, ?, ?${generation === undefined ? "" : ",?"})`,
         input.mutationId,
         input.type,
         input.actorAccountId,
@@ -209,6 +223,7 @@ export class SyncStore {
         JSON.stringify(result),
         JSON.stringify(write.changes),
         now,
+        ...(generation === undefined ? [] : [generation]),
       );
       pruneRetention(tx, this.tables, now, changeLogRetentionMs, mutationRetentionMs);
       return {

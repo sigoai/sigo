@@ -50,7 +50,9 @@ export function useTaskDescriptionConversions(
   }
 
   const advance = useEffectEvent((intent: TaskDescriptionConversionIntent, signal: AbortSignal) =>
-    options && (!isOffline || intent.phase === "create")
+    options &&
+    (intent.recoveryGeneration ?? 1) === (options.session.getRecoveryGeneration?.() ?? 1) &&
+    (!isOffline || intent.phase === "create")
       ? advanceDescriptionConversion(options, intent, signal)
       : Promise.resolve(intent),
   );
@@ -109,7 +111,11 @@ export function useTaskDescriptionConversions(
     intents: list?.scope === scope ? list.intents : [],
     start(taskId, selection) {
       const intent = planDescriptionConversion(taskId, selection);
-      if (intent) saveDescriptionConversionIntent(scope, intent);
+      if (intent)
+        saveDescriptionConversionIntent(scope, {
+          ...intent,
+          recoveryGeneration: session?.getRecoveryGeneration?.() ?? 1,
+        });
     },
     undo,
     dismiss(id) {

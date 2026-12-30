@@ -232,6 +232,7 @@ export async function createSeededSession(options: {
     indexedDB: null,
     broadcastChannel: null,
     autoReconnect: false,
+    fetch: async () => Response.json({ version: 1, phase: "open", recoveryGeneration: 1 }),
     connectWebSocket: options.connectWebSocket ?? (() => new Promise(() => undefined)),
     storage: {
       loadInitialState: async () => ({

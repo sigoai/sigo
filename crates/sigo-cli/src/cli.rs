@@ -394,10 +394,15 @@ enum WorkspaceCommand {
         #[arg(long)]
         web: bool,
     },
-    /// Show changes that an older version of Sigo queued and never sent, in all your Workspaces.
+    /// Check live recovery progress and the entire affected time range.
+    Recovery {
+        workspace_arg: Option<String>,
+        #[arg(long)]
+        workspace: Option<String>,
+    },
+    /// Review paused changes and uncertain outcomes in all your Workspaces.
     ///
-    /// This version does not send them. Copy what you still need, make the change again, and discard
-    /// the rest.
+    /// Check the current data and external effects before repeating any change.
     Unsent {
         /// Discard the changes with these IDs for good. Without an ID, discard all of them.
         #[arg(long, value_name = "ID", num_args = 0..)]

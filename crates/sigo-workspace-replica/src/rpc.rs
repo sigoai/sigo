@@ -105,6 +105,16 @@ where
             .await
             .map_err(into_trailer)?;
         Ok(CatalogResponse {
+            generations: snapshot
+                .generations
+                .into_iter()
+                .map(|(id, recovery_generation)| {
+                    sigo_protocol::workspaces::v1::WorkspaceGeneration {
+                        workspace_id: id.into_inner(),
+                        recovery_generation,
+                    }
+                })
+                .collect(),
             workspaces: snapshot.workspaces.iter().map(workspace_to_proto).collect(),
             has_default_id: snapshot.default_id.is_some(),
             default_id: snapshot
@@ -308,7 +318,7 @@ where
         }
         let result = self
             .manager
-            .handle_mutate(query, mutation, request.wait)
+            .handle_mutate(query, mutation, request.wait, request.recovery_generation)
             .await
             .map_err(into_trailer)?;
         Ok(MutateResponse {

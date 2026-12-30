@@ -10796,6 +10796,21 @@
           "what": "The top bar has Tasks, Projects, and Documents tabs.",
           "reason": "The Designs tab destination is pending.",
           "ticket": "SIGO-726"
+        },
+        {
+          "state": {
+            "tab": "tasks",
+            "menu": "closed",
+            "workspace": "payments",
+            "primary": "true|false",
+            "offline": "true|false",
+            "pending": "false",
+            "guest": "true|false",
+            "platform": "desktop"
+          },
+          "what": "During recovery the switcher stays available above the status. After recovery the bar offers Review recovery.",
+          "reason": "A frozen Workspace cannot display unverifiable content. Members need an entry to review changes after it reopens.",
+          "ticket": "SIGO-1529"
         }
       ]
     },
@@ -10831,6 +10846,21 @@
           "what": "The top bar has Tasks, Projects, and Documents tabs.",
           "reason": "The Designs tab destination is pending.",
           "ticket": "SIGO-726"
+        },
+        {
+          "state": {
+            "tab": "tasks",
+            "menu": "closed",
+            "workspace": "payments",
+            "primary": "true|false",
+            "offline": "true|false",
+            "pending": "false",
+            "guest": "true|false",
+            "platform": "web"
+          },
+          "what": "During recovery the switcher stays available above the status. After recovery the bar offers Review recovery.",
+          "reason": "A frozen Workspace cannot display unverifiable content. Members need an entry to review changes after it reopens.",
+          "ticket": "SIGO-1529"
         }
       ]
     },
@@ -10925,6 +10955,21 @@
           "what": "The top bar has Tasks, Projects, and Documents tabs.",
           "reason": "The Designs tab destination is pending.",
           "ticket": "SIGO-726"
+        },
+        {
+          "state": {
+            "tab": "tasks|projects|documents|designs",
+            "menu": "closed",
+            "workspace": "payments",
+            "primary": "true|false",
+            "offline": "false",
+            "pending": "true",
+            "guest": "true|false",
+            "platform": "desktop"
+          },
+          "what": "During recovery the switcher stays available above the status. After recovery the bar offers Review recovery.",
+          "reason": "A frozen Workspace cannot display unverifiable content. Members need an entry to review changes after it reopens.",
+          "ticket": "SIGO-1529"
         }
       ]
     },
@@ -10961,6 +11006,21 @@
           "what": "The top bar has Tasks, Projects, and Documents tabs.",
           "reason": "The Designs tab destination is pending.",
           "ticket": "SIGO-726"
+        },
+        {
+          "state": {
+            "tab": "tasks|projects|documents|designs",
+            "menu": "closed",
+            "workspace": "payments",
+            "primary": "true|false",
+            "offline": "false",
+            "pending": "true",
+            "guest": "true|false",
+            "platform": "web"
+          },
+          "what": "During recovery the switcher stays available above the status. After recovery the bar offers Review recovery.",
+          "reason": "A frozen Workspace cannot display unverifiable content. Members need an entry to review changes after it reopens.",
+          "ticket": "SIGO-1529"
         }
       ]
     },
@@ -11028,7 +11088,21 @@
         "component": "apps/web/src/features/tasks/workspace-sync-status.tsx#WorkspaceOfflineStatus"
       },
       "fixture": "gallery:workspace-sync-stopped",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "tab": "tasks",
+            "menu": "closed",
+            "workspace": "payments",
+            "sync": "fine|update-required|update-downloading|update-ready|server-behind",
+            "platform": "desktop"
+          },
+          "what": "During recovery the switcher stays available above the status. After recovery the bar offers Review recovery.",
+          "reason": "A frozen Workspace cannot display unverifiable content. Members need an entry to review changes after it reopens.",
+          "ticket": "SIGO-1529"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceBar",
@@ -11044,7 +11118,21 @@
         "component": "apps/web/src/features/tasks/workspace-sync-status.tsx#WorkspaceOfflineStatus"
       },
       "fixture": "gallery:workspace-sync-stopped",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "tab": "tasks",
+            "menu": "closed",
+            "workspace": "payments",
+            "sync": "fine|update-required|server-behind",
+            "platform": "web"
+          },
+          "what": "During recovery the switcher stays available above the status. After recovery the bar offers Review recovery.",
+          "reason": "A frozen Workspace cannot display unverifiable content. Members need an entry to review changes after it reopens.",
+          "ticket": "SIGO-1529"
+        }
+      ]
     },
     {
       "board": "LabelPicker",
@@ -17782,7 +17870,18 @@
         "component": "apps/web/src/features/workspaces/versions/earlier-versions.tsx#EarlierVersions"
       },
       "status": "partial",
-      "fixture": "gallery:earlier-versions"
+      "fixture": "gallery:earlier-versions",
+      "exceptions": [
+        {
+          "state": {
+            "state": "chosen|open|name|rename|name-now|name-failed|first|loading|slow|more|more-failed|failed|offline|update|guest|restored",
+            "platform": "desktop"
+          },
+          "what": "Workspace recovery compares the restored text, the retained local draft, and the proposed result in a dialog.",
+          "reason": "Applying a saved draft requires an explicit decision based on the current authorized version.",
+          "ticket": "SIGO-1529"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -17903,7 +18002,18 @@
         "component": "apps/web/src/features/workspaces/versions/earlier-versions.tsx#EarlierVersions"
       },
       "status": "partial",
-      "fixture": "gallery:earlier-versions"
+      "fixture": "gallery:earlier-versions",
+      "exceptions": [
+        {
+          "state": {
+            "state": "chosen|open|name|rename|name-now|name-failed|first|loading|slow|more|more-failed|failed|offline|update|guest|restored",
+            "platform": "web"
+          },
+          "what": "Workspace recovery compares the restored text, the retained local draft, and the proposed result in a dialog.",
+          "reason": "Applying a saved draft requires an explicit decision based on the current authorized version.",
+          "ticket": "SIGO-1529"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceDocuments",

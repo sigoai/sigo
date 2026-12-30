@@ -146,3 +146,55 @@ export async function workerSha(
     throw new Error(`Reading ${env} ${target} release metadata failed (HTTP ${response.status})`);
   return readRuntimeSha(versionResponse.parse(await response.json()).result);
 }
+
+// Check the immutable version, including on automatic rollback. An old API
+// would bypass both the route and the admission journal on every request.
+export async function requireWorkspaceIsolation(env: ReleaseEnvironment, version: string) {
+  const response = await accountRequest(
+    `workers/scripts/${workerName("server", env)}/versions/${encodeURIComponent(version)}`,
+  );
+  const metadata = z.object({
+    success: z.literal(true),
+    result: z.object({
+      resources: z.object({
+        bindings: z.array(z.object({ name: z.string(), type: z.string(), text: z.unknown() })),
+      }),
+    }),
+  });
+  const parsed = metadata.safeParse(response.ok ? await response.json() : null);
+  if (
+    !parsed.success ||
+    !parsed.data.result.resources.bindings.some(
+      (b) => b.name === "SIGO_WORKSPACE_ISOLATION" && b.type === "plain_text" && b.text === "1",
+    )
+  )
+    throw new Error("Rollback blocked. Verify Workspace isolation on the destination API version.");
+}
+
+// The independent scheduler alone may write this bucket. Release credentials
+// can read health but cannot inspect content, replace backups or sign points.
+export async function requireWorkspaceCoverage(env: ReleaseEnvironment, token: string) {
+  const suffix = env === "staging" ? "-staging" : "";
+  const response = await accountRequest(
+    "r2/buckets/sigo-workspace-coverage" + suffix + "/objects/coverage.json",
+    "GET",
+    undefined,
+    token,
+  );
+  const coverage = z
+    .strictObject({
+      environment: z.literal(env),
+      ready: z.literal(true),
+      capturedAt: z.int().positive(),
+    })
+    .safeParse(response.ok ? await response.json() : null);
+  const now = Date.now();
+  if (
+    !coverage.success ||
+    coverage.data.capturedAt > now ||
+    now - coverage.data.capturedAt >= 15 * 60000
+  )
+    throw new Error(
+      "Workspace backup unverifiable. Resolve the coverage incident and verify a new export before applying migrations.",
+    );
+}

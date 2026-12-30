@@ -36,6 +36,7 @@ impl WorkspaceReplicaStore {
         use crate::sync::{PullOutcome, parse_snapshot_item};
         use sigo_service_client::{SnapshotItemError, StreamedPullHeader};
 
+        let generation = self.generation;
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
         let workspace_id = workspace_id.clone();
@@ -43,7 +44,9 @@ impl WorkspaceReplicaStore {
         self.backend
             .write(move |conn| {
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())? {
+                if !super::recovery::matches_generation(&tx, &scope_id, &workspace_id, generation)?
+                    || is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())?
+                {
                     return Ok(Err(PullOutcome::Unavailable));
                 }
                 let Some(workspace) = read_workspace_tx(&tx, &scope_id, &workspace_id)? else {
@@ -98,6 +101,7 @@ impl WorkspaceReplicaStore {
                         if !cleared {
                             clear()?;
                         }
+                        super::recovery::complete(&tx, &scope_id, &workspace_id)?;
                         write_task_checkpoint(&tx, &scope_id, &workspace_id, *seq, now_ms)?;
                         tx.execute(
                             "UPDATE replica_sync SET needs_content_snapshot = 1
@@ -123,13 +127,16 @@ impl WorkspaceReplicaStore {
         scope: &WorkspaceReplicaScope,
         workspace_id: &WorkspaceId,
     ) -> Result<SyncResult, StoreError> {
+        let generation = self.generation;
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
         let workspace_id = workspace_id.to_owned();
         self.backend
             .write(move |conn| {
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())? {
+                if !super::recovery::matches_generation(&tx, &scope_id, &workspace_id, generation)?
+                    || is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())?
+                {
                     return Ok(SyncResult::Unavailable);
                 }
                 if read_workspace_tx(&tx, &scope_id, &workspace_id)?.is_none() {
@@ -153,13 +160,16 @@ impl WorkspaceReplicaStore {
         if entries.is_empty() {
             return Ok(SyncResult::Ok);
         }
+        let generation = self.generation;
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
         let workspace_id = workspace_id.to_owned();
         self.backend
             .write(move |conn| {
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())? {
+                if !super::recovery::matches_generation(&tx, &scope_id, &workspace_id, generation)?
+                    || is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())?
+                {
                     return Ok(SyncResult::Unavailable);
                 }
                 if read_workspace_tx(&tx, &scope_id, &workspace_id)?.is_none() {
@@ -178,6 +188,7 @@ impl WorkspaceReplicaStore {
         seq: i64,
         metadata: WorkspaceSyncMetadata,
     ) -> Result<SyncResult, StoreError> {
+        let generation = self.generation;
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
         let workspace_id = workspace_id.to_owned();
@@ -185,12 +196,15 @@ impl WorkspaceReplicaStore {
         self.backend
             .write(move |conn| {
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())? {
+                if !super::recovery::matches_generation(&tx, &scope_id, &workspace_id, generation)?
+                    || is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())?
+                {
                     return Ok(SyncResult::Unavailable);
                 }
                 let Some(workspace) = read_workspace_tx(&tx, &scope_id, &workspace_id)? else {
                     return Ok(SyncResult::Unavailable);
                 };
+                super::recovery::complete(&tx, &scope_id, &workspace_id)?;
                 write_task_checkpoint(&tx, &scope_id, &workspace_id, seq, now_ms)?;
                 tx.execute(
                     "UPDATE replica_sync SET needs_content_snapshot = 0
@@ -226,14 +240,17 @@ impl WorkspaceReplicaStore {
         scope: &WorkspaceReplicaScope,
         workspace_id: &WorkspaceId,
     ) -> Result<(), StoreError> {
+        let generation = self.generation;
         let scope_id = scope.scope_key();
         let workspace_id = workspace_id.to_owned();
         self.backend
             .write(move |conn| {
                 conn.execute(
-                "DELETE FROM replica_snapshot_staging WHERE scope_id = ?1 AND workspace_id = ?2",
-                params![scope_id, workspace_id.as_str()],
-            )?;
+                    "DELETE FROM replica_snapshot_staging WHERE scope_id = ?1 AND workspace_id = ?2
+                       AND EXISTS (SELECT 1 FROM replica_workspaces
+                         WHERE scope_id = ?1 AND id = ?2 AND recovery_generation = ?3)",
+                    params![scope_id, workspace_id.as_str(), generation],
+                )?;
                 Ok(())
             })
             .await
@@ -275,6 +292,7 @@ impl WorkspaceReplicaStore {
         seq: i64,
         change: Option<ReplicaChange>,
     ) -> Result<SyncResult, StoreError> {
+        let generation = self.generation;
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
         let workspace_id = workspace_id.to_owned();
@@ -282,7 +300,9 @@ impl WorkspaceReplicaStore {
         self.backend
             .write(move |conn| {
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())? {
+                if !super::recovery::matches_generation(&tx, &scope_id, &workspace_id, generation)?
+                    || is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())?
+                {
                     return Ok(SyncResult::Unavailable);
                 }
                 if read_workspace_tx(&tx, &scope_id, &workspace_id)?.is_none() {
@@ -319,6 +339,7 @@ impl WorkspaceReplicaStore {
         metadata: WorkspaceSyncMetadata,
         seq: Option<i64>,
     ) -> Result<SyncResult, StoreError> {
+        let generation = self.generation;
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
         let workspace_id = workspace_id.to_owned();
@@ -326,7 +347,9 @@ impl WorkspaceReplicaStore {
         self.backend
             .write(move |conn| {
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())? {
+                if !super::recovery::matches_generation(&tx, &scope_id, &workspace_id, generation)?
+                    || is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())?
+                {
                     return Ok(SyncResult::Unavailable);
                 }
                 let Some(workspace) = read_workspace_tx(&tx, &scope_id, &workspace_id)? else {

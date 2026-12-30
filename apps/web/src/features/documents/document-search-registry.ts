@@ -1,4 +1,4 @@
-import { listLocalCollabDocumentBodies } from "@sigo/collab/client";
+import { collabScopeKey, listLocalCollabDocumentBodies } from "@sigo/collab/client";
 import {
   clearAllDocumentSearchIndexes,
   clearWorkspaceDocumentSearchIndex,
@@ -36,7 +36,10 @@ export function useDocumentSearchIndexVersion(): number {
 export function getOrCreateDocumentSearchIndex(workspaceId: string): WorkspaceDocumentSearchIndex {
   const existing = indexes.get(workspaceId);
   if (existing) return existing;
-  const created = createWorkspaceDocumentSearchIndex({ workspaceId });
+  const created = createWorkspaceDocumentSearchIndex({
+    workspaceId,
+    cacheScope: collabScopeKey(workspaceId),
+  });
   indexes.set(workspaceId, created);
   return created;
 }
@@ -53,9 +56,11 @@ export function ensureDocumentSearchIndexHydrated(workspaceId: string): Promise<
   const index = getOrCreateDocumentSearchIndex(workspaceId);
   const task = (async () => {
     await index.hydrate();
+    if (indexes.get(workspaceId) !== index) return;
     if (!hydratedCollabBodies.has(workspaceId)) {
       hydratedCollabBodies.add(workspaceId);
       const bodies = await listLocalCollabDocumentBodies(workspaceId).catch(() => []);
+      if (indexes.get(workspaceId) !== index) return;
       for (const body of bodies) {
         if (body.plainText.length === 0 && body.title.length === 0) continue;
         if (deletedDocumentIdsByWorkspace.get(workspaceId)?.has(body.documentId)) continue;
@@ -68,7 +73,7 @@ export function ensureDocumentSearchIndexHydrated(workspaceId: string): Promise<
     }
     bumpVersion();
   })().finally(() => {
-    hydrating.delete(workspaceId);
+    if (indexes.get(workspaceId) === index) hydrating.delete(workspaceId);
   });
 
   hydrating.set(workspaceId, task);
@@ -135,6 +140,14 @@ export async function flushWorkspaceDocumentSearchIndex(workspaceId: string): Pr
 }
 
 /** Erases one Workspace's in-memory and IndexedDB Document search index (revocation/removal). */
+export function resetWorkspaceDocumentSearch(workspaceId: string): void {
+  indexes.get(workspaceId)?.dispose();
+  indexes.delete(workspaceId);
+  hydratedCollabBodies.delete(workspaceId);
+  hydrating.delete(workspaceId);
+  deletedDocumentIdsByWorkspace.delete(workspaceId);
+  bumpVersion();
+}
 export async function eraseWorkspaceDocumentSearchIndex(workspaceId: string): Promise<void> {
   hydratedCollabBodies.delete(workspaceId);
   hydrating.delete(workspaceId);

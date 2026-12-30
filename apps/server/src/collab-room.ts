@@ -1,6 +1,6 @@
 import { createAccountService, readAccountServiceConfig } from "@sigo/accounts/server";
+import { fenced } from "@sigo/collab/room";
 import {
-  BaseCollabRoom,
   type CollabAdmissionResult,
   type CollabBodySettledPayload,
   type CollabRoomIdentity,
@@ -23,6 +23,8 @@ import {
   readWebSocketCredential,
 } from "./account-sync-auth.ts";
 import { openDatabase } from "./database.ts";
+import { withObjectAdmission, workspaceIdOf } from "./workspace-admission.ts";
+import { RecoverableCollabRoom } from "./workspace-rebuild-room.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 
 // Per-rich-text-body SQLite-backed Durable Object (ADR-0060).
@@ -30,6 +32,7 @@ import type { WorkspaceStore } from "./workspace-store.ts";
 // API origin at `/v1/workspaces/:id/rooms/:roomId`. All Yjs / `y-partyserver` operations live inside `@sigo/collab`.
 
 export interface CollabRoomBindings extends Cloudflare.Env {
+  WORKSPACE_GRANTS: import("./workspace-admission.ts").GrantNamespace;
   DB: D1Database;
   WORKSPACE_STORE: DurableObjectNamespace<WorkspaceStore>;
   BETTER_AUTH_SECRET?: string;
@@ -47,7 +50,19 @@ export interface CollabRoomBindings extends Cloudflare.Env {
   APPLE_PRIVATE_KEY?: string;
 }
 
-export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
+export class CollabRoom extends RecoverableCollabRoom {
+  override readonly admitWork = async <T>(run: () => Promise<T>, method: string): Promise<T> => {
+    if (method === "purgeStorage" || method === "hasPersistedState") {
+      const id = workspaceIdOf(this.storeBinding());
+      if (await this.roomEnv.WORKSPACE_GRANTS.getByName(id).confirmedPurge(id)) return run();
+    }
+    return withObjectAdmission(this.ctx, this.roomEnv.WORKSPACE_GRANTS, run);
+  };
+  private storeBinding() {
+    const id = this.ctx.id.name?.split("/")[0];
+    if (!id) throw new Error("Missing room binding");
+    return id;
+  }
   protected override async authenticateRequest(request: Request): Promise<string | null> {
     const config = readAccountServiceConfig(this.roomEnv);
     if (!config) return null;
@@ -67,7 +82,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     identity: CollabRoomIdentity,
     accountId: string,
   ): Promise<CollabAdmissionResult> {
-    return this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).getCollabAdmission(
+    return this.roomEnv.WORKSPACE_STORE.getByName(this.storeBinding()).getCollabAdmission(
       identity.workspaceId,
       accountId,
       identity.entityType,
@@ -80,9 +95,11 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     identity: CollabRoomIdentity,
     operationId: string,
   ) {
-    return this.roomEnv.WORKSPACE_STORE.getByName(
+    return this.roomEnv.WORKSPACE_STORE.getByName(this.storeBinding()).getTaskDescriptionConversion(
       identity.workspaceId,
-    ).getTaskDescriptionConversion(identity.workspaceId, identity.entityId, operationId);
+      identity.entityId,
+      operationId,
+    );
   }
 
   protected override reserveDescriptionConversionWrite(
@@ -90,7 +107,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     accountId: string,
     operationId: string,
   ) {
-    return this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).reserveTaskDescriptionWrite(
+    return this.roomEnv.WORKSPACE_STORE.getByName(this.storeBinding()).reserveTaskDescriptionWrite(
       identity.workspaceId,
       {
         accountId,
@@ -105,10 +122,11 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     input: { readonly operationId: string; readonly actorId: string },
   ) {
     return this.roomEnv.WORKSPACE_STORE.getByName(
-      identity.workspaceId,
+      this.storeBinding(),
     ).undoTaskDescriptionConversion(identity.workspaceId, identity.entityId, input);
   }
 
+  @fenced
   async editTaskDescription(
     input: Parameters<WorkspaceStore["commitTaskEdit"]>[1],
     edit: { mutationId: string; accountId: string; markdown: string; expected: string },
@@ -117,7 +135,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     if (!identity) return { kind: "unavailable" as const };
     return this.withTaskEdit(edit, async () => {
       const result = await this.roomEnv.WORKSPACE_STORE.getByName(
-        identity.workspaceId,
+        this.storeBinding(),
       ).commitTaskEdit(identity.workspaceId, input);
       return "output" in result
         ? { output: result.output }
@@ -130,7 +148,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     mutationId: string,
     accountId: string,
   ) {
-    return this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).hasTaskEditReceipt(
+    return this.roomEnv.WORKSPACE_STORE.getByName(this.storeBinding()).hasTaskEditReceipt(
       identity.workspaceId,
       mutationId,
       accountId,
@@ -142,7 +160,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     accountId: string,
   ): Promise<boolean> {
     const admission = await this.roomEnv.WORKSPACE_STORE.getByName(
-      identity.workspaceId,
+      this.storeBinding(),
     ).reserveTaskDescriptionWrite(identity.workspaceId, {
       accountId,
       taskId: identity.entityId,
@@ -151,14 +169,14 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
   }
 
   protected override async getSeedMarkdown(identity: CollabRoomIdentity): Promise<string | null> {
-    const seed = await this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).getCollabSeed(
+    const seed = await this.roomEnv.WORKSPACE_STORE.getByName(this.storeBinding()).getCollabSeed(
       identity,
     );
     return seed?.seedMarkdown ?? null;
   }
 
   protected override async getSeedTitle(identity: CollabRoomIdentity): Promise<string | null> {
-    const seed = await this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).getCollabSeed(
+    const seed = await this.roomEnv.WORKSPACE_STORE.getByName(this.storeBinding()).getCollabSeed(
       identity,
     );
     return seed?.seedTitle ?? null;
@@ -168,7 +186,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     identity: CollabRoomIdentity,
     generation?: number,
   ): Promise<void> {
-    await this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).registerRoom({
+    await this.roomEnv.WORKSPACE_STORE.getByName(this.storeBinding()).registerRoom({
       roomId: identity.roomId,
       entityType: identity.entityType,
       entityId: identity.entityId,
@@ -180,7 +198,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     identity: CollabRoomIdentity,
     open: boolean,
   ): Promise<void> {
-    await this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).setRoomOpen(
+    await this.roomEnv.WORKSPACE_STORE.getByName(this.storeBinding()).setRoomOpen(
       identity.roomId,
       open,
     );
@@ -190,7 +208,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     identity: CollabRoomIdentity,
     generation: number,
   ): Promise<void> {
-    await this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).setRoomGeneration(
+    await this.roomEnv.WORKSPACE_STORE.getByName(this.storeBinding()).setRoomGeneration(
       identity.roomId,
       generation,
     );
@@ -252,7 +270,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
   }
 
   protected override async loadCommentPositions(identity: CollabRoomIdentity) {
-    const store = this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId);
+    const store = this.roomEnv.WORKSPACE_STORE.getByName(this.storeBinding());
     const anchors = await store.getDocumentCommentAnchors(identity.workspaceId, identity.entityId);
     if (!anchors.length) return null;
     const ranges = new Map<string, ResolvedDocumentComment>();
@@ -275,7 +293,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     markdown: string,
     settled?: CollabBodySettledPayload,
   ): Promise<void> {
-    const store = this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId);
+    const store = this.roomEnv.WORKSPACE_STORE.getByName(this.storeBinding());
     const doc = this.document;
     const { anchors } = await store.applyBodyMarkdownSnapshot(identity.workspaceId, {
       entityType: identity.entityType,
@@ -343,7 +361,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
         );
       if (changes.length)
         await this.roomEnv.WORKSPACE_STORE.getByName(
-          identity.workspaceId,
+          this.storeBinding(),
         ).writeDocumentCommentAnchors(identity.workspaceId, identity.entityId, changes);
       if ((ranges || retry) && !this.purged && this.collabStorage.getGeneration() === generation)
         this.collabStorage.commentRebinds.replace([]);
@@ -358,7 +376,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     input: CollabRevisionInput,
   ): Promise<CollabRevisionSummary | null> {
     const revision = await this.roomEnv.WORKSPACE_STORE.getByName(
-      identity.workspaceId,
+      this.storeBinding(),
     ).recordCollabRevision(identity.workspaceId, {
       roomId: identity.roomId,
       entityType: identity.entityType,
@@ -378,6 +396,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     }
   }
 
+  @fenced
   async nameRevision(
     revisionId: string | null,
     name: string | null,
@@ -388,7 +407,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     return this.snapshots.nameRevision(revisionId === null, async () => {
       if (this.purged) return null;
       const revision = await this.roomEnv.WORKSPACE_STORE.getByName(
-        identity.workspaceId,
+        this.storeBinding(),
       ).nameCollabRevision(identity.workspaceId, { roomId: identity.roomId, revisionId, name });
       if (revision) this.notifyRevisionsChanged();
       return revision;
@@ -400,7 +419,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     revisionId: string,
   ): Promise<CollabRevisionDetail | null> {
     const result: unknown = await this.roomEnv.WORKSPACE_STORE.getByName(
-      identity.workspaceId,
+      this.storeBinding(),
     ).getCollabRevision(identity.workspaceId, revisionId, identity.roomId);
     return collabRevisionDetailSchema.nullable().parse(result);
   }

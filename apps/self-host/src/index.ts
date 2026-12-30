@@ -12,6 +12,7 @@ export {
   ExplainerReportIntake,
   ExplainerStore,
   WorkspaceStore,
+  WorkspaceGrants,
 } from "@sigo/server/api";
 export { EnvironmentRelay } from "@sigo/relay-worker/relay";
 

@@ -8,7 +8,6 @@ use tokio::time::Instant;
 
 use sigo_service_client::{GUEST_REFUSAL_MESSAGE, WorkspaceMutateInput};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
-use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
@@ -17,12 +16,11 @@ use crate::error::SyncContractMismatch;
 use crate::mutations::MutationOutcome;
 use crate::store::WorkspaceReplicaStore;
 use crate::sync::ReplicaCredential;
-use crate::types::{MOVE_TASK_MUTATION, WORKSPACE_MUTATION_RETENTION_MS};
+use crate::types::MOVE_TASK_MUTATION;
 
 const MUTATE_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const INITIAL_RETRY_MS: u64 = 250;
 const MAX_RETRY_MS: u64 = 8_000;
-const RETENTION_MARGIN_MS: i64 = 60_000;
 
 fn classify_rejection(err: &ServiceError, mutation_type: &str) -> Option<MutationOutcome> {
     match err {
@@ -133,23 +131,29 @@ where
             ),
         );
 
-        if let Some(first_attempt_at) = entry.first_attempt_at
-            && SystemClock.now().0 - first_attempt_at
-                >= WORKSPACE_MUTATION_RETENTION_MS - RETENTION_MARGIN_MS
-        {
-            let _ = store
-                .finish_mutation(
-                    &credential.scope,
-                    entry,
-                    MutationOutcome::Rejected {
-                        code: "unconfirmed".to_owned(),
-                        message: None,
-                    },
-                )
-                .await;
-            continue;
+        let generation = tokio::select! {
+            res = client.workspace_generation(credential.bearer.expose_secret(), &entry.workspace_id) => res,
+            () = cancel.cancelled() => return Ok(()),
+        };
+        match generation {
+            Ok(observed) if observed != entry.recovery_generation => {
+                let _ = store
+                    .observe_recovery(&credential.scope, &entry.workspace_id, observed)
+                    .await;
+                continue;
+            }
+            Ok(_) => {}
+            Err(ServiceError::SyncContractMismatch { required_version }) => {
+                return Err(SyncContractMismatch { required_version });
+            }
+            Err(ServiceError::NotFound | ServiceError::Forbidden { .. }) => {
+                let _ = store
+                    .remove_workspace(&credential.scope, &entry.workspace_id)
+                    .await;
+                continue;
+            }
+            Err(_) => continue,
         }
-
         match store.begin_attempt(&credential.scope, entry).await {
             Ok(true) => {}
             _ => continue,
@@ -162,7 +166,12 @@ where
         };
 
         let response = tokio::select! {
-            res = client.mutate_workspace(credential.bearer.expose_secret(), &entry.workspace_id, &input) => res,
+            res = client.mutate_workspace_at(
+                credential.bearer.expose_secret(),
+                &entry.workspace_id,
+                entry.recovery_generation,
+                &input,
+            ) => res,
             () = cancel.cancelled() => return Ok(()),
         };
 

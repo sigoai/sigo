@@ -68,6 +68,8 @@ impl sigo_runtime_supervisor::WorkspaceWorkPort for WorkspaceWork {
                     &request.account_id.parse().map_err(|_| invalid())?,
                     &request.workspace_id.parse().map_err(|_| invalid())?,
                     mutation,
+                    request.recovery_generation,
+                    request.first_attempt_at,
                 )
                 .await
                 .map_err(sigo_types::error::DomainError::from)?;
@@ -151,7 +153,7 @@ impl sigo_protocol::workspaces::v1::WorkspaceTaskService<crate::rpc_auth::Daemon
         }
         let workspace = request.workspace_id.parse().map_err(|_| invalid())?;
         let task = request.task_id.parse().map_err(|_| invalid())?;
-        let row = self
+        let (row, recovery_generation) = self
             .replica
             .work_task(&service, &credential.token, &account, &workspace, &task)
             .await?;
@@ -184,6 +186,7 @@ impl sigo_protocol::workspaces::v1::WorkspaceTaskService<crate::rpc_auth::Daemon
         let started = self
             .runtime
             .start_workspace_task(StartWorkspaceTaskRequest {
+                recovery_generation,
                 service,
                 account_id: account.to_string(),
                 environment_id: environment.to_string(),

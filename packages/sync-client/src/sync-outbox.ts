@@ -153,6 +153,7 @@ const outboxMetadataSchema = z.object({
   type: z.string().min(1),
   payload: z.unknown(),
   optimistic: z.array(syncOptimisticOpSchema),
+  recoveryGeneration: z.int().positive().optional(),
   contractVersion: z.number().int().positive().optional(),
   archivedRejection: syncMutationRejectionSchema.optional(),
 });
@@ -163,6 +164,7 @@ export interface PersistedOutboxEntry {
   readonly payload: unknown;
   readonly optimistic: readonly SyncOptimisticOp[];
   /** Contract version this change was written against; absent before versions were recorded. */
+  readonly recoveryGeneration?: number | undefined;
   readonly contractVersion?: number | undefined;
   readonly enqueueSeq: number;
   readonly createdAtMs: number;
@@ -216,6 +218,7 @@ function toPersistedOutboxEntry(tx: OfflineTransaction): PersistedOutboxEntry | 
     type: parsed.data.type,
     payload: parsed.data.payload,
     optimistic: parsed.data.optimistic,
+    recoveryGeneration: parsed.data.recoveryGeneration,
     contractVersion: parsed.data.contractVersion,
     enqueueSeq: parsed.data.enqueueSeq,
     createdAtMs: tx.createdAt.getTime(),
@@ -232,6 +235,7 @@ export function createSyncOutboxStore(
   storage: SyncOutboxStorageAdapter,
   options?: {
     readonly jitter?: boolean | undefined;
+    readonly recovery?: { generation: number } | undefined;
     readonly contractVersion?: number | undefined;
   },
 ): SyncOutboxStore {
@@ -263,6 +267,7 @@ export function createSyncOutboxStore(
           type: input.type,
           payload: input.payload,
           optimistic,
+          ...(options?.recovery && { recoveryGeneration: options.recovery.generation }),
           ...(options?.contractVersion !== undefined && {
             contractVersion: options.contractVersion,
           }),

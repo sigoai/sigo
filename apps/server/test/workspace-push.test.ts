@@ -6,6 +6,7 @@ import { afterEach, describe, test } from "vitest";
 
 import { createTestAccount, type TestAccount } from "./accounts.ts";
 import { createEnvironment, link } from "./environments.ts";
+import { certifyGrantChange } from "./grant-fixtures.ts";
 import { startService, type TestService } from "./service.ts";
 import { addWorkspaceMember } from "./workspaces.ts";
 
@@ -302,10 +303,12 @@ describe("Workspace push delivery and invitation preview by ID", () => {
     assert.equal(preview.viewer.joinedWorkspaceName, "Design Crit");
 
     // Expired invitation preview by ID reports expired with inviterName.
-    await d1
-      .prepare("UPDATE workspace_invitations SET expires_at = ? WHERE id = ?")
-      .bind(Date.now() - 1000, invitationId)
-      .run();
+    await certifyGrantChange(d1, payments.id, () =>
+      d1
+        .prepare("UPDATE workspace_invitations SET expires_at = ? WHERE id = ?")
+        .bind(Date.now() - 1000, invitationId)
+        .run(),
+    );
     const expiredRes = await service.fetch("/v1/workspaces/invitations/preview", {
       method: "POST",
       headers: headers(invitee.sessionToken),
