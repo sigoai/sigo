@@ -2,6 +2,7 @@ import { ACCOUNT_SESSIONS_PATH, accountSessionMetadataListSchema } from "@sigo/a
 import { expect, test } from "vitest";
 import { z } from "zod";
 
+import { createTestAccount } from "./accounts.ts";
 import { createDesktopPkce } from "./desktop.ts";
 import { fakeGitHub } from "./fake-github.ts";
 import { CookieJar, startService, type TestService } from "./service.ts";
@@ -114,6 +115,41 @@ test("CLI sign-in on a Service without Web issues one independent, ordinary Acco
     expect(await session(headers)).toBeNull();
     expect((await session(browserHeaders))?.session.id).toBe(browser?.session.id);
     expect((await claim(verifier)).status).toBe(404);
+  } finally {
+    await service.dispose();
+  }
+});
+
+test("CLI browser approval on a Lark-enabled Service requires the displayed Account and explicit confirmation", async () => {
+  const service = await startService({ bindings: { SIGO_LARK_ENABLED: "true" } });
+  try {
+    const { challenge, verifier } = createDesktopPkce();
+    const { requestId, browserUrl } = created.parse(
+      await (await post(service, "", { version: 1, challenge })).json(),
+    );
+    const browser = new URL(browserUrl);
+    const redirect = await service.fetch(browser.pathname + browser.search, { redirect: "manual" });
+    const target = new URL(z.url().parse(redirect.headers.get("location")));
+    expect(target.origin).toBe(service.webOrigin);
+    expect(target.searchParams.get("cli_request")).toBe(requestId);
+
+    const user = await createTestAccount(await service.d1());
+    const approve = (accountId: string) =>
+      service.fetch(path + "/" + requestId + "/approve", {
+        method: "POST",
+        headers: {
+          Origin: service.webOrigin,
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + user.sessionToken,
+        },
+        body: JSON.stringify({ accountId }),
+      });
+    const claim = () => post(service, "/" + requestId + "/claim", { verifier });
+    expect((await approve("different")).status).toBe(409);
+    expect(await (await claim()).json()).toEqual({ state: "waiting" });
+    expect((await approve(user.accountId)).status).toBe(200);
+    expect((await approve(user.accountId)).status).toBe(409);
+    expect(credential.parse(await (await claim()).json()).bearer).toBeTruthy();
   } finally {
     await service.dispose();
   }

@@ -20,6 +20,7 @@ import {
   readJsonBody,
   replaceLarkSecret,
   restartLarkSetup,
+  ANY_ACCOUNT_CREDENTIAL,
   SESSION_OR_JWT_CREDENTIAL,
   startLarkSetup,
   startLarkLogin,
@@ -73,9 +74,31 @@ export async function handleLark(context: Context): Promise<Response | undefined
   const { request, url, env, accounts, config, db } = context;
   const match = /^\/v1\/workspaces\/([^/]+)\/lark(\/verification|\/address)?$/.exec(url.pathname);
   const access = url.pathname === "/v1/lark/access";
+  const verify = url.pathname === "/v1/lark/verify";
   const browser = url.pathname === LARK_CALLBACK_PATH || url.pathname === LARK_AUTHORIZE_PATH;
   const login = url.pathname === LARK_LOGIN_PATH || url.pathname === LARK_DECISION_PATH;
-  if (!match && !browser && !login && !access) return;
+  if (!match && !browser && !login && !access && !verify) return;
+  if (verify) {
+    const workspace = workspaceIdSchema.safeParse(url.searchParams.get("workspaceId"));
+    if (
+      request.method !== "GET" ||
+      env.SIGO_LARK_ENABLED !== "true" ||
+      !config.webOrigin ||
+      !workspace.success
+    )
+      return unavailable();
+    const target = new URL("/", config.webOrigin);
+    target.searchParams.set("service", config.serviceOrigin);
+    target.searchParams.set("workspaces", workspace.data);
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: target.href,
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      },
+    });
+  }
   const cors = new WebCors(config.webOrigin);
   if (request.method === "OPTIONS" && !browser) {
     return cors.preflight(request, { ...PREFLIGHT, methods: "GET, POST, PUT, PATCH, DELETE" });
@@ -225,9 +248,14 @@ export async function handleLark(context: Context): Promise<Response | undefined
       ? launchLark(db, config, url)
       : finishLark(db, config, request, url, stillOwner, accounts, connected, verified);
   }
-  const result = await authenticateForPolicy(accounts, request, SESSION_OR_JWT_CREDENTIAL, {
-    appSessionOnly: true,
-  });
+  const result = await authenticateForPolicy(
+    accounts,
+    request,
+    access ? ANY_ACCOUNT_CREDENTIAL : SESSION_OR_JWT_CREDENTIAL,
+    {
+      appSessionOnly: !access,
+    },
+  );
   if (access && result.ok && request.method === "GET")
     return cors.apply(
       request,

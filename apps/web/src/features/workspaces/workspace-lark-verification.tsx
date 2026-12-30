@@ -18,7 +18,8 @@ import {
 import { useBrowserAccountSession } from "../account/account-session.ts";
 import { useAccountScope, useAccountTransport } from "../account/account-transport.ts";
 import { clearLark, linkVerification, larkResult } from "../account/lark-login.ts";
-import { leaveApp } from "../account/page-location.ts";
+import { leaveApp, openBeside } from "../account/page-location.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { startCompanyLark } from "./workspace-lark-authorization.ts";
 
 const reviewSchema = z.object({
@@ -206,12 +207,19 @@ export function VerificationNotice({
   access: z.infer<typeof accessSchema>["workspaces"][number];
 }) {
   const { service } = useAccountScope();
+  const desktop = useDesktopHost();
   const path = window.location.pathname + window.location.search;
   const result = service && larkResult(service, path);
   const choice = result?.lark === "choice" ? result : undefined;
   const action = useMutation({
     mutationFn: async () => {
       if (!service) throw new Error("Reconnect");
+      if (desktop) {
+        const url = new URL("/v1/lark/verify", service);
+        url.searchParams.set("workspaceId", access.id);
+        openBeside(url.href);
+        return;
+      }
       if (choice && !action.isError) {
         const response = await linkVerification(service, choice.pending);
         if ("linked" in response) {
@@ -265,6 +273,9 @@ export function VerificationNotice({
               access.name +
               " will pause your access if you miss the deadline."}
         </p>
+        {desktop && action.isSuccess && (
+          <p>Finish verification in your browser, then return here.</p>
+        )}
         {choice && !action.isError && (
           <p>Link your Lark account to verify with {choice.company}.</p>
         )}

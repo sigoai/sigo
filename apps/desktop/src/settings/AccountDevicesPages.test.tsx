@@ -15,6 +15,8 @@ test("Account says who you are and what belongs to you, and its rows open pages"
   await app.waitFor("label:Devices, 6");
   await app.waitFor("label:Plan, Pro");
   await app.waitFor("label:Personal access tokens, 4");
+  await app.press("id:desk-settings-account-methods");
+  expect(app.openedUrls()).toContain("https://api.sigo.sh/v1/account/sign-in-methods/browser");
   await app.press("id:desk-settings-account-devices");
   await app.waitFor("Calls:  Opened: devices");
   await app.press("id:desk-settings-account-more");

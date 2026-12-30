@@ -74,12 +74,13 @@ export const API_ROUTE_POLICIES = {
   },
   lark: {
     pattern:
-      "/v1/workspaces/:id/lark, /v1/workspaces/:id/lark/verification, /v1/workspaces/:id/lark/address, /v1/lark/access, /v1/lark/authorize, /v1/lark/login, /v1/lark/decision, /api/auth/callback/lark",
+      "/v1/workspaces/:id/lark, /v1/workspaces/:id/lark/verification, /v1/workspaces/:id/lark/address, /v1/lark/access, /v1/lark/verify, /v1/lark/authorize, /v1/lark/login, /v1/lark/decision, /api/auth/callback/lark",
     policy: {
       kind: "sub_router",
       routes: {
         "GET /v1/lark/authorize": PUBLIC,
-        "GET /v1/lark/access": APP_SESSION_OR_JWT,
+        "GET /v1/lark/access": ANY_ACCOUNT,
+        "GET /v1/lark/verify": PUBLIC,
         "PUT /v1/workspaces/:id/lark/address": APP_SESSION_OR_JWT,
         "GET|PUT /v1/workspaces/:id/lark/verification": APP_SESSION_OR_JWT,
         "POST /v1/lark/login": PUBLIC,
@@ -105,12 +106,15 @@ export const API_ROUTE_POLICIES = {
         "POST /v1/desktop/sign-in-requests/:id/approve": SESSION_ONLY,
         "POST /v1/cli/sign-in-requests": PUBLIC,
         "GET /v1/cli/sign-in-requests/{browser,browser/:provider,oauth}": PUBLIC,
+        "GET /v1/cli/sign-in-requests/:id": PUBLIC,
+        "POST /v1/cli/sign-in-requests/:id/approve": APP_SESSION_ONLY,
         "POST /v1/cli/sign-in-requests/:id/claim": PUBLIC,
         "POST /v1/cli/sign-in-requests/approve": SESSION_ONLY,
         "POST /api/auth/apple/native-sign-in": PUBLIC,
         "GET /v1/account/sessions": SESSION_ONLY,
         "GET|POST|DELETE /v1/account/sign-in-methods": APP_SESSION_ONLY,
         "GET /v1/account/sign-in-methods/launch": PUBLIC,
+        "GET /v1/account/sign-in-methods/browser": PUBLIC,
         "DELETE /v1/account/sessions/:id": SESSION_ONLY,
         "GET /api/auth/jwks": PUBLIC,
         "GET|POST /api/auth/{callback/*,sign-in/social,error,ok}": PUBLIC,

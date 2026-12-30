@@ -278,3 +278,18 @@ test("Removing Lark requires the current impact list and pauses only the affecte
     list.parse(await (await request(token)).json()).methods.map((item) => item.provider),
   ).toEqual(["github"]);
 });
+
+test("Desktop opens Sign-in methods at the configured Web origin without sharing a credential", async () => {
+  const service = await startService({ bindings: { SIGO_LARK_ENABLED: "true" } });
+  try {
+    const response = await service.fetch("/v1/account/sign-in-methods/browser", {
+      redirect: "manual",
+    });
+    const target = new URL(z.url().parse(response.headers.get("location")));
+    expect(target.origin).toBe(service.webOrigin);
+    expect(target.searchParams.get("settings")).toBe("methods");
+    expect(target.searchParams.get("service")).toBe(service.origin.origin);
+  } finally {
+    await service.dispose();
+  }
+});

@@ -144,8 +144,9 @@ export function larkResult(service: URL, path: string) {
   return saved?.path === path ? saved.result : undefined;
 }
 
-export function larkAddressFlow(service: URL) {
+export function larkAddressFlow(service: URL, path?: string) {
   const saved = read(service);
+  if (path && saved?.path !== path) return;
   return saved?.address && saved.result ? { ...saved.address, result: saved.result } : undefined;
 }
 

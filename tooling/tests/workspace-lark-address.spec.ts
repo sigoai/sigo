@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
+import { createDesktopPkce } from "../../apps/server/test/desktop.ts";
 import { fakeLark } from "../../apps/server/test/fake-lark.ts";
 import { startService } from "../../apps/server/test/service.ts";
 import { seedWorkspaces } from "../../apps/server/test/workspaces.ts";
@@ -66,6 +68,64 @@ test("Sign in with a Workspace address and remember it on this Service", async (
     await expect(dialog.getByRole("button", { name: "acme", exact: true })).toBeVisible();
     await settings.evaluate(() => localStorage.clear());
     await settings.close();
+    const desktop = await context.newPage();
+    const { verifier, challenge } = createDesktopPkce();
+    const path = "/v1/desktop/sign-in-requests";
+    const post = (suffix: string, body: object) =>
+      service.fetch(path + suffix, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const { browserUrl, requestId } = z
+      .object({ browserUrl: z.url(), requestId: z.string() })
+      .parse(await (await post("", { version: 1, challenge, computer: "Studio" })).json());
+    lark.setUser("ou_desktop");
+    await desktop.goto(browserUrl);
+    const desktopLark = desktop.getByRole("button", { name: "Continue with Lark" });
+    await desktopLark.click();
+    await desktop.getByLabel("Workspace address").fill("acme");
+    await desktopLark.click();
+    await desktop.getByRole("button", { name: "Create account" }).click();
+    const approve = desktop.getByRole("button", { name: /^Continue as/ });
+    await expect(approve).toBeVisible();
+    const claim = () => post(`/${requestId}/claim`, { verifier });
+    expect(await (await claim()).json()).toEqual({ state: "waiting" });
+    await approve.click();
+    await expect(desktop.getByRole("heading", { name: "Finishing Desktop sign-in" })).toBeVisible();
+    expect((await claim()).status).toBe(200);
+    expect((await post(`/${requestId}/confirm`, { verifier })).status).toBe(200);
+    await expect(desktop.getByText("Sigo Desktop is signed in", { exact: false })).toBeVisible();
+    await desktop.evaluate(() => localStorage.clear());
+    await desktop.close();
+    const cli = await context.newPage();
+    const cliPath = "/v1/cli/sign-in-requests";
+    const cliProof = createDesktopPkce();
+    const cliRequest = await service.fetch(cliPath, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ version: 1, challenge: cliProof.challenge }),
+    });
+    const cliStart = z
+      .object({ browserUrl: z.url(), requestId: z.string() })
+      .parse(await cliRequest.json());
+    lark.setUser("ou_cli");
+    await cli.goto(cliStart.browserUrl);
+    const cliLark = cli.getByRole("button", { name: "Continue with Lark" });
+    await cliLark.click();
+    await cli.getByLabel("Workspace address").fill("acme");
+    await cliLark.click();
+    await cli.getByRole("button", { name: "Create account" }).click();
+    await cli.getByRole("button", { name: /^Continue as/ }).click();
+    await expect(cli.getByText("Return to your terminal", { exact: false })).toBeVisible();
+    const cliClaim = await service.fetch(cliPath + "/" + cliStart.requestId + "/claim", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ verifier: cliProof.verifier }),
+    });
+    expect(await cliClaim.json()).toMatchObject({ state: "claimed" });
+    await cli.evaluate(() => localStorage.clear());
+    await cli.close();
     await page.goto(home);
     lark.setUser("ou_colleague");
     const continueLark = page.getByRole("button", { name: "Continue with Lark" });
