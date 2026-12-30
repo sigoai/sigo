@@ -52,6 +52,11 @@ export function AccountLoadError() {
     }
     await router.invalidate();
   }
+  return <AccountUnreachable onRetry={() => void retry()} />;
+}
+
+/** The Service did not answer a page that needs the account. */
+export function AccountUnreachable({ onRetry }: { onRetry: () => void }) {
   return (
     <main className="flex flex-col items-start gap-3">
       <Alert variant="destructive">
@@ -59,7 +64,7 @@ export function AccountLoadError() {
           Could not reach the account service. Please try again later.
         </AlertDescription>
       </Alert>
-      <Button type="button" variant="secondary" onClick={() => void retry()}>
+      <Button type="button" variant="secondary" onClick={onRetry}>
         Retry
       </Button>
     </main>

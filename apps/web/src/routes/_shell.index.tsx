@@ -2,7 +2,6 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import {
   accountEnvironmentsQuery,
-  accountSessionQuery,
   requireAccount,
   withAccountSession,
 } from "../features/account/account-session.ts";
@@ -36,14 +35,12 @@ export const Route = createFileRoute("/_shell/")({
     explainers: search.explainers,
   }),
   loader: async ({ context: { queryClient, desktopHost }, deps, location }) => {
-    const service = selectedService(deps, desktopHost);
+    // A tab of Desktop loads what it shows itself: a Bot on this computer never waits for the Service.
+    if (desktopHost) return;
+    const service = selectedService(deps);
     if (!service || deps.workspaces || deps.explainers) return;
-    if (desktopHost) {
-      const session = await queryClient.ensureQueryData(accountSessionQuery(service, desktopHost));
-      if (!session) return;
-    }
-    await withAccountSession({ queryClient, service, location, desktopHost }, () =>
-      queryClient.ensureQueryData(accountEnvironmentsQuery(service, desktopHost)),
+    await withAccountSession({ queryClient, service, location }, () =>
+      queryClient.ensureQueryData(accountEnvironmentsQuery(service)),
     );
   },
   errorComponent: AccountLoadError,

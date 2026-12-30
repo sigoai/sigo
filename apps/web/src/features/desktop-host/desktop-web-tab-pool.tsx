@@ -7,6 +7,7 @@ import { MyComputersPage } from "../computers/my-computers-page.tsx";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
 import { WaitingMentionsReport } from "../workspaces/waiting-mentions-report.tsx";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
+import { DesktopAccountPage } from "./desktop-account-page.tsx";
 import { createDesktopBotPanelHost } from "./desktop-bot-panel-host.ts";
 import {
   DesktopBotSurface,
@@ -23,13 +24,6 @@ import {
 } from "./desktop-web-tab-pool-state.ts";
 import { TabInFrontContext } from "./page-on-screen.ts";
 import { useDesktopHostTabPool } from "./use-desktop-host.ts";
-
-interface DesktopHostSurfaceProps {
-  readonly desktopHost: DesktopHost;
-  readonly service: URL;
-  readonly accountName: string;
-  readonly initialRoute: string;
-}
 
 /**
  * The one card of a page that does not draw its own (rules M1 and M2). A peek is inside a card of
@@ -58,14 +52,12 @@ function DesktopWebTabContent({
   active,
   onReplaceRoute,
   service,
-  accountName,
 }: {
   readonly desktopHost: DesktopHost;
   readonly tab: MountedWebTab;
   readonly active: boolean;
   readonly onReplaceRoute: (route: string) => void;
   readonly service: URL;
-  readonly accountName: string;
 }) {
   const target = parseDesktopWebRoute(tab.route);
   // One for the life of the tab: a Bot page given another one says goodbye to the first.
@@ -146,7 +138,15 @@ function DesktopWebTabContent({
   if (target.kind === "explainers") {
     return (
       <DesktopPageCard peek={tab.peek}>
-        <ExplainersView requested={target.requested} followUpId={target.followUpId} standalone />
+        <DesktopAccountPage desktopHost={desktopHost} service={service}>
+          {() => (
+            <ExplainersView
+              requested={target.requested}
+              followUpId={target.followUpId}
+              standalone
+            />
+          )}
+        </DesktopAccountPage>
       </DesktopPageCard>
     );
   }
@@ -154,18 +154,22 @@ function DesktopWebTabContent({
   if (target.kind === "workspaces") {
     return (
       <DesktopPageCard>
-        <main className="m-0 flex min-h-0 w-full max-w-none flex-1 flex-col p-0">
-          <WorkspacesView
-            requested={target.requested}
-            settings={target.settings}
-            resource={target.resource}
-            tab={target.tab}
-            sharedExplainer={target.sharedExplainer}
-            taskLabel={target.taskLabel}
-            taskStatus={target.taskStatus}
-            taskView={target.taskView}
-          />
-        </main>
+        <DesktopAccountPage desktopHost={desktopHost} service={service}>
+          {() => (
+            <main className="m-0 flex min-h-0 w-full max-w-none flex-1 flex-col p-0">
+              <WorkspacesView
+                requested={target.requested}
+                settings={target.settings}
+                resource={target.resource}
+                tab={target.tab}
+                sharedExplainer={target.sharedExplainer}
+                taskLabel={target.taskLabel}
+                taskStatus={target.taskStatus}
+                taskView={target.taskView}
+              />
+            </main>
+          )}
+        </DesktopAccountPage>
       </DesktopPageCard>
     );
   }
@@ -173,7 +177,9 @@ function DesktopWebTabContent({
   return (
     <DesktopPageCard>
       <div className="min-h-0 flex-1 overflow-auto">
-        <MyComputersPage service={service} name={accountName} />
+        <DesktopAccountPage desktopHost={desktopHost} service={service}>
+          {(account) => <MyComputersPage service={service} name={account.user.name} />}
+        </DesktopAccountPage>
       </div>
     </DesktopPageCard>
   );
@@ -197,8 +203,10 @@ function reportOf({ requestId, tabId, route, peek }: MountedWebTab) {
 export function DesktopHostSurface({
   desktopHost,
   service,
-  accountName,
-}: Omit<DesktopHostSurfaceProps, "initialRoute"> & { readonly initialRoute?: string | undefined }) {
+}: {
+  readonly desktopHost: DesktopHost;
+  readonly service: URL;
+}) {
   const pool = useDesktopHostTabPool(desktopHost);
   const history = useRouter().history;
   const [focusHandle] = useState<DesktopTabFocusHandle>(() =>
@@ -316,7 +324,6 @@ export function DesktopHostSurface({
                   active={active}
                   onReplaceRoute={(route) => replaceTabRoute(tab, route)}
                   service={service}
-                  accountName={accountName}
                 />
               </TabInFrontContext>
             </div>

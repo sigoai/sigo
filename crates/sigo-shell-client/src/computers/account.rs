@@ -124,11 +124,10 @@ impl ComputersManager {
                             break;
                         }
                         let connected = environment_rx.borrow_and_update().is_some();
-                        // Only a refresh marks the local Host as this computer and names it, also
-                        // while signed out. Signed in, it opens Relay channels: not without a window.
+                        // Signed in, a refresh opens Relay channels: not without a window.
                         if connected
-                            && (last_phase != AccountState::SignedIn
-                                || manager.inner.port.window_demand().is_open())
+                            && last_phase == AccountState::SignedIn
+                            && manager.inner.port.window_demand().is_open()
                         {
                             let _ = manager.refresh_computers().await;
                         }
@@ -186,6 +185,26 @@ impl ComputersManager {
                 }
             }
         }, &self.inner.runtime_handle));
+
+        // Beside the task above, which can wait for the Service for a long time.
+        let this_computer = self.clone();
+        let this_shutdown = self.inner.watcher_shutdown.clone();
+        let mut local = self.inner.port.subscribe_environment();
+        local.mark_changed();
+        drop(self.inner.watcher_tracker.spawn_on(
+            async move {
+                loop {
+                    tokio::select! {
+                        () = this_shutdown.cancelled() => break,
+                        changed = local.changed() => if changed.is_err() { break },
+                    }
+                    if local.borrow_and_update().is_some() {
+                        this_computer.list_this_computer().await;
+                    }
+                }
+            },
+            &self.inner.runtime_handle,
+        ));
 
         let window_manager = self.clone();
         let window_shutdown = self.inner.watcher_shutdown.clone();
