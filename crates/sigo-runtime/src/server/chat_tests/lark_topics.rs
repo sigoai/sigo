@@ -593,56 +593,6 @@ async fn a_bot_that_moved_keeps_its_topics_and_where_its_answers_came_from() {
 }
 
 #[tokio::test]
-async fn a_bundle_from_before_topics_arrives_with_what_it_has() {
-    let (paired, topic, answer, request) = before_the_move().await;
-    let mut bundle = carried::open_bundle(&request);
-    // As a Sigo wrote it that knew no topics: stored words have none, a reply says no place, and
-    // the messages that can be quoted are called reports.
-    bundle["version"] = json!(12);
-    let account = bundle["extensions"]["accounts"][0].as_object_mut().unwrap();
-    account.remove("topics").unwrap();
-    let parts = account.remove("sentParts").unwrap();
-    account.insert("reports".to_owned(), parts);
-    let reply = account["replies"][0].as_object_mut().unwrap();
-    reply.remove("thread").unwrap();
-    reply.remove("answers").unwrap();
-    let waiting = json!({"kind": "direct", "text": "Still to do", "sentAtMs": 1_800_000_000_000_i64,
-        "forwarded": false, "quote": null});
-    let events = account["events"].as_array_mut().unwrap();
-    events.push(json!({"id": "om_2", "turn": null, "work": waiting}));
-    paired
-        .arrive(&carried::seal_bundle(&request, &bundle))
-        .await;
-
-    let app = paired.lark();
-    let sent = app.wait_until_sent(3).await;
-    assert_eq!((&sent[2].thread, &sent[2].answers), (&None, &None));
-    paired.quote("om_3", "Ship on Friday", &answer).await;
-    app.wait_until_sent(4).await;
-    // That Sigo did not know the topic, so the next message in it opens a conversation.
-    app.say_in_topic("om_4", OWNER, "And the notes?", "om_pair")
-        .await;
-    let sent = app.wait_until_sent(5).await;
-    paired.settled().await;
-    assert_eq!(sent[4].thread.as_deref(), Some("om_pair"));
-    assert_eq!(paired.said_by_the_owner().await, ["Still to do"]);
-    let by_owner = paired.talk(&topic).await.into_iter();
-    let by_owner: Vec<_> = by_owner.filter(|(by, _)| by == "owner").collect();
-    assert_eq!(
-        by_owner,
-        [
-            said("owner", "Plan the release"),
-            said("owner", "Ship on Friday")
-        ]
-    );
-    let topics = paired.topics().await;
-    let titles: Vec<&str> = topics.iter().map(|topic| topic.title.as_str()).collect();
-    assert_eq!(titles.len(), 2, "{titles:?}");
-    assert!(titles.contains(&"And the notes?"));
-    paired.end().await;
-}
-
-#[tokio::test]
 async fn an_answer_for_a_topic_that_is_gone_stays_in_sigo_and_holds_up_nothing() {
     let paired = Setup::paired(None).await;
     let app = paired.lark();

@@ -291,6 +291,44 @@ async fn the_first_message_in_a_topic_opens_a_side_conversation_that_is_answered
     chat.end().await;
 }
 
+/// The first message of a topic is a photo without words, and the next one has a caption.
+#[tokio::test]
+async fn a_photo_in_a_topic_goes_with_its_message_to_that_conversation() {
+    let chat = Chat::paired().await;
+    for (update, id) in [(701, "a"), (702, "b")] {
+        chat.telegram
+            .keep_file(&format!("{id}_640"), attachments::png(640, 480))
+            .await;
+        let mut photo = telegram_pictures::photo(update, id);
+        photo["message"]["message_thread_id"] = json!(TOPIC);
+        photo["message"]["is_topic_message"] = json!(true);
+        if id == "b" {
+            photo["message"]["caption"] = json!("And this one?");
+        }
+        chat.telegram.push(photo).await;
+        let count = usize::try_from(update - 700).unwrap();
+        let sent = chat.sent(count).await;
+        assert_eq!(sent[count - 1], answer_in(TOPIC, HELLO));
+    }
+    chat.settled().await;
+    let topics = chat.topics().await;
+    assert_eq!(topics.len(), 1);
+    assert_eq!(topics[0].title, "New conversation");
+    let items = chat
+        .runtime
+        .conversation(&chat.bot, &topics[0].id)
+        .await
+        .items;
+    let photos: Vec<_> = items
+        .iter()
+        .filter(|item| item.kind == "user_message")
+        .map(|item| (item.text.as_str(), item.attachments.len()))
+        .collect();
+    assert_eq!(photos, [("", 1), ("And this one?", 1)]);
+    assert!(chat.in_main().await.is_empty());
+    chat.end().await;
+}
+
 #[tokio::test]
 async fn a_reply_to_a_message_of_the_bot_goes_where_that_message_came_from() {
     let chat = Chat::paired().await;

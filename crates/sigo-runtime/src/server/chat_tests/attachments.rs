@@ -18,6 +18,8 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use super::*;
 
+mod side;
+
 /// A PNG that no two sizes share.
 pub(super) fn png(width: u32, height: u32) -> Vec<u8> {
     let picture = image::RgbImage::from_fn(width, height, |x, y| {

@@ -340,7 +340,7 @@ async fn a_bot_keeps_one_account_on_each_chat_app_when_it_moves() {
         "id": Uuid::new_v4().to_string(),
         "identity": {"id":"cli_sample","name":"Ada for Payments","profile":{"app":"lark","region":"feishu"}},
         "pairing": {"owner":"ou_owner","chat":"oc_direct","atMs":1,"usedAtMs":2},
-        "events": [{"id":"om_1","turn":"turn-a"}], "replies": [], "reports": [],
+        "events": [{"id":"om_1","turn":"turn-a"}], "replies": [], "sentParts": [], "topics": [],
         "notices": [{"source":"decision","card":"card-a","version":1,"message":"om_9","waits":true}],
         "groups": [{"id": Uuid::new_v4().to_string(), "chat":"oc_group", "name":"Release", "state":"allowed",
             "access":"answer_only", "question":null, "warned":false, "modelBlocked":false,

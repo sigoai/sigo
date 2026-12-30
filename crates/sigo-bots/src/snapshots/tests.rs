@@ -824,12 +824,12 @@ async fn a_bundle_of_another_version_is_refused_and_says_which_computer_to_updat
     assert_eq!(bundle["version"], 14);
     for (version, says) in [
         (
-            11,
+            13,
             "This Bot comes from an older version of Sigo. Update Sigo on the computer it comes \
              from, then move it again.",
         ),
         (
-            13,
+            15,
             "This Bot comes from a newer version of Sigo. Update Sigo on this computer, then move \
              it again.",
         ),
@@ -1819,6 +1819,88 @@ impl Computer {
 }
 
 #[tokio::test]
+async fn the_attachments_of_a_side_conversation_move_with_it_and_go_with_it() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    for (id, turn) in [("side_week", "turn_week"), ("side_gone", "turn_gone")] {
+        source.open_side(&bot, id, turn, "Look", "Seen.").await;
+    }
+    source
+        .bots
+        .core
+        .store
+        .sqlite()
+        .write_async(|conn| {
+            conn.execute_batch(
+                "INSERT INTO bot_attachments (id, bot_id, conversation_id, item_id, position, name,
+                    media_type, size, sha256, bytes, stored_size, created_at)
+                 SELECT 'att_' || conversation_id, bot_id, conversation_id, id, 0,
+                    conversation_id || '.log', 'application/octet-stream', 4,
+                    printf('%064d', 1), 'kept', 4, 5
+                 FROM bot_conversation_items WHERE kind = 'user_message';",
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let deleted = source
+        .bots
+        .turns
+        .delete_conversation(&sigo_protocol::bots::v1::DeleteBotConversationRequest {
+            bot_id: bot.to_string(),
+            conversation_id: "side_gone".to_owned(),
+        })
+        .await
+        .unwrap();
+    assert!(deleted.deleted);
+
+    let bundle = source.bundle(&bot).await;
+    assert!(!bundle.to_string().contains("side_gone"));
+    let moved = bundle["core"]["attachments"].as_array().unwrap();
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0]["conversationId"], "side_week");
+    assert_eq!(moved[0]["record"]["name"], "side_week.log");
+    let mut foreign = bundle.clone();
+    foreign["core"]["attachments"][0]["conversationId"] = json!(bot);
+    assert_eq!(
+        target.import(&foreign, &bot).await,
+        Err("invalid_bundle".to_owned())
+    );
+    target.import(&bundle, &bot).await.unwrap();
+    let arrived = target.bundle(&bot).await;
+    let not_moved = json!({"state": "removed", "reason": "not_moved"});
+    assert_eq!(
+        arrived["core"]["attachments"][0]["conversationId"],
+        "side_week"
+    );
+    assert_eq!(
+        arrived["core"]["attachments"][0]["record"]["bytes"],
+        not_moved
+    );
+
+    let service = Service::default();
+    let env = source.host.link(&service.start().await);
+    let publisher = open_publisher_with_window(&source, &Revocations::default(), 5).await;
+    assert_eq!(publisher.publish_all_now().await.bots_published, 1);
+    let read = service.upload(&format!("/v1/environments/{env}/bots/{bot}/read-snapshot"));
+    let aad = bot_read_snapshot_aad(&env, &bot, read["snapshotSeq"].as_i64().unwrap());
+    let key = publisher.key();
+    let key = key.key_base64_url.expose_secret();
+    let snapshot = decrypt_e2e_json(key, &aad, read["ciphertext"].as_str().unwrap()).unwrap();
+    assert!(!snapshot.to_string().contains("side_gone"));
+    let items = snapshot["sideConversations"][0]["items"]
+        .as_array()
+        .unwrap();
+    let said = items.iter().find(|item| item["kind"] == "user_message");
+    assert_eq!(
+        said.unwrap()["attachments"][0]["name"],
+        "side_week.log",
+        "{items:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_move_keeps_side_conversations_and_the_offline_snapshot_shows_them() {
     let source = Computer::new(&"env-source".parse().unwrap()).await;
     let target = Computer::new(&"env-target".parse().unwrap()).await;
@@ -1906,34 +1988,15 @@ async fn a_move_keeps_side_conversations_and_the_offline_snapshot_shows_them() {
         target.import(&foreign, &bot).await,
         Err("invalid_bundle".to_owned())
     );
-    // A bundle says whether it knows Side conversations by its version.
-    let mut unversioned = bundle.clone();
-    unversioned["core"]
+    let mut without = bundle.clone();
+    without["core"]
         .as_object_mut()
         .unwrap()
         .remove("sideConversations");
     assert_eq!(
-        target.import(&unversioned, &bot).await,
+        target.import(&without, &bot).await,
         Err("invalid_bundle".to_owned())
     );
-    let mut early = bundle.clone();
-    early["version"] = json!(11);
-    assert_eq!(
-        target.import(&early, &bot).await,
-        Err("invalid_bundle".to_owned())
-    );
-    // A bundle from before Side conversations still opens, with Main alone.
-    unversioned["version"] = json!(11);
-    target.import(&unversioned, &bot).await.unwrap();
-    let listed = target
-        .bots
-        .core
-        .turn_store
-        .owner_conversations(&bot)
-        .await
-        .unwrap();
-    assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].scope, crate::OwnerScope::Main);
 
     target.import(&bundle, &bot).await.unwrap();
     let onward = target.bundle(&bot).await;

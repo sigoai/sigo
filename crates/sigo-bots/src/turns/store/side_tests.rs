@@ -486,3 +486,43 @@ async fn after_a_crash_a_conversation_runs_one_turn_and_a_repeat_opens_nothing()
     assert_eq!(crowded(&bench).await, []);
     bench.close().await;
 }
+
+/// ADR-0124: an Attachment is seen in its own conversation only.
+#[tokio::test]
+async fn another_conversation_reads_the_words_and_nothing_of_what_came_with_them() {
+    let bench = Bench::new().await;
+    bench.talk("side_a", "turn_a", true, 2_000).await;
+    let mut alone = bench.message("side_a", "turn_b", false, 3_000);
+    alone.display_text = String::new();
+    let alone = bench.send(alone).await.user_item;
+    let bot = bench.bot.clone();
+    let id = alone.id.clone();
+    bench
+        .store
+        .sqlite()
+        .write_async(move |conn| {
+            conn.execute(
+                "INSERT INTO bot_attachments (id, bot_id, conversation_id, item_id, position, name,
+                    media_type, size, sha256, bytes, stored_size, created_at)
+                 SELECT 'att_' || seq, bot_id, conversation_id, id, 0, 'secret-plan.log',
+                    'application/octet-stream', 4, printf('%064d', 1), 'kept', 4, 5
+                 FROM bot_conversation_items WHERE conversation_id = 'side_a'
+                   AND kind = 'user_message' AND bot_id = ?1",
+                [bot.as_str()],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    // The conversation itself has them.
+    let own = bench.store.find_item_by_id(&bench.bot, &id).await.unwrap();
+    assert_eq!(own.unwrap().attachments[0].name, "secret-plan.log");
+
+    let side = "side_a".parse().unwrap();
+    let part = bench.store.read_part(&bench.bot, &side, None, 8_192);
+    let part = part.await.unwrap().unwrap();
+    let words: Vec<_> = part.messages.iter().map(|one| one.text.as_str()).collect();
+    assert_eq!(words, ["About side_a", "Done."]);
+    assert!(!format!("{part:?}").contains("secret-plan"));
+    bench.close().await;
+}
