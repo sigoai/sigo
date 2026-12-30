@@ -56,6 +56,8 @@ export interface SheetProps<T> {
 const CONTENT_DETENTS = ["auto" as const];
 const LARGE_DETENTS = [1];
 const TWO_DETENTS = [0.55, 1];
+/** The grabber of the system ends 10pt under the edge on iOS and 20 on Android; the header stands about 8 under it. */
+const GRABBER_ROOM = { ios: 8, android: 16 } as const;
 const LARGE_CONTENT_STYLE = { flex: 1 } as const;
 /** On a wide screen a sheet stands in the middle (rule T12). A phone gives it the whole width. */
 const MAX_WIDTH = 560;
@@ -139,6 +141,8 @@ export function Sheet<T>({
   const scope = {
     id,
     cancel: controller.cancel,
+    grabberRoom:
+      size === "two-detent" ? GRABBER_ROOM[Platform.OS === "android" ? "android" : "ios"] : 0,
     expand: () => {
       if (size !== "two-detent") return;
       // A sheet that is being closed has no height to change.

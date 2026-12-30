@@ -64,6 +64,7 @@ export function PopoverSheet<T>({
   const scope: SheetScope = {
     id,
     cancel: controller.cancel,
+    grabberRoom: 0,
     expand: nothing,
     claimScrollable: () => nothing,
     publishHeader: () => nothing,

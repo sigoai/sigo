@@ -6,12 +6,13 @@ import * as ImagePicker from "expo-image-picker";
 import { act } from "react";
 import { expect, it, vi } from "vitest";
 
-import { native, sampleBot } from "../test/bot-chat.tsx";
+import { sampleBot } from "../test/bot-chat.tsx";
 import { outsideTarget } from "../test/bot-outside.ts";
-import { byTestID, press, render, textOf } from "../test/chat-harness.ts";
+import { attach, byTestID, press, render, textOf } from "../test/chat-harness.ts";
 import { disk } from "../test/expo-files.ts";
 import { BotRoutineDetail } from "./bot-routine-detail.tsx";
 
+vi.mock("../ui/patterns/action-menu/ActionMenu.tsx", () => ({ ActionMenu: "ActionMenu" }));
 vi.mock("react-native", async () => (await import("../test/bot-chat.tsx")).reactNativeMock());
 vi.mock("react-native-reanimated", async () =>
   (await import("../test/reanimated.ts")).createReanimatedMock(),
@@ -211,8 +212,7 @@ it("reads and replies in the original hit without sending a draft after reconnec
     assets: [{ uri: "file:///log.png", fileName: "log.png", mimeType: "image/png" }],
   } as never);
   disk.set("file:///log.png", new Uint8Array(1));
-  native.ask.mockImplementationOnce((_, chosen) => chosen(0));
-  await press(again, "Add a picture or file");
+  await attach(again, "library");
   await vi.waitFor(() =>
     expect(call).toHaveBeenCalledWith(
       expect.objectContaining({

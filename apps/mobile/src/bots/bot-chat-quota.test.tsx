@@ -20,6 +20,7 @@ import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts"
 import { NEW_CARD_MS } from "../ui/patterns/request-card/useChatAnswer.ts";
 import { DECISION_NOT_SENT, REPLY_NOT_SENT } from "./bot-delivery-copy.ts";
 
+vi.mock("../ui/patterns/action-menu/ActionMenu.tsx", () => ({ ActionMenu: "ActionMenu" }));
 vi.mock("react-native", async () => (await import("../test/bot-chat.tsx")).reactNativeMock());
 vi.mock("react-native-reanimated", async () =>
   (await import("../test/reanimated.ts")).createReanimatedMock(),

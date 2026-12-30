@@ -232,7 +232,7 @@ export function BotRoutineConversation({
               void pictures.send(words, () => setDraft(""), say);
             }}
             locked={pictures.waiting}
-            leading={<ChatFieldAttach label="Add a picture or file" onPress={pictures.add} />}
+            leading={<ChatFieldAttach files onAdd={pictures.add} />}
             pictures={
               <BotPictureTray
                 items={pictures.items}

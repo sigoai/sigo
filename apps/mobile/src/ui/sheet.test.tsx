@@ -9,6 +9,7 @@ import { SheetScrollView } from "./infra/sheet/SheetScrollView.tsx";
 import type { SheetController, SheetOutcome } from "./infra/sheet/sheetSession.ts";
 import { useExpandSheet } from "./infra/sheet/useExpandSheet.ts";
 import { useSheet, useSheetWith } from "./infra/sheet/useSheet.ts";
+import { SheetHeader } from "./patterns/sheet-header/SheetHeader.tsx";
 
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
@@ -204,6 +205,35 @@ describe("Sheet", () => {
     expect(nativeSheetFake.sheet("large").detents).toEqual([1]);
     await act(async () => renderer.unmount());
   });
+});
+
+it("a header leaves room for the grabber, and only where there is one", async () => {
+  for (const [size, height] of [
+    ["two-detent", 72],
+    ["content", 64],
+  ] as const) {
+    function Owner() {
+      const sheet = useSheet<string>();
+      useEffect(() => {
+        controllers.headed = sheet;
+      });
+      return (
+        <Sheet controller={sheet} size={size} testID="headed">
+          <SheetHeader title="Settings" />
+        </Sheet>
+      );
+    }
+    const renderer = render(<Owner />);
+    void controllers.headed!.present();
+    await flush();
+    await act(async () => nativeSheetFake.sheet("headed").completePresent());
+    const heights = renderer.container
+      .queryAll(({ props }) => props.style?.height !== undefined)
+      .map(({ props }) => props.style.height);
+    // The bar itself, and the room that the content keeps for it.
+    expect(heights.filter((each) => each === height)).toHaveLength(2);
+    await act(async () => renderer.unmount());
+  }
 });
 
 describe("useExpandSheet", () => {

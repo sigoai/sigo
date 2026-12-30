@@ -45,8 +45,8 @@ export interface PictureLimits {
 
 export interface MessagePictures {
   readonly items: readonly TrayPicture[];
-  /** Offers the ways to add one. */
-  readonly add: () => void;
+  /** Adds one from there; without a way it asks for one. */
+  readonly add: (way?: PictureWay) => void;
   readonly remove: (id: string) => void;
   /** Why the last one is not here. It belongs to no picture in the tray. */
   readonly problem: string;
@@ -100,7 +100,7 @@ export function useMessagePictures({
     }
   }
 
-  function add() {
+  function add(asked?: PictureWay) {
     if (accessSignal?.aborted || picking.current) return;
     if (room() <= 0) {
       setProblem(count.problem);
@@ -112,6 +112,10 @@ export function useMessagePictures({
       if (way === undefined) picking.current = false;
       else void pick(way);
     };
+    if (asked !== undefined) {
+      choose(asked);
+      return;
+    }
     if (Platform.OS === "ios") {
       ActionSheetIOS.showActionSheetWithOptions(
         { options: [...ways.map(({ label }) => label), "Cancel"], cancelButtonIndex: ways.length },

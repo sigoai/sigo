@@ -3,8 +3,9 @@ import type { TestInstance } from "test-renderer";
 import { expect, it, vi } from "vitest";
 
 import { byTestID, render, shows, textOf } from "../../../test/chat-harness.ts";
-import { ChatField, ChatFieldMic } from "./ChatField.tsx";
+import { ChatField, ChatFieldAttach, ChatFieldMic } from "./ChatField.tsx";
 
+vi.mock("../action-menu/ActionMenu.tsx", () => ({ ActionMenu: "ActionMenu" }));
 vi.mock("react-native", () => ({
   ActivityIndicator: "ActivityIndicator",
   Platform: { OS: "ios" },
@@ -115,4 +116,15 @@ it("has the microphone in Send's place until something is written", () => {
     expect(shows(written, "chat-field-mic")).toBe(false);
     expect(shows(written, "chat-field-send")).toBe(true);
   }
+});
+
+it("offers files in the menu of the plus only where a message takes them", () => {
+  const onAdd = vi.fn();
+  const keys = (files: boolean) =>
+    (
+      byTestID(render(<ChatFieldAttach files={files} onAdd={onAdd} />), "chat-field-attach").props
+        .actions as readonly { readonly key: string }[]
+    ).map(({ key }) => key);
+  expect(keys(false)).toEqual(["library", "camera", "paste"]);
+  expect(keys(true)).toEqual(["library", "camera", "paste", "file"]);
 });

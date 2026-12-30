@@ -12,33 +12,30 @@ export interface SheetScrollViewProps extends ScrollViewProps {
   readonly underHeader?: boolean;
 }
 
-const UNDER_HEADER_INDICATOR_INSETS = { top: SHEET_HEADER_HEIGHT_PX } as const;
-const HEADER_SPACER_STYLE = { height: SHEET_HEADER_HEIGHT_PX } as const;
-
 export function SheetScrollView({ underHeader = false, children, ...props }: SheetScrollViewProps) {
   const ref = useClaimSheetScrollable<ScrollViewInstance>(true);
-  const inSheet = useSheetScope() !== null;
-  const extend = underHeader && inSheet;
-  if (!extend)
+  const scope = useSheetScope();
+  if (!underHeader || scope === null)
     return (
       <ScrollView keyboardShouldPersistTaps="handled" {...props} ref={ref}>
         {children}
       </ScrollView>
     );
+  const header = SHEET_HEADER_HEIGHT_PX + scope.grabberRoom;
   const maxHeight = maxHeightOf(props.style);
   const underHeaderStyle = {
-    marginTop: -SHEET_HEADER_HEIGHT_PX,
-    ...(typeof maxHeight === "number" && { maxHeight: maxHeight + SHEET_HEADER_HEIGHT_PX }),
+    marginTop: -header,
+    ...(typeof maxHeight === "number" && { maxHeight: maxHeight + header }),
   };
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
-      scrollIndicatorInsets={UNDER_HEADER_INDICATOR_INSETS}
+      scrollIndicatorInsets={{ top: header }}
       {...props}
       style={[props.style, underHeaderStyle]}
       ref={ref}
     >
-      <View style={HEADER_SPACER_STYLE} />
+      <View style={{ height: header }} />
       {children}
     </ScrollView>
   );
