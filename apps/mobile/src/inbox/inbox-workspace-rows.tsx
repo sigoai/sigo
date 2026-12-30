@@ -73,6 +73,7 @@ export function WorkspaceWaitingRows({
               name={title}
               line={assignment ? subject.title : (excerpt ?? undefined)}
               needs
+              strong
               right={time}
               accessibilityLabel={`${assignment ? title : author + " mentioned you in " + place}${subject.kind === "task" ? ", " + subject.title : ""}, ${excerpt ? excerpt + ", " : ""}${time} ago`}
               onPress={() =>

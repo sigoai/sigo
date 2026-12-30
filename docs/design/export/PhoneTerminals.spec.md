@@ -3,7 +3,7 @@
 # Component · PhoneTerminals list of terminals (PhoneTerminals)
 
 - Source: [PhoneTerminals.dc.html](../PhoneTerminals.dc.html)
-- Source hash: `sha256:7418d1dfb3d5c788`
+- Source hash: `sha256:02d243e8d5f9ce0f`
 - Page title: Component · PhoneTerminals
 - Group: Shared components
 - Preview size: 390 × 844
@@ -436,7 +436,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “All Spaces”
 - “, choose a Space”
 - “No connection. This is from 2 minutes ago.”
-- “MacBook Pro has not answered yet. This is from 2 hours ago.”
+- “MacBook Pro has not answered yet. Sigo keeps trying.”
 - “Your computers have not answered yet. Sigo keeps trying.”
 - “vps-tokyo is offline. Its agents keep running.”
 - “Nothing is running”

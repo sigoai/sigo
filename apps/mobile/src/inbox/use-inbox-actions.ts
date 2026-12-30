@@ -74,7 +74,8 @@ export function useInboxActions({
   }
 
   function open(entry: InboxEntry) {
-    if (!isConnected(entry.reference)) return;
+    // What waits cannot be checked before its computer has answered; the page of the terminal says that it connects.
+    if (!isConnected(entry.reference)) return openDirect(entry);
     // Mark read on tap; if saving fails, still open the terminal and retry on next tap.
     if (!entry.mark.read && entry.group !== "done") mark(entry, "read", true);
     if (entry.state !== "needs_you") {
@@ -89,7 +90,6 @@ export function useInboxActions({
   }
 
   function openDirect(entry: InboxEntry) {
-    if (!isConnected(entry.reference)) return;
     verification.cancel();
     openTerminal(entry.reference, entry.title, placeOf(entry));
   }
@@ -101,7 +101,6 @@ export function useInboxActions({
   }
 
   return {
-    isConnected,
     decide,
     mark,
     placeOf,

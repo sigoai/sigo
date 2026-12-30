@@ -4,6 +4,7 @@ import { Text, View } from "react-native";
 
 import { Button, EmptyArt, SkeletonList } from "../ui/index.ts";
 import { useAfter } from "../ui/patterns/chat-thread/useAfter.ts";
+import { notAnsweredNote } from "./terminals-view.ts";
 
 const SLOW_AFTER_MS = 10_000;
 
@@ -21,11 +22,37 @@ export function Note({ children }: { readonly children: string }) {
   );
 }
 
-function TryAgain({ onPress }: { readonly onPress: () => void }) {
+function TryAgain({
+  full = true,
+  onPress,
+}: {
+  readonly full?: boolean;
+  readonly onPress: () => void;
+}) {
   return (
-    <Button variant="secondary" full testID="terminals-retry" onPress={onPress}>
+    <Button variant="secondary" full={full} testID="terminals-retry" onPress={onPress}>
       Try again
     </Button>
+  );
+}
+
+/** Above rows from the last time, once a computer has been silent for 10 s. */
+export function Updating({
+  names,
+  onRetry,
+}: {
+  readonly names: readonly string[];
+  readonly onRetry: () => void;
+}) {
+  const slow = useAfter(SLOW_AFTER_MS, "updating");
+  if (!slow) return null;
+  return (
+    <View className="items-start">
+      <Note>{notAnsweredNote(names)}</Note>
+      <View className="mx-[20px] mb-[6px] mt-[6px]">
+        <TryAgain full={false} onPress={onRetry} />
+      </View>
+    </View>
   );
 }
 

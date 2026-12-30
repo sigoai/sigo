@@ -180,6 +180,7 @@ function Page(props: Omit<TerminalsScreenProps, "terminals">) {
     waitingCount: props.workspaceWaiting?.count ?? 0,
     notifications: props.workspaceNotifications ?? [],
     readAt: NOW - 2 * 60_000,
+    followed: new Set(["env"]),
     now: NOW,
   });
   return <TerminalsScreen {...props} terminals={terminals} />;
@@ -302,6 +303,50 @@ describe("TerminalsScreen", () => {
     expect(drawn("StateMark")).toEqual([]);
     expect(textOf(renderer.container)).not.toContain("Offline");
     expect(fake.computer?.watching()).toEqual([]);
+  });
+
+  it("says that the rows are from the last time until their computer answers, and still opens them", async () => {
+    const old = computer([asks, entry("works")], { connected: false });
+    const openTerminal = vi.fn();
+    const onRetry = vi.fn();
+    const feed = { connectionToken: () => undefined } as never;
+    await open([old], { openTerminal, onRetry, feed });
+    const says = () => shows(renderer, "terminals-switcher-updating");
+    expect(says()).toBe(false);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(300)));
+    expect(says()).toBe(true);
+    expect(drawn("StateMark")).toEqual([]);
+    // Its computer cannot check yet what it waits for, so its page opens at once.
+    act(() => void row("asks").props.onPress());
+    expect(openTerminal).toHaveBeenCalledWith(asks.reference, "asks", undefined);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)));
+    expect(textOf(byTestID(renderer, "terminals-note"))).toBe(
+      "MacBook Pro has not answered yet. Sigo keeps trying.",
+    );
+    await press(renderer, "Try again");
+    expect(onRetry).toHaveBeenCalledWith("env");
+  });
+
+  it("does not wait for a computer that the phone does not connect to by itself", async () => {
+    const other = { id: "b", name: "b", online: true, lastSeenAt: null };
+    await open([computer([asks]), { ...computer([], { connected: false }), computer: other }]);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)));
+    expect(shows(renderer, "terminals-switcher-updating")).toBe(false);
+    expect(shows(renderer, "terminals-note")).toBe(false);
+  });
+
+  it("has only what needs the person and unread results in bold", async () => {
+    const mark = { ...asks.mark, read: true };
+    const done = { group: "done", state: "idle" } as const;
+    await open([
+      computer([asks, entry("works"), entry("fresh", done), entry("seen", { ...done, mark })]),
+    ]);
+    const bold = (id: string) =>
+      row(id).queryAll(
+        ({ type, props }) =>
+          type === "Text" && String(props["className"]).includes("font-semibold"),
+      ).length > 0;
+    expect(["asks", "works", "fresh", "seen"].map(bold)).toEqual([true, false, true, false]);
   });
 
   it("shows one Space, and says when another one needs you", async () => {

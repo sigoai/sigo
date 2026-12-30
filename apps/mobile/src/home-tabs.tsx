@@ -257,6 +257,7 @@ export function HomeTabs({
     onConfirmDevice: () => setSettings("device"),
   };
   const terminals = useTerminals({
+    followed: liveIds,
     inboxes,
     computers: own,
     computersState,

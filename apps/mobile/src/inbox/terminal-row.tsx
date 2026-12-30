@@ -32,6 +32,8 @@ export interface TerminalRowContext {
   /** A tap on another row is being checked with its computer. */
   readonly busy: boolean;
   readonly reachOf: (environmentId: string) => Reach;
+  /** The phone itself has no connection. */
+  readonly still: boolean;
   readonly spaceOf: SpaceOf;
   /** One Space is chosen, so its rows leave its name out. */
   readonly inSpace: boolean;
@@ -57,8 +59,10 @@ interface RowShapeProps extends Pick<
   readonly name: string;
   /** Muted words after the name, where the name alone says too little. */
   readonly line?: string | undefined;
-  /** Lighter: an agent at rest, or a terminal without one. */
-  readonly light?: boolean;
+  /** Bold: it needs the person, or its result was not read (decision 0252). */
+  readonly strong?: boolean;
+  /** Muted: an agent at rest, or a terminal without one. */
+  readonly rest?: boolean;
   /** It waits for the person: a red dot on the mark. */
   readonly needs?: boolean;
   /** Its computer cannot be reached. */
@@ -75,7 +79,8 @@ export function RowShape({
   mark,
   name,
   line,
-  light = false,
+  strong = false,
+  rest = false,
   needs = false,
   away = false,
   disabled = false,
@@ -91,7 +96,7 @@ export function RowShape({
       className={`flex-row items-center gap-[4px] ${large ? "" : space ? "max-w-[118px] shrink-0" : "min-w-0 flex-1"}`}
     >
       {space && <SpaceMark index={space.index} quiet={away} />}
-      <Text numberOfLines={large ? 3 : 1} className="shrink text-body text-fg-muted">
+      <Text numberOfLines={large ? 3 : 1} className="shrink text-label text-fg-muted">
         {space ? space.name : line}
       </Text>
     </View>
@@ -117,14 +122,14 @@ export function RowShape({
       <View className={`min-w-0 flex-1 ${large ? "gap-[2px]" : "flex-row items-center gap-[8px]"}`}>
         <Text
           numberOfLines={large ? 2 : 1}
-          className={`text-title ${!large && line && !space ? "max-w-[62%] shrink-0" : "shrink"} ${light ? "font-medium" : "font-semibold"} ${away ? "text-fg-muted" : "text-fg"}`}
+          className={`text-callout ${!large && line && !space ? "max-w-[62%] shrink-0" : "shrink"} ${strong ? "font-semibold" : "font-normal"} ${away || rest ? "text-fg-muted" : "text-fg"}`}
         >
           {name}
         </Text>
         {after}
       </View>
       {typeof right === "string" ? (
-        <Text className="shrink-0 text-body tabular-nums text-fg-muted">{right}</Text>
+        <Text className="shrink-0 text-label tabular-nums text-fg-muted">{right}</Text>
       ) : (
         right
       )}
@@ -134,6 +139,11 @@ export function RowShape({
 
 function isOpen({ selected }: TerminalRowContext, reference: TerminalReference): boolean {
   return selected !== undefined && sameTerminalReference(selected, reference);
+}
+
+/** Also while its computer has not answered yet: its page says that it connects. */
+function opens({ busy, still }: TerminalRowContext, reach: Reach): boolean {
+  return !busy && !still && reach !== "away";
 }
 
 /** Harmless actions only: a swipe never answers (rule A9). */
@@ -176,15 +186,15 @@ export function AgentRow({
   const speaker = rowSpeaker(row);
   const reach = context.reachOf(entry.reference.environmentId);
   const away = reach === "away";
-  const disabled = context.busy || reach !== "live";
+  const live = !context.busy && reach === "live";
   const waits = speaker.group === "attention";
   const works = entry.group === "active" && !waits;
   const time = compactElapsed(speaker.since, context.now);
   // The Bot that looks after it says more than its Space.
   const line = entry.loan ? loanLabel(entry.loan) : undefined;
   const space = context.inSpace || line ? undefined : context.spaceOf(entry);
-  const canReply = !disabled && speaker.state === "needs_you" && speaker.request !== null;
-  const actions = disabled ? [] : swipeActions(speaker, context.onMark);
+  const canReply = live && speaker.state === "needs_you" && speaker.request !== null;
+  const actions = live ? swipeActions(speaker, context.onMark) : [];
   const hold = canReply ? () => context.onQuickReply(speaker) : () => context.onMenu(entry);
   return (
     <SwipeActions actions={actions} testID={`${entryTestId(entry)}-swipe`}>
@@ -193,10 +203,11 @@ export function AgentRow({
         mark={<AgentMark agent={entry.agent} quiet={away} size={26} />}
         name={entry.title}
         line={line}
-        light={entry.group === "idle"}
+        strong={!away && (waits || (entry.group === "done" && !entry.mark.read))}
+        rest={entry.group === "idle"}
         needs={waits && !away}
         away={away}
-        disabled={disabled}
+        disabled={!opens(context, reach)}
         open={isOpen(context, entry.reference)}
         space={space}
         right={away ? "Offline" : works ? reach === "live" && <StateMark state="working" /> : time}
@@ -209,7 +220,7 @@ export function AgentRow({
         ]
           .filter(Boolean)
           .join(", ")}
-        {...(!disabled && {
+        {...(live && {
           accessibilityActions: [
             { name: "hold", label: canReply ? "Quick reply" : "More actions" },
             ...actions.map(({ key, label }) => ({ name: key, label })),
@@ -242,9 +253,9 @@ export function ShellRow({
       mark={<AgentMark agent={null} quiet={away} size={26} />}
       name={name}
       line={line}
-      light
+      rest
       away={away}
-      disabled={context.busy || reach !== "live"}
+      disabled={!opens(context, reach)}
       open={isOpen(context, reference)}
       right={away ? "Offline" : undefined}
       accessibilityLabel={[name, away && "offline", line].filter(Boolean).join(", ")}
