@@ -7,7 +7,8 @@ import type { Root } from "test-renderer";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { chatClientFor } from "./chat-client.ts";
-import { asking, CHAT_ROWS, IDLE, QUESTIONS } from "./dev/gallery/chat-states.ts";
+import { sendFirstMessage } from "./compose/send-first-message.ts";
+import { asking, CHAT_ROWS, IDLE, QUESTIONS, STATUSES } from "./dev/gallery/chat-states.ts";
 import type { ComputerInbox } from "./inbox/account-inbox-feed.ts";
 import { accountInboxesStore } from "./inbox/account-inboxes-store.ts";
 import { PageHeaderSlotProvider, type PageHeaderPatch } from "./page-header/page-header-slot.tsx";
@@ -15,6 +16,7 @@ import type { PageHeader } from "./page-header/page-header.ts";
 import { publishInto } from "./page-header/testing.ts";
 import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
 import { terminalDrafts } from "./terminal-drafts.ts";
+import { forgetClosedPanes } from "./terminal-pane-input.ts";
 import { chatComputer, chatFull, type ChatComputer } from "./test/chat-computer.ts";
 import { attach, byTestID, press, render, shows, textOf } from "./test/chat-harness.ts";
 import { NEW_CARD_MS } from "./ui/patterns/request-card/useChatAnswer.ts";
@@ -216,6 +218,109 @@ test("follows the conversation only while somebody can see it, and keeps the row
   act(() => renderer.render(screen(mac, { tablet: true, onViewing })));
   await settle();
   expect(mac.watching()).toEqual([100]);
+});
+
+function firstMessage(mac: ChatComputer) {
+  return sendFirstMessage({
+    chat: chatClientFor(mac.environment).terminal(reference),
+    drafts: terminalDrafts,
+    target: target(),
+    text: "Fix the test",
+    pictures: [],
+  });
+}
+
+test("the first message waits through a startup question for the agent's message field", async () => {
+  const mac = chatComputer(chatFull(asking(QUESTIONS.options), []));
+  const sent = firstMessage(mac);
+  const renderer = await open(mac);
+  expect(mac.calls("Send")).toEqual([]);
+  expect(input(renderer).value).toBe("Fix the test");
+  await mac.update(chatFull(STATUSES.notStarted, []));
+  await sent;
+  expect(mac.calls("Send")).toMatchObject([{ terminal: reference, text: "Fix the test" }]);
+  expect(input(renderer).value).toBe("");
+});
+
+function showTerminals(...addresses: string[]) {
+  forgetClosedPanes(
+    { origin: serviceOrigin, environmentId: "env" },
+    {
+      environmentId: "env",
+      name: "Mac",
+      cores: [
+        {
+          coreId: "core",
+          name: "",
+          freshness: "fresh",
+          terminals: addresses.map((terminalId) => ({
+            terminalId,
+            name: null,
+            title: "",
+            state: "live",
+          })),
+        },
+      ],
+    },
+  );
+}
+
+test("the first message survives a directory from before the new terminal opened", async () => {
+  const mac = chatComputer(chatFull(STATUSES.notStarted, []));
+  const sent = firstMessage(mac);
+  showTerminals();
+  expect(terminalDrafts.get(target(), "chat")).toBe("Fix the test");
+  await sent;
+  expect(mac.calls("Send")).toMatchObject([{ terminal: reference, text: "Fix the test" }]);
+});
+
+test("a refused first message stays until the directory sees the terminal open and then close", async () => {
+  const mac = chatComputer(chatFull(STATUSES.notStarted, []));
+  mac.replies.Send = { refusal: { text: "Wait for the agent." } };
+  await firstMessage(mac);
+  showTerminals();
+  expect(terminalDrafts.get(target(), "chat")).toBe("Fix the test");
+  showTerminals(reference.terminalId);
+  showTerminals();
+  expect(terminalDrafts.get(target(), "chat")).toBe("");
+});
+
+test("the first message is still on disk until the computer replies", async () => {
+  const mac = chatComputer(chatFull(STATUSES.notStarted, []));
+  const reply = Promise.withResolvers<object>();
+  mac.replies.Send = reply.promise;
+  const sent = firstMessage(mac);
+  await settle();
+  expect(mac.calls("Send")).toHaveLength(1);
+  act(() => terminalDrafts.clearAll());
+  expect(terminalDrafts.get(target(), "chat")).toBe("Fix the test");
+  reply.resolve({});
+  await sent;
+  expect(terminalDrafts.get(target(), "chat")).toBe("");
+});
+
+test("the first message cannot be sent twice or take a later draft with it", async () => {
+  const mac = chatComputer(chatFull(STATUSES.notStarted, []));
+  const reply = Promise.withResolvers<object>();
+  mac.replies.Send = reply.promise;
+  const sent = firstMessage(mac);
+  const renderer = await open(mac);
+  expect(mac.calls("Send")).toHaveLength(1);
+  expect(byTestID(renderer, "chat-field-send").props.disabled).toBe(true);
+  await mac.update(
+    chatFull(
+      IDLE,
+      CHAT_ROWS.filter((row) => row.kind.case === "reply"),
+    ),
+  );
+  expect(byTestID(renderer, "chat-field-send").props.disabled).toBe(true);
+  type(renderer, "Now fix the build");
+  await act(async () => {
+    reply.resolve({});
+    await sent;
+  });
+  expect(input(renderer).value).toBe("Now fix the build");
+  expect(mac.calls("Send")).toHaveLength(1);
 });
 
 test("shows a sent message at once, until the conversation has it", async () => {

@@ -1,4 +1,4 @@
-import type { ChatTerminal } from "@sigo/conversations/client";
+import type { ChatSnapshot, ChatTerminal } from "@sigo/conversations/client";
 
 import type { PickedPicture } from "../picture-sources.ts";
 import type { TerminalDraftStore, TerminalDraftTarget } from "../terminal-drafts.ts";
@@ -12,6 +12,13 @@ export interface InitialChatSettings {
   readonly effort?: ComposeChoice | undefined;
 }
 
+/** Permission to type also covers startup questions and sign-in screens. */
+function readyForMessage({ connection, state }: ChatSnapshot): boolean {
+  if (connection !== "live" || !state?.mayType) return false;
+  const { phase } = state.status;
+  return phase.case === "notStarted" || (phase.case === "idle" && !phase.value.unsentText);
+}
+
 /** Resolves once the agent takes messages; false when it did not in time. */
 function takesMessages(chat: Pick<ChatTerminal, "store">): Promise<boolean> {
   return new Promise((resolve) => {
@@ -21,9 +28,9 @@ function takesMessages(chat: Pick<ChatTerminal, "store">): Promise<boolean> {
       resolve(ready);
     };
     const look = () => {
-      const { connection, state } = chat.store.getState();
-      if (connection === "ended") done(false);
-      else if (connection === "live" && state?.mayType) done(true);
+      const snapshot = chat.store.getState();
+      if (snapshot.connection === "ended") done(false);
+      else if (readyForMessage(snapshot)) done(true);
     };
     const timer = setTimeout(() => done(false), READY_MS);
     const unsubscribe = chat.store.subscribe(look);
@@ -62,39 +69,34 @@ export async function sendFirstMessage({
 }: {
   readonly chat: Pick<ChatTerminal, "store" | "watch" | "send" | "putImage"> &
     Partial<Pick<ChatTerminal, "readChoices" | "set">>;
-  readonly drafts: Pick<TerminalDraftStore, "get" | "set" | "clear">;
+  readonly drafts: Pick<TerminalDraftStore, "get" | "startChat" | "clear">;
   readonly target: TerminalDraftTarget;
   readonly text: string;
   readonly pictures: readonly PickedPicture[];
   readonly settings?: InitialChatSettings | undefined;
 }): Promise<void> {
-  drafts.set(target, "chat", text);
-  const unwatch = chat.watch(0);
+  drafts.startChat(target, text);
+  // A lost reply can still be confirmed by the message's row before Chat opens.
+  const unwatch = chat.watch(1);
   try {
     if (!(await takesMessages(chat)) || drafts.get(target, "chat") !== text) return;
     await applyInitialSettings(chat, settings);
     if (drafts.get(target, "chat") !== text) return;
-    const snapshot = chat.store.getState();
-    if (
-      !(snapshot.connection === "live" && snapshot.state?.mayType) &&
-      !(await takesMessages(chat))
-    )
-      return;
+    if (!readyForMessage(chat.store.getState()) && !(await takesMessages(chat))) return;
     const images: string[] = [];
     for (const { read, mediaType } of pictures) {
-      const bytes = await read().catch(() => undefined);
+      const bytes = await read();
       if (!bytes) return;
       const saved = await chat.putImage(bytes, mediaType);
       // Without its picture the message says something else: it stays in the field.
       if ("refusal" in saved) return;
       images.push(saved.path);
     }
-    if (drafts.get(target, "chat") !== text) return;
-    drafts.clear(target, "chat");
+    if (drafts.get(target, "chat") !== text || !readyForMessage(chat.store.getState())) return;
     const refusal = await chat.send({ text, images });
-    if (refusal && drafts.get(target, "chat") === "") drafts.set(target, "chat", text);
+    if (!refusal && drafts.get(target, "chat") === text) drafts.clear(target, "chat");
   } catch {
-    // An interrupted settings change or send leaves the draft for a manual retry.
+    // A failed picture read or an interrupted send leaves the draft for a manual retry.
     return;
   } finally {
     unwatch();

@@ -73,13 +73,19 @@ export function useChatCompose({
       snapshot.connection === "waiting" &&
       snapshot.state?.mayType === true);
   const pending = items.some(({ savedAs, failed }) => savedAs === undefined && !failed);
+  // The agent may speak before the computer confirms the first message still in the field.
+  const sendingFirst =
+    snapshot.sent.some((sent) => sent.text === text) &&
+    !snapshot.state?.rows.some((row) => row.kind.case === "you");
   const canSend =
     sends &&
     (panel
       ? value !== ""
       : answers
         ? answering.ready && (answering.ticked.length > 0 || text !== "")
-        : (text !== "" || items.length > 0) && items.every(({ savedAs }) => savedAs !== undefined));
+        : !sendingFirst &&
+          (text !== "" || items.length > 0) &&
+          items.every(({ savedAs }) => savedAs !== undefined));
 
   function setValue(next: SetStateAction<string>) {
     setProblem("");
