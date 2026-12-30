@@ -82,6 +82,9 @@ export async function handleLark(context: Context): Promise<Response | undefined
     const target = new URL("/", config.webOrigin);
     target.searchParams.set("service", config.serviceOrigin);
     target.searchParams.set("workspaces", workspace.data);
+    if (url.searchParams.get("workspaceSettings") === "lark") {
+      target.searchParams.set("workspaceSettings", "lark");
+    }
     return new Response(null, {
       status: 302,
       headers: {

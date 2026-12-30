@@ -23,7 +23,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, state=empty / copied / filling / checking / badId / badSecret / callback / disabled / unpublished / waiting / cancelled / expired / failed / offline / company / connected / replace / rejected / saved / selfHosted | desktop | partial | 3 |
+| platform=desktop, state=empty / copied / filling / checking / badId / badSecret / callback / disabled / unpublished / waiting / cancelled / expired / failed / offline / company / connected / replace / rejected / saved / selfHosted | desktop | partial | 1 |
 | platform=web, state=empty / copied / filling / checking / badId / badSecret / callback / disabled / unpublished / waiting / cancelled / expired / failed / offline / company / connected / replace / rejected / saved / selfHosted | web | partial | 3 |
 
 State screenshots (run `pnpm design:render DeskLarkSetup` into `docs/design/export/DeskLarkSetup/`, 2×, not committed):

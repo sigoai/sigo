@@ -19404,27 +19404,11 @@
       "exceptions": [
         {
           "state": {
-            "state": "company"
-          },
-          "what": "When Lark only supplies the tenant key, the Owner enters the company name shown on Lark's consent page",
-          "reason": "The company name is a display label. The tenant key stays authoritative without requesting additional permissions.",
-          "ticket": "SIGO-1559"
-        },
-        {
-          "state": {
-            "state": "connected|saved"
-          },
-          "what": "The connected group includes address editing and verification alongside the company and app details",
-          "reason": "Automatic joining and app changes have their own delivery tickets.",
-          "ticket": "SIGO-1563"
-        },
-        {
-          "state": {
             "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|connected|replace|rejected|saved|selfHosted"
           },
-          "what": "The settings frame uses the shared Workspace dialog, inset groups and capsule inputs. Desktop uses its embedded Web settings surface",
-          "reason": "The existing Workspace settings shell and controls follow decisions 0056 and 0143.",
-          "ticket": "SIGO-1559"
+          "what": "Desktop shows the redirect URL during setup or the company, Workspace address and App ID for a connected app. Open in browser takes the Owner to Lark settings for changes",
+          "reason": "Desktop uses an app JWT to read settings. Changes require the Owner's signed-in browser session.",
+          "ticket": "SIGO-1565"
         }
       ]
     },
@@ -19895,9 +19879,9 @@
           "state": {
             "state": "turnOff|turnedOff"
           },
-          "what": "The shared Workspace settings dialog shows the outcome inline. Scheduled removal includes Cancel removal.",
-          "reason": "The Owner can review current settings and reverse the scheduled change in place.",
-          "ticket": "SIGO-1567"
+          "what": "Desktop shows the redirect URL during setup or the company, Workspace address and App ID for a connected app. Open in browser takes the Owner to Lark settings for changes",
+          "reason": "Desktop uses an app JWT to read settings. Changes require the Owner's signed-in browser session.",
+          "ticket": "SIGO-1565"
         }
       ]
     },
@@ -19918,17 +19902,9 @@
           "state": {
             "state": "replace|testing|wrongCompany|replaceFailed|confirm|replaced"
           },
-          "what": "The shared Workspace settings dialog shows the outcome inline. Scheduled removal includes Cancel removal.",
-          "reason": "The Owner can review current settings and reverse the scheduled change in place.",
-          "ticket": "SIGO-1567"
-        },
-        {
-          "state": {
-            "state": "confirm"
-          },
-          "what": "The replacement confirmation describes the seven-day period starting at confirmation.",
-          "reason": "The Service sets the exact deadline when it saves the new app.",
-          "ticket": "SIGO-1567"
+          "what": "Desktop shows the redirect URL during setup or the company, Workspace address and App ID for a connected app. Open in browser takes the Owner to Lark settings for changes",
+          "reason": "Desktop uses an app JWT to read settings. Changes require the Owner's signed-in browser session.",
+          "ticket": "SIGO-1565"
         }
       ]
     },
@@ -19949,9 +19925,9 @@
           "state": {
             "state": "remove|noneAtRisk|scheduled|removed|failed"
           },
-          "what": "The shared Workspace settings dialog shows the outcome inline. Scheduled removal includes Cancel removal.",
-          "reason": "The Owner can review current settings and reverse the scheduled change in place.",
-          "ticket": "SIGO-1567"
+          "what": "Desktop shows the redirect URL during setup or the company, Workspace address and App ID for a connected app. Open in browser takes the Owner to Lark settings for changes",
+          "reason": "Desktop uses an app JWT to read settings. Changes require the Owner's signed-in browser session.",
+          "ticket": "SIGO-1565"
         }
       ]
     },

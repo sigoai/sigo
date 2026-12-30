@@ -1,14 +1,64 @@
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 
+import { createDesktopHost } from "../desktop-host/desktop-host.ts";
+import { DesktopHostContext } from "../desktop-host/use-desktop-host.ts";
 import { WorkspaceLarkSettings } from "./workspace-lark-settings.tsx";
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+test("Desktop opens the Workspace's Lark settings in a browser and refreshes on return", async () => {
+  const origin = "https://sigo.example.test";
+  const host = createDesktopHost({
+    host: "desktop",
+    serviceOrigin: origin,
+    send: vi.fn(),
+    subscribe: () => () => {},
+  });
+  onTestFinished(() => host.dispose());
+  const open = vi.spyOn(window, "open").mockReturnValue(null);
+  const refresh = vi.fn();
+  const callback = origin + "/api/auth/callback/lark";
+  const props = {
+    id: "payments",
+    name: "Payments",
+    transport: { origin, fetch: vi.fn() },
+    refresh,
+  };
+  const client = createTestQueryClient();
+  const view = (settings: React.ComponentProps<typeof WorkspaceLarkSettings>["settings"]) => (
+    <DesktopHostContext value={host}>
+      <QueryClientProvider client={client}>
+        <WorkspaceLarkSettings {...props} settings={settings} />
+      </QueryClientProvider>
+    </DesktopHostContext>
+  );
+  const { rerender } = render(view({ callback, app: null }));
+  expect(screen.getByText(callback)).toBeVisible();
+  expect(screen.queryByLabelText("App Secret")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Open in browser" }));
+  expect(open).toHaveBeenCalledWith(
+    "https://sigo.example.test/v1/lark/verify?workspaceId=payments&workspaceSettings=lark",
+    "_blank",
+    "noopener,noreferrer",
+  );
+  fireEvent.focus(window);
+  expect(refresh).toHaveBeenCalledOnce();
+  rerender(view({ callback, app: { company: "Acme", appId: "cli_example" }, address: "acme-pay" }));
+  expect(screen.getByText("Acme")).toBeVisible();
+  expect(screen.getByText("cli_example")).toBeVisible();
+  expect(screen.getByText("acme-pay")).toBeVisible();
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+  expect(props.transport.fetch).not.toHaveBeenCalled();
+  cleanup();
+  fireEvent.focus(window);
+  expect(refresh).toHaveBeenCalledOnce();
 });
 
 async function confirmCompany(error?: "expired" | "identity_taken" | "sign_in_again") {

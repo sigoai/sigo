@@ -7,7 +7,6 @@ import { Button, Input, DialogTitle, DialogDescription } from "../../ui/index.ts
 import { copyText } from "../../ui/lib/clipboard.ts";
 import type { AccountTransport } from "../account/account-transport.ts";
 import { openBeside, openTab } from "../account/page-location.ts";
-import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { larkMessages, writeLark } from "./workspace-lark-api.ts";
 import type { Changes } from "./workspace-lark-changes.tsx";
 
@@ -20,7 +19,7 @@ export interface Props {
   replacement?: Changes;
 }
 
-function RedirectUrl({ callback }: { callback: string }) {
+export function RedirectUrl({ callback }: { callback: string }) {
   const copy = useMutation({
     gcTime: 0,
     mutationFn: () => copyText(callback, "Select and copy the URL manually."),
@@ -53,7 +52,6 @@ export function Credentials({
   reset,
   start,
 }: Props & { reset: () => void; start: (attempt: string) => void }) {
-  const desktop = useDesktopHost();
   const rotation = settings.app && !replacement;
   const [appId, setAppId] = useState(rotation ? (settings.app?.appId ?? "") : "");
   const [filled, setFilled] = useState(false);
@@ -72,7 +70,7 @@ export function Credentials({
       );
       return;
     }
-    const tab = desktop || rotation ? undefined : openTab("Opening Lark");
+    const tab = rotation ? undefined : openTab("Opening Lark");
     setError(undefined);
     setPending(true);
     form.reset();

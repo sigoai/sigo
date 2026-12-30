@@ -64,6 +64,22 @@ test("Only the Owner can see setup or change it, with the Service's own redirect
   }
 });
 
+test("The browser handoff opens Lark settings on the configured Web origin", async () => {
+  await setup();
+  const path = "/v1/lark/verify?workspaceId=" + id;
+  const response = await service.fetch(path + "&workspaceSettings=lark&next=https://other.test");
+  expect(response.status).toBe(302);
+  const url = new URL(z.url().parse(response.headers.get("location")));
+  expect(url.origin).toBe(service.webOrigin);
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    service: service.origin.origin,
+    workspaces: id,
+    workspaceSettings: "lark",
+  });
+  const verify = await service.fetch(path + "&workspaceSettings=members");
+  expect(verify.headers.get("location")).not.toContain("workspaceSettings");
+});
+
 async function exchange(sessionToken: string) {
   const response = await service.fetch("/api/auth/token", { headers: bearer(sessionToken) });
   expect(response.status).toBe(200);

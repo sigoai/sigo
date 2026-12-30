@@ -3,6 +3,7 @@ import type { WorkspacesApi } from "@sigo/workspaces/headless";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 
 import { Button, cn, Dialog, DialogClose, DialogContent, DialogTitle } from "../../ui/index.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { WORKSPACE_SWATCH } from "./workspace-color-radios.tsx";
 import { WorkspaceGeneralSettings } from "./workspace-general-settings.tsx";
 import { WorkspaceLabelsSettings } from "./workspace-labels-settings.tsx";
@@ -69,6 +70,7 @@ export function WorkspaceSettingsDialog({
   onWorkspaceExit: () => void;
 }) {
   const navigate = useNavigate();
+  const desktop = useDesktopHost();
   const { transport, query: lark } = useWorkspaceLark(workspace.id, workspace.role === "owner");
   const showLark = workspace.role === "owner" && !!transport && !!lark.data;
   if (page === "lark" && (workspace.role !== "owner" || lark.data === null)) {
@@ -174,7 +176,7 @@ export function WorkspaceSettingsDialog({
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto flex max-w-180 flex-col gap-4.5 px-8 pt-1 pb-6 max-sm:px-4">
               {page === "lark" ? (
-                showLark && transport && lark.data ? (
+                showLark && transport && lark.data && !(desktop && lark.isRefetchError) ? (
                   <WorkspaceLarkSettings
                     key={workspace.id}
                     transport={transport}

@@ -24,7 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desktop, state=turnOff / turnedOff | desktop | partial | 1 |
-| platform=desktop, state=replace / testing / wrongCompany / replaceFailed / confirm / replaced | desktop | partial | 2 |
+| platform=desktop, state=replace / testing / wrongCompany / replaceFailed / confirm / replaced | desktop | partial | 1 |
 | platform=desktop, state=remove / noneAtRisk / scheduled / removed / failed | desktop | partial | 1 |
 | platform=web, state=turnOff / turnedOff | web | partial | 1 |
 | platform=web, state=replace / testing / wrongCompany / replaceFailed / confirm / replaced | web | partial | 2 |

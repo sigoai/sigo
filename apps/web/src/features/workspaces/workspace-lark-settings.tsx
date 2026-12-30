@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   Button,
@@ -15,13 +15,14 @@ import { openBeside, openTab } from "../account/page-location.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { WorkspaceAddressSettings } from "./workspace-address-settings.tsx";
 import { cancelLark, larkMessages, useLarkStatus, writeLark } from "./workspace-lark-api.ts";
+import { openWorkspaceInBrowser } from "./workspace-lark-authorization.ts";
 import {
   LarkChanges,
   useLarkChanges,
   riskMessage,
   type Changes,
 } from "./workspace-lark-changes.tsx";
-import { Credentials, type Props } from "./workspace-lark-credentials.tsx";
+import { Credentials, RedirectUrl, type Props } from "./workspace-lark-credentials.tsx";
 import { VerificationSettings } from "./workspace-lark-verification.tsx";
 
 function Company({
@@ -83,14 +84,13 @@ function Waiting({
   reset,
   start,
 }: Props & { attempt: string; reset: () => void; start: (attempt: string) => void }) {
-  const desktop = useDesktopHost();
   const status = useLarkStatus(transport, id, attempt);
   const action = useMutation({
     retry: false,
     gcTime: 0,
     mutationFn: async (company: string | null) => {
       if (company === "") {
-        const tab = desktop ? undefined : openTab("Opening Lark");
+        const tab = openTab("Opening Lark");
         const result = await writeLark(transport, (api) => api.start({ id, attempt }));
         if (typeof result === "string") {
           tab?.close();
@@ -195,7 +195,49 @@ function Waiting({
   );
 }
 
+function DesktopLarkSettings({ transport, id, settings, refresh }: Props) {
+  const { app, address, callback } = settings;
+  useEffect(() => {
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [refresh]);
+  return (
+    <>
+      {app ? (
+        <SettingsGroup>
+          <SettingsRow label="Company">
+            <span className="max-w-72 break-words">{app.company}</span>
+          </SettingsRow>
+          <SettingsRow label="Workspace address">
+            <span className="max-w-72 break-words">{address ?? "Not set"}</span>
+          </SettingsRow>
+          <SettingsRow label="App ID">
+            <span className="max-w-72 font-mono text-label break-all">{app.appId}</span>
+          </SettingsRow>
+        </SettingsGroup>
+      ) : (
+        <RedirectUrl callback={callback} />
+      )}
+      <p className="text-body text-fg-muted">
+        {app ? "Manage Lark settings" : "Connect a Lark app"} in your browser.
+      </p>
+      <Button
+        variant="primary"
+        className="self-end"
+        onClick={() => openWorkspaceInBrowser(transport.origin, id, "lark")}
+      >
+        Open in browser
+      </Button>
+    </>
+  );
+}
+
 export function WorkspaceLarkSettings(props: Props) {
+  const desktop = useDesktopHost();
+  return desktop ? <DesktopLarkSettings {...props} /> : <BrowserLarkSettings {...props} />;
+}
+
+function BrowserLarkSettings(props: Props) {
   const [attempt, setAttempt] = useState<string>();
   const [rotateSecret, setRotateSecret] = useState(false);
   const [saved, setSaved] = useState(false);

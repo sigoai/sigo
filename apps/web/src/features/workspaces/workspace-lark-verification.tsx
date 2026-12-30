@@ -31,9 +31,9 @@ import {
   larkResult,
   switchLarkAccount,
 } from "../account/lark-login.ts";
-import { leaveApp, openBeside, pageRouteOr, reloadPage } from "../account/page-location.ts";
+import { leaveApp, pageRouteOr, reloadPage } from "../account/page-location.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
-import { startCompanyLark } from "./workspace-lark-authorization.ts";
+import { openWorkspaceInBrowser, startCompanyLark } from "./workspace-lark-authorization.ts";
 
 export function formatDeadline(time: number) {
   return new Date(time).toLocaleString(undefined, {
@@ -322,9 +322,7 @@ export function useLarkVerification(workspaceId: string, origin?: URL, token?: s
     mutationFn: async () => {
       if (!service) throw new Error("Reconnect");
       if (useSystemBrowser && !token) {
-        const url = new URL("/v1/lark/verify", service);
-        url.searchParams.set("workspaceId", workspaceId);
-        openBeside(url.href);
+        openWorkspaceInBrowser(service, workspaceId);
         return;
       }
       if (conflict && !action.isError) return switchLarkAccount(service, conflict.pending);
