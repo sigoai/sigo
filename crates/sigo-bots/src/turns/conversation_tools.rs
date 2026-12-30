@@ -82,7 +82,7 @@ impl TurnEngine {
     /// Runs the calls of an answer that only names its conversation, so that the turn ends with
     /// that answer and the name costs no further request to the model. Any other calls are
     /// returned as they came.
-    pub(super) async fn named(
+    pub(super) async fn calls_after_naming(
         &self,
         turn: &TurnRecord,
         answer: &str,
