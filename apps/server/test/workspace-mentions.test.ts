@@ -18,6 +18,7 @@ import { expect, onTestFinished, test } from "vitest";
 import { z } from "zod";
 
 import { createTestAccount, createTestSession, type TestAccount } from "./accounts.ts";
+import { grantRpc } from "./grant-fixtures.ts";
 import { startService } from "./service.ts";
 import { openNotification, visiblePush } from "./workspace-push-helpers.ts";
 import { createWorkspaceViaApi, joinMemberViaInviteLink } from "./workspace-tasks-helpers.ts";
@@ -138,12 +139,17 @@ test("tells a person on every device who waits in each Workspace, and nobody els
     },
     { workspace: { name: "Design Crit" }, subject: { key: "CRIT-1" }, via: "Codex" },
   ]);
-  for (const other of [bea, cem])
-    expect(await s.inbox(other.sessionToken)).toEqual({
-      items: [],
-      notifications: [],
-      waiting: [],
-    });
+  const empty = { items: [], notifications: [], waiting: [] };
+  for (const other of [bea, cem]) expect(await s.inbox(other.sessionToken)).toEqual(empty);
+
+  // Pausing hides both Inbox projections only for the affected Workspace.
+  await grantRpc(s.d1, payments.id, "setMemberPaused", { subject: ada.accountId, applied: true });
+  expect(await s.inbox(phone)).toEqual({
+    ...said,
+    waiting: [said.waiting?.[1]],
+    waitingMentions: [waitingMentions?.[1]],
+  });
+  await grantRpc(s.d1, payments.id, "setMemberPaused", { subject: ada.accountId, applied: false });
 
   // Reading on one device settles it on all.
   await s.send(ada, payments.id, "comments.markUpdatesRead", {

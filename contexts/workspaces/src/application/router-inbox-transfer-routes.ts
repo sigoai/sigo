@@ -43,6 +43,9 @@ export const inboxAndTransferRoutes: Pick<
       return {
         ...inbox,
         items: await verifiedRows(context, inbox.items, (r) => r.workspace.id),
+        ...(inbox.waiting && {
+          waiting: await verifiedRows(context, inbox.waiting, (r) => r.workspace.id),
+        }),
         ...(inbox.waitingMentions && {
           waitingMentions: await verifiedRows(
             context,

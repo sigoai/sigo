@@ -1,15 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 
-import type {
-  AccessRequestStatusOutput,
-  AccessRequestTarget,
-  WorkspaceAccessRequest,
-} from "../contract.ts";
-import {
-  checkApproveAccess,
-  resolveTargetWorkspaceId,
-  type AccessRequestStoreRefusal,
-} from "./access-request-shared.ts";
+import type { AccessRequestStatusOutput, WorkspaceAccessRequest } from "../contract.ts";
+import { checkApproveAccess, type AccessRequestStoreRefusal } from "./access-request-shared.ts";
 import type { MemberProfiles } from "./member-store.ts";
 import { workspaceAccessRequests, workspaceMemberships } from "./schema.ts";
 import type { WorkspacesDatabase, WriteContext } from "./workspace-queries.ts";
@@ -18,19 +10,16 @@ import type { WorkspacesDatabase, WriteContext } from "./workspace-queries.ts";
 // withdrawing a request before anyone decides it.
 
 /**
- * Returns whether the caller already has a pending Access request (or active membership) for `target`.
+ * Returns whether the caller already has a pending Access request (or active membership) for a resolved Workspace.
  * Never discloses whether an unknown/deleted Workspace exists.
  */
 export async function readAccessRequestStatus(
   db: WorkspacesDatabase,
   accountId: string,
-  target: AccessRequestTarget,
+  workspaceId: string,
 ): Promise<AccessRequestStatusOutput> {
-  const workspaceId = await resolveTargetWorkspaceId(db, target);
-  if (!workspaceId) return { status: "none" };
-
   const [member] = await db
-    .select({ accountId: workspaceMemberships.accountId })
+    .select({ paused: workspaceMemberships.paused })
     .from(workspaceMemberships)
     .where(
       and(
@@ -38,7 +27,7 @@ export async function readAccessRequestStatus(
         eq(workspaceMemberships.accountId, accountId),
       ),
     );
-  if (member) return { status: "alreadyMember", workspaceId };
+  if (member) return member.paused ? { status: "none" } : { status: "alreadyMember", workspaceId };
 
   const [pending] = await db
     .select({ id: workspaceAccessRequests.id, createdAt: workspaceAccessRequests.createdAt })
