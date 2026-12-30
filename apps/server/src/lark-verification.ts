@@ -118,7 +118,9 @@ const intent = z.object({
   ),
 });
 
-function expectedState(current: Grants, change: z.infer<typeof intent>) {
+const grantState = z.object({ id: z.string(), ...beforeSchema.shape });
+
+function expectedState(current: z.infer<typeof grantState>, change: z.infer<typeof intent>) {
   const changed = new Map(change.members.map((m) => [m.accountId, m]));
   const rosterChanged = current.members.some(
     (m) => changed.has(m.accountId) && m.paused !== changed.get(m.accountId)?.paused,
@@ -196,7 +198,7 @@ export async function reconcileLark(id: string, log: WorkspaceGrantLog, db: D1Da
   const last = await log.latest(id);
   if (!last || last.event !== "intent" || last.operation !== "larkVerification" || !last.subject)
     return;
-  const before = z.object({ id: z.string(), ...beforeSchema.shape }).parse(JSON.parse(last.state));
+  const before = grantState.parse(JSON.parse(last.state));
   const next = expectedState(before, intent.parse(JSON.parse(last.subject)));
   const actual = JSON.stringify(await readGrants(db, id));
   if (actual !== last.state && actual !== JSON.stringify(next))

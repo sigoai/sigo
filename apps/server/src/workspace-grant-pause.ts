@@ -2,14 +2,14 @@ import { workspaceRoleSchema } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
 import type { WorkspaceGrantLog } from "./workspace-grant-log.ts";
-import { readGrants, validChange } from "./workspace-grant-state.ts";
+import { type beforeSchema, readGrants, validChange } from "./workspace-grant-state.ts";
 import { recoverWorkspace, type RecoveryBindings } from "./workspace-recovery.ts";
 
 const rosterMember = ({ accountId, role }: { accountId: string; role: string }) => ({
   accountId,
   role: workspaceRoleSchema.parse(role),
 });
-export function snapshotOf(grants: NonNullable<Awaited<ReturnType<typeof readGrants>>>) {
+export function snapshotOf(grants: z.infer<typeof beforeSchema> & { id: string }) {
   return {
     workspaceId: grants.id,
     workspaceKey: grants.key,

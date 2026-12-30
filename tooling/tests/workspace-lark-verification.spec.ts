@@ -90,6 +90,7 @@ test("A paused Member can verify with Lark and return to the same Workspace", as
     await expect(colleague.getByText(paused)).toBeVisible();
     const otherDevice = await context.newPage();
     await signInAs(otherDevice, service, member.sessionToken);
+    await otherDevice.clock.install();
     await otherDevice.goto(home + "&workspaces=open");
     await expect(otherDevice.getByText(paused)).toBeVisible();
 
@@ -99,6 +100,7 @@ test("A paused Member can verify with Lark and return to the same Workspace", as
     await expect(colleague.getByRole("button", { name: "New Task" })).toBeVisible();
     await expect(colleague.getByText(paused)).toHaveCount(0);
     await otherDevice.bringToFront();
+    await otherDevice.clock.fastForward(31000);
     await expect(otherDevice.getByRole("button", { name: "New Task" })).toBeVisible();
   } finally {
     await service.dispose();
