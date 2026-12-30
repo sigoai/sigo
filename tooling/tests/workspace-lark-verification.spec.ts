@@ -88,6 +88,8 @@ test("A paused Member can verify with Lark and return to the same Workspace", as
     await colleague.goto(home);
     const paused = "Your access to Payments is paused";
     await expect(colleague.getByText(paused)).toBeVisible();
+    await colleague.goto(service.origin.origin + "/v1/lark/verify?workspaceId=" + id);
+    await expect(colleague.getByText(paused)).toBeVisible();
     const otherDevice = await context.newPage();
     await signInAs(otherDevice, service, member.sessionToken);
     await otherDevice.clock.install();
@@ -97,6 +99,7 @@ test("A paused Member can verify with Lark and return to the same Workspace", as
     lark.setUser("ou_colleague");
     await colleague.getByRole("button", { name: "Continue with Lark" }).click();
     await colleague.getByRole("button", { name: "Link Lark and verify" }).click();
+    await colleague.getByRole("button", { name: "Skip", exact: true }).click();
     await expect(colleague.getByRole("button", { name: "New Task" })).toBeVisible();
     await expect(colleague.getByText(paused)).toHaveCount(0);
     await otherDevice.bringToFront();

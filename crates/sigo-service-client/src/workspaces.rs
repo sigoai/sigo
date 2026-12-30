@@ -443,7 +443,47 @@ async fn parse_rest_response<T: for<'de> Deserialize<'de>>(
         .map_err(ServiceError::invalid_http_response)
 }
 
+/// A paused membership is separate from the active catalog and grants no access.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct WorkspaceVerification {
+    pub id: WorkspaceId,
+    pub name: String,
+    pub key: String,
+    pub company: String,
+    pub removed: bool,
+    status: VerificationStatus,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum VerificationStatus {
+    Pending,
+    Paused,
+}
+
 impl ServiceClient {
+    /// Lists only memberships which require Lark verification before access can resume.
+    pub async fn paused_workspaces(
+        &self,
+        bearer: &str,
+    ) -> ServiceResult<Vec<WorkspaceVerification>> {
+        #[derive(Deserialize)]
+        struct Access {
+            workspaces: Vec<WorkspaceVerification>,
+        }
+        let url = self.endpoint("/v1/lark/access")?;
+        let response = self.http().get(url).bearer_auth(bearer).send().await?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(Vec::new());
+        }
+        let access: Access = parse_rest_response(response).await?;
+        Ok(access
+            .workspaces
+            .into_iter()
+            .filter(|item| item.status == VerificationStatus::Paused)
+            .collect())
+    }
+
     /// Whether somebody who mentioned the person waits in a Workspace (`GET /v1/workspaces/inbox`).
     pub async fn mention_waits(&self, bearer: &str) -> ServiceResult<bool> {
         #[derive(Deserialize)]

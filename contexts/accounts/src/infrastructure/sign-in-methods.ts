@@ -83,15 +83,16 @@ async function list(
         .from(larkApps)
         .where(and(eq(larkApps.appId, appId), eq(larkApps.region, region), hooks.active?.()))
         .limit(1);
+      if (!app) return;
       const id = await digest(JSON.stringify([region, appId, openId]));
       const impacts = (await hooks.impacts?.(account, region, appId)) ?? [];
-      methods.push({ id, provider: "lark", ...(app && { company: app.company }), impacts });
+      methods.push({ id, provider: "lark", company: app.company, impacts });
       return { id, identity };
     }),
   );
   return {
     methods,
-    larkMethods,
+    larkMethods: larkMethods.filter((method) => method !== undefined),
     providers,
     lark: ((await hooks.targets?.(account)) ?? [])
       .filter(
@@ -212,6 +213,19 @@ export async function handleSignInMethods({
     });
   const hooks = lifecycle.signInMethods;
   if (!hooks) return cors.apply(request, error("unavailable", 404));
+  if (rest === "browser" && request.method === "GET" && config.webOrigin) {
+    const target = new URL("/", config.webOrigin);
+    target.searchParams.set("service", config.serviceOrigin);
+    target.searchParams.set("settings", "methods");
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: target.href,
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      },
+    });
+  }
   if (rest === "launch" && request.method === "GET")
     return launchMethod(db, config, await auth(), request);
   if (rest) return cors.apply(request, error("unavailable", 404));

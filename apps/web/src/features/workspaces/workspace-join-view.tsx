@@ -320,7 +320,7 @@ export function WorkspaceJoinView({
                   className="text-body-lg font-semibold"
                   onClick={onRequestAccess}
                 >
-                  Request access
+                  {verification ?? "Request access"}
                 </Button>
               )}
             </div>

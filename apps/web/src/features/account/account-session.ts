@@ -232,6 +232,9 @@ export async function requireAccount({
 }
 
 function resumeAddressLogin(service: URL, path: string | undefined) {
+  // A pending client request must recheck expiry before showing a choice or approval.
+  if (path && /^\/(desktop|cli)\/connected\?/.test(path))
+    return redirect({ href: path, replace: true });
   return redirect({
     to: "/login",
     search: { service: service.origin, redirect: path },

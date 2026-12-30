@@ -1,5 +1,5 @@
 import { accountAcceptsRegistration } from "@sigo/accounts/server";
-import { admitMember, type WorkspaceEntitlement } from "@sigo/workspaces/server";
+import { admitMember, larkAvailable, type WorkspaceEntitlement } from "@sigo/workspaces/server";
 import { and, eq, isNotNull, isNull, notExists } from "drizzle-orm";
 
 import type { ApiEnv } from "./api.ts";
@@ -17,7 +17,14 @@ export async function verificationTarget(db: Database, id: string) {
     .select({ connection: bindings.connectionId })
     .from(bindings)
     .innerJoin(workspaces, eq(workspaces.id, bindings.workspaceId))
-    .where(and(eq(workspaces.id, id), isNotNull(bindings.enabledAt), isNull(workspaces.deletedAt)));
+    .where(
+      and(
+        eq(workspaces.id, id),
+        isNotNull(bindings.enabledAt),
+        isNull(workspaces.deletedAt),
+        larkAvailable(),
+      ),
+    );
   return row?.connection;
 }
 
@@ -40,6 +47,7 @@ export async function joinCompany(
         isNull(workspaces.deletedAt),
         isNotNull(bindings.enabledAt),
         eq(bindings.autoJoin, 1),
+        larkAvailable(),
         notExists(
           db
             .select()

@@ -6,9 +6,14 @@ import type { WorkspacesDatabase } from "./workspace-queries.ts";
 
 export const LARK_GRACE_MS: number = 7 * 86_400_000;
 
+// Evaluate the cutoff in D1, including writes queued before the deadline.
+export function larkAvailable(): SQL<boolean> {
+  return sql`(${bindings.removeAt} is null or ${bindings.removeAt} > unixepoch('subsec') * 1000)`;
+}
+
 export function automaticJoin(id: string, accountId: string): SQL<boolean> {
   return sql`exists (select 1 from ${bindings} where ${bindings.workspaceId} = ${id}
-    and ${bindings.enabledAt} is not null and ${bindings.autoJoin} = 1)
+    and ${bindings.enabledAt} is not null and ${bindings.autoJoin} = 1 and ${larkAvailable()})
     and not exists (select 1 from ${events} where ${events.workspaceId} = ${id}
     and ${events.subjectAccountId} = ${accountId} and ${events.kind} = 'removed')`;
 }

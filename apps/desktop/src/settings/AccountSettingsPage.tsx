@@ -9,6 +9,7 @@ import {
 
 import { AccountPanel } from "../account/index.ts";
 import {
+  openLink,
   SettingsButton,
   SettingsMenuButton,
   SettingsNotice,
@@ -162,6 +163,22 @@ function YourThings(props: AccountSettingsPageProps) {
         )}
       </Each>
       <SettingsSection>
+        {() => {
+          const account = props.account?.();
+          return account?.credentialSource === "interactiveSession" ? (
+            <SettingsRow
+              testID="desk-settings-account-methods"
+              title="Sign-in methods"
+              chevron="page"
+              onPress={() =>
+                void openLink(
+                  account.serviceOrigin + "/v1/account/sign-in-methods/browser",
+                  "Sign-in methods",
+                )
+              }
+            />
+          ) : null;
+        }}
         <SettingsRow
           testID="desk-settings-account-plan"
           title="Plan"

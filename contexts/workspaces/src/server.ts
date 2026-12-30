@@ -73,7 +73,8 @@ export {
   type WorkspacesDatabase,
   type WriteContext,
 } from "./infrastructure/workspace-queries.ts";
-export { LARK_GRACE_MS } from "./infrastructure/lark-admission.ts";
+export { resolveTargetWorkspaceId } from "./infrastructure/access-request-shared.ts";
+export { LARK_GRACE_MS, larkAvailable } from "./infrastructure/lark-admission.ts";
 export { createWorkspace, type CreateWorkspaceResult } from "./infrastructure/workspace-store.ts";
 export {
   WORKSPACE_STORE_KERNEL_MIGRATIONS,

@@ -1,5 +1,5 @@
 import { freshSession, prepareLarkSetup } from "@sigo/accounts/server";
-import { LARK_GRACE_MS as grace } from "@sigo/workspaces/server";
+import { LARK_GRACE_MS as grace, larkAvailable } from "@sigo/workspaces/server";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
@@ -45,6 +45,7 @@ const intent = z.object({
       accountId: z.string(),
       verifiedAt: z.int().optional(),
       paused: z.literal(true).optional(),
+      deadline: z.int().optional(),
     }),
   ),
 });
@@ -68,6 +69,7 @@ function expectedState(current: z.infer<typeof grantState>, change: z.infer<type
         role: m.role,
         ...(next.paused && { paused: true as const }),
         ...(next.verifiedAt != null && { verifiedAt: next.verifiedAt }),
+        ...(next.deadline != null && { deadline: next.deadline }),
       };
     }),
   };
@@ -155,6 +157,7 @@ async function plan(
         accountId: person.accountId,
         paused: true as const,
         verifiedAt: person.verifiedAt ?? undefined,
+        deadline: person.deadline ?? undefined,
       },
     ],
   };
@@ -295,7 +298,7 @@ export async function changeVerification(
               eq(bindings.connectionId, connectionId ?? ""),
               sql`enabled_at IS ${current.verification?.enabledAt ?? null}`,
               eq(bindings.autoJoin, Number(!!current.verification?.autoJoin)),
-              replacement ? isNull(bindings.removeAt) : undefined,
+              replacement ? isNull(bindings.removeAt) : larkAvailable(),
             ),
           ),
     checked,
@@ -337,7 +340,7 @@ export async function changeVerification(
         .set({
           paused: Number(!!member.paused),
           verifiedAt: member.verifiedAt ?? null,
-          verificationDeadline: null,
+          verificationDeadline: member.deadline ?? null,
         })
         .where(
           and(

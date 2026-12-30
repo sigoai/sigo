@@ -47,7 +47,12 @@ export function useLarkJoin({
         if (next) await onLarkSignIn?.(next);
         else setFeedback("You cancelled sign-in. Try again or choose another way.");
       } else if ("workspace" in state) {
-        const verified = await verifyWithLark(service, { workspaceId: state.workspace.id });
+        const verified = await verifyWithLark(
+          service,
+          target.kind === "token"
+            ? { token: target.token, verify: true }
+            : { workspaceId: state.workspace.id },
+        );
         if (verified) setVerificationRequired(false);
         else setFeedback("You cancelled verification. Continue with Lark to try again.");
       }

@@ -13,6 +13,7 @@ import {
   decideLark,
   launchLark,
   readJsonBody,
+  ANY_ACCOUNT_CREDENTIAL,
   SESSION_OR_JWT_CREDENTIAL,
   startLarkLogin,
   WebCors,
@@ -21,6 +22,7 @@ import {
 } from "@sigo/accounts/server";
 import {
   invitationTokenSchema,
+  isInviteLinkToken,
   larkChangesSchema,
   larkChangeSchema,
   workspaceAddressSchema,
@@ -29,10 +31,12 @@ import {
 import { workspaceLarkApps as bindings, workspaces } from "@sigo/workspaces/schema";
 import {
   claimWorkspaceAddress,
-  larkAddressTarget,
-  larkTarget,
   findWorkspace,
+  larkAddressTarget,
+  larkAvailable,
+  larkTarget,
   liveOwnedWorkspaceExists,
+  resolveTargetWorkspaceId,
 } from "@sigo/workspaces/server";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -71,9 +75,31 @@ export async function handleLark(context: Context): Promise<Response | undefined
     url.pathname,
   );
   const access = url.pathname === "/v1/lark/access";
+  const verify = url.pathname === "/v1/lark/verify";
   const browser = url.pathname === LARK_CALLBACK_PATH || url.pathname === LARK_AUTHORIZE_PATH;
   const login = url.pathname === LARK_LOGIN_PATH || url.pathname === LARK_DECISION_PATH;
-  if (!match && !browser && !login && !access) return;
+  if (!match && !browser && !login && !access && !verify) return;
+  if (verify) {
+    const workspace = workspaceIdSchema.safeParse(url.searchParams.get("workspaceId"));
+    if (
+      request.method !== "GET" ||
+      env.SIGO_LARK_ENABLED !== "true" ||
+      !config.webOrigin ||
+      !workspace.success
+    )
+      return unavailable();
+    const target = new URL("/", config.webOrigin);
+    target.searchParams.set("service", config.serviceOrigin);
+    target.searchParams.set("workspaces", workspace.data);
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: target.href,
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      },
+    });
+  }
   const cors = new WebCors(config.webOrigin);
   if (request.method === "OPTIONS" && !browser) {
     return cors.preflight(request, { ...PREFLIGHT, methods: "GET, POST, PUT, PATCH, DELETE" });
@@ -100,6 +126,7 @@ export async function handleLark(context: Context): Promise<Response | undefined
         and(
           eq(workspaces.id, target),
           eq(bindings.connectionId, connection),
+          larkAvailable(),
           isNull(workspaces.deletedAt),
         ),
       );
@@ -116,6 +143,10 @@ export async function handleLark(context: Context): Promise<Response | undefined
     if (request.method !== "POST") return unavailable();
     let data = await readJsonBody(request, 1024);
     if (mobile) {
+      const preview = z.strictObject({ token: invitationTokenSchema }).safeParse(data);
+      if (url.pathname === LARK_LOGIN_PATH && preview.success) {
+        return json({ available: !!(await larkTarget(db, preview.data.token)) });
+      }
       const input = z.looseObject({ mobile: larkProofSchema }).safeParse(data);
       if (!input.success) return unavailable();
       const { mobile: proof, ...body } = input.data;
@@ -191,6 +222,36 @@ export async function handleLark(context: Context): Promise<Response | undefined
         ));
       return cors.apply(request, result ? json(result) : unavailable());
     }
+    const requestAccess = z
+      .strictObject({
+        token: invitationTokenSchema,
+        browser: larkProofSchema,
+        verify: z.literal(true),
+      })
+      .safeParse(data);
+    if (requestAccess.success) {
+      const account = await accounts.authenticateAppSession(request);
+      if (!account) return cors.apply(request, unavailable());
+      const { token, browser } = requestAccess.data;
+      const id = await resolveTargetWorkspaceId(db, {
+        kind: isInviteLinkToken(token) ? "inviteLink" : "invitation",
+        token,
+      });
+      const connection = id && (await verificationTarget(db, id));
+      const result =
+        id &&
+        connection &&
+        (await startLarkLogin(
+          db,
+          config,
+          id,
+          connection,
+          browser,
+          account,
+          mobile ? "mobile" : "verification",
+        ));
+      return cors.apply(request, result ? json(result) : unavailable());
+    }
     const verification = z
       .strictObject({ workspaceId: workspaceIdSchema, browser: larkProofSchema })
       .safeParse(data);
@@ -237,9 +298,14 @@ export async function handleLark(context: Context): Promise<Response | undefined
       ? launchLark(db, config, url)
       : finishLark(db, config, request, url, stillOwner, accounts, connected, verified);
   }
-  const result = await authenticateForPolicy(accounts, request, SESSION_OR_JWT_CREDENTIAL, {
-    appSessionOnly: true,
-  });
+  const result = await authenticateForPolicy(
+    accounts,
+    request,
+    access ? ANY_ACCOUNT_CREDENTIAL : SESSION_OR_JWT_CREDENTIAL,
+    {
+      appSessionOnly: !access,
+    },
+  );
   if (access && result.ok && request.method === "GET")
     return cors.apply(
       request,

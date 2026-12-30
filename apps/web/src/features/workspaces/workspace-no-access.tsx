@@ -248,12 +248,15 @@ export function WorkspaceNoAccessRequest({
 
   const status = useAccessRequestStatus(api, target);
   const createRequest = useCreateAccessRequest(api);
-  const verification = useLarkVerification("workspaceId" in target ? target.workspaceId : "");
+  const verification = useLarkVerification(
+    "workspaceId" in target ? target.workspaceId : "",
+    service,
+    "token" in target ? target.token : undefined,
+  );
   const verify =
-    "workspaceId" in target &&
-    (workspaceErrorCode(createRequest.error) === WORKSPACE_ERROR_CODES.larkVerificationRequired ||
-      verification.choice ||
-      (verification.result && verification.result.lark !== "verified"));
+    workspaceErrorCode(createRequest.error) === WORKSPACE_ERROR_CODES.larkVerificationRequired ||
+    verification.choice ||
+    (verification.result && verification.result.lark !== "verified");
   const withdrawRequest = useWithdrawAccessRequest(api);
 
   const [message, setMessage] = useState("");

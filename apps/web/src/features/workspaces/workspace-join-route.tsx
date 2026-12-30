@@ -118,7 +118,6 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
   });
   const preview = isLink ? linkPreview.data : invitationPreview.data;
   const workspaceId = preview && "workspace" in preview ? preview.workspace.id : "";
-  const verification = useLarkVerification(workspaceId, service);
   const accept = useAcceptInvitation(api);
   const joinLink = useJoinByInviteLink(api);
   const decline = useDeclineInvitation(api);
@@ -131,6 +130,7 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
     linkPreview.data?.status,
     invitationPreview.data?.status,
   );
+  const verification = useLarkVerification(workspaceId, service, isDeadToken ? token : undefined);
   const isSignedInViewer = Boolean(
     isLink ? linkPreview.data?.viewer : invitationPreview.data?.viewer,
   );
@@ -156,8 +156,10 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
   const [otherWays, setOtherWays] = useState(false);
   const result = larkResult(service, path);
   const verify =
-    workspaceErrorCode(accept.error ?? joinLink.error) ===
-      WORKSPACE_ERROR_CODES.larkVerificationRequired || !!(result && result.lark !== "verified");
+    workspaceErrorCode(
+      isDeadToken ? createAccessRequest.error : (accept.error ?? joinLink.error),
+    ) === WORKSPACE_ERROR_CODES.larkVerificationRequired ||
+    !!(result && result.lark !== "verified");
   const lark = useQuery({
     queryKey: ["lark-login", service.origin, token],
     queryFn: () => availableLark(service, token),
@@ -271,7 +273,7 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
       }
       {...(verify &&
         isSignedInViewer &&
-        workspaceId && {
+        (isDeadToken || workspaceId) && {
           verification: verification.choice ? "Link Lark and verify" : "Continue with Lark",
         })}
       {...(accessRequestPendingId !== undefined && { accessRequestPendingId })}
@@ -283,6 +285,10 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
           void navigate({ to: "/login", search: { redirect: returnPath } });
           return;
         }
+        if (verify) {
+          verification.action.mutate();
+          return;
+        }
         createAccessRequest.mutate(
           { target: accessRequestTarget },
           {
@@ -291,6 +297,10 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
             },
             onError: (error) => {
               const code = workspaceErrorCode(error);
+              if (code === WORKSPACE_ERROR_CODES.larkVerificationRequired) {
+                setActionError("Verify your company in Lark to request access.");
+                return;
+              }
               if (code === WORKSPACE_ERROR_CODES.alreadyMember) {
                 void refetchPreview();
                 return;

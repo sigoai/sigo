@@ -134,7 +134,7 @@ export async function decideLark(
   verified: (target: string, accountId: string) => Promise<void>,
 ): Promise<
   | { handoff: string; workspace: string }
-  | { linked: true; workspace: string }
+  | { linked: true; workspace?: string }
   | { mobile: string; workspace: string }
   | { conflict: string; pending: string }
   | undefined
@@ -234,7 +234,7 @@ export async function decideLark(
     await verified(row.target, accountId);
     return action === "create" || (!row.owner && row.client.startsWith("lark-mobile:"))
       ? signInResult(db, service, row, accountId)
-      : { linked: true, workspace: row.target };
+      : { linked: true, ...(row.client !== "verification" && { workspace: row.target }) };
   }
   const [owner] = await db
     .select({ name: accounts.name })

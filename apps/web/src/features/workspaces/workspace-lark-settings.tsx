@@ -22,7 +22,7 @@ import {
   type Changes,
 } from "./workspace-lark-changes.tsx";
 import { Credentials, type Props } from "./workspace-lark-credentials.tsx";
-import { VerificationSettings, formatDeadline } from "./workspace-lark-verification.tsx";
+import { VerificationSettings } from "./workspace-lark-verification.tsx";
 
 function Company({
   name,
@@ -84,7 +84,6 @@ function Waiting({
   start,
 }: Props & { attempt: string; reset: () => void; start: (attempt: string) => void }) {
   const desktop = useDesktopHost();
-  const [deadline] = useState(() => Date.now() + 7 * 86400000);
   const status = useLarkStatus(transport, id, attempt);
   const action = useMutation({
     retry: false,
@@ -130,11 +129,10 @@ function Waiting({
         <>
           <DialogTitle>Replace the {status.data?.company} app?</DialogTitle>
           <DialogDescription>
-            Lark confirmed {status.data?.company}. The new app will handle sign-in now.
+            Lark confirmed {status.data?.company}. The new app will handle sign-in after you
+            confirm.
           </DialogDescription>
-          {replacement.enabled && (
-            <p>Members have 7 days to verify again, until {formatDeadline(deadline)}.</p>
-          )}
+          {replacement.enabled && <p>Members have 7 days to verify again after you confirm.</p>}
           {replacement.atRisk > 0 && (
             <p role="alert">
               {riskMessage(replacement.atRisk)} Ask them to add a method before you replace the app.

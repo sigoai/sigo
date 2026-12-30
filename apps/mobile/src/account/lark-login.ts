@@ -113,6 +113,7 @@ export async function verifyWithLark(
   service: URL,
   target:
     | { workspaceId: string }
+    | { token: string; verify: true }
     | { address: string; link: true }
     | { workspaceId: string; link: true },
 ) {
@@ -129,5 +130,5 @@ export async function verifyWithLark(
     { pending: returned.pending, mobile, action: "link" },
     bearer,
   );
-  return z.object({ linked: z.literal(true), workspace: workspaceIdSchema }).parse(linked).linked;
+  return z.object({ linked: z.literal(true) }).parse(linked).linked;
 }

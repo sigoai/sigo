@@ -14,7 +14,7 @@ import { leaveApp } from "./page-location.ts";
 const decision = z.union([
   z.object({ handoff: z.string(), workspace: workspaceIdSchema }),
   z.object({ mobile: z.uuid(), workspace: workspaceIdSchema }),
-  z.object({ linked: z.literal(true), workspace: workspaceIdSchema }),
+  z.object({ linked: z.literal(true), workspace: workspaceIdSchema.optional() }),
   z.object({ conflict: z.string(), pending: larkProofSchema }),
 ]);
 const result = z.discriminatedUnion("lark", [
@@ -140,7 +140,7 @@ export function saveLarkResult(service: URL, hash: string) {
   if (mobile.success) {
     const choice = result.safeParse(Object.fromEntries(params));
     if (choice.data?.lark !== "choice") return;
-    const path = "/login?" + new URLSearchParams({ service: service.origin });
+    const path = "/login";
     sessionStorage.setItem(
       key(service),
       JSON.stringify({ ...mobile.data, path, result: choice.data }),
@@ -169,8 +169,9 @@ export function larkResult(service: URL, path: string) {
   return saved?.path === path ? saved.result : undefined;
 }
 
-export function larkAddressFlow(service: URL) {
+export function larkAddressFlow(service: URL, path?: string) {
   const saved = read(service);
+  if (path && saved?.path !== path) return;
   return (saved?.address || saved?.mobile) && saved.result
     ? { ...saved.address, result: saved.result }
     : undefined;

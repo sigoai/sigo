@@ -181,17 +181,30 @@ impl ProjectionDriver {
                 if let Some((client, bearer)) = session
                     && let Ok(workspaces) = client.list_workspaces(bearer.expose_secret()).await
                 {
-                    self.projection.set_workspaces(
-                        workspaces
-                            .into_iter()
-                            .map(|workspace| SidebarWorkspaceItemSlice {
-                                route: format!("/?workspaces={}", workspace.id),
-                                workspace_id: workspace.id,
-                                name: workspace.name,
-                                shared: workspace.member_count > 1,
-                            })
-                            .collect(),
-                    );
+                    let mut entries: Vec<_> = workspaces
+                        .into_iter()
+                        .map(|workspace| SidebarWorkspaceItemSlice {
+                            route: format!("/?workspaces={}", workspace.id),
+                            workspace_id: workspace.id,
+                            name: workspace.name,
+                            shared: workspace.member_count > 1,
+                        })
+                        .collect();
+                    // A paused Member can still open the verification page, even when
+                    // this is the only Workspace on the Account.
+                    if let Ok(paused) = client.paused_workspaces(bearer.expose_secret()).await {
+                        for item in paused {
+                            if !entries.iter().any(|entry| entry.workspace_id == item.id) {
+                                entries.push(SidebarWorkspaceItemSlice {
+                                    route: format!("/?workspaces={}", item.id),
+                                    workspace_id: item.id,
+                                    name: item.name,
+                                    shared: true,
+                                });
+                            }
+                        }
+                    }
+                    self.projection.set_workspaces(entries);
                 }
             } else if !input.signed_in && last_signed_in {
                 sessions.send_replace(None);

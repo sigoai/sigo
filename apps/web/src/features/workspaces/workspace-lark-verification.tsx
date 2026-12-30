@@ -16,10 +16,12 @@ import {
   SettingsRow,
   Switch,
 } from "../../ui/index.ts";
+import { readAccountBearerToken } from "../account/account-api.ts";
 import { useBrowserAccountSession } from "../account/account-session.ts";
 import { useAccountScope, useAccountTransport } from "../account/account-transport.ts";
-import { clearLark, linkVerification, larkResult } from "../account/lark-login.ts";
-import { leaveApp } from "../account/page-location.ts";
+import { clearLark, launchLark, linkVerification, larkResult } from "../account/lark-login.ts";
+import { leaveApp, openBeside } from "../account/page-location.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { startCompanyLark } from "./workspace-lark-authorization.ts";
 
 const reviewSchema = z.object({
@@ -271,6 +273,7 @@ export function VerificationNotice({
 }: {
   access: z.infer<typeof accessSchema>["workspaces"][number];
 }) {
+  const desktop = useDesktopHost();
   const { action, result, choice } = useLarkVerification(access.id);
   const paused = access.status === "paused";
   const deadline = formatDeadline(access.deadline);
@@ -313,6 +316,9 @@ export function VerificationNotice({
               access.name +
               " will pause your access if you miss the deadline."}
         </p>
+        {desktop && action.isSuccess && (
+          <p>Finish verification in your browser, then return here.</p>
+        )}
         {choice && !action.isError && (
           <p>Link your Lark account to verify with {choice.company}.</p>
         )}
@@ -333,8 +339,9 @@ export function VerificationNotice({
   );
 }
 
-export function useLarkVerification(workspaceId: string, origin?: URL) {
+export function useLarkVerification(workspaceId: string, origin?: URL, token?: string) {
   const scope = useAccountScope();
+  const useSystemBrowser = useDesktopHost();
   const service = origin ?? scope.service;
   const path = window.location.pathname + window.location.search;
   const result = service && larkResult(service, path);
@@ -342,6 +349,12 @@ export function useLarkVerification(workspaceId: string, origin?: URL) {
   const action = useMutation({
     mutationFn: async () => {
       if (!service) throw new Error("Reconnect");
+      if (useSystemBrowser && !token) {
+        const url = new URL("/v1/lark/verify", service);
+        url.searchParams.set("workspaceId", workspaceId);
+        openBeside(url.href);
+        return;
+      }
       if (choice && !action.isError) {
         const response = await linkVerification(service, choice.pending);
         if ("linked" in response) {
@@ -350,6 +363,12 @@ export function useLarkVerification(workspaceId: string, origin?: URL) {
           return;
         }
         throw new Error("Lark belongs to another Account");
+      }
+      if (token) {
+        const bearer = readAccountBearerToken(service);
+        if (!bearer) throw new Error("session_required");
+        leaveApp(await launchLark(service, { token, verify: true }, path, bearer));
+        return;
       }
       leaveApp(await startCompanyLark(service, workspaceId, path));
     },

@@ -27,6 +27,7 @@ import { useSignOut } from "./sign-out.ts";
 // Sign-in page (WebPair board, route `/login`). After sign-in, returns to `returnPath` (original path from the guard) or falls back to "My computers".
 
 type DesktopSignInApproval = {
+  readonly cli: boolean;
   readonly approve: (accountId: string) => Promise<void>;
   readonly computer?: string | undefined;
 };
@@ -41,6 +42,13 @@ function signInCopy(
       subtitle:
         "After signing in, you can see every computer on your account and open a terminal to keep working.",
       secondNote: "No computer yet? Install Sigo on a computer and sign in with the same account.",
+    };
+  }
+  if (desktopSignIn.cli) {
+    return {
+      heading: "Sign in to Sigo CLI",
+      subtitle: "Continue only if you started sigo login in your terminal.",
+      secondNote: "Your terminal and browser keep separate account sessions.",
     };
   }
   const heading = desktopSignIn.computer
@@ -75,7 +83,9 @@ export function SignInPage({
   returnPath: string | undefined;
   desktopSignIn: DesktopSignInApproval | undefined;
 }) {
-  const [lark, setLark] = useState(() => !desktopSignIn && !!larkAddressFlow(service));
+  const path = returnPath ?? "/login";
+  const pendingLark = larkAddressFlow(service, path);
+  const [lark, setLark] = useState(() => !!pendingLark);
   const queryClient = useQueryClient();
   const [useAnotherAccount, setUseAnotherAccount] = useState(false);
   const [continueError, setContinueError] = useState<"expired" | "failed" | undefined>(undefined);
@@ -123,14 +133,14 @@ export function SignInPage({
   const isDesktopContinue = Boolean(signedInSession);
   const { heading, subtitle, secondNote } = signInCopy(desktopSignIn, isDesktopContinue);
   const lastUsedProvider = useLastUsedProvider(service);
-  const canUseLark = !desktopSignIn && probe?.ok && probe.metadata.lark;
+  const canUseLark = probe?.ok && probe.metadata.lark;
   if (lark && canUseLark) {
     return (
       <WorkspaceLarkLogin
         service={service}
-        path={returnPath ?? "/login"}
+        path={path}
         providers={probe.metadata.providers}
-        result={larkAddressFlow(service)?.result}
+        result={pendingLark?.result}
         onBack={() => setLark(false)}
       />
     );
@@ -182,7 +192,7 @@ export function SignInPage({
           {continueError === "failed" && (
             <Alert variant="destructive">
               <AlertDescription>
-                Could not authorize Sigo Desktop with your current browser session. Sign in below to
+                Could not authorize this sign-in with your current browser session. Sign in below to
                 continue.
               </AlertDescription>
             </Alert>
