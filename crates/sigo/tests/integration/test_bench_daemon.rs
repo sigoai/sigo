@@ -12,9 +12,10 @@ use sigo_bots::{
 };
 use sigo_cli::daemon_rpc::CliDaemonClient;
 use sigo_protocol::bots::v1::{
-    BotAvatar, CreateBotRequest, CreateBotResponse, GetBotRequest, GetBotResponse,
-    ListLocalTasksRequest, ListLocalTasksResponse, SendBotMessageRequest, SendBotMessageResponse,
-    TaskAttemptState, bots_service::methods as bots_methods,
+    BotAvatar, CreateBotRequest, CreateBotResponse, GetBotConversationRequest,
+    GetBotConversationResponse, ListLocalTasksRequest, ListLocalTasksResponse,
+    SendBotMessageRequest, SendBotMessageResponse, TaskAttemptState,
+    bots_service::methods as bots_methods,
 };
 use sigo_protocol::chat::v1::chat_service::methods as chat_methods;
 use sigo_protocol::chat::v1::chat_service_watch_response::Update;
@@ -176,6 +177,7 @@ fn the_runtime_finds_the_fake_brain() {
             text: "Are you there?".to_owned(),
             operation_id: "op-1".to_owned(),
             untrusted_source: String::new(),
+            opens_conversation: false,
             attachment_ids: Vec::new(),
         };
         let _: SendBotMessageResponse = local
@@ -187,14 +189,19 @@ fn the_runtime_finds_the_fake_brain() {
             )
             .await
             .unwrap();
-        let get = GetBotRequest {
+        // The Main conversation of a Bot has the ID of the Bot.
+        let get = GetBotConversationRequest {
+            conversation_id: bot_id.clone(),
             bot_id,
-            protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
         };
         eventually("the reply", async || {
-            let bot: GetBotResponse = local
+            let bot: GetBotConversationResponse = local
                 .rpc()
-                .unary(bots_methods::GET_BOT, &get, RpcCallOptions::default())
+                .unary(
+                    bots_methods::GET_BOT_CONVERSATION,
+                    &get,
+                    RpcCallOptions::default(),
+                )
                 .await
                 .ok()?;
             let mut items = bot.items.iter();

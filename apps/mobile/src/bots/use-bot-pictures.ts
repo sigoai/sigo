@@ -51,14 +51,18 @@ export function useBotPictures({
   place,
   computerName,
   live,
+  waitsIn,
 }: {
   readonly target: Pick<BotActionTarget, "rpc">;
   readonly place: BotPicturePlace;
+  /** The conversation in which they wait on the computer, when that of `place` is not begun. */
+  readonly waitsIn?: string | undefined;
   readonly computerName: string;
   /** The computer answers. Until then the pictures wait. */
   readonly live: boolean;
 }): BotPictures {
-  const { botId, conversationId } = place;
+  const { botId } = place;
+  const conversationId = waitsIn ?? place.conversationId;
   const tray = botPictureTrays.of(place);
   useEffect(() => {
     const uploads = attachmentUploads(rpc, { botId, conversationId }, computerName);

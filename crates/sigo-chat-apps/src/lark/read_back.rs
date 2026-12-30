@@ -12,15 +12,12 @@ use serde_json::Value;
 use super::{
     Session,
     api::{self, Call, Failure},
-    inbound,
+    inbound::{self, ListedThread},
     message::MESSAGES,
     receive::Seen,
 };
 use crate::{
-    Connection, Context, Error, Result,
-    backoff::Backoff,
-    ids::{ChatId, ThreadId},
-    inbox::DIRECT_AGE_MS,
+    Connection, Context, Error, Result, backoff::Backoff, ids::ChatId, inbox::DIRECT_AGE_MS,
     store::Owner,
 };
 
@@ -31,7 +28,7 @@ const LONGEST_RETRY: Duration = Duration::from_secs(60);
 enum Place<'a> {
     Chat(&'a ChatId),
     /// Lark lists a chat without the replies in its threads.
-    Thread(&'a ThreadId),
+    Thread(&'a ListedThread),
 }
 
 #[derive(Deserialize)]
@@ -59,7 +56,8 @@ impl Session {
         self.read_place(to, &owner, Place::Chat(&owner.chat), &mut threads)
             .await?;
         for thread in &threads {
-            // The replies are listed without threads of their own.
+            // The replies are listed without threads of their own. Each goes to the topic that it
+            // is in, as its event would.
             self.read_place(to, &owner, Place::Thread(thread), &mut Vec::new())
                 .await?;
         }
@@ -71,7 +69,7 @@ impl Session {
         to: (&Context, &Connection, &Seen),
         owner: &Owner,
         place: Place<'_>,
-        threads: &mut Vec<ThreadId>,
+        threads: &mut Vec<ListedThread>,
     ) -> Result<()> {
         // What is too old, or from before the pairing, is turned away like any other message.
         let since_ms = owner
@@ -83,7 +81,11 @@ impl Session {
             let wait = match self.page(place, since_ms, &token).await {
                 Ok(page) => {
                     let items = page.items.unwrap_or_default();
-                    if self.take_page(to, owner, items, threads).await? {
+                    let within = match place {
+                        Place::Chat(_) => None,
+                        Place::Thread(thread) => Some(thread),
+                    };
+                    if self.take_page(to, owner, items, within, threads).await? {
                         match page.page_token {
                             Some(next) if page.has_more && !next.is_empty() && next != token => {
                                 token = next;
@@ -127,7 +129,7 @@ impl Session {
             ]),
             Place::Thread(thread) => query.extend([
                 ("container_id_type", "thread"),
-                ("container_id", thread.as_ref()),
+                ("container_id", thread.id.as_ref()),
             ]),
         }
         if !token.is_empty() {
@@ -143,14 +145,15 @@ impl Session {
         (context, connection, seen): (&Context, &Connection, &Seen),
         owner: &Owner,
         items: Vec<Value>,
-        threads: &mut Vec<ThreadId>,
+        within: Option<&ListedThread>,
+        threads: &mut Vec<ListedThread>,
     ) -> Result<bool> {
         for item in items {
             // What cannot be read holds up nothing.
-            let Some(item) = inbound::read_listed(item, owner) else {
+            let Some(item) = inbound::read_listed(item, owner, within) else {
                 continue;
             };
-            if let Some(thread) = item.thread
+            if let Some(thread) = item.began
                 && !threads.contains(&thread)
             {
                 threads.push(thread);

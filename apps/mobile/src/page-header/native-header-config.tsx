@@ -29,6 +29,8 @@ export interface NativeHeaderEnvironment {
   readonly liquidGlass: boolean;
   readonly colors: {
     readonly fg: string;
+    /** The dot of a marked button. */
+    readonly statusDone: string;
     /** Tint of confirm (`done`) items. */
     readonly accent: string;
     readonly statusAttention: string;
@@ -98,6 +100,10 @@ function iosBarItem(item: PageHeaderItem, env: NativeHeaderEnvironment): HeaderB
       ...(item.variant === "done" && {
         variant: env.liquidGlass ? ("plain" as const) : ("done" as const),
         tintColor: env.colors.accent,
+      }),
+      // A badge without words is a dot.
+      ...(item.mark === "done" && {
+        badge: { value: "", style: { backgroundColor: env.colors.statusDone } },
       }),
     };
   }
@@ -186,7 +192,19 @@ function AndroidBarItem({ item }: { readonly item: PageHeaderItem }) {
       </Pressable>
     );
   }
-  if (item.kind === "button") return trigger;
+  if (item.kind === "button" && item.mark === undefined) return trigger;
+  if (item.kind === "button")
+    return (
+      <View>
+        {trigger}
+        <View
+          pointerEvents="none"
+          testID={`${item.testID ?? "page-header"}-mark`}
+          style={styles.mark}
+          className="size-2 rounded-full bg-status-done"
+        />
+      </View>
+    );
   // A sheet row has no disabled look, so an action that cannot run now is left out.
   const actions = [...item.actions, ...(item.trailingActions ?? [])].filter(
     (action) => action.disabled !== true,
@@ -378,5 +396,6 @@ const styles = StyleSheet.create({
   /** The bar of an iPad keeps 15 free at the left, the one of an iPhone 20. Rows stand at 20 on both. */
   first: { marginLeft: 5 },
   menuIcon: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
+  mark: { position: "absolute", top: 7, right: 6 },
   textButton: { minHeight: 48, justifyContent: "center", paddingHorizontal: 12 },
 });

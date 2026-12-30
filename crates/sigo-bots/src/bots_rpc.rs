@@ -13,9 +13,9 @@ use sigo_protocol::bots::v1::{
     CreateBotRequest, CreateBotResponse, DecideAgentGuardrailRequest, DecideAgentGuardrailResponse,
     DeleteBotRequest, DeleteBotResponse, DiscardKeptWorktreeRequest, DiscardKeptWorktreeResponse,
     DismissLendProposalRequest, DismissLendProposalResponse, EditLocalTaskRequest,
-    EditLocalTaskResponse, GetBotDocumentRequest, GetBotDocumentResponse, GetBotInboxRequest,
-    GetBotInboxResponse, GetBotRequest, GetBotResponse, GetOutsideConversationRequest,
-    GetOutsideConversationResponse, LendTerminalRequest, LendTerminalResponse, ListBotsRequest,
+    EditLocalTaskResponse, GetBotConversationRequest, GetBotConversationResponse,
+    GetBotDocumentRequest, GetBotDocumentResponse, GetBotInboxRequest, GetBotInboxResponse,
+    GetBotRequest, GetBotResponse, LendTerminalRequest, LendTerminalResponse, ListBotsRequest,
     ListBotsResponse, ListLocalTasksRequest, ListLocalTasksResponse, LocalTaskInbox,
     MarkBotReadRequest, MarkBotReadResponse, NoPatchReason, OpenFollowUpTaskRequest,
     OpenFollowUpTaskResponse, PutBotAttachmentRequest, PutBotAttachmentResponse,
@@ -154,22 +154,49 @@ where
         state.get_bot(&request).await
     }
 
-    async fn get_routine_conversation(
+    async fn get_bot_conversation(
         &self,
         _caller: A::WorkbenchCtx,
-        request: sigo_protocol::bots::v1::GetRoutineConversationRequest,
-    ) -> Result<sigo_protocol::bots::v1::GetRoutineConversationResponse, Trailer> {
+        request: GetBotConversationRequest,
+    ) -> Result<GetBotConversationResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
-        self.state.get_routine_conversation(&request).await
+        self.state.get_bot_conversation(&request).await
     }
 
-    async fn get_outside_conversation(
+    async fn list_bot_conversations(
         &self,
         _caller: A::WorkbenchCtx,
-        request: GetOutsideConversationRequest,
-    ) -> Result<GetOutsideConversationResponse, Trailer> {
+        request: sigo_protocol::bots::v1::ListBotConversationsRequest,
+    ) -> Result<sigo_protocol::bots::v1::ListBotConversationsResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
-        self.state.get_outside_conversation(&request).await
+        self.state.list_bot_conversations(&request).await
+    }
+
+    async fn rename_bot_conversation(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: sigo_protocol::bots::v1::RenameBotConversationRequest,
+    ) -> Result<sigo_protocol::bots::v1::RenameBotConversationResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.turns.rename_conversation(&request).await
+    }
+
+    async fn archive_bot_conversation(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: sigo_protocol::bots::v1::ArchiveBotConversationRequest,
+    ) -> Result<sigo_protocol::bots::v1::ArchiveBotConversationResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.turns.archive_conversation(&request).await
+    }
+
+    async fn delete_bot_conversation(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: sigo_protocol::bots::v1::DeleteBotConversationRequest,
+    ) -> Result<sigo_protocol::bots::v1::DeleteBotConversationResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.turns.delete_conversation(&request).await
     }
 
     async fn update_bot(

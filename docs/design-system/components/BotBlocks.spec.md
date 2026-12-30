@@ -4,9 +4,9 @@ board: BotBlocks
 
 # BotBlocks
 
-What stands in the text of a Bot's conversation and in no other chat: the Tasks it gave out, what another Bot was asked and said, and what began a turn that nobody typed. Everything else is [ChatBlocks](./ChatBlocks.spec.md). Board [BotBlocks](../../design/BotBlocks.dc.html), [decision 0225](../../design/decisions/0225-a-calm-bot-chat-and-two-pages.md); for Routines, [decision 0233](../../design/decisions/0233-a-routine-has-a-page-and-each-time-a-conversation.md).
+What stands in the text of a Bot's conversation and in no other chat: the Tasks it gave out, what another Bot was asked and said, and what began a turn that nobody typed. Everything else is [ChatBlocks](./ChatBlocks.spec.md). Board [BotBlocks](../../design/BotBlocks.dc.html), [decision 0225](../../design/decisions/0225-a-calm-bot-chat-and-two-pages.md); for Routines, [decision 0233](../../design/decisions/0233-a-routine-has-a-page-and-each-time-a-conversation.md); for a message that waits, [decision 0238](../../design/decisions/0238-a-bot-has-more-conversations-with-its-owner.md).
 
-In code only the Tasks exist: `LocalTaskRows` in `apps/web/src/ui/bot-blocks.tsx` and `apps/mobile/src/ui/patterns/local-task-rows/LocalTaskRows.tsx`, with the views of `localTaskHome` in `@sigo/bots/contract`. The blocks of another Bot and of a Routine have nothing behind them yet.
+In code only the Tasks exist: `LocalTaskRows` in `apps/web/src/ui/bot-blocks.tsx` and `apps/mobile/src/ui/patterns/local-task-rows/LocalTaskRows.tsx`, with the views of `localTaskHome` in `@sigo/bots/contract`. The blocks of another Bot and of a Routine, and the line of a message that waits, have nothing behind them yet.
 
 ## Structure
 
@@ -17,6 +17,7 @@ In code only the Tasks exist: `LocalTaskRows` in `apps/web/src/ui/bot-blocks.tsx
 - Another Bot has the same row; under it, in line with the name, its own words, and at the right its recording (148 x 88; on the phone below the words, as wide as they are).
 - What a Routine reported, in the Main conversation: the time, the name of the Routine and how its report begins, on one line in the middle (two on the phone). The whole line opens its conversation.
 - What began a Routine conversation: the time, the name of the Routine, which opens its page, and what started it.
+- A message of the owner that the Bot cannot answer yet: one line under it, 14 / 20 (phone 15 / 20) in `fg-muted`, that says what it waits for. No card, no button and no motion; it is a `status`.
 
 ## Variants
 
@@ -25,7 +26,7 @@ In code only the Tasks exist: `LocalTaskRows` in `apps/web/src/ui/bot-blocks.tsx
 ## States
 
 - `platform`: desk / ios / android
-- `block`: tasks / tasksMixed / task / taskWaits / taskAgain / taskFromRoutine / tasksStuck / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou
+- `block`: tasks / tasksMixed / task / taskWaits / taskAgain / taskFromRoutine / tasksStuck / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou / waitsTurn
 
 A row that needs the owner has the red dot, and its sentence is in `fg`. The words are the same everywhere: `Needs your answer`, `Claude Code is …`, `Starts next`, or why it stands still.
 
@@ -57,3 +58,4 @@ A row that needs the owner has the red dot, and its sentence is in `fg`. The wor
 - Do not put the words of another Bot in a bubble: a bubble is what the owner wrote.
 - Do not put a number, a time or a revision in a row: they are on the page of the Task.
 - Do not add a second Task card when a Task changes. The first one changes in place.
+- Do not put the line of a message that waits in a box or give it a colored edge: it is plain text where it applies.

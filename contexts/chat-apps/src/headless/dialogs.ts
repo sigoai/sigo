@@ -219,6 +219,7 @@ function tokenDialog(
       disclosure: [
         `The token stays on ${computerName}.`,
         `For group mentions, turn off privacy mode in BotFather. Telegram then sends every group message to this computer. Sigo discards what is neither for ${botName} nor in its topics.`,
+        `For a conversation per topic, turn on topics in private chats in BotFather. Each topic of your chat with ${botName} is then a conversation of its own.`,
         "Telegram keeps your messages, even after you remove it from Sigo. They are not end-to-end encrypted.",
         `Anyone with your Telegram account can speak to ${botName} as you, read what ${botName} can read and start work in a new Worktree.`,
       ],

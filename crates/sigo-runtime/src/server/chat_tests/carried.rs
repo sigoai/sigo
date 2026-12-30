@@ -68,7 +68,8 @@ fn with_earlier_tables(dir: &std::path::Path) -> Connection {
     let mut db = open_writer(&path, &StoreConfig::default()).unwrap();
     for table in [
         "group_files",
-        "routine_reports",
+        "topics",
+        "sent_parts",
         "pairing_guesses",
         "working_cards",
         "turn_askers",
@@ -213,7 +214,10 @@ async fn an_upgrade_keeps_the_pairing_groups_threads_and_unsent_parts() {
     assert_eq!(now.outside_conversations.len(), 1);
     assert_eq!(now.outside_conversations[0].id, conversation);
     assert_eq!(
-        now.items
+        runtime
+            .main(&bot)
+            .await
+            .items
             .iter()
             .filter(|item| item.kind == "user_message")
             .map(|item| item.text.as_str())
@@ -336,7 +340,7 @@ async fn a_bot_keeps_one_account_on_each_chat_app_when_it_moves() {
         "id": Uuid::new_v4().to_string(),
         "identity": {"id":"cli_sample","name":"Ada for Payments","profile":{"app":"lark","region":"feishu"}},
         "pairing": {"owner":"ou_owner","chat":"oc_direct","atMs":1,"usedAtMs":2},
-        "events": [{"id":"om_1","turn":"turn-a"}], "replies": [], "reports": [],
+        "events": [{"id":"om_1","turn":"turn-a"}], "replies": [], "sentParts": [], "topics": [],
         "notices": [{"source":"decision","card":"card-a","version":1,"message":"om_9","waits":true}],
         "groups": [{"id": Uuid::new_v4().to_string(), "chat":"oc_group", "name":"Release", "state":"allowed",
             "access":"answer_only", "question":null, "warned":false, "modelBlocked":false,

@@ -18,6 +18,8 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use super::*;
 
+mod side;
+
 /// A PNG that no two sizes share.
 pub(super) fn png(width: u32, height: u32) -> Vec<u8> {
     let picture = image::RgbImage::from_fn(width, height, |x, y| {
@@ -158,7 +160,7 @@ impl Runtime {
     }
 
     pub(super) async fn owner_messages(&self, bot: &str) -> Vec<BotConversationItem> {
-        let mut items = self.bot(bot).await.items;
+        let mut items = self.main(bot).await.items;
         items.retain(|item| item.kind == "user_message");
         items
     }
@@ -166,7 +168,7 @@ impl Runtime {
     /// Until the Bot has answered `turns` messages.
     pub(super) async fn answered(&self, bot: &str, turns: usize) {
         let answers = async || {
-            let items = self.bot(bot).await.items.into_iter();
+            let items = self.main(bot).await.items.into_iter();
             items
                 .flat_map(|item| item.parts)
                 .filter(|part| part.text == "Hello from Ada.")

@@ -2,10 +2,12 @@ import type { BotConversationStore } from "@sigo/bots/client";
 import {
   botReplyText,
   lastPictureMessage,
+  waitingMessageId,
   type ActiveBotTurn,
   type BotActivityEntry,
   type BotConversationItem,
   type BotDecisionCardView,
+  type BotTurnWait,
 } from "@sigo/bots/contract";
 import type { ReactNode, RefObject } from "react";
 
@@ -18,6 +20,7 @@ import { BotLiveReply } from "./bot-live-reply.tsx";
 import type { AttachmentReach } from "./bot-message-attachments.tsx";
 import { BotReplyBody } from "./bot-reply-body.tsx";
 import { BotTimeline, type BotTimelineHandle } from "./bot-timeline.tsx";
+import { BotTurnWaits } from "./bot-turn-waits.tsx";
 import { BotUserMessage } from "./bot-user-message.tsx";
 import { MessageSight } from "./message-sight.tsx";
 
@@ -30,6 +33,8 @@ interface BotChatTimelineProps {
   /** The Local Tasks and their results, below what was said. */
   readonly taskCards: ReactNode;
   readonly activeTurn: ActiveBotTurn | null;
+  /** What the turn of the newest message waits for, while the shared slots of the Bot are taken. */
+  readonly waits?: BotTurnWait | undefined;
   readonly conversation: BotConversationStore;
   readonly bot: { readonly id: string; readonly name: string };
   readonly cardsById: ReadonlyMap<string, BotDecisionCardView>;
@@ -60,6 +65,7 @@ export function BotChatTimeline({
   taskCards,
   routines,
   activeTurn,
+  waits,
   conversation,
   bot,
   cardsById,
@@ -71,6 +77,7 @@ export function BotChatTimeline({
   onOpenOutside,
   onChangeModel,
 }: BotChatTimelineProps) {
+  const waitsUnder = waitingMessageId(items, activeTurn, waits);
   const withPicture = lastPictureMessage(items);
   const timeline = [
     ...items,
@@ -161,7 +168,7 @@ export function BotChatTimeline({
           );
         }
         if (item.kind === "user_message") {
-          return (
+          const message = (
             <BotUserMessage
               key={item.id}
               item={item}
@@ -174,6 +181,8 @@ export function BotChatTimeline({
               }
             />
           );
+          if (!waits || item.id !== waitsUnder) return message;
+          return [message, <BotTurnWaits key="waits" botName={bot.name} wait={waits} />];
         }
         if (item.kind === "activity_summary") {
           // What it read or ran is not told; what it changed or answered for its owner is (decision 0225).

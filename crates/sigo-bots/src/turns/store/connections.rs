@@ -66,7 +66,7 @@ fn next_conversation(
     tx: &Transaction<'_>,
     bot: &BotId,
 ) -> Result<Option<ConversationId>, StoreError> {
-    let slots = super::turns::shared_slots(tx, bot)?;
+    let slots = super::slots::shared_slots(tx, bot)?;
     let mut candidates = tx.prepare(&format!(
         "SELECT t.conversation_id, t.id, t.kind = 'routine' {CAN_GO_ON_SQL} AND t.bot_id = ?1
          AND (owner.scope = 'main' OR ?2 > 0)

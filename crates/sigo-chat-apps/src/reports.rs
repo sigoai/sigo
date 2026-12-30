@@ -1,4 +1,6 @@
-//! A delivered part is also a return address for a direct reply (ADR-0122).
+//! Every part of a reply that reached the direct chat is a return address: a message of the owner
+//! that quotes it goes to the conversation that it came from (ADR-0116). The parts of a Routine
+//! report were the first of them (ADR-0122).
 
 use crate::{
     Connection, Context, DecisionNotice, Result, notices::is_used_last, platform::SendKey,
@@ -25,7 +27,9 @@ pub struct RoutineNotice {
 }
 
 impl Context {
-    pub(crate) async fn quoted_report(
+    /// The conversation that a quoted message of the Bot came from. `None` when the words quote
+    /// nothing, or nothing that the Bot is known to have sent in a reply.
+    pub(crate) async fn quoted_part(
         &self,
         connection: &Connection,
         owner: &Owner,
@@ -49,7 +53,7 @@ impl Context {
             .read_async(move |db| {
                 Ok(db
                     .query_row(
-                        "SELECT conversation_id FROM chatapp_routine_reports
+                        "SELECT conversation_id FROM chatapp_sent_parts
                          WHERE account_id = ?1 AND owner = ?2 AND message = ?3",
                         params![account, person, message],
                         |row| sigo_store::row_id(row, 0),
@@ -83,7 +87,7 @@ impl Context {
                 // A partly delivered report stays with the app that split it.
                 let mut query = db.prepare(
                     "SELECT count(*), coalesce(max(last_part), 0), min(r.account_id)
-                     FROM chatapp_routine_reports r JOIN chatapp_accounts a
+                     FROM chatapp_sent_parts r JOIN chatapp_accounts a
                        ON r.account_id = a.id AND r.owner = a.owner
                      WHERE a.bot_id = ?1 AND r.turn_id = ?2",
                 )?;
@@ -114,7 +118,7 @@ impl Context {
                 }
                 let key = SendKey::reply(&notice.turn, index);
                 let sent = self
-                    .send_direct(connection, &owner.chat, part, &key)
+                    .send_direct(connection, &owner.chat, None, part, &key)
                     .await?;
                 let (account, person) = (connection.id.clone(), owner.person.clone());
                 let (turn, conversation) = (notice.turn.clone(), notice.conversation.clone());
@@ -125,7 +129,7 @@ impl Context {
                     .sqlite
                     .write_async(move |db| {
                         Ok(db.execute(
-                            "INSERT INTO chatapp_routine_reports
+                            "INSERT INTO chatapp_sent_parts
                              (account_id, owner, turn_id, conversation_id, part, message, last_part)
                              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                             params![

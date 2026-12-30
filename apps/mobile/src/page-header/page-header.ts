@@ -35,6 +35,11 @@ export interface PageHeaderButton extends PageHeaderItemBase {
   readonly onPress: () => void;
   /** `done` renders the bold confirm style (e.g. Settings sheet `Done`). Defaults to `plain`. */
   readonly variant?: "plain" | "done";
+  /**
+   * The dot of Done at the corner of the glyph: something behind the button was finished and not looked at. The label
+   * says it in words too. iOS draws it as the system badge, which begins with iOS 26.
+   */
+  readonly mark?: "done";
   /** iOS: a drawing of our own in the place of `icon`, where the system has no such symbol. */
   readonly image?: ImageSourcePropType;
   /** iOS 26+: a red dot at its edge, when something behind the button needs the person. */

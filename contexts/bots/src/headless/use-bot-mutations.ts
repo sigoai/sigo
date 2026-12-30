@@ -2,25 +2,20 @@ import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/r
 
 import {
   deleteBot,
-  markBotRead,
   saveBotDocument,
-  sendBotMessage,
   startCleanBotContext,
-  stopBotTurn,
   updateBot,
   updateBotPolicy,
   type BotConversationStore,
 } from "../client.ts";
-import type { BotConversationViewState } from "../client/conversation-reducer.ts";
+import { markBotDeleted, type BotConversationsState } from "../client/conversation-reducer.ts";
 import type {
   BotDocumentKind,
-  BotMessageInput,
   BotSummary,
   UpdateBotPolicyRequest,
   UpdateBotRequest,
 } from "../contract.ts";
 import {
-  addBotMessage,
   applyBotWrite,
   botActions,
   botMutationPolicy,
@@ -41,14 +36,12 @@ type ActionMutation<
   Variables = Parameters<T>[0],
 > = UseMutationResult<Awaited<ReturnType<T>>, Error, Variables>;
 
+/** What is done to the Bot itself. `useOwnerConversation` sends and stops in one of its conversations. */
 export interface BotMutations {
-  readonly sendMessage: ActionMutation<typeof sendBotMessage, BotMessageInput>;
-  readonly stopTurn: ActionMutation<typeof stopBotTurn, string>;
-  readonly markRead: ActionMutation<typeof markBotRead, number>;
   readonly updateBot: ActionMutation<typeof updateBot, Omit<UpdateBotRequest, "botId">>;
   readonly saveDocument: ActionMutation<typeof saveBotDocument, SaveDocumentInput>;
   readonly deleteBot: ActionMutation<typeof deleteBot, void>;
-  readonly startFresh: ActionMutation<typeof startCleanBotContext, void>;
+  readonly startFresh: ActionMutation<typeof startCleanBotContext, string | undefined>;
   readonly answerDecision: ActionMutation<BotActions["answer"]>;
   readonly replyDecision: ActionMutation<
     BotActions["reply"],
@@ -80,7 +73,7 @@ export function useBotMutations(
   };
   const write = (
     bot: BotSummary,
-    patch?: (view: BotConversationViewState) => BotConversationViewState,
+    patch?: (state: BotConversationsState) => BotConversationsState,
   ) => {
     if (!current()) return;
     applyBotWrite(
@@ -97,57 +90,6 @@ export function useBotMutations(
   };
 
   return {
-    sendMessage: useMutation({
-      ...policy,
-      mutationFn(message: BotMessageInput) {
-        requireLive();
-        return sendBotMessage(
-          rpc,
-          {
-            ...message,
-            botId,
-            conversationId: ownerConversationId(),
-            operationId: message.operationId ?? operationId(),
-          },
-          mutationSignal?.(25_000),
-        );
-      },
-      onSuccess: (response) => write(response.bot, (view) => addBotMessage(view, response)),
-    }),
-    stopTurn: useMutation({
-      ...policy,
-      async mutationFn(turnId: string): ReturnType<typeof stopBotTurn> {
-        let result: Awaited<ReturnType<typeof stopBotTurn>>;
-        try {
-          requireLive();
-          result = await stopBotTurn(
-            rpc,
-            { botId, conversationId: ownerConversationId(), turnId },
-            mutationSignal?.(25_000),
-          );
-        } catch {
-          throw new Error("Stop didn't take effect: could not reach the Bot.");
-        }
-        if (result.status === "failed") {
-          const reasons = {
-            starting: "the Bot is still starting. Try again.",
-            finished: "the turn ended before it could be stopped.",
-            still_working: "the Bot is still working. Try again.",
-            unavailable: "the Bot could not stop this turn. Try again.",
-          };
-          throw new Error(`Stop didn't take effect: ${reasons[result.reason]}`);
-        }
-        return result;
-      },
-    }),
-    markRead: useMutation({
-      ...policy,
-      mutationFn(readSeq: number) {
-        requireLive();
-        return markBotRead(rpc, botId, ownerConversationId(), readSeq, mutationSignal?.(10_000));
-      },
-      onSuccess: (response) => write(response.bot),
-    }),
     updateBot: useMutation({
       ...policy,
       mutationFn(request: Omit<UpdateBotRequest, "botId">) {
@@ -179,7 +121,7 @@ export function useBotMutations(
       },
       onSuccess() {
         if (!current()) return;
-        conversation.patch((view) => ({ ...view, deleted: true, activeTurn: null }));
+        conversation.patch(markBotDeleted);
         client.removeQueries({ queryKey: botQueryKeys.detail(environmentKey, botId) });
         patchBotCatalog(client, environmentKey, { deletedId: botId });
         void client.invalidateQueries({
@@ -190,9 +132,10 @@ export function useBotMutations(
     }),
     startFresh: useMutation({
       ...policy,
-      mutationFn() {
+      mutationFn(side: string | undefined) {
         requireLive();
-        return startCleanBotContext(rpc, botId, ownerConversationId(), mutationSignal?.(20_000));
+        const conversationId = side ?? ownerConversationId();
+        return startCleanBotContext(rpc, botId, conversationId, mutationSignal?.(20_000));
       },
     }),
     answerDecision: useMutation({

@@ -1,4 +1,5 @@
 import { createBotConversationStore } from "@sigo/bots/client";
+import { NEW_BOT_CONVERSATION } from "@sigo/bots/contract";
 import { DaemonRpcError, DOMAIN_CODES, StatusCode } from "@sigo/daemon-protocol";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
@@ -10,7 +11,14 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import { PageStack } from "../page-header/page-stack.tsx";
 import { botDrafts } from "../terminal-drafts.ts";
-import { botConversation, native, questionCard, type FakeConversation } from "../test/bot-chat.tsx";
+import {
+  botConversation,
+  botRoutes,
+  native,
+  questionCard,
+  sampleBot,
+  type FakeConversation,
+} from "../test/bot-chat.tsx";
 import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
 import { disk } from "../test/expo-files.ts";
 
@@ -88,16 +96,23 @@ const attachment = (id: string, kind: "image" | "file" = "image") => ({
 function open({
   put = (name) => attachment(name),
   sees = true,
+  aside,
   ...first
 }: Parameters<typeof botConversation>[0] & {
   readonly put?: (name: string) => unknown;
   readonly sees?: boolean;
+  /** Another conversation than Main, and whether it is there already. */
+  readonly aside?: { readonly id: string; readonly open: Partial<FakeConversation> };
 } = {}) {
+  const waitsIn: unknown[] = [];
   const uploads: string[] = [];
   const removed: string[] = [];
   const rpc = createFakeRpcClient(({ method, input }) => {
     // A request of the protocol, read as the test needs it.
-    const target = input["target"] as { value: { name: string; attachmentId: string } };
+    const target = input["target"] as {
+      value: { name: string; attachmentId: string; conversationId: string };
+    };
+    if (method === "PutBotAttachment") waitsIn.push(target.value.conversationId);
     if (method === "PutBotAttachment") {
       const name = target.value.name.replace(".png", "");
       uploads.push(name);
@@ -112,7 +127,11 @@ function open({
     return new Promise(() => undefined);
   });
   const base = botConversation();
-  conversation.current = botConversation({ ...first, target: { ...base.target, rpc } });
+  conversation.current = botConversation({
+    ...first,
+    ...aside?.open,
+    target: { ...base.target, rpc },
+  });
   const queries = createTestQueryClient();
   const page = (online: boolean) => (
     <QueryClientProvider client={queries}>
@@ -125,6 +144,8 @@ function open({
           botId="iris"
           active
           now={3000}
+          routes={botRoutes()}
+          conversation={aside?.id}
           onOpenTerminal={vi.fn()}
         />
       </PageStack>
@@ -136,6 +157,7 @@ function open({
   const field = () => byTestID(root, "chat-field-input").props;
   return {
     uploads,
+    waitsIn,
     removed,
     said: vi.mocked(conversation.current.sendMessage),
     field,
@@ -231,6 +253,22 @@ test("a picture uploads at once and goes without words", async () => {
     operationId,
   });
   expect(chat.tiles()).toEqual([]);
+});
+
+test("a picture waits in the conversation of its page, and for a new one in Main", async () => {
+  const side = open({ aside: { id: "side_a", open: {} } });
+  await side.add("side");
+  expect(side.waitsIn).toEqual(["side_a"]);
+  expect(side.tiles()).toHaveLength(1);
+  side.leave();
+  const fresh = open({ aside: { id: NEW_BOT_CONVERSATION, open: {} } });
+  expect(fresh.tiles()).toEqual([]);
+  await fresh.add("fresh");
+  expect(fresh.waitsIn).toEqual([sampleBot().ownerConversationId]);
+  expect(fresh.tiles()).toHaveLength(1);
+  fresh.leave();
+  // Main shows neither.
+  expect(open().tiles()).toEqual([]);
 });
 
 test("one that was not added says so in its own place, and the words and the others go", async () => {

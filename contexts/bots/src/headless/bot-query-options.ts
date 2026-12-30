@@ -1,10 +1,11 @@
 import type { DaemonRpcClient } from "@sigo/daemon-protocol";
 import { queryKeys } from "@sigo/state/react";
-import type { UseQueryOptions } from "@tanstack/react-query";
+import type { QueryClient, UseQueryOptions } from "@tanstack/react-query";
 
 import {
   BotConversationError,
   getBot,
+  getBotConversation,
   listBotInbox,
   listBots,
   readBotPresence,
@@ -32,6 +33,8 @@ export const botQueryKeys: {
   list(key: string): readonly ["environment", string, "bots", "list"];
   inbox(key: string): readonly ["environment", string, "bots", "inbox"];
   detail(key: string, botId: string): readonly ["environment", string, "bots", "detail", string];
+  /** The read of one conversation with the owner. Without an ID, the key of all of them. */
+  conversation(key: string, botId: string, conversationId?: string): readonly string[];
   /** Without a Bot, the key of the Local Tasks of every Bot of the computer. */
   localTasks(key: string, botId?: string): readonly string[];
   deliveryChange(
@@ -44,6 +47,11 @@ export const botQueryKeys: {
   inbox: (environmentKey: string) => queryKeys.environment(environmentKey, "bots", "inbox"),
   detail: (environmentKey: string, botId: string) =>
     queryKeys.environment(environmentKey, "bots", "detail", botId),
+  conversation: (environmentKey: string, botId: string, conversationId?: string) => [
+    ...queryKeys.environment(environmentKey, "bots", "detail", botId),
+    "conversation",
+    ...(conversationId === undefined ? [] : [conversationId]),
+  ],
   localTasks: (environmentKey: string, botId?: string) =>
     queryKeys.environment(environmentKey, "bots", "local-tasks", ...(botId ? [botId] : [])),
   deliveryChange: (environmentKey: string, attemptId: string, path: string) =>
@@ -143,6 +151,31 @@ export function botInboxQueryOptions(
   };
 }
 
+/**
+ * Reads the Bot and its Main conversation from the computer. The catalog usually names that
+ * conversation already, and then both reads go out together.
+ */
+async function readLiveBot(
+  queries: QueryClient,
+  client: BotEnvironmentClient,
+  botId: string,
+  signal: AbortSignal,
+): Promise<BotConversationRead> {
+  const listed = queries
+    .getQueriesData<BotCatalogRead>({ queryKey: botQueryKeys.list(client.environmentKey) })
+    .flatMap(([, catalog]) => catalog?.bots ?? [])
+    .find(({ id }) => id === botId)?.ownerConversationId;
+  const read = (conversationId: string) =>
+    getBotConversation(client.rpc, botId, conversationId, signal);
+  const early = listed === undefined ? undefined : read(listed);
+  // The read of the Bot reports its failure first. This one must not go unhandled meanwhile.
+  early?.catch(() => undefined);
+  const conversation = await getBot(client.rpc, botId, signal);
+  const mainId = conversation.bot.ownerConversationId;
+  const { items, activeTurn } = await (early && listed === mainId ? early : read(mainId));
+  return { source: "live", conversation, main: { items, activeTurn } };
+}
+
 export function botDetailQueryOptions(
   client: BotEnvironmentClient,
   botId: string,
@@ -174,10 +207,14 @@ export function botDetailQueryOptions(
         () => undefined,
       );
       try {
-        const conversation = await getBot(client.rpc, botId, signal);
+        const read = await readLiveBot(queries, client, botId, signal);
         settled = true;
         if (!signal.aborted) syncBotSnapshotKey(client);
-        return { source: "live", conversation };
+        // The stream gives the list of conversations. This read keeps what it said.
+        const last = queries.getQueryData<BotConversationRead>(queryKey);
+        return last?.source === "live"
+          ? { ...read, conversationList: last.conversationList }
+          : read;
       } catch (error) {
         signal.throwIfAborted();
         if (error instanceof BotConversationError) throw error;

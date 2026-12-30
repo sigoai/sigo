@@ -4,12 +4,13 @@ import { join } from "node:path";
 import { expect } from "@playwright/test";
 
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
-import { getBot, listBots } from "../../contexts/bots/src/client.ts";
+import { listBots } from "../../contexts/bots/src/client.ts";
 import type { DaemonRpcClient } from "../../packages/daemon-protocol/src/index.ts";
 import type { startLocalService } from "./account-fixture.ts";
 import { installScriptedCodingAgent } from "./fake-coding-agent.ts";
 import { runHostDaemon, runSigoCapture, trustNewDevices } from "./host-daemon-fixture.ts";
 import { localOwnerFetch, type LocalOwnerFetch } from "./local-environment.ts";
+import { readBotWithMain } from "./proto-backend/bot-read.ts";
 import { connectProtoLocalDaemon } from "./proto-backend/local-client.ts";
 
 export interface BlackBoxDaemonHarness {
@@ -150,6 +151,6 @@ export async function startBlackBoxDaemonLinkedToRelay(options: {
 
 export async function waitForBotIdle(rpc: DaemonRpcClient, botId: string): Promise<void> {
   await expect
-    .poll(async () => (await getBot(rpc, botId)).activeTurn, { timeout: 20_000 })
+    .poll(async () => (await readBotWithMain(rpc, botId)).activeTurn, { timeout: 20_000 })
     .toBeNull();
 }

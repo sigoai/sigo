@@ -9,8 +9,12 @@ export interface BotHomeRequest {
   readonly onTaken: () => void;
 }
 
-/** What stands beside the conversation: `Tasks`, `Settings`, or a page of one of them (decision 0225). */
+/**
+ * What stands beside the conversation: `Conversations`, `Tasks`, `Settings`, or a page of one of
+ * the last two (decisions 0225 and 0238).
+ */
 export type BotHomeView =
+  | { readonly page: "conversations" }
   | { readonly page: "tasks" }
   | { readonly page: "task"; readonly taskId: string }
   | { readonly page: "settings" }
@@ -31,10 +35,11 @@ export type BotHomeView =
 
 type BotHomePage = BotHomeView["page"];
 
-/** The two words in the title row of the conversation. */
-export type BotHomeTab = "tasks" | "settings";
+/** The three words in the title row of the conversation. */
+export type BotHomeTab = "conversations" | "tasks" | "settings";
 
 export const BOT_HOME_TABS: readonly { readonly id: BotHomeTab; readonly label: string }[] = [
+  { id: "conversations", label: "Conversations" },
   { id: "tasks", label: "Tasks" },
   { id: "settings", label: "Settings" },
 ];
@@ -43,6 +48,7 @@ export const BOT_HOME_TABS: readonly { readonly id: BotHomeTab; readonly label: 
 export const BOT_HOME_TITLES: Readonly<
   Record<Exclude<BotHomePage, "task" | "skill" | "outside">, string>
 > = {
+  conversations: "Conversations",
   tasks: "Tasks",
   settings: "Settings",
   model: "Model",
@@ -79,11 +85,12 @@ const PARENTS: Readonly<Partial<Record<BotHomePage, BotHomeParent>>> = {
   outside: "outsideList",
 };
 
-/** The page that a page was opened from. `Tasks` and `Settings` have none. */
+/** The page that a page was opened from. `Conversations`, `Tasks` and `Settings` have none. */
 export function botHomeParent({ page }: BotHomeView): BotHomeParent | undefined {
   return PARENTS[page];
 }
 
 export function botHomeTab({ page }: BotHomeView): BotHomeTab {
+  if (page === "conversations") return page;
   return page === "tasks" || page === "task" ? "tasks" : "settings";
 }

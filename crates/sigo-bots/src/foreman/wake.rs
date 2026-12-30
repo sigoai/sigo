@@ -1,4 +1,6 @@
-//! Starts a Bot turn when something happened to a Task, without a message from the owner.
+//! Starts a Bot turn when something happened to a Task, without a message from the owner. The turn
+//! runs in Main, whichever conversation made the Task. Task conversations replace this whole path
+//! (ADR-0116).
 
 use std::fmt::Write;
 use std::sync::Arc;

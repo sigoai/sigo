@@ -2,9 +2,10 @@
 
 use sigo_protocol::bots::v1::{
     CreateBotRequest, CreateBotResponse, DeleteBotRequest, DeleteBotResponse,
-    GetBotDocumentRequest, GetBotDocumentResponse, GetBotRequest, GetBotResponse,
-    GetOutsideConversationRequest, GetOutsideConversationResponse, ListBotsResponse,
-    SaveBotDocumentRequest, SaveBotDocumentResponse, UpdateBotRequest, UpdateBotResponse,
+    GetBotConversationRequest, GetBotConversationResponse, GetBotDocumentRequest,
+    GetBotDocumentResponse, GetBotRequest, GetBotResponse, ListBotConversationsRequest,
+    ListBotConversationsResponse, ListBotsResponse, SaveBotDocumentRequest,
+    SaveBotDocumentResponse, UpdateBotRequest, UpdateBotResponse,
 };
 use sigo_rpc::Trailer;
 use sigo_types::error::IntoDomainError;
@@ -74,12 +75,10 @@ impl BotsServiceState {
             return Err(trailer(BotError::ProtocolVersion));
         }
         let details = self.details(&bot_id).await.map_err(trailer)?;
-        let overview = details.overview;
         Ok(GetBotResponse {
             protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
-            bot: Some(overview.bot.into()),
-            items: overview.items.into_iter().map(Into::into).collect(),
-            documents: overview.documents.into_iter().map(Into::into).collect(),
+            bot: Some(details.bot.into()),
+            documents: details.documents.into_iter().map(Into::into).collect(),
             outside_conversations: self
                 .core
                 .bot_store
@@ -91,15 +90,15 @@ impl BotsServiceState {
                 .map(Into::into)
                 .collect(),
             decision_cards_json: details.decision_cards_json,
-            active_turn_json: details.active_turn_json,
-            model_readiness_json: overview.model_readiness_json,
+            model_readiness_json: details.model_readiness_json,
         })
     }
 
-    pub async fn get_routine_conversation(
+    /// Reads one conversation of the Bot, whatever its kind.
+    pub async fn get_bot_conversation(
         &self,
-        request: &sigo_protocol::bots::v1::GetRoutineConversationRequest,
-    ) -> Result<sigo_protocol::bots::v1::GetRoutineConversationResponse, Trailer> {
+        request: &GetBotConversationRequest,
+    ) -> Result<GetBotConversationResponse, Trailer> {
         let bot_id = parse_bot_id(&request.bot_id, "Invalid botId.")?;
         let conversation_id = request.conversation_id.parse().map_err(|source| {
             trailer(BotError::InvalidId {
@@ -107,36 +106,7 @@ impl BotsServiceState {
                 source,
             })
         })?;
-        let (items, compacted_through_seq) = self
-            .core
-            .bot_store
-            .transcript(Some(crate::OwnerScope::Routine), &bot_id, &conversation_id)
-            .await
-            .map_err(BotError::from)
-            .map_err(trailer)?
-            .ok_or_else(|| {
-                super::invalid_request("Routine conversation not found for this Bot.")
-            })?;
-        Ok(sigo_protocol::bots::v1::GetRoutineConversationResponse {
-            items: items.into_iter().map(Into::into).collect(),
-            compacted_through_seq,
-            active_turn_json: self
-                .turns
-                .active_conversation_json(&bot_id, &conversation_id),
-        })
-    }
-
-    pub async fn get_outside_conversation(
-        &self,
-        request: &GetOutsideConversationRequest,
-    ) -> Result<GetOutsideConversationResponse, Trailer> {
-        let bot_id = parse_bot_id(&request.bot_id, "Invalid botId.")?;
-        let conversation_id = request.conversation_id.parse().map_err(|source| {
-            trailer(BotError::InvalidId {
-                message: "Invalid conversationId.",
-                source,
-            })
-        })?;
+        // An Outside conversation that nobody wrote in for long starts fresh before it is read.
         if let Some(marker) = self
             .core
             .turn_store
@@ -150,19 +120,38 @@ impl BotsServiceState {
         let (items, compacted_through_seq) = self
             .core
             .bot_store
-            .transcript(None, &bot_id, &conversation_id)
+            .transcript(&bot_id, &conversation_id)
             .await
             .map_err(BotError::from)
             .map_err(trailer)?
-            .ok_or_else(|| {
-                super::invalid_request("Outside conversation not found for this Bot.")
-            })?;
-        Ok(GetOutsideConversationResponse {
+            .ok_or_else(|| trailer(BotError::ConversationNotFound))?;
+        Ok(GetBotConversationResponse {
             items: items.into_iter().map(Into::into).collect(),
             compacted_through_seq,
             active_turn_json: self
                 .turns
                 .active_conversation_json(&bot_id, &conversation_id),
+        })
+    }
+
+    /// Lists the conversations of the Bot with its owner: Main and the Side conversations.
+    pub async fn list_bot_conversations(
+        &self,
+        request: &ListBotConversationsRequest,
+    ) -> Result<ListBotConversationsResponse, Trailer> {
+        let bot_id = parse_bot_id(&request.bot_id, "Invalid botId.")?;
+        let conversations = self
+            .core
+            .turn_store
+            .owner_conversations(&bot_id)
+            .await
+            .map_err(BotError::from)
+            .map_err(trailer)?;
+        if conversations.is_empty() {
+            return Err(trailer(BotError::NotFound));
+        }
+        Ok(ListBotConversationsResponse {
+            conversations: conversations.into_iter().map(Into::into).collect(),
         })
     }
 

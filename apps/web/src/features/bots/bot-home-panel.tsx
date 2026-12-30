@@ -1,3 +1,4 @@
+import type { BotConversationStore } from "@sigo/bots/client";
 import type {
   BotAutonomyLevel,
   BotModelReadiness,
@@ -71,11 +72,15 @@ export interface BotHomePanelProps extends Omit<
   "model" | "target" | "onDelete" | "onOpen"
 > {
   readonly routineContext?: RoutineContext;
+  /** The page `Conversations`. The Bot's page owns which conversation is open, so it draws the list. */
+  readonly conversations: ReactNode;
   readonly tasks: BotHomeLocalTasks;
   readonly taskHome: LocalTaskHome;
   readonly livePreview: Pick<ReturnType<typeof useLivePreview>, "busyAttemptId" | "open">;
   /** Model readiness pushed on the Bot stream (ADR-0057). */
   readonly modelReadiness: BotModelReadiness | undefined;
+  /** The conversation state of the Bot's page. A conversation that opens in the panel shows through it. */
+  readonly conversation: BotConversationStore;
   /** What this device keeps of the Outside conversations, for when the computer is away. */
   readonly savedOutside?: readonly OutsideWindow[] | undefined;
   readonly savingDocument: boolean;
@@ -96,8 +101,8 @@ export interface BotHomePanelProps extends Omit<
 }
 
 /**
- * What stands beside the conversation of a Bot (DeskBotMaterials board, decisions 0203 and 0225): `Tasks` or
- * `Settings`, and the pages behind their rows, each with a way back. The page around it owns the card, its width and
+ * What stands beside the conversation of a Bot (DeskBotMaterials board, decisions 0203, 0225 and 0238): `Conversations`,
+ * `Tasks` or `Settings`, and the pages behind their rows, each with a way back. The page around it owns the card, its width and
  * whether it is open.
  */
 export function BotHomePanel(props: BotHomePanelProps) {
@@ -191,6 +196,8 @@ function BotHomePageOf({
   );
 
   switch (view.page) {
+    case "conversations":
+      return props.conversations;
     case "tasks":
       return tasksPage();
     case "task": {
@@ -351,6 +358,7 @@ function BotHomePageOf({
         <OutsidePages
           bot={bot}
           target={tasks.target}
+          conversation={props.conversation}
           initial={props.outsideConversations}
           saved={props.savedOutside}
           offline={offline}

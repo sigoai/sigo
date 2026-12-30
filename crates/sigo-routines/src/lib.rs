@@ -33,9 +33,9 @@ pub use migration::{
     WebhookRouteMigrationRecord,
 };
 pub use model::{
-    ConditionSource, ConditionStateSnapshot, ConditionTrigger, HitState, RecentReport,
-    RelayDelivery, RelaySync, RoutineHit, RoutineSummary, RoutineTrigger, ScheduleTrigger,
-    WebhookOutcome, WebhookTrigger,
+    ConditionSource, ConditionStateSnapshot, ConditionTrigger, HitConversation, HitState,
+    RecentReport, RelayDelivery, RelaySync, RoutineHit, RoutineSummary, RoutineTrigger,
+    ScheduleTrigger, WebhookOutcome, WebhookTrigger,
 };
 pub use moved_delivery::MovedDelivery;
 pub use moved_hit::{MovedHit, snapshot_hit};

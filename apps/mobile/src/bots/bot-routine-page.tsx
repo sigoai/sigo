@@ -29,6 +29,7 @@ function BotRoutinePage({
   back,
   online,
   target,
+  conversation,
   draftTarget,
   bot,
   computer,
@@ -46,6 +47,7 @@ function BotRoutinePage({
   readonly back: () => void;
   readonly online: boolean;
   readonly target: BotActionTarget;
+  readonly conversation: BotConversationActions["liveConversation"];
   readonly draftTarget: BotDraftTarget;
   readonly bot: BotSummary;
   readonly computer: string;
@@ -101,6 +103,7 @@ function BotRoutinePage({
             {...common}
             {...page.selection}
             key={page.selection.hit.conversationId}
+            conversation={conversation}
             blocked={routineStartBlock(bot.name, blocked, []) ?? undefined}
             answering={answering}
             onAnswer={onAnswer}
@@ -206,6 +209,7 @@ export function useBotRoutinePages({
         online={live}
         target={conv.target}
         draftTarget={draftTarget}
+        conversation={conv.liveConversation}
         bot={bot}
         computer={environmentName}
         now={now}

@@ -1,6 +1,8 @@
 import { createBotConversationStore } from "@sigo/bots/client";
 import type { BotConversationItem } from "@sigo/bots/contract";
 import { DOMAIN_CODES, DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { AccessibilityInfo } from "react-native";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +11,13 @@ import type { VoiceDictationBackend } from "../dictation/voice-dictation.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { barItem, stackItemHeader } from "../page-header/testing.ts";
 import { botDrafts } from "../terminal-drafts.ts";
-import { botConversation, native, sampleBot, type FakeConversation } from "../test/bot-chat.tsx";
+import {
+  botConversation,
+  native,
+  sampleBot,
+  type FakeConversation,
+  botRoutes,
+} from "../test/bot-chat.tsx";
 import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
 import { SheetPresenceProvider } from "../ui/infra/sheet-presence/SheetPresenceProvider.tsx";
 
@@ -73,22 +81,26 @@ afterEach(() => {
 
 type Props = Parameters<typeof BotChatScreen>[0];
 
+const queries = createTestQueryClient();
 const chat = (props: Partial<Props> = {}) => (
-  <SheetPresenceProvider>
-    <PageStack screenId="bot-iris" header={{ title: "Bot", hideBackButton: true }}>
-      <BotChatScreen
-        service={new URL("https://relay.example")}
-        environmentId="env-mac"
-        environmentName="MacBook"
-        online
-        botId="iris"
-        active
-        now={3000}
-        onOpenTerminal={vi.fn()}
-        {...props}
-      />
-    </PageStack>
-  </SheetPresenceProvider>
+  <QueryClientProvider client={queries}>
+    <SheetPresenceProvider>
+      <PageStack screenId="bot-iris" header={{ title: "Bot", hideBackButton: true }}>
+        <BotChatScreen
+          service={new URL("https://relay.example")}
+          environmentId="env-mac"
+          environmentName="MacBook"
+          online
+          botId="iris"
+          active
+          now={3000}
+          routes={botRoutes()}
+          onOpenTerminal={vi.fn()}
+          {...props}
+        />
+      </PageStack>
+    </SheetPresenceProvider>
+  </QueryClientProvider>
 );
 
 /** Opens the chat; `show` draws what the conversation became. */
@@ -149,19 +161,21 @@ function startLiveTurn() {
     bots: [sampleBot()],
     conversation: {
       bot: sampleBot(),
-      items: [],
       decisionCards: [],
       documents: [],
       outsideConversations: [],
-      activeTurn: {
-        conversationId: "iris",
-        turnId: "t1",
-        startedAt: 2000,
-        parts: [
-          { id: "status", kind: "status", status: "thinking" },
-          { id: "reply", kind: "text", text: "**Streaming reply" },
-        ],
-      },
+      conversations: [],
+      activeTurns: [
+        {
+          conversationId: "iris",
+          turnId: "t1",
+          startedAt: 2000,
+          parts: [
+            { id: "status", kind: "status", status: "thinking" },
+            { id: "reply", kind: "text", text: "**Streaming reply" },
+          ],
+        },
+      ],
     },
   });
 }
@@ -303,28 +317,30 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
       bots: [sampleBot()],
       conversation: {
         bot: sampleBot(),
-        items: [
-          {
-            kind: "assistant_message",
-            id: "assistant-t1",
-            botId: "iris",
-            conversationId: "iris",
-            turnId: "t1",
-            seq: 3,
-            parts: [{ id: "reply", kind: "text", text: "Finished while disconnected" }],
-            createdAt: 3000,
-          },
-        ],
-        activeTurn: null,
+        activeTurns: [],
+        conversations: [],
         documents: [],
         outsideConversations: [],
         decisionCards: [],
       },
     } as const;
+    // The snapshot holds no items: the answer comes with the read of the conversation that follows.
+    const answer = {
+      kind: "assistant_message",
+      id: "assistant-t1",
+      botId: "iris",
+      conversationId: "iris",
+      turnId: "t1",
+      seq: 3,
+      parts: [{ id: "reply", kind: "text", text: "Finished while disconnected" }],
+      createdAt: 3000,
+    } as const;
     act(() => {
       live.disconnect();
       live.apply(reconnect);
+      live.load("iris", [answer]);
       live.apply(reconnect);
+      live.load("iris", [answer]);
     });
     expect(announce).toHaveBeenCalledExactlyOnceWith("Finished while disconnected");
     act(() => root.unmount());
@@ -541,8 +557,6 @@ describe("BotChatScreen (IOSBotChat), Tasks and Settings behind the bar button",
   });
 });
 it("opens the matching Routine report from a push even when Main is empty", async () => {
-  const { createTestQueryClient } = await import("@sigo/state/testing");
-  const { QueryClientProvider } = await import("@tanstack/react-query");
   const { createFakeRpcClient } = await import("@sigo/daemon-protocol/testing");
   const { outsideTarget } = await import("../test/bot-outside.ts");
   const call = vi.fn(() => ({ items: [] }));
@@ -579,7 +593,7 @@ it("opens the matching Routine report from a push even when Main is empty", asyn
   await vi.waitFor(() =>
     expect(call).toHaveBeenCalledWith(
       expect.objectContaining({
-        method: "GetRoutineConversation",
+        method: "GetBotConversation",
         input: expect.objectContaining({ botId: "iris", conversationId: "thread" }),
       }),
     ),

@@ -36,7 +36,7 @@ Unread titles use weight 700 and `fg`; read titles use weight 500 and `fg-muted`
 
 ## Accessibility
 
-Callers use `unreadLabel(unread)` to merge `Unread` into the row's accessibility label.
+Callers use `unreadLabel(unread)` to merge `Not read` into the row's accessibility label.
 
 ## Do not
 

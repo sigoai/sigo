@@ -1,6 +1,7 @@
 import { act, createElement, useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stackItemHeader } from "./page-header/testing.ts";
 import { botDrafts, terminalDrafts, terminalDraftTargetFromLink } from "./terminal-drafts.ts";
 import { terminalLink } from "./terminal-link.ts";
 import {
@@ -244,6 +245,9 @@ vi.mock("./account/account-home.tsx", () => ({
   },
 }));
 
+vi.mock("./bots/bot-conversations-screen.tsx", () => ({
+  BotConversationsScreen: "MockBotConversationsScreen",
+}));
 vi.mock("./bots/bot-chat-screen.tsx", () => ({
   BotChatScreen: (props: Record<string, unknown>) => {
     useEffect(() => {
@@ -448,6 +452,38 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
     act(() => dismissBot());
     expect(screenStackItems(renderer)).toHaveLength(1);
     expect(accountHome(renderer).props.tab).toBe("bots");
+    act(() => renderer.unmount());
+  });
+
+  it("goes back from a conversation to the list and to Main, by swipe, by hardware Back, and by Back on an iPad", () => {
+    const { renderer, rerender } = renderShell();
+    const botRef = { environmentId: "env-1", botId: "bot-42" };
+    act(() => (accountHome(renderer).props.onOpenBot as (ref: object) => void)(botRef));
+    const list = () =>
+      renderer.container.queryAll((node) => node.type === "MockBotConversationsScreen")[0];
+    act(() => (botChat(renderer)?.props.routes as { openList: () => void }).openList());
+    expect(list()?.props).toMatchObject({ ...botRef, active: true });
+    expect(botChat(renderer)?.props.active).toBe(false);
+    act(() => (list()?.props.onOpen as (id: string) => void)("side_a"));
+    expect(screenStackItems(renderer)).toHaveLength(4);
+    nativeBack(renderer);
+    expect(list()?.props.active).toBe(true);
+    expect(dispatchBack(mocks.backHandlers)).toBe(true);
+    expect(list()).toBeUndefined();
+    expect(botChat(renderer)?.props.active).toBe(true);
+
+    // What is open on an iPad has a stack of its own, with the system Back over its first page.
+    act(() => (botChat(renderer)?.props.routes as { openList: () => void }).openList());
+    mocks.splitLayout = { split: true, sidebarWidth: 340 };
+    rerender();
+    expect(accountHome(renderer).props.selectedBot).toEqual(botRef);
+    const key = screenStackItems(renderer).find(({ props }) =>
+      String(props.screenId).startsWith("bot-conversations:"),
+    )?.props.screenId as string;
+    expect(stackItemHeader(renderer.container, key).hideBackButton).toBeUndefined();
+    nativeBack(renderer);
+    expect(list()).toBeUndefined();
+    expect(botChat(renderer)?.props.active).toBe(true);
     act(() => renderer.unmount());
   });
 

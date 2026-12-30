@@ -1,5 +1,6 @@
+import { createBotConversationStore } from "@sigo/bots/client";
 import { SkippedBotAttachmentReason } from "@sigo/daemon-protocol";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { describe, expect, test, vi } from "vitest";
 
@@ -63,7 +64,8 @@ describe("Outside conversations in Bot home", () => {
         compactedThroughSeq: 0,
       };
     });
-    show(homeTasks([], reply), { outsideConversations: [outside] });
+    const conversation = createBotConversationStore(iris.id);
+    show(homeTasks([], reply), { outsideConversations: [outside], conversation });
     fireEvent.click(screen.getByRole("button", { name: /The payout export times out/ }));
     const transcript = await screen.findByRole("region", {
       name: "Conversation in #eng (Telegram)",
@@ -86,6 +88,53 @@ describe("Outside conversations in Bot home", () => {
         }),
       ),
     );
+    expect(reply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "GetBotConversation",
+        input: { botId: iris.id, conversationId: outside.id },
+      }),
+    );
+
+    // The stream of the Bot's page adds to this conversation what is said in it, and nothing else.
+    const said = (conversationId: string, text: string) => ({
+      kind: "conversation_item" as const,
+      botId: iris.id,
+      conversationId,
+      revision: 2,
+      item: {
+        kind: "assistant_message" as const,
+        id: `${conversationId}_2`,
+        botId: iris.id,
+        conversationId,
+        seq: 2,
+        turnId: "turn_1",
+        parts: [{ kind: "text" as const, id: "reply", text }],
+        createdAt: 5001,
+      },
+    });
+    act(() => {
+      conversation.apply({
+        kind: "snapshot",
+        revision: 1,
+        environmentId: iris.environmentId,
+        bots: [iris],
+        conversation: {
+          bot: iris,
+          outsideConversations: [outside],
+          documents: [],
+          decisionCards: [],
+          activeTurns: [],
+          conversations: [],
+        },
+      });
+      conversation.apply(said(outside.id, "The queue was full."));
+      conversation.apply(said(iris.ownerConversationId, "Said in the Main conversation."));
+    });
+    expect(within(transcript).getByText("The queue was full.")).toBeVisible();
+    expect(within(transcript).getByText("What happened?")).toBeVisible();
+    expect(screen.queryByText("Said in the Main conversation.")).toBeNull();
+    // The stream says that no turn runs here any more.
+    expect(within(transcript).queryByRole("button", { name: "Stop Iris" })).toBeNull();
   });
 
   test("the saved Outside list and its recent window open offline without contacting the computer", () => {

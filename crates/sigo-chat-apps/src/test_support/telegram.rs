@@ -38,6 +38,7 @@ struct State {
     retry_after: Option<u32>,
     upgrade: Option<i64>,
     refused: std::collections::HashMap<i64, u16>,
+    closed_topics: std::collections::HashSet<i64>,
     privacy_off: Option<bool>,
     files: files::Files,
 }
@@ -106,6 +107,11 @@ impl FakeTelegram {
 
     pub async fn refuse_group(&self, chat: i64, status: u16) {
         self.api.state.lock().await.refused.insert(chat, status);
+    }
+
+    /// A topic that takes nothing more, as one that its owner deleted.
+    pub async fn close_topic(&self, thread: i64) {
+        self.api.state.lock().await.closed_topics.insert(thread);
     }
 
     pub async fn migrate_next_send(&self, chat: i64) {
@@ -314,6 +320,18 @@ impl Api {
                         .to_string();
                     let response = format!(
                         "HTTP/1.1 {status} Refused\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = reader.into_inner().write_all(response.as_bytes()).await;
+                    return;
+                }
+                if input["message_thread_id"]
+                    .as_i64()
+                    .is_some_and(|thread| state.closed_topics.contains(&thread))
+                {
+                    let body = json!({"ok": false, "error_code": 400, "description": "Bad Request: message thread not found"}).to_string();
+                    let response = format!(
+                        "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
                         body.len()
                     );
                     let _ = reader.into_inner().write_all(response.as_bytes()).await;

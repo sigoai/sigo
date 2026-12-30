@@ -372,6 +372,14 @@ impl RoutinesPort for RoutinesAdapter {
         Box::pin(self.state.recent_reports(bot, name))
     }
 
+    fn hit_conversations<'a>(
+        &'a self,
+        bot: &'a BotId,
+        limit: u32,
+    ) -> BoxFuture<'a, Result<Vec<sigo_routines::HitConversation>, DomainError>> {
+        Box::pin(self.state.hit_conversations(bot, limit))
+    }
+
     fn list_routines_for_bot<'a>(
         &'a self,
         bot_id: &'a BotId,

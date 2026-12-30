@@ -6,8 +6,7 @@ use std::collections::BTreeSet;
 use sigo_bots::{MessageAttachments, OutsideMessage};
 use sigo_chat_apps::test_support::{InGroup, Sent};
 use sigo_protocol::bots::v1::{
-    BotAttachmentForm, BotConversationItem, GetOutsideConversationRequest,
-    SkippedBotAttachmentReason,
+    BotAttachmentForm, BotConversationItem, GetBotConversationRequest, SkippedBotAttachmentReason,
 };
 use sigo_protocol::chat_apps::v1::update_allowed_group_request::Change;
 use sigo_types::error::codes;
@@ -35,12 +34,12 @@ impl Runtime {
         let mut outside = self.bot(bot).await.outside_conversations;
         assert_eq!(outside.len(), 1);
         let id = outside.remove(0).id;
-        let request = GetOutsideConversationRequest {
+        let request = GetBotConversationRequest {
             bot_id: bot.into(),
             conversation_id: id.clone(),
         };
         let transcript = BotsServiceClient::new(self.rpc.clone())
-            .get_outside_conversation(&request, RpcCallOptions::default())
+            .get_bot_conversation(&request, RpcCallOptions::default())
             .await
             .unwrap();
         let mut items = transcript.items;

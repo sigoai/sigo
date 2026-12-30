@@ -17,7 +17,7 @@ None.
 
 ## States
 
-- A long name or place is cut at the end. The room is the column of the page (`COLUMN_WIDTH`), or the window where nothing stands beside it.
+- A long name or place is cut at the end. The room is the column of the page (`COLUMN_WIDTH`), or the window where nothing stands beside it, less the buttons of the bar (`buttons`: 1, or 2 on the Main conversation of a Bot).
 - With `onPress` it is a button. Pressed: 60%.
 
 ## Props mapping

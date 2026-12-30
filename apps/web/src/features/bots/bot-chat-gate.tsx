@@ -1,8 +1,6 @@
 import { Link } from "@tanstack/react-router";
 
 import { Button, buttonVariants, cn } from "../../ui/index.ts";
-import { BotHomeSkeleton } from "./bot-home-card.tsx";
-import { BotPageLayout, type BotPageFrame } from "./bot-page-layout.tsx";
 
 export interface BotChatFailure {
   readonly kind?: string | undefined;
@@ -11,7 +9,7 @@ export interface BotChatFailure {
   readonly retryable?: boolean | undefined;
 }
 
-function botFailureTitle(failure: BotChatFailure | undefined): string {
+export function botFailureTitle(failure: BotChatFailure | undefined): string {
   return failure?.title ?? "This conversation did not load";
 }
 
@@ -66,30 +64,5 @@ export function BotChatFailed({
         )}
       </div>
     </div>
-  );
-}
-
-/** The page while there is no Bot to show: it loads, or it says why there is none. */
-export function BotPageGate({
-  page,
-  failed,
-  failure,
-  onRetry,
-}: {
-  readonly page: BotPageFrame;
-  readonly failed: boolean;
-  readonly failure: BotChatFailure | undefined;
-  readonly onRetry: () => void;
-}) {
-  return (
-    <BotPageLayout
-      {...page}
-      label={failed ? botFailureTitle(failure) : "Loading Bot session"}
-      title={null}
-      home={failed ? undefined : page.open ? <BotHomeSkeleton /> : null}
-      homeLabel={failed ? "Bot home" : "Loading Bot home"}
-    >
-      {failed ? <BotChatFailed failure={failure} onRetry={onRetry} /> : <BotChatLoading />}
-    </BotPageLayout>
   );
 }

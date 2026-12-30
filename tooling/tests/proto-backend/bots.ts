@@ -2,18 +2,22 @@ import { z } from "zod";
 
 import {
   answerDecisionCard,
+  archiveBotConversation,
   createBot,
   deleteBot,
-  getBot,
-  getRoutineConversation,
+  deleteBotConversation,
+  getBotConversation,
   getBotDocument,
+  listBotConversations,
   listBotInbox,
   listBots,
   markBotRead,
   openLivePreview,
+  renameBotConversation,
   replyDecisionCard,
   saveBotDocument,
   sendBotMessage,
+  startCleanBotContext,
   stopBotTurn,
   streamBots,
   updateBot,
@@ -23,12 +27,14 @@ import {
 import {
   answerDecisionCardRequestSchema,
   BOT_CONVERSATION_PROTOCOL_VERSION,
+  botConversationTargetSchema,
   createBotRequestSchema,
   deleteBotRequestSchema,
   getBotDocumentRequestSchema,
   getBotRequestSchema,
   markBotReadRequestSchema,
   openLivePreviewRequestSchema,
+  renameBotConversationRequestSchema,
   replyDecisionCardRequestSchema,
   saveBotDocumentRequestSchema,
   sendBotMessageRequestSchema,
@@ -45,6 +51,7 @@ import {
 } from "../../../packages/daemon-protocol/src/index.ts";
 import { createDevice, openTestChannel, type EnvironmentTarget } from "../environment-client.ts";
 import { botErrorResponse } from "./bot-errors.ts";
+import { readBotWithMain } from "./bot-read.ts";
 import type { ProtoBackendRegistry } from "./registry.ts";
 import { BOT_API_PATHS } from "./test-paths.ts";
 import { isTestSession, registerTypedDeviceRoutes } from "./typed-device-routes.ts";
@@ -53,10 +60,30 @@ import { registerTypedRoutes, typedRoute } from "./typed-routes.ts";
 const anyBody = z.unknown();
 
 const BOT_ROUTES = {
-  "/api/bots/routine-conversation": typedRoute(
+  [BOT_API_PATHS.conversation]: typedRoute(
     z.object({ botId: z.string(), conversationId: z.string() }),
     (rpc, { botId, conversationId }, signal) =>
-      getRoutineConversation(rpc, botId, conversationId, signal),
+      getBotConversation(rpc, botId, conversationId, signal),
+  ),
+  [BOT_API_PATHS.conversations]: typedRoute(
+    z.object({ botId: z.string() }),
+    async (rpc, { botId }, signal) => ({
+      conversations: await listBotConversations(rpc, botId, signal),
+    }),
+  ),
+  [BOT_API_PATHS.renameConversation]: typedRoute(
+    renameBotConversationRequestSchema,
+    async (rpc, request, signal) => ({
+      conversation: await renameBotConversation(rpc, request, signal),
+    }),
+  ),
+  [BOT_API_PATHS.archiveConversation]: typedRoute(
+    botConversationTargetSchema,
+    archiveBotConversation,
+  ),
+  [BOT_API_PATHS.deleteConversation]: typedRoute(
+    botConversationTargetSchema,
+    deleteBotConversation,
   ),
   [BOT_API_PATHS.list]: typedRoute(anyBody, (rpc, _body, signal) => listBots(rpc, signal)),
   [BOT_API_PATHS.create]: typedRoute(createBotRequestSchema, createBot),
@@ -70,7 +97,7 @@ const BOT_ROUTES = {
           { botId, protocolVersion },
           signal && { signal },
         );
-      return { ...(await getBot(rpc, botId, signal)), protocolVersion };
+      return { ...(await readBotWithMain(rpc, botId, signal)), protocolVersion };
     },
   ),
   [BOT_API_PATHS.update]: typedRoute(updateBotRequestSchema, updateBot),
@@ -91,6 +118,13 @@ const BOT_ROUTES = {
     markBotReadRequestSchema,
     (rpc, { botId, conversationId, readSeq }, signal) =>
       markBotRead(rpc, botId, conversationId, readSeq, signal),
+  ),
+  [BOT_API_PATHS.startFresh]: typedRoute(
+    z.object({ botId: z.string(), conversationId: z.string() }),
+    async (rpc, { botId, conversationId }, signal) => {
+      await startCleanBotContext(rpc, botId, conversationId, signal);
+      return {};
+    },
   ),
   [BOT_API_PATHS.answerDecision]: typedRoute(answerDecisionCardRequestSchema, answerDecisionCard),
   [BOT_API_PATHS.replyDecision]: typedRoute(replyDecisionCardRequestSchema, replyDecisionCard),

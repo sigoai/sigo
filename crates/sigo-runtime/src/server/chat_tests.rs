@@ -13,12 +13,15 @@ mod lark_direct;
 mod lark_groups;
 mod lark_pictures;
 mod lark_recovery;
+mod lark_topics;
 mod log;
 mod moved_pictures;
 mod moving;
 mod notices;
 mod routines;
+mod slots;
 mod telegram_pictures;
+mod topics;
 
 use super::{
     Arc, MuxSession, PathBuf, RuntimeHostConfig, RuntimeHostError, RuntimeLifecycle,
@@ -228,6 +231,29 @@ impl Runtime {
             .unwrap()
     }
 
+    /// The Main conversation of the Bot.
+    async fn main(&self, bot: &str) -> sigo_protocol::bots::v1::GetBotConversationResponse {
+        let main = self.bot(bot).await.bot.unwrap().owner_conversation_id;
+        self.conversation(bot, &main).await
+    }
+
+    async fn conversation(
+        &self,
+        bot: &str,
+        conversation: &str,
+    ) -> sigo_protocol::bots::v1::GetBotConversationResponse {
+        BotsServiceClient::new(self.rpc.clone())
+            .get_bot_conversation(
+                &sigo_protocol::bots::v1::GetBotConversationRequest {
+                    bot_id: bot.into(),
+                    conversation_id: conversation.into(),
+                },
+                RpcCallOptions::default(),
+            )
+            .await
+            .unwrap()
+    }
+
     async fn export(&self, bot: &str) -> sigo_protocol::bots::v1::ImportMigrationRequest {
         use sigo_protocol::bots::v1::{BotSnapshotsServiceClient, ExportMigrationRequest};
 
@@ -261,7 +287,7 @@ impl Runtime {
         let plaintext = bundle.to_string();
         assert!(!plaintext.contains(TOKEN));
         assert!(!plaintext.contains("credential_envelope"));
-        assert_eq!(bundle["version"], 12);
+        assert_eq!(bundle["version"], 14);
         request
     }
 
@@ -335,7 +361,7 @@ async fn only_pairing_commands_are_suppressed_after_pairing() {
         "chat":{"id":9,"type":"private"},"text":"Hello"});
     telegram.push(reply).await;
     runtime.settled(&telegram).await;
-    let items = runtime.bot(&bot).await.items;
+    let items = runtime.main(&bot).await.items;
     assert_eq!(
         items
             .iter()
@@ -375,7 +401,7 @@ async fn a_bad_update_or_missing_model_cannot_block_later_messages() {
     telegram.push(message(701, 9, "Not ready")).await;
     telegram.push(message(703, 9, "Ready")).await;
     wait_for_replies(&telegram, 3).await;
-    let items = runtime.bot(&bot).await.items;
+    let items = runtime.main(&bot).await.items;
     assert_eq!(
         items
             .iter()
@@ -428,7 +454,7 @@ async fn paused_messages_are_consumed_and_never_execute_after_resume() {
     telegram.push(message(701, 9, "Old command")).await;
     telegram.push(message(704, 9, "New command")).await;
     wait_for_replies(&telegram, 3).await;
-    let items = runtime.bot(&bot).await.items;
+    let items = runtime.main(&bot).await.items;
     assert_eq!(
         items
             .iter()
@@ -661,6 +687,23 @@ async fn observing_brain(
 }
 
 /// Answers only once the test says so, so that the turn is surely still at work until then.
+/// Until no reply is expected in any direct chat.
+async fn no_reply_is_expected(dir: &std::path::Path) {
+    let db = rusqlite::Connection::open(dir.join("bots.sqlite")).unwrap();
+    tokio::time::timeout(PATIENCE, async {
+        let expected = "SELECT COUNT(*) FROM chatapp_replies WHERE sent = 0";
+        while db
+            .query_row(expected, [], |row| row.get::<_, i64>(0))
+            .unwrap()
+            > 0
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("a reply is still expected");
+}
+
 async fn held_brain() -> (
     Arc<dyn ModelAccessPort>,
     tokio::task::JoinHandle<()>,
@@ -915,7 +958,7 @@ async fn restart_resumes_only_unconfirmed_parts_at_each_delivery_boundary() {
         runtime.settled(&telegram).await;
         let duplicate = boundary == Boundary::Sent(1);
         wait_for_replies(&telegram, if duplicate { 4 } else { 3 }).await;
-        let items = runtime.bot(&bot).await.items;
+        let items = runtime.main(&bot).await.items;
         assert_eq!(
             items
                 .iter()
@@ -968,7 +1011,7 @@ async fn restart_during_model_request_resumes_the_same_telegram_turn_once() {
         .unwrap()
         .unwrap();
     let turn = runtime
-        .bot(&bot)
+        .main(&bot)
         .await
         .items
         .iter()
@@ -983,7 +1026,7 @@ async fn restart_during_model_request_resumes_the_same_telegram_turn_once() {
     let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
     runtime.settled(&telegram).await;
     wait_for_replies(&telegram, 1).await;
-    let items = runtime.bot(&bot).await.items;
+    let items = runtime.main(&bot).await.items;
     assert_eq!(items.iter().filter(|i| i.kind == "user_message").count(), 1);
     assert!(
         items
@@ -1035,7 +1078,7 @@ async fn restart_after_a_tool_or_a_second_interruption_never_replays_the_turn() 
         wait_status(&runtime, &bot, ChatAccountStatus::Connected).await;
         assert_eq!(
             runtime
-                .bot(&bot)
+                .main(&bot)
                 .await
                 .items
                 .iter()
@@ -1067,7 +1110,7 @@ async fn a_stopped_telegram_turn_stays_stopped_after_restart() {
         .unwrap()
         .unwrap();
     let turn_id = runtime
-        .bot(&bot)
+        .main(&bot)
         .await
         .items
         .iter()
@@ -1119,6 +1162,7 @@ async fn restart_during_a_mixed_turn_preserves_the_telegram_steer() {
                 text: "First message".into(),
                 operation_id: "op-device".into(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
                 attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
@@ -1137,7 +1181,7 @@ async fn restart_during_a_mixed_turn_preserves_the_telegram_steer() {
     let (model, task) = brain(None).await;
     let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
     wait_for_replies(&telegram, 1).await;
-    let items = runtime.bot(&bot).await.items;
+    let items = runtime.main(&bot).await.items;
     let users = items
         .iter()
         .filter(|i| i.kind == "user_message")
@@ -1177,6 +1221,7 @@ async fn a_telegram_steer_replayed_before_its_receipt_routes_one_reply() {
                 text: "Hello from Sigo".into(),
                 operation_id: "op-device".into(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
                 attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
@@ -1193,7 +1238,7 @@ async fn a_telegram_steer_replayed_before_its_receipt_routes_one_reply() {
         .unwrap();
     release.send(true).unwrap();
     tokio::time::timeout(PATIENCE, async {
-        while !runtime.bot(&bot).await.items.iter().any(|item| {
+        while !runtime.main(&bot).await.items.iter().any(|item| {
             item.turn_id == started.turn_id
                 && item.parts.iter().any(|part| part.text == "Hello from Ada.")
         }) {
@@ -1207,7 +1252,7 @@ async fn a_telegram_steer_replayed_before_its_receipt_routes_one_reply() {
     let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
     runtime.settled(&telegram).await;
     wait_for_replies(&telegram, 1).await;
-    let items = runtime.bot(&bot).await.items;
+    let items = runtime.main(&bot).await.items;
     let users: Vec<_> = items
         .iter()
         .filter(|item| item.kind == "user_message")
@@ -1273,7 +1318,7 @@ async fn a_replayed_update_and_a_restart_leave_one_owner_message_and_one_reply()
     telegram.push(message(701, 9, "Hello Ada")).await;
     runtime.settled(&telegram).await;
     tokio::time::timeout(PATIENCE, async {
-        while !runtime.bot(&bot).await.items.iter().any(|item| {
+        while !runtime.main(&bot).await.items.iter().any(|item| {
             item.kind == "assistant_message"
                 && item.parts.iter().any(|part| part.text == "Hello from Ada.")
         }) {
@@ -1294,7 +1339,7 @@ async fn a_replayed_update_and_a_restart_leave_one_owner_message_and_one_reply()
     })
     .await
     .unwrap();
-    let items = runtime.bot(&bot).await.items;
+    let items = runtime.main(&bot).await.items;
     assert_eq!(
         items
             .iter()
@@ -1348,7 +1393,7 @@ async fn a_replayed_update_and_a_restart_leave_one_owner_message_and_one_reply()
     forwarded["message"]["forward_origin"] = json!({"type": "user"});
     telegram.push(forwarded).await;
     runtime.settled(&telegram).await;
-    let items = runtime.bot(&bot).await.items;
+    let items = runtime.main(&bot).await.items;
     let users: Vec<_> = items
         .iter()
         .filter(|item| item.kind == "user_message")
@@ -1596,7 +1641,7 @@ async fn moving_a_paired_account_keeps_history_and_resumes_without_pairing() {
     assert_eq!(moved.status(), ChatAccountStatus::CredentialNeeded);
     assert!(
         runtime
-            .bot(&bot)
+            .main(&bot)
             .await
             .items
             .iter()
@@ -1625,7 +1670,7 @@ async fn moving_a_paired_account_keeps_history_and_resumes_without_pairing() {
         )
         .await
         .unwrap();
-    let history = runtime.bot(&bot).await.items;
+    let history = runtime.main(&bot).await.items;
     assert_eq!(
         history
             .iter()
@@ -1791,7 +1836,7 @@ async fn a_restart_answers_only_private_messages_from_the_last_day() {
         telegram.sent().await,
         [json!({"chat_id": 9, "text": "Hello from Ada."})]
     );
-    let history = runtime.bot(&bot).await.items;
+    let history = runtime.main(&bot).await.items;
     assert_eq!(
         history
             .iter()

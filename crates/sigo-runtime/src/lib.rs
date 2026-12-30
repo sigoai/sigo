@@ -67,8 +67,8 @@ mod tests {
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
     use sigo_protocol::bots::v1::{
         BotAvatar, BotImports, BotsServiceClient, CreateBotRequest, DeleteBotRequest,
-        GetBotDocumentRequest, GetBotRequest, ListBotsRequest, SaveBotDocumentRequest,
-        UpdateBotRequest,
+        GetBotConversationRequest, GetBotDocumentRequest, GetBotRequest, ListBotsRequest,
+        SaveBotDocumentRequest, UpdateBotRequest,
     };
     use sigo_protocol::runtime::v1::{
         DrainRequest, IdleCheckRequest, RuntimeInternalServiceClient, WakeRequest, WakeSource,
@@ -229,7 +229,7 @@ mod tests {
             other => panic!("expected FailedPrecondition, got {other:?}"),
         }
 
-        // 5. Get Bot succeeds with the current protocolVersion.
+        // 5. Get Bot succeeds with the current protocol version, and the Main conversation is read by its own call.
         let fetched = bots
             .get_bot(
                 &GetBotRequest {
@@ -245,7 +245,18 @@ mod tests {
             sigo_bots::BOT_CONVERSATION_PROTOCOL_VERSION
         );
         assert_eq!(fetched.bot.as_ref().unwrap().id, bot_id);
-        assert_eq!(fetched.items.len(), 2);
+        let main = bots
+            .get_bot_conversation(
+                &GetBotConversationRequest {
+                    bot_id: bot_id.clone(),
+                    conversation_id: fetched.bot.as_ref().unwrap().owner_conversation_id.clone(),
+                },
+                RpcCallOptions::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(main.items.len(), 2);
+        assert_eq!(main.active_turn_json, "");
 
         // 6. Update Bot (pause -> rename -> resume).
         let paused = bots

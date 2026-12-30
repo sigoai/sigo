@@ -4,7 +4,7 @@ import type { BotListStatus } from "@sigo/bots/headless";
 import type { ReactNode } from "react";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
 
-import { BotAvatar, EmptyArt, StateMark } from "../ui/index.ts";
+import { BotAvatar, EmptyArt, StateMark, unreadLabel } from "../ui/index.ts";
 import { ChatCapsule } from "../ui/patterns/chat-thread/ChatNote.tsx";
 import { useAfter } from "../ui/patterns/chat-thread/useAfter.ts";
 import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
@@ -134,7 +134,7 @@ function Row({
   // From the first accessibility size of iOS on, one line holds only a few words.
   const large = useWindowDimensions().fontScale > 1.5;
   const works = runs && !still;
-  const { avatar, id, name } = entry.bot;
+  const { avatar, id, name, unread } = entry.bot;
   return (
     <Pressable
       testID={`bot-row-${id}`}
@@ -144,6 +144,7 @@ function Row({
         name,
         needs ? "needs you" : works ? "working" : "",
         line,
+        unreadLabel(unread),
         time && `${time} ago`,
       ]
         .filter(Boolean)
@@ -163,9 +164,11 @@ function Row({
       </View>
       <View className="min-w-0 flex-1">
         <View className="flex-row items-center gap-[8px]">
+          {/* One of its conversations is not read: a weight here, and no dot (0009). */}
           <Text
+            testID={`bot-row-name-${id}`}
             numberOfLines={large ? 2 : 1}
-            className={`min-w-0 flex-1 text-title ${strong} ${off ? "text-fg-muted" : "text-fg"}`}
+            className={`min-w-0 flex-1 text-title ${unread ? "font-bold" : strong} ${off ? "text-fg-muted" : "text-fg"}`}
           >
             {name}
           </Text>

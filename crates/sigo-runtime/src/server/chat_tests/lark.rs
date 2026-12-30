@@ -185,7 +185,7 @@ async fn a_good_credential_is_connected_before_the_steps_in_the_console() {
         )
         .await;
     setup.lark.wait_until_confirmed().await;
-    let items = setup.runtime.bot(&setup.bot).await.items;
+    let items = setup.runtime.main(&setup.bot).await.items;
     assert!(items.iter().all(|item| item.kind != "user_message"));
     setup.end().await;
 }

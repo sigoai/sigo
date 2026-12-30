@@ -14,6 +14,8 @@ pub(crate) mod adapters;
 pub(crate) mod compaction;
 mod connection_waits;
 mod connector_calls;
+mod conversation_tools;
+mod conversations;
 mod decisions;
 mod direct_reply;
 pub use direct_reply::{DirectReply, FailureCause, TurnFailure};
@@ -25,8 +27,8 @@ mod messaging;
 mod new_bot;
 mod owner_messages;
 pub use owner_messages::{
-    DecisionEvents, DecisionOpened, FinishedTurn, MessageSource, OutsideError, OutsideMessage,
-    OutsideReply, OwnerMessages, ProposalLine, QuestionAccess,
+    ChatMessage, ChatTarget, DecisionEvents, DecisionOpened, FinishedTurn, MessageSource,
+    OutsideError, OutsideMessage, OutsideReply, OwnerMessages, ProposalLine, QuestionAccess,
 };
 mod proposals;
 pub(crate) use proposals::{proposal_title, record_proposal_lines};
@@ -38,11 +40,13 @@ pub(crate) mod request_images;
 pub use reply::Overheard;
 pub(crate) use reply::TurnReply;
 mod rpc;
+mod side_changes;
 mod state_machine;
 pub(crate) mod store;
 mod supervisor;
 pub(crate) mod taint;
 pub(crate) mod tools;
+mod waiting;
 
 pub use lifecycle::TurnSnapshotError;
 pub use supervisor::TurnSupervisor;
@@ -153,6 +157,14 @@ enum TurnCommandError {
         "Choose an API model for this Bot. The current model is not verified for Outside conversations."
     )]
     ModelNotIsolated,
+    #[error("{}", crate::error::CONVERSATION_GONE)]
+    ConversationNotFound,
+    /// Only a Side conversation is renamed, archived or deleted by its owner.
+    #[error("{this_is} cannot be {asked}. Choose a Side conversation.")]
+    NotSide {
+        asked: &'static str,
+        this_is: &'static str,
+    },
     #[error("Decision card not found.")]
     DecisionNotFound,
     #[error("Bot \"{0}\" is paused.")]
@@ -180,6 +192,7 @@ impl store::UserTurnAdmission {
             Self::AtCapacity => Err(TurnCommandError::AtCapacity),
             Self::Paused(name) => Err(TurnCommandError::BotPaused(name)),
             Self::Unavailable => Err(TurnCommandError::BotNotFound),
+            Self::WrongConversation => Err(TurnCommandError::WrongConversation),
             Self::UnknownAttachment => Err(AttachmentError::NotFound.into()),
         }
     }
@@ -193,6 +206,11 @@ impl IntoDomainError for TurnCommandError {
             Self::InvalidAnswer | Self::WrongConversation => {
                 (ErrorKind::InvalidArgument, codes::INVALID_REQUEST)
             }
+            Self::ConversationNotFound => (ErrorKind::NotFound, codes::BOT_CONVERSATION_NOT_FOUND),
+            Self::NotSide { .. } => (
+                ErrorKind::FailedPrecondition,
+                codes::BOT_CONVERSATION_NOT_SIDE,
+            ),
             Self::DecisionNotFound => (ErrorKind::NotFound, codes::DECISION_NOT_FOUND),
             Self::BotPaused(_) => (ErrorKind::FailedPrecondition, codes::BOT_PAUSED),
             Self::AtCapacity | Self::TurnActive(_) => {
