@@ -1,3 +1,4 @@
+import { checkServiceMetadata } from "@sigo/accounts/contract";
 import { afterEach, expect, test } from "vitest";
 import { z } from "zod";
 
@@ -19,7 +20,15 @@ async function setup(enabled = true, selfHosted = false) {
     selfHosted,
     outbound: lark.outbound,
     origin: "https://sigo.example.test",
-    bindings: enabled ? { SIGO_LARK_ENABLED: "true" } : {},
+    bindings: {
+      ...(enabled && { SIGO_LARK_ENABLED: "true" }),
+      ...(selfHosted && {
+        GITHUB_CLIENT_ID: "",
+        GITHUB_CLIENT_SECRET: "",
+        GOOGLE_CLIENT_ID: "",
+        GOOGLE_CLIENT_SECRET: "",
+      }),
+    },
   });
   const db = await service.d1();
   const owner = await createTestAccount(db);
@@ -54,10 +63,34 @@ test("Only the Owner can see setup or change it, with the Service's own redirect
   }
 });
 
-test("The self-hosted Worker uses its own callback throughout authorization", async () => {
+test("A self-hosted Lark-only Service supports Web address sign-in and linking", async () => {
   const owner = await setup(true, true);
-  const { callback, cookie } = await start(owner);
+  const metadata = await (await service.fetch("/.well-known/sigo")).json();
+  expect(metadata).toMatchObject({ providers: [], lark: true });
+  expect(checkServiceMetadata(service.origin, metadata)).toEqual({
+    ok: false,
+    reason: "no_providers",
+  });
+  expect(checkServiceMetadata(service.origin, metadata, service.webOrigin).ok).toBe(true);
+  expect(checkServiceMetadata(service.origin, metadata, "https://other.example").ok).toBe(false);
+
+  const { attempt, callback, cookie } = await start(owner);
   expect((await service.fetch(callback, { headers: { cookie } })).status).toBe(200);
+  expect((await settings(owner, "PUT", { attempt, company: "Acme" })).status).toBe(200);
+  const address = "acme";
+  expect((await settings(owner, "PUT", { address }, "/address")).status).toBe(200);
+  const browser = "a".repeat(43);
+  lark.setUser("ou_colleague");
+  const colleague = await createTestAccount(await service.d1());
+  const choice = await finishSignIn(await login({ address }, browser, colleague));
+  expect(choice.get("lark")).toBe("choice");
+  expect(await (await decide(choice.get("pending"), browser, "link", colleague)).json()).toEqual({
+    linked: true,
+    workspace: id,
+  });
+  const result = await finishSignIn(await login({ address }, browser));
+  expect(result.get("workspace")).toBe(id);
+  expect((await redeem(result.get("handoff"))).id).toBe(colleague.accountId);
 });
 
 async function preflight(method: string) {
@@ -328,21 +361,37 @@ async function connected() {
   return { owner, token };
 }
 
-function login(token: string, browser: string) {
+function login(target: string | { address: string }, browser: string, account?: TestAccount) {
   return service.fetch("/v1/lark/login", {
     method: "POST",
-    headers: { origin: service.webOrigin, "content-type": "application/json" },
-    body: JSON.stringify({ token, browser }),
+    headers: {
+      origin: service.webOrigin,
+      "content-type": "application/json",
+      ...(account && { authorization: "Bearer " + account.sessionToken }),
+    },
+    body: JSON.stringify({
+      ...(typeof target === "string" ? { token: target } : target),
+      browser,
+      ...(account && { link: true }),
+    }),
   });
 }
 
 async function signIn(token: string, browser: string) {
-  const response = await login(token, browser);
+  return finishSignIn(await login(token, browser));
+}
+
+async function finishSignIn(response: Response) {
   expect(response.status).toBe(200);
   const { launch } = z.object({ launch: z.url() }).parse(await response.json());
+  expect(new URL(launch).origin).toBe(service.origin.origin);
   const redirect = await service.fetch(launch);
   const cookie = z.string().parse(redirect.headers.get("set-cookie")?.split(";")[0]);
-  const callback = lark.authorize(z.url().parse(redirect.headers.get("location")));
+  const authorize = z.url().parse(redirect.headers.get("location"));
+  expect(new URL(authorize).searchParams.get("redirect_uri")).toBe(
+    service.origin.origin + "/api/auth/callback/lark",
+  );
+  const callback = lark.authorize(authorize);
   const result = await service.fetch(callback, { headers: { cookie } });
   const target = new URL(z.url().parse(result.headers.get("location")));
   expect(target.origin).toBe(service.webOrigin);
