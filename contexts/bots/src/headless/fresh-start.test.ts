@@ -6,8 +6,10 @@ import { startCleanBotContext } from "../client.ts";
 import { approvalCause, type BotDecisionCardView } from "../contract.ts";
 import {
   BotReadOnlyError,
+  freshStartCopy,
   freshStartFailure,
   freshStartNotice,
+  freshStartOf,
   freshStartWait,
   type FreshStartProblem,
 } from "./index.ts";
@@ -73,6 +75,28 @@ test("asks the Host daemon for an empty context of this Bot", async () => {
   await startCleanBotContext(createFakeRpcClient(unary), "bot_abc", "bot_abc");
   expect(unary).toHaveBeenCalledOnce();
   expect(unary.mock.calls[0]?.[0]).toMatchObject({ input: { botId: "bot_abc" } });
+});
+
+test("a fresh start is of the conversation that is open, and its words say which", () => {
+  const mutate = vi.fn<(side: string | undefined, options: object) => void>();
+  const mutation = {
+    mutate,
+    isPending: false,
+    isError: false,
+    reset: vi.fn(),
+  } as unknown as Parameters<typeof freshStartOf>[0];
+  freshStartOf(mutation, idle, true).start(vi.fn());
+  freshStartOf(mutation, idle, true, "side_refunds").start(vi.fn());
+  expect(mutate.mock.calls.map(([side]) => side)).toEqual([undefined, "side_refunds"]);
+  // A turn there holds the old context still.
+  const answering = freshStartOf(mutation, { ...idle, activeTurn: turn }, true, "side_refunds");
+  answering.start(vi.fn());
+  expect(answering.problem).toBe("answering");
+  expect(mutate).toHaveBeenCalledTimes(2);
+
+  expect(freshStartCopy("Iris").consequence).toContain("forgets this conversation for good");
+  expect(freshStartCopy("Iris", "side").title).toBe("Start fresh in this conversation?");
+  expect(freshStartCopy("Iris", "side").consequence).toContain("its other conversations stay");
 });
 
 describe("why a card asks", () => {

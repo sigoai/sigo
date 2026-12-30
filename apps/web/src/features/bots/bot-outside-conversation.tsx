@@ -212,7 +212,7 @@ export function OutsidePage({
       {confirming && !offline && !outside.ended && (
         <BotFreshStartDialog
           botName={bot.name}
-          outside
+          place="outside"
           freshStart={freshStart}
           onClose={() => setConfirming(false)}
           onDone={() => setConfirming(false)}

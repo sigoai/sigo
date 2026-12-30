@@ -19,7 +19,7 @@ export function BotFreshStartContent({
   onDone,
 }: BotFreshStartContentProps) {
   const { pending, problem, waiting } = freshStart;
-  const copy = freshStartCopy(botName, outside);
+  const copy = freshStartCopy(botName, outside ? "outside" : "main");
   const failed = problem !== null && !waiting;
   return (
     <>

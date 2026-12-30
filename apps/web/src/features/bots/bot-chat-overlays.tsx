@@ -1,5 +1,5 @@
 import type { BotSummary } from "@sigo/bots/contract";
-import { freshStartCopy, type FreshStart } from "@sigo/bots/headless";
+import { freshStartCopy, type FreshStart, type FreshStartPlace } from "@sigo/bots/headless";
 import { botComputerName } from "@sigo/model-access/headless";
 import { useState } from "react";
 
@@ -15,8 +15,13 @@ import { useModelAccessOverview } from "./model-access-api.ts";
 /** The panel beside the conversation, with the question before a fresh start (decision 0205). */
 export function BotChatHome({
   freshStart,
+  freshStartPlace,
   ...props
-}: Omit<BotHomePanelProps, "onStartFresh"> & { readonly freshStart: FreshStart }) {
+}: Omit<BotHomePanelProps, "onStartFresh"> & {
+  /** Of the conversation that stands beside the panel. */
+  readonly freshStart: FreshStart;
+  readonly freshStartPlace: FreshStartPlace;
+}) {
   const { bot } = props;
   const [askingFreshStart, setAskingFreshStart] = useState(false);
   return (
@@ -31,11 +36,12 @@ export function BotChatHome({
       {askingFreshStart && (
         <BotFreshStartDialog
           botName={bot.name}
+          place={freshStartPlace}
           freshStart={freshStart}
           onClose={() => setAskingFreshStart(false)}
           onDone={() => {
             setAskingFreshStart(false);
-            toast.success(freshStartCopy(bot.name).done);
+            toast.success(freshStartCopy(bot.name, freshStartPlace).done);
           }}
         />
       )}

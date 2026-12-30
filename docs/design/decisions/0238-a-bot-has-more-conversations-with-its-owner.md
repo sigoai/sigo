@@ -82,7 +82,7 @@ P1 decides most of it. A subject keeps its own context and is answered while ano
 
 - **The card with `Undo` for a Task that the Bot made in a conversation** (ADR-0116), and the Task conversation and Task page that follow as a second piece of work.
 - **The mark on the Bot's row** in the sidebar and in the phone's list of Bots when one of its conversations is not read. It is the same green dot of `Done`; the boards `DeskShell` and `IOSBotsList` do not draw it yet.
-- **`Start fresh` in a Side conversation**, which ADR-0116 gives each conversation of its own.
+- **`Start fresh` in a Side conversation** (SIGO-1486). `Start fresh…` in `Settings` is about the conversation that is open beside it, as ADR-0116 gives each one its own, and the question says so: `Start fresh in this conversation?` No board draws this question for a Side conversation. On the phone it is not offered in one.
 - **A Side conversation that began in a topic of a chat app**: where it began is not shown in its row or its title yet.
 - **The list while it loads or the computer is offline**, and more conversations than fit: the list scrolls, with `Archived` at its end.
 - **iPad and iPhone Duo**: the pages follow 0235, and are not drawn there. On iPhone Duo the buttons of the bar are in the system's own column.

@@ -1,4 +1,9 @@
-import { freshStartCopy, freshStartNotice, type FreshStart } from "@sigo/bots/headless";
+import {
+  freshStartCopy,
+  freshStartNotice,
+  type FreshStart,
+  type FreshStartPlace,
+} from "@sigo/bots/headless";
 
 import {
   AlertDialog,
@@ -19,19 +24,19 @@ import {
  */
 export function BotFreshStartDialog({
   botName,
-  outside,
+  place,
   freshStart,
   onClose,
   onDone,
 }: {
   readonly botName: string;
-  readonly outside?: boolean;
+  readonly place?: FreshStartPlace | undefined;
   readonly freshStart: FreshStart;
   readonly onClose: () => void;
   readonly onDone: () => void;
 }) {
   const { pending, problem, waiting } = freshStart;
-  const copy = freshStartCopy(botName, outside);
+  const copy = freshStartCopy(botName, place);
   const failed = problem !== null && !waiting;
   return (
     <AlertDialog open onOpenChange={(open) => !open && !pending && onClose()}>

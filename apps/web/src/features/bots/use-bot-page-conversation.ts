@@ -6,6 +6,7 @@ import {
   openBotConversation,
 } from "@sigo/bots/contract";
 import {
+  freshStartOf,
   useBotConversationActivity,
   useOwnerConversation,
   waitingAsks,
@@ -171,6 +172,16 @@ export function useBotPageConversation(
       )
       .map(({ id }) => id),
   );
+  // `Start fresh` in Settings is about the conversation that is open beside it.
+  const fresh = routine ? undefined : side?.id;
+  const freshStart = freshStartOf(
+    controller.startFresh,
+    fresh === undefined
+      ? controller.view
+      : { activeTurn: owner.content?.activeTurn ?? null, decisionCards: cardsOf(fresh) },
+    online,
+    fresh,
+  );
   const shown = routine ? undefined : (side?.id ?? (open?.kind === "main" ? mainId : undefined));
 
   return {
@@ -192,6 +203,8 @@ export function useBotPageConversation(
     owner,
     /** The cards of the Side conversation that is open. */
     sideCards: side ? cardsOf(side.id) : [],
+    freshStart,
+    freshStartPlace: fresh === undefined ? ("main" as const) : ("side" as const),
     /** What the owner can do with a Side conversation now; nothing while the computer is away. */
     changes: changes.actions,
     /** The open conversation is archived, and the next message in it brings it back. */

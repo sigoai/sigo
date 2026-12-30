@@ -770,6 +770,40 @@ test.describe("Bot conversations", () => {
     await expect(rows(page)).toHaveCount(2);
   });
 
+  test("Start fresh beside a Side conversation empties that conversation and leaves Main as it was", async ({
+    page,
+  }) => {
+    const bot = await newBot();
+    await bot.send(bot.main, "Remember the teal kettle");
+    await answer("teal kettle", "Noted, the kettle is teal.");
+    const side = await bot.side("Count the olive jars", "Nine olive jars.");
+    await open(page, bot.at(side));
+    await expect(said(page)).toHaveText("Nine olive jars.");
+
+    const home = await openBotHome(page, "settings");
+    await home.getByRole("button", { name: "Start fresh\u2026" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog.getByRole("heading")).toHaveText("Start fresh in this conversation?");
+    await expect(dialog).toContainText("its other conversations stay as they are");
+    await dialog.getByRole("button", { name: "Start fresh", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+
+    // The messages stay in sight, and the model gets none of them again.
+    await expect(said(page)).toHaveText("Nine olive jars.");
+    await write(page, "And the pickles?");
+    await answer("And the pickles?", "I have not counted them.");
+    await expect(said(page).last()).toHaveText("I have not counted them.");
+    expect(calls.find(({ body }) => body.includes("And the pickles?"))!.body).not.toContain(
+      "olive jars",
+    );
+    // Main still knows what was said there.
+    await bot.send(bot.main, "Which color was it?");
+    await answer("Which color was it?", "Teal.");
+    expect(calls.find(({ body }) => body.includes("Which color was it?"))!.body).toContain(
+      "teal kettle",
+    );
+  });
+
   test("deleting the conversation in which the Bot answers says that it stops, and it does", async ({
     page,
   }) => {
