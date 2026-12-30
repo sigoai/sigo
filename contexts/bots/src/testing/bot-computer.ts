@@ -2,15 +2,17 @@
  * The computer of a Bot for tests of whole pages: it keeps conversations, answers the calls that the pages make, and
  * tells its streams of each change, all through the real client of the Bots protocol.
  */
+import type { DaemonRpcClient } from "@sigo/daemon-protocol";
+import { createFakeRpcClient, type FakeRpcCall } from "@sigo/daemon-protocol/testing";
+
+import type { BotSnapshotReaderPort } from "../client.ts";
 import {
   BOT_CONVERSATION_PROTOCOL_VERSION,
   type BotConversationItem,
   type BotConversationSummary,
   type BotDecisionCardView,
   type BotSummary,
-} from "@sigo/bots/contract";
-import type { BotActionTarget } from "@sigo/bots/headless";
-import { createFakeRpcClient, type FakeRpcCall } from "@sigo/daemon-protocol/testing";
+} from "../contract.ts";
 
 export function sideConversation(
   id: string,
@@ -31,11 +33,35 @@ export function sideConversation(
   };
 }
 
+export interface TestBotComputer {
+  readonly target: {
+    readonly environmentKey: string;
+    readonly environmentId: string;
+    readonly rpc: DaemonRpcClient;
+    readonly snapshots: BotSnapshotReaderPort;
+  };
+  readonly calls: readonly FakeRpcCall[];
+  /** Calls that fail with this error until it is taken away. */
+  readonly failing: Map<string, Error>;
+  /** What was asked of one method, newest last. */
+  readonly asked: (method: string) => readonly FakeRpcCall["input"][];
+  readonly says: (id: string, words: string, turnId?: string) => BotConversationItem;
+  readonly wrote: (id: string, words: string, turnId?: string) => BotConversationItem;
+  readonly update: (id: string, change: Partial<BotConversationSummary>) => BotConversationSummary;
+  readonly titles: () => readonly string[];
+  /** Holds the answers to every call, or to one method, until the returned function is called. */
+  readonly hold: (method?: string) => () => void;
+  /** Another device deletes a conversation. `unseen`: while no client is connected. */
+  readonly remove: (id: string, how?: "told" | "unseen") => void;
+  /** Ends every stream, so that each client connects again and gets a new snapshot. */
+  readonly disconnect: () => void;
+}
+
 export function createBotComputer(
   bot: BotSummary,
   sides: readonly BotConversationSummary[] = [],
   cards: readonly BotDecisionCardView[] = [],
-) {
+): TestBotComputer {
   let clock = 5000;
   let revision = 1;
   let decisionCards = [...cards];
@@ -44,9 +70,9 @@ export function createBotComputer(
   const items = new Map<string, BotConversationItem[]>();
   const calls: FakeRpcCall[] = [];
   const streams = new Set<(event: object) => void>();
-  /** Calls that fail with this error until it is taken away. */
   const failing = new Map<string, Error>();
-  let held: Promise<void> | undefined;
+  const held = new Map<string, Promise<void>>();
+  let connection = new AbortController();
 
   function tell(event: { readonly kind: string; readonly [field: string]: unknown }) {
     revision += 1;
@@ -116,11 +142,13 @@ export function createBotComputer(
     async (call) => {
       calls.push(call);
       const { method, input } = call;
-      await held;
+      await Promise.all([held.get(""), held.get(method)]);
       const failure = failing.get(method);
       if (failure) throw failure;
       const id = String(input["conversationId"]);
       switch (method) {
+        case "ListBots":
+          return { environmentId: bot.environmentId, revision, bots: [bot] };
         case "GetBot":
           return { ...reply, decisionCardsJson: decisionCards.map((card) => JSON.stringify(card)) };
         case "GetBotConversation":
@@ -162,7 +190,9 @@ export function createBotComputer(
         waiting.push(event);
         wake?.();
       };
+      const { signal: connected } = connection;
       const end = () => wake?.();
+      connected.addEventListener("abort", end);
       signal?.addEventListener("abort", end);
       push({
         kind: "snapshot",
@@ -182,7 +212,7 @@ export function createBotComputer(
       streams.add(push);
       try {
         for (;;) {
-          if (signal?.aborted) return;
+          if (signal?.aborted || connected.aborted) return;
           const event = waiting.shift();
           if (event) yield { ...event, eventJson: JSON.stringify(event) };
           else await new Promise<void>((resolve) => (wake = resolve));
@@ -194,7 +224,7 @@ export function createBotComputer(
     },
   );
   const away = () => Promise.reject(new Error("There is no saved snapshot."));
-  const target: BotActionTarget = {
+  const target = {
     environmentKey: bot.environmentId,
     environmentId: bot.environmentId,
     rpc,
@@ -204,25 +234,29 @@ export function createBotComputer(
     target,
     calls,
     failing,
-    /** What was asked of one method, newest last. */
     asked: (method: string) =>
       calls.filter((call) => call.method === method).map(({ input }) => input),
     says: (id: string, words: string, turnId = "turn-0") => add(id, words, "bot", turnId),
     wrote: (id: string, words: string, turnId = "turn-0") => add(id, words, "owner", turnId),
     update,
     titles: () => conversations().map(({ title }) => title),
-    /** Holds every answer until the returned function is called. */
-    hold() {
+    hold(method = "") {
       let release = () => {};
-      held = new Promise((resolve) => (release = resolve));
+      held.set(method, new Promise((resolve) => (release = resolve)));
       return () => {
-        held = undefined;
+        held.delete(method);
         release();
       };
     },
-    remove(id: string) {
+    remove(id, how = "told") {
       listed.delete(id);
-      tell({ kind: "conversation_deleted", conversationId: id, bot });
+      decisionCards = decisionCards.filter((card) => card.conversationId !== id);
+      if (how === "told") tell({ kind: "conversation_deleted", conversationId: id, bot });
+    },
+    disconnect() {
+      const ended = connection;
+      connection = new AbortController();
+      ended.abort();
     },
   };
 }

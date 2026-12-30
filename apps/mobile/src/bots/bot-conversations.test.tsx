@@ -1,6 +1,7 @@
 // The conversations of a Bot on the phone, from page to page (SIGO-1485): the real pages, the real navigation and the
 // real client, against a computer that keeps the conversations.
 import { NEW_BOT_CONVERSATION } from "@sigo/bots/contract";
+import { createBotComputer, sideConversation } from "@sigo/bots/testing";
 import { DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -20,7 +21,6 @@ import { barItem, headerSubviews, stackItemHeader, titleIn } from "../page-heade
 import { useMobileNavigationActions } from "../sigo-navigation-actions.ts";
 import { botDrafts } from "../terminal-drafts.ts";
 import { approvalCard, questionCard, sampleBot } from "../test/bot-chat.tsx";
-import { createBotComputer, sideConversation } from "../test/bot-computer.ts";
 import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
 import { SheetPresenceProvider } from "../ui/infra/sheet-presence/SheetPresenceProvider.tsx";
 
