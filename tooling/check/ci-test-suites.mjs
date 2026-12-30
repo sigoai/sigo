@@ -1,3 +1,5 @@
+import os from "node:os";
+
 import { z } from "zod";
 
 import { plannedShardIds } from "./ci-shard-plan.mjs";
@@ -6,6 +8,12 @@ const e2e = ["playwright", "test", "--config", "tooling/tests/playwright.config.
 const desktop = [...e2e, "--project=desktop-native"];
 const web = [...e2e, "--project=web", "--forbid-only"];
 const shards = plannedShardIds();
+
+// Each package test can start multiple Vitest workers and browser, Worker or Git subprocesses.
+export const testConcurrency = Math.max(
+  1,
+  Math.min(process.platform === "darwin" ? 2 : 4, Math.floor(os.availableParallelism() / 2)),
+);
 
 export const unitSuiteProjects = {
   "test-web": ["web"],
