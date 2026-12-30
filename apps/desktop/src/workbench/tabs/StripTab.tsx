@@ -1,4 +1,4 @@
-import { type Accessor, computed, type Point, signal, Text, View } from "nsh";
+import { type Accessor, computed, type Point, signal, Text, View, type ViewRef } from "nsh";
 import { Button as NshButton, Input, Tab as NshTab } from "nsh/base";
 import type { TabItemSliceVm } from "sigo-native";
 
@@ -14,7 +14,6 @@ import {
 } from "../../ui/index.ts";
 import {
   isTabDragPayload,
-  TAB_MAX_WIDTH,
   TAB_MIN_WIDTH,
   type TabDragPayload,
   tabMark,
@@ -36,8 +35,8 @@ export interface TabFrame {
 export interface StripTabProps {
   readonly tab: Accessor<TabItemSliceVm>;
   readonly spaceId: Accessor<string>;
-  /** So many tabs are open that all of them have at least the smallest width. */
-  readonly crowded: Accessor<boolean>;
+  readonly minWidth: Accessor<number>;
+  readonly maxWidth: Accessor<number>;
   readonly renaming: Accessor<boolean>;
   /** The key that goes to it, while Command is held. */
   readonly shortcutKey: Accessor<string | null>;
@@ -51,6 +50,7 @@ export interface StripTabProps {
   /** Its place in the list, once laid out. The light goes to that of the front tab. */
   readonly frame: Accessor<TabFrame | undefined>;
   readonly onFrame: (frame: TabFrame) => void;
+  readonly slotRef?: (ref: ViewRef | null) => void;
 }
 
 /** The name keeps its place and the field opens over it (decision 0144). */
@@ -112,11 +112,13 @@ export function StripTab(props: StripTabProps) {
 
   return (
     <View
+      ref={(view) => props.slotRef?.(view)}
       testID={`tab-slot-${props.tab().id}`}
       class="group relative min-w-0 shrink"
       style={{
-        maxWidth: TAB_MAX_WIDTH,
-        minWidth: props.crowded() || props.renaming() ? TAB_MIN_WIDTH : 0,
+        maxWidth: props.maxWidth(),
+        minWidth: props.renaming() ? Math.max(props.minWidth(), TAB_MIN_WIDTH) : props.minWidth(),
+        ...(props.minWidth() > 0 && props.minWidth() === props.maxWidth() && { flexShrink: 0 }),
         // The field takes its room from the name, so the tabs beside it stay.
         ...(props.renaming() && {
           width: props.frame()?.width ?? "auto",

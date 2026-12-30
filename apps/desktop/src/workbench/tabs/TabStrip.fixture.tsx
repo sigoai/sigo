@@ -163,21 +163,16 @@ mount(() => (
                 label="Palette"
                 onPress={() => paletteOpen.set(!paletteOpen())}
               />
-              {[
-                "create-agent-codex",
-                "tab-rename",
-                "tab-move-end",
-                "tab-close",
-                "agent-pin",
-                "tab-tab-8",
-              ].map((id) => (
-                <Button
-                  testID={`pick-${id}`}
-                  size="sm"
-                  label={id}
-                  onPress={() => selectLastPopupMenuItem(id)}
-                />
-              ))}
+              {["create-agent-codex", "tab-rename", "tab-move-end", "tab-close", "agent-pin"].map(
+                (id) => (
+                  <Button
+                    testID={`pick-${id}`}
+                    size="sm"
+                    label={id}
+                    onPress={() => selectLastPopupMenuItem(id)}
+                  />
+                ),
+              )}
               <Text testID="last" class="text-(--text-caption) text-fg-muted">
                 {last()}
               </Text>
