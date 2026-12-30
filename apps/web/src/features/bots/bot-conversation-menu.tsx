@@ -123,8 +123,10 @@ export function BotConversationNameField({
         event.stopPropagation();
         // The input method owns the Return that chooses a candidate.
         if (isComposingKey(event.nativeEvent)) return;
-        if (event.key === "Enter") end(event.currentTarget.value, true);
-        if (event.key === "Escape") end(undefined, true);
+        if (event.key !== "Enter" && event.key !== "Escape") return;
+        // The name gets the keyboard back now, and its button would take the rest of this key as a press.
+        event.preventDefault();
+        end(event.key === "Enter" ? event.currentTarget.value : undefined, true);
       }}
       className={cn(
         "-mx-1.5 box-border h-7 min-w-0 rounded-row border-0 bg-fill-faint px-2 text-body text-fg ring-2 ring-line-focus outline-none ring-inset",

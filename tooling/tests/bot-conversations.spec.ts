@@ -637,6 +637,19 @@ test.describe("Bot conversations", () => {
     // The name stays after a reload: the computer has it.
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(heading(page)).toHaveText("Refunds after a partial capture", { timeout: 20_000 });
+
+    // The Return that keeps a name does not open the conversation whose row it goes back to.
+    await back(page).click();
+    await expect(heading(page)).toHaveText("Iris");
+    await openBotHome(page, "conversations");
+    await row(page, "Refunds after a partial capture").click({ button: "right" });
+    await items.first().click();
+    await name.fill("Partial refunds");
+    await name.press("Enter");
+    await expect(row(page, "Partial refunds")).toBeFocused();
+    await expect.poll(title).toMatchObject({ title: "Partial refunds" });
+    await expect(heading(page)).toHaveText("Iris");
+    expect(openId(page)).toBeNull();
   });
 
   test("an archived conversation is under Archived and read there, counts for no dot, and a message brings it back", async ({

@@ -199,7 +199,8 @@ test("Return keeps the new name, which shows in the row and in the title before 
   fireEvent.change(field(), { target: { value: "  \u9000\u6b3e " } });
   fireEvent.keyDown(field(), { key: "Enter", isComposing: true });
   expect(renames(calls)).toEqual([]);
-  fireEvent.keyDown(field(), { key: "Enter" });
+  // This Return is used up: the row that gets the keyboard back would take it as a press.
+  expect(fireEvent.keyDown(field(), { key: "Enter" })).toBe(false);
   await waitFor(() => expect(title()).toHaveTextContent("\u9000\u6b3e"));
   expect(row(/^\u9000\u6b3e/)).toHaveFocus();
   expect(renames(calls)).toEqual(["\u9000\u6b3e"]);
