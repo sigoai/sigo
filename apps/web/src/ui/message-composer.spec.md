@@ -11,6 +11,7 @@ The one card at the bottom of a Bot conversation: what waits on top, and the mes
 - Root: `radius-panel`, `surface-popover` (`surface-float` on Web) on `elevation-composer`, deepening to `elevation-composer-focus` while the field has focus or something waits above it (decision [0148](../../../../docs/design/decisions/0148-chat-quality-pass-light-composer-and-copy-check.md)). `+` and Send stay on the draft's last line as it grows.
 - `top`: what waits, above a hairline. It scrolls by itself when it is longer than the page has room for, with the app's one thin scrollbar.
 - `about`: one line that says what the words are for when that is not above, such as `Changes to Fix Safari pay click`, with a cross.
+- `note`: plain words above the field about what the next message does, such as `Archived. Your next message brings it back.` (decision [0238](../../../../docs/design/decisions/0238-a-bot-has-more-conversations-with-its-owner.md)): `label` in `fg-muted`, padding 10 / 18 / 0. It is no button and has none.
 - Field row: `align-items: flex-end`, gap 4, padding 8.
 - Leading `+` (shown when `actions` or `onAttach` is passed): 28px ghost circle (`radius-capsule`, no fill, `fg-muted` 16px icon, 2px vertical margin), `fill-hover` on hover and while its menu is open.
 - Textarea: in a label padded 4; starts at one line, 15 / 24 (`body-xl`), grows up to eight lines, `fg-subtle` placeholder.

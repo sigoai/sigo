@@ -16,7 +16,9 @@ import { useEffect, useEffectEvent, useState } from "react";
 
 import type { OpenRoutine } from "../routines/routine-detail.tsx";
 import { useBotRoutines, useRoutineConversations } from "../routines/routines-api.ts";
+import { useForgetDeletedBotDrafts } from "./bot-draft-storage.ts";
 import { newOperationId, type useBotConversation } from "./bots-api.ts";
+import { useBotConversationActions } from "./use-bot-conversation-actions.ts";
 
 /** The conversation that the address of the page names, and the way to another one. */
 export interface BotConversationAddress {
@@ -104,10 +106,24 @@ export function useBotPageConversation(
     ? openBotConversation(requested, { mainId, list: conversationList, held })
     : undefined;
   const [newId, setNewId] = useState(newConversationId);
+  const changes = useBotConversationActions(controller.target, botId, controller.conversation, {
+    online,
+    list: conversationList,
+    working,
+  });
+  // What was typed in a conversation goes with it, also when another device deleted it.
+  useForgetDeletedBotDrafts(
+    environmentId,
+    botId,
+    online && conversationList.length
+      ? [...conversationList.map(({ id }) => id), requested]
+      : undefined,
+  );
   /** The conversation that the address named and the Bot does not have. */
   const [gone, setGone] = useState<string>();
   const missing = open?.kind === "gone" ? open.id : undefined;
-  if (missing !== undefined && missing !== gone) setGone(missing);
+  // The owner who deleted the conversation here needs no word that it is gone.
+  if (missing !== undefined && missing !== gone && missing !== changes.deleted) setGone(missing);
   const go = useEffectEvent(address.go);
   useEffect(() => {
     if (missing !== undefined) go(undefined, "replace");
@@ -176,6 +192,10 @@ export function useBotPageConversation(
     owner,
     /** The cards of the Side conversation that is open. */
     sideCards: side ? cardsOf(side.id) : [],
+    /** What the owner can do with a Side conversation now; nothing while the computer is away. */
+    changes: changes.actions,
+    /** The open conversation is archived, and the next message in it brings it back. */
+    archived: side?.summary !== undefined && side.summary.archivedAt !== null,
     /** Which draft the message field holds: none names the one of the Main conversation. */
     draftOf: side?.id ?? (open?.kind === "new" ? NEW_BOT_CONVERSATION : undefined),
     list: botConversationListView(list, {

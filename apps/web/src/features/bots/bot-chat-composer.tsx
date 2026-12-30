@@ -25,6 +25,8 @@ export interface BotChatComposerProps extends Omit<
   readonly stopping: boolean;
   readonly draft: string;
   readonly onDraftChange: (value: string) => void;
+  /** The conversation is archived, and the next message in it brings it back to the list. */
+  readonly archived?: boolean;
   /** The result whose `Request changes…` was pressed: the next words are for it. */
   readonly changesTo: LocalTaskCard | undefined;
   readonly onChangesTo: (card: LocalTaskCard | undefined) => void;
@@ -47,6 +49,7 @@ export function BotChatComposer({
   stopping,
   draft,
   onDraftChange,
+  archived = false,
   changesTo,
   onChangesTo,
   onSend,
@@ -108,6 +111,8 @@ export function BotChatComposer({
             onClear: () => onChangesTo(undefined),
           }
         }
+        // There is no button that brings it back first (decision 0238).
+        note={archived ? "Archived. Your next message brings it back." : undefined}
         ticked={ticked}
         actions={<BotSkillActions skills={skills} draft={draft} onDraftChange={onDraftChange} />}
         // What was written stays while it cannot be sent.

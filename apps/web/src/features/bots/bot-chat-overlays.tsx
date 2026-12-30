@@ -5,6 +5,8 @@ import { useState } from "react";
 
 import { toast } from "../../ui/index.ts";
 import { AddProviderDialog } from "./add-provider/index.ts";
+import { BotConversationDeleteDialog } from "./bot-conversation-delete-dialog.tsx";
+import type { BotConversationActions } from "./bot-conversation-menu.tsx";
 import { BotFreshStartDialog } from "./bot-fresh-start.tsx";
 import { BotHomePanel, type BotHomePanelProps } from "./bot-home-panel.tsx";
 import { BotMigrationDialog } from "./bot-migration-dialog.tsx";
@@ -47,6 +49,8 @@ interface BotChatDialogsProps {
   readonly canReadLive: boolean;
   readonly replaceCredentialId: string | null;
   readonly migrationDirection: "to_cloud" | "to_local" | null;
+  /** What the owner does with a Side conversation; the question before a delete is asked here. */
+  readonly changes: BotConversationActions | undefined;
   readonly onReplaceCredentialClose: () => void;
   readonly onMigrationOpenChange: (open: boolean) => void;
 }
@@ -57,6 +61,7 @@ export function BotChatDialogs({
   canReadLive,
   replaceCredentialId,
   migrationDirection,
+  changes,
   onReplaceCredentialClose,
   onMigrationOpenChange,
 }: BotChatDialogsProps) {
@@ -93,6 +98,8 @@ export function BotChatDialogs({
           initialCredentialId={replaceListedProviderId ? replaceTarget?.id : undefined}
         />
       )}
+
+      <BotConversationDeleteDialog botName={bot.name} changes={changes} />
 
       <BotMigrationDialog
         open={migrationDirection !== null}
