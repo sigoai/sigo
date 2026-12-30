@@ -19348,6 +19348,364 @@
           "reason": "Native menus use the platform picker for accessibility and selection."
         }
       ]
+    },
+    {
+      "board": "DeskLarkSetup",
+      "state": {
+        "platform": "desktop",
+        "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|connected|replace|rejected|saved|selfHosted"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkSetup",
+      "state": {
+        "platform": "web",
+        "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|connected|replace|rejected|saved|selfHosted"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskSignInMethods",
+      "state": {
+        "platform": "desktop",
+        "state": "list|suggest|last|add|browser|added|remove|impact|removed|conflict|failed|offline|changed"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskSignInMethods",
+      "state": {
+        "platform": "web",
+        "state": "list|suggest|last|add|browser|added|remove|impact|removed|conflict|failed|offline|changed"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "WebLarkLogin",
+      "state": {
+        "state": "login|link|cancelled|address|remembered|checking|unknown|unavailable|limited|offline|mismatch|failed|expired|choice|suggest|existing|conflict|desktop|approve|cli"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "WebLarkNarrow",
+      "state": {
+        "state": "login|link|cancelled|address|remembered|checking|unknown|unavailable|limited|offline|mismatch|failed|expired|choice|suggest|existing|conflict|desktop|approve|cli"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSLarkLogin",
+      "state": {
+        "platform": "ios",
+        "state": "welcome|link|cancelled|address|remembered|unknown|unavailable|checking|offline|browser|failed|mismatch|suggest"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSLarkLogin",
+      "state": {
+        "platform": "android",
+        "state": "welcome|link|cancelled|address|remembered|unknown|unavailable|checking|offline|browser|failed|mismatch|suggest"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSSignInMethods",
+      "state": {
+        "platform": "ios",
+        "state": "list|suggest|last|add|browser|added|remove|impact|removed|conflict|failed|offline|changed"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSSignInMethods",
+      "state": {
+        "platform": "android",
+        "state": "list|suggest|last|add|browser|added|remove|impact|removed|conflict|failed|offline|changed"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkAccess",
+      "state": {
+        "platform": "desktop",
+        "state": "reminder|deadline|paused|checking|slow|cancelled|failed|offline|restored"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkAccess",
+      "state": {
+        "platform": "desktop",
+        "state": "invitation|link|guest|ask|verified|requesting|requested|requestFailed|automatic|joining|joined|expired|wrongCompany"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkAccess",
+      "state": {
+        "platform": "desktop",
+        "state": "removalNotice|removed"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkAccess",
+      "state": {
+        "platform": "web",
+        "state": "reminder|deadline|paused|checking|slow|cancelled|failed|offline|restored"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkAccess",
+      "state": {
+        "platform": "web",
+        "state": "invitation|link|guest|ask|verified|requesting|requested|requestFailed|automatic|joining|joined|expired|wrongCompany"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkAccess",
+      "state": {
+        "platform": "web",
+        "state": "removalNotice|removed"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSLarkAccess",
+      "state": {
+        "platform": "ios",
+        "state": "reminder|deadline|paused|checking|slow|cancelled|failed|offline|restored"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSLarkAccess",
+      "state": {
+        "platform": "ios",
+        "state": "invitation|link|guest|ask|verified|requesting|requested|requestFailed|automatic|joining|joined|expired|wrongCompany"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSLarkAccess",
+      "state": {
+        "platform": "ios",
+        "state": "removalNotice|removed"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSLarkAccess",
+      "state": {
+        "platform": "android",
+        "state": "reminder|deadline|paused|checking|slow|cancelled|failed|offline|restored"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSLarkAccess",
+      "state": {
+        "platform": "android",
+        "state": "invitation|link|guest|ask|verified|requesting|requested|requestFailed|automatic|joining|joined|expired|wrongCompany"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSLarkAccess",
+      "state": {
+        "platform": "android",
+        "state": "removalNotice|removed"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkVerification",
+      "state": {
+        "platform": "desktop",
+        "state": "review|allVerified|many|enabling|enabled|offline|stale|failed"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkVerification",
+      "state": {
+        "platform": "desktop",
+        "state": "automatic|automaticOn"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkVerification",
+      "state": {
+        "platform": "desktop",
+        "state": "off|replaced|scheduled|removed"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkVerification",
+      "state": {
+        "platform": "web",
+        "state": "review|allVerified|many|enabling|enabled|offline|stale|failed"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkVerification",
+      "state": {
+        "platform": "web",
+        "state": "automatic|automaticOn"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkVerification",
+      "state": {
+        "platform": "web",
+        "state": "off|replaced|scheduled|removed"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkMembers",
+      "state": {
+        "platform": "desktop",
+        "state": "owner|member|paused|actions|reassign|assigned|remove|removed|restored|promote|transfer|approved"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkMembers",
+      "state": {
+        "platform": "web",
+        "state": "owner|member|paused|actions|reassign|assigned|remove|removed|restored|promote|transfer|approved"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkChanges",
+      "state": {
+        "platform": "desktop",
+        "state": "turnOff|turnedOff"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkChanges",
+      "state": {
+        "platform": "desktop",
+        "state": "replace|testing|wrongCompany|replaceFailed|confirm|replaced"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkChanges",
+      "state": {
+        "platform": "desktop",
+        "state": "remove|noneAtRisk|scheduled|removed|failed"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkChanges",
+      "state": {
+        "platform": "web",
+        "state": "turnOff|turnedOff"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkChanges",
+      "state": {
+        "platform": "web",
+        "state": "replace|testing|wrongCompany|replaceFailed|confirm|replaced"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkChanges",
+      "state": {
+        "platform": "web",
+        "state": "remove|noneAtRisk|scheduled|removed|failed"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     }
   ]
 }

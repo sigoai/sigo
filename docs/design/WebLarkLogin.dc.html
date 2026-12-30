@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Web · Sign in with Lark</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+/* A page on the Web is the Desktop's: one raised card on the ground with a 44px title row (rules M1, M2) */
+.page{position:relative;width:100%;min-height:100vh;box-sizing:border-box;display:flex;padding:8px;background:var(--surface-ground);color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
+.card{flex:1;min-width:0;display:flex;flex-direction:column;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:0 0 0 .5px var(--line)}
+.top{height:44px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px 0 14px;font-size:14px;font-weight:600}
+.page h1{margin:0;font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.01em}
+
+/* One question on the whole page. Its buttons are 40px: this page is opened on phones too */
+.one{flex:1;box-sizing:border-box;width:100%;max-width:392px;margin:0 auto;display:flex;flex-direction:column;justify-content:center;padding:24px 16px 96px;text-align:center}
+.one h1,.one p{text-wrap:balance}
+.one p{margin:6px 0 0;font-size:14px;line-height:21px;color:var(--fg-muted)}
+.stack{display:flex;flex-direction:column;gap:8px;margin-top:28px}
+.stack .btn{position:relative;height:40px;gap:10px;font-size:14px}
+.end{flex:none;display:flex;justify-content:center;padding:0 0 16px}
+
+.btn{height:32px;flex:none;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font:inherit;line-height:18px;font-weight:500;text-decoration:none;white-space:nowrap}
+.btn.primary{background:var(--fill-primary);color:var(--fg-on-primary)}
+.btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.btn.plain{background:transparent;color:var(--fg-muted)}
+.btn.plain:hover{background:var(--fill-hover);color:var(--fg)}
+.btn.icon{width:28px;height:28px;padding:0;background:transparent;color:var(--fg-subtle)}
+.btn.icon:hover{background:var(--fill-hover)}
+.btn .key{font-size:12px;font-weight:400;opacity:.6}
+.actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:24px}
+@keyframes turn{to{transform:rotate(360deg)}}
+.spin{flex:none;animation:turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+
+.last{position:absolute;right:16px;font-size:12px;font-weight:400;opacity:.6}
+.who{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:24px;text-align:left}
+.face{width:36px;height:36px;display:grid;place-items:center;border-radius:var(--radius-capsule);background:var(--fill-strong);font-size:14px;font-weight:600}
+.who b{display:block;font-weight:600}
+.who span span{color:var(--fg-muted)}
+.one .problem{margin-top:24px;font-size:13px;line-height:20px;color:var(--danger)}
+.problem + .stack{margin-top:12px}
+.one .address{text-align:left;display:flex;flex-direction:column;gap:6px;margin-top:24px}
+.address label{color:var(--fg-muted);font-size:12px;line-height:16px;font-weight:500}
+.address input{height:36px;box-sizing:border-box;border:0;border-radius:var(--radius-row);padding:0 12px;background:var(--fill-faint);color:var(--fg);font:inherit;box-shadow:inset 0 0 0 2px var(--line-focus)}
+.one .address .problem{margin:0}
+.one .stack button[aria-disabled=true]{background:var(--fill-regular);color:var(--fg-disabled)}
+.one .stack .btn{white-space:normal}
+@media(max-width:420px){.one{padding:20px 12px 40px}.stack .btn{min-height:48px;height:auto}.one .address input{font-size:16px}}
+</style>
+</helmet>
+<!-- The browser handles the same choice for Web, Desktop, Mobile and CLI. The initiating client gets the result through its usual handoff.
+     A link supplies Payments. Otherwise the last address on this server is prefilled. Cancellation goes back to the same entry, with the address intact.
+     Only Create account creates one. Existing accounts link after a fresh sign-in. A conflict never merges accounts. -->
+<div class="{{themeClass}} page"><main class="card">
+  <header class="top"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.05 5.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M9.65 5.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M12.25 5.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M14.85 5.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M5.75 7.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M8.35 7.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M13.55 7.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M16.15 7.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M7.05 9.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M8.35 12 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M10.95 12 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M13.55 12 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M14.85 14.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M5.75 16.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M8.35 16.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M13.55 16.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M16.15 16.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M7.05 18.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M9.65 18.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M12.25 18.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M14.85 18.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M21.75 12 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M21.24 15.24 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M19.74 18.17 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M17.42 20.49 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M14.49 21.99 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M11.25 22.5 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M8.01 21.99 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M5.08 20.49 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M2.76 18.17 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M1.26 15.24 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M0.75 12 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M1.26 8.76 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M2.76 5.83 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M5.08 3.51 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M8.01 2.01 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M11.25 1.5 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M14.49 2.01 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M17.42 3.51 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M19.74 5.83 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M21.24 8.76 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z"></path></svg>Sigo</header>
+
+  <div class="one">
+    <h1>{{title}}</h1>
+    <p>{{body}}</p>
+    <sc-if value="{{address}}" hint-placeholder-val="{{ false }}">
+      <div class="address">
+        <label for="workspace">Workspace address</label>
+        <input id="workspace" value="{{value}}" aria-invalid="{{invalid}}" aria-describedby="{{description}}">
+        <sc-if value="{{fieldError}}" hint-placeholder-val="{{ false }}"><p class="problem" id="address-error" role="alert">{{fieldError}}</p></sc-if>
+      </div>
+    </sc-if>
+    <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p class="problem" role="alert">{{problem}}</p></sc-if>
+    <div class="stack">
+      <sc-if value="{{primary}}" hint-placeholder-val="{{ true }}"><button type="button" class="btn primary" aria-disabled="{{disabled}}">{{primary}}</button></sc-if>
+      <sc-if value="{{providers}}" hint-placeholder-val="{{ false }}">
+
+        <button type="button" class="btn {{github}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"></path></svg>Continue with GitHub</button>
+        <button type="button" class="btn">Continue with Google</button>
+
+      </sc-if>
+      <sc-if value="{{other}}" hint-placeholder-val="{{ false }}"><button type="button" class="btn">{{other}}</button></sc-if>
+      <sc-if value="{{back}}" hint-placeholder-val="{{ false }}"><button type="button" class="btn plain">{{back}}</button></sc-if>
+    </div>
+  </div>
+  <sc-if value="{{server}}" hint-placeholder-val="{{ false }}"><footer class="end"><button type="button" class="btn plain">Use your own server</button></footer></sc-if>
+</main></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"state":{"editor":"enum","options":["login","link","cancelled","address","remembered","checking","unknown","unavailable","limited","offline","mismatch","failed","expired","choice","suggest","existing","conflict","desktop","approve","cli"],"default":"login"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const state = this.props.state ?? 'login';
+    const is = (...names) => names.includes(state);
+
+    const lark = 'Continue with Lark';
+    const enter = { title: 'Sign in with Lark', body: 'Ask your Workspace Owner for the address.', primary: lark, back: 'Back' };
+    const link = { title: 'Join Payments?', body: 'Leen invited you to join as a Member. Sign in to continue.', primary: lark, back: 'Other ways to sign in' };
+    const page = {
+      login: { title: 'Sign in to Sigo', body: 'See your computers and Bots from any browser.', other: lark },
+      link,
+      cancelled: { ...link, problem: 'You cancelled sign-in. Try again or choose another way.' },
+      address: enter,
+      remembered: { ...enter, body: 'You last signed in to Payments. Use the same address or enter another.' },
+      checking: { ...enter, primary: 'Checking address…' },
+      unknown: { ...enter, fieldError: 'No Workspace has this address. Check the spelling or ask the Owner.' },
+      unavailable: { ...enter, fieldError: 'This Workspace has no Lark sign-in. Ask the Owner to set it up or use another method.' },
+      limited: { ...enter, fieldError: 'Too many attempts. Wait a minute and try again.' },
+      offline: { ...enter, fieldError: 'You are offline. Reconnect and try again.' },
+      mismatch: { title: 'Payments is for Acme', body: 'Use your Acme account in Lark to join this Workspace.', primary: 'Use another account', back: 'Back' },
+      failed: { ...link, problem: 'Lark could not sign you in. Ask the Owner to check the app, then try again.' },
+      expired: { ...link, problem: 'Your sign-in expired. Start again with Lark.' },
+      choice: { title: 'New to Sigo?', body: 'You signed in with Acme on Lark. If you already use Sigo, link Lark to keep your Bots and computers.', primary: 'I already use Sigo', other: 'Create account', back: 'Cancel' },
+      suggest: { title: 'Add another way to sign in', body: 'Keep access to your account if you leave Acme or lose your Lark account.', primary: 'Add method', back: 'Later' },
+      existing: { title: 'Link Lark to your account', body: 'Sign in the way you usually do. You can then use Lark to sign in to the same account.', back: 'Cancel' },
+      conflict: { title: 'Lark is already linked', body: 'This Lark account belongs to acme-zio. Switch to acme-zio to continue to Payments.', primary: 'Switch account', back: 'Cancel' },
+      desktop: { title: 'Sign in on MacBook Pro', body: 'Sigo on that computer asked for this. If that was not you, close this page.', other: lark },
+      approve: { title: 'Sign in on MacBook Pro?', body: 'Sign in as acme-zio with Lark. If you did not ask for this, close this page.', primary: 'Sign in MacBook Pro', back: 'Use another account' },
+      cli: { title: 'Sign in to Sigo CLI', body: 'Continue in your browser to approve sign-in on MacBook Pro.', other: lark }
+    }[state];
+    const address = is('address', 'remembered', 'checking', 'unknown', 'unavailable', 'limited', 'offline');
+    return {
+      primary: '', back: '', other: '', fieldError: '', problem: '',
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', ...page,
+      github: is('login', 'desktop', 'cli') ? 'primary' : '',
+      providers: is('login', 'existing', 'desktop', 'cli'), server: is('login'), address,
+      value: is('address') ? '' : is('unknown') ? 'acm' : 'acme',
+      disabled: String(is('address', 'checking', 'limited', 'offline')), invalid: String(!!page.fieldError),
+      description: page.fieldError ? 'address-error' : ''
+    };
+  }
+}
+</script>
+</body>
+</html>

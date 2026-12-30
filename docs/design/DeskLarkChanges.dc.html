@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Change a Workspace Lark app</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./sigo-desk.css">
+
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.change{position:relative;max-width:1440px;height:900px;overflow:hidden;color:var(--fg);font:13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
+.change *{box-sizing:border-box}
+.change .card{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:760px;height:560px;display:grid;place-items:center;border-radius:var(--radius-card);overflow:hidden}
+.change .veil{position:absolute;inset:0;background:var(--fill-scrim)}
+.change .question{position:relative;width:400px;padding:24px;background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);border-radius:var(--radius-panel)}
+.change h2{font-size:17px;line-height:24px;font-weight:600;margin:0}
+.change p{margin:6px 0 0;color:var(--fg-muted)}
+.change .fact{margin-top:14px;color:var(--fg)}
+.change .error{margin-top:16px;color:var(--danger)}
+.change .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:24px}
+.change button{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:var(--radius-capsule);height:32px;padding:0 14px;background:transparent;color:var(--fg-muted);font:inherit;font-weight:500}
+.change button:focus-visible{outline:2px solid var(--line-focus)}
+.change .primary{background:var(--fill-primary);color:var(--fg-on-primary)}
+.change .danger{background:var(--danger);color:var(--fg-on-danger)}
+.change kbd{font:inherit;font-size:12px;font-weight:400;opacity:.6}
+.change .fields{display:grid;gap:14px;margin-top:16px}
+.change label{font-size:12px;line-height:16px;font-weight:500;color:var(--fg-muted)}
+.change input{display:block;width:100%;height:36px;margin-top:6px;padding:0 12px;font:13px/20px var(--font-sans);color:var(--fg);background:var(--fill-faint);border:1px solid var(--line-well);border-radius:var(--radius-row)}
+.change input:focus-visible{outline:2px solid var(--line-focus)}
+.change .result{position:absolute;left:50%;transform:translateX(-50%);top:615px;display:flex;align-items:center;gap:12px;max-width:540px;padding:14px 16px;background:var(--surface-popover);color:var(--fg-on-popover);box-shadow:var(--elevation-overlay);border-radius:var(--radius-panel)}
+.change .result p{font-size:12px;line-height:16px;margin-top:2px}
+.change .result button{padding:0 4px;white-space:nowrap;color:var(--fg-on-popover);text-decoration:underline;text-underline-offset:3px}
+</style>
+</helmet>
+<!-- The original app keeps working through the test. A replacement creates a fresh deadline for Members.
+     A scheduled removal leaves sign-in available for seven days. Only the removal ends Lark sign-in. -->
+<div class="change {{themeClass}}">
+  <div><dc-import name="DeskLarkVerification" theme="{{theme}}" platform="{{platform}}" state="{{behind}}" hint-size="1440px,900px"></dc-import></div>
+  <sc-if value="{{dialog}}" hint-placeholder-val="{{ true }}">
+    <div class="card">
+      <div class="veil" aria-hidden="true"></div>
+      <section class="question" role="dialog" aria-modal="true" aria-labelledby="change-title">
+        <h2 id="change-title">{{title}}</h2>
+        <p>{{body}}</p>
+        <sc-if value="{{fact}}" hint-placeholder-val="{{ true }}"><p class="fact">{{fact}}</p></sc-if>
+        <sc-if value="{{fields}}" hint-placeholder-val="{{ false }}">
+          <div class="fields">
+            <label>App ID<input value="cli_sample"></label>
+            <label>App Secret<input type="password" value="••••••••"></label>
+          </div>
+        </sc-if>
+        <sc-if value="{{error}}" hint-placeholder-val="{{ false }}"><p role="alert" class="error">{{error}}</p></sc-if>
+        <div class="actions">
+          <button type="button">Cancel</button>
+          <button type="button" class="{{button}}" aria-keyshortcuts="Meta+Enter">{{action}}<kbd aria-hidden="true">⌘⏎</kbd></button>
+        </div>
+      </section>
+    </div>
+  </sc-if>
+  <sc-if value="{{result}}" hint-placeholder-val="{{ false }}">
+    <aside role="status" class="result">
+      <div><strong>{{title}}</strong><p>{{body}}</p></div>
+      <sc-if value="{{action}}" hint-placeholder-val="{{ false }}"><button type="button">{{action}}</button></sc-if>
+    </aside>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["turnOff","turnedOff","replace","testing","wrongCompany","replaceFailed","confirm","replaced","remove","noneAtRisk","scheduled","removed","failed"],"default":"turnOff"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const platform = this.props.platform ?? 'desktop';
+    const state = this.props.state ?? 'turnOff';
+    const is = (...values) => values.includes(state);
+    const result = is('turnedOff', 'replaced', 'scheduled', 'removed');
+    const replace = {
+      title: 'Replace Lark app',
+      body: 'The current app keeps working until you sign in with the new one and confirm Acme.',
+      action: 'Continue with Lark',
+      fields: true
+    };
+    const removal = {
+      title: 'Remove Lark app from Payments?',
+      body: 'In 7 days, Lark sign-in and verification end. Members can keep using Payments.',
+      fact: '2 people have no other way to sign in. Sigo will ask them to add one before Dec 30, 9:41 AM.',
+      action: 'Remove Lark app'
+    };
+    const screen = {
+      turnOff: {
+        title: 'Turn off verification?',
+        body: 'Members can use Payments without verifying. Paused Members regain access now. Lark sign-in stays available.',
+        action: 'Turn off verification'
+      },
+      turnedOff: { title: 'Verification is off', body: 'Members can use Payments and still sign in with Lark.' },
+      replace,
+      testing: { title: 'Check the new app in Lark', body: 'Finish signing in in your browser. The current app still works.', action: 'Open Lark again' },
+      wrongCompany: { ...replace, error: 'This app belongs to another company. Use an Acme app and try again.' },
+      replaceFailed: { ...replace, error: 'Lark could not confirm the app. Check its App ID and App Secret, then try again.' },
+      confirm: {
+        title: 'Replace the Acme app?',
+        body: 'Lark confirmed Acme. The new app will handle sign-in now.',
+        fact: 'Members have 7 days to verify again, until Dec 30, 9:41 AM.',
+        action: 'Replace Lark app'
+      },
+      replaced: { title: 'The new Lark app is active', body: 'Members have 7 days to verify again, until Dec 30, 9:41 AM.', action: 'View Members' },
+      remove: removal,
+      noneAtRisk: { ...removal, fact: '0 people rely on Lark alone. Everyone has another way to sign in.' },
+      scheduled: { title: 'Lark sign-in ends on Dec 30, 9:41 AM', body: 'Sigo notified the 2 people who need another way to sign in.' },
+      removed: { title: 'Lark app removed', body: 'Lark sign-in and verification have ended for Payments.' },
+      failed: { ...removal, error: 'The app is still connected. Try removing it again.' }
+    }[state];
+    return {
+      theme, platform, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      behind: is('turnedOff') ? 'off' : result ? state : 'enabled',
+      dialog: !result, result, button: is('remove', 'noneAtRisk', 'failed') ? 'danger' : 'primary',
+      fields: false, error: '', fact: '', action: '', ...screen
+    };
+  }
+}
+</script>
+</body>
+</html>

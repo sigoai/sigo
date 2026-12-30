@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iOS · Lark verification and Workspace access</title>
+<script src="./support.js"></script>
+
+<link rel="stylesheet" href="./sigo-ios.css">
+<link rel="stylesheet" href="./sigo-android.css">
+</head>
+<body>
+<x-dc>
+<dc-import name="DeskLarkAccess" theme="{{theme}}" platform="{{platform}}" state="{{state}}" hint-size="390px,844px"></dc-import>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["reminder","deadline","paused","checking","slow","cancelled","failed","offline","restored","invitation","link","guest","ask","verified","requesting","requested","requestFailed","automatic","joining","joined","expired","wrongCompany","removalNotice","removed"],"default":"reminder"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      theme: this.props.theme ?? 'dark',
+      platform: this.props.platform ?? 'ios',
+      state: this.props.state ?? 'reminder'
+    };
+  }
+}
+</script>
+</body>
+</html>

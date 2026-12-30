@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Sign-in methods</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+/* Settings kit (decision 0167), the same in every Settings board. macOS: its own 760 by 560 window over the workbench. Web: the same thing as a dialog.
+   Boards draw the window as tall as the page, so everything shows. Rows sit on one surface, without boxes: a hairline between two rows of a group, space between groups, one line beside the pages (rule D9) */
+.set-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-canvas);-webkit-font-smoothing:antialiased}
+.set-behind{position:absolute;top:54px;left:113px;width:1380px;height:900px;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);overflow:hidden;isolation:isolate;pointer-events:none;transform:scale(.88);transform-origin:top left;border-radius:var(--radius-card);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.web .set-behind{inset:0;width:100%;transform:none;border-radius:0;box-shadow:none}
+/* On Web, Settings is a dialog, and what is behind it is dimmed. On macOS it is a window of its own, and the main window stays sharp (decision 0210) */
+.web .set-veil{position:absolute;inset:0;z-index:9;background:color-mix(in oklch,transparent,var(--fill-scrim) 40%)}
+.set-scrim{position:absolute;inset:0;background:var(--fill-scrim)}
+.set-window{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:760px;min-height:560px;display:flex;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.set-kit{color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
+.set-kit *{box-sizing:border-box}
+.set-kit button,.set-kit a{margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;text-decoration:none}
+.set-kit h1,.set-kit h2,.set-kit p,.set-kit ul{margin:0;padding:0;list-style:none}
+.set-kit svg{flex:none}
+.set-side{width:172px;flex:none;display:flex;flex-direction:column;padding:0 10px 14px;box-shadow:inset -1px 0 0 var(--line)}
+.set-corner{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding-left:8px;color:var(--fg-subtle)}
+.set-kit .set-corner button{width:12px;height:12px;border-radius:var(--radius-capsule);background:var(--line-control)}
+.set-kit .set-corner button:first-child{background:var(--danger)}
+.set-fill{flex:1;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr)}
+.set-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.set-head{height:52px;flex:none;display:flex;align-items:center;gap:6px;padding:0 40px 0 36px}
+.set-head h1{flex:1;font-size:17px;line-height:22px;font-weight:600}
+.set-kit .set-back{width:28px;height:28px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-capsule);color:var(--fg-muted)}
+.set-kit .set-back:hover{background:var(--fill-hover)}
+.set-page{flex:1;display:flex;flex-direction:column;gap:26px;padding:10px 40px 32px 36px}
+.set-group{display:flex;flex-direction:column}
+.set-kit .set-label{margin:0 0 2px;display:flex;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
+.set-label span{margin-left:auto}
+.set-kit .set-row{width:100%;min-height:40px;display:flex;align-items:center;gap:14px}
+.set-kit .set-row.two{min-height:52px}
+.set-kit .set-row + .set-row{box-shadow:inset 0 1px 0 var(--line)}
+.set-kit .set-row.go:hover,.set-kit .set-row.go:hover + .set-row{box-shadow:none}
+.set-text{flex:1;min-width:0}
+.set-sub{display:block;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-value,.set-chev{flex:none;color:var(--fg-subtle)}
+.set-chev{display:flex}
+.set-kit .bad{color:var(--danger)}
+/* Every button is a capsule (rule M5): 28px in a row, 32px in a dialog. A quiet one shows its shape under the pointer and hangs over the edge, so its words stay on the line of the values */
+.set-kit .set-btn{height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-right:-10px;padding:0 10px;border-radius:var(--radius-capsule);color:var(--fg-muted);white-space:nowrap}
+.set-kit .set-btn:hover,.set-kit .set-row.go:hover{background:var(--fill-hover)}
+.set-kit .set-btn.fix{margin:0;padding:0 12px;font-weight:500;background:var(--fill-regular);color:var(--fg)}
+.set-kit .set-btn.main,.set-kit .set-btn.danger,.set-kit .set-btn.soft{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.soft{background:var(--fill-regular);color:var(--fg)}
+.set-kit .set-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.set-kit .set-btn[aria-disabled=true]{background:var(--fill-regular);color:var(--fg-disabled)}
+.set-kbd{font-size:12px;font-weight:400;opacity:.6}
+@keyframes set-turn{to{transform:rotate(360deg)}}
+.set-spin{animation:set-turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.set-spin{animation:none}}
+.set-kit .set-more{width:28px;margin-right:-6px;padding:0;color:var(--fg-subtle)}
+.set-kit .set-sw{position:relative;width:32px;height:18px;flex:none;border-radius:var(--radius-capsule);background:var(--fill-switch-off)}
+.set-sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)}
+.set-kit .set-sw[aria-checked=true]{background:var(--fill-switch-on)}
+.set-sw[aria-checked=true]::after{left:16px}
+/* What needs you comes first on the page: one bold sentence, what it means, and the buttons. No tint and no icon (rules M7, D9) */
+.set-note{display:flex;align-items:center;gap:8px;padding-bottom:2px}
+.set-note .set-text{padding-right:12px;font-weight:600}
+.set-note .set-sub{margin-top:2px;font-weight:400;color:var(--fg-muted)}
+.set-kit .set-note .set-btn{margin-right:0}
+.set-help{font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-field{display:flex;flex-direction:column;gap:6px}
+.set-kit .set-field .set-label{margin:0;font-weight:500;color:var(--fg-muted)}
+.set-input{height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well)}
+.set-input input{flex:1;min-width:0;padding:0;border:0;outline:0;background:none;color:var(--fg);font:inherit}
+.set-input input::placeholder{color:var(--fg-subtle)}
+.set-input.focus{box-shadow:inset 0 0 0 2px var(--line-focus)}
+.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+.set-kit .set-actions .set-btn{margin-right:0}
+.set-menu{position:absolute;z-index:3;min-width:180px;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
+.set-kit .set-menu button{width:100%;height:28px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--radius-row)}
+.set-kit .set-menu p{padding:4px 8px 6px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-at{position:relative;display:flex}
+/* The one dialog (rules D1 to D8), inside this window. It asks before something that cannot be undone. It covers this window only; the workbench stays usable */
+.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:400px;display:flex;flex-direction:column;gap:20px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);line-height:20px}
+.set-kit .set-dialog h2{font-size:17px;line-height:24px;font-weight:600}
+.set-kit .set-dialog h2 + p{margin-top:-16px}
+.set-dialog p{color:var(--fg-muted)}
+.set-kit .set-dialog .set-actions{margin-top:4px}
+.set-kit .set-dialog .set-actions .set-btn{height:32px;gap:8px;padding:0 14px}
+.set-mono{font-family:var(--font-mono);font-size:12px}
+.who{display:flex;align-items:center;gap:14px;padding:4px 0 2px}
+.who b{display:block;font-size:15px;line-height:20px;font-weight:600}
+.face{width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:var(--radius-capsule);background:var(--fill-strong);font-size:17px;font-weight:600}
+.set-actions.start{justify-content:flex-start;margin-left:58px}
+.set-actions.flush{margin-left:0}
+.set-kit .set-actions .lead{margin-left:-10px}
+.set-page>sc-if,.set-group>sc-if{display:contents}
+</style>
+</helmet>
+<!-- Open from Account. A method belongs to the person, even when it uses a company's app.
+     Linking requires a fresh sign-in with the chosen provider. Never match an address.
+     The confirmation lists every Workspace affected, and is repeated if the list changes. -->
+<div class="{{themeClass}} set-scene {{sceneKind}}">
+  <div class="set-behind" aria-hidden="true">
+    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="true" hint-size="100%,900px"></dc-import>
+    <div class="set-veil"></div>
+  </div>
+  <section class="set-window set-kit" role="dialog" aria-modal="{{modal}}" aria-label="Settings">
+    <aside class="set-side">
+      <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}"><div class="set-corner" role="group" aria-label="Window controls"><button type="button" aria-label="Close Settings"></button><button type="button" aria-label="Minimize" disabled></button><button type="button" aria-label="Zoom" disabled></button></div></sc-if>
+      <sc-if value="{{isWeb}}" hint-placeholder-val="{{ true }}"><div class="set-corner">Settings</div></sc-if>
+      <div class="set-fill"><dc-import name="DeskSettingsNav" theme="{{theme}}" page="account" platform="{{platform}}" signed-in="true" hint-size="100%,100%"></dc-import></div>
+    </aside>
+    <div class="set-main">
+      <header class="set-head">
+        <button type="button" class="set-back" aria-label="Back to Account"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"></path></svg></button>
+        <h1>Sign-in methods</h1>
+        <sc-if value="{{isWeb}}" hint-placeholder-val="{{ true }}"><button type="button" class="set-btn set-more" aria-label="Close Settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></sc-if>
+      </header>
+
+        <sc-if value="{{suggest}}" hint-placeholder-val="{{ false }}">
+          <div class="set-note"><span class="set-text">Add another way to sign in<span class="set-sub">Keep access to your account if you leave Acme or lose your Lark account.</span></span><button type="button" class="set-btn main">Add method…</button></div>
+        </sc-if>
+        <section class="set-group" aria-label="Your sign-in methods">
+          <sc-if value="{{lark}}" hint-placeholder-val="{{ true }}">
+            <div class="set-row two"><span class="set-text">Lark<span class="set-sub">Acme</span></span><button type="button" class="set-btn" aria-disabled="{{last}}">Remove…</button></div>
+          </sc-if>
+          <sc-if value="{{github}}" hint-placeholder-val="{{ true }}">
+            <div class="set-row two"><span class="set-text">GitHub<span class="set-sub">zio-314</span></span><button type="button" class="set-btn" aria-disabled="{{onlyGithub}}">Remove…</button></div>
+          </sc-if>
+          <sc-if value="{{only}}" hint-placeholder-val="{{ false }}"><p class="set-help">Add another method before you remove this one.</p></sc-if>
+        </section>
+        <sc-if value="{{offer}}" hint-placeholder-val="{{ true }}"><div class="set-actions start flush"><button type="button" class="set-btn main">Add method…</button></div></sc-if>
+        <sc-if value="{{notice}}" hint-placeholder-val="{{ false }}"><p role="status">{{notice}}</p></sc-if>
+        <sc-if value="{{error}}" hint-placeholder-val="{{ false }}"><p role="alert" class="bad">{{error}}</p></sc-if>
+      </main>
+    </div>
+    <sc-if value="{{dialog}}" hint-placeholder-val="{{ false }}">
+      <div class="set-scrim" aria-hidden="true"></div>
+      <section class="set-dialog" role="dialog" aria-modal="true" aria-labelledby="method-title">
+        <h2 id="method-title">{{title}}</h2>
+        <p>{{body}}</p>
+        <sc-if value="{{add}}" hint-placeholder-val="{{ true }}">
+          <div class="set-group">
+            <sc-for list="{{choices}}" as="choice" hint-placeholder-count="2">
+              <div class="set-row"><button type="button" class="set-btn soft" style="width:100%">Continue with {{choice}}</button></div>
+            </sc-for>
+          </div>
+        </sc-if>
+        <sc-if value="{{impact}}" hint-placeholder-val="{{ false }}">
+          <ul class="set-group" aria-label="Workspaces where access will pause">
+            <sc-for list="{{workspaces}}" as="name" hint-placeholder-count="2"><li class="set-row">{{name}}</li></sc-for>
+          </ul>
+        </sc-if>
+        <div class="set-actions">
+          <button type="button" class="set-btn">Cancel</button>
+          <sc-if value="{{action}}" hint-placeholder-val="{{ true }}"><button type="button" class="set-btn {{tone}}">{{action}}</button></sc-if>
+        </div>
+      </section>
+    </sc-if>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["list","suggest","last","add","browser","added","remove","impact","removed","conflict","failed","offline","changed"],"default":"list"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const state = this.props.state ?? 'list';
+    const is = (...names) => names.includes(state);
+
+    const platform = this.props.platform ?? 'desktop';
+    const isWeb = platform === 'web';
+    const frame = {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform,
+      isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : ''
+    };
+    const only = is('last', 'suggest', 'removed', 'changed', 'add', 'browser', 'conflict');
+    const lark = !is('removed', 'changed', 'add', 'browser', 'conflict');
+    const github = !is('last', 'suggest');
+    const add = is('add');
+    const impact = is('impact');
+    const dialog = add || impact || is('remove', 'browser', 'conflict');
+    const page = {
+      add: { title: 'Add a sign-in method', body: 'Sign in with the account you want to add.' },
+      browser: { title: 'Finish in your browser', body: 'Sign in with Lark, then return here.', action: 'Open browser again' },
+      remove: { title: 'Remove GitHub?', body: 'You can still sign in with Lark. Your Bots and computers stay with you.', action: 'Remove GitHub' },
+      impact: { title: 'Remove Lark?', body: 'You can still sign in with GitHub. Your access to these Workspaces pauses until you verify again.', action: 'Remove Lark' },
+      conflict: { title: 'Lark is already linked', body: 'This Lark account belongs to acme-zio. Switch to that account to use it.', action: 'Switch account' }
+    }[state] ?? {};
+    return {
+      ...frame, action: '', ...page, lark, github, only, last: String(only && lark), onlyGithub: String(only && github),
+      suggest: is('suggest'), offer: !is('suggest'), dialog, add, impact,
+      choices: ['Google', 'Lark'], workspaces: ['Payments', 'Design Crit'],
+      tone: is('remove', 'impact') ? 'danger' : 'main',
+      notice: { added: 'Lark added.', removed: 'Lark removed.', changed: 'Your methods changed on another device. Review the list before removing a method.' }[state] ?? '',
+      error: { failed: 'Google did not finish signing you in. Add the method again.', offline: 'You are offline. Reconnect and try again.' }[state] ?? ''
+    };
+  }
+}
+</script>
+</body>
+</html>
