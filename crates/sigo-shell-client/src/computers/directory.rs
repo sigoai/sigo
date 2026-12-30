@@ -20,15 +20,18 @@ impl ComputersManager {
     pub(super) async fn list_this_computer(&self) -> Option<EnvironmentId> {
         let account = self.inner.port.account();
         let env = self.inner.port.local_environment()?;
-        let catalog = env.get_catalog().await.ok();
-        let inbox = env.get_inbox().await.unwrap_or_default();
-        let id = catalog
-            .as_ref()
-            .map(|catalog| catalog.environment_id.clone())
-            .or_else(|| env.snapshot().environment_id)?;
-        if account != self.inner.port.account() {
-            return Some(id);
+        let (catalog, inbox) = tokio::join!(env.get_catalog(), env.get_inbox());
+        let id = env.snapshot().environment_id?;
+        if account != self.inner.port.account()
+            || !self
+                .inner
+                .port
+                .local_environment()
+                .is_some_and(|current| current.same_client(&env))
+        {
+            return None;
         }
+        let catalog = catalog.ok().filter(|catalog| catalog.environment_id == id);
         {
             let mut state = self.state();
             if state.listing == ComputerListing::Revoking {
@@ -52,7 +55,9 @@ impl ComputersManager {
             if catalog.is_some() {
                 entry.catalog = catalog;
             }
-            entry.inbox = inbox;
+            if let Ok(inbox) = inbox {
+                entry.inbox = inbox;
+            }
         }
         self.publish_snapshot();
         Some(id)
@@ -269,8 +274,7 @@ impl ComputersManager {
         client: &EnvironmentClient,
     ) {
         let generation = client.snapshot().generation;
-        let catalog_res = client.get_catalog().await;
-        let inbox_res = client.get_inbox().await;
+        let (catalog_res, inbox_res) = tokio::join!(client.get_catalog(), client.get_inbox());
         {
             let mut state = self.state();
             if let Some(entry) = state
