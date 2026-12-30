@@ -11,6 +11,7 @@ import {
   readinessAction,
   readinessTone,
   type ReadinessTone,
+  type ModelValueRow,
 } from "@sigo/model-access/headless";
 import { ChevronsUpDown, Plus } from "lucide-react";
 import type { ReactNode } from "react";
@@ -27,7 +28,6 @@ import {
   cn,
 } from "../../ui/index.ts";
 import { ProviderMarkTile } from "./add-provider/index.ts";
-import type { ModelValueRow } from "./bot-model-values.ts";
 import {
   BOT_SETTINGS_FIX_ACTION_CLASS,
   BOT_SETTINGS_ROW_CLASS,

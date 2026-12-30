@@ -13,6 +13,7 @@ vi.mock("react-native", async () => {
     createElement(name, props, props.children as never);
   return {
     Platform: { OS: "ios", Version: 18 },
+    useWindowDimensions: () => ({ fontScale: 1 }),
     View: host("View"),
     Text: host("Text"),
     Pressable: host("Pressable"),
@@ -42,6 +43,7 @@ vi.mock("../ui/index.ts", async () => {
     Callout: host("Callout"),
     Icon: host("Icon"),
     InitialTile: host("InitialTile"),
+    PersonMark: host("PersonMark"),
     Menu: (props: Record<string, unknown>) => createElement("Menu", props, props.children as never),
   };
 });
@@ -130,7 +132,11 @@ it("opens each waiting Task at its own comment, oldest first across Workspaces",
   show();
   const text = allText(root);
   expect(text).toContain("Bea in PAY-1");
-  expect(text).toContain("Check invoice");
+  // One line has no room for the title of the Task. It is still read out.
+  expect(text).not.toContain("Check invoice");
+  expect(
+    root.container.queryAll((node) => node.type === "Pressable")[0]?.props.accessibilityLabel,
+  ).toContain("Check invoice");
   expect(text).toContain("@You Please check");
   const buttons = root.container.queryAll((node) => node.type === "Pressable");
   for (const button of buttons) act(() => button.props.onPress());

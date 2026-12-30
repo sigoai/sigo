@@ -188,7 +188,7 @@ export function BotChatComposer({
         onStop={stops && !stopping ? onStop : undefined}
         waiting={stops && stopping ? "Stopping" : undefined}
         locked={waiting}
-        leading={top && <ChatFieldAttach label="Add a picture or file" onPress={pictures.add} />}
+        leading={top && <ChatFieldAttach files onAdd={pictures.add} />}
         beforeSend={
           voice.available ? <HoldToTalk voice={voice} disabled={away || waiting} /> : undefined
         }

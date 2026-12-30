@@ -3,7 +3,7 @@
 # Android · Terminals (AndroidInbox)
 
 - Source: [AndroidInbox.dc.html](../AndroidInbox.dc.html)
-- Source hash: `sha256:67445ec6b979c7c5`
+- Source hash: `sha256:945dfd3115b185dc`
 - Page title: Android · Terminals
 - Group: iPad / Android
 - Preview size: 412 × 915
@@ -16,14 +16,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long | "open" |
+| `state` | enum | open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / updating / updatingLong / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long | "open" |
 | `scroll` | enum | top / scrolled | "top" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long, scroll=top | android | partial | 1 |
+| state=open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / updating / updatingLong / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long, scroll=top | android | partial | 1 |
 | scroll=scrolled | android | partial | 0 |
 
 State screenshots (run `pnpm design:render AndroidInbox` into `docs/design/export/AndroidInbox/`, 2×, not committed):
@@ -54,6 +54,10 @@ State screenshots (run `pnpm design:render AndroidInbox` into `docs/design/expor
 | state=spaceOffline, scroll=top | light | `AndroidInbox/state-spaceOffline__scroll-top.light.png` |
 | state=noConnection, scroll=top | dark | `AndroidInbox/state-noConnection__scroll-top.dark.png` |
 | state=noConnection, scroll=top | light | `AndroidInbox/state-noConnection__scroll-top.light.png` |
+| state=updating, scroll=top | dark | `AndroidInbox/state-updating__scroll-top.dark.png` |
+| state=updating, scroll=top | light | `AndroidInbox/state-updating__scroll-top.light.png` |
+| state=updatingLong, scroll=top | dark | `AndroidInbox/state-updatingLong__scroll-top.dark.png` |
+| state=updatingLong, scroll=top | light | `AndroidInbox/state-updatingLong__scroll-top.light.png` |
 | state=loading, scroll=top | dark | `AndroidInbox/state-loading__scroll-top.dark.png` |
 | state=loading, scroll=top | light | `AndroidInbox/state-loading__scroll-top.light.png` |
 | state=waitingLong, scroll=top | dark | `AndroidInbox/state-waitingLong__scroll-top.dark.png` |

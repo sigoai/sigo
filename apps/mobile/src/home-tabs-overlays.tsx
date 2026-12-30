@@ -2,7 +2,7 @@
 import type { ComponentProps } from "react";
 
 import { AccountsSheet } from "./account/accounts-sheet.tsx";
-import { NewBotModal } from "./bots/new-bot-sheet.tsx";
+import { NewBotSheet, type NewBotProps } from "./bots/new-bot-sheet.tsx";
 import type { useAccountBots } from "./bots/use-account-bots.ts";
 import { ComposeSheet } from "./compose/compose-sheet.tsx";
 import type { SettingsPage } from "./settings/settings-page.ts";
@@ -14,9 +14,9 @@ type AccountBots = ReturnType<typeof useAccountBots>;
 export interface HomeOverlaysProps {
   readonly accountBots: AccountBots;
   readonly newBot: {
-    readonly open: boolean;
-    readonly computers: ComponentProps<typeof NewBotModal>["computers"];
-    readonly onClose: () => void;
+    readonly controller: ComponentProps<typeof NewBotSheet>["controller"];
+    readonly service: URL;
+    readonly computers: NewBotProps["computers"];
     readonly onSeePlans: () => void;
     readonly openBot: (ref: { environmentId: string; botId: string }) => void;
   };
@@ -37,24 +37,16 @@ export function HomeOverlays({
 }: HomeOverlaysProps) {
   return (
     <>
-      <NewBotModal
-        visible={newBot.open}
+      <NewBotSheet
+        controller={newBot.controller}
+        service={newBot.service}
         computers={newBot.computers}
         cloudUsage={accountBots.cloudUsage}
         existingCount={accountBots.entries.length}
-        onClose={newBot.onClose}
-        onUpgrade={
-          planPurchase &&
-          (() => {
-            newBot.onClose();
-            newBot.onSeePlans();
-          })
-        }
+        onUpgrade={planPurchase && newBot.onSeePlans}
         onProvisionCloud={() => accountBots.provisionCloudEnvironment()}
-        onCreate={async (environmentId, request) => {
-          const created = await accountBots.createBotOnEnvironment(environmentId, request);
-          newBot.openBot({ environmentId, botId: created.id });
-        }}
+        onCreate={async (...asked) => (await accountBots.createBotOnEnvironment(...asked)).id}
+        onCreated={(environmentId, botId) => newBot.openBot({ environmentId, botId })}
       />
       <ComposeSheet {...compose} />
       <AccountsSheet {...accounts} />

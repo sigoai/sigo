@@ -15,6 +15,7 @@ function requireAncestor(cwd, ancestor, descendant, message) {
 
 export function planRelease(cwd, sha, units, snapshot, options = {}) {
   const rebaselineFrom = options.rebaselineFrom ?? "";
+  const skipWorkspaceDrillsFor = options.skipWorkspaceDrillsFor ?? "";
   if (
     !shaPattern.test(sha) ||
     !Array.isArray(units) ||
@@ -37,6 +38,9 @@ export function planRelease(cwd, sha, units, snapshot, options = {}) {
     throw new Error("The rebaseline SHA must be a 40-character commit SHA");
   }
   const candidate = sha;
+  if (skipWorkspaceDrillsFor && skipWorkspaceDrillsFor !== candidate) {
+    throw new Error("The Workspace drill exception must match the full release candidate SHA");
+  }
   const baseline = snapshot;
   requireAncestor(cwd, candidate, "refs/remotes/origin/main", "The candidate is not on main");
   const active = new Set(shas ? units.map((unit) => shas[unit]) : []);
@@ -52,7 +56,7 @@ export function planRelease(cwd, sha, units, snapshot, options = {}) {
     );
   }
 
-  return { candidate, units, baseline };
+  return { candidate, units, baseline, ...(skipWorkspaceDrillsFor && { skipWorkspaceDrillsFor }) };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -60,6 +64,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const units = (process.env.RELEASE_UNITS ?? "").split(",").filter(Boolean);
   const plan = planRelease(process.cwd(), process.env.RELEASE_SHA, units, snapshot, {
     rebaselineFrom: process.env.RELEASE_REBASELINE_FROM ?? "",
+    skipWorkspaceDrillsFor: process.env.SKIP_WORKSPACE_DRILLS_FOR ?? "",
   });
   console.log(JSON.stringify(plan, null, 2));
   if (process.env.GITHUB_OUTPUT) {

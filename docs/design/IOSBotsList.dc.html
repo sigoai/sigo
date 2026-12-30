@@ -34,6 +34,7 @@ body{margin:0}
         <span style="flex: 1; min-width: 0">
           <span style="display: flex; align-items: center; gap: 8px"><span style="{{r.nameStyle}}">{{r.name}}</span>
             <sc-if value="{{r.time}}" hint-placeholder-val="{{ false }}"><span style="{{s.time}}">{{r.time}}</span></sc-if>
+            <sc-if value="{{r.busy}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M12 3a9 9 0 1 0 9 9"></path></svg></sc-if>
             <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 9.14px; height: 16px"><dc-import name="StateMark" theme="{{theme}}" platform="{{platform}}" size="16" state="working" hint-size="9px,16px"></dc-import></span></sc-if>
           </span>
           <span style="{{r.lineStyle}}">{{r.line}}</span>
@@ -62,17 +63,18 @@ body{margin:0}
     <sc-if value="{{canAdd}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="New Bot" style="{{s.barButton}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button></sc-if>
   </header>
 
+  <sc-if value="{{notice}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.notice}}">{{notice}}</p></sc-if>
   <div style="position: absolute; left: 0; right: 0; bottom: 0; z-index: 3">
     <sc-if value="{{tabs}}" hint-placeholder-val="{{ true }}"><dc-import name="PhoneTabs" theme="{{theme}}" platform="{{platform}}" tab="bots" terminals="{{terminals}}" bots="{{waiting}}" hint-size="100%,104px"></dc-import></sc-if>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["populated","empty","localOffline","quotaExhausted","noConnection","loading","long"],"default":"populated"},"w":{"editor":null},"h":{"editor":null},"top":{"editor":null},"open":{"editor":null},"tabs":{"editor":null},"plus":{"editor":null},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["populated","empty","localOffline","quotaExhausted","noConnection","loading","long","deleting","deleted"],"default":"populated"},"w":{"editor":null},"h":{"editor":null},"top":{"editor":null},"open":{"editor":null},"tabs":{"editor":null},"plus":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const platform = this.props.platform ?? 'ios';
-    // localOffline = the computer one Bot works on cannot be reached; quotaExhausted = no cloud time left today; noConnection = the phone itself has none; long = many Bots and long names
+    // localOffline = the computer one Bot works on cannot be reached; quotaExhausted = no cloud time left today; noConnection = the phone itself has none; long = many Bots and long names; deleting = Delete was confirmed in a Bot, which leads here at once, and its computer has not said yet that it is gone; deleted = it is, and the notice goes by itself after some seconds
     const state = this.props.state ?? 'populated';
     const ios = platform === 'ios';
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
@@ -84,14 +86,15 @@ class Component extends DCLogic {
     const one = 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
     const text = 'font-size: ' + (ios ? 15 : 14) + 'px; line-height: 20px;', strong = 'font-size: ' + body + 'px; line-height: 22px; font-weight: ' + med + ';';
     // Names are all alike: what is new is told by the dot, the time and the line, not by a weight
-    const row = (r) => ({ time: '', needs: false, runs: false, off: false, ...r, current: r.name === at ? 'page' : 'false', style: r.name === at ? ' width: calc(100% - 16px); margin: 0 8px; padding: 10px 12px; border-radius: 16px; background: var(--fill-selected);' : '',
-      label: [r.name, r.needs ? 'needs you' : r.runs ? 'working' : r.off ? 'offline' : '', r.line, r.time].filter(Boolean).join(', '),
+    const row = (r) => ({ time: '', needs: false, runs: false, off: false, busy: false, ...r, current: r.name === at ? 'page' : 'false', style: r.name === at ? ' width: calc(100% - 16px); margin: 0 8px; padding: 10px 12px; border-radius: 16px; background: var(--fill-selected);' : '',
+      label: [r.name, r.needs ? 'needs you' : r.runs ? 'working' : r.busy ? '' : r.off ? 'offline' : '', r.line, r.time].filter(Boolean).join(', '),
       nameStyle: 'flex: 1; ' + one + ' ' + strong + (r.off ? ' color: var(--fg-muted);' : ''),
       lineStyle: 'display: block; ' + one + ' ' + text + ' color: var(' + (r.needs ? '--fg' : '--fg-muted') + ');' });
     const still = state === 'noConnection', offline = state === 'localOffline', limit = state === 'quotaExhausted';
     const iris = limit ? { who: 'iris', name: 'Iris', line: 'Paused until tomorrow', off: true } : { who: 'iris', name: 'Iris', line: 'Add an index to the orders table?', needs: true, time: '9m' };
     const sentry = offline ? { who: 'sentry', name: 'Sentry on-call', line: 'Mac mini is offline · 2 errors wait', off: true } : { who: 'sentry', name: 'Sentry on-call', line: 'Tracing checkout error 8F21', runs: !still };
     const bots = [iris, sentry, { who: 'acceptance', name: 'PR acceptance', line: 'Nothing to do' }];
+    if (state === 'deleting') bots.push({ who: 'nova', name: 'Nova', line: 'Deleting…', off: true, busy: true });
     if (state === 'long') bots.push(
       { who: 'sentry', name: 'Nightly dependency updates for every package in the repository', line: 'Updated 14 packages, two wait for a new major version', time: '6h' },
       { who: 'acceptance', name: 'Release notes', line: 'The draft for 0.2.0 is ready to read', time: '1d' },
@@ -105,11 +108,13 @@ class Component extends DCLogic {
       theme, platform, android: !ios, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), rows: list ?? [], limit, empty: state === 'empty', loading: state === 'loading', canAdd: state !== 'empty' && this.props.plus !== 'false', tabs: this.props.tabs !== 'false',
       shapes: [[96, 210], [132, 180], [118, 150]].map(([a, b]) => ({ a: bar(a, 14), b: bar(b, 12) })),
       note: still ? 'No connection. This is from 2 minutes ago.' : '',
+      notice: state === 'deleted' ? 'Nova deleted' : '',
       waiting: limit || !list ? '0' : '1', terminals: state === 'empty' || state === 'loading' ? '0' : '2',
       emptyBox: 'position: absolute; left: 20px; right: 20px; top: ' + (top + head) + 'px; bottom: 124px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;',
       content: 'position: absolute; left: 0; right: 0; top: ' + (top + head) + 'px;',
       s: {
         small: text, strong,
+        notice: 'position: absolute; left: 50%; bottom: 112px; z-index: 4; transform: translateX(-50%); margin: 0; padding: 12px 20px; border-radius: 999px; white-space: nowrap; background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-overlay); ' + text + ' font-weight: ' + med + ';',
         page: 'position: relative; width: ' + w + 'px; height: ' + h + 'px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: ' + font + '; -webkit-font-smoothing: antialiased;',
         bar: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: ' + (top + head) + 'px; box-sizing: border-box; display: flex; align-items: center; padding: ' + top + 'px ' + (ios ? 16 : 4) + 'px 0 ' + (wide ? 20 : ios ? 16 : 4) + 'px; background: linear-gradient(var(--surface-canvas) 88%, transparent);',
         barButton: 'width: ' + tap + 'px; height: ' + tap + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; color: var(--fg); background: ' + (ios ? 'var(--surface-glass); box-shadow: 0 0 0 .5px var(--line-glass), var(--elevation-overlay);' : 'transparent;'),

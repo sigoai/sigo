@@ -1,107 +1,110 @@
+import type { ModelSlotTarget } from "@sigo/model-access/contract";
 import {
-  codingPlanTarget,
-  getCredentialDisplayName,
-  type CodingPlanReadiness,
-  type ModelAccessOverviewResponse,
-  type ModelCredentialSummary,
-  type ModelSlotTarget,
-} from "@sigo/model-access/contract";
-import { credentialTarget, keyName, readinessLabel } from "@sigo/model-access/headless";
+  chooseModel,
+  chosenModel,
+  newBotModelGroups,
+  thinkingLevels,
+  withEffort,
+  type ModelGroup,
+  type ModelOverview,
+} from "@sigo/model-access/headless";
 
-import { AgentMark, DropdownMenuRadioGroup, DropdownMenuRadioItem } from "../../ui/index.ts";
+import {
+  AgentMark,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+} from "../../ui/index.ts";
 import { ProviderMarkTile } from "./add-provider/index.ts";
 import { BotSettingsChoice } from "./bot-settings-section.tsx";
 import { NewBotRow } from "./new-bot-row.tsx";
 import { useDiscoveryRefreshOnMount } from "./use-discovery-refresh.ts";
 
-/** What can answer for a new Bot: a coding plan or an API key of its computer. */
-export interface NewBotModelChoice {
-  readonly value: string;
-  readonly name: string;
-  /** What kind it is, or what it still needs. */
-  readonly note: string;
-  /** How the sentence below names it: "on your Codex plan". */
-  readonly means: string;
-  readonly target: ModelSlotTarget;
-  readonly mark:
-    | { readonly plan: CodingPlanReadiness["codingPlan"] }
-    | { readonly key: ModelCredentialSummary["provider"] };
-}
-
 /**
- * The ready ones first; a plan that needs a sign-in can be chosen too, and the Bot then asks for it. A plan whose agent
- * is not on the computer is not offered.
+ * `Model` and `Thinking` of New Bot (DeskBotNew `state=models|thinking|chosen|key|noModel`, decision 0245): both already
+ * answered with what is ready on the computer. One press on a model also says whose it is. Showing the rows looks again,
+ * so they know of agents installed or signed in since.
  */
-export function newBotModelChoices(
-  overview: ModelAccessOverviewResponse | undefined,
-): readonly NewBotModelChoice[] {
-  const installed = (overview?.codingPlans ?? []).filter(
-    ({ readiness }) => readiness.state !== "not_found",
-  );
-  const plans = installed.map((plan) => ({
-    ready: plan.readiness.state === "ready",
-    value: `plan:${plan.codingPlan}`,
-    name: plan.displayName,
-    note: plan.readiness.state === "ready" ? "Your plan" : readinessLabel(plan.readiness),
-    means: `on your ${plan.displayName} plan`,
-    target: codingPlanTarget(plan.codingPlan),
-    mark: { plan: plan.codingPlan },
-  }));
-  const keys = (overview?.credentials ?? []).flatMap((credential) => {
-    const target = credentialTarget(credential, overview?.botModels);
-    if (!target || credential.status !== "ok") return [];
-    return {
-      ready: true,
-      value: `key:${credential.id}`,
-      name: keyName(credential, target),
-      note: "API key",
-      means: `with your ${getCredentialDisplayName(credential)} key`,
-      target,
-      mark: { key: credential.provider },
-    };
-  });
-  return [...plans.filter(({ ready }) => ready), ...keys, ...plans.filter(({ ready }) => !ready)];
-}
-
-/**
- * `Model` of New Bot (DeskBotNew `state=models|noModel`, decision 0225): already answered with what is ready on the
- * computer. Showing it looks again, so it knows of agents installed or signed in since.
- */
-export function NewBotModelRow({
+export function NewBotModelRows({
   environmentId,
-  choices,
-  chosen,
-  onChoose,
+  overview,
+  brain,
+  onChange,
 }: {
   readonly environmentId: string;
-  readonly choices: readonly NewBotModelChoice[];
-  readonly chosen: NewBotModelChoice | undefined;
-  readonly onChoose: (value: string) => void;
+  readonly overview: ModelOverview | undefined;
+  readonly brain: ModelSlotTarget | undefined;
+  readonly onChange: (brain: ModelSlotTarget) => void;
 }) {
   useDiscoveryRefreshOnMount(environmentId);
+  const groups = newBotModelGroups(overview, brain);
+  const chosen = chosenModel(groups);
+  const thinking = thinkingLevels(overview, brain);
   return (
-    <NewBotRow
-      title="Model"
-      slot="new-bot-model"
-      value={chosen?.name}
-      mark={chosen && <ChoiceMark mark={chosen.mark} />}
-      disabled={choices.length === 0}
-    >
-      <DropdownMenuRadioGroup value={chosen?.value ?? ""} onValueChange={onChoose}>
-        {choices.map(({ value, name, note }) => (
-          <DropdownMenuRadioItem key={value} value={value}>
-            <BotSettingsChoice name={name} note={note} />
-          </DropdownMenuRadioItem>
-        ))}
-      </DropdownMenuRadioGroup>
-    </NewBotRow>
+    <>
+      <NewBotRow
+        title="Model"
+        slot="new-bot-model"
+        value={chosen?.label}
+        mark={chosen && <GroupMark group={chosen.group} />}
+        disabled={groups.length === 0}
+      >
+        <DropdownMenuRadioGroup
+          value={chosen?.entry.value ?? ""}
+          onValueChange={(value) => {
+            const entry = groups
+              .flatMap(({ entries }) => entries)
+              .find((item) => item.value === value);
+            if (entry) onChange(chooseModel(overview, brain, entry));
+          }}
+        >
+          {groups.map(({ id, name, note, ready, entries }) => {
+            const items = entries.map((entry) => (
+              <DropdownMenuRadioItem key={entry.value} value={entry.value}>
+                <BotSettingsChoice name={entry.name} note={ready ? entry.note : note} />
+              </DropdownMenuRadioItem>
+            ));
+            if (!ready) return items;
+            return (
+              <DropdownMenuGroup key={id} aria-label={`${name}, ${note}`}>
+                <DropdownMenuLabel className="flex">
+                  <BotSettingsChoice name={name} note={note} />
+                </DropdownMenuLabel>
+                {items}
+              </DropdownMenuGroup>
+            );
+          })}
+        </DropdownMenuRadioGroup>
+      </NewBotRow>
+      {brain && thinking && (
+        <NewBotRow title="Thinking" slot="new-bot-thinking" value={thinking.valueName}>
+          <DropdownMenuRadioGroup
+            value={thinking.value}
+            onValueChange={(effort) => onChange(withEffort(brain, effort))}
+          >
+            {thinking.choices.map(({ value, name, description }) => (
+              <DropdownMenuRadioItem key={value} value={value}>
+                <BotSettingsChoice name={name} note={description || undefined} />
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </NewBotRow>
+      )}
+    </>
   );
 }
 
-function ChoiceMark({ mark }: { readonly mark: NewBotModelChoice["mark"] }) {
-  return "plan" in mark ? (
-    <AgentMark agent={mark.plan} aria-hidden="true" />
+function GroupMark({ group: { plan, credential } }: { readonly group: ModelGroup }) {
+  return plan ? (
+    <AgentMark agent={plan.codingPlan} aria-hidden="true" />
   ) : (
-    <ProviderMarkTile markId={mark.key} label="" size="sm" decorative className="size-4" />
+    <ProviderMarkTile
+      markId={credential.provider}
+      label=""
+      size="sm"
+      decorative
+      className="size-4"
+    />
   );
 }

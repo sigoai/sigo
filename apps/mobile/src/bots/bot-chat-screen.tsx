@@ -391,10 +391,8 @@ export function BotChatScreen({
           onOpenChanges={setChanges}
           onOpenPreview={(preview) => void livePreview.open(preview)}
           onFreshStarted={freshNotice.show}
-          onDeleted={() => {
-            forget();
-            onDeleted?.();
-          }}
+          onForget={forget}
+          onDeleted={() => onDeleted?.()}
           onOpenTerminal={onOpenTerminal}
         />
       )}

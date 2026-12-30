@@ -1,5 +1,6 @@
 // What an agent is doing (board StateMark, decision 0179). What stands still is one dot; only what works moves:
-// six amber dots, 2 wide and 3 high, whose light goes up and down. Done and idle have no mark on the phone (rule T6).
+// the amber braille spinner of the desktop, 2 dots wide and 3 high. Done and idle have no mark on the phone (rule T6).
+import { useState } from "react";
 import { View } from "react-native";
 import Animated, { useReducedMotion } from "react-native-reanimated";
 
@@ -12,30 +13,28 @@ export type AgentMarkState = "needs" | "working";
 const HEIGHT = 16;
 /** The board draws in a box of 8 by 14. */
 const UNIT = HEIGHT / 14;
-const RADIUS = 1.8;
-const COLUMNS = [1.7, 6.3] as const;
+const RADIUS = 1.35;
+/** The ten braille frames of the desktop (decision 0008). Bits 0-2 run down the left, 3-5 down the right. */
+const FRAMES = [0x0b, 0x19, 0x39, 0x38, 0x3c, 0x34, 0x26, 0x27, 0x07, 0x0f] as const;
 
-const END = {
-  "0%": { opacity: 1, transform: [{ scale: 1 }] },
-  "60%": { opacity: 0.4, transform: [{ scale: 0.42 }] },
-  "100%": { opacity: 0.4, transform: [{ scale: 0.42 }] },
-};
-const MIDDLE = {
-  "0%": { opacity: 0.5, transform: [{ scale: 0.5 }] },
-  "50%": { opacity: 1, transform: [{ scale: 1 }] },
-  "100%": { opacity: 0.5, transform: [{ scale: 0.5 }] },
-};
-
-/** From the top row down. `still` is also what reduced motion shows: the light at the top. */
-const ROWS = [
-  { y: 2.4, still: { scale: 1, opacity: 1 }, name: END, direction: "alternate" },
-  { y: 7, still: { scale: 0.68, opacity: 0.7 }, name: MIDDLE, direction: "alternate" },
-  { y: 11.6, still: { scale: 0.42, opacity: 0.4 }, name: END, direction: "alternate-reverse" },
-] as const;
+/** A dot is either on or off, and each frame holds until the next. */
+const DOTS = [0, 1, 2, 3, 4, 5].map((dot) => ({
+  dot,
+  x: dot < 3 ? 2 : 6,
+  y: 3 + (dot % 3) * 4,
+  frames: Object.fromEntries(
+    [...FRAMES, FRAMES[0]].map((mask, index) => [
+      `${(index * 100) / FRAMES.length}%`,
+      { opacity: (mask >> dot) & 1 },
+    ]),
+  ),
+}));
 
 export function StateMark({ state }: { readonly state: AgentMarkState }) {
   const colors = useThemeColors();
   const still = useReducedMotion();
+  // Every mark is at the same frame, also one that comes later.
+  const [animationDelay] = useState(() => -(Date.now() % motionDurations.stateMark));
   if (state === "needs")
     return (
       <View
@@ -48,34 +47,34 @@ export function StateMark({ state }: { readonly state: AgentMarkState }) {
     <View
       accessible={false}
       testID="state-mark-working"
+      className="items-center justify-center"
       style={{ width: 8 * UNIT, height: HEIGHT }}
     >
-      {ROWS.map((row) =>
-        COLUMNS.map((x) => (
+      {still ? (
+        <View
+          className="h-[7px] w-[7px] rounded-full"
+          style={{ backgroundColor: colors[statusColor("active")] }}
+        />
+      ) : (
+        DOTS.map(({ dot, x, y, frames }) => (
           <Animated.View
-            key={`${x}:${row.y}`}
-            style={[
-              {
-                position: "absolute",
-                left: (x - RADIUS) * UNIT,
-                top: (row.y - RADIUS) * UNIT,
-                width: 2 * RADIUS * UNIT,
-                height: 2 * RADIUS * UNIT,
-                borderRadius: RADIUS * UNIT,
-                backgroundColor: colors[statusColor("active")],
-                opacity: row.still.opacity,
-                transform: [{ scale: row.still.scale }],
-              },
-              !still && {
-                animationName: row.name,
-                animationDuration: motionDurations.stateMark,
-                animationTimingFunction: "linear",
-                animationIterationCount: "infinite",
-                animationDirection: row.direction,
-              },
-            ]}
+            key={dot}
+            style={{
+              position: "absolute",
+              left: (x - RADIUS) * UNIT,
+              top: (y - RADIUS) * UNIT,
+              width: 2 * RADIUS * UNIT,
+              height: 2 * RADIUS * UNIT,
+              borderRadius: RADIUS * UNIT,
+              backgroundColor: colors[statusColor("active")],
+              animationName: frames,
+              animationDuration: motionDurations.stateMark,
+              animationDelay,
+              animationTimingFunction: "step-end",
+              animationIterationCount: "infinite",
+            }}
           />
-        )),
+        ))
       )}
     </View>
   );

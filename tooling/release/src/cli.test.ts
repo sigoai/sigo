@@ -179,6 +179,7 @@ function deployArtifact(
     sha?: string;
     buildAttempt?: string;
     attempt?: string;
+    event?: string;
   } = {},
 ) {
   const args = [
@@ -198,7 +199,10 @@ function deployArtifact(
     ...(options.authorization ? ["--authorization", options.authorization] : []),
     ...(options.staged ? ["--staged", options.staged] : []),
   ];
-  return runIn(environment, args, options.attempt ? { GITHUB_RUN_ATTEMPT: options.attempt } : {});
+  return runIn(environment, args, {
+    ...(options.attempt ? { GITHUB_RUN_ATTEMPT: options.attempt } : {}),
+    ...(options.event ? { GITHUB_EVENT_NAME: options.event } : {}),
+  });
 }
 
 function stage(authorization = authorizeArtifact()) {
@@ -799,6 +803,28 @@ it("blocks production before any mutation when independent recovery drills are m
   expect(deploy.status).toBe(1);
   expect(deploy.stderr).toContain("Workspace recovery drill");
   expect(readEvents()).not.toMatch(/(?:migrations|deploy) production/u);
+});
+
+it("limits a drill exception to the approved manual release and still requires coverage", () => {
+  writeFileSync(join(directory, "missing-drills"), "");
+  const authorization = JSON.parse(authorizeArtifact());
+  authorization.plan.skipWorkspaceDrillsFor = NEW_SHA;
+  const options = { authorization: JSON.stringify(authorization), event: "workflow_dispatch" };
+  expect(deployArtifact("staging", { ...options, event: "push" }).status).toBe(1);
+  authorization.plan.skipWorkspaceDrillsFor = OLD_SHA;
+  expect(
+    deployArtifact("staging", { ...options, authorization: JSON.stringify(authorization) }).status,
+  ).toBe(1);
+  const staging = deployArtifact("staging", options);
+  expect(staging.status).toBe(0);
+  expect(staging.stdout).toContain("Workspace recovery drills skipped");
+  writeFileSync(join(directory, "stale-coverage"), "");
+  const production = deployArtifact("production", {
+    ...options,
+    staged: staging.stdout.trim().split("\n").at(-1) ?? "",
+  });
+  expect(production.stderr).toContain("Workspace backup");
+  expect(readEvents()).not.toContain("migrations production");
 });
 
 it("rejects a capacity run measured against a lower limit than the approved deployment", () => {

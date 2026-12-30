@@ -3,6 +3,7 @@ import { ChatRefusalCode, type ChatPanel, type ChatQuestion } from "@sigo/daemon
 import { useState, type Dispatch, type SetStateAction } from "react";
 
 import type { ChatAnswering } from "../request-card/useChatAnswer.ts";
+import type { AttachWay } from "./ChatField.tsx";
 import type { ChatPicture } from "./ChatPictures.tsx";
 
 /** The pictures that go with the next message, uploaded as they are added. */
@@ -11,8 +12,8 @@ export interface ChatPictureDraft {
   /** Takes them out for a message that goes, and returns what puts them back if it did not. */
   readonly take: () => () => void;
   readonly remove: (id: string) => void;
-  /** Offers the ways to add one. */
-  readonly add: () => void;
+  /** Adds one from there; without a way it asks for one. */
+  readonly add: (way?: AttachWay) => void;
   /** Why the last one is not here. */
   readonly problem: string;
 }

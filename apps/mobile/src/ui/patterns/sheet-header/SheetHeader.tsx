@@ -38,13 +38,12 @@ interface SheetHeaderProps {
   readonly close?: boolean;
 }
 
-const SPACER_STYLE = { height: SHEET_HEADER_HEIGHT_PX } as const;
-
 export function SheetHeader(props: SheetHeaderProps) {
-  const publish = useSheetScope()?.publishHeader;
+  const scope = useSheetScope();
+  const publish = scope?.publishHeader;
   useLayoutEffect(() => publish?.(<SheetHeaderBar {...props} />), [publish, props]);
-  if (publish === undefined) return <SheetHeaderBar {...props} />;
-  return <View style={SPACER_STYLE} />;
+  if (scope === null) return <SheetHeaderBar {...props} />;
+  return <View style={{ height: SHEET_HEADER_HEIGHT_PX + scope.grabberRoom }} />;
 }
 
 function SheetHeaderBar({
@@ -60,6 +59,7 @@ function SheetHeaderBar({
   close = true,
 }: SheetHeaderProps) {
   const sheet = useSheetScope();
+  const room = sheet?.grabberRoom ?? 0;
 
   let leading: ReactNode = null;
   if (onBack !== undefined) leading = <BackButton testID="back-sheet-arrow" onPress={onBack} />;
@@ -106,7 +106,10 @@ function SheetHeaderBar({
     );
 
   return (
-    <View className="h-[64px] flex-row items-center gap-[8px] px-4 pb-[8px] pt-[12px]">
+    <View
+      className="flex-row items-center gap-[8px] px-4 pb-[8px]"
+      style={{ height: SHEET_HEADER_HEIGHT_PX + room, paddingTop: 12 + room }}
+    >
       <View className="min-h-[44px] min-w-[44px] flex-1 flex-row items-center justify-start">
         {leading}
       </View>

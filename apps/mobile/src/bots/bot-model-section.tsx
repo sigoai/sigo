@@ -1,13 +1,12 @@
 import type { BotModelReadiness } from "@sigo/bots/contract";
 import {
   CODING_PLAN_SETUP,
-  codingPlanTarget,
   type ByokProviderId,
   type CliSubscriptionKind,
   type ModelCredentialSummary,
+  type ModelSlotTarget,
 } from "@sigo/model-access/contract";
 import {
-  credentialTarget,
   modelAccessOverviewQueryOptions,
   useModelAccessMutations,
 } from "@sigo/model-access/headless";
@@ -17,10 +16,12 @@ import { useState } from "react";
 import { Alert, View } from "react-native";
 
 import { relayConnectionFor } from "../environment/relay.ts";
-import { Button, useSheet } from "../ui/index.ts";
+import { Button, SettingsGroup, useSheet } from "../ui/index.ts";
 import { AddProviderSheet } from "./add-provider/index.ts";
+import { alertModelNotSwitched } from "./alert-model-not-switched.ts";
 import { HomeText } from "./bot-home-parts.tsx";
 import { BotModelSectionSurface } from "./bot-model-section-surface.tsx";
+import { waitingModelRows, type ModelRow } from "./model-rows.tsx";
 import { useDiscoveryRefreshOnMount, useRefetchOnReadinessPush } from "./use-discovery-refresh.ts";
 
 export {
@@ -28,13 +29,9 @@ export {
   type BotModelSectionSurfaceProps,
 } from "./bot-model-section-surface.tsx";
 
-function alertModelNotSwitched() {
-  Alert.alert("Could not change the model", "Check the connection to this Bot and try again.");
-}
-
 /**
- * The page `Model` of a Bot (IOSBotChat `model`, ADR-0057, ADR-0070, decisions 0132 and 0225). Opening it looks again
- * for the agents of the computer.
+ * The page `Model` of a Bot (IOSBotChat `model`, ADR-0057, ADR-0070, decisions 0132, 0225 and 0245). Opening it looks
+ * again for the agents of the computer.
  */
 export function BotModelSection({
   service,
@@ -59,6 +56,7 @@ export function BotModelSection({
     modelAccessOverviewQueryOptions(connection.id, connection.rpc, botId),
   );
   const { updateSlots } = useModelAccessMutations(connection.id, connection.rpc);
+  const [changed, setChanged] = useState<ModelRow>();
   const signIn = useCodingPlanSignIn(service, environmentId, computerLabel, onOpenTerminal);
   const addProviderSheet = useSheet();
   const [addProviderTarget, setAddProviderTarget] = useState<{
@@ -72,40 +70,28 @@ export function BotModelSection({
 
   const overview = overviewQuery.data;
   if (!overview) {
-    const { isError } = overviewQuery;
-    return (
+    return overviewQuery.isError ? (
       <View className="gap-4" testID="bot-model-section" accessibilityLiveRegion="polite">
-        <HomeText>
-          {isError ? `Could not read the models of ${computerLabel}.` : "Reading the models\u2026"}
-        </HomeText>
-        {isError && (
-          <Button
-            full
-            variant="secondary"
-            testID="bot-model-retry"
-            onPress={() => void overviewQuery.refetch()}
-          >
-            Try again
-          </Button>
-        )}
+        <HomeText>{`Could not read the models of ${computerLabel}.`}</HomeText>
+        <Button
+          full
+          variant="secondary"
+          testID="bot-model-retry"
+          onPress={() => void overviewQuery.refetch()}
+        >
+          Try again
+        </Button>
+      </View>
+    ) : (
+      <View accessible accessibilityLabel="Reading the models" testID="bot-model-section">
+        <SettingsGroup onSheet>{waitingModelRows()}</SettingsGroup>
       </View>
     );
   }
 
-  function selectCodingPlan(codingPlan: CliSubscriptionKind) {
-    updateSlots.mutate(
-      { botId, brain: codingPlanTarget(codingPlan) },
-      { onError: alertModelNotSwitched },
-    );
-  }
-
-  function selectCredential(credential: ModelCredentialSummary, modelId?: string) {
-    const target = credentialTarget(credential, overview?.botModels, overview?.botModel?.brain);
-    if (!target) return openAddProvider();
-    updateSlots.mutate(
-      { botId, brain: { ...target, ...(modelId !== undefined && { modelId }) } },
-      { onError: alertModelNotSwitched },
-    );
+  function change(brain: ModelSlotTarget, row: ModelRow) {
+    setChanged(row);
+    updateSlots.mutate({ botId, brain }, { onError: alertModelNotSwitched });
   }
 
   function openAddProvider() {
@@ -129,9 +115,9 @@ export function BotModelSection({
         computerLabel={computerLabel}
         readiness={modelReadiness ?? overview.readiness}
         signingIn={signIn.pending}
-        onSelectCodingPlan={selectCodingPlan}
+        saving={updateSlots.isPending ? changed : undefined}
+        onChange={change}
         onSignInCodingPlan={(codingPlan) => signIn.start(codingPlan)}
-        onSelectCredential={selectCredential}
         onReplaceCredential={openReplaceCredential}
         onAddProvider={openAddProvider}
       />

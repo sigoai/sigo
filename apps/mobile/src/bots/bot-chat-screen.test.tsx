@@ -542,9 +542,11 @@ describe("BotChatScreen (IOSBotChat), Tasks and Settings behind the bar button",
     act(() => root.unmount());
   });
 
-  it("throws the draft away with the Bot, and leaves", async () => {
+  it("leaves before the computer has answered, and throws the draft away with the Bot", async () => {
     const onDeleted = vi.fn();
     const { root, conversation: conv } = open({ state: { items: [history] } }, { onDeleted });
+    const answer = Promise.withResolvers<undefined>();
+    vi.mocked(conv.removeBot).mockReturnValueOnce(answer.promise);
     type(root, "Hello");
     await act(async () => pressMore(root));
     await press(root, "Settings");
@@ -552,6 +554,8 @@ describe("BotChatScreen (IOSBotChat), Tasks and Settings behind the bar button",
     await act(async () => settings?.props.onDeleteBot());
     expect(conv.removeBot).toHaveBeenCalledOnce();
     expect(onDeleted).toHaveBeenCalledOnce();
+    expect(field(root).value).toBe("Hello");
+    await act(async () => answer.resolve(undefined));
     expect(field(root).value).toBe("");
     act(() => root.unmount());
   });

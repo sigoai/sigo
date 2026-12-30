@@ -3,7 +3,6 @@ import type { InboxEntry } from "@sigo/terminals/contract";
 import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
 import { act, type ComponentProps } from "react";
-import { ActionSheetIOS } from "react-native";
 import type { Root } from "test-renderer";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -17,11 +16,11 @@ import { publishInto } from "./page-header/testing.ts";
 import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
 import { terminalDrafts } from "./terminal-drafts.ts";
 import { chatComputer, chatFull, type ChatComputer } from "./test/chat-computer.ts";
-import { byTestID, press, render, shows, textOf } from "./test/chat-harness.ts";
+import { attach, byTestID, press, render, shows, textOf } from "./test/chat-harness.ts";
 import { NEW_CARD_MS } from "./ui/patterns/request-card/useChatAnswer.ts";
 
+vi.mock("./ui/patterns/action-menu/ActionMenu.tsx", () => ({ ActionMenu: "ActionMenu" }));
 vi.mock("react-native", () => ({
-  ActionSheetIOS: { showActionSheetWithOptions: vi.fn() },
   ActivityIndicator: "ActivityIndicator",
   Alert: { alert: vi.fn() },
   Image: "Image",
@@ -298,11 +297,6 @@ test("preserves Chat draft per terminal across unmount/remount, keeps Terminal v
 });
 
 const JPEG = { uri: "file:///a.jpg", base64: "/9j/" };
-/** Chooses the way at `index` on the system's sheet: photos, camera, paste. */
-const choose = (index: number) =>
-  vi
-    .mocked(ActionSheetIOS.showActionSheetWithOptions)
-    .mockImplementationOnce((_, chosen) => chosen(index));
 
 test("pictures go to the computer as they are picked, and leave with the message", async () => {
   const mac = chatComputer();
@@ -312,8 +306,7 @@ test("pictures go to the computer as they are picked, and leave with the message
     canceled: false,
     assets: [JPEG, JPEG],
   } as never);
-  choose(0);
-  await press(renderer, "Add a picture");
+  await attach(renderer, "library");
   const data = new Uint8Array([255, 216, 255]);
   const upload = { terminal: reference, data, mediaType: "image/jpeg" };
   expect(mac.calls("PutImage")).toEqual([upload, upload]);
@@ -330,21 +323,18 @@ test("says why a picture did not come: nothing to paste, no camera, or the compu
   const renderer = await open(mac);
   const problem = () => textOf(byTestID(renderer, "chat-problem"));
   vi.mocked(Clipboard.getImageAsync).mockResolvedValueOnce(null);
-  choose(2);
-  await press(renderer, "Add a picture");
+  await attach(renderer, "paste");
   expect(problem()).toBe("There is no picture to paste.");
   vi.mocked(ImagePicker.requestCameraPermissionsAsync).mockResolvedValueOnce({
     granted: false,
   } as never);
-  choose(1);
-  await press(renderer, "Add a picture");
+  await attach(renderer, "camera");
   expect(problem()).toBe("Sigo may not use the camera. You can allow it in the system settings.");
   vi.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValueOnce({
     canceled: false,
     assets: [JPEG],
   } as never);
-  choose(0);
-  await press(renderer, "Add a picture");
+  await attach(renderer, "library");
   expect(problem()).toBe("This device may only look.");
   // A picture that is not on the computer does not go with a message.
   type(renderer, "Look");

@@ -36,6 +36,7 @@ import {
 import { ChatThread } from "./chat-thread/ChatThread.tsx";
 import { NEW_CARD_MS } from "./request-card/useChatAnswer.ts";
 
+vi.mock("./action-menu/ActionMenu.tsx", () => ({ ActionMenu: "ActionMenu" }));
 vi.mock("react-native", async () => ({
   FlatList: (await import("../../test/flat-list.tsx")).FlatListMock,
   ActivityIndicator: "ActivityIndicator",
@@ -858,11 +859,9 @@ describe("without a conversation", () => {
   });
 
   it("says why it will not come", () => {
-    const ended = open(chatSnapshot({}, { ...nothing, connection: "ended" }));
-    expect(textOf(byTestID(ended.renderer, "chat-page"))).toBe(
-      "This device can no longer open MacBook Pro.",
-    );
-    expect(shows(ended.renderer, "chat-field-input")).toBe(false);
+    const { renderer } = open(chatSnapshot({}, { ...nothing, connection: "ended" }));
+    expect(all(renderer)).toBe("This device can no longer open MacBook Pro.");
+    expect(shows(renderer, "chat-field-input")).toBe(false);
   });
 
   it("keeps the messages and the draft of a computer that went offline", () => {

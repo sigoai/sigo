@@ -14,6 +14,8 @@ node tooling/release/src/run-workspace-drill.ts release "$RELEASE_SHA"
 
 The command marks the pointer unavailable before provisioning. It publishes a validated archive followed by its run ID only after cleanup succeeds. Both promotion stages independently read the policy, pointers and immutable reports before migrations or deployment. Expired or incomplete evidence blocks promotion. Resolve the incident, verify cleanup and rerun. A release run expires in seven days.
 
+For an explicitly approved manual Release, set `skip-workspace-drills-for` to the same full SHA as `sha`. The plan records the exception and both environments report it in the job summary. Push releases require the reports. The exception does not waive Service backup coverage, enrollment or migration requirements (P4).
+
 ## Private site integration
 
 The scheduler invokes the absolute executable `SIGO_DRILL_DRIVER` with one phase argument, JSON on stdin and one JSON result on stdout (64 KiB maximum). The driver runs with only HOME and PATH. Site-specific provisioning, console signatures, fault injection and authenticated client automation must be installed by the independent administrator. No public operator route or default credentials exist. Use a dedicated home and keychain. Enforce per-run resource ownership even on partial provisioning and cleanup. The runner never supplies a target URL. Each request includes schema 1, profile, environment `isolated-staging`, run UUID, candidate and seed.

@@ -109,6 +109,7 @@ export async function uiMock() {
     import("../ui/primitives/icon/Icon.tsx"),
     import("../ui/primitives/input/Input.tsx"),
     import("../ui/primitives/segmented/Segmented.tsx"),
+    import("../ui/primitives/skeleton/Skeleton.tsx"),
     import("../ui/primitives/spinner/Spinner.tsx"),
     import("../ui/primitives/state-mark/StateMark.tsx"),
   ]);
