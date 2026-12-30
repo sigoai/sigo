@@ -93,11 +93,11 @@ test("the CLI tells once what an update left unsent, shows it and discards it", 
     const list = ["workspace", "list"];
     const script = runSigoCapture(env, list);
     expect(script.code, script.output).toBe(0);
-    expect(script.output).not.toContain("never sent");
+    expect(script.output).not.toContain("paused changes need review");
     expect((await inTerminal(leenEnv, list)).stderr).toBe("");
     const first = await inTerminal(env, list);
     expect(first.stderr.trim()).toBe(
-      "5 changes from an older version of Sigo were never sent. See them with: sigo workspace unsent",
+      "5 paused changes need review. Check them with sigo workspace unsent",
     );
     expect(JSON.parse(first.stdout)).toMatchObject({ type: "workspace_list" });
     expect((await inTerminal(env, list)).stderr).toBe("");
