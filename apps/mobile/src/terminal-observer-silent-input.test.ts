@@ -1,3 +1,4 @@
+import { MAX_TERMINAL_INPUT_CHUNK_BYTES } from "@sigo/terminals/contract";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const app = vi.hoisted(() => ({ currentState: "active" }));
@@ -54,4 +55,37 @@ it("holds the key without a message once the stream can resume", () => {
   queue.sendKeys("YQ==");
   expect(push).toHaveBeenCalledTimes(1);
   expect(setOperationError).not.toHaveBeenCalled();
+});
+
+it("keeps a complete UTF-8 key event when the previous write is still pending", () => {
+  const connection = {
+    signal: new AbortController().signal,
+    firstFrameReceived: true,
+    pending: "send",
+  };
+  const { queue, setOperationError } = keyQueue({
+    inputBlocked: false,
+    viewer: { current: connection },
+  });
+  const bytes = new TextEncoder().encode("中文".repeat(500));
+  queue.sendKeys(btoa(String.fromCharCode(...bytes)));
+  expect(connection).toMatchObject({ keys: Array.from(bytes) });
+  expect(setOperationError).not.toHaveBeenCalled();
+});
+
+it("reports a full input buffer without sending the first bytes of a new key event", () => {
+  const keys = Array<number>(MAX_TERMINAL_INPUT_CHUNK_BYTES - 1).fill(65);
+  const connection = {
+    signal: new AbortController().signal,
+    firstFrameReceived: true,
+    pending: "send",
+    keys,
+  };
+  const { queue, setOperationError } = keyQueue({
+    inputBlocked: false,
+    viewer: { current: connection },
+  });
+  queue.sendKeys(btoa("ab"));
+  expect(connection.keys).toHaveLength(MAX_TERMINAL_INPUT_CHUNK_BYTES - 1);
+  expect(setOperationError).toHaveBeenCalledWith(expect.stringContaining("not sent"));
 });
