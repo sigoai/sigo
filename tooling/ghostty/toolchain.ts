@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { ghosttyCacheRoot, hasFile, pinnedArchive, retry, sha256 } from "./pinned-archive.ts";
@@ -202,19 +202,53 @@ async function ghosttySource(pin: GhosttyPin): Promise<string> {
   });
 }
 
-/** Copy pinned source into a private build directory, then apply the verified patches in manifest order. */
-export async function prepareGhosttySource(
+// Stage only the files that Git will touch for the check. Applying the complete
+// sequence still validates dependent patches and collisions with existing files.
+function patchInputs(patches: readonly { readonly path: string }[]): Set<string> | undefined {
+  const inputs = new Set([""]);
+  for (const { path } of patches) {
+    const report = execFileSync(
+      "git",
+      ["apply", "--no-index", "--numstat", "-z", "--summary", path],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    ).split("\0");
+    // Numstat only gives the destination of a rename or copy. Use the full
+    // tree if the summary or a filename needs more than regular file copies.
+    const summary = report.pop() ?? "";
+    if (summary.split("\n").some((line) => line && !/^ (create|delete) mode /.test(line))) {
+      return undefined;
+    }
+    for (const entry of report) {
+      const file = entry.split("\t")[2];
+      if (
+        !file ||
+        !/^[a-zA-Z0-9_./-]+$/.test(file) ||
+        file.startsWith("/") ||
+        file.split("/").includes("..")
+      ) {
+        return undefined;
+      }
+      for (let name = normalize(file); name !== "."; name = dirname(name)) inputs.add(name);
+    }
+  }
+  return inputs;
+}
+
+async function stageSource(
   output: string,
   pin: GhosttyPin,
   target: GhosttyTarget,
-  root: string = ghosttyToolchainRoot,
+  root: string,
+  mode: "build" | "check",
 ): Promise<void> {
   const patches = ghosttyPatches(pin, target, root);
   const source = await ghosttySource(pin);
+  const inputs = mode === "check" ? patchInputs(patches) : undefined;
   cpSync(source, output, {
     recursive: true,
     mode: constants.COPYFILE_FICLONE,
     filter: (path) =>
+      (!inputs || inputs.has(relative(source, path))) &&
       ![".git", "zig-out", ".zig-cache"].some((name) => path === join(source, name)),
   });
   for (const patch of patches) {
@@ -230,6 +264,16 @@ export async function prepareGhosttySource(
       });
     }
   }
+}
+
+/** Copy pinned source into a private build directory, then apply the verified patches in manifest order. */
+export async function prepareGhosttySource(
+  output: string,
+  pin: GhosttyPin,
+  target: GhosttyTarget,
+  root: string = ghosttyToolchainRoot,
+): Promise<void> {
+  await stageSource(output, pin, target, root, "build");
 }
 
 /** Targets whose library carries the Sigo extension, `zig/sigo_vt.zig`. */
@@ -286,7 +330,7 @@ export async function verifyGhosttyPatches(root: string = ghosttyToolchainRoot):
   const stagingRoot = mkdtempSync(join(tmpdir(), "sigo-ghostty-check-"));
   try {
     for (const target of targets) {
-      await prepareGhosttySource(join(stagingRoot, target), pin, target, root);
+      await stageSource(join(stagingRoot, target), pin, target, root, "check");
     }
   } finally {
     rmSync(stagingRoot, { recursive: true, force: true });
