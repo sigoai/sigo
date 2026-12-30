@@ -3,7 +3,7 @@
 # Component · PaneCard pane card (PaneCard)
 
 - Source: [PaneCard.dc.html](../PaneCard.dc.html)
-- Source hash: `sha256:246cb2e82f50043b`
+- Source hash: `sha256:8a6056fbca6e80e4`
 - Page title: Component · Pane card
 - Group: Shared components
 - Preview size: 720 × 240
@@ -304,7 +304,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - section aria-label=“{{diffPath}} changes”
       - “{{diffName}}”
       - “{{diffDir}}”
-      - button type=“button” “Open in editor”
+      - button type=“button” “Open in default app”
       - if `{{diffReadable}}`
         - div role=“table” aria-label=“Unified diff”
           - each `{{diffLines}}` as `d`
@@ -369,7 +369,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “+{{totalAdded}}”
 - “−{{totalRemoved}}”
 - “{{diffPath}} changes”
-- “Open in editor”
+- “Open in default app”
 - “Unified diff”
 - “Command positions”
 - “Release to send file”

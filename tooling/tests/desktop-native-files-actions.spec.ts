@@ -135,7 +135,7 @@ test("Files put a path, lines and a picked file at the prompt, and open a file a
     await test.step("Insert path puts the escaped absolute path at the prompt", async () => {
       const rows = await openMenuFrom(client, "files-tree-row-a b.txt", "right");
       expect(rows).toContain("Open as pane");
-      expect(rows).toContain("Open in editor");
+      expect(rows).toContain("Open in default app");
       const insert = rows.find((row) => row.startsWith("Insert path"));
       if (!insert) throw new Error("the row menu has no Insert path");
       await chooseMenuItem(client, insert);

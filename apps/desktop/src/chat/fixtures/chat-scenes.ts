@@ -205,10 +205,22 @@ const MARKDOWN = [
   "```",
 ].join("\n");
 
+const FILES = [
+  "The list is in `/Users/leen/code/sigo/docs/terminal/shortcuts-by-platform.md`. Send it together with `shortcuts.png` from the same folder.",
+  "The app reads its own from `apps/desktop/src/menus.ts:42`, where split left is `cmd+d` now.",
+].join("\n\n");
+
 /** One state of `ChatBlocks`. */
 export function blockScene(block: string): ChatScene {
   const idle = view(status(PHASE.idle()));
   switch (block) {
+    // The menu of a file is a native one, so only the text is drawn.
+    case "files":
+    case "files-remote":
+      return {
+        rows: [you("u1", "Where is the list of shortcuts?"), reply("a1", FILES)],
+        view: idle,
+      };
     case "attachments":
       return {
         rows: [you("u1", "The menu is cut off here.", ["/tmp/shot-1.png", "/tmp/shot-2.png"])],

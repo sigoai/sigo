@@ -29,6 +29,8 @@ export interface ChatPaneProps {
   /** Name of the terminal's computer, and the folder the agent works in. */
   readonly computer: Accessor<string>;
   readonly folder: Accessor<string>;
+  /** The terminal's computer is this one, so its files open in the apps here. */
+  readonly isLocal: Accessor<boolean>;
   /** Opens a file of the terminal's computer, or what a patch changed in it. */
   readonly onOpenFile: (path: string, patch: string | null) => void;
   /** Shows all changes of the Space; null where nothing can show them. */
@@ -117,6 +119,7 @@ export function ChatPane(props: ChatPaneProps) {
             chat={chat}
             follow={follow}
             onOpenFile={openFile}
+            filePlace={{ folder: props.folder, isLocal: props.isLocal }}
             imageOf={compose.attachments.sentPreview}
             copiedId={copiedId}
             onCopy={copy}

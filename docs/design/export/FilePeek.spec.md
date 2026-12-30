@@ -3,7 +3,7 @@
 # Desktop · Workbench · File peek (FilePeek)
 
 - Source: [FilePeek.dc.html](../FilePeek.dc.html)
-- Source hash: `sha256:bfe8b68cb8267c66`
+- Source hash: `sha256:57182fc3cf1edb16`
 - Page title: Desktop · File preview
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -271,7 +271,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “This file was deleted 2 minutes ago. This is what was in it.”
 - “This computer is offline. This is the last version read.”
 - “The first 2,000 of 48,210 lines”
-- “Open in editor”
+- “Open in default app”
 - “This file has no preview”
 - “It is not text or an image. 2.4 MB”
 - “Reveal in Finder”

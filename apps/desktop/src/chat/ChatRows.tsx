@@ -1,5 +1,4 @@
 import { type Accessor, computed, type JSX, Text, View } from "nsh";
-import { TextView } from "nsh/base";
 
 import { WorkingText } from "../ui/index.ts";
 import {
@@ -15,6 +14,7 @@ import {
 import { elapsed, timeOfDay } from "./chat-words.ts";
 import { ChatBubble, type ChatImages } from "./ChatBubble.tsx";
 import { ChatChanges, type ChatChangesProps } from "./ChatChanges.tsx";
+import { ChatReply, type ChatFilePlace } from "./ChatReply.tsx";
 import { ChatDetailBody, type ChatOpening, ChatStepLine, OpeningLine } from "./ChatStep.tsx";
 
 // The rows of a conversation (`ChatThread` and `ChatBlocks`), drawn as the computer sends them.
@@ -24,6 +24,7 @@ export interface ChatRowActions
   /** The row whose words were just copied. */
   readonly copiedId: Accessor<string>;
   readonly onCopy: (id: string, text: string) => void;
+  readonly filePlace: ChatFilePlace;
 }
 
 export interface ChatRowViewProps extends ChatRowActions {
@@ -67,6 +68,7 @@ export function ChatRowView(props: ChatRowViewProps) {
         details={props.details}
         onOpenFile={props.onOpenFile}
         imageOf={props.imageOf}
+        filePlace={props.filePlace}
         row={props.row}
         kind={kind}
         streaming={props.streaming}
@@ -104,7 +106,7 @@ interface RowOf extends ChatOpening {
 function RowBody(
   props: RowOf &
     ChatImages &
-    Pick<ChatRowViewProps, "streaming"> & {
+    Pick<ChatRowViewProps, "streaming" | "filePlace"> & {
       readonly kind: Accessor<Kind["case"] | undefined>;
     },
 ) {
@@ -119,14 +121,12 @@ function RowBody(
           case "reply": {
             const reply = rowAs(row, "reply");
             return (
-              <TextView
+              <ChatReply
                 testID={`chat-message-${row().id}`}
-                markdown={reply()?.text ?? ""}
-                options={{ streaming: props.streaming() }}
-                selectable
-                codeBlockScrollbar={false}
-                codeBlockActions={[{ id: "copy", label: "Copy code" }]}
-                class="text-(--text-body-xl) text-fg"
+                text={reply()?.text ?? ""}
+                streaming={props.streaming()}
+                place={props.filePlace}
+                onOpenFile={props.onOpenFile}
               />
             );
           }

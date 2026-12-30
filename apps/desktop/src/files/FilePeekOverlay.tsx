@@ -160,7 +160,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
       },
       current.actions.canOpenExternally && {
         id: "peek-open-externally",
-        label: "Open in editor",
+        label: "Open in default app",
         icon: "external-link",
         onSelect: () => openInEditor(current.resolvedPath || current.path),
       },

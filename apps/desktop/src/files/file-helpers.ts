@@ -191,7 +191,7 @@ export function buildFileContextMenuItems(input: FileContextMenuInput): DesktopM
     input.isLocal &&
       isFile && {
         id: "file-open-editor",
-        label: "Open in editor",
+        label: "Open in default app",
         icon: "external-link",
         onSelect: input.onOpenExternally,
       },

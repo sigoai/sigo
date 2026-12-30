@@ -493,3 +493,52 @@ test("options that are typed for do not answer: Return on an empty field does no
   expect(done()).toEqual([]);
   expect(app.shows("Which one?")).toBe(true);
 });
+
+test("a file the agent names opens with a press, and its menu has what this computer can do", async () => {
+  const named = "`cmd+d` is in `src/menus.ts:42`, the notes are in `~/notes`.";
+  let refusal: string | null = null;
+  const { app, done } = await openChat([{ rows: [reply("a1", named)] }], {
+    openInFinder: () => refusal,
+  });
+  const file = "text:src/menus.ts:42";
+  const labels = () => app.menu()?.flatMap(({ label }) => (label ? [label] : []));
+  await app.press(file);
+  await app.waitFor("Opened /Users/ada/code/sigo/src/menus.ts");
+
+  await app.rightClick(file);
+  expect(labels()).toEqual(["Peek", "Open in default app", "Reveal in Finder", "Copy path"]);
+  await app.chooseMenuItem("Open in default app");
+  await app.rightClick(file);
+  await app.chooseMenuItem("Reveal in Finder");
+  await app.press("text:~/notes");
+  expect(app.shows("Opened /Users/ada/notes")).toBe(false);
+  expect(done().map(([name]) => name)).toEqual([
+    "openExternally",
+    "revealInFinder",
+    "openInFinder",
+  ]);
+
+  refusal = "not_directory";
+  await app.press("text:~/notes");
+  await app.waitFor("Opened /Users/ada/notes");
+
+  await app.press("Switch computer");
+  await app.rightClick(file);
+  expect(labels()).toEqual(["Peek", "Copy path"]);
+});
+
+test("a web page and an address the agent names open outside, also in the look of code", async () => {
+  const text =
+    "Read [the guide](https://sigo.sh/guide), open `http://localhost:5173` or ask [Ada](mailto:ada@sigo.sh).";
+  const { app, done } = await openChat([{ rows: [reply("a1", text)] }]);
+  await app.press("the guide");
+  await app.press("text:http://localhost:5173");
+  await app.press("Ada");
+  expect(done()).toEqual([
+    ["openUrl", "https://sigo.sh/guide"],
+    ["openUrl", "http://localhost:5173"],
+    ["openUrl", "mailto:ada@sigo.sh"],
+  ]);
+  await app.rightClick("the guide");
+  expect(app.menu()?.map(({ label }) => label)).toEqual(["Open Link", "Copy Link"]);
+});

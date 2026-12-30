@@ -1689,6 +1689,18 @@
     {
       "board": "ChatBlocks",
       "state": {
+        "block": "files|files-remote"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatReply.tsx#ChatReply"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
         "block": "attachments"
       },
       "platform": "desktop",
