@@ -19,7 +19,7 @@ import { z } from "zod";
 
 import { writeRecoveryNotice } from "../src/workspace-recovery-notice.ts";
 import { createTestAccount } from "./accounts.ts";
-import { grantRpc } from "./grant-fixtures.ts";
+import { certifyBaseline, grantRpc } from "./grant-fixtures.ts";
 import { startService, type TestService } from "./service.ts";
 import { createWorkspace } from "./workspace-members-helpers.ts";
 
@@ -334,6 +334,69 @@ test("only current members see the entire three-day incident window for this ope
   const earlier = { ...timeline, pointAt: pointAt - 60_000 };
   await writeRecoveryNotice(db, { workspaceId, operationId, recoveryGeneration: 3, ...earlier });
   expect(await (await request(owner.sessionToken)).json()).toMatchObject({ timeline: earlier });
+});
+
+test("an upgraded Workspace reserves its historical Task numbers before the first backup", async () => {
+  const persistRoot = mkdtempSync(join(tmpdir(), "sigo-upgrade-numbers-"));
+  try {
+    const prior = await startService({ persistRoot });
+    let id: string;
+    try {
+      const owner = await createTestAccount(await prior.d1());
+      id = String((await createWorkspace(prior, owner)).id);
+      const created = await prior.fetch(workspaceSyncRpcBasePath(id) + "/mutate", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + owner.sessionToken,
+          "Content-Type": "application/json",
+          [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+          "x-sigo-recovery-generation": "1",
+        },
+        body: JSON.stringify({
+          json: {
+            recoveryGeneration: 1,
+            mutationId: "prior",
+            type: "tasks.create",
+            payload: { id: "prior", title: "Existing Task" },
+          },
+        }),
+      });
+      expect(created.status).toBe(200);
+    } finally {
+      await prior.dispose();
+    }
+    // The old Service had a WorkspaceStore and D1 roster, but no grant journal.
+    rmSync(join(persistRoot, "do", "sigo-server-WorkspaceGrants"), { recursive: true });
+    const upgraded = await startService({ persistRoot, workspaceBackups: true });
+    try {
+      const db = await upgraded.d1();
+      await certifyBaseline(db, id);
+      const command = async (input: object) =>
+        JSON.parse(
+          await grantRpc(db, id, "recovery", { subject: JSON.stringify(input) }),
+        ) as unknown;
+      expect(await command({ type: "status" })).toMatchObject({ phase: "open" });
+      const bucket = await upgraded.miniflare.getR2Bucket("POINTS", "workspace-backups");
+      const root = "v1/local/" + id + "/";
+      const { pointId } = z
+        .object({ pointId: z.uuid() })
+        .parse(await (await bucket.get(root + "status"))?.json());
+      const { payload } = z
+        .object({ payload: z.string() })
+        .parse(await (await bucket.get(root + pointId + "/manifest"))?.json());
+      const { taskNumberLimit } = z
+        .object({ taskNumberLimit: z.int().positive() })
+        .parse(JSON.parse(payload));
+      const op = { operationId: crypto.randomUUID(), bindingId: id, recoveryGeneration: 1 };
+      await command({ ...op, type: "freeze" });
+      await command({ ...op, type: "freeze" });
+      expect(await command({ ...op, type: "candidate" })).toMatchObject({ taskNumberLimit });
+    } finally {
+      await upgraded.dispose();
+    }
+  } finally {
+    rmSync(persistRoot, { recursive: true, force: true });
+  }
 });
 
 test("a grant commit interrupted after route initialization can resume the same intent", async () => {
