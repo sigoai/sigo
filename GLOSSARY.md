@@ -624,7 +624,7 @@ A persistent digital teammate owned by one account, with a name, avatar, soul (`
 _Avoid_: Local bot, cloud bot (as distinct bot types), robot, owner bot
 
 **Bot conversation**:
-A conversation between a bot and its owner. A Bot has one **Main conversation** and a **Routine conversation** for each **Routine hit** that starts. The proposed **Task conversation** belongs to one assigned Task. The proposed **Side conversations** let the owner start a separate conversation for each topic. Each keeps its own context. Main has a reserved turn slot. Routine and Outside conversations share three other slots. A Bot conversation need not belong to a Task, but work always does: in every one of them the Bot causes work only by creating, changing or assigning a Task. Other people talk to the bot in **Outside conversations** ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), Side and Task conversations are still proposed).
+A conversation between a bot and its owner. A Bot has one **Main conversation** and a **Routine conversation** for each **Routine hit** that starts. **Side conversations** let the owner start a separate conversation for each topic. The proposed **Task conversation** belongs to one assigned Task. Each keeps its own context. Main has a reserved turn slot. Side, Routine and Outside conversations share three other slots; when they are taken a turn waits, and one that a message of the owner started goes first. A Bot conversation need not belong to a Task, but work always does: in every one of them the Bot causes work only by creating, changing or assigning a Task. Other people talk to the bot in **Outside conversations** ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), Task conversations are still proposed).
 _Avoid_: Thread (comments and chat apps have threads), bot session, chat room, home conversation (**Bot home** is the panel beside it)
 
 **Main conversation**:
@@ -632,7 +632,7 @@ The **Bot conversation** that exists with the Bot and never ends, for what spans
 _Avoid_: Home conversation, default thread, general chat
 
 **Side conversation**:
-A **Bot conversation** its owner starts for one topic that should keep its own context (`New conversation` in UI), with everything the **Main conversation** can do. It belongs to no Task. A Task the Bot creates in it gets its own **Task conversation**, and the Side conversation hears nothing more of that Task unless the owner asks. The owner archives it ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet).
+A **Bot conversation** its owner starts for one topic that should keep its own context (`New conversation` in UI), with everything the **Main conversation** can do. It belongs to no Task. A Task the Bot creates in it gets its own **Task conversation**, and the Side conversation hears nothing more of that Task unless the owner asks (Task conversations are not implemented yet). Its title is the first words of its first message until the Bot names it once, in the first turn it answers there, or the owner renames it; the Bot never replaces a name of the owner. The owner archives it, and a new message brings it back; it never closes by itself. The owner can delete it, which removes its messages and its cards and stops its turn, and leaves its Tasks. In Main and in a Side conversation the Bot can list its conversations with its owner by title and read one in parts; it never lists or reads an **Outside conversation**. A topic of the owner's **Direct chat** is a Side conversation too: on Lark a topic under a message of the owner, on Telegram a topic of the private chat once the owner turned topics on for the bot in BotFather ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md)).
 _Avoid_: Thread, topic, sub-session, Outside conversation (which other people speak in)
 
 **Task conversation**:
@@ -644,7 +644,7 @@ A conversation between a bot and the people in one thread of a **Chat app**, sep
 _Avoid_: Side thread, group chat, guest conversation, external conversation
 
 **Bot home**:
-The panel beside or over a **Bot conversation**, on the same page ([Design Decision 0203](./docs/design/decisions/0203-bot-page-owns-its-two-cards.md)), with two pages, `Tasks` and `Settings` ([Design Decision 0225](./docs/design/decisions/0225-a-calm-bot-chat-and-two-pages.md), which amends [0051](./docs/design/decisions/0051-bot-home-and-sidebar.md) and [0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
+The panel beside or over a **Bot conversation**, on the same page ([Design Decision 0203](./docs/design/decisions/0203-bot-page-owns-its-two-cards.md)), with three pages, `Conversations`, `Tasks` and `Settings` ([Design Decision 0238](./docs/design/decisions/0238-a-bot-has-more-conversations-with-its-owner.md) added the first to the two of [Design Decision 0225](./docs/design/decisions/0225-a-calm-bot-chat-and-two-pages.md), which amends [0051](./docs/design/decisions/0051-bot-home-and-sidebar.md) and [0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
 _Avoid_: Bot home card, bot side drawer, bot info panel
 
 **Bot turn**:
@@ -783,7 +783,7 @@ A bot's own account on a **Chat app**, such as a Telegram bot, a Lark app, or a 
 _Avoid_: Connection (a connector credential), shared bot, bot token (as the name of the account)
 
 **Direct chat**:
-The private chat between a **Chat account** and the one person paired with it as the bot's owner. What the owner writes there is the owner's message in the **Bot conversation**.
+The private chat between a **Chat account** and the one person paired with it as the bot's owner. What the owner writes there is the owner's message in a **Bot conversation**: a reply that quotes a message of the Bot goes to the conversation that message came from, a message in a topic goes to the **Side conversation** of that topic, and everything else goes to the **Main conversation**. The Bot answers where it was spoken to, and nothing the owner writes in Sigo is posted to the chat app.
 _Avoid_: DM, private conversation, owner chat
 
 **Allowed group**:
