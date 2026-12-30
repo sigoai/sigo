@@ -1,11 +1,11 @@
 //! What the owner does with a Side conversation: a name, putting it away, and deleting it
 //! (ADR-0116). No other conversation takes any of the three.
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use sigo_store::{StoreError, row_id};
 use sigo_types::id::{BotId, ConversationId, TurnId};
 
-use super::machine::conversation_kind;
+use super::machine::kind_if_there;
 use super::side::{TITLE_CHARS, summary_conn};
 use crate::presets::truncate_preview;
 use crate::records::{BotConversationSummary, BotSummary, TitleSource};
@@ -45,15 +45,7 @@ fn refusal<T>(
     bot: &BotId,
     conversation: &ConversationId,
 ) -> Result<Option<OwnerChange<T>>, StoreError> {
-    let kind = conn
-        .query_row(
-            "SELECT kind, access_level, scope, webhook_verified FROM bot_conversations
-             WHERE bot_id = ?1 AND id = ?2",
-            [bot.as_str(), conversation.as_str()],
-            |row| conversation_kind(row, 0),
-        )
-        .optional()?;
-    Ok(match kind {
+    Ok(match kind_if_there(conn, bot, conversation)? {
         None => Some(OwnerChange::Missing),
         Some(ConversationKind::Owner(OwnerScope::Side)) => None,
         Some(ConversationKind::Owner(OwnerScope::Main)) => {

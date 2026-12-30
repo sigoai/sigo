@@ -90,7 +90,7 @@ impl TurnEngine {
                     .parse()
                     .map_err(|_| TurnCommandError::WrongConversation)?;
                 let store = &self.core.turn_store;
-                let kind = store.conversation_kind(&bot_id, &id).await?;
+                let kind = store.kind_even_if_ended(&bot_id, &id).await?;
                 let kind = kind.ok_or(TurnCommandError::ConversationNotFound)?;
                 if kind.is_outside() {
                     return Err(TurnCommandError::WrongConversation);

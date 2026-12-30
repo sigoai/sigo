@@ -252,6 +252,22 @@ pub(super) fn conversation_kind(
     }
 }
 
+/// The kind of a conversation of the Bot, whether it has ended or not.
+pub(super) fn kind_if_there(
+    conn: &Connection,
+    bot: &BotId,
+    conversation: &ConversationId,
+) -> Result<Option<ConversationKind>, StoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT kind, access_level, scope, webhook_verified FROM bot_conversations
+             WHERE bot_id = ?1 AND id = ?2",
+            [bot.as_str(), conversation.as_str()],
+            |row| conversation_kind(row, 0),
+        )
+        .optional()?)
+}
+
 pub(super) fn kind_for(
     conn: &Connection,
     bot: &BotId,
@@ -915,6 +931,19 @@ impl TurnStore {
                     )
                     .optional()?)
             })
+            .await
+    }
+
+    /// The kind of a conversation that the Bot has, also of an Outside one that has ended. `None`
+    /// only when it is not there.
+    pub(crate) async fn kind_even_if_ended(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+    ) -> Result<Option<ConversationKind>, StoreError> {
+        let (bot, conversation) = (bot.clone(), conversation.clone());
+        self.sqlite
+            .read_async(move |conn| kind_if_there(conn, &bot, &conversation))
             .await
     }
 
