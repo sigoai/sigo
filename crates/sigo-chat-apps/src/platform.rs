@@ -418,9 +418,10 @@ impl Platform {
         }
     }
 
-    pub(crate) async fn typing(&self, chat: &ChatId) -> Result<()> {
+    /// Shows that the Bot works on an answer for this place.
+    pub(crate) async fn typing(&self, chat: &ChatId, thread: Option<&ThreadId>) -> Result<()> {
         match self {
-            Self::Telegram(session) => session.typing(chat).await,
+            Self::Telegram(session) => session.typing(chat, thread).await,
             // Lark has no typing indicator for a bot.
             Self::Lark(_) => Ok(()),
         }

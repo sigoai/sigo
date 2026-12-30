@@ -12,7 +12,7 @@ use crate::{
     Result,
     backoff::Backoff,
     groups::Held,
-    ids::{ChatId, EventId, MessageId},
+    ids::{ChatId, EventId, MessageId, ThreadId},
     inbox::Topic,
     notices::Refusals,
     platform::{Outbound, Part, SendKey},
@@ -248,7 +248,8 @@ impl Context {
 
     /// Sends the replies that are ready. `true` while a turn still works on one.
     async fn flush(&self, connection: &Connection, next_typing: &mut Instant) -> Result<bool> {
-        let mut waiting = false;
+        // Where a turn still works on its reply: in a topic, or in the chat itself.
+        let mut waiting: Vec<Option<ThreadId>> = Vec::new();
         for pending in self.store.pending(connection.id.clone()).await? {
             let turn = pending.turn;
             let parts = if let Some(parts) = pending.parts {
@@ -260,7 +261,10 @@ impl Context {
                 };
                 let parts = match reply {
                     None | Some(DirectReply::Working { .. }) => {
-                        waiting = true;
+                        let place = pending.topic.map(|topic| topic.thread);
+                        if !waiting.contains(&place) {
+                            waiting.push(place);
+                        }
                         continue;
                     }
                     Some(DirectReply::Replied(text)) => connection.platform.render(&text),
@@ -320,22 +324,25 @@ impl Context {
                 }
             }
         }
-        if !waiting {
+        if waiting.is_empty() {
             // The next turn shows at once that it works.
             *next_typing = Instant::now();
         } else if Instant::now() >= *next_typing {
             let owner = self.paired_owner(connection).await?.chat;
             self.store.current(connection).await?;
             *next_typing = Instant::now() + Duration::from_secs(4);
-            // A failed indicator must never hold up a completed reply.
-            if let Ok(Err(Error::RateLimited(delay))) =
-                tokio::time::timeout(Duration::from_secs(1), connection.platform.typing(&owner))
-                    .await
-            {
-                *next_typing = Instant::now() + delay;
+            for place in &waiting {
+                let typing = connection.platform.typing(&owner, place.as_ref());
+                // A failed indicator must never hold up a completed reply.
+                if let Ok(Err(Error::RateLimited(delay))) =
+                    tokio::time::timeout(Duration::from_secs(1), typing).await
+                {
+                    *next_typing = Instant::now() + delay;
+                    break;
+                }
             }
         }
-        Ok(waiting)
+        Ok(!waiting.is_empty())
     }
 
     /// Whether the reply of a turn tells about the failure that this notice is about.

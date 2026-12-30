@@ -45,6 +45,7 @@ impl TurnEngine {
                 bot_id,
                 op_id,
                 text,
+                None,
                 if untrusted_source.is_empty() {
                     super::MessageSource::TrustedDevice
                 } else {
