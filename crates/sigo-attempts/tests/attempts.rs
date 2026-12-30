@@ -1081,6 +1081,7 @@ async fn personal_work_recovers_without_a_bot_or_a_published_snapshot() {
 
 fn workspace_request() -> sigo_attempts::WorkspaceStart {
     sigo_attempts::WorkspaceStart {
+        recovery_generation: 7,
         service: "https://example.test".into(),
         account: "account".parse().unwrap(),
         workspace: "pay".parse().unwrap(),
@@ -1120,6 +1121,8 @@ async fn workspace_start_survives_restart_and_reissues_only_the_original_work() 
         .next()
         .unwrap();
     assert_eq!(queued.mutation, "tasks.startWork");
+    assert_eq!(queued.recovery_generation, 7);
+    assert_eq!(queued.first_attempt_at, 1000);
     assert_eq!(
         queued.payload,
         serde_json::json!({

@@ -20,6 +20,7 @@ pub(super) fn decision(notice: &DecisionNotice, link: Option<&str>) -> Value {
     let bot = &notice.bot_name;
     let title = match notice.kind {
         NoticeKind::Question => format!("{bot} has a question"),
+        NoticeKind::Proposal => format!("{bot} proposed a new Bot"),
         NoticeKind::Guardrail => format!("{bot} needs your approval"),
         NoticeKind::Review => format!("{bot} needs your review"),
         NoticeKind::Error => format!("{bot} needs you"),

@@ -75,5 +75,20 @@ export const COMMENT_MIGRATIONS: NamespaceMigrationSet = {
           WHERE true ON CONFLICT DO NOTHING;`;
       },
     },
+    {
+      version: 4,
+      name: "publish_unread_assignments",
+      sql: `
+        INSERT INTO ws_counters(name,value) VALUES('comment_mention_summary',1)
+          ON CONFLICT(name) DO UPDATE SET value=value+1;
+        INSERT INTO comment_mention_outbox(account_id,revision)
+          SELECT DISTINCT account_id,(SELECT value FROM ws_counters WHERE name='comment_mention_summary')
+          FROM comment_update_items WHERE kind='owner' AND read_by IS NULL AND hidden=0
+          ON CONFLICT(account_id) DO UPDATE SET revision=excluded.revision;
+        INSERT INTO ws_alarms(owner,scheduled_at)
+          SELECT 'comments:mention-summary',0 WHERE EXISTS (SELECT 1 FROM comment_mention_outbox)
+          ON CONFLICT(owner) DO UPDATE SET scheduled_at=0;
+      `,
+    },
   ],
 };

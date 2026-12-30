@@ -19,7 +19,8 @@ body{margin:0}
 <!-- Tasks (decision 0234): a placeholder. The phone cannot read Tasks yet, so the page says where they are and has no button. The list of Tasks takes its place later -->
 <div class="{{themeClass}}" style="position: relative; width: {{w}}px; height: {{h}}px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: {{font}}; -webkit-font-smoothing: antialiased">
   <header aria-label="Tasks bar" style="{{bar}}">
-    <h1 style="{{title}}">Tasks</h1>
+    <sc-if value="{{phone}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Spaces and Settings" aria-haspopup="dialog" style="{{menuButton}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="{{menuIcon}}"></path></svg></button></sc-if>
+    <h1 style="flex: 1; min-width: 0; margin: 0; font: inherit"><button type="button" aria-label="Tasks, Spaces and Settings" aria-haspopup="dialog" style="{{title}}">Tasks<sc-if value="{{wide}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m6 9.500 6 6 6-6"></path></svg></sc-if></button></h1>
     <sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Search" style="width: 48px; height: 48px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fg)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 1 0 0-13zM16 16l4 4"></path></svg></button></sc-if>
   </header>
   <main aria-label="Tasks" style="{{box}}">
@@ -30,17 +31,20 @@ body{margin:0}
   <sc-if value="{{tabs}}" hint-placeholder-val="{{ true }}"><div style="position: absolute; left: 0; right: 0; bottom: 0; z-index: 3"><dc-import name="PhoneTabs" theme="{{theme}}" platform="{{platform}}" tab="tasks" terminals="2" bots="1" hint-size="100%,104px"></dc-import></div></sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"w":{"editor":null},"h":{"editor":null},"top":{"editor":null},"tabs":{"editor":null},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"w":{"editor":null},"h":{"editor":null},"top":{"editor":null},"open":{"editor":null},"tabs":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'ios', ios = platform === 'ios';
-    // w, h, top, tabs: the size and the space on a wide screen, as on PhoneTerminals
-    const w = Number(this.props.w ?? 390), h = Number(this.props.h ?? 844), top = Number(this.props.top ?? (ios ? 54 : 40)), head = ios ? 52 : 56;
+    // w, h, top, open, tabs: the size and the space on a wide screen, as on PhoneTerminals. Tasks has no row to open, but the list of the Spaces hangs from its title there too
+    const wide = this.props.open !== undefined, tap = ios ? 44 : 48;
+    const w = Number(this.props.w ?? 390), h = Number(this.props.h ?? 844), top = Number(this.props.top ?? (ios ? 54 : 40)), head = ios ? 48 : 64;
     return {
       theme, platform, android: !ios, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), w, h, body: ios ? 17 : 16, small: ios ? 15 : 14, med: ios ? 600 : 500, tabs: this.props.tabs !== 'false',
       font: ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif',
-      bar: 'position: absolute; left: 0; right: 0; top: 0; height: ' + (top + head) + 'px; box-sizing: border-box; display: flex; align-items: center; padding: ' + top + 'px ' + (ios ? 9 : 4) + 'px 0 20px;',
-      title: 'flex: 1; margin: 0; font-size: ' + (ios ? 18 : 22) + 'px; line-height: 24px; font-weight: ' + (ios ? 600 : 400) + ';',
+      bar: 'position: absolute; left: 0; right: 0; top: 0; height: ' + (top + head) + 'px; box-sizing: border-box; display: flex; align-items: center; padding: ' + top + 'px ' + (ios ? 16 : 4) + 'px 0 ' + (wide ? 20 : ios ? 16 : 4) + 'px;',
+      wide, phone: !wide, menuIcon: ios ? 'M4 9h16M4 15.500h10' : 'M4 7h16M4 12h16M4 17h16',
+      menuButton: 'width: ' + tap + 'px; height: ' + tap + 'px; flex: none; display: grid; place-items: center; margin-right: ' + (ios ? 12 : 4) + 'px; padding: 0; border: 0; border-radius: 999px; color: var(--fg); background: ' + (ios ? 'var(--surface-glass); box-shadow: 0 0 0 .5px var(--line-glass), var(--elevation-overlay);' : 'transparent;'),
+      title: 'height: ' + tap + 'px; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: ' + (ios ? 18 : 22) + 'px; line-height: 24px; font-weight: ' + (ios ? 600 : 400) + ';',
       box: 'position: absolute; left: 20px; right: 20px; top: ' + (top + head) + 'px; bottom: 124px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;'
     };
   }

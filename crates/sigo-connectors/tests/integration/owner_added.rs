@@ -416,3 +416,46 @@ async fn invalid_ids_and_missing_connections_preserve_wire_errors() {
         )
     );
 }
+
+#[tokio::test]
+async fn proposals_distinguish_server_paths_and_refuse_hidden_differences() {
+    let service = FakeService::start(vec![FakeTool::read("search", "")]).await;
+    let fixture = Fixture::with_places(3, catalog_at(&[])).await;
+    let one = fixture.add_server(service.url(), BOT).await;
+    let two = fixture
+        .add_server(&format!("{}/team?key=private", service.url()), BOT)
+        .await;
+    let request = |id: &str| {
+        serde_json::from_value(json!({
+            "connectorId": "mcp",
+            "connectionId": id,
+            "level": "write"
+        }))
+        .unwrap()
+    };
+    let grants = fixture
+        .state
+        .resolve_proposal_grants(&[request(&one), request(&two)])
+        .await
+        .unwrap();
+    let host = service.url().strip_prefix("http://").unwrap();
+    assert_eq!(grants[0].account.as_deref(), Some(host));
+    assert_eq!(
+        grants[1].account.as_deref(),
+        Some(format!("{host}/team").as_str())
+    );
+    let choices = fixture.state.describe_proposal_connections().await.unwrap();
+    assert!(choices.contains(&format!("{host}/team")));
+    assert!(!choices.contains("private"));
+
+    fixture
+        .add_server(&format!("{}/team?key=other", service.url()), BOT)
+        .await;
+    assert!(
+        fixture
+            .state
+            .resolve_proposal_grants(&[request(&two)])
+            .await
+            .is_err()
+    );
+}

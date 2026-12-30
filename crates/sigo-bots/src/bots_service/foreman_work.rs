@@ -29,7 +29,7 @@ pub(super) fn start(
 ) -> Result<Arc<dyn AttemptExecutor>, StoreError> {
     let sigo_program = match &config.sigo_program {
         Some(program) => program.clone(),
-        None => lasting_executable(&std::env::current_exe()?),
+        None => lasting_executable(&sigo_platform::process::current_executable()?),
     };
     let report = (
         sigo_program.to_string_lossy().into_owned(),

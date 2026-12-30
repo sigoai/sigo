@@ -27,12 +27,12 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=ready / many | ios | partial | 0 |
+| platform=ios, state=ready / many | ios | partial | 1 |
 | platform=ios, state=empty / noHistory / failed | ios | partial | 0 |
-| platform=ios, state=loading | ios | not-started | 0 |
-| platform=android, state=ready | android | not-started | 0 |
-| platform=android, state=many / empty / noHistory / failed | android | not-started | 0 |
-| platform=android, state=loading | android | not-started | 0 |
+| platform=ios, state=loading | ios | partial | 0 |
+| platform=android, state=ready | android | partial | 0 |
+| platform=android, state=many / empty / noHistory / failed | android | partial | 1 |
+| platform=android, state=loading | android | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSChanges` into `docs/design/export/IOSChanges/`, 2×, not committed):
 

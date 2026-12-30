@@ -17,6 +17,12 @@ vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 vi.mock("../storage/offline-snapshot-db.ts", () => ({
   eraseMobileOfflineSnapshots: eraseSnapshots,
 }));
+const parkAccount = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("./parked-accounts.ts", () => ({ parkAccount }));
+vi.mock("./account-client.ts", () => ({
+  readStoredBearer: () => "next-session",
+  readStoredCookie: () => "current-cookie",
+}));
 vi.mock("../environment/relay.ts", () => ({ redeemAddDeviceCode: vi.fn() }));
 vi.mock("../environment/device-label.ts", () => ({ mobileDeviceLabel: vi.fn() }));
 
@@ -40,6 +46,7 @@ const ready: ReadyPairing = {
   computer: { id: code.environmentId, name: code.computer },
   service,
   replacementBearer: undefined,
+  replaced: undefined,
   validate: async () => undefined,
   prepareAccess: async () => undefined,
   activate: (selectService) => void selectService(service),
@@ -105,6 +112,19 @@ it("keeps a signed-in home on screen while it checks the session again", async (
 
   await vi.waitFor(() => expect(readSession).toHaveBeenCalledTimes(1));
   expect(new Set(shown)).toEqual(new Set(["Ada"]));
+});
+
+it("keeps the account in use on the phone when the computer belongs to another one", async () => {
+  await openHome();
+  const activate = vi.fn(() => expect(parkAccount).toHaveBeenCalledTimes(1));
+  const replaced = { id: "user-1", name: "Ada", email: "ada@example.test" };
+  await act(() =>
+    pairing.confirm({ ...ready, replacementBearer: "next-session", replaced, activate }),
+  );
+  // The key for the new computer exists already, and belongs to the account that comes in.
+  expect(parkAccount).toHaveBeenCalledWith(service, replaced, "current-cookie", "env-1");
+  expect(activate).toHaveBeenCalledTimes(1);
+  expect(onReady).toHaveBeenCalledWith(ready.computer, true);
 });
 
 it("stays signed out with the pairing open until local cleanup succeeds", async () => {

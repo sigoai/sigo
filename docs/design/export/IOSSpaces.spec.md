@@ -1,10 +1,10 @@
 <!-- Generated, do not edit by hand: after changing the board or the manifest, run pnpm design:generate -->
 
-# iOS · Choose a Space (IOSSpaces)
+# iOS · Side menu (IOSSpaces)
 
 - Source: [IOSSpaces.dc.html](../IOSSpaces.dc.html)
-- Source hash: `sha256:7d9d6c582af90dbd`
-- Page title: Phone · Choose a Space
+- Source hash: `sha256:c33faa20933d3afc`
+- Page title: Phone · Side menu
 - Group: iOS
 - Preview size: 390 × 844
 - Theme: dark / light
@@ -17,15 +17,16 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | open / chosen / oneComputer / worktrees / offline / offlineMenu / remove / removeFailed / reconnecting / noConnection / noSpace / loading / waitingLong / long | "open" |
+| `state` | enum | open / chosen / bots / oneComputer / worktrees / offline / offlineMenu / remove / removeFailed / reconnecting / noConnection / noSpace / access / loading / waitingLong / long | "open" |
 | `popover` | data | — | — |
+| `h` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=open / chosen / oneComputer / worktrees / offline / offlineMenu / remove / removeFailed / reconnecting / noConnection / noSpace / loading / waitingLong / long | ios | not-started | 0 |
-| platform=android, state=open / chosen / oneComputer / worktrees / offline / offlineMenu / remove / removeFailed / reconnecting / noConnection / noSpace / loading / waitingLong / long | android | not-started | 0 |
+| platform=ios, state=open / chosen / bots / oneComputer / worktrees / offline / offlineMenu / remove / removeFailed / reconnecting / noConnection / noSpace / access / loading / waitingLong / long | ios | partial | 0 |
+| platform=android, state=open / chosen / bots / oneComputer / worktrees / offline / offlineMenu / remove / removeFailed / reconnecting / noConnection / noSpace / access / loading / waitingLong / long | android | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSSpaces` into `docs/design/export/IOSSpaces/`, 2×, not committed):
 
@@ -35,6 +36,8 @@ State screenshots (run `pnpm design:render IOSSpaces` into `docs/design/export/I
 | platform=ios, state=open | light | `IOSSpaces/platform-ios__state-open.light.png` |
 | platform=ios, state=chosen | dark | `IOSSpaces/platform-ios__state-chosen.dark.png` |
 | platform=ios, state=chosen | light | `IOSSpaces/platform-ios__state-chosen.light.png` |
+| platform=ios, state=bots | dark | `IOSSpaces/platform-ios__state-bots.dark.png` |
+| platform=ios, state=bots | light | `IOSSpaces/platform-ios__state-bots.light.png` |
 | platform=ios, state=oneComputer | dark | `IOSSpaces/platform-ios__state-oneComputer.dark.png` |
 | platform=ios, state=oneComputer | light | `IOSSpaces/platform-ios__state-oneComputer.light.png` |
 | platform=ios, state=worktrees | dark | `IOSSpaces/platform-ios__state-worktrees.dark.png` |
@@ -53,6 +56,8 @@ State screenshots (run `pnpm design:render IOSSpaces` into `docs/design/export/I
 | platform=ios, state=noConnection | light | `IOSSpaces/platform-ios__state-noConnection.light.png` |
 | platform=ios, state=noSpace | dark | `IOSSpaces/platform-ios__state-noSpace.dark.png` |
 | platform=ios, state=noSpace | light | `IOSSpaces/platform-ios__state-noSpace.light.png` |
+| platform=ios, state=access | dark | `IOSSpaces/platform-ios__state-access.dark.png` |
+| platform=ios, state=access | light | `IOSSpaces/platform-ios__state-access.light.png` |
 | platform=ios, state=loading | dark | `IOSSpaces/platform-ios__state-loading.dark.png` |
 | platform=ios, state=loading | light | `IOSSpaces/platform-ios__state-loading.light.png` |
 | platform=ios, state=waitingLong | dark | `IOSSpaces/platform-ios__state-waitingLong.dark.png` |
@@ -63,6 +68,8 @@ State screenshots (run `pnpm design:render IOSSpaces` into `docs/design/export/I
 | platform=android, state=open | light | `IOSSpaces/platform-android__state-open.light.png` |
 | platform=android, state=chosen | dark | `IOSSpaces/platform-android__state-chosen.dark.png` |
 | platform=android, state=chosen | light | `IOSSpaces/platform-android__state-chosen.light.png` |
+| platform=android, state=bots | dark | `IOSSpaces/platform-android__state-bots.dark.png` |
+| platform=android, state=bots | light | `IOSSpaces/platform-android__state-bots.light.png` |
 | platform=android, state=oneComputer | dark | `IOSSpaces/platform-android__state-oneComputer.dark.png` |
 | platform=android, state=oneComputer | light | `IOSSpaces/platform-android__state-oneComputer.light.png` |
 | platform=android, state=worktrees | dark | `IOSSpaces/platform-android__state-worktrees.dark.png` |
@@ -81,6 +88,8 @@ State screenshots (run `pnpm design:render IOSSpaces` into `docs/design/export/I
 | platform=android, state=noConnection | light | `IOSSpaces/platform-android__state-noConnection.light.png` |
 | platform=android, state=noSpace | dark | `IOSSpaces/platform-android__state-noSpace.dark.png` |
 | platform=android, state=noSpace | light | `IOSSpaces/platform-android__state-noSpace.light.png` |
+| platform=android, state=access | dark | `IOSSpaces/platform-android__state-access.dark.png` |
+| platform=android, state=access | light | `IOSSpaces/platform-android__state-access.light.png` |
 | platform=android, state=loading | dark | `IOSSpaces/platform-android__state-loading.dark.png` |
 | platform=android, state=loading | light | `IOSSpaces/platform-android__state-loading.light.png` |
 | platform=android, state=waitingLong | dark | `IOSSpaces/platform-android__state-waitingLong.dark.png` |
@@ -90,27 +99,23 @@ State screenshots (run `pnpm design:render IOSSpaces` into `docs/design/export/I
 
 ## Shared components
 
-- **PhoneTerminals** (h=844, theme={{theme}}, platform={{platform}}, state={{under}})
 - **SpaceMark** (theme={{theme}}, platform={{platform}}, space={{p.space}}, quiet={{p.off}}, size=22)
 - **StateMark** (theme={{theme}}, platform={{platform}}, size=16, state=working)
+- **IOSBotsList** (theme={{theme}}, platform={{platform}}, state=populated)
+- **PhoneTerminals** (h=844, theme={{theme}}, platform={{platform}}, state={{under}})
 
 ## Token
 
-`--danger`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--line`, `--status-attention`, `--surface-canvas`, `--surface-modal`
+`--danger`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fill-chip`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--line`, `--line-glass`, `--status-attention`, `--surface-modal`, `--surface-sidebar`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- if `{{phone}}`
-  - component **PhoneTerminals**
-- if `{{phone}}`
-- section role=“dialog” aria-label=“Choose a Space” aria-modal=“true”
+- section role=“dialog” aria-label=“Spaces and Settings” aria-modal=“true”
   - button aria-pressed=“{{all.on}}” type=“button”
     - svg
     - “All Spaces”
-    - if `{{all.tick}}`
-      - svg
   - if `{{note}}`
     - p role=“status” “{{note}}”
   - if `{{retry}}`
@@ -135,6 +140,11 @@ Only semantic elements, control flow (if / each) and component references are ke
           - button type=“button” “Try again”
       - if `{{c.none}}`
         - p “No Space yet”
+      - if `{{c.shut}}`
+        - button aria-label=“{{c.shut}}” type=“button”
+          - svg
+          - “Open {{c.name}}”
+          - svg
       - each `{{c.spaces}}` as `p`
         - button aria-label=“{{p.label}}” aria-pressed=“{{p.on}}” type=“button”
           - if `{{p.space}}`
@@ -146,17 +156,23 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{p.needs}}`
           - if `{{p.runs}}`
             - component **StateMark**
-          - if `{{p.tick}}`
-            - svg
+  - button type=“button”
+    - svg
+    - “New Space”
+  - button type=“button”
+    - svg
+    - “Add computer”
   - footer
-    - button type=“button”
+    - button aria-label=“zio-314, Settings” type=“button”
+      - “Z”
+      - “zio-314”
       - svg
-      - “New Space”
-    - button aria-label=“Add computer” type=“button”
-      - svg
-      - “Computer”
-    - button aria-label=“Settings” type=“button”
-      - svg
+- if `{{phone}}`
+  - if `{{bots}}`
+    - component **IOSBotsList**
+  - if `{{terminals}}`
+    - component **PhoneTerminals**
+  - button aria-label=“Close” type=“button”
 - if `{{removing}}`
   - section role=“alertdialog” aria-modal=“true”
     - h2 “Remove vps-tokyo?”
@@ -170,17 +186,20 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “Choose a Space”
+- “Spaces and Settings”
 - “All Spaces”
 - “Try again”
 - “More for {{c.name}}”
 - “Remove…”
 - “This is what was here last. Sigo keeps trying.”
 - “No Space yet”
+- “Open {{c.name}}”
 - “New Space”
 - “Add computer”
-- “Computer”
-- “Settings”
+- “zio-314, Settings”
+- “Z”
+- “zio-314”
+- “Close”
 - “Remove vps-tokyo?”
 - “It leaves your account. Everything on it stays, and signing in there adds it again.”
 - “It was not removed. Check your network, then try again.”
@@ -192,6 +211,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “MacBook Pro”
 - “Not in a Space”
 - “Mac mini”
+- “All Spaces”
+- “This computer has to approve this phone first.,”
 - “Offline 12 min”
 - “Reconnecting…”
 - “M7 5v14M7 5.500a2 2 0 1 0 0-.010M7 18.500a2 2 0 1 0 0-.010M17 8a2 2 0 1 0 0-.010M17 10c0 4-10 2-10 6”

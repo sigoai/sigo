@@ -20,7 +20,7 @@ body{margin:0}
   <sc-if value="{{list}}" hint-placeholder-val="{{ true }}"><section aria-label="List" style="position: absolute; left: 0; top: 0; width: 475px; height: 669px">
     <sc-if value="{{terminals}}" hint-placeholder-val="{{ true }}"><dc-import name="PhoneTerminals" theme="{{theme}}" platform="ios" state="{{listState}}" h="669" top="14" open="{{open}}" tabs="false" hint-size="100%,100%"></dc-import></sc-if>
     <sc-if value="{{bots}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSBotsList" theme="{{theme}}" platform="ios" state="populated" w="475" h="669" top="14" open="Iris" tabs="false" hint-size="100%,100%"></dc-import></sc-if>
-    <sc-if value="{{tasks}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSTasks" theme="{{theme}}" platform="ios" w="475" h="669" top="14" tabs="false" hint-size="100%,100%"></dc-import></sc-if>
+    <sc-if value="{{tasks}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSTasks" theme="{{theme}}" platform="ios" w="475" h="669" top="14" tabs="false" open="none" hint-size="100%,100%"></dc-import></sc-if>
     <span aria-hidden="true" style="position: absolute; z-index: 4; right: 0; top: 0; bottom: 0; width: .5px; background: var(--line)"></span>
   </section></sc-if>
   <section aria-label="Open" style="position: absolute; left: {{left}}px; top: 0; width: {{pageW}}px; height: 669px">
@@ -34,7 +34,7 @@ body{margin:0}
       </div></sc-if>
   </section>
   <div style="position: absolute; z-index: 3; right: 0; top: 0"><dc-import name="DuoColumn" theme="{{theme}}" platform="ios" page="{{column}}" tab="{{tab}}" calm="{{quiet}}" h="669" hint-size="100%,100%"></dc-import></div>
-  <sc-if value="{{spaces}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; z-index: 6; left: 12px; top: 64px; width: 352px"><dc-import name="IOSSpaces" theme="{{theme}}" platform="ios" state="open" popover="true" hint-size="100%,100%"></dc-import></div></sc-if>
+  <sc-if value="{{spaces}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; z-index: 6; left: 12px; top: 64px; width: 352px"><dc-import name="IOSSpaces" theme="{{theme}}" platform="ios" state="open" popover="true" h="593" hint-size="100%,100%"></dc-import></div></sc-if>
   <sc-if value="{{compose}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; inset: 0; z-index: 6"><dc-import name="IOSCompose" theme="{{theme}}" platform="ios" state="written" w="951" h="669" hint-size="100%,100%"></dc-import></div></sc-if>
   <sc-if value="{{book}}" hint-placeholder-val="{{ false }}"><!-- Half open: the 40 around the fold hold nothing to read or press. Drawn as a shade -->
     <div aria-hidden="true" style="position: absolute; z-index: 5; left: 455px; top: 0; bottom: 0; width: 40px; background: linear-gradient(90deg, transparent, var(--fill-key-active), transparent)"></div></sc-if>

@@ -20,7 +20,8 @@ pub use config::{
 };
 pub use error::SkillError;
 pub use service::{
-    ExecutedSkillTool, PreprocessedSkillMessage, SkillsRpc, SkillsServiceState, TurnTaintLineage,
+    ExecutedSkillTool, PreprocessedSkillMessage, ProposalSkill, SkillsRpc, SkillsServiceState,
+    TurnTaintLineage,
 };
 
 /// Copy-rehearsed schema migration plan for the `skills` namespace inside `bots.sqlite`.

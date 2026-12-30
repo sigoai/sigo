@@ -115,6 +115,8 @@ function SheetHeaderBar({
           testID={titleTestID}
           accessibilityRole="header"
           numberOfLines={1}
+          // The bar has one height, so its title grows as far as that lets it.
+          maxFontSizeMultiplier={1.4}
           className="shrink text-center text-title font-semibold text-fg"
         >
           {title}

@@ -31,8 +31,11 @@ export interface NativeHeaderEnvironment {
     readonly fg: string;
     /** Tint of confirm (`done`) items. */
     readonly accent: string;
+    readonly statusAttention: string;
     readonly surfaceCanvas: string;
     readonly surfaceCard: string;
+    readonly surfaceGrouped: string;
+    readonly surfaceTerminal: string;
   };
 }
 
@@ -40,6 +43,8 @@ export interface NativeHeaderEnvironment {
 export function hiddenHeaderConfig(title?: string): ScreenStackHeaderConfigProps {
   return title === undefined ? { hidden: true } : { hidden: true, title };
 }
+
+const PAD = Platform.OS === "ios" && Platform.isPad;
 
 function iosMenuAction(action: PageHeaderMenuAction): HeaderBarButtonItemMenuAction {
   return {
@@ -64,12 +69,30 @@ function iosBarItem(item: PageHeaderItem, env: NativeHeaderEnvironment): HeaderB
       icon: { type: "sfSymbol" as const, name: ICON_SF_SYMBOLS[item.icon] },
     }),
     ...(item.disabled === true && { disabled: true }),
+    // A circle for each, and not one pill for neighbors.
+    ...(item.glass === false ? { hidesSharedBackground: true } : { sharesBackground: false }),
   };
   if (item.kind === "button") {
     return {
       ...shared,
       type: "button",
       onPress: item.onPress,
+      ...(item.image !== undefined && {
+        icon: { type: "templateSource" as const, templateSource: item.image },
+      }),
+      ...(item.waits === true && {
+        // An empty badge of the system is a ball of 18, so the dot is a letter on no ground.
+        // shortcut: VoiceOver stops at that letter after the button; an own badge view would be silent.
+        badge: {
+          value: "\u25cf",
+          style: {
+            color: env.colors.statusAttention,
+            backgroundColor: "transparent",
+            // oxlint-disable-next-line sigo/shell-visual-literal -- the size of the dot, not of a text
+            fontSize: 14,
+          },
+        },
+      }),
       // Confirm items carry the accent. iOS 26+ draws them as the native plain glass capsule (board IOSSettings),
       // since the system `done` style there is a filled prominent capsule; below 26 `done` is the bold label.
       ...(item.variant === "done" && {
@@ -211,9 +234,24 @@ function headerChildren(header: PageHeader, env: NativeHeaderEnvironment) {
   const android = env.platform === "android";
   return (
     <>
-      {android && header.left !== undefined && header.left.length > 0 && (
+      {android && (header.lead !== undefined || (header.left?.length ?? 0) > 0) && (
         <ScreenStackHeaderLeftView>
-          <AndroidBarItems items={header.left} />
+          <View style={styles.items}>
+            {header.lead}
+            <AndroidBarItems items={header.left ?? []} />
+          </View>
+        </ScreenStackHeaderLeftView>
+      )}
+      {!android && (header.lead ?? header.leadingView) !== undefined && (
+        <ScreenStackHeaderLeftView hidesSharedBackground>
+          {header.lead === undefined && !PAD ? (
+            header.leadingView
+          ) : (
+            <View style={[styles.items, header.lead === undefined && styles.first]}>
+              {header.lead}
+              {header.leadingView}
+            </View>
+          )}
         </ScreenStackHeaderLeftView>
       )}
       {header.titleView !== undefined && (
@@ -234,9 +272,9 @@ function headerChildren(header: PageHeader, env: NativeHeaderEnvironment) {
               // Android: closing the toolbar search (back arrow) is the cancel gesture.
               onClose: header.search.onCancel,
             })}
-            placement="stacked"
+            placement={header.search.inTabBar ? "automatic" : "stacked"}
             hideWhenScrolling={header.search.hideWhenScrolling ?? true}
-            allowToolbarIntegration={false}
+            allowToolbarIntegration={header.search.inTabBar ?? false}
           />
         </ScreenStackHeaderSearchBarView>
       )}
@@ -247,16 +285,25 @@ function headerChildren(header: PageHeader, env: NativeHeaderEnvironment) {
 function hasChildren(header: PageHeader, env: NativeHeaderEnvironment): boolean {
   return (
     header.titleView !== undefined ||
+    header.lead !== undefined ||
+    (env.platform === "ios" && header.leadingView !== undefined) ||
     header.search !== undefined ||
     (env.platform === "android" &&
       ((header.left?.length ?? 0) > 0 || (header.right?.length ?? 0) > 0))
   );
 }
 
+function groundOf({ ground }: PageHeader, { colors }: NativeHeaderEnvironment) {
+  if (ground === "terminal") return colors.surfaceTerminal;
+  return ground === "grouped" ? colors.surfaceGrouped : colors.surfaceCanvas;
+}
+
 function iosAppearance(header: PageHeader, env: NativeHeaderEnvironment) {
   const large = header.titleMode === "large";
   const behind = header.contentBehindBar ?? true;
-  if (!behind) return { translucent: false };
+  // The bar and the page under it are one ground, without a line between them.
+  if (!behind)
+    return { translucent: false, hideShadow: true, backgroundColor: groundOf(header, env) };
   if (env.liquidGlass) {
     // iOS 26+: no custom bar background, so Liquid Glass and the `automatic` scroll edge effect are system-drawn.
     return {
@@ -289,7 +336,7 @@ export function nativeHeaderConfig(
       translucent: false,
       titleColor: env.colors.fg,
       // M3 top app bar: flat on canvas at rest, elevated (surface-card + shadow) once content scrolls under it.
-      backgroundColor: scrolled ? env.colors.surfaceCard : env.colors.surfaceCanvas,
+      backgroundColor: scrolled ? env.colors.surfaceCard : groundOf(header, env),
       hideShadow: !scrolled,
     };
   }
@@ -297,6 +344,8 @@ export function nativeHeaderConfig(
     ...shared,
     largeTitle: header.titleMode === "large",
     ...(header.backTitleVisible === false && { backTitleVisible: false }),
+    // Without this, a view on the left takes the place of the system back button on a pushed page.
+    ...(header.leadingView !== undefined && { backButtonInCustomView: true }),
     ...iosAppearance(header, env),
     ...(header.left !== undefined &&
       header.left.length > 0 && {
@@ -326,6 +375,8 @@ export function useNativeHeaderConfig(
 
 const styles = StyleSheet.create({
   items: { flexDirection: "row", alignItems: "center", gap: 4 },
+  /** The bar of an iPad keeps 15 free at the left, the one of an iPhone 20. Rows stand at 20 on both. */
+  first: { marginLeft: 5 },
   menuIcon: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
   textButton: { minHeight: 48, justifyContent: "center", paddingHorizontal: 12 },
 });

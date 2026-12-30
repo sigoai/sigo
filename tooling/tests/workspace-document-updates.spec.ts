@@ -67,8 +67,8 @@ test("a Guest follows a Document and opens its first unread comment from mixed U
     await updates.click();
     const link = other.getByRole("link", { name: /Checkout runbook/ });
     await expect(link).toContainText("Leen: See the logs");
-    await expect(other.getByRole("heading").filter({ hasText: /Mentions you|^New/ })).toHaveText([
-      "Mentions you1",
+    await expect(other.getByRole("heading").filter({ hasText: /Needs you|^New/ })).toHaveText([
+      "Needs you1",
       "New1",
     ]);
     await captureProjectDesign(other, "web", "DeskTaskList", { state: "updates" }, ["wide"]);

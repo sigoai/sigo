@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:7a82750da9850c8b`
+- Source hash: `sha256:e51b73de030eda5e`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -1026,11 +1026,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Incident log”
 - “M4 1.750h5l3 3v9.500H4zM9 1.750v3h3”
 - “, Document,”
-- “Mentions you”
+- “Needs you”
+- “Mei gave it to you”
 - “Leen: @zio-314 does that settle it for you?”
 - “Mei: @zio-314 can you check this in Safari 17.2?”
 - “New”
-- “Mei moved it to Next up”
 - “Leen via Codex: Partial refunds now keep the original fee.”
 - “Ana: The second outage of Dec 9 is missing.”
 - “Ana: The new prices start on January 1, not December 31.”

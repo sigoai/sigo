@@ -3,7 +3,7 @@
 # Component · PhoneTerminals list of terminals (PhoneTerminals)
 
 - Source: [PhoneTerminals.dc.html](../PhoneTerminals.dc.html)
-- Source hash: `sha256:c6187566a679eac2`
+- Source hash: `sha256:ea3cc194a10e2eed`
 - Page title: Component · PhoneTerminals
 - Group: Shared components
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | open / idleOpen / calm / people / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / long | "open" |
+| `state` | enum | open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long | "open" |
 | `scroll` | enum | top / scrolled | "top" |
 | `lent` | data | — | — |
 | `h` | data | — | — |
@@ -30,8 +30,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=open / idleOpen / calm / people / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / long, scroll=top / scrolled | ios | not-started | 0 |
-| platform=android, state=open / idleOpen / calm / people / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / long, scroll=top / scrolled | android | not-started | 0 |
+| platform=ios, state=open / idleOpen / calm / people / mentions / space / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long, scroll=top / scrolled | ios | partial | 0 |
+| platform=ios, state=spaceMenu / spaceEmpty / outside, scroll=top / scrolled | ios | partial | 1 |
+| platform=android, state=open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long, scroll=top / scrolled | android | partial | 1 |
 
 State screenshots (run `pnpm design:render PhoneTerminals` into `docs/design/export/PhoneTerminals/`, 2×, not committed):
 
@@ -53,22 +54,14 @@ State screenshots (run `pnpm design:render PhoneTerminals` into `docs/design/exp
 | platform=ios, state=people, scroll=top | light | `PhoneTerminals/platform-ios__state-people__scroll-top.light.png` |
 | platform=ios, state=people, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-people__scroll-scrolled.dark.png` |
 | platform=ios, state=people, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-people__scroll-scrolled.light.png` |
+| platform=ios, state=mentions, scroll=top | dark | `PhoneTerminals/platform-ios__state-mentions__scroll-top.dark.png` |
+| platform=ios, state=mentions, scroll=top | light | `PhoneTerminals/platform-ios__state-mentions__scroll-top.light.png` |
+| platform=ios, state=mentions, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-mentions__scroll-scrolled.dark.png` |
+| platform=ios, state=mentions, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-mentions__scroll-scrolled.light.png` |
 | platform=ios, state=space, scroll=top | dark | `PhoneTerminals/platform-ios__state-space__scroll-top.dark.png` |
 | platform=ios, state=space, scroll=top | light | `PhoneTerminals/platform-ios__state-space__scroll-top.light.png` |
 | platform=ios, state=space, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-space__scroll-scrolled.dark.png` |
 | platform=ios, state=space, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-space__scroll-scrolled.light.png` |
-| platform=ios, state=spaceMenu, scroll=top | dark | `PhoneTerminals/platform-ios__state-spaceMenu__scroll-top.dark.png` |
-| platform=ios, state=spaceMenu, scroll=top | light | `PhoneTerminals/platform-ios__state-spaceMenu__scroll-top.light.png` |
-| platform=ios, state=spaceMenu, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-spaceMenu__scroll-scrolled.dark.png` |
-| platform=ios, state=spaceMenu, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-spaceMenu__scroll-scrolled.light.png` |
-| platform=ios, state=spaceEmpty, scroll=top | dark | `PhoneTerminals/platform-ios__state-spaceEmpty__scroll-top.dark.png` |
-| platform=ios, state=spaceEmpty, scroll=top | light | `PhoneTerminals/platform-ios__state-spaceEmpty__scroll-top.light.png` |
-| platform=ios, state=spaceEmpty, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-spaceEmpty__scroll-scrolled.dark.png` |
-| platform=ios, state=spaceEmpty, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-spaceEmpty__scroll-scrolled.light.png` |
-| platform=ios, state=outside, scroll=top | dark | `PhoneTerminals/platform-ios__state-outside__scroll-top.dark.png` |
-| platform=ios, state=outside, scroll=top | light | `PhoneTerminals/platform-ios__state-outside__scroll-top.light.png` |
-| platform=ios, state=outside, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-outside__scroll-scrolled.dark.png` |
-| platform=ios, state=outside, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-outside__scroll-scrolled.light.png` |
 | platform=ios, state=offline, scroll=top | dark | `PhoneTerminals/platform-ios__state-offline__scroll-top.dark.png` |
 | platform=ios, state=offline, scroll=top | light | `PhoneTerminals/platform-ios__state-offline__scroll-top.light.png` |
 | platform=ios, state=offline, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-offline__scroll-scrolled.dark.png` |
@@ -117,10 +110,26 @@ State screenshots (run `pnpm design:render PhoneTerminals` into `docs/design/exp
 | platform=ios, state=explainerRequest, scroll=top | light | `PhoneTerminals/platform-ios__state-explainerRequest__scroll-top.light.png` |
 | platform=ios, state=explainerRequest, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-explainerRequest__scroll-scrolled.dark.png` |
 | platform=ios, state=explainerRequest, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-explainerRequest__scroll-scrolled.light.png` |
+| platform=ios, state=askNotify, scroll=top | dark | `PhoneTerminals/platform-ios__state-askNotify__scroll-top.dark.png` |
+| platform=ios, state=askNotify, scroll=top | light | `PhoneTerminals/platform-ios__state-askNotify__scroll-top.light.png` |
+| platform=ios, state=askNotify, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-askNotify__scroll-scrolled.dark.png` |
+| platform=ios, state=askNotify, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-askNotify__scroll-scrolled.light.png` |
 | platform=ios, state=long, scroll=top | dark | `PhoneTerminals/platform-ios__state-long__scroll-top.dark.png` |
 | platform=ios, state=long, scroll=top | light | `PhoneTerminals/platform-ios__state-long__scroll-top.light.png` |
 | platform=ios, state=long, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-long__scroll-scrolled.dark.png` |
 | platform=ios, state=long, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-long__scroll-scrolled.light.png` |
+| platform=ios, state=spaceMenu, scroll=top | dark | `PhoneTerminals/platform-ios__state-spaceMenu__scroll-top.dark.png` |
+| platform=ios, state=spaceMenu, scroll=top | light | `PhoneTerminals/platform-ios__state-spaceMenu__scroll-top.light.png` |
+| platform=ios, state=spaceMenu, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-spaceMenu__scroll-scrolled.dark.png` |
+| platform=ios, state=spaceMenu, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-spaceMenu__scroll-scrolled.light.png` |
+| platform=ios, state=spaceEmpty, scroll=top | dark | `PhoneTerminals/platform-ios__state-spaceEmpty__scroll-top.dark.png` |
+| platform=ios, state=spaceEmpty, scroll=top | light | `PhoneTerminals/platform-ios__state-spaceEmpty__scroll-top.light.png` |
+| platform=ios, state=spaceEmpty, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-spaceEmpty__scroll-scrolled.dark.png` |
+| platform=ios, state=spaceEmpty, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-spaceEmpty__scroll-scrolled.light.png` |
+| platform=ios, state=outside, scroll=top | dark | `PhoneTerminals/platform-ios__state-outside__scroll-top.dark.png` |
+| platform=ios, state=outside, scroll=top | light | `PhoneTerminals/platform-ios__state-outside__scroll-top.light.png` |
+| platform=ios, state=outside, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-outside__scroll-scrolled.dark.png` |
+| platform=ios, state=outside, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-outside__scroll-scrolled.light.png` |
 | platform=android, state=open, scroll=top | dark | `PhoneTerminals/platform-android__state-open__scroll-top.dark.png` |
 | platform=android, state=open, scroll=top | light | `PhoneTerminals/platform-android__state-open__scroll-top.light.png` |
 | platform=android, state=open, scroll=scrolled | dark | `PhoneTerminals/platform-android__state-open__scroll-scrolled.dark.png` |
@@ -137,6 +146,10 @@ State screenshots (run `pnpm design:render PhoneTerminals` into `docs/design/exp
 | platform=android, state=people, scroll=top | light | `PhoneTerminals/platform-android__state-people__scroll-top.light.png` |
 | platform=android, state=people, scroll=scrolled | dark | `PhoneTerminals/platform-android__state-people__scroll-scrolled.dark.png` |
 | platform=android, state=people, scroll=scrolled | light | `PhoneTerminals/platform-android__state-people__scroll-scrolled.light.png` |
+| platform=android, state=mentions, scroll=top | dark | `PhoneTerminals/platform-android__state-mentions__scroll-top.dark.png` |
+| platform=android, state=mentions, scroll=top | light | `PhoneTerminals/platform-android__state-mentions__scroll-top.light.png` |
+| platform=android, state=mentions, scroll=scrolled | dark | `PhoneTerminals/platform-android__state-mentions__scroll-scrolled.dark.png` |
+| platform=android, state=mentions, scroll=scrolled | light | `PhoneTerminals/platform-android__state-mentions__scroll-scrolled.light.png` |
 | platform=android, state=space, scroll=top | dark | `PhoneTerminals/platform-android__state-space__scroll-top.dark.png` |
 | platform=android, state=space, scroll=top | light | `PhoneTerminals/platform-android__state-space__scroll-top.light.png` |
 | platform=android, state=space, scroll=scrolled | dark | `PhoneTerminals/platform-android__state-space__scroll-scrolled.dark.png` |
@@ -201,6 +214,10 @@ State screenshots (run `pnpm design:render PhoneTerminals` into `docs/design/exp
 | platform=android, state=explainerRequest, scroll=top | light | `PhoneTerminals/platform-android__state-explainerRequest__scroll-top.light.png` |
 | platform=android, state=explainerRequest, scroll=scrolled | dark | `PhoneTerminals/platform-android__state-explainerRequest__scroll-scrolled.dark.png` |
 | platform=android, state=explainerRequest, scroll=scrolled | light | `PhoneTerminals/platform-android__state-explainerRequest__scroll-scrolled.light.png` |
+| platform=android, state=askNotify, scroll=top | dark | `PhoneTerminals/platform-android__state-askNotify__scroll-top.dark.png` |
+| platform=android, state=askNotify, scroll=top | light | `PhoneTerminals/platform-android__state-askNotify__scroll-top.light.png` |
+| platform=android, state=askNotify, scroll=scrolled | dark | `PhoneTerminals/platform-android__state-askNotify__scroll-scrolled.dark.png` |
+| platform=android, state=askNotify, scroll=scrolled | light | `PhoneTerminals/platform-android__state-askNotify__scroll-scrolled.light.png` |
 | platform=android, state=long, scroll=top | dark | `PhoneTerminals/platform-android__state-long__scroll-top.dark.png` |
 | platform=android, state=long, scroll=top | light | `PhoneTerminals/platform-android__state-long__scroll-top.light.png` |
 | platform=android, state=long, scroll=scrolled | dark | `PhoneTerminals/platform-android__state-long__scroll-scrolled.dark.png` |
@@ -218,7 +235,7 @@ State screenshots (run `pnpm design:render PhoneTerminals` into `docs/design/exp
 
 ## Token
 
-`--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--status-attention`, `--surface-canvas`, `--surface-card`, `--surface-modal`
+`--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--line-glass`, `--status-attention`, `--surface-canvas`, `--surface-card`, `--surface-glass`, `--surface-modal`
 
 ## Structure
 
@@ -253,18 +270,27 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{r.right}}` “{{r.right}}”
           - if `{{r.runs}}`
             - component **StateMark**
+          - if `{{r.task}}` “{{r.task}}”
           - “{{r.line}}”
+  - if `{{notify}}`
+    - “Know when an agent needs you”
+    - button type=“button” “Turn on”
 - if `{{blank}}`
   - if `{{blank.art}}`
     - component **EmptyArt**
   - h2 “{{blank.title}}”
   - p “{{blank.text}}”
 - header aria-label=“Terminals bar”
+  - if `{{phone}}`
+    - button aria-label=“{{menuLabel}}” type=“button”
+      - svg
+      - if `{{place.waits}}`
   - h1
     - button aria-label=“{{place.label}}” type=“button”
       - “{{place.name}}”
-      - svg
-      - if `{{place.waits}}`
+      - if `{{wide}}`
+        - svg
+      - if `{{place.dot}}`
   - each `{{buttons}}` as `b`
     - button aria-label=“{{b.label}}” type=“button”
       - svg
@@ -312,6 +338,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “{{g.name}}, {{g.count}}”
 - “Mark as read”
 - “Later”
+- “Know when an agent needs you”
+- “Turn on”
 - “Terminals bar”
 - “Answered “Mark as unverified””
 - “SIGO-13 wrap-up”
@@ -347,6 +375,19 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Ken”
 - “Let Ken into Design Crit?”
 - “Let Leen read “How a terminal reaches your phone”?”
+- “M”
+- “Mei gave you PAY-46”
+- “Apple Pay on web checkout”
+- “B”
+- “Bea in PAY-12”
+- “Pay suppliers”
+- “@You Can you check the bank details?”
+- “Ken in CRIT-4”
+- “Pick a color”
+- “@You Does the new palette work in dark mode?”
+- “Bea via Codex in PAY-15”
+- “Check invoice”
+- “@You The two totals differ by $20.”
 - “Leen · 2m”
 - “Leen invited you as a Member. You will see its Tasks, Projects and Documents.”
 - “Join”
@@ -383,8 +424,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M12 5h.01M12 12h.01M12 19h.01”
 - “Search”
 - “M11 4.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 1 0 0-13zM16 16l4 4”
-- “All Spaces”
+- “M4 9h16M4 15.500h10”
+- “M4 7h16M4 12h16M4 17h16”
+- “Spaces and Settings”
 - “, something needs you in another Space”
+- “All Spaces”
 - “, choose a Space”
 - “No connection. This is from 2 minutes ago.”
 - “Your computers have not answered yet. Sigo keeps trying.”

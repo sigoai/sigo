@@ -10,7 +10,7 @@ const LOOK = {
     /** The least height of a row or button. */
     tap: "min-h-[50px]",
     radius: "rounded-[26px]",
-    bottomCard: "rounded-[26px]",
+    bottomCard: "rounded-[28px]",
     /** The field's one line, and the circle Send and Stop draw in it. */
     field: 50,
     fieldInset: 0,

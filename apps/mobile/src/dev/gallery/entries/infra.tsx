@@ -7,11 +7,11 @@ import type PagerView from "react-native-pager-view";
 import {
   Button,
   ContentScrollAnchor,
-  DrawerEdgeHost,
   FlashList,
   FormScrollView,
   Input,
   LineTabs,
+  PopoverSheet,
   PullRefreshControl,
   Row,
   Screen,
@@ -20,6 +20,7 @@ import {
   SheetFooter,
   SheetHeader,
   SheetScrollView,
+  SideMenu,
   SwipeActions,
   SwipePager,
   useSheet,
@@ -77,6 +78,23 @@ function SheetDemo({
           </SheetFooter>
         )}
       </Sheet>
+    </>
+  );
+}
+
+function PopoverSheetDemo() {
+  const sheet = useSheet();
+  return (
+    <>
+      <Button variant="secondary" onPress={() => void sheet.present()}>
+        Open popover sheet
+      </Button>
+      <PopoverSheet controller={sheet} left={16} top={120} width={320}>
+        <View className="gap-2 p-4">
+          <Text className="text-body text-fg">It hangs from its button, over the list only.</Text>
+          <Button onPress={() => sheet.cancel()}>Got it</Button>
+        </View>
+      </PopoverSheet>
     </>
   );
 }
@@ -143,6 +161,10 @@ export const infraEntries: readonly GalleryEntry[] = [
       { label: "size=content", render: () => <SheetDemo size="content" /> },
       { label: "size=large", render: () => <SheetDemo size="large" /> },
     ],
+  },
+  {
+    component: "PopoverSheet",
+    states: [{ label: "Default", render: () => <PopoverSheetDemo /> }],
   },
   {
     component: "SheetFooter",
@@ -236,16 +258,21 @@ export const infraEntries: readonly GalleryEntry[] = [
     ],
   },
   {
-    component: "DrawerEdgeHost",
+    component: "SideMenu",
     states: [
       {
-        label: "Pass-through subtree",
+        label: "Swipe the page to the right",
         render: () => (
-          <DrawerEdgeHost enabled onEdgePan={noop}>
-            <Text className="text-body text-fg-muted">
-              Drawer edge gesture gate (currently pass-through).
-            </Text>
-          </DrawerEdgeHost>
+          <View className="h-[240px]">
+            <SideMenu
+              menu={<Text className="p-[16px] text-title text-fg">Menu</Text>}
+              testID="menu"
+            >
+              <View className="flex-1 justify-center bg-surface-canvas p-[16px]">
+                <Text className="text-title text-fg">Page</Text>
+              </View>
+            </SideMenu>
+          </View>
         ),
       },
     ],

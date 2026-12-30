@@ -65,9 +65,8 @@ impl ComputerWatch {
                 let mut watched = BTreeMap::new();
                 loop {
                     local.borrow_and_update();
-                    let signed_in =
-                        account.borrow_and_update().listing != ComputerListing::SignedOut;
-                    self.reconcile(&mut watched, signed_in, &window).await;
+                    let listing = account.borrow_and_update().listing;
+                    self.reconcile(&mut watched, listing, &window).await;
                     tokio::select! {
                         () = shutdown.cancelled() => return,
                         open = gate.closed() => {
@@ -89,7 +88,7 @@ impl ComputerWatch {
     async fn reconcile(
         &self,
         watched: &mut BTreeMap<EnvironmentId, Watched>,
-        signed_in: bool,
+        listing: ComputerListing,
         window: &CancellationToken,
     ) {
         let mut current = self.computers.remote_clients();
@@ -126,8 +125,9 @@ impl ComputerWatch {
             watched.insert(environment_id, Watched { env, cancel });
         }
         let listed: BTreeSet<EnvironmentId> = self.computers.listed_ids();
-        // The list is empty until the account loads it, so it says nothing before that.
-        if !signed_in || !listed.is_empty() {
+        // Only this computer is listed until the account loads the others, so before that the list
+        // says nothing about them.
+        if listing != ComputerListing::AwaitingService {
             self.port.leave_missing_computers(&listed).await;
         }
     }

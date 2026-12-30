@@ -45,38 +45,19 @@ export function terminalToolOptions({
     });
   }
 
-  const separatorBefore = options.length > 0;
+  options.push({
+    value: "copy",
+    label: "Copy link",
+    icon: "link-outline",
+    ...(options.length > 0 && { separatorBefore: true }),
+  });
   if (terminalId !== undefined) {
     options.push({
       value: "copy-id",
-      label: "Copy terminal ID",
+      label: "Copy ID for an agent",
       detail: terminalId,
       icon: "copy-outline",
-      ...(separatorBefore && { separatorBefore }),
     });
   }
-  options.push({
-    value: "copy",
-    label: "Copy terminal link",
-    icon: "link-outline",
-    ...(terminalId === undefined && separatorBefore && { separatorBefore }),
-  });
   return options;
-}
-
-/** Menu info footer: always shows address and core; adds working directory when known. */
-export function terminalToolInfo({
-  address,
-  coreId,
-  folder,
-  computer,
-}: {
-  readonly address: string;
-  readonly coreId: string;
-  readonly folder: string | undefined;
-  readonly computer: string | undefined;
-}): string {
-  const lines = [`Terminal ${address} · core ${coreId}`];
-  if (folder) lines.push(`Working directory ${folder}${computer ? ` · ${computer}` : ""}`);
-  return lines.join("\n");
 }

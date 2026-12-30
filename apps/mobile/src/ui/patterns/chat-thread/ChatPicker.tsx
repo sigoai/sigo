@@ -2,6 +2,7 @@
 // only: the thread finds them.
 import { Pressable, Text, View } from "react-native";
 
+import { useFloatingCard } from "./ChatBottomCard.tsx";
 import { useChatLook } from "./useChatLook.ts";
 
 export interface ChatPick {
@@ -13,12 +14,14 @@ export interface ChatPick {
 
 export function ChatPicker({ picks }: { readonly picks: readonly ChatPick[] }) {
   const { radius } = useChatLook();
+  const { edge, shadow } = useFloatingCard();
   return (
     <View
       accessibilityRole="list"
       accessibilityLabel="Files"
       testID="chat-picker"
-      className={`overflow-hidden bg-surface-card ${radius}`}
+      className={`overflow-hidden bg-surface-card ${radius} ${edge}`}
+      style={shadow}
     >
       {picks.map(({ id, name, line, onPick }, index) => (
         <Pressable

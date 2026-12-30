@@ -7,7 +7,13 @@ import type { AddDeviceLoginAccount } from "@sigo/accounts/contract";
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import type { WaitingApproval } from "../environment/join.ts";
 import { redeemAddDeviceCode } from "../environment/relay.ts";
-import { readBearer, readStoredBearer, redeemAddDeviceLogin } from "./account-client.ts";
+import {
+  readBearer,
+  readStoredBearer,
+  redeemAddDeviceLogin,
+  type SessionCandidate,
+} from "./account-client.ts";
+import type { AccountUser } from "./parked-accounts.ts";
 import { loadServiceChoice } from "./service-choice.ts";
 
 export class PairingContextChanged extends Error {
@@ -29,8 +35,6 @@ export class PairingComputerChanged extends Error {
 }
 
 const FINAL_CHECK_TIMEOUT_MS = 15_000;
-
-type Candidate = NonNullable<Awaited<ReturnType<typeof redeemAddDeviceLogin>>>;
 
 export interface PairingReview {
   readonly current: { readonly account: string; readonly service: string } | undefined;
@@ -68,10 +72,12 @@ export function createPhonePairing(code: AddDeviceCode) {
         currentBearer: string | undefined;
         serviceBearer: string | undefined;
         reuse: boolean;
+        /** Whose session on this Service the scanned account takes the place of. */
+        replaced: AccountUser | undefined;
         computer: string;
       }
     | undefined;
-  let candidate: Candidate | undefined;
+  let candidate: SessionCandidate | undefined;
   let enrollmentCancel: ((signal: AbortSignal) => Promise<void>) | undefined;
   let connection: ConfirmedConnection | undefined;
   let activated = false;
@@ -82,7 +88,7 @@ export function createPhonePairing(code: AddDeviceCode) {
     if (closed) throw new DOMException("Phone pairing closed.", "AbortError");
   }
 
-  function revoke(abandoned: Candidate) {
+  function revoke(abandoned: SessionCandidate) {
     const api = new AccountApi(service, { bearer: async () => abandoned.bearer });
     void api.signOut(AbortSignal.timeout(10_000)).catch(() => undefined);
   }
@@ -164,7 +170,14 @@ export function createPhonePairing(code: AddDeviceCode) {
       const currentAccount = previousService?.origin === service.origin ? session : current;
       const reuse = !!serviceBearer && session?.user.id === target.id;
       const computer = computerLabel(reuse ? (await readComputer(api)).name : code.computer);
-      reviewed = { target, currentBearer, serviceBearer, reuse, computer };
+      reviewed = {
+        target,
+        currentBearer,
+        serviceBearer,
+        reuse,
+        replaced: reuse ? undefined : session?.user,
+        computer,
+      };
       return {
         target,
         computer,
@@ -240,6 +253,7 @@ export function createPhonePairing(code: AddDeviceCode) {
         computer: { id: connected.environmentId, name: computer.name },
         service,
         replacementBearer: candidate?.bearer,
+        replaced: selection.replaced,
         async validate() {
           await checkContext();
         },

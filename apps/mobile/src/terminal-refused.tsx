@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { refusalMessages } from "./account/computer-screen.tsx";
+import { refusalMessages } from "./account/refusal-messages.ts";
 import type { ComputerRefusal } from "./environment/open-computer.ts";
 import { Button, Callout, FormScrollView } from "./ui/index.ts";
 

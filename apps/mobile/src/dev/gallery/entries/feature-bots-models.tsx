@@ -1,174 +1,126 @@
-// Feature Gallery entry for `IOSModels` (`ModelsScreen`).
-import { StyleSheet, View } from "react-native";
+// Feature Gallery entry for `IOSModels`: a page of Settings, without the frame around it.
+import { View } from "react-native";
 
 import {
   ModelsScreenSurface,
-  type ModelsComputerSectionView,
-} from "../../../settings/models-screen.tsx";
+  type ModelsProviderRowView,
+  type ModelsView,
+} from "../../../settings/models-screen-surface.tsx";
 import { noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
 
-function modelsSections(view: "connected" | "attention"): readonly ModelsComputerSectionView[] {
-  const attention = view === "attention";
-  return [
-    {
-      environmentId: "env_local",
-      displayName: "This computer · leendeMacBook-Pro",
-      online: true,
-      bareMessage: "Nothing connected yet.",
-      rows: [
-        {
-          id: "plan:codex",
-          kind: "coding_plan",
-          markId: "openai",
-          name: "Codex",
-          kindLabel: "Plan",
-          statusLabel: "Ready · used by Juno",
-          tone: "done",
-          codingPlan: "codex",
-        },
-        {
-          id: "plan:claude-code",
-          kind: "coding_plan",
-          markId: "anthropic",
-          name: "Claude Code",
-          kindLabel: "Plan",
-          statusLabel: "Sign in required",
-          tone: "attention",
-          action: {
-            kind: "sign_in",
-            label: "Sign in",
-            accessibilityLabel: "Sign in to Claude Code",
-            primary: false,
-          },
-          codingPlan: "claude-code",
-        },
-        attention
-          ? {
-              id: "cred:anth",
-              kind: "api_key",
-              markId: "anthropic",
-              name: "Anthropic",
-              kindLabel: "Key",
-              statusLabel: "Key rejected · ••••4f2a",
-              tone: "danger",
-              action: {
-                kind: "replace_key",
-                label: "Replace",
-                accessibilityLabel: "Replace Anthropic key",
-                primary: true,
-              },
-              credentialId: "cred_anth_1",
-              providerId: "anthropic",
-            }
-          : {
-              id: "cred:anth",
-              kind: "api_key",
-              markId: "anthropic",
-              name: "Anthropic",
-              kindLabel: "Key",
-              statusLabel: "Working · ••••4f2a · Iris, Atlas",
-              tone: "done",
-              credentialId: "cred_anth_1",
-              providerId: "anthropic",
-            },
-        attention
-          ? {
-              id: "cred:or",
-              kind: "api_key",
-              markId: "openrouter",
-              name: "OpenRouter",
-              kindLabel: "Key",
-              statusLabel: "Out of credit · ••••91d0",
-              tone: "attention",
-              action: {
-                kind: "add_credit",
-                label: "Add credit",
-                accessibilityLabel: "Add credit on OpenRouter",
-                primary: false,
-                url: "https://openrouter.ai/credits",
-              },
-              credentialId: "cred_or_1",
-              providerId: "openrouter",
-            }
-          : {
-              id: "cred:or",
-              kind: "api_key",
-              markId: "openrouter",
-              name: "OpenRouter",
-              kindLabel: "Key",
-              statusLabel: "Working · $12.40 left · Nova",
-              tone: "done",
-              credentialId: "cred_or_1",
-              providerId: "openrouter",
-            },
-      ],
-    },
-    {
-      environmentId: "env_cloud",
-      displayName: "Cloud computer",
-      online: true,
-      bareMessage: "Nothing connected yet. Bots here need their own key.",
-      rows: [
-        {
-          id: "cred:ds",
-          kind: "api_key",
-          markId: "deepseek",
-          name: "DeepSeek",
-          kindLabel: "Key",
-          statusLabel: "Working · ¥86.20 left · Scout",
-          tone: "done",
-          credentialId: "cred_ds_1",
-          providerId: "deepseek",
-        },
-      ],
-    },
-    {
-      environmentId: "env_offline",
-      displayName: "ziyideMacBook-Pro · offline",
-      online: false,
-      bareMessage: "Offline. Its providers show when it reconnects.",
-      rows: [],
-    },
-  ];
+const CODEX: ModelsProviderRowView = {
+  id: "plan:codex",
+  kind: "coding_plan",
+  name: "Codex",
+  line: "Used by Juno",
+  broken: false,
+  opens: false,
+  codingPlan: "codex",
+};
+const CLAUDE: ModelsProviderRowView = {
+  id: "plan:claude-code",
+  kind: "coding_plan",
+  name: "Claude Code",
+  line: "Sign in to use your Claude plan",
+  broken: false,
+  opens: true,
+  codingPlan: "claude-code",
+};
+const ANTHROPIC: ModelsProviderRowView = {
+  id: "cred:anthropic",
+  kind: "api_key",
+  name: "Anthropic",
+  line: "Used by Iris, Atlas",
+  broken: false,
+  opens: true,
+  credentialId: "cred_anthropic",
+  providerId: "anthropic",
+};
+const OPENROUTER: ModelsProviderRowView = {
+  id: "cred:openrouter",
+  kind: "api_key",
+  name: "OpenRouter",
+  line: "Used by Nova",
+  broken: false,
+  opens: true,
+  credentialId: "cred_openrouter",
+  providerId: "openrouter",
+};
+const DEEPSEEK: ModelsProviderRowView = {
+  id: "cred:deepseek",
+  kind: "api_key",
+  name: "DeepSeek",
+  line: "Used by Scout",
+  broken: false,
+  opens: true,
+  credentialId: "cred_deepseek",
+  providerId: "deepseek",
+};
+
+function list(rows: readonly ModelsProviderRowView[]): ModelsView {
+  const computer = { online: true, bare: "Nothing yet" };
+  return {
+    kind: "list",
+    computers: [
+      { ...computer, environmentId: "macbook", name: "MacBook Pro", rows },
+      { ...computer, environmentId: "cloud", name: "Cloud computer", rows: [DEEPSEEK] },
+      {
+        environmentId: "mini",
+        name: "Mac mini",
+        online: false,
+        rows: [],
+        bare: "Offline",
+      },
+    ],
+  };
 }
 
-function renderModelsScreenState(view: "empty" | "connected" | "attention") {
+/** Also the `Models` page of the Settings entry. */
+export const MODELS_VIEWS = {
+  empty: { kind: "empty" },
+  connected: list([CODEX, CLAUDE, ANTHROPIC, OPENROUTER]),
+  attention: list([
+    {
+      ...ANTHROPIC,
+      line: "Key rejected. Iris and Atlas can't answer.",
+      broken: true,
+      fix: { kind: "replace_key" },
+    },
+    {
+      ...OPENROUTER,
+      line: "No credit left. Nova can't answer.",
+      broken: true,
+      fix: { kind: "add_credit", url: "https://openrouter.ai/credits" },
+    },
+    CODEX,
+    CLAUDE,
+  ]),
+  loading: { kind: "loading" },
+  slow: { kind: "slow", computerName: "MacBook Pro" },
+  error: { kind: "error" },
+} as const satisfies Readonly<Record<string, ModelsView>>;
+
+export function ModelsPageDemo({ view }: { readonly view: ModelsView }) {
   return (
-    <View style={styles.screenFrame} className="overflow-hidden bg-surface-grouped">
-      <ModelsScreenSurface
-        showPreviewHeader
-        isEmpty={view === "empty"}
-        computers={view === "empty" ? [] : modelsSections(view)}
-        onOpenAddProvider={noop}
-        onQuickPick={noop}
-        onSelectRow={noop}
-        onRowAction={noop}
-      />
-    </View>
+    <ModelsScreenSurface
+      view={view}
+      onRetry={noop}
+      onAddProvider={noop}
+      onSelectRow={noop}
+      onFix={noop}
+    />
   );
 }
 
 export const modelsScreenGalleryEntry: GalleryEntry = {
   component: "ModelsScreen",
-  states: [
-    {
-      label: "view=empty",
-      render: () => renderModelsScreenState("empty"),
-    },
-    {
-      label: "view=connected",
-      render: () => renderModelsScreenState("connected"),
-    },
-    {
-      label: "view=attention",
-      render: () => renderModelsScreenState("attention"),
-    },
-  ],
+  states: Object.entries(MODELS_VIEWS).map(([name, view]) => ({
+    label: `view=${name}`,
+    render: () => (
+      <View className="bg-surface-modal pb-4">
+        <ModelsPageDemo view={view} />
+      </View>
+    ),
+  })),
 };
-
-const styles = StyleSheet.create({
-  screenFrame: {
-    height: 844,
-  },
-});

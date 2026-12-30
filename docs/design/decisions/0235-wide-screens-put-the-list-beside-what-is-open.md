@@ -7,7 +7,7 @@ date: 2026-12-29
 
 # 0235 Wide screens put the phone's list beside what is open: iPad and iPhone Duo
 
-> 2026-12-29. The owner asked for iPad, iPhone Duo and Android in the design of [0234](./0234-the-phone-starts-with-terminals.md). The layout was chosen by the agent; the owner has not confirmed it yet. No app code yet. Boards: [`IPadSplit`](../IPadSplit.dc.html), [`IPadPortrait`](../IPadPortrait.dc.html), [`DuoClosed`](../DuoClosed.dc.html), [`DuoOpen`](../DuoOpen.dc.html), [`DuoUpright`](../DuoUpright.dc.html), [`DuoColumn`](../DuoColumn.dc.html).
+> 2026-12-29. The owner asked for iPad, iPhone Duo and Android in the design of [0234](./0234-the-phone-starts-with-terminals.md). The layout was chosen by the agent; the owner has not confirmed it yet. Built for iPad on 2026-12-29; `As built` says what is open. Boards: [`IPadSplit`](../IPadSplit.dc.html), [`IPadPortrait`](../IPadPortrait.dc.html), [`DuoClosed`](../DuoClosed.dc.html), [`DuoOpen`](../DuoOpen.dc.html), [`DuoUpright`](../DuoUpright.dc.html), [`DuoColumn`](../DuoColumn.dc.html).
 
 ## Background
 
@@ -27,13 +27,13 @@ What Apple publishes about iPhone Duo, read on 2026-12-29 ([specifications](http
 
 ### Every wide screen
 
-- **From 740pt of width there are two columns: at the left the list, at the right what is open.** Both are the pages of the phone. Nothing is drawn for a wide screen only, and nothing exists only there. Under 740, in a narrow window or on the upright Duo, there is one page at a time.
+- **From 740pt of width there are two columns: at the left the list, at the right what is open.** Both are the pages of the phone. Nothing is drawn for a wide screen only, and nothing exists only there. Under 740, in a narrow window or on the upright Duo, there is one page at a time. So there is on a window lower than 480, an iPhone on its side, where a terminal needs all of the width.
 - **The tabs, Search and `+` stay with the list**, at the bottom and the top of its column. The row that is open lies on `fill-selected`.
 - **The page has no Back. In its place a button hides the list**, for a terminal that needs the width. While the list is hidden, the button has the red dot when something waits in it.
 - **The first agent that needs you is open when the app starts**, so its question can be answered at once. When nothing waits, nothing opens by itself: the dots of Sigo, `Nothing needs you`. After an answer nothing jumps; `Next, 2 left` changes the right column and the selected row.
 - **Text and cards are at most 680 wide**, in the middle of the page. A terminal uses all of it. From 760 the key bar shows all keys in one row.
 - **What the phone pushes opens in the right column with Back** (`Changes`). Search takes the place of the list, and what is open stays.
-- **The sheet of the Spaces hangs from its switcher**, without a scrim. The sheet of a new agent stands in the middle, at most 560 wide, above the keyboard. Settings is the window of Desktop in the middle ([0236](./0236-settings-on-the-phone-have-the-pages-of-desktop.md)).
+- **The list of the Spaces hangs from the title**, on `Terminals`, `Bots` and `Tasks`, without a scrim. It is the side menu of the phone as a panel, with the person as its foot ([0243](./0243-the-phones-side-menu-and-several-accounts.md)). The sheet of a new agent stands in the middle, at most 560 wide, above the keyboard. Settings is the window of Desktop in the middle ([0236](./0236-settings-on-the-phone-have-the-pages-of-desktop.md)).
 - **With a keyboard attached the options show their numbers** (rule T11).
 
 ### iPad
@@ -54,6 +54,12 @@ What Apple publishes about iPhone Duo, read on 2026-12-29 ([specifications](http
 
 - **The phone has every state that the iPhone has**, on the same boards (`platform=android`). Its bars, sheets and keyboard are those of Material 3.
 
+## As built
+
+- **The columns follow the window**, so an open Duo gets two halves with the line on its fold. Nobody has seen that: neither the device nor its simulator was at hand.
+- **A half-open Duo is not built**, neither like a book nor like a laptop. The SDK that the app is built with does not say how far the phone is open, and it has no control over the column at the right, whose tabs keep the look the system gives them.
+- **The sheet of a new agent stands on the keyboard on iPad**, not in the middle. It is the system's sheet, and the message never lies under the keys.
+
 ## Rationale
 
 Whoever knows the phone knows the iPad and the Duo. A wide screen adds one thing that a phone cannot do: to see what else waits while reading. Everything else stays where it was, and there is one design to keep, not three.
@@ -71,8 +77,6 @@ Whoever knows the phone knows the iPad and the Duo. A wide screen adds one thing
 - **How the bars of iPhone Duo look in the app** has not been seen: its simulator needs Xcode 27.1. The column on the boards is drawn from Apple's talks. Where the keyboard stands on the open screen is not published; the boards show it across the whole width.
 - **Android tablets and foldables** are not drawn. The rule of 740 would hold there too.
 - **A mouse, a menu bar and shortcuts on iPad**, and several windows of Sigo.
-- **The descriptions of `fill-selected` and `accent-dim`** in the token source still speak of the built iPad sidebar. They change with the code.
-- **An iPad app is not offered yet**: `app.json` has no `supportsTablet` ([research](../../research/ipad-multicolumn-and-push-recheck.md)).
 
 ## Superseded old decisions
 

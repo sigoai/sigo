@@ -1,6 +1,6 @@
 # iOS TestFlight Release
 
-Ship the iOS production app to TestFlight from a local machine: `pnpm ship:ios` wraps `eas build --local` and `eas submit`. Everything Apple-side authenticates with the App Store Connect API key, so no Apple ID or 2FA is needed after the first-credentials run.
+Ship the iOS production app to TestFlight from a local machine: `pnpm ship:ios` wraps `eas build --local` and `eas submit`. Each accepted upload creates and pushes an annotated `mobile-v<version>-<build>` tag at the build commit for the Workspace sync check. Everything Apple-side authenticates with the App Store Connect API key, so no Apple ID or 2FA is needed after the first-credentials run.
 
 ## Fixed identities
 
@@ -34,7 +34,7 @@ The production build profile pins `EXPO_PUBLIC_SIGO_SERVICE_ORIGIN=https://api.s
 ```sh
 cd apps/mobile
 pnpm ship:ios                # build + submit
-pnpm ship:ios --no-submit    # build only; prints the submit command
+pnpm ship:ios --no-submit    # build only; leaves the IPA in apps/mobile/build/
 ```
 
 The `eas-build-post-install` hook (`scripts/eas-post-install.mjs`) builds the workspace dependencies and downloads GhosttyKit inside the EAS checkout. The `.ipa` lands in `apps/mobile/build/` (gitignored).

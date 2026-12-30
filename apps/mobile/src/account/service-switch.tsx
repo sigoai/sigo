@@ -1,13 +1,13 @@
 import { readServiceAddress } from "@sigo/relay/contract";
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Button, Field, FieldError } from "../ui/index.ts";
 import { accountApi, type ServiceProbe } from "./account-api.ts";
 import { isOfficial, officialService } from "./service-choice.ts";
 import type { ServiceProblem } from "./use-account.ts";
 
-// "Server · official" at the bottom of the IOSStateEmpty board: opens an input for a self-hosted Service address,
+// The server at the foot of the sign-in page (board IOSStateEmpty): opens an input for a self-hosted Service address,
 // validates via `/.well-known/sigo` before switching, and stays on the current Service with an error message on failure.
 
 type ChoiceProblem = ServiceProblem | { ok: false; reason: "invalid_address" };
@@ -107,7 +107,29 @@ export function ServiceForm({
   );
 }
 
-/** Bottom of the welcome screen: current server indicator and switch entry. */
+/** A choice that few people need, as plain text at the foot of a page. */
+export function QuietButton({
+  label,
+  onPress,
+  testID,
+}: {
+  readonly label: string;
+  readonly onPress: () => void;
+  readonly testID?: string;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      className="min-h-[44px] items-center justify-center px-[20px] active:opacity-60"
+      testID={testID}
+    >
+      <Text className="text-center text-body text-fg-muted">{label}</Text>
+    </Pressable>
+  );
+}
+
+/** Which server this is. It opens the form that chooses another one. */
 export function ServiceSwitch({
   service,
   onChange,
@@ -119,36 +141,31 @@ export function ServiceSwitch({
   const [notSaved, setNotSaved] = useState(false);
   const official = isOfficial(service);
   const fallback = official ? undefined : officialService;
-  if (editing)
+  if (!editing)
     return (
-      <ServiceForm
-        onChoose={(next) => {
-          const saved = onChange(next);
-          if (saved) setEditing(false);
-          return saved;
-        }}
-        onCancel={() => setEditing(false)}
-      />
-    );
-  return (
-    <View style={styles.row}>
-      <Text className="text-label text-fg-subtle">
-        Server · {official ? "official" : service.host}
-      </Text>
-      <Button
-        size="small"
-        variant="ghost"
+      <QuietButton
+        label={official ? "Use self-hosted server" : `Server · ${service.host}`}
         onPress={() => {
           setNotSaved(false);
           setEditing(true);
         }}
-      >
-        {official ? "Use self-hosted server" : "Change server"}
-      </Button>
+        testID="service-switch"
+      />
+    );
+  function choose(next: URL): boolean {
+    const saved = onChange(next);
+    if (saved) setEditing(false);
+    return saved;
+  }
+  return (
+    <View className="pt-[16px]">
+      <ServiceForm onChoose={choose} onCancel={() => setEditing(false)} />
       {fallback && (
-        <Button size="small" variant="ghost" onPress={() => setNotSaved(!onChange(fallback))}>
-          Switch back to official
-        </Button>
+        <QuietButton
+          label="Use Sigo's own server"
+          onPress={() => setNotSaved(!choose(fallback))}
+          testID="service-official"
+        />
       )}
       {notSaved && <FieldError testID="service-not-saved">{SERVICE_NOT_SAVED}</FieldError>}
     </View>
@@ -158,11 +175,4 @@ export function ServiceSwitch({
 const styles = StyleSheet.create({
   form: { gap: 10 },
   buttons: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
-  row: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 4,
-  },
 });

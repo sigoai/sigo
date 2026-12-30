@@ -123,7 +123,6 @@ vi.mock("./terminal-tools-menu.tsx", async () => {
   };
 });
 vi.mock("./terminal-other-input.tsx", () => ({
-  holderLabel: () => "Another device",
   TerminalOtherInput: "OtherInput",
 }));
 vi.mock("./terminal-link.ts", () => ({ terminalPlaceSubtitle: () => "place" }));
@@ -134,6 +133,7 @@ vi.mock("./ui/index.ts", async () => {
   const keys = await import("./ui/patterns/terminal-key-bar/terminalKeys.ts");
   return {
     ...keys,
+    ...(await import("./test/terminal-parts.tsx")),
     Button: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) =>
       createElement("Text", props, children),
     TerminalMessageBox: ({
@@ -152,7 +152,6 @@ vi.mock("./ui/index.ts", async () => {
     decodeTerminalModes,
     Divider: "Divider",
     Spinner: "Spinner",
-    StatePanel: "StatePanel",
     Tag: ({ children }: { children?: ReactNode }) => createElement("Text", null, children),
     TerminalKeyBar: "TerminalKeyBar",
     Callout: ({ children, testID }: { children?: ReactNode; testID?: string }) =>
@@ -403,7 +402,7 @@ describe("TerminalObserver 断线保帧", () => {
     await flush();
   });
 
-  it("declares the phone native bar with More, keeps Back to Spaces out of More, and declares the same bar in the iPad detail column", async () => {
+  it("declares the phone native bar with More, keeps Back to Terminals out of More, and declares the same bar in the iPad detail column", async () => {
     vi.mocked(openTerminalChannel).mockImplementation(
       openWith(async function* () {
         yield* [];

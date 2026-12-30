@@ -96,7 +96,11 @@ describe("PageStack native header mapping", () => {
       largeTitle: false,
       translucent: false,
     });
-    expect(stackItemHeader(below.container).backgroundColor).toBeUndefined();
+    // One ground with the page under it, without a line between them.
+    expect(stackItemHeader(below.container)).toMatchObject({
+      hideShadow: true,
+      backgroundColor: "#FFFFFF",
+    });
     act(() => below.unmount());
   });
 

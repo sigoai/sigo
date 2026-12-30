@@ -1,54 +1,38 @@
 import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import type { SplitLayout } from "./split-layout.ts";
+import { COLUMN_WIDTH } from "../ui/index.ts";
 
-// Split shell (IPadSplit): Inbox / Spaces in the left pane, terminal detail in the right pane. Each pane hosts its own
-// single-item native stack with a pinned bar (`PageStack`, SIGO-663), built by the shell in `sigo.tsx`.
-// Narrow windows show only one pane, matching phone page switching.
-// Both panes stay at the same tree positions across both layouts so breakpoint transitions do not remount:
-// selected terminal, draft, and take-control state remain in the original components.
-
+/** The list and what is open beside it (boards IPadSplit and DuoOpen), on one ground with a line between them. */
 export function SplitShell({
-  layout,
-  showSidebar,
-  sidebar,
+  listWidth,
+  listHidden,
+  list,
   detail,
 }: {
-  layout: SplitLayout;
-  /** On narrow windows, show the left pane (home) instead of the right pane (terminal); in split layout both are shown. */
-  showSidebar: boolean;
-  sidebar: ReactNode;
-  detail: ReactNode;
+  readonly listWidth: number;
+  readonly listHidden: boolean;
+  readonly list: ReactNode;
+  readonly detail: ReactNode;
 }) {
   const colors = useThemeColors();
+  const { width } = useWindowDimensions();
   return (
-    <View style={styles.row}>
+    <View style={[styles.row, { backgroundColor: colors.surfaceCanvas }]}>
+      {/* A hidden list stays mounted: it reads the computers, and it is where it was when it comes back. */}
       <View
         testID="split-sidebar"
         style={
-          layout.split
-            ? [
-                styles.sidebar,
-                {
-                  width: layout.sidebarWidth,
-                  backgroundColor: colors.surfaceSidebar ?? colors.surfaceCanvas,
-                  borderRightColor: colors.line,
-                },
-              ]
-            : showSidebar
-              ? styles.fill
-              : styles.hidden
+          listHidden
+            ? styles.hidden
+            : [styles.list, { width: listWidth, borderRightColor: colors.line }]
         }
       >
-        {sidebar}
+        <COLUMN_WIDTH value={listWidth}>{list}</COLUMN_WIDTH>
       </View>
-      <View
-        testID="split-detail"
-        style={layout.split || !showSidebar ? styles.fill : styles.hidden}
-      >
-        {detail}
+      <View testID="split-detail" style={styles.fill}>
+        <COLUMN_WIDTH value={listHidden ? width : width - listWidth}>{detail}</COLUMN_WIDTH>
       </View>
     </View>
   );
@@ -58,5 +42,5 @@ const styles = StyleSheet.create({
   row: { flex: 1, flexDirection: "row" },
   fill: { flex: 1 },
   hidden: { display: "none" },
-  sidebar: { borderRightWidth: StyleSheet.hairlineWidth },
+  list: { borderRightWidth: StyleSheet.hairlineWidth },
 });

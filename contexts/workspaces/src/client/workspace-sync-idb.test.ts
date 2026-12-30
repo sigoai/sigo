@@ -177,3 +177,52 @@ it("prevents an old replica handle from recreating a database after external del
     replica.close();
   }
 });
+
+it.each([40, 92, 103])(
+  "fences a stale tab at seq %i across a crash during recovery",
+  async (seq) => {
+    const options = {
+      workspaceId: "workspace",
+      serviceOrigin: "https://api.test",
+      indexedDB: new IDBFactory(),
+    };
+    const stale = createIndexedDbWorkspaceStorage(options);
+    const snapshot = { seq, workspaceKey: "PAY", collections: { tasks: [{ id: "old" }] } };
+    await stale.saveSnapshot(snapshot);
+    const leader = createIndexedDbWorkspaceStorage(options);
+    await leader.advanceGeneration(2);
+    leader.close();
+    const restarted = createIndexedDbWorkspaceStorage(options);
+    expect(await restarted.loadInitialState()).toBeNull();
+    expect(await restarted.readGeneration()).toBe(2);
+    await restarted.advanceGeneration(2);
+    await restarted.saveSnapshot({
+      ...snapshot,
+      seq: 70,
+      collections: { tasks: [{ id: "restored" }] },
+    });
+    await expect(stale.saveSnapshot(snapshot)).rejects.toThrow("The Workspace changed");
+    await expect(stale.outboxStorage.set("delayed", "write")).rejects.toThrow(
+      "The Workspace changed",
+    );
+    await restarted.saveDelta({
+      seq: 92,
+      partition: null,
+      change: {
+        seq: 92,
+        collection: "tasks",
+        entityId: "new",
+        op: "upsert",
+        payload: { id: "new" },
+        createdAt: 1,
+        actorAccountId: null,
+      },
+    });
+    expect(await restarted.loadInitialState()).toMatchObject({
+      seq: 92,
+      collections: { tasks: [{ id: "restored" }, { id: "new" }] },
+    });
+    stale.close();
+    restarted.close();
+  },
+);

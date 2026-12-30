@@ -25,7 +25,7 @@ import { sessionBearer } from "./session-bearer.ts";
 // authorization, and the Service returns the session Set-Cookie via the `sigo://` deep link; expoClient saves
 // the cookie in system secure storage. Other endpoints read the session token from it as a Bearer token.
 
-function createClient(service: URL, storage: SessionStorage) {
+function createClient(service: URL, storage: SessionStorage, aside = false) {
   return createAuthClient({
     baseURL: new URL(ACCOUNT_AUTH_PATH, service).href,
     plugins: [
@@ -36,6 +36,8 @@ function createClient(service: URL, storage: SessionStorage) {
         storage,
         // Used only as cookie storage; the app reads session state directly via Bearer token.
         disableCache: true,
+        // Another account: a browser that still knows the first one would sign that in again without asking.
+        ...(aside && { webBrowserOptions: { preferEphemeralSession: true } }),
       }),
     ],
   });
@@ -69,7 +71,17 @@ function sessionCookieKey(service: URL): string {
 
 /** Recheck the active cookie inside a synchronous account switch. */
 export function readStoredBearer(service: URL): string | undefined {
-  return sessionBearer(getCookie(session(service).storage.getItem(sessionCookieKey(service))));
+  return cookieBearer(session(service).storage.getItem(sessionCookieKey(service)));
+}
+
+/** The stored cookies of the account in use, or undefined when they hold no session. */
+export function readStoredCookie(service: URL): string | undefined {
+  const cookie = session(service).storage.getItem(sessionCookieKey(service));
+  return cookie && cookieBearer(cookie) ? cookie : undefined;
+}
+
+function cookieBearer(cookie: string | null): string | undefined {
+  return sessionBearer(getCookie(cookie));
 }
 
 /** Locally stored session token, or undefined when signed out. */
@@ -85,17 +97,25 @@ export async function readBearer(service: URL): Promise<string | undefined> {
  * chooses the page the browser opens. Another Service could start the official sign-in there and receive that session.
  */
 export async function signIn(service: URL, provider: AccountProvider): Promise<boolean> {
-  if (!isOfficial(service)) throw new Error("Browser sign-in needs the official Service.");
-  await client(service).signIn.social({ provider, callbackURL: "/auth" });
+  await signInOn(client(service), service, provider);
   return !!(await readBearer(service));
+}
+
+type Client = ReturnType<typeof createClient>;
+
+/** On iOS, Apple uses the native authorization sheet (idToken); other providers use the system browser. */
+async function signInOn(target: Client, service: URL, provider: AccountProvider): Promise<void> {
+  if (provider === "apple") return signInWithApple(target);
+  if (!isOfficial(service)) throw new Error("Browser sign-in needs the official Service.");
+  await target.signIn.social({ provider, callbackURL: "/auth" });
 }
 
 /**
  * Native iOS Sign in with Apple: after system sheet authorization, sends identityToken, authorizationCode,
  * and raw nonce to the Service in exchange for a session (Apple receives SHA-256 of the nonce).
- * Returns false if cancelled. The response Set-Cookie is persisted by expoClient.
+ * Does nothing if cancelled. The response Set-Cookie is persisted by expoClient.
  */
-export async function signInWithApple(service: URL): Promise<boolean> {
+async function signInWithApple(target: Client): Promise<void> {
   const nonce = randomUUID().replaceAll("-", "") + randomUUID().replaceAll("-", "");
   let credential: AppleAuthentication.AppleAuthenticationCredential;
   try {
@@ -107,12 +127,11 @@ export async function signInWithApple(service: URL): Promise<boolean> {
       nonce: await digestStringAsync(CryptoDigestAlgorithm.SHA256, nonce),
     });
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ERR_REQUEST_CANCELED")
-      return false;
+    if (error instanceof Error && "code" in error && error.code === "ERR_REQUEST_CANCELED") return;
     throw error;
   }
   const { identityToken, authorizationCode, fullName } = credential;
-  if (!identityToken || !authorizationCode) return false;
+  if (!identityToken || !authorizationCode) return;
   const body: AppleNativeSignIn = {
     identityToken,
     nonce,
@@ -120,12 +139,18 @@ export async function signInWithApple(service: URL): Promise<boolean> {
     ...(fullName?.givenName && { givenName: fullName.givenName }),
     ...(fullName?.familyName && { familyName: fullName.familyName }),
   };
-  await client(service).$fetch(APPLE_NATIVE_SIGN_IN_PATH, { method: "POST", body });
-  return !!(await readBearer(service));
+  await target.$fetch(APPLE_NATIVE_SIGN_IN_PATH, { method: "POST", body });
 }
 
-/** Redeem into isolated memory; the active Service cookie changes only when promoted. */
-export async function redeemAddDeviceLogin(service: URL, token: string) {
+/** A session that the phone holds but does not use yet. */
+export interface SessionCandidate {
+  readonly bearer: string;
+  /** Puts it in the place of the session in use, or throws and leaves that one as it was. */
+  activate(selectService: () => boolean): void;
+}
+
+/** A client whose cookies stay in memory: the session of the account in use changes only when its candidate is activated. */
+function isolatedClient(service: URL) {
   const values = new Map<string, string>();
   const getItem = (key: string) => values.get(key) ?? null;
   const setItem = (key: string, value: string) => {
@@ -137,18 +162,46 @@ export async function redeemAddDeviceLogin(service: URL, token: string) {
     setItem,
     setItemAsync: async (key: string, value: string) => setItem(key, value),
   };
-  const candidate = createClient(service, storage);
+  return {
+    client: createClient(service, storage, true),
+    candidate: () =>
+      sessionCandidate(service, storageAdapter(storage).getItem(sessionCookieKey(service))),
+  };
+}
+
+/** Signs in to another account. Undefined when the person turned back or the provider declined. */
+export async function signInAside(
+  service: URL,
+  provider: AccountProvider,
+): Promise<SessionCandidate | undefined> {
+  const aside = isolatedClient(service);
+  await signInOn(aside.client, service, provider);
+  return aside.candidate();
+}
+
+export async function redeemAddDeviceLogin(
+  service: URL,
+  token: string,
+): Promise<SessionCandidate | undefined> {
+  const aside = isolatedClient(service);
   // Let an in-flight redemption finish so an abandoned attempt can revoke a late session.
-  const { error } = await candidate.$fetch(`${ADD_DEVICE_LOGIN_PATH}/redeem`, {
+  const { error } = await aside.client.$fetch(`${ADD_DEVICE_LOGIN_PATH}/redeem`, {
     method: "POST",
     body: { token },
   });
   if (error && error.status !== 401) throw new Error("Account Service unavailable.");
-  const bearer = sessionBearer(await candidate.getCookie());
+  return aside.candidate();
+}
+
+/** Undefined when the cookies hold no session, or one that has ended. */
+export function sessionCandidate(
+  service: URL,
+  cookie: string | null,
+): SessionCandidate | undefined {
+  const bearer = cookieBearer(cookie);
+  if (!cookie || !bearer) return undefined;
   const key = sessionCookieKey(service);
   const accountStorage = session(service).storage;
-  const cookie = storageAdapter(storage).getItem(key);
-  if (!bearer || !cookie) return;
 
   function writeVerified(value: string) {
     accountStorage.setItem(key, value);

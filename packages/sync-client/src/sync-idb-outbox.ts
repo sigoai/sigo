@@ -1,6 +1,7 @@
 import type { IDBPDatabase } from "idb";
 
-import { OUTBOX_STORE, storedOutboxRecordSchema } from "./sync-idb-schema.ts";
+import { META_STORE, OUTBOX_STORE, storedOutboxRecordSchema } from "./sync-idb-schema.ts";
+import type { SyncReplicaTransaction } from "./sync-idb-writer.ts";
 
 /** Storage adapter shape compatible with `@tanstack/offline-transactions` `StorageAdapter`. */
 export interface SyncOutboxStorageAdapter {
@@ -12,7 +13,17 @@ export interface SyncOutboxStorageAdapter {
   clear(): Promise<void>;
 }
 
-export function createOutboxStorage(getDb: () => Promise<IDBPDatabase>): SyncOutboxStorageAdapter {
+export function createOutboxStorage(
+  getDb: () => Promise<IDBPDatabase>,
+  guard: (tx: SyncReplicaTransaction) => Promise<void>,
+): SyncOutboxStorageAdapter {
+  async function startWrite() {
+    const db = await getDb();
+    const tx = db.transaction<string[], "readwrite">([META_STORE, OUTBOX_STORE], "readwrite");
+    tx.done.catch(() => undefined);
+    await guard(tx);
+    return tx;
+  }
   return {
     async get(key: string): Promise<string | null> {
       const db = await getDb();
@@ -22,20 +33,21 @@ export function createOutboxStorage(getDb: () => Promise<IDBPDatabase>): SyncOut
       return parsed.success ? parsed.data.value : null;
     },
     async set(key: string, value: string): Promise<void> {
-      const db = await getDb();
-      await db.put(OUTBOX_STORE, { key, value });
+      const tx = await startWrite();
+      await tx.objectStore(OUTBOX_STORE).put({ key, value });
+      await tx.done;
     },
     async setIfAbsent(key: string, value: string): Promise<boolean> {
-      const db = await getDb();
-      const tx = db.transaction(OUTBOX_STORE, "readwrite");
-      const exists = await tx.store.getKey(key);
-      if (exists === undefined) await tx.store.add({ key, value });
+      const tx = await startWrite();
+      const exists = await tx.objectStore(OUTBOX_STORE).getKey(key);
+      if (exists === undefined) await tx.objectStore(OUTBOX_STORE).add({ key, value });
       await tx.done;
       return exists === undefined;
     },
     async delete(key: string): Promise<void> {
-      const db = await getDb();
-      await db.delete(OUTBOX_STORE, key);
+      const tx = await startWrite();
+      await tx.objectStore(OUTBOX_STORE).delete(key);
+      await tx.done;
     },
     async keys(): Promise<string[]> {
       const db = await getDb();
@@ -43,8 +55,9 @@ export function createOutboxStorage(getDb: () => Promise<IDBPDatabase>): SyncOut
       return allKeys.filter((key): key is string => typeof key === "string");
     },
     async clear(): Promise<void> {
-      const db = await getDb();
-      await db.clear(OUTBOX_STORE);
+      const tx = await startWrite();
+      await tx.objectStore(OUTBOX_STORE).clear();
+      await tx.done;
     },
   };
 }

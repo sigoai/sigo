@@ -1,4 +1,4 @@
-// Mobile Plan / Upgrade screen implementing the IOSPaywall board (ADR-0046, ADR-0052).
+// The plans, a page of Settings that brings its own title and ground (board IOSPaywall, ADR-0046, ADR-0052).
 // iOS purchases go through Apple In-App Purchase only (App Review 3.1.1); accounts already paying on the web
 // see the read-only `onWeb` state with no buy button so they are never double-charged. A build with no purchase
 // channel shows `notAvailable`: what each plan includes, why it cannot be bought, and no price or buy button.
@@ -63,15 +63,12 @@ export interface PaywallScreenProps {
   readonly onDone: () => void;
   /** Purchase channel; without one the screen offers no purchase. */
   readonly onPurchase?: PurchaseUpgrade | undefined;
-  /** Optional scroll props from `usePageScrolled` to drive native bar elevation/edge effects. */
-  readonly scrollProps?: Record<string, unknown>;
 }
 
 export function PaywallScreen({
   currentPlan,
   onDone,
   onPurchase = planPurchase,
-  scrollProps,
 }: PaywallScreenProps) {
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
@@ -116,18 +113,9 @@ export function PaywallScreen({
   }
 
   return (
-    <View testID="settings-paywall" className="flex-1 bg-surface-canvas">
-      <FormScrollView
-        style={styles.scroll}
-        contentContainerClassName="gap-4 px-5 pb-8 pt-2"
-        {...scrollProps}
-      >
-        <View className="gap-1.5">
-          <Text accessibilityRole="header" className="text-display font-bold text-fg">
-            {onWeb || purchase ? "Choose a plan" : "Plans"}
-          </Text>
-          <Text className="text-body text-fg-muted">{intro}</Text>
-        </View>
+    <View testID="settings-paywall" className="flex-1">
+      <FormScrollView style={styles.scroll} contentContainerClassName="gap-4 px-5 pb-8 pt-2">
+        <Text className="text-body text-fg-muted">{intro}</Text>
 
         {!onWeb && (
           <Segmented
@@ -242,10 +230,7 @@ export function PaywallScreen({
         )}
       </FormScrollView>
 
-      <View
-        className="gap-2.5 bg-surface-canvas px-5 pt-3"
-        style={{ paddingBottom: Math.max(insets.bottom, 20) }}
-      >
+      <View className="gap-2.5 px-5 pt-3" style={{ paddingBottom: Math.max(insets.bottom, 20) }}>
         {purchase ? (
           <Button
             variant="accent"

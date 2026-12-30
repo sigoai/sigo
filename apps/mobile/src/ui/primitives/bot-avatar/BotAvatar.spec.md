@@ -8,18 +8,18 @@ Deterministic circular halftone dot avatar representing a Bot across mobile list
 
 ## Structure
 
-- Circular container (`borderRadius: size / 2`) filled with `fill-regular` (dimmed when `muted` is true for offline, paused, or quota-exhausted Bots).
-- Inner `24x24` SVG path computed deterministically from `botHalftonePath(seed)` in `@sigo/bots/contract`, filled with the selected Bot accent tone (`fg-bot-1` .. `fg-bot-5`) or `fg-subtle` when muted.
+- Only the dots, without a plate behind them (decision 0225).
+- A `24x24` SVG path computed deterministically from `botHalftonePath(seed)` in `@sigo/bots/contract`, filled with the selected Bot accent tone (`fg-bot-1` .. `fg-bot-5`) or `fg-subtle` when muted.
 
 ## Variants
 
-- `size`: `xs` (`20pt`), `sm` (`28pt`), `md` (`40pt`), `lg` (`52pt`).
+- `size`: `xs` (`16pt`), `sm` (`22pt`), `bar` (`28pt`, in `PageTitle`), `md` (`44pt`, a row of the Bots list), `lg` (`52pt`), `xl` (`64pt`).
 - `tone`: `1..5` mapped to `fg-bot-1` .. `fg-bot-5`.
 
 ## States
 
 - Default: full-saturation accent halftone dots.
-- `muted`: desaturated dots (`fg-subtle`) and dimmed container for offline, paused, or quota-exhausted Bots.
+- `muted`: gray dots (`fg-subtle`) at 55% for offline, paused, or quota-exhausted Bots.
 
 ## Props mapping
 
@@ -27,8 +27,8 @@ Deterministic circular halftone dot avatar representing a Bot across mobile list
 | ------- | ------- | ----------------------------------------------------------- |
 | `seed`  | `seed`  | Deterministic halftone dot pattern seed                     |
 | `tone`  | `tone`  | Accent tone index `1..5` mapped to `fg-bot-1` .. `fg-bot-5` |
-| `size`  | `size`  | `xs` / `sm` / `md` / `lg`                                   |
-| `muted` | `muted` | Desaturates container and dots for offline/paused/exhausted |
+| `size`  | `size`  | `xs` / `sm` / `bar` / `md` / `lg` / `xl`                    |
+| `muted` | `muted` | Gray, faded dots for offline/paused/exhausted               |
 
 ## Tokens
 
@@ -38,7 +38,6 @@ Deterministic circular halftone dot avatar representing a Bot across mobile list
 - `fg-bot-4`: Bot accent tone 4
 - `fg-bot-5`: Bot accent tone 5
 - `fg-subtle`: desaturated dot fill when `muted` is true
-- `fill-regular`: circular avatar backdrop fill
 
 ## Accessibility
 

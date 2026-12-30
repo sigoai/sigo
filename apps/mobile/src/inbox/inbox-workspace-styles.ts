@@ -1,3 +1,5 @@
+import type { InitialTileTone } from "@sigo/design-tokens";
+import type { WorkspaceColor } from "@sigo/workspaces/contract";
 import { StyleSheet } from "react-native";
 
 /** Layout values for the Inbox Workspace cards and notification rows. */
@@ -61,3 +63,16 @@ export const workspaceInboxStyles = StyleSheet.create({
     paddingVertical: 10,
   },
 });
+
+export function workspaceColorToTileTone(color: WorkspaceColor): InitialTileTone {
+  switch (color) {
+    case "tile-1":
+      return 1;
+    case "tile-2":
+      return 2;
+    case "tile-3":
+      return 3;
+    case "tile-4":
+      return 4;
+  }
+}

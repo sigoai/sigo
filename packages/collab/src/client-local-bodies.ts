@@ -16,7 +16,7 @@ export interface LocalCollabDocumentBody {
  */
 export async function listLocalCollabDocumentBodies(
   workspaceId: string,
-  persistence: CollabPersistencePort = getDefaultCollabPersistence(),
+  persistence: CollabPersistencePort = getDefaultCollabPersistence(workspaceId),
 ): Promise<LocalCollabDocumentBody[]> {
   if (!persistence.listWorkspaceDocuments) return [];
   const entries = await persistence.listWorkspaceDocuments(workspaceId);

@@ -180,11 +180,17 @@ message CatalogRequest {
   ReplicaScopeCredential credential = 1;
 }
 
+message WorkspaceGeneration {
+  string workspace_id = 1;
+  int64 recovery_generation = 2 [jstype = JS_NUMBER];
+}
+
 message CatalogResponse {
   repeated WorkspaceEntry workspaces = 1;
   bool has_default_id = 2;
   string default_id = 3;
   ReplicaCacheInfo cache = 4;
+  repeated WorkspaceGeneration generations = 5;
 }
 
 message SelectWorkspaceRequest {
@@ -250,6 +256,7 @@ message MutateRequest {
   string mutation_type = 4;
   string payload_json = 5;
   bool wait = 6;
+  int64 recovery_generation = 7 [jstype = JS_NUMBER];
 }
 
 message MutateResponse {
@@ -272,9 +279,11 @@ message UnsentChangeEntry {
   string workspace_key = 3;
   string workspace_name = 4;
   string mutation_type = 5;
-  // What the older version was about to send, in the shape of its contract.
+  // The original request, including edits already acknowledged but not observed.
   string payload_json = 6;
   int64 queued_at = 7 [jstype = JS_NUMBER];
+  string state = 8;
+  int64 recovery_generation = 9 [jstype = JS_NUMBER];
 }
 
 message ListUnsentChangesRequest {

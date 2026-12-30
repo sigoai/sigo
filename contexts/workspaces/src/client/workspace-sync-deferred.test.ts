@@ -291,12 +291,26 @@ it("does not let stored rows cover a change that arrives while they are read", a
   one.open();
   const change = { collection: "notes", actorAccountId: "alice", createdAt: 1 };
   const send = (seq: number, next: object) =>
-    tabs.send({ type: "delta_applied", senderId: "l", seq, change: { ...change, seq, ...next } });
+    tabs.send({
+      recoveryGeneration: 1,
+      type: "delta_applied",
+      senderId: "l",
+      seq,
+      change: { ...change, seq, ...next },
+    });
   const newer = { id: "n1", text: "one newer" };
   const more = { id: "n9", text: "one more" };
   send(4, { op: "upsert", entityId: "n1", payload: newer });
   send(5, { op: "upsert", entityId: "n9", payload: more });
+  tabs.send({
+    recoveryGeneration: 0,
+    type: "delta_applied",
+    senderId: "l",
+    seq: 99,
+    change: { ...change, seq: 99, op: "delete", entityId: "n1", payload: null },
+  });
   await expect.poll(one.isLoaded).toBe(true);
+  expect(follower.session.getSeq()).toBe(5);
   expect(follower.notes("one")).toEqual(["one more", "one newer"]);
 });
 

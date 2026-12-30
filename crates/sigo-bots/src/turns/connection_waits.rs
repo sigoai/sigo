@@ -66,7 +66,7 @@ fn reason_in_words(why: &str) -> Option<String> {
     (!words.is_empty()).then(|| words.to_owned())
 }
 
-fn card_payload(
+pub(super) fn card_payload(
     missing: &MissingAccess,
     bot_name: &str,
     why: Option<&str>,
@@ -349,6 +349,9 @@ impl TurnEngine {
             None => return Ok(None),
         };
         self.core.emit_card_updated(&ended.card, &ended.bot);
+        if let Some((card, bot)) = &ended.proposal {
+            self.core.emit_card_updated(card, bot);
+        }
         self.emit_bots_updated().await;
 
         self.go_on_later(bot_id).await;

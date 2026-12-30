@@ -17,7 +17,7 @@ export function BotFirstPage({
   return (
     <View
       testID="bot-first-page"
-      className="w-full max-w-[720px] flex-1 justify-end gap-2 self-center px-5 pb-4"
+      className="w-full max-w-[680px] flex-1 justify-end gap-2 self-center px-5 pb-4"
     >
       <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="lg" />
       <Text accessibilityRole="header" className={`mt-2 text-display-sm text-fg ${heavy}`}>

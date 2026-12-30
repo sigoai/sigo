@@ -438,7 +438,7 @@ impl TurnStore {
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(&format!(
                     "SELECT {} FROM bot_decision_cards
-                 WHERE kind IN ('guardrail', 'delivery', 'error', 'question', 'connector')
+                 WHERE kind IN ('guardrail', 'delivery', 'error', 'question', 'connector', 'new_bot')
                  ORDER BY created_at ASC, id ASC",
                     card_columns()
                 ))?;

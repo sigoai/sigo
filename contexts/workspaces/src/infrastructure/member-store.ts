@@ -330,8 +330,9 @@ export async function listWorkspaceCollaborators(
   db: WorkspacesDatabase,
   profiles: MemberProfiles,
   accountId: string,
+  verify: (id: string) => Promise<unknown>,
 ): Promise<WorkspaceCollaborator[]> {
-  const myOwnedLiveWorkspaces = db
+  const owned = await db
     .select({ workspaceId: workspaceMemberships.workspaceId })
     .from(workspaceMemberships)
     .innerJoin(
@@ -342,6 +343,9 @@ export async function listWorkspaceCollaborators(
       and(eq(workspaceMemberships.accountId, accountId), eq(workspaceMemberships.role, "owner")),
     );
 
+  const approvals = await Promise.all(owned.map((r) => verify(r.workspaceId)));
+  const myOwnedLiveWorkspaces = owned.filter((_, i) => approvals[i]).map((r) => r.workspaceId);
+  if (!myOwnedLiveWorkspaces.length) return [];
   const rows = await db
     .selectDistinct({ accountId: workspaceMemberships.accountId })
     .from(workspaceMemberships)

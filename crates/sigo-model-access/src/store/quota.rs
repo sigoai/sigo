@@ -42,25 +42,24 @@ impl ModelAccessStore {
     pub(crate) async fn list_quota_windows(
         &self,
     ) -> Result<Vec<QuotaWindowState>, ModelStoreError> {
-        Ok(self
-            .sqlite
-            .read_async(move |conn| {
-                let mut stmt = conn.prepare(
-                    "SELECT subscription_key, environment_id, status, exhausted_at, resets_at,
+        Ok(self.sqlite.read_async(Self::quota_windows).await?)
+    }
+
+    pub(crate) fn quota_windows(conn: &Connection) -> Result<Vec<QuotaWindowState>, StoreError> {
+        let mut stmt = conn.prepare(
+            "SELECT subscription_key, environment_id, status, exhausted_at, resets_at,
                         probe_count, reason, affected_bot_ids_json, updated_at
                  FROM model_quota_windows
                  ORDER BY updated_at DESC, subscription_key ASC",
-                )?;
-                let rows: Vec<RawQuotaWindowRow> = stmt
-                    .query_map([], map_raw_quota_window_row)?
-                    .collect::<Result<Vec<_>, _>>()?;
-                let mut out = Vec::with_capacity(rows.len());
-                for raw in rows {
-                    out.push(raw_to_quota_window(raw, conn));
-                }
-                Ok(out)
-            })
-            .await?)
+        )?;
+        let rows: Vec<RawQuotaWindowRow> = stmt
+            .query_map([], map_raw_quota_window_row)?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut out = Vec::with_capacity(rows.len());
+        for raw in rows {
+            out.push(raw_to_quota_window(raw, conn));
+        }
+        Ok(out)
     }
 
     pub(crate) async fn get_quota_window(

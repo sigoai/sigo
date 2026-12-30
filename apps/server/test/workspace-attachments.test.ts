@@ -114,6 +114,11 @@ describe("Workspace attachment R2 endpoints", () => {
     expect(r2Object).not.toBeNull();
     expect(new Uint8Array(await r2Object!.arrayBuffer())).toEqual(SAMPLE_PNG);
 
+    const archive = await service.miniflare.getR2Bucket("FILES", "file-archive");
+    const prefix = `v1/local/${workspace.id}/`;
+    expect((await archive.list({ prefix: prefix + "bytes/" })).objects).toHaveLength(1);
+    expect((await archive.list({ prefix: prefix + "refs/" })).objects).toHaveLength(2);
+
     // Owner, Guest, and Desktop Account JWT can read the exact PNG bytes.
     const ownerRead = await service.dispatchApi(uploaded.url, {
       method: "GET",

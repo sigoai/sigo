@@ -72,6 +72,8 @@ test("UI copy blocks Projects and Pages for the local unit and shared content (A
     stringViolation("apps/web/src/features/documents/document-mention-menu.tsx", "Projects"),
     null,
   );
+  // An invitation says what a Workspace holds, on the phone too.
+  assert.equal(stringViolation("apps/mobile/src/inbox/person-ask.ts", "Projects"), null);
 });
 
 test("/v1/spaces is blocked outside tests", () => {

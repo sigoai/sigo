@@ -89,9 +89,7 @@ pub use crate::computers::{
 };
 pub use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};
 pub use crate::core_log::CoreLogEntryVm;
-pub use crate::daemon_supervisor::{
-    ComputerController, ComputerSnapshot, InstallCommandOutcome, ProcessInfoSnapshot,
-};
+pub use crate::daemon_supervisor::{ComputerController, ComputerSnapshot, ProcessInfoSnapshot};
 pub use crate::deep_link::{
     WorkbenchDeepLink, WorkbenchDeepLinkOutcome, handle_workbench_deep_link,
     parse_workbench_deep_link,
@@ -115,7 +113,7 @@ pub use crate::live_preview::controller::{LivePreviewSnapshot, LivePreviewWindow
 pub use crate::login_item::{LoginItemSnapshot, LoginItemStore};
 pub use crate::menu_bar::MenuBarController;
 pub use crate::menu_probe::{
-    AlertRecord, MenuProbeController, MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
+    MenuProbeController, MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
 };
 pub use crate::native_metrics::{
     DesktopLoopMetricsSnapshot, RuntimeMetrics, RuntimeMetricsSnapshot, TrayMetricsSnapshot,

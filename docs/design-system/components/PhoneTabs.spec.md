@@ -4,7 +4,7 @@ board: PhoneTabs
 
 # PhoneTabs (Pending Implementation)
 
-The bottom of every root screen on the phone: Terminals, Bots and Tasks, and Search beside them on iOS. Board [PhoneTabs](../../design/PhoneTabs.dc.html), [design decision 0234](../../design/decisions/0234-the-phone-starts-with-terminals.md). It replaces the content of [HomeTabBar](../../../apps/mobile/src/ui/patterns/home-tab-bar/HomeTabBar.spec.md); move this spec there once implemented.
+The bottom of every root screen on the phone: Terminals, Bots and Tasks, and Search beside them on iOS. Board [PhoneTabs](../../design/PhoneTabs.dc.html), [design decision 0234](../../design/decisions/0234-the-phone-starts-with-terminals.md). It replaces the content of [HomeTabBar](../../../apps/mobile/src/ui/patterns/home-tab-bar/HomeTabBar.spec.md); move this spec there once all of it is implemented. On iPhone the names and icons of `Terminals` and `Bots` are; `Spaces` stands in the place of `Tasks`, and Search is not there yet.
 
 ## Structure
 

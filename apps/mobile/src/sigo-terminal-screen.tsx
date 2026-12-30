@@ -5,21 +5,21 @@ import { relativePathSchema } from "@sigo/files/contract";
 import { useStore } from "@sigo/state/react";
 import { shownTitle, type TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useState, type ComponentProps } from "react";
-import { Platform, View } from "react-native";
+import { View } from "react-native";
 
 import { ComputerUpdateCallout } from "./account/computer-update-callout.tsx";
-import { chatClientFor } from "./chat-client.ts";
+import { useNetworkReconnect } from "./app-signals.ts";
+import { chatClientFor, computerName } from "./chat-client.ts";
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import { useEnvironmentProjection } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
 import { reconnectMobileEnvironment, relayConnectionFor } from "./environment/relay.ts";
-import type { InlineQuickReply } from "./inbox/inbox-screen.tsx";
+import { accountInboxesStore } from "./inbox/account-inboxes-store.ts";
 import { folderName } from "./inbox/inbox-view.ts";
-import { QuickReply } from "./inbox/quick-reply.tsx";
-import { useNow } from "./inbox/use-now.ts";
 import { useLoanAction, useTerminalEntry } from "./lending/lending-context.ts";
 import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
+import { useTerminalGround } from "./platform/theme/useTerminalPalette.ts";
 import { clearMobileEnvironment } from "./security/access-scopes.ts";
 import { sigoStyles as styles } from "./sigo-styles.ts";
 import { terminalPageHeader } from "./split/terminal-page-header.tsx";
@@ -28,14 +28,17 @@ import {
   terminalViewKey,
   terminalViewsStore,
 } from "./storage/preferences-storage.ts";
+import { TerminalAsk } from "./terminal-ask.tsx";
 import { useTerminalChanges } from "./terminal-changes.tsx";
 import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
 import { terminalDraftTargetFromLink } from "./terminal-drafts.ts";
 import { terminalPlaceSubtitle, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
+import { useNextWaiting, type NextUp } from "./terminal-next.tsx";
 import { TerminalObserver } from "./terminal-observer.tsx";
 import { forgetClosedPanes, livePaneSignature } from "./terminal-pane-input.ts";
 import { useTerminalPanes } from "./terminal-panes.tsx";
 import { TerminalRefused } from "./terminal-refused.tsx";
+import { useTerminalSpaceName } from "./terminal-space.ts";
 import {
   TerminalToolsMenu,
   useTerminalTools,
@@ -52,7 +55,6 @@ export function TerminalScreen({
   active,
   resume,
   networkEpoch,
-  fromInbox,
   tablet,
   headerHidden,
   visible,
@@ -61,6 +63,7 @@ export function TerminalScreen({
   onViewing,
   onOpenChanges,
   onSelectPane,
+  onNext,
   now,
 }: {
   link: TerminalLink;
@@ -69,19 +72,20 @@ export function TerminalScreen({
   active: boolean;
   resume: number;
   networkEpoch: number;
-  fromInbox: boolean;
   /** iPad split layout (no Spaces jump; the detail column bar has no back button). */
   tablet: boolean;
   /** Hide the phone bar in landscape when the keyboard is shown. */
   headerHidden: boolean;
   visible: boolean;
-  /** Chat after an answer, when nothing else waits: clears the detail stack and switches to Inbox. */
+  /** After an answer, when nothing else waits: back to Terminals. */
   onInbox: () => void;
-  /** Disconnected / identity-mismatch banner recovery action: clears the detail stack and switches to Computers. */
+  /** From a terminal that cannot be opened any more: Terminals, with its computer in front. */
   onSpaces: () => void;
   onViewing: (viewing: boolean) => void;
   onOpenChanges: (title: string, path?: string) => void;
   onSelectPane: (reference: TerminalReference, title: string, place?: TerminalPlace) => void;
+  /** Opens who waits next (rule A11). */
+  onNext: (next: NextUp) => void;
   now: number;
 }) {
   const [attempt, setAttempt] = useState(0);
@@ -119,10 +123,7 @@ export function TerminalScreen({
     projection.state.phase === "ready" ? projection.state.projection?.directory : undefined;
   const livePanes = livePaneSignature(directory);
   const menuEnabled =
-    Platform.OS === "ios" &&
-    active &&
-    projection.state.phase === "ready" &&
-    projection.state.disconnectedAt === undefined;
+    active && projection.state.phase === "ready" && projection.state.disconnectedAt === undefined;
   const entry = useTerminalEntry(link.reference);
   const loan = useLoanAction(entry);
   const changes = useTerminalChanges(
@@ -139,6 +140,14 @@ export function TerminalScreen({
     onSelect: onSelectPane,
     now,
   });
+  const spaceName = useTerminalSpaceName(environment, link.reference);
+  const next = useNextWaiting({ agent: link.reference }, onNext);
+  const network = useNetworkReconnect();
+  const terminalGround = useTerminalGround();
+  const computerOff = useStore(accountInboxesStore, (inboxes) =>
+    inboxes.some((inbox) => inbox.computer.id === link.environmentId && !inbox.computer.online),
+  );
+  const program = projection.terminal?.program;
   const forgetClosed = useEffectEvent(() => {
     if (!directory) return;
     forgetClosedPanes(
@@ -161,12 +170,23 @@ export function TerminalScreen({
     }
   }
 
+  // The words of the row that was opened stay until this phone knows the Space.
+  const subtitleOf = (shown: TerminalPlace | undefined) =>
+    entry?.loan
+      ? loanLabel(entry.loan)
+      : (spaceName ??
+        terminalPlaceSubtitle(shown, link.reference.terminalId, link.reference.coreId));
   const accessRefusal = refusal ?? projection.state.refusal;
   if (accessRefusal) {
-    const subtitle = terminalPlaceSubtitle(place, link.reference.terminalId, link.reference.coreId);
     return (
       <View style={styles.screen}>
-        <PageHeaderDeclaration header={terminalPageHeader({ title, subtitle })} />
+        <PageHeaderDeclaration
+          header={terminalPageHeader({
+            title,
+            subtitle: subtitleOf(place),
+            reference: link.reference,
+          })}
+        />
         <TerminalRefused
           refusal={accessRefusal}
           pasteNotice={pasteNotice}
@@ -177,10 +197,15 @@ export function TerminalScreen({
   }
 
   if (projection.state.update) {
-    const subtitle = terminalPlaceSubtitle(place, link.reference.terminalId, link.reference.coreId);
     return (
       <View style={styles.screen}>
-        <PageHeaderDeclaration header={terminalPageHeader({ title, subtitle })} />
+        <PageHeaderDeclaration
+          header={terminalPageHeader({
+            title,
+            subtitle: subtitleOf(place),
+            reference: link.reference,
+          })}
+        />
         <FormScrollView contentContainerClassName="gap-3 p-4">
           <ComputerUpdateCallout
             environment={environment}
@@ -209,21 +234,19 @@ export function TerminalScreen({
     panes: panes.menu,
     loan,
   };
-  const subtitle = entry?.loan
-    ? loanLabel(entry.loan)
-    : terminalPlaceSubtitle(shownPlace, link.reference.terminalId, link.reference.coreId);
   const pageHeader = terminalPageHeader({
     title: viewTitle,
-    subtitle,
+    subtitle: subtitleOf(shownPlace),
     hidden: headerHidden,
-    panes: panes.dots,
+    reference: link.reference,
+    program: projection.terminal?.program,
+    ground: view === "terminal" && terminalGround ? "terminal" : undefined,
   });
   const content =
     view === "chat" ? (
       <TerminalChatPage
         href={link.href}
         terminalId={terminalToolId(link.reference, projection.state?.projection)}
-        place={shownPlace}
         selectView={selectView}
         environment={environment}
         reference={link.reference}
@@ -233,31 +256,23 @@ export function TerminalScreen({
         active={active}
         tablet={tablet}
         now={now}
+        next={next}
         onHome={onInbox}
-        onOpenTerminal={onSelectPane}
         onViewing={onViewing}
         pageHeader={pageHeader}
         destinations={destinations}
-        onOpenChanges={
-          Platform.OS === "ios"
-            ? (file) => {
-                const rootPath = changes.root?.rootPath;
-                const cwd = projection.terminal?.cwd;
-                const absolute = file?.startsWith("/") ? file : cwd ? `${cwd}/${file}` : undefined;
-                const prefix = rootPath?.endsWith("/")
-                  ? rootPath
-                  : rootPath
-                    ? `${rootPath}/`
-                    : undefined;
-                const relative =
-                  file && prefix && absolute?.startsWith(prefix)
-                    ? absolute.slice(prefix.length)
-                    : undefined;
-                const path = relativePathSchema.safeParse(relative);
-                onOpenChanges(viewTitle, path.success ? path.data : undefined);
-              }
-            : undefined
-        }
+        onOpenChanges={(file) => {
+          const rootPath = changes.root?.rootPath;
+          const cwd = projection.terminal?.cwd;
+          const absolute = file?.startsWith("/") ? file : cwd ? `${cwd}/${file}` : undefined;
+          const prefix = rootPath?.endsWith("/") ? rootPath : rootPath ? `${rootPath}/` : undefined;
+          const relative =
+            file && prefix && absolute?.startsWith(prefix)
+              ? absolute.slice(prefix.length)
+              : undefined;
+          const path = relativePathSchema.safeParse(relative);
+          onOpenChanges(viewTitle, path.success ? path.data : undefined);
+        }}
       />
     ) : (
       <TerminalObserver
@@ -266,8 +281,6 @@ export function TerminalScreen({
         link={link}
         environment={environment}
         environmentState={projection.state}
-        place={shownPlace}
-        hint={fromInbox ? "Check the request in the terminal before sending a reply." : undefined}
         replyUnconfirmed={replyUnconfirmed}
         setReplyUnconfirmed={setReplyUnconfirmed}
         clipboardFeedback={{
@@ -277,6 +290,19 @@ export function TerminalScreen({
         pageHeader={pageHeader}
         viewSwitch={chatAvailable ? { current: "terminal", onSelect: selectView } : undefined}
         destinations={destinations}
+        computer={computerName(environment)}
+        agent={program?.agent ? program.name : undefined}
+        reach={!network.online ? "no-internet" : computerOff ? "computer-offline" : undefined}
+        ask={
+          <TerminalAsk
+            service={link.service}
+            reference={link.reference}
+            live={active && chatAvailable}
+            next={next}
+            onHome={onInbox}
+          />
+        }
+        onHome={onInbox}
         onSpaces={onSpaces}
         onViewing={onViewing}
         tablet={tablet}
@@ -306,7 +332,6 @@ export function TerminalScreen({
 function TerminalChatPage({
   href,
   terminalId,
-  place,
   pageHeader,
   selectView,
   destinations,
@@ -314,7 +339,6 @@ function TerminalChatPage({
 }: Omit<ComponentProps<typeof TerminalChat>, "pageHeader"> & {
   readonly href: string;
   readonly terminalId: string | undefined;
-  readonly place: TerminalPlace | undefined;
   readonly pageHeader: PageHeader;
   readonly selectView: TerminalViewSwitch["onSelect"];
   readonly destinations: TerminalDestinations;
@@ -326,12 +350,8 @@ function TerminalChatPage({
   const hasSettings =
     state !== undefined && (state.status.settings.length > 0 || state.status.limits !== undefined);
   const tools = useTerminalTools({
-    address: page.reference.terminalId,
-    coreId: page.reference.coreId,
     href,
     terminalId,
-    folder: place?.folder,
-    computer: place?.computer,
     viewSwitch: { current: "chat", onSelect: selectView },
     destinations,
     onSettings: hasSettings ? () => void settings.present() : undefined,
@@ -352,39 +372,5 @@ function TerminalChatPage({
       </Sheet>
       <TerminalChat {...page} pageHeader={{ ...pageHeader, right: [tools.barItem] }} />
     </View>
-  );
-}
-
-/** Inline quick reply inside the iPad split right pane (long-pressing Inbox in wide windows does not open a modal sheet). */
-export function InlineReplyPanel({
-  service,
-  reply,
-  onClose,
-  onOpenTerminal,
-}: {
-  service: URL;
-  reply: InlineQuickReply;
-  onClose: () => void;
-  onOpenTerminal: () => void;
-}) {
-  const now = useNow();
-  return (
-    <QuickReply
-      key={JSON.stringify(reply.request)}
-      inline
-      service={service}
-      feed={reply.feed}
-      entry={reply.entry}
-      request={reply.request}
-      computerName={reply.computerName}
-      now={now}
-      onClose={onClose}
-      onOpenTerminal={onOpenTerminal}
-      onMark={reply.onMark}
-      onShowInComputers={() => {
-        onClose();
-        reply.onShowInComputers();
-      }}
-    />
   );
 }

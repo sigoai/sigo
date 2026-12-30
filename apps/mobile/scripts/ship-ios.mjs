@@ -16,9 +16,10 @@ import { fileURLToPath } from "node:url";
 import {
   buildArgs,
   developerDirOverride,
+  iosBuildIdentity,
   parseShipArgs,
   shipEnv,
-  submitArgs,
+  submitAndTag,
   submitIos,
 } from "./ship-ios-config.mjs";
 
@@ -51,16 +52,24 @@ if (developerDir) console.log(`Using DEVELOPER_DIR=${developerDir}`);
 const env = shipEnv({ baseEnv: process.env, ios, mobileRoot, developerDir, home: homedir() });
 const output = join(mobileRoot, "build", `sigo-${Date.now()}.ipa`);
 
+const commit = execFileSync("git", ["rev-parse", "HEAD"], {
+  cwd: mobileRoot,
+  encoding: "utf8",
+}).trim();
 run(buildArgs({ interactive: options.interactive, output }));
 if (!existsSync(output)) fail(`eas build finished but ${output} was not written.`);
 console.log(`Built ${output}`);
 
 if (!options.submit) {
-  console.log(`Submit later with: pnpm exec eas ${submitArgs({ path: output }).join(" ")}`);
+  console.log("Build only. Use pnpm ship:ios for a tagged upload.");
   process.exit(0);
 }
 
-run(submitArgs({ path: output }));
+const tag = submitAndTag(
+  { cwd: mobileRoot, commit, path: output, ...iosBuildIdentity(output) },
+  run,
+);
+console.log(`Published ${tag} for the Workspace sync contract check.`);
 console.log(
   `Submitted. Apple processing takes 5-15 minutes; check with \`pnpm asc builds\` or https://appstoreconnect.apple.com/apps/${ios.ascAppId}/testflight/ios`,
 );

@@ -1,5 +1,6 @@
 import { accountProviderSchema, type AccountProvider } from "@sigo/accounts/contract";
 import { TERMINAL_SCHEME_NAMES, type TerminalScheme } from "@sigo/design-tokens";
+import { AGENT_PRESETS } from "@sigo/layout/contract";
 import { readRelayOrigin } from "@sigo/relay/contract";
 import { createPersistedStore, type PersistedStore, type SyncKeyValueStorage } from "@sigo/state";
 import type { TerminalReference } from "@sigo/terminals/contract";
@@ -166,6 +167,35 @@ export function chooseTerminalView(reference: TerminalReference, view: TerminalV
   const kept = Object.entries(terminalViewsStore.getState()).filter(([other]) => other !== key);
   terminalViewsStore.setState(
     Object.fromEntries([...kept.slice(-(TERMINAL_VIEWS_KEPT - 1)), [key, view]]),
+  );
+}
+
+/** Who did it last time, and the key of the Space it started in. */
+export const composeChoiceStore = createPersistedStore({
+  key: { name: "sigo.compose-choice", medium: "expo-sqlite/kv-store", retention: "device" },
+  schema: z.object({
+    agent: z.enum([...AGENT_PRESETS, "shell"]),
+    place: z.string().max(1024).nullable(),
+  }),
+  storage: sqlite,
+  defaultValue: { agent: "claude", place: null },
+  register: true,
+});
+
+const RECENT_LIMIT = 8;
+
+/** The keys of what was opened last on this phone, the newest first. Search lists them before a letter is typed. */
+export const recentlyOpenedStore = createPersistedStore({
+  key: { name: "sigo.recently-opened", medium: "expo-sqlite/kv-store", retention: "device" },
+  schema: z.array(z.string().max(1024)).max(RECENT_LIMIT),
+  storage: sqlite,
+  defaultValue: [],
+  register: true,
+});
+
+export function rememberOpened(key: string): void {
+  recentlyOpenedStore.update((keys) =>
+    [key, ...keys.filter((other) => other !== key)].slice(0, RECENT_LIMIT),
   );
 }
 

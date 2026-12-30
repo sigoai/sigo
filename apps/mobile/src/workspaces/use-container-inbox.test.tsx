@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 
 const alert = vi.hoisted(() => vi.fn());
 const markRead = vi.hoisted(() => vi.fn());
+vi.mock("./workspace-notifications.ts", () => ({ clearStaleWorkspacePresented: vi.fn() }));
 vi.mock("react-native", () => ({ Alert: { alert } }));
 vi.mock("./workspaces-api.ts", () => ({ mobileWorkspacesApi: () => ({}) }));
 vi.mock("@sigo/workspaces/headless", () => {

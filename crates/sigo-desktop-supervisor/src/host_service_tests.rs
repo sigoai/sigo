@@ -53,6 +53,7 @@ struct FakePort {
     request_result: Result<(), UpdateFailure>,
     update_time: Duration,
     idle: Notify,
+    command_issue: StdMutex<CommandIssue>,
     calls: StdMutex<Vec<&'static str>>,
 }
 
@@ -65,6 +66,7 @@ impl FakePort {
             request_result: Ok(()),
             update_time: Duration::ZERO,
             idle: Notify::new(),
+            command_issue: StdMutex::default(),
             calls: StdMutex::default(),
         }
     }
@@ -137,8 +139,14 @@ impl HostServicePort for FakePort {
         self.request("remove")
     }
 
-    fn install_command(&self) -> BoxFuture<'_, Result<(), UpdateFailure>> {
-        self.request("install command")
+    fn install_command(&self) -> BoxFuture<'_, ()> {
+        self.call("install command");
+        *self.command_issue.lock().unwrap() = CommandIssue::None;
+        Box::pin(std::future::ready(()))
+    }
+
+    fn command_issue(&self) -> BoxFuture<'_, CommandIssue> {
+        Box::pin(std::future::ready(*self.command_issue.lock().unwrap()))
     }
 
     fn start_failure(&self) -> BoxFuture<'_, StartFailure> {
@@ -337,7 +345,7 @@ async fn dropping_a_request_does_not_cancel_the_service_restart() {
     request.abort();
     let _ = request.await;
     assert!(store.restarts());
-    store.install_command().await.unwrap();
+    store.install_command().await;
     assert!(!store.restarts());
     assert_eq!(port.calls(), ["restart", "install command"]);
 }
@@ -605,7 +613,7 @@ async fn installing_the_command_never_updates_and_waits_for_an_update_that_runs(
     let busy = daemon("0.1.30", true, Some(HostActivity::BotTurnRunning));
     let (store_, port) = store(FakePort::new([busy]));
     store_.converge_at_launch().await;
-    assert_eq!(store_.install_command().await, Ok(()));
+    store_.install_command().await;
     assert_eq!(port.calls(), ["install command"]);
 
     let mut port = FakePort::new([daemon("0.1.25", false, None), current()]);
@@ -613,12 +621,26 @@ async fn installing_the_command_never_updates_and_waits_for_an_update_that_runs(
     let (store_, port) = store(port);
     let started = Instant::now();
     let install = async {
-        assert_eq!(store_.install_command().await, Ok(()));
+        store_.install_command().await;
         started.elapsed()
     };
     let ((), waited) = tokio::join!(store_.converge_at_launch(), install);
     assert_eq!(waited, Duration::from_secs(200));
     assert_eq!(port.calls(), ["update", "install command"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_command_in_the_way_is_known_after_launch_and_gone_after_another_try() {
+    let port = FakePort::new([current()]);
+    *port.command_issue.lock().unwrap() = CommandIssue::Occupied;
+    let (store, port) = store(port);
+    assert_eq!(store.command_issue(), CommandIssue::None);
+    store.converge_at_launch().await;
+    assert_eq!(store.command_issue(), CommandIssue::Occupied);
+    assert_eq!(store.current(), HostService::Running);
+    store.install_command().await;
+    assert_eq!(store.command_issue(), CommandIssue::None);
+    assert_eq!(port.calls(), ["install command"]);
 }
 
 #[tokio::test(start_paused = true)]

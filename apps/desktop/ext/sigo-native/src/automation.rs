@@ -164,7 +164,6 @@ const CAPABILITIES: &[&str] = &[
     "test.loginItem",
     "test.confirmDialog",
     "test.menu",
-    "test.alert",
     "test.tray",
     "test.runtimeMetrics",
     "test.motion",

@@ -337,6 +337,7 @@ const layoutSnap = signal<LayoutShellSnapshot>({
 
 const computerSnap = signal<ComputerSnapshot>({
   service: { kind: "running" },
+  commandIssue: "none",
   actionError: "",
   actionInFlight: false,
   daemonPid: 1234,

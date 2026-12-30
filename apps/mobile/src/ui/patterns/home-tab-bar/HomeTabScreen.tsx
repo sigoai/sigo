@@ -9,15 +9,8 @@ export function HomeTabScreen({ tab }: { readonly tab: HomeTabKey }) {
   return (
     // On iOS, tab safe area includes the tab bar; on Android, NativeTabs' native SafeAreaView reserves it so we avoid double-insetting.
     <HomeTabBottomInsetContext value={Platform.OS === "ios" ? bottom : 0}>
-      <View
-        style={styles.fill}
-        className={
-          tab === "spaces" || (tab === "bots" && Platform.OS === "ios")
-            ? "bg-surface-grouped"
-            : "bg-surface-canvas"
-        }
-      >
-        {context[tab]}
+      <View style={styles.fill} className="bg-surface-canvas">
+        {context.pages[tab]}
       </View>
     </HomeTabBottomInsetContext>
   );

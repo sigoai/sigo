@@ -7,6 +7,7 @@ import type { PageHeader } from "./page-header/page-header.ts";
 import {
   barItem,
   headerSubviews,
+  titleIn,
   menuRows,
   pressMenuRow,
   stackItemHeader,
@@ -14,7 +15,6 @@ import {
 import { botDrafts, terminalDrafts } from "./terminal-drafts.ts";
 import {
   accountHome,
-  findAllText,
   renderShell,
   screenStackItems,
   terminalChat,
@@ -97,6 +97,7 @@ vi.mock("react-native", () => ({
     mocks.splitLayout.split ? { width: 1024, height: 844 } : mocks.dimensions,
 }));
 
+vi.mock("react-native-svg", async () => (await import("./test/bot-chat.tsx")).svgMock());
 vi.mock("react-native-gesture-handler", () => ({
   GestureHandlerRootView: "GestureHandlerRootView",
 }));
@@ -137,6 +138,8 @@ vi.mock("./split/use-split-layout.ts", () => ({
   useSplitLayout: () => mocks.splitLayout,
 }));
 
+vi.mock("./account/parked-accounts.ts", () => ({ parkedOwner: async () => undefined }));
+vi.mock("./account/switch-account.ts", () => ({ useSwitchAccount: () => ({}) }));
 vi.mock("./account/use-service-choice.ts", () => ({
   useServiceChoice: () => ({
     service: SERVICE,
@@ -160,7 +163,6 @@ vi.mock("./lending/lending-host.tsx", () => ({
   LendingHost: ({ children }: { children: unknown }) => children,
 }));
 vi.mock("./inbox/use-now.ts", () => ({ useNow: () => 1_000 }));
-vi.mock("./inbox/inbox-screen.tsx", () => ({}));
 
 vi.mock("./inbox/quick-reply.tsx", () => ({
   QuickReply: "QuickReply",
@@ -168,10 +170,6 @@ vi.mock("./inbox/quick-reply.tsx", () => ({
 
 vi.mock("./account/add-device.ts", () => ({
   addThisPhone: vi.fn(),
-}));
-
-vi.mock("./account/computer-screen.tsx", () => ({
-  refusalMessages: {},
 }));
 
 vi.mock("./account/service-choice.ts", () => ({
@@ -185,7 +183,13 @@ vi.mock("./security/access-scopes.ts", () => ({
   restoreMobileAccessFences: vi.fn(),
 }));
 
-vi.mock("./ui/index.ts", () => ({
+vi.mock("./ui/index.ts", async () => ({
+  ...(await import("./ui/foundation/columnWidth.ts")),
+  ...(await import("./ui/foundation/readingColumn.ts")),
+  AgentMark: "AgentMark",
+  ChangeBones: "ChangeBones",
+  EmptyArt: "EmptyArt",
+  PageTitle: "PageTitle",
   ChoiceSheet: ({ beforeOptions, ...props }: { beforeOptions?: ReactNode }) =>
     createElement("ChoiceSheet", props, beforeOptions),
   Segmented: "Segmented",
@@ -373,12 +377,14 @@ afterEach(() => {
   botDrafts.clearAll();
 });
 
+const pageHeader = (page: { props: Record<string, unknown> } | undefined) =>
+  page?.props.pageHeader as PageHeader;
+
 describe("Terminal native pinned bar (SIGO-661)", () => {
   function openFromInbox(renderer: ReturnType<typeof createRoot>, terminalId: string) {
     act(() =>
       (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
         { environmentId: "env-1", coreId: "core-1", terminalId },
-        true,
         "claude",
         { folder: "sigo", computer: "MacBook" },
       ),
@@ -386,26 +392,24 @@ describe("Terminal native pinned bar (SIGO-661)", () => {
     return `terminal:${terminalId}`;
   }
 
-  function terminalItemHeader(renderer: ReturnType<typeof createRoot>) {
-    const item = screenStackItems(renderer)[1];
+  function terminalItemHeader(renderer: ReturnType<typeof createRoot>, index = 1) {
+    const item = screenStackItems(renderer)[index];
     if (!item) throw new Error("Terminal stack item missing");
     return stackItemHeader(renderer.container, item.props.screenId as string);
   }
 
-  function centerText(renderer: ReturnType<typeof createRoot>) {
-    const center = headerSubviews(terminalItemHeader(renderer), "ScreenStackHeaderCenterView")[0];
-    const title = createRoot({ textComponentTypes: ["Text"] });
-    act(() => title.render((center?.props as { children: never }).children));
-    const text = findAllText(title).join("");
-    act(() => title.unmount());
-    return text;
+  function barTitle(renderer: ReturnType<typeof createRoot>, index = 1) {
+    const header = terminalItemHeader(renderer, index);
+    const left = headerSubviews(header, "ScreenStackHeaderLeftView")[0];
+    return titleIn((left?.props as { children: ReactNode }).children);
   }
 
   it("declares a standard bar laid out above the terminal from the first frame, with the system back to Inbox", () => {
     const { renderer } = renderShell();
     openFromInbox(renderer, "t-bar");
     const header = terminalItemHeader(renderer);
-    expect(header).toMatchObject({ hidden: false, title: "claude", largeTitle: false });
+    // The name stands beside the back button, so the title in the middle is empty.
+    expect(header).toMatchObject({ hidden: false, title: "", largeTitle: false });
     // Content laid out below the bar so the PTY grid is measured once, never under a translucent bar.
     expect(header.translucent).toBe(false);
     // The system back chevron is kept, without its title or a custom leading item.
@@ -414,9 +418,12 @@ describe("Terminal native pinned bar (SIGO-661)", () => {
     expect(header.backTitleVisible).toBe(false);
     expect(screenStackItems(renderer)[0]?.props.headerConfig).toEqual({
       hidden: true,
-      title: "Inbox",
+      title: "Terminals",
     });
-    expect(centerText(renderer)).toBe("clauderepo · MacBook");
+    expect(barTitle(renderer)).toMatchObject({
+      title: "claude",
+      subtitle: "repo · MacBook",
+    });
     // The observer gets the shared description and has no Chat option for a shell.
     expect(terminalObserver(renderer)?.props.viewSwitch).toBeUndefined();
     expect(renderer.container.queryAll((node) => node.type === "Segmented")).toHaveLength(0);
@@ -426,14 +433,13 @@ describe("Terminal native pinned bar (SIGO-661)", () => {
       menu: {
         items: [
           { type: "action", title: "Changes" },
-          { type: "submenu", items: [{ title: "Copy terminal link" }] },
+          { type: "submenu", items: [{ title: "Copy link" }] },
         ],
       },
     });
-    expect(terminalObserver(renderer)?.props.pageHeader).toMatchObject({
-      title: "claude",
-      contentBehindBar: false,
-    });
+    const { leadingView, contentBehindBar } = pageHeader(terminalObserver(renderer));
+    expect(titleIn(leadingView)).toMatchObject({ title: "claude" });
+    expect(contentBehindBar).toBe(false);
     act(() => renderer.unmount());
   });
 
@@ -443,7 +449,10 @@ describe("Terminal native pinned bar (SIGO-661)", () => {
     openFromInbox(renderer, "t-chat-bar");
     const header = terminalItemHeader(renderer);
     expect(header).toMatchObject({ backTitleVisible: false });
-    expect(centerText(renderer)).toBe("clauderepo · MacBook");
+    expect(barTitle(renderer)).toMatchObject({
+      title: "claude",
+      subtitle: "repo · MacBook",
+    });
     const more = barItem(header, "More");
     if (more?.type !== "menu") throw new Error("Missing native Chat More menu");
     expect(menuRows(more)).toEqual([{ title: "Changes", checked: undefined }]);
@@ -465,7 +474,10 @@ describe("Terminal native pinned bar (SIGO-661)", () => {
     act(() => terminal?.type === "action" && terminal.onPress());
 
     expect(terminalObserver(renderer)).toBeDefined();
-    expect(centerText(renderer)).toBe("clauderepo · MacBook");
+    expect(barTitle(renderer)).toMatchObject({
+      title: "claude",
+      subtitle: "repo · MacBook",
+    });
     const terminalMore = barItem(terminalItemHeader(renderer), "More");
     expect(terminalMore?.type === "menu" && terminalMore.menu.items[0]).toMatchObject({
       items: [
@@ -502,20 +514,17 @@ describe("Terminal native pinned bar (SIGO-661)", () => {
         items: [
           { type: "submenu" },
           { title: "Changes", subtitle: "0 files" },
-          { title: "Panes", subtitle: "1" },
+          { title: "Other terminals", subtitle: "1" },
           {
             type: "submenu",
-            items: [
-              { title: "Copy terminal ID", subtitle: "t-first" },
-              { title: "Copy terminal link" },
-            ],
+            items: [{ title: "Copy link" }, { title: "Copy ID for an agent", subtitle: "t-first" }],
           },
         ],
       },
     });
     act(() => pressMenuRow(more, "Changes"));
     expect(screenStackItems(renderer)).toHaveLength(3);
-    expect(screenStackItems(renderer)[2]?.props.headerConfig).toMatchObject({ title: "Changes" });
+    expect(barTitle(renderer, 2)).toMatchObject({ title: "claude" });
     expect(terminalChat(renderer)).toBeDefined();
     act(() => screenStackItems(renderer)[2]?.props.onDismissed());
     expect(screenStackItems(renderer)).toHaveLength(2);
@@ -560,7 +569,6 @@ describe("iPad split native pinned bars (SIGO-663)", () => {
     act(() =>
       (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
         { environmentId: "env-1", coreId: "core-1", terminalId },
-        true,
         "claude",
         { folder: "sigo", computer: "MacBook" },
       ),
@@ -575,18 +583,11 @@ describe("iPad split native pinned bars (SIGO-663)", () => {
     return item;
   }
 
-  it("pins a large-title Inbox bar over the sidebar and an empty bar over Select a terminal", () => {
+  it("shows the tabs of the phone in the list column and an empty bar over the calm page", () => {
     const { renderer } = splitShell();
-    expect(stackItemHeader(renderer.container, "sidebar")).toMatchObject({
-      hidden: false,
-      title: "Inbox",
-      largeTitle: true,
-    });
-    // The sidebar pages refine the column bar (search, filter, Settings) through the slot.
-    const sidebarItem = screenStackItems(renderer).find(
-      (item) => item.props.screenId === "sidebar",
-    );
-    expect(sidebarItem?.queryAll((node) => node.type === "MockAccountHome")).toHaveLength(1);
+    // The list column is the phone's own first page, so it brings its own bars.
+    const [list] = renderer.container.queryAll((node) => node.props.testID === "split-sidebar");
+    expect(list?.queryAll((node) => node.type === "MockAccountHome")).toHaveLength(1);
 
     const empty = stackItemHeader(renderer.container, "detail-empty");
     expect(empty).toMatchObject({ hidden: false, largeTitle: false, hideBackButton: true });
@@ -602,17 +603,16 @@ describe("iPad split native pinned bars (SIGO-663)", () => {
     const header = detailItem(renderer, "terminal").props.headerConfig as Record<string, unknown>;
     expect(header).toMatchObject({
       hidden: false,
-      title: "claude",
+      title: "",
       largeTitle: false,
       hideBackButton: true,
       translucent: false,
     });
     expect(header.headerLeftBarButtonItems).toBeUndefined();
     // The observer extends the same description with More instead of drawing an in-content header.
-    expect(terminalObserver(renderer)?.props.pageHeader).toMatchObject({
-      title: "claude",
-      contentBehindBar: false,
-    });
+    const { leadingView, contentBehindBar } = pageHeader(terminalObserver(renderer));
+    expect(titleIn(leadingView)).toMatchObject({ title: "claude" });
+    expect(contentBehindBar).toBe(false);
     expect(
       renderer.container.queryAll((node) => node.props.testID === "split-detail-empty"),
     ).toHaveLength(0);
@@ -625,10 +625,8 @@ describe("iPad split native pinned bars (SIGO-663)", () => {
     openTerminal(renderer, "t-split-chat");
     const chat = terminalChat(renderer);
     expect(chat?.props.header).toBeUndefined();
-    expect(chat?.props.pageHeader).toMatchObject({
-      title: "claude",
-      right: [{ kind: "menu", accessibilityLabel: "More" }],
-    });
+    expect(titleIn(pageHeader(chat).leadingView)).toMatchObject({ title: "claude" });
+    expect(pageHeader(chat).right).toMatchObject([{ kind: "menu", accessibilityLabel: "More" }]);
     act(() => renderer.unmount());
   });
 

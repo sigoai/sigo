@@ -39,28 +39,3 @@ export const workspacePushPayloadSchema: z.ZodDiscriminatedUnion<
   workspaceTransferPushPayloadSchema,
 ]);
 export type WorkspacePushPayload = z.infer<typeof workspacePushPayloadSchema>;
-
-/** Locate a Workspace push payload in an OS notification payload (`data`, `body`, `dataString`, or JSON string). */
-export function findWorkspacePushPayload(
-  payload: unknown,
-  depth = 0,
-): WorkspacePushPayload | undefined {
-  let value = payload;
-  if (typeof value === "string") {
-    try {
-      value = JSON.parse(value);
-    } catch {
-      return undefined;
-    }
-  }
-  const parsed = workspacePushPayloadSchema.safeParse(value);
-  if (parsed.success) return parsed.data;
-  if (depth > 2 || typeof value !== "object" || value === null) return undefined;
-  for (const field of ["data", "body", "dataString"]) {
-    if (field in value) {
-      const found = findWorkspacePushPayload(Reflect.get(value, field), depth + 1);
-      if (found) return found;
-    }
-  }
-  return undefined;
-}

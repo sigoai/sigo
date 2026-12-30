@@ -3,7 +3,7 @@
 # iOS · Models (IOSModels)
 
 - Source: [IOSModels.dc.html](../IOSModels.dc.html)
-- Source hash: `sha256:013cbf961ea3f3ff`
+- Source hash: `sha256:0f4edcaceacfa773`
 - Page title: iOS · Models
 - Group: iOS
 - Preview size: 390 × 844
@@ -24,8 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=empty / connected / attention | ios | partial | 0 |
-| view=loading / slow / error | ios | not-started | 0 |
+| view=empty / connected / attention / loading / slow / error | ios | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSModels` into `docs/design/export/IOSModels/`, 2×, not committed):
 
@@ -51,7 +50,7 @@ State screenshots (run `pnpm design:render IOSModels` into `docs/design/export/I
 
 ## Token
 
-`--danger`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-faint`, `--fill-key-active`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--line-hair`, `--surface-card`, `--surface-modal`
+`--danger`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-chip`, `--fill-key-active`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--line-hair`, `--surface-card`, `--surface-grouped`, `--surface-modal`
 
 ## Structure
 

@@ -71,7 +71,7 @@ export function useObserverSession(props: TerminalObserverProps) {
   useEffect(() => {
     if (!visible) clipboardRef.current?.cancel();
   }, [visible, clipboardRef]);
-  // Leaving the terminal (system back, swipe-back, Back to Spaces) cancels a pending paste.
+  // Leaving the terminal (system back, swipe-back, Back to Terminals) cancels a pending paste.
   useEffect(() => () => clipboardRef.current?.cancel(), [clipboardRef]);
   const metrics = useRef<GridMetrics | undefined>(undefined);
   const bounds = useRef<{ width: number; height: number }>(undefined);
@@ -97,6 +97,9 @@ export function useObserverSession(props: TerminalObserverProps) {
   const [preferredGrid, setPreferredGrid] = useState<TerminalGrid>();
   const [scrollHistory, setScrollHistory] = useState(false);
   const inputSurface = useTerminalInputSurface({ target: draftTarget, terminal });
+  /** The history is on screen instead of the last line. */
+  const [scrolledUp, setScrolledUp] = useState(false);
+  const scrollToEnd = () => void terminal.current?.scrollToEnd?.();
   // A page covered by another one keeps its state but takes no keys.
   const terminalTakesKeys = visible && !inputSurface.messageBoxOpen;
   const [terminalModes, setTerminalModes] = useState<TerminalModes>(DEFAULT_TERMINAL_MODES);
@@ -188,7 +191,10 @@ export function useObserverSession(props: TerminalObserverProps) {
     setOperation,
     setOperationError,
     setRejectedDraft,
-    onDraftSent: inputSurface.closeMessageBox,
+    onDraftSent: () => {
+      inputSurface.closeMessageBox();
+      if (scrolledUp) scrollToEnd();
+    },
     setDraft,
     setReplyUnconfirmed,
   });
@@ -211,7 +217,10 @@ export function useObserverSession(props: TerminalObserverProps) {
 
   const modifierKeys = useTerminalModifierKeys({
     latestModes,
-    sendPanelKeys,
+    sendPanelKeys: (bytes) => {
+      if (scrolledUp) scrollToEnd();
+      sendPanelKeys(bytes);
+    },
   });
 
   const continueDirectInput = useEffectEvent(terminalInput.continueInput);
@@ -360,6 +369,9 @@ export function useObserverSession(props: TerminalObserverProps) {
     latestModes,
     setTerminalModes,
     enabledKeyBarPages,
+    scrolledUp,
+    setScrolledUp,
+    scrollToEnd,
     ptyGrid,
     bottomAligned,
     frameHeight,
@@ -374,6 +386,7 @@ export function useObserverSession(props: TerminalObserverProps) {
     modifierKeys,
     sendKeys,
     sendDraft,
+    claimSize: terminalInput.claimSize,
     startPaste: terminalClipboard.startPaste,
     readScreen: terminalClipboard.readScreen,
     measureGrid,

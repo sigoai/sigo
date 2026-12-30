@@ -8,7 +8,7 @@ import { useMessagePictures } from "./message-pictures.tsx";
 import type { PickedPicture, TrayPicture } from "./picture-sources.ts";
 import type { ChatPicture, ChatPictureDraft } from "./ui/index.ts";
 
-const LIMITS = {
+export const TERMINAL_PICTURE_LIMITS = {
   count: { max: 4, problem: "A message takes up to four pictures." },
   size: { max: MAX_TERMINAL_IMAGE_BYTES, problem: terminalImageNotice.tooLarge },
 };
@@ -46,7 +46,12 @@ export function useChatPictures({
     };
   }, [tray, chat, accessSignal]);
 
-  const picked = useMessagePictures({ tray, form: "jpeg", limits: LIMITS, accessSignal });
+  const picked = useMessagePictures({
+    tray,
+    form: "jpeg",
+    limits: TERMINAL_PICTURE_LIMITS,
+    accessSignal,
+  });
   const { items, sheet, add, remove } = picked;
   const unsaved = items.findLast((item) => item.state === "unsaved");
 

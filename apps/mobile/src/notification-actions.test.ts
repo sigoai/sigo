@@ -27,6 +27,7 @@ vi.mock("expo-notifications", () => ({
 vi.mock("@sigo/bots/client", () => ({
   answerDecisionCard: vi.fn(),
 }));
+vi.mock("./account/parked-accounts.ts", () => ({ parkedOwner: vi.fn(async () => undefined) }));
 vi.mock("./environment-api.ts", () => ({
   markInboxEntry: vi.fn(),
   replyInboxRequest: vi.fn(),
@@ -43,6 +44,7 @@ vi.mock("./push-notifications.ts", () => ({
 }));
 
 const { answerDecisionCard } = await import("@sigo/bots/client");
+const { parkedOwner } = await import("./account/parked-accounts.ts");
 const { markInboxEntry, replyInboxRequest } = await import("./environment-api.ts");
 const { decryptPush } = await import("./push-notifications.ts");
 const { scheduleNotificationAsync } = await import("expo-notifications");
@@ -231,4 +233,25 @@ test("says that a lock-screen reply was not sent when the notification no longer
   expect(vi.mocked(scheduleNotificationAsync).mock.calls[0]?.[0]).toMatchObject({
     content: { body: "Not sent: this request is stale. Tap to see who handled it." },
   });
+});
+
+test("a computer of another account gets no answer, and the notice says whose it is", async () => {
+  vi.mocked(decryptPush).mockResolvedValue(decrypted("other"));
+  vi.mocked(parkedOwner).mockResolvedValue({
+    service: "https://service.test",
+    id: "work",
+    name: "acme-zio",
+    email: "zio@work.example",
+    environments: ["environment"],
+  });
+  respond("other", PUSH_ACTION.enter);
+  respond("other-read", PUSH_ACTION.read);
+  await vi.waitFor(() => expect(pending()).toHaveLength(1));
+  await vi.waitFor(() => expect(scheduleNotificationAsync).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(scheduleNotificationAsync).mock.lastCall?.[0].content.body).toBe(
+    "Not sent: this is for acme-zio. Tap to switch and answer.",
+  );
+  expect(replyInboxRequest).not.toHaveBeenCalled();
+  expect(markInboxEntry).not.toHaveBeenCalled();
+  vi.mocked(parkedOwner).mockResolvedValue(undefined);
 });

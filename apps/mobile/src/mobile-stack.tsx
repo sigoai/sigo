@@ -95,11 +95,12 @@ export function MobileScreenStack({
   );
 }
 
-function DetailItem({
+export function DetailItem({
   screen,
   canvasStyle,
   insetStyle,
   onDismiss,
+  first = false,
 }: {
   readonly screen: MobileStackEntry;
   readonly canvasStyle: { readonly backgroundColor: string };
@@ -110,11 +111,16 @@ function DetailItem({
     readonly paddingRight: number;
   };
   readonly onDismiss: (key: string) => void;
+  /** The first page beside the list on a wide screen: nothing is under it, and another one takes its place at once. */
+  readonly first?: boolean;
 }) {
+  const colors = useThemeColors();
   // The host declares the bar from the first frame; the mounted page patches it (live terminal title, Bot name
   // capsule, `hidden` in landscape with the keyboard up) through `usePageHeader` (`page-header-slot.tsx`).
   const { header, slots } = usePageHeaderSlotHost(screen.header);
   const headerConfig = useNativeHeaderConfig(header);
+  const ground =
+    header?.ground === "terminal" ? { backgroundColor: colors.surfaceTerminal } : canvasStyle;
   const { barHeight, barVisible, contentBehindBar, barInset, onHeaderHeightChange } =
     useBarInset(header);
   // Content laid out below an opaque bar sits `barHeight` down the screen, but the shell KeyboardAvoidingView measures its
@@ -128,10 +134,10 @@ function DetailItem({
       activityState={2}
       style={StyleSheet.absoluteFill}
       headerConfig={headerConfig}
-      contentStyle={canvasStyle}
+      contentStyle={ground}
       stackPresentation="push"
-      stackAnimation="default"
-      gestureEnabled
+      stackAnimation={first ? "none" : "default"}
+      gestureEnabled={!first}
       // Explicit false is required on iOS 26+, where react-native-screens defaults fullScreenSwipeEnabled
       // to true and would otherwise compete with horizontal panning in wide terminals.
       fullScreenSwipeEnabled={false}
@@ -139,7 +145,7 @@ function DetailItem({
       onDismissed={() => onDismiss(screen.key)}
       onHeaderHeightChange={onHeaderHeightChange}
     >
-      <View style={[styles.fill, canvasStyle, contentInsetStyle]}>
+      <View style={[styles.fill, ground, contentInsetStyle]}>
         <ShellKeyboardAvoidingView style={styles.fill} keyboardVerticalOffset={keyboardOffset}>
           <PageHeaderSlotProvider
             slots={header === undefined ? undefined : slots}

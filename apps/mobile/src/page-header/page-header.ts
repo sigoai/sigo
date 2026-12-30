@@ -10,7 +10,9 @@
 // - Android: the same items render as JS buttons / ChoiceSheet menus inside the Material 3 top app bar
 //   (`ScreenStackHeaderLeft/RightView`), and `scrolled` switches the bar to its elevated state.
 import type { ReactNode } from "react";
+import type { ImageSourcePropType } from "react-native";
 
+import menu from "../../assets/menu.png";
 import type { IconName } from "../ui/foundation/iconName.ts";
 
 interface PageHeaderItemBase {
@@ -23,6 +25,8 @@ interface PageHeaderItemBase {
   /** Test anchor for the Android JS fallback; iOS native bar items cannot carry testIDs. */
   readonly testID?: string;
   readonly disabled?: boolean;
+  /** iOS 26+: false leaves out the glass behind the button, for a bar that is one line of text (PhoneTerminals). */
+  readonly glass?: boolean;
 }
 
 /** Bar button that runs an action. */
@@ -31,6 +35,10 @@ export interface PageHeaderButton extends PageHeaderItemBase {
   readonly onPress: () => void;
   /** `done` renders the bold confirm style (e.g. Settings sheet `Done`). Defaults to `plain`. */
   readonly variant?: "plain" | "done";
+  /** iOS: a drawing of our own in the place of `icon`, where the system has no such symbol. */
+  readonly image?: ImageSourcePropType;
+  /** iOS 26+: a red dot at its edge, when something behind the button needs the person. */
+  readonly waits?: boolean;
 }
 
 /** One row of a header menu. */
@@ -70,6 +78,8 @@ export interface PageHeaderSearch {
   readonly onCancel?: () => void;
   /** iOS: collapse the field together with the large title while scrolling. Defaults to true. */
   readonly hideWhenScrolling?: boolean;
+  /** iOS: the page of the search tab. The system draws the field in the tab bar, over the keyboard. */
+  readonly inTabBar?: boolean;
 }
 
 export interface PageHeader {
@@ -82,6 +92,10 @@ export interface PageHeader {
   readonly titleMode?: "large" | "standard";
   /** Leading items (after the system back button on pushed pages). */
   readonly left?: readonly PageHeaderItem[];
+  /** iOS: the page's own view in the place of `left`, without glass (PhoneTerminals: what the list shows). */
+  readonly leadingView?: ReactNode;
+  /** Stands before everything else at the left. Only the shell of a wide screen sets it, where a page has no Back. */
+  readonly lead?: ReactNode;
   /** Trailing items, in visual order from the leading edge. */
   readonly right?: readonly PageHeaderItem[];
   /** Overrides the system back title; defaults to the previous page's title. */
@@ -98,6 +112,8 @@ export interface PageHeader {
    * (measured layouts such as the terminal viewport that must not resize under the bar).
    */
   readonly contentBehindBar?: boolean;
+  /** The bar lies on the ground of the page: `grouped` is the gray one, `terminal` that of a terminal. Defaults to the canvas. */
+  readonly ground?: "grouped" | "terminal";
   /**
    * Temporarily hides the bar while keeping `title` as the next page's back title (e.g. Terminal in landscape with
    * the keyboard up). Only toggle it on pushed pages: in modal stacks a visibility change remounts the content.
@@ -129,13 +145,19 @@ export function backItem(back: BackAction, testID?: string): PageHeaderButton {
   };
 }
 
-/** Trailing Settings gear of the root tab pages (Inbox, Spaces) that opens the Settings sheet. */
-export function settingsHeaderItem(onPress: () => void, testID: string): PageHeaderButton {
+/** The button at the top left of the first pages of the phone. It opens the side menu (board IOSSpaces). */
+export function menuHeaderItem(
+  onPress: () => void,
+  testID: string,
+  waits = false,
+): PageHeaderButton {
   return {
     kind: "button",
-    icon: "settings-outline",
-    accessibilityLabel: "Settings",
+    icon: "menu",
+    image: menu,
+    accessibilityLabel: waits ? "Menu, something needs you in another Space" : "Menu",
     onPress,
     testID,
+    waits,
   };
 }

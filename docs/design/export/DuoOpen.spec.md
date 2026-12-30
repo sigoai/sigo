@@ -3,7 +3,7 @@
 # iOS · iPhone Duo open (DuoOpen)
 
 - Source: [DuoOpen.dc.html](../DuoOpen.dc.html)
-- Source hash: `sha256:647b86bc9b3a54f2`
+- Source hash: `sha256:3f2826975ee09d8f`
 - Page title: iPad · Home and an agent
 - Group: iOS
 - Preview size: 951 × 669
@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=question / book / terminal / whole / bots / tasks / calm / spaces / compose / settings | ios | not-started | 0 |
+| state=question / book / terminal / whole / bots / tasks / calm / spaces / compose / settings | ios | partial | 1 |
 
 State screenshots (run `pnpm design:render DuoOpen` into `docs/design/export/DuoOpen/`, 2×, not committed):
 
@@ -53,13 +53,13 @@ State screenshots (run `pnpm design:render DuoOpen` into `docs/design/export/Duo
 
 - **PhoneTerminals** (theme={{theme}}, platform=ios, state={{listState}}, h=669, top=14, open={{open}}, tabs=false)
 - **IOSBotsList** (theme={{theme}}, platform=ios, state=populated, w=475, h=669, top=14, open=Iris, tabs=false)
-- **IOSTasks** (theme={{theme}}, platform=ios, w=475, h=669, top=14, tabs=false)
+- **IOSTasks** (theme={{theme}}, platform=ios, w=475, h=669, top=14, tabs=false, open=none)
 - **IOSChat** (theme={{theme}}, platform=ios, state=question, w={{pageW}}, h=669, top=14, pane=side)
 - **IOSTerminal** (theme={{theme}}, platform=ios, state=question, w={{pageW}}, h=669, top=14, pane=side)
 - **IOSBotChat** (theme={{theme}}, platform=ios, state=guardrail, w={{pageW}}, h=669, top=14, pane=side)
 - **EmptyArt** (theme={{theme}}, shape=mark)
 - **DuoColumn** (theme={{theme}}, platform=ios, page={{column}}, tab={{tab}}, calm={{quiet}}, h=669)
-- **IOSSpaces** (theme={{theme}}, platform=ios, state=open, popover=true)
+- **IOSSpaces** (theme={{theme}}, platform=ios, state=open, popover=true, h=593)
 - **IOSCompose** (theme={{theme}}, platform=ios, state=written, w=951, h=669)
 - **IOSSettings** (theme={{theme}}, platform=ios, state=appearance, w=951, h=669, fold=true)
 

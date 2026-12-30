@@ -153,7 +153,7 @@ test("one picture has its place before it is read, and keeps it", async () => {
   expect(labeled(root, "Open pay.png").props.style).toEqual(place);
   expect(all(root, "Image")).toEqual([]);
   answer.resolve({ data: BYTES, mediaType: "image/png" });
-  await settle();
+  await act(() => vi.waitFor(() => expect(all(root, "Image")).toHaveLength(1)));
   expect(labeled(root, "Open pay.png").props.style).toEqual(place);
   expect(all(root, "Image")[0]?.props).toMatchObject({
     source: { uri: "data:image/png;base64,iVBORw==" },
@@ -426,6 +426,7 @@ test("a model that cannot see is said once, under the last picture, until the Bo
         active={false}
         taskCards={null}
         onProblem={vi.fn()}
+        onOpenBot={vi.fn()}
         onOpenRoutine={vi.fn()}
         onOpenOutside={vi.fn()}
         onChangeModel={onChangeModel}

@@ -1,6 +1,8 @@
 import { act, createElement, useEffect, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
+import type { PageHeader } from "./page-header/page-header.ts";
+import { titleIn } from "./page-header/testing.ts";
 import { botDrafts, terminalDrafts, terminalDraftTargetFromLink } from "./terminal-drafts.ts";
 import { terminalLink } from "./terminal-link.ts";
 import {
@@ -23,7 +25,9 @@ interface MockState {
   urlListeners: ((event: { url: string }) => void)[];
   backHandlers: { handler: () => boolean; active: boolean }[];
   splitLayout: { split: false } | { split: true; sidebarWidth: number };
-  pushHandler: ((push: unknown) => void) | undefined;
+  pushHandler: ((push: unknown) => void | Promise<void>) | undefined;
+  owner: ((service: URL, environmentId: string) => Promise<object | undefined>) & Mock;
+  switchTo: ((to: object) => Promise<void>) & Mock;
   projectionChatAvailable: boolean;
   /** Terminal addresses a fresh directory lists for `core-1`; `undefined` while no directory is ready. */
   projectionAddresses: string[] | undefined;
@@ -48,6 +52,8 @@ const mocks = vi.hoisted((): MockState => ({
   backHandlers: [],
   splitLayout: { split: false },
   pushHandler: undefined,
+  owner: vi.fn(async () => undefined),
+  switchTo: vi.fn(async () => undefined),
   projectionChatAvailable: false,
   projectionAddresses: undefined,
   observerMounts: 0,
@@ -99,6 +105,7 @@ vi.mock("react-native", () => ({
   useWindowDimensions: () => ({ width: mocks.splitLayout.split ? 1024 : 390, height: 844 }),
 }));
 
+vi.mock("react-native-svg", async () => (await import("./test/bot-chat.tsx")).svgMock());
 vi.mock("react-native-gesture-handler", () => ({
   GestureHandlerRootView: "GestureHandlerRootView",
 }));
@@ -139,6 +146,10 @@ vi.mock("./split/use-split-layout.ts", () => ({
   useSplitLayout: () => mocks.splitLayout,
 }));
 
+vi.mock("./account/parked-accounts.ts", () => ({ parkedOwner: mocks.owner }));
+vi.mock("./account/switch-account.ts", () => ({
+  useSwitchAccount: () => ({ switchTo: mocks.switchTo, switching: false }),
+}));
 vi.mock("./account/use-service-choice.ts", () => ({
   useServiceChoice: () => ({
     service: SERVICE,
@@ -152,7 +163,7 @@ vi.mock("./app-signals.ts", () => ({
   useForeground: () => ({ active: true, resume: 0 }),
   useKeyboardVisible: () => false,
   useNetworkReconnect: () => ({ online: true, reconnectEpoch: 0 }),
-  usePushResponses: (_active: boolean, onPush: (push: unknown) => void) => {
+  usePushResponses: (_active: boolean, onPush: (push: unknown) => void | Promise<void>) => {
     mocks.pushHandler = onPush;
     return { pending: false, failed: false, dismiss: vi.fn() };
   },
@@ -162,7 +173,6 @@ vi.mock("./lending/lending-host.tsx", () => ({
   LendingHost: ({ children }: { children: unknown }) => children,
 }));
 vi.mock("./inbox/use-now.ts", () => ({ useNow: () => 1_000 }));
-vi.mock("./inbox/inbox-screen.tsx", () => ({}));
 
 vi.mock("./inbox/quick-reply.tsx", () => ({
   QuickReply: "QuickReply",
@@ -170,10 +180,6 @@ vi.mock("./inbox/quick-reply.tsx", () => ({
 
 vi.mock("./account/add-device.ts", () => ({
   addThisPhone: vi.fn(),
-}));
-
-vi.mock("./account/computer-screen.tsx", () => ({
-  refusalMessages: {},
 }));
 
 vi.mock("./account/service-choice.ts", () => ({
@@ -193,7 +199,11 @@ vi.mock("./security/access-scopes.ts", () => ({
   restoreMobileAccessFences: vi.fn(),
 }));
 
-vi.mock("./ui/index.ts", () => ({
+vi.mock("./ui/index.ts", async () => ({
+  ...(await import("./ui/foundation/columnWidth.ts")),
+  AgentMark: "AgentMark",
+  EmptyArt: "EmptyArt",
+  PageTitle: "PageTitle",
   Button: "Button",
   Callout: "Callout",
   Card: "Card",
@@ -215,6 +225,7 @@ vi.mock("./account/pair-screen.tsx", () => ({
   PairScreen: "PairScreen",
 }));
 
+vi.mock("./workspaces/task-session.tsx", () => ({ TaskSession: () => null }));
 vi.mock("./workspaces/workspace-join-sheet.tsx", () => ({
   WorkspaceJoinSheet: "WorkspaceJoinSheet",
 }));
@@ -501,6 +512,12 @@ describe("Workspace join link to another Service (SIGO-1262)", () => {
   });
 });
 
+/** The name that the bar of the open terminal shows. */
+function openTitle(renderer: ReturnType<typeof renderShell>["renderer"]) {
+  const header = terminalObserver(renderer)?.props.pageHeader as PageHeader;
+  return titleIn(header.leadingView)?.title;
+}
+
 describe("MobileScreen navigation stack (SIGO-615)", () => {
   it("mounts the Explainer reader from a cold link while the Account home is offline", async () => {
     mocks.signedIn = false;
@@ -561,30 +578,26 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     expect(accountHome(renderer).props.tab).toBe("inbox");
     expect(terminalObserver(renderer)).toBeUndefined();
 
-    // Open terminal from Spaces tab and save a draft in memory.
-    act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("spaces"));
+    // Open a terminal from the Search tab and save a draft in memory.
+    act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("search"));
     const ref = { environmentId: "env-1", coreId: "core-1", terminalId: "t1" };
     const link = terminalLink(SERVICE, "env-1", ref);
     const target = terminalDraftTargetFromLink(link);
     act(() =>
-      (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
-        ref,
-        false,
-        "zsh",
-      ),
+      (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(ref, "zsh"),
     );
 
     expect(mocks.observerMounts).toBe(1);
     expect(mocks.observerUnmounts).toBe(0);
-    // Terminal uses the system back button, titled by the root item ("Spaces").
-    expect(screenStackItems(renderer)[0]?.props.headerConfig).toMatchObject({ title: "Spaces" });
+    // Terminal uses the system back button, titled by the root item ("Search").
+    expect(screenStackItems(renderer)[0]?.props.headerConfig).toMatchObject({ title: "Search" });
     terminalDrafts.set(target, "terminal", "git status");
 
-    // Pop back: TerminalScreen unmounts completely, Home returns to Computers without any Back to terminal bar.
+    // Pop back: TerminalScreen unmounts completely, Home returns to Search without any Back to terminal bar.
     nativeBack(renderer);
     expect(terminalObserver(renderer)).toBeUndefined();
     expect(mocks.observerUnmounts).toBe(1);
-    expect(accountHome(renderer).props.tab).toBe("spaces");
+    expect(accountHome(renderer).props.tab).toBe("search");
     expect(findAllText(renderer).join(" ")).not.toContain("Back to terminal");
     expect(terminalDrafts.get(target, "terminal")).toBe("git status");
 
@@ -593,11 +606,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
 
     // Reopening the terminal mounts a fresh view while the draft remains intact.
     act(() =>
-      (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
-        ref,
-        false,
-        "zsh",
-      ),
+      (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(ref, "zsh"),
     );
     expect(mocks.observerMounts).toBe(2);
     expect(terminalDrafts.get(target, "terminal")).toBe("git status");
@@ -606,7 +615,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
 
   it("clears the draft of a pane the fresh directory no longer lists and keeps the open pane's draft (SIGO-716)", () => {
     const { renderer } = renderShell();
-    act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("spaces"));
+    act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("search"));
     const open = { environmentId: "env-1", coreId: "core-1", terminalId: "t1" };
     const closed = { environmentId: "env-1", coreId: "core-1", terminalId: "t2" };
     const openTarget = terminalDraftTargetFromLink(terminalLink(SERVICE, "env-1", open));
@@ -616,11 +625,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     mocks.projectionAddresses = ["t1"];
     try {
       act(() =>
-        (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
-          open,
-          false,
-          "zsh",
-        ),
+        (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(open, "zsh"),
       );
       expect(terminalDrafts.get(openTarget, "terminal")).toBe("keep me");
       expect(terminalDrafts.get(closedTarget, "terminal")).toBe("");
@@ -667,7 +672,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     act(() => renderer.unmount());
   });
 
-  it("goes Home from Chat after an answer, and to Computers from the connection banner", () => {
+  it("goes to Terminals from Chat after an answer, and from a terminal that is gone", () => {
     mocks.projectionChatAvailable = true;
     const { renderer } = renderShell();
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
@@ -685,39 +690,38 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     );
     expect(terminalChat(renderer)).toBeDefined();
 
-    // `Back to Home` clears the entire stack and shows the Inbox tab.
+    // `Back to Terminals` clears the entire stack and shows the first tab.
     act(() => (terminalChat(renderer)?.props.onHome as () => void)());
     expect(terminalChat(renderer)).toBeUndefined();
     expect(botChat(renderer)).toBeUndefined();
     expect(accountHome(renderer).props.tab).toBe("inbox");
 
-    // In terminal view, TerminalConnectionBanner "Back to Spaces" calls onSpaces -> clears stack and switches to Computers.
+    // So does the one of a terminal that is gone.
+    act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("bots"));
     mocks.projectionChatAvailable = false;
     act(() =>
       (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
         { environmentId: "env-1", coreId: "core-1", terminalId: "t-err" },
-        true,
         "zsh",
       ),
     );
     expect(terminalObserver(renderer)).toBeDefined();
     act(() => (terminalObserver(renderer)?.props.onSpaces as () => void)());
     expect(terminalObserver(renderer)).toBeUndefined();
-    expect(accountHome(renderer).props.tab).toBe("spaces");
+    expect(accountHome(renderer).props.tab).toBe("inbox");
     act(() => renderer.unmount());
   });
 
-  it("resets the detail stack on foreground terminal deep link or bot push without piling stale terminals", () => {
+  it("resets the detail stack on foreground terminal deep link or bot push without piling stale terminals", async () => {
     const { renderer } = renderShell();
-    act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("spaces"));
+    act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("search"));
     act(() =>
       (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
         { environmentId: "env-1", coreId: "core-1", terminalId: "t-old" },
-        false,
         "Old",
       ),
     );
-    expect((terminalObserver(renderer)?.props.pageHeader as { title: string }).title).toBe("Old");
+    expect(openTitle(renderer)).toBe("Old");
 
     // Foreground deep link replaces stack and sets root tab to Inbox.
     const incoming = terminalLink(SERVICE, "env-2", {
@@ -728,8 +732,8 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     act(() => {
       for (const listener of mocks.urlListeners) listener({ url: incoming.href });
     });
-    expect((terminalObserver(renderer)?.props.pageHeader as { title: string }).title).toBe("t-new");
-    expect(screenStackItems(renderer)[0]?.props.headerConfig).toMatchObject({ title: "Inbox" });
+    expect(openTitle(renderer)).toBe("t-new");
+    expect(screenStackItems(renderer)[0]?.props.headerConfig).toMatchObject({ title: "Terminals" });
 
     // The verified notification requests a channel before changing the navigation.
     vi.mocked(mocks.notificationPrewarm).mockImplementationOnce((service, environmentId) => {
@@ -738,7 +742,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
       expect(terminalObserver(renderer)).toBeDefined();
       expect(botChat(renderer)).toBeUndefined();
     });
-    act(() =>
+    await act(async () =>
       mocks.pushHandler?.({
         service: SERVICE,
         bot: { environmentId: "env-3", botId: "bot-9", botName: "Helper" },
@@ -753,6 +757,31 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     act(() => renderer.unmount());
   });
 
+  it("opens a notification of another account only once that account is in use", async () => {
+    const { renderer } = renderShell();
+    const work = { id: "work", name: "acme-zio" };
+    const push = {
+      service: SERVICE,
+      bot: { environmentId: "env-3", botId: "bot-9", botName: "Helper" },
+    };
+    mocks.owner.mockResolvedValue(work);
+    mocks.switchTo.mockRejectedValueOnce(new Error("The session of this account has ended."));
+    await act(async () => mocks.pushHandler?.(push));
+    expect(mocks.alert).toHaveBeenLastCalledWith(
+      "Could not switch to acme-zio",
+      "Choose the account in Settings.",
+    );
+    expect(botChat(renderer)).toBeUndefined();
+
+    mocks.switchTo.mockImplementationOnce(async () => expect(botChat(renderer)).toBeUndefined());
+    await act(async () => mocks.pushHandler?.(push));
+    expect(mocks.owner).toHaveBeenCalledWith(SERVICE, "env-3");
+    expect(mocks.switchTo).toHaveBeenLastCalledWith({ service: SERVICE, next: work });
+    expect(botChat(renderer)?.props.botId).toBe("bot-9");
+    mocks.owner.mockResolvedValue(undefined);
+    act(() => renderer.unmount());
+  });
+
   it("preserves active terminal, draft, and bot selection across narrow <-> iPad split breakpoint changes", () => {
     const { renderer, rerender } = renderShell();
     const ref = { environmentId: "env-1", coreId: "core-1", terminalId: "t-split" };
@@ -761,7 +790,6 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     act(() =>
       (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
         ref,
-        true,
         "Split Term",
       ),
     );
@@ -769,11 +797,11 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     expect(screenStacks(renderer)).toHaveLength(1);
     expect(terminalObserver(renderer)?.props.tablet).toBe(false);
 
-    // Resize to iPad split: root modal host ScreenStack wraps side-by-side SplitShell with one single-item
-    // stack per column (sidebar and detail, SIGO-663), keeping terminal + draft + selection.
+    // Resize to iPad split: the root modal host ScreenStack wraps the list and a stack of what is open beside it,
+    // keeping terminal + draft + selection.
     mocks.splitLayout = { split: true, sidebarWidth: 340 };
     rerender();
-    expect(screenStacks(renderer)).toHaveLength(3);
+    expect(screenStacks(renderer)).toHaveLength(2);
     expect(terminalObserver(renderer)?.props.tablet).toBe(true);
     expect(accountHome(renderer).props.selected).toEqual(ref);
     expect(terminalDrafts.get(target, "terminal")).toBe("keep across resize");
@@ -785,9 +813,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     expect(screenStacks(renderer)).toHaveLength(1);
     expect(screenStackItems(renderer)).toHaveLength(2);
     expect(terminalObserver(renderer)?.props.tablet).toBe(false);
-    expect((terminalObserver(renderer)?.props.pageHeader as { title: string }).title).toBe(
-      "Split Term",
-    );
+    expect(openTitle(renderer)).toBe("Split Term");
     expect(terminalDrafts.get(target, "terminal")).toBe("keep across resize");
     expect(findAllText(renderer).join(" ")).not.toContain("Back to terminal");
     act(() => renderer.unmount());

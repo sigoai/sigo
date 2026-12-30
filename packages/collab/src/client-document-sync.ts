@@ -77,7 +77,6 @@ export function createCollabDocumentSync(options: CollabDocumentSyncOptions): Co
     const syncedBase = options.getSyncedBase();
     const targetSeq = options.getLocalEditSeq();
     const nextPersist = persistChain.then(async (): Promise<boolean> => {
-      if (options.isDestroyed()) return true;
       try {
         if (persistence.saveRecord) {
           await persistence.saveRecord(options.workspaceId, options.roomId, {

@@ -4,7 +4,7 @@ board: MarkIcon
 
 # MarkIcon (Pending Implementation)
 
-Who does the work, drawn the same on every screen: an agent's logo, a Bot's dots, a person's letter or the terminal glyph. Board [MarkIcon](../../design/MarkIcon.dc.html), [design decision 0177](../../design/decisions/0177-the-phone-follows-the-same-line.md). Desktop has the marks inside its sidebar code already; the phone still draws the first letter of a Space. Move next to the component and add `component:` once implemented.
+Who does the work, drawn the same on every screen: an agent's logo, a Bot's dots, a person's letter or the terminal glyph. Board [MarkIcon](../../design/MarkIcon.dc.html), [design decision 0177](../../design/decisions/0177-the-phone-follows-the-same-line.md). Desktop has the marks inside its sidebar code already. The phone has [AgentMark](../../../apps/mobile/src/ui/primitives/agent-mark/AgentMark.tsx) for an agent and a terminal, and [PersonMark](../../../apps/mobile/src/ui/primitives/person-mark/PersonMark.spec.md) for a person. Move next to the component and add `component:` once implemented.
 
 ## Structure
 

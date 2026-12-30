@@ -3,6 +3,8 @@
 export { hitSlopFor, verticalHitSlop, MIN_HIT_TARGET } from "./foundation/hitTarget.ts";
 export { capsule, capsuleShape, concentric, RAD } from "./foundation/radius.ts";
 export { motionDurations, motionEasings } from "./foundation/motionTokens.ts";
+export { COLUMN_WIDTH, useColumnWidth } from "./foundation/columnWidth.ts";
+export { READING_COLUMN } from "./foundation/readingColumn.ts";
 export { surfaceFade } from "./foundation/surfaceFade.ts";
 export { toneClass, type TextTone } from "./foundation/toneClass.ts";
 export { supportsLiquidGlass, type PlatformInfo } from "./foundation/liquidGlass.ts";
@@ -13,6 +15,7 @@ export { Card, type CardPadding, type CardRadius } from "./primitives/card/Card.
 export { Icon } from "./primitives/icon/Icon.tsx";
 export type { IconProps } from "./primitives/icon/iconProps.ts";
 export { ICON_SF_SYMBOLS, type IconName } from "./foundation/iconName.ts";
+export { GoogleMark } from "./primitives/google-mark/GoogleMark.tsx";
 export { Spinner, type SpinnerTone } from "./primitives/spinner/Spinner.tsx";
 export { Tag, type TagTone } from "./primitives/tag/Tag.tsx";
 export { Divider } from "./primitives/divider/Divider.tsx";
@@ -26,6 +29,7 @@ export { DropButton } from "./primitives/drop-button/DropButton.tsx";
 export { FieldError } from "./primitives/field-error/FieldError.tsx";
 export { Segmented } from "./primitives/segmented/Segmented.tsx";
 export { TimePicker } from "./primitives/time-picker/TimePicker.tsx";
+export { Slider } from "./primitives/slider/Slider.tsx";
 export { Toggle } from "./primitives/toggle/Toggle.tsx";
 export { LineTabs, type LineTabSize } from "./primitives/line-tabs/LineTabs.tsx";
 export { useLineTabsIndicator } from "./primitives/line-tabs/useLineTabsIndicator.ts";
@@ -59,6 +63,11 @@ export {
   unreadTitleClassName,
 } from "./primitives/unread-title/UnreadTitle.tsx";
 export { AgentMark } from "./primitives/agent-mark/AgentMark.tsx";
+export { EmptyArt } from "./primitives/empty-art/EmptyArt.tsx";
+export { TabLight } from "./primitives/tab-light/TabLight.tsx";
+export { useGroupedGround } from "./foundation/groupedGround.ts";
+export { PersonMark } from "./primitives/person-mark/PersonMark.tsx";
+export { SpaceMark } from "./primitives/space-mark/SpaceMark.tsx";
 export {
   ConnectorMark,
   type ConnectorMarkProps,
@@ -114,6 +123,8 @@ export {
   type ContextMenuAction,
   type ContextMenuProps,
 } from "./patterns/context-menu/ContextMenu.tsx";
+export { PageTitle } from "./patterns/page-title/PageTitle.tsx";
+export { TitleSwitcher } from "./patterns/title-switcher/TitleSwitcher.tsx";
 export { ChoiceSheet, type ChoiceOption } from "./patterns/choice-sheet/ChoiceSheet.tsx";
 export { InfoSheet, type InfoSheetProps } from "./patterns/info-sheet/InfoSheet.tsx";
 export {
@@ -152,7 +163,7 @@ export {
 } from "./patterns/filter-chips/FilterChips.tsx";
 // Home bottom tab bar: iOS / Android share system NativeTabs.
 export { HomeTabBar } from "./patterns/home-tab-bar/HomeTabBar.tsx";
-export { useHomeTabBottomInset } from "./patterns/home-tab-bar/homeTabContext.ts";
+export { useHomeTabBottomInset, type HomeTabKey } from "./patterns/home-tab-bar/homeTabContext.ts";
 export type { TabBarItem, TabBarProps } from "./patterns/home-tab-bar/tabBarProps.ts";
 
 // Chat components: structural types only, no business context imports; card renderers are registered by the shell.
@@ -164,13 +175,16 @@ export {
   type ChatCardRenderer,
 } from "./patterns/chat/CardSlot.tsx";
 export { ChatSurface } from "./patterns/chat/ChatSurface.tsx";
+export { JumpToLatest } from "./patterns/chat-thread/ChatBottomCard.tsx";
 export {
   ChatThread,
   waitingRequest,
   type ChatNumberKeys,
   type ChatThreadProps,
 } from "./patterns/chat-thread/ChatThread.tsx";
+export type { ChatDictation } from "./patterns/chat-thread/ChatBottom.tsx";
 export type { ChatNext } from "./patterns/chat-thread/ChatNextStep.tsx";
+export { AfterAnswer } from "./patterns/chat-thread/ChatNextStep.tsx";
 export type { ChatPicture } from "./patterns/chat-thread/ChatPictures.tsx";
 export type { ChatPictureDraft } from "./patterns/chat-thread/useChatCompose.ts";
 export { ChatSettingsSheet } from "./patterns/chat-thread/ChatSettingsSheet.tsx";
@@ -244,6 +258,17 @@ export {
   type TerminalAttachmentSource,
   type TerminalDictation,
 } from "./patterns/terminal-message-box/TerminalMessageBox.tsx";
+export {
+  ChangeBones,
+  ChangeCounts,
+  ChangeHead,
+  ChangeLines,
+  ChangeText,
+  type ChangeLine,
+} from "./patterns/change-card/ChangeCard.tsx";
+export { TerminalBones } from "./patterns/terminal-foot/TerminalBones.tsx";
+export { TerminalChoices } from "./patterns/terminal-foot/TerminalChoices.tsx";
+export { TerminalNote } from "./patterns/terminal-foot/TerminalNote.tsx";
 export { TerminalArrowPad } from "./patterns/terminal-key-bar/TerminalArrowPad.tsx";
 export { TerminalKeyBar } from "./patterns/terminal-key-bar/TerminalKeyBar.tsx";
 export {
@@ -267,6 +292,7 @@ export {
 
 // infra: foundations and gates (native sheet, pager, platform fallbacks, destructive confirmation).
 export { Sheet, type SheetProps, type SheetSize, type SheetSurface } from "./infra/sheet/Sheet.tsx";
+export { PopoverSheet } from "./infra/sheet/PopoverSheet.tsx";
 export { useSheet, useSheetWith, type SubjectSheet } from "./infra/sheet/useSheet.ts";
 export { useSheetBodyAlive } from "./infra/sheet/useSheetBodyAlive.ts";
 export type { SheetController, SheetOutcome } from "./infra/sheet/sheetSession.ts";
@@ -287,12 +313,7 @@ export {
   type ConfirmDestructiveRequest,
 } from "./infra/confirm-destructive/useConfirmDestructive.ts";
 export { ContentScrollAnchor } from "./infra/content-scroll-anchor/ContentScrollAnchor.tsx";
-export { DrawerEdgeHost } from "./infra/drawer-edge/DrawerEdgeHost.tsx";
-export type {
-  DrawerEdgeHostProps,
-  DrawerEdgePanEvent,
-  DrawerEdgePanState,
-} from "./infra/drawer-edge/drawerEdgeHostProps.ts";
+export { SideMenu, type SideMenuMethods } from "./infra/side-menu/SideMenu.tsx";
 export { Screen, type ScreenSurface } from "./infra/screen/Screen.tsx";
 
 // Infrastructure: virtualized list, swipe pager, swipe actions, pull-to-refresh, clipboard.

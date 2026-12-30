@@ -116,3 +116,4 @@ export {
   type RemoveAttachment,
   type ShownPicture,
 } from "./bot-attachments.ts";
+export { useNewBotProposal } from "./use-new-bot-proposal.ts";
