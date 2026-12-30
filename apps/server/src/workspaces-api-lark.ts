@@ -56,9 +56,13 @@ export async function handleLark(context: Context): Promise<Response | undefined
   const browser = url.pathname === LARK_CALLBACK_PATH || url.pathname === LARK_AUTHORIZE_PATH;
   const login = url.pathname === LARK_LOGIN_PATH || url.pathname === LARK_DECISION_PATH;
   if (!match && !browser && !login) return;
-  if (env.SIGO_LARK_ENABLED !== "true") return unavailable();
   const cors = new WebCors(config.webOrigin);
-  if (request.method === "OPTIONS" && !browser) return cors.preflight(request, PREFLIGHT);
+  if (request.method === "OPTIONS" && !browser) {
+    return cors.preflight(request, { ...PREFLIGHT, methods: "GET, POST, PUT, PATCH, DELETE" });
+  }
+  if (env.SIGO_LARK_ENABLED !== "true") {
+    return browser ? unavailable() : cors.apply(request, unavailable());
+  }
   if (login && (!config.webOrigin || request.headers.get("origin") !== config.webOrigin))
     return unavailable();
   if (browser || request.method !== "GET") {

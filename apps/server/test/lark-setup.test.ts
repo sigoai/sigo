@@ -31,6 +31,7 @@ function settings(account: TestAccount, method = "GET", body?: unknown, suffix =
   return service.fetch(path + suffix, {
     method,
     headers: {
+      origin: service.webOrigin,
       authorization: "Bearer " + account.sessionToken,
       "content-type": "application/json",
     },
@@ -59,9 +60,31 @@ test("The self-hosted Worker uses its own callback throughout authorization", as
   expect((await service.fetch(callback, { headers: { cookie } })).status).toBe(200);
 });
 
+async function preflight(method: string) {
+  const response = await service.fetch(path, {
+    method: "OPTIONS",
+    headers: {
+      origin: service.webOrigin,
+      "access-control-request-method": method,
+      "access-control-request-headers": "authorization, content-type",
+    },
+  });
+  expect(response.status).toBe(204);
+  expect(response.headers.get("access-control-allow-origin")).toBe(service.webOrigin);
+  return response.headers.get("access-control-allow-methods")?.split(", ");
+}
+
+test("The Web app can replace the App Secret across origins", async () => {
+  await setup();
+  expect(await preflight("PATCH")).toContain("PATCH");
+});
+
 test("The Service hides Lark by default", async () => {
   const owner = await setup(false);
-  expect((await settings(owner)).status).toBe(404);
+  expect(await preflight("GET")).toContain("GET");
+  const response = await settings(owner);
+  expect(response.status).toBe(404);
+  expect(response.headers.get("access-control-allow-origin")).toBe(service.webOrigin);
   expect((await service.fetch("/api/auth/callback/lark")).status).toBe(404);
 });
 
