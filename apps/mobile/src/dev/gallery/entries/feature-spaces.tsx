@@ -1,9 +1,9 @@
-// Gallery: the sheet behind the name at the top left of Terminals, with the computers of the board IOSSpaces.
+// Gallery: the list of the side menu, with the computers of the board IOSSpaces.
 import { View } from "react-native";
 
 import type { ComputerRead } from "../../../inbox/computer-spaces-store.ts";
+import { PlacesList, type PlacesListProps } from "../../../inbox/places-list.tsx";
 import { spaceList } from "../../../inbox/space-list.ts";
-import { SpacesSheetBody, type SpacesSheetProps } from "../../../inbox/spaces-sheet.tsx";
 import { FIXED_NOW, noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
 import {
@@ -53,7 +53,7 @@ function groups(
   });
 }
 
-const STATES: Readonly<Record<string, Partial<SpacesSheetProps>>> = {
+const STATES: Readonly<Record<string, Partial<PlacesListProps>>> = {
   open: {},
   oneComputer: { groups: groups([MACBOOK]) },
   worktrees: { groups: groups([WORKTREES]) },
@@ -65,25 +65,27 @@ const STATES: Readonly<Record<string, Partial<SpacesSheetProps>>> = {
   loading: { groups: [], loading: true },
 };
 
-export const spacesSheetGalleryEntry: GalleryEntry = {
-  component: "SpacesSheet",
+export const placesGalleryEntry: GalleryEntry = {
+  component: "PlacesList",
   states: Object.entries(STATES).map(([state, props]) => ({
     label: `state=${state}`,
     render: () => (
-      <View>
-        <SpacesSheetBody
+      <View className="h-[720px]">
+        <PlacesList
           service={new URL("https://gallery.invalid")}
           groups={groups(ALL)}
           loading={false}
           note={undefined}
-          chosen={undefined}
+          chosen="all"
           creating={false}
           onChoose={noop}
           onAccess={noop}
           onRetry={noop}
           onNewSpace={noop}
           onAddComputer={noop}
+          name="zio-314"
           onSettings={noop}
+          onAccounts={noop}
           {...props}
         />
       </View>

@@ -27,6 +27,7 @@ import { Platform, View, type ColorValue } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
+import { useGroupedGround } from "../../foundation/groupedGround.ts";
 import { supportsLiquidGlass } from "../../foundation/liquidGlass.ts";
 import { useSheetPresence } from "../sheet-presence/sheetPresence.ts";
 import { nativeSheetCoversScreen, SHEET_CONTENT_BOTTOM_PX } from "./nativeSheetMetrics.ts";
@@ -46,7 +47,7 @@ export interface SheetProps<T> {
   readonly controller: SheetController<T>;
   readonly children: ReactNode;
   readonly size?: SheetSize;
-  /** Body surface style; Sigo currently has a single dark/light background, kept for Berth API parity. */
+  /** `grouped`: a gray ground for white cards, as in Settings. In the dark both are the same. */
   readonly surface?: SheetSurface;
   readonly dismissible?: boolean;
   readonly testID?: string;
@@ -89,6 +90,7 @@ export function Sheet<T>({
   controller,
   children,
   size = "content",
+  surface = "plain",
   dismissible = true,
   testID,
 }: SheetProps<T>) {
@@ -106,6 +108,7 @@ export function Sheet<T>({
   const scrollableRef = useStore(scrollables.store, ({ ref }) => ref);
   const insets = useSafeAreaInsets();
   const colors = useThemeColors();
+  const grouped = useGroupedGround();
   const presentation = useStore(session.store, ({ presentations }) => presentations);
 
   useEffect(
@@ -147,7 +150,12 @@ export function Sheet<T>({
   };
   // The ground of rule T9: over a dimmed dark page the ground of the page would not be seen to end. A sheet that fills the
   // screen is a page itself.
-  const ground = size === "content" ? colors.surfaceModal : colors.surfaceCanvas;
+  const ground =
+    surface === "grouped"
+      ? grouped
+      : size === "content"
+        ? colors.surfaceModal
+        : colors.surfaceCanvas;
   const headerBackground = supportsLiquidGlass(Platform) ? "transparent" : ground;
 
   const detents =

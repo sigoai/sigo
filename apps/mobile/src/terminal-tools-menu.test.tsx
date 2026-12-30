@@ -139,6 +139,7 @@ describe("Terminal More copy actions", () => {
         colors: {
           fg: "",
           statusDone: "",
+          statusAttention: "#D92D20",
           accent: "",
           surfaceCanvas: "",
           surfaceCard: "",

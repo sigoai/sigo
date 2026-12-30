@@ -7,7 +7,6 @@ import type PagerView from "react-native-pager-view";
 import {
   Button,
   ContentScrollAnchor,
-  DrawerEdgeHost,
   FlashList,
   FormScrollView,
   Input,
@@ -21,6 +20,7 @@ import {
   SheetFooter,
   SheetHeader,
   SheetScrollView,
+  SideMenu,
   SwipeActions,
   SwipePager,
   useSheet,
@@ -258,16 +258,21 @@ export const infraEntries: readonly GalleryEntry[] = [
     ],
   },
   {
-    component: "DrawerEdgeHost",
+    component: "SideMenu",
     states: [
       {
-        label: "Pass-through subtree",
+        label: "Swipe the page to the right",
         render: () => (
-          <DrawerEdgeHost enabled onEdgePan={noop}>
-            <Text className="text-body text-fg-muted">
-              Drawer edge gesture gate (currently pass-through).
-            </Text>
-          </DrawerEdgeHost>
+          <View className="h-[240px]">
+            <SideMenu
+              menu={<Text className="p-[16px] text-title text-fg">Menu</Text>}
+              testID="menu"
+            >
+              <View className="flex-1 justify-center bg-surface-canvas p-[16px]">
+                <Text className="text-title text-fg">Page</Text>
+              </View>
+            </SideMenu>
+          </View>
         ),
       },
     ],

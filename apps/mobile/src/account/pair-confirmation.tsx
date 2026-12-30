@@ -195,7 +195,7 @@ export function PairConfirmation({
         </View>
         {review?.action === "Switch account and connect" && review.current && (
           <Text className="text-body text-fg-muted">
-            Currently signed in as {review.current.account} · {review.current.service}
+            {review.current.account} stays signed in on this phone.
           </Text>
         )}
         {waiting && (

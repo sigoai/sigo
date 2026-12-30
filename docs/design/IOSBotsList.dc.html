@@ -54,9 +54,10 @@ body{margin:0}
     </div>
   </sc-if>
 
-  <!-- The same bar as on Terminals, with one action. Android keeps Search here -->
+  <!-- The same bar as on Terminals, with the side menu at the left and one action. Android keeps Search here -->
   <header aria-label="Bots bar" style="{{s.bar}}">
-    <h1 style="{{s.title}}">Bots</h1>
+    <sc-if value="{{phone}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Spaces and Settings" aria-haspopup="dialog" style="{{s.barButton}} margin-right: {{menuGap}}px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="{{menuIcon}}"></path></svg></button></sc-if>
+    <h1 style="flex: 1; min-width: 0; margin: 0; font: inherit"><button type="button" aria-label="Bots, Spaces and Settings" aria-haspopup="dialog" style="{{s.title}}">Bots<sc-if value="{{wide}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m6 9.500 6 6 6-6"></path></svg></sc-if></button></h1>
     <sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Search" style="{{s.barButton}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 1 0 0-13zM16 16l4 4"></path></svg></button></sc-if>
     <sc-if value="{{canAdd}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="New Bot" style="{{s.barButton}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button></sc-if>
   </header>
@@ -75,7 +76,9 @@ class Component extends DCLogic {
     const state = this.props.state ?? 'populated';
     const ios = platform === 'ios';
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
-    const med = ios ? 600 : 500, body = ios ? 17 : 16, tap = ios ? 44 : 48, top = Number(this.props.top ?? (ios ? 54 : 40)), head = ios ? 52 : 56;
+    const med = ios ? 600 : 500, body = ios ? 17 : 16, tap = ios ? 44 : 48, top = Number(this.props.top ?? (ios ? 54 : 40)), head = ios ? 48 : 64;
+    // wide: the open Bot is beside the list, and the list of the Spaces hangs from the title (as on PhoneTerminals)
+    const wide = this.props.open !== undefined;
     // The same props as on PhoneTerminals
     const w = Number(this.props.w ?? 390), h = Number(this.props.h ?? 844), at = this.props.open ?? '';
     const one = 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
@@ -98,6 +101,7 @@ class Component extends DCLogic {
     const list = ['empty', 'loading'].includes(state) ? null : bots.map(row);
     const bar = (w, h) => 'display: block; width: ' + w + 'px; height: ' + h + 'px; border-radius: 999px; background: var(--fill-strong);';
     return {
+      wide, phone: !wide, menuIcon: ios ? 'M4 9h16M4 15.500h10' : 'M4 7h16M4 12h16M4 17h16', menuGap: ios ? 12 : 4,
       theme, platform, android: !ios, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), rows: list ?? [], limit, empty: state === 'empty', loading: state === 'loading', canAdd: state !== 'empty' && this.props.plus !== 'false', tabs: this.props.tabs !== 'false',
       shapes: [[96, 210], [132, 180], [118, 150]].map(([a, b]) => ({ a: bar(a, 14), b: bar(b, 12) })),
       note: still ? 'No connection. This is from 2 minutes ago.' : '',
@@ -107,9 +111,9 @@ class Component extends DCLogic {
       s: {
         small: text, strong,
         page: 'position: relative; width: ' + w + 'px; height: ' + h + 'px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: ' + font + '; -webkit-font-smoothing: antialiased;',
-        bar: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: ' + (top + head) + 'px; box-sizing: border-box; display: flex; align-items: center; padding: ' + top + 'px ' + (ios ? 9 : 4) + 'px 0 20px; background: linear-gradient(var(--surface-canvas) 88%, transparent);',
-        barButton: 'width: ' + tap + 'px; height: ' + tap + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fg);',
-        title: 'flex: 1; margin: 0; font-size: ' + (ios ? 18 : 22) + 'px; line-height: 24px; font-weight: ' + (ios ? 600 : 400) + ';',
+        bar: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: ' + (top + head) + 'px; box-sizing: border-box; display: flex; align-items: center; padding: ' + top + 'px ' + (ios ? 16 : 4) + 'px 0 ' + (wide ? 20 : ios ? 16 : 4) + 'px; background: linear-gradient(var(--surface-canvas) 88%, transparent);',
+        barButton: 'width: ' + tap + 'px; height: ' + tap + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; color: var(--fg); background: ' + (ios ? 'var(--surface-glass); box-shadow: 0 0 0 .5px var(--line-glass), var(--elevation-overlay);' : 'transparent;'),
+        title: 'height: ' + tap + 'px; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: ' + (ios ? 18 : 22) + 'px; line-height: 24px; font-weight: ' + (ios ? 600 : 400) + ';',
         note: 'margin: 0; padding: 4px 20px 6px; ' + text + ' color: var(--fg-muted);',
         row: 'width: 100%; min-height: 68px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 10px 20px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;',
         time: 'flex: none; font-size: 14px; line-height: 20px; color: var(--fg-muted); font-variant-numeric: tabular-nums;',

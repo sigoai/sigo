@@ -7,17 +7,16 @@ import {
   type TerminalReference,
 } from "@sigo/terminals/contract";
 
+import { accountBotsStore } from "./bots/account-bots-store.ts";
+import { botRows, type AccountBotEntry, type BotRow } from "./bots/bot-rows.ts";
+import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import type { ComputerInbox } from "./inbox/account-inbox-feed.ts";
 import { accountInboxesStore } from "./inbox/account-inboxes-store.ts";
 import { askSummary } from "./inbox/inbox-view.ts";
 import { reachOf, rowSpeaker, terminalsView } from "./inbox/terminals-view.ts";
-import { AgentMark, type ChatNext } from "./ui/index.ts";
+import { AgentMark, BotAvatar, type ChatNext } from "./ui/index.ts";
 
-/**
- * Everyone that waits, except the one that was just answered. A Bot is answered on its own page, without a terminal.
- * shortcut: the questions of Bots are not in it, because their page is not a terminal; add them once a Bot chat can be
- * opened from here.
- */
+/** Every agent that waits, except the one that was just answered. */
 export function waitingBesides(
   inboxes: readonly ComputerInbox[],
   current: TerminalReference | undefined,
@@ -38,20 +37,48 @@ export function waitingBesides(
     );
 }
 
-export function useNextWaiting(
-  current: TerminalReference | undefined,
-  onNext: (entry: InboxEntry) => void,
-): ChatNext | undefined {
-  const waiting = useStore(accountInboxesStore, (inboxes) => inboxes);
-  const entries = waitingBesides(waiting, current);
-  const [next] = entries;
-  return (
-    next && {
-      name: next.title,
-      question: askSummary(next) ?? "",
-      left: entries.length,
-      mark: <AgentMark agent={next.agent} size={30} />,
-      onOpen: () => onNext(next),
-    }
+/** Every Bot that waits, except the one that is open. It counts once, however much it asks. */
+export function botsWaitingBesides(
+  entries: readonly AccountBotEntry[],
+  current: SelectedBotRef | undefined,
+): BotRow[] {
+  return botRows(entries, 0).filter(
+    ({ needs, entry }) =>
+      needs &&
+      !(current && entry.environmentId === current.environmentId && entry.bot.id === current.botId),
   );
+}
+
+/** What opens next: an agent in its terminal, or a Bot in its conversation. */
+export type NextUp = { readonly agent: InboxEntry } | { readonly bot: SelectedBotRef };
+
+/** The agents come first, as Terminals does before Bots. */
+export function useNextWaiting(
+  current: { readonly agent: TerminalReference } | { readonly bot: SelectedBotRef },
+  onNext: (next: NextUp) => void,
+): ChatNext | undefined {
+  const inboxes = useStore(accountInboxesStore, (stored) => stored);
+  const accountBots = useStore(accountBotsStore, (stored) => stored);
+  const agents = waitingBesides(inboxes, "agent" in current ? current.agent : undefined);
+  const bots = botsWaitingBesides(accountBots, "bot" in current ? current.bot : undefined);
+  const left = agents.length + bots.length;
+  const [agent] = agents;
+  if (agent)
+    return {
+      name: agent.title,
+      question: askSummary(agent) ?? "",
+      left,
+      mark: <AgentMark agent={agent.agent} size={30} />,
+      onOpen: () => onNext({ agent }),
+    };
+  const [row] = bots;
+  if (!row) return undefined;
+  const { environmentId, bot } = row.entry;
+  return {
+    name: bot.name,
+    question: row.line,
+    left,
+    mark: <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="bar" />,
+    onOpen: () => onNext({ bot: { environmentId, botId: bot.id } }),
+  };
 }

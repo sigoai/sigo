@@ -33,7 +33,7 @@ What Apple publishes about iPhone Duo, read on 2026-12-29 ([specifications](http
 - **The first agent that needs you is open when the app starts**, so its question can be answered at once. When nothing waits, nothing opens by itself: the dots of Sigo, `Nothing needs you`. After an answer nothing jumps; `Next, 2 left` changes the right column and the selected row.
 - **Text and cards are at most 680 wide**, in the middle of the page. A terminal uses all of it. From 760 the key bar shows all keys in one row.
 - **What the phone pushes opens in the right column with Back** (`Changes`). Search takes the place of the list, and what is open stays.
-- **The sheet of the Spaces hangs from its switcher**, without a scrim. The sheet of a new agent stands in the middle, at most 560 wide, above the keyboard. Settings is the window of Desktop in the middle ([0236](./0236-settings-on-the-phone-have-the-pages-of-desktop.md)).
+- **The list of the Spaces hangs from the title**, on `Terminals`, `Bots` and `Tasks`, without a scrim. It is the side menu of the phone as a panel, with the person as its foot ([0243](./0243-the-phones-side-menu-and-several-accounts.md)). The sheet of a new agent stands in the middle, at most 560 wide, above the keyboard. Settings is the window of Desktop in the middle ([0236](./0236-settings-on-the-phone-have-the-pages-of-desktop.md)).
 - **With a keyboard attached the options show their numbers** (rule T11).
 
 ### iPad

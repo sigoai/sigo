@@ -20,6 +20,7 @@ import type { WorkspaceInboxHandlers } from "./inbox-workspace-rows.tsx";
 import { PersonSheetBody } from "./person-sheet.tsx";
 import { TerminalsScreen, type TerminalsScreenProps } from "./terminals-screen.tsx";
 import { terminalsSpaceStore } from "./terminals-space-store.ts";
+import { useTerminals } from "./use-terminals.ts";
 
 const fake = vi.hoisted(() => ({
   computer: undefined as ChatComputer | undefined,
@@ -72,7 +73,6 @@ vi.mock("../account/computer-access-body.tsx", () => ({
   ComputerAccessBody: "ComputerAccessBody",
 }));
 vi.mock("./computer-feeds.tsx", () => ({ ComputerFeeds: () => null }));
-vi.mock("./place-sheets.tsx", () => ({ PlaceSheets: () => null }));
 vi.mock("./space-menu.tsx", () => ({ useSpaceMenu: () => ({ item: undefined, sheet: null }) }));
 vi.mock("./entry-menu.tsx", () => ({ EntryMenu: () => null }));
 vi.mock("./quick-reply.tsx", () => ({ QuickReply: "QuickReply" }));
@@ -168,6 +168,22 @@ const layout = {
 
 let renderer: Root;
 
+/** The page as the home gives it what it shows. */
+function Page(props: Omit<TerminalsScreenProps, "terminals">) {
+  const { inboxes, computers = [], computersState } = props;
+  const terminals = useTerminals({
+    inboxes,
+    computers,
+    computersState,
+    people: props.workspaceItems ?? [],
+    waitingCount: props.workspaceWaiting?.count ?? 0,
+    notifications: props.workspaceNotifications ?? [],
+    readAt: NOW - 2 * 60_000,
+    now: NOW,
+  });
+  return <TerminalsScreen {...props} terminals={terminals} />;
+}
+
 async function open(
   inboxes: ComputerInbox[],
   over: Partial<TerminalsScreenProps> = {},
@@ -189,16 +205,16 @@ async function open(
   renderer = createRoot({ textComponentTypes: ["Text"] });
   await render(
     <QueryClientProvider client={client}>
-      <TerminalsScreen
+      <Page
         service={service}
         inboxes={inboxes}
         feed={{ connectionToken: () => Symbol() } as unknown as AccountInboxStore<TerminalInbox>}
         live
         computersState={{ loaded: true, failed: false, onRetry: vi.fn() }}
-        readAt={NOW - 2 * 60_000}
         onRetry={vi.fn()}
         openTerminal={vi.fn()}
-        onSettings={vi.fn()}
+        onPlaces={vi.fn()}
+        split
         onNew={vi.fn()}
         initialVerification={undefined}
         foreground={undefined}

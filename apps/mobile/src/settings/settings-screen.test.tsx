@@ -6,10 +6,9 @@ const { handlers, platform, system, sheet, cloud } = vi.hoisted(() => {
   const handlers: { handler: () => boolean; active: boolean }[] = [];
   const platform: { current: "ios" | "android" } = { current: "ios" };
   const permission: { current: "allowed" | "denied" | "unasked" } = { current: "allowed" };
-  const sheet: {
-    open: boolean;
-    settle?: (outcome: { status: string; value?: () => void }) => void;
-  } = { open: false };
+  type Outcome = { status: string; value?: () => void };
+  /** The sheet of Settings itself. */
+  const sheet: { open: boolean; settle?: (outcome: Outcome) => void } = { open: false };
   const deletion: { pending: boolean; failure?: string | undefined; confirm: () => void } = {
     pending: false,
     confirm: vi.fn(),
@@ -79,6 +78,7 @@ vi.mock("../push-notifications.ts", () => ({ syncPushPreference: async () => und
 vi.mock("../account/service-choice.ts", () => ({
   isOfficial: (service: URL) => service.host === "sigo.test",
 }));
+vi.mock("../account/accounts-sheet.tsx", () => ({ AccountsSheet: "AccountsSheet" }));
 vi.mock("../account/device-confirm.tsx", () => ({ DeviceConfirmScreen: "DeviceConfirmScreen" }));
 vi.mock("../account/account-deletion.tsx", () => ({ useAccountDeletion: () => system.deletion }));
 vi.mock("../account/spaces-scroll.tsx", async () => {
@@ -95,46 +95,55 @@ vi.mock("./paywall-screen.tsx", () => ({ PaywallScreen: "PaywallScreen" }));
 vi.mock("../dictation/voice-dictation.ts", () => ({
   systemDictationAvailable: () => system.dictation,
 }));
-vi.mock("../ui/index.ts", () => ({
-  Button: "Button",
-  Callout: "Callout",
-  FormScrollView: "FormScrollView",
-  Icon: "Icon",
-  Menu: "Menu",
-  PersonMark: "PersonMark",
-  Sheet: "Sheet",
-  SheetScrollView: "SheetScrollView",
-  Skeleton: "Skeleton",
-  Slider: "Slider",
-  Toggle: "Toggle",
-  TERMINAL_KEY_PAGES: [
-    {
-      id: "common",
-      keys: [
-        { id: "escape", glyph: "esc" },
-        { id: "arrows", glyph: "", arrows: true },
-      ],
-    },
-    { id: "control", keys: [{ id: "ctrl-c", glyph: "^C" }] },
-    { id: "symbols", keys: [{ id: "slash", glyph: "/" }] },
-  ],
-  // The native sheet: it answers `present` only once it has left the screen.
-  useSheet: () => SHEET,
-}));
+vi.mock("../ui/index.ts", async () => {
+  const { useState } = await import("react");
+  return {
+    // The native sheet: it answers `present` only once it has left the screen.
+    useSheet: () => useState(createSheet)[0],
+    useGroupedGround: () => "ground",
+    Button: "Button",
+    Callout: "Callout",
+    FormScrollView: "FormScrollView",
+    Icon: "Icon",
+    Menu: "Menu",
+    PersonMark: "PersonMark",
+    Sheet: "Sheet",
+    SheetScrollView: "SheetScrollView",
+    Skeleton: "Skeleton",
+    Slider: "Slider",
+    Toggle: "Toggle",
+    TERMINAL_KEY_PAGES: [
+      {
+        id: "common",
+        keys: [
+          { id: "escape", glyph: "esc" },
+          { id: "arrows", glyph: "", arrows: true },
+        ],
+      },
+      { id: "control", keys: [{ id: "ctrl-c", glyph: "^C" }] },
+      { id: "symbols", keys: [{ id: "slash", glyph: "/" }] },
+    ],
+  };
+});
 
-const SHEET = {
-  present: () => {
-    sheet.open = true;
-    return new Promise((resolve) => {
-      sheet.settle = (outcome) => {
-        sheet.open = false;
-        resolve(outcome);
-      };
-    });
-  },
-  confirm: (value: () => void) => sheet.settle?.({ status: "confirmed", value }),
-  cancel: () => sheet.settle?.({ status: "cancelled" }),
-};
+/** The first sheet that opens is that of Settings; the accounts come over it. */
+function createSheet() {
+  let settle: typeof sheet.settle;
+  return {
+    present: () =>
+      new Promise((resolve) => {
+        const settings = !sheet.open;
+        sheet.open = true;
+        settle = (outcome) => {
+          if (settings) sheet.open = false;
+          resolve(outcome);
+        };
+        if (settings) sheet.settle = settle;
+      }),
+    confirm: (value: () => void) => settle?.({ status: "confirmed", value }),
+    cancel: () => settle?.({ status: "cancelled" }),
+  };
+}
 
 import {
   appearancePreferenceStore,
@@ -146,6 +155,14 @@ import {
 import { SettingsScreen } from "./settings-screen.tsx";
 
 const onDone = vi.fn();
+const ACCOUNTS = { user: undefined, others: [], onSwitch: vi.fn(), onScan: vi.fn() };
+const OTHER = {
+  service: "https://sigo.test",
+  id: "work",
+  name: "acme-zio",
+  email: "zio@work.example",
+  environments: [],
+};
 
 function screen(props: Partial<ComponentProps<typeof SettingsScreen>> = {}) {
   return (
@@ -154,6 +171,7 @@ function screen(props: Partial<ComponentProps<typeof SettingsScreen>> = {}) {
       account={{ name: "ziyi", email: "ziyi@example.test" }}
       computers={undefined}
       inboxes={[]}
+      accounts={ACCOUNTS}
       onDone={onDone}
       onSignOut={() => undefined}
       onDeleteAccount={async () => undefined}
@@ -184,6 +202,7 @@ function render(props?: Partial<ComponentProps<typeof SettingsScreen>>) {
 }
 
 beforeEach(() => {
+  sheet.open = false;
   onDone.mockReset();
   system.alert.mockReset();
   system.permission.current = "allowed";
@@ -209,11 +228,10 @@ describe("on iPhone: one sheet (decision 0236)", () => {
     expect(get("settings-page-open")).toBeDefined();
     expect(all("settings-back")).toHaveLength(0);
 
-    await press("settings-account");
     await press("settings-plan");
     await press("settings-compare-plans");
     expect(renderer.container.queryAll(({ type }) => type === "PaywallScreen")).toHaveLength(1);
-    for (const page of ["plan", "account", "open"]) {
+    for (const page of ["plan", "open"]) {
       await press("settings-back");
       expect(get(`settings-page-${page}`)).toBeDefined();
     }
@@ -230,11 +248,21 @@ describe("on iPhone: one sheet (decision 0236)", () => {
     expect(get("settings-page-open")).toBeDefined();
   });
 
-  it("signs out only after the sheet has left the screen", async () => {
+  it("asks before it signs out, says who comes next, and does it after the sheet has left", async () => {
     const onSignOut = vi.fn(() => expect(sheet.open).toBe(false));
-    const { press } = render({ onSignOut });
-    await press("settings-account");
+    const { press, again } = render({ onSignOut });
     await press("settings-sign-out");
+    expect(system.alert).toHaveBeenLastCalledWith(
+      "Sign out of ziyi?",
+      "Your agents keep running on your computers.",
+      expect.anything(),
+    );
+    again({ onSignOut, accounts: { ...ACCOUNTS, others: [OTHER] } });
+    await press("settings-sign-out");
+    const [, text, buttons] = system.alert.mock.lastCall ?? [];
+    expect(text).toBe("You go on as acme-zio.");
+    expect(onSignOut).not.toHaveBeenCalled();
+    await act(async () => buttons.at(-1).onPress());
     expect(onDone).toHaveBeenCalledTimes(1);
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });
@@ -250,12 +278,14 @@ describe("on iPhone: one sheet (decision 0236)", () => {
     expect(onDone).not.toHaveBeenCalled();
   });
 
-  it("opens the account elsewhere when it cannot be left from here", async () => {
-    const onOpenAccount = vi.fn();
-    const { press } = render({ onSignOut: undefined, onDeleteAccount: undefined, onOpenAccount });
-    await press("settings-account");
+  it("switches account once both sheets have left", async () => {
+    const switched = vi.fn(() => expect(sheet.open).toBe(false));
+    const { press, renderer } = render();
+    await press("settings-switch-account");
+    const accounts = renderer.container.queryAll(({ type }) => type === "AccountsSheet")[0];
+    await act(async () => accounts?.props.controller.confirm(switched));
     expect(onDone).toHaveBeenCalledTimes(1);
-    expect(onOpenAccount).toHaveBeenCalledTimes(1);
+    expect(switched).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -283,12 +313,12 @@ it("on Android every page is a page of its own, and Back leaves them one by one 
     ({ type, props }) => type === "ScreenStackItem" && props.screenId === "settings-modal",
   )[0];
   expect(modal?.props.stackPresentation).toBe("fullScreenModal");
-  await press("settings-account");
   await press("settings-plan");
+  await press("settings-compare-plans");
   expect(all("settings-back")).toHaveLength(3);
   act(() => void dispatchBack());
-  expect(all("settings-page-plan")).toHaveLength(0);
-  expect(get("settings-page-account")).toBeDefined();
+  expect(all("settings-page-plans")).toHaveLength(0);
+  expect(get("settings-page-plan")).toBeDefined();
   act(() => void dispatchBack());
   expect(onDone).not.toHaveBeenCalled();
   act(() => void dispatchBack());
@@ -297,6 +327,15 @@ it("on Android every page is a page of its own, and Back leaves them one by one 
 });
 
 describe("Account and Plan", () => {
+  it("shows what is left of today on the first page, and no plan on a server of one's own", () => {
+    const { get, all, again } = render();
+    expect(get("settings-plan").props.accessibilityLabel).toBe(
+      "Plan, Pro. 24 min of 1 h of cloud time used today",
+    );
+    again({ service: new URL("https://sigo.example.com") });
+    expect(all("settings-plan")).toHaveLength(0);
+  });
+
   it("names a server of one's own, and says when the account could not be deleted", async () => {
     system.deletion.failure = "Could not delete the account.";
     const { get, all, press, again } = render();

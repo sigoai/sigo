@@ -9,10 +9,11 @@ A person by the first letter of their name, where a row of the first page would 
 ## Structure
 
 - A round tile with one letter in upper case. The letter is half as high as the tile and does not follow the text size of the phone, so that it stays inside.
+- From 40 on it stands for an account (boards [IOSSettings](../../../../../../docs/design/IOSSettings.dc.html) and [IOSAccounts](../../../../../../docs/design/IOSAccounts.dc.html), [design decision 0243](../../../../../../docs/design/decisions/0243-the-phones-side-menu-and-several-accounts.md)): the letter is the picture there, in `fg` and a little smaller in its tile.
 
 ## Variants
 
-None.
+- `raised`: on the ground of a page and not in a row, with a thin edge and a shadow (the first page of Settings).
 
 ## States
 
@@ -28,7 +29,9 @@ None.
 ## Tokens
 
 - `fill-strong`: the tile
+- `fill-chip`, `line-glass`, `elevation-overlay`: the raised tile
 - `fg-muted`: the letter
+- `fg`: the letter of an account
 
 ## Accessibility
 

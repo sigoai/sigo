@@ -1,6 +1,8 @@
-// The sheets about places: the Spaces, a new Space, another computer, and what one computer needs before it opens.
+// Where things are, and what belongs to places. On the phone the list stands behind the first pages (`SideMenu`); on a
+// wide screen it hangs from their title. With it come its sheets: a new Space, another computer, and what one computer
+// needs before it opens.
 import { useStore } from "@sigo/state/react";
-import { useEffect } from "react";
+import { useEffect, useImperativeHandle, useRef, type ReactNode, type Ref } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AddComputerSheet } from "../account/add-computer-sheet.tsx";
@@ -8,63 +10,75 @@ import { ComputerAccessBody } from "../account/computer-access-body.tsx";
 import { spaceKeyOf } from "../account/computer-tree.ts";
 import type { Computer } from "../account/use-computers.ts";
 import { useNewSpace } from "../account/use-new-space.ts";
-import { useSplitLayout } from "../split/use-split-layout.ts";
 import {
   ChoiceSheet,
   PopoverSheet,
   Sheet,
   SheetHeader,
+  SideMenu,
   useSheet,
-  type SheetController,
+  type SideMenuMethods,
 } from "../ui/index.ts";
 import { computerSpacesStore } from "./computer-spaces-store.ts";
-import { accessNote, type SpaceListGroup } from "./space-list.ts";
-import { SpacesSheetBody } from "./spaces-sheet.tsx";
+import { PlacesList } from "./places-list.tsx";
+import { accessNote } from "./space-list.ts";
 import { chooseSpace, showComputer, terminalsSpaceStore } from "./terminals-space-store.ts";
-import type { ChosenPlace } from "./use-terminals.ts";
+import type { Terminals } from "./use-terminals.ts";
 
-/** The bar with the switcher, under which the panel hangs. */
+/** The bar with the title, under which the panel hangs. */
 const BAR = 50;
 
-export function PlaceSheets({
+export function Places({
+  ref,
   service,
-  spaces,
+  split,
+  locked,
+  narrows,
   computers,
-  groups,
-  chosen,
+  terminals,
   loading,
-  note,
   live,
   networkEpoch,
   accountName,
-  inPage,
   onRetry,
   onConfirmDevice,
   onSettings,
+  onAccounts,
+  onPlace,
+  children,
 }: {
+  readonly ref: Ref<SideMenuMethods>;
   readonly service: URL;
-  /** The sheet that the name in the bar opens. It answers with what comes next, once the sheet is gone. */
-  readonly spaces: SheetController<() => void>;
+  readonly split: boolean;
+  /** The page in front has no side menu: Search. */
+  readonly locked: boolean;
+  /** The page in front shows one Space: Terminals. Elsewhere no row is marked. */
+  readonly narrows: boolean;
   readonly computers: readonly Computer[];
-  readonly groups: readonly SpaceListGroup[];
-  readonly chosen: ChosenPlace | undefined;
+  readonly terminals: Terminals;
   readonly loading: boolean;
-  readonly note: string | undefined;
   readonly live: boolean;
   readonly networkEpoch: number;
   readonly accountName: string;
-  /** The page itself already says what this computer needs. */
-  readonly inPage: string | undefined;
   readonly onRetry: (environmentId?: string) => void;
   readonly onConfirmDevice: () => void;
   readonly onSettings: () => void;
+  readonly onAccounts: () => void;
+  /** A place was chosen, so Terminals comes to the front. */
+  readonly onPlace: () => void;
+  readonly children: ReactNode;
 }) {
+  const { chosen, groups, inPage, oldNote } = terminals;
+  const menu = useRef<SideMenuMethods>(null);
+  /** The panel answers with what comes next, once it is gone. */
+  const panel = useSheet<() => void>();
   const addComputer = useSheet();
   const chooseHost = useSheet<string>();
   const access = useSheet();
-  const newSpace = useNewSpace(service, ({ environmentId, ...space }) =>
-    chooseSpace(spaceKeyOf(environmentId, space), environmentId),
-  );
+  const newSpace = useNewSpace(service, ({ environmentId, ...space }) => {
+    chooseSpace(spaceKeyOf(environmentId, space), environmentId);
+    onPlace();
+  });
   // A new Space goes to the computer in front; with several and none in front, the person says which.
   const online = computers.filter((computer) => computer.online);
   const here = online.find(({ id }) => id === chosen?.environmentId);
@@ -83,7 +97,7 @@ export function PlaceSheets({
   const kind = useStore(computerSpacesStore, (state) => (front ? state[front]?.kind : undefined));
   const computer = computers.find(({ id }) => id === front);
   const asks =
-    live && opening && computer !== undefined && computer.id !== inPage && !!accessNote(kind);
+    live && opening && computer !== undefined && computer.id !== inPage?.id && !!accessNote(kind);
   const { present, cancel } = access;
   useEffect(() => {
     if (!asks) return undefined;
@@ -91,44 +105,69 @@ export function PlaceSheets({
     return cancel;
   }, [asks, present, cancel]);
 
-  const wide = useSplitLayout().split;
+  const { present: showPanel } = panel;
+  useImperativeHandle(ref, () => {
+    if (!split) return { open: () => menu.current?.open(), close: () => menu.current?.close() };
+    return {
+      open: () =>
+        void showPanel().then((outcome) => outcome.status === "confirmed" && outcome.value()),
+      close: panel.cancel,
+    };
+  }, [split, showPanel, panel.cancel]);
+  /** Goes on with `next` where the list was. */
+  function leave(next: () => void) {
+    if (split) {
+      panel.confirm(next);
+      return;
+    }
+    menu.current?.close();
+    next();
+  }
+  const go = (choose: () => void) =>
+    leave(() => {
+      choose();
+      onPlace();
+    });
+
   const insets = useSafeAreaInsets();
   const list = (
-    <SpacesSheetBody
+    <PlacesList
       service={service}
       groups={groups}
       loading={loading}
-      note={note}
-      chosen={chosen?.key}
+      note={oldNote}
+      chosen={narrows ? (chosen?.key ?? "all") : undefined}
       creating={newSpace.creating}
-      onChoose={(key, environmentId) => {
-        chooseSpace(key, environmentId);
-        spaces.cancel();
-      }}
-      onAccess={(id) => spaces.confirm(() => showComputer(id))}
+      name={accountName}
+      onChoose={(key, environmentId) => go(() => chooseSpace(key, environmentId))}
+      onAccess={(id) => go(() => showComputer(id))}
       onRetry={onRetry}
-      onNewSpace={hosts.length > 0 ? () => spaces.confirm(() => void startSpace()) : undefined}
-      onAddComputer={() => spaces.confirm(() => void addComputer.present())}
-      onSettings={() => spaces.confirm(onSettings)}
-      hanging={wide}
+      onNewSpace={hosts.length > 0 ? () => leave(() => void startSpace()) : undefined}
+      onAddComputer={() => leave(() => void addComputer.present())}
+      onSettings={() => leave(onSettings)}
+      onAccounts={() => leave(onAccounts)}
+      hanging={split}
     />
   );
   return (
     <>
-      {wide ? (
-        <PopoverSheet
-          controller={spaces}
-          left={insets.left + 12}
-          top={insets.top + BAR}
-          width={352}
-          testID="terminals-spaces"
-        >
-          {list}
-        </PopoverSheet>
+      {split ? (
+        <>
+          {children}
+          <PopoverSheet
+            controller={panel}
+            left={insets.left + 12}
+            top={insets.top + BAR}
+            width={352}
+            testID="places-panel"
+          >
+            {list}
+          </PopoverSheet>
+        </>
       ) : (
-        <Sheet controller={spaces} testID="terminals-spaces">
-          {list}
-        </Sheet>
+        <SideMenu ref={menu} menu={list} locked={locked} testID="side-menu">
+          {children}
+        </SideMenu>
       )}
       <AddComputerSheet
         controller={addComputer}

@@ -3,7 +3,7 @@
 # iOS · Bots (IOSBotsList)
 
 - Source: [IOSBotsList.dc.html](../IOSBotsList.dc.html)
-- Source hash: `sha256:0cb41d7e0dbfcc73`
+- Source hash: `sha256:72d430dc3a8b3fc8`
 - Page title: Phone · Bots
 - Group: iOS
 - Preview size: 390 × 844
@@ -75,7 +75,7 @@ State screenshots (run `pnpm design:render IOSBotsList` into `docs/design/export
 
 ## Token
 
-`--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-primary`, `--fill-selected`, `--fill-strong`, `--status-attention`, `--surface-canvas`, `--surface-card-plain`
+`--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-primary`, `--fill-selected`, `--fill-strong`, `--line-glass`, `--status-attention`, `--surface-canvas`, `--surface-card-plain`, `--surface-glass`
 
 ## Structure
 
@@ -106,7 +106,14 @@ Only semantic elements, control flow (if / each) and component references are ke
   - p “New errors, pull requests or a nightly check. It does the work and tells you when it needs you.”
   - button type=“button” “New Bot”
 - header aria-label=“Bots bar”
-  - h1 “Bots”
+  - if `{{phone}}`
+    - button aria-label=“Spaces and Settings” type=“button”
+      - svg
+  - h1
+    - button aria-label=“Bots, Spaces and Settings” type=“button”
+      - “Bots”
+      - if `{{wide}}`
+        - svg
   - if `{{android}}`
     - button aria-label=“Search” type=“button”
       - svg
@@ -129,6 +136,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “New errors, pull requests or a nightly check. It does the work and tells you when it needs you.”
 - “New Bot”
 - “Bots bar”
+- “Spaces and Settings”
+- “Bots, Spaces and Settings”
 - “Search”
 
 ### Script (default data and state-switched copy)
@@ -152,4 +161,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Running the suite for the fourth time”
 - “Weekly summary for Payments”
 - “Next one on Friday”
+- “M4 9h16M4 15.500h10”
+- “M4 7h16M4 12h16M4 17h16”
 - “No connection. This is from 2 minutes ago.”
+- “px 0”

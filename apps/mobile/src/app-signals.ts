@@ -167,7 +167,10 @@ function opensInApp({ actionIdentifier, userText }: NotificationResponse) {
  * Notification tap handling: captures OS-delivered responses (including cold launch), decrypts once foregrounded,
  * and passes to `onOpen` to open the pending item. `pending` is true while unhandled; `failed` indicates decryption failed.
  */
-export function usePushResponses(active: boolean, onOpen: (inbox: PushInbox) => void) {
+export function usePushResponses(
+  active: boolean,
+  onOpen: (inbox: PushInbox) => void | Promise<void>,
+) {
   const store = useAppSignals();
   const response = useStore(store, (state) => state.response);
   const failed = useStore(store, (state) => state.failed);
@@ -191,11 +194,8 @@ export function usePushResponses(active: boolean, onOpen: (inbox: PushInbox) => 
         ({ request, bot, ...decoded }) => {
           if (!stillCurrent()) return;
           store.setState({ failed: false });
-          if (bot) {
-            open({ ...decoded, bot });
-            return;
-          }
-          open(toQuickReply && request ? { ...decoded, reply: request } : decoded);
+          if (bot) return open({ ...decoded, bot });
+          return open(toQuickReply && request ? { ...decoded, reply: request } : decoded);
         },
         () => {
           if (stillCurrent()) store.setState({ failed: true });

@@ -5,6 +5,7 @@ import {
   AgentMark,
   ConnectorMark,
   EmptyArt,
+  GoogleMark,
   PersonMark,
   SpaceMark,
   StateMark,
@@ -83,8 +84,15 @@ export const primitiveMarkEntries: readonly GalleryEntry[] = [
     states: [{ label: "shape=mark", render: () => <EmptyArt shape="mark" size={330} /> }],
   },
   {
+    component: "GoogleMark",
+    states: [{ label: "size=17", render: () => <GoogleMark /> }],
+  },
+  {
     component: "PersonMark",
-    states: [{ label: "letter", render: () => <PersonMark name="Leen" /> }],
+    states: [
+      { label: "letter", render: () => <PersonMark name="Leen" /> },
+      { label: "size=80 raised=true", render: () => <PersonMark name="Leen" raised size={80} /> },
+    ],
   },
   {
     component: "SpaceMark",

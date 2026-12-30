@@ -4,6 +4,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 
+import { officialService } from "../../../account/service-choice.ts";
 import { useMobilePlatform } from "../../../platform/theme/themeState.ts";
 import { AccountPage, OpenPage, PlanPage } from "../../../settings/account-pages.tsx";
 import { AppearancePage } from "../../../settings/appearance-page.tsx";
@@ -16,12 +17,14 @@ import {
   SettingsWindowBody,
 } from "../../../settings/settings-frames.tsx";
 import { parentPage, type SettingsPage } from "../../../settings/settings-page.ts";
+import { useGroupedGround } from "../../../ui/index.ts";
 import { noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
 import { MODELS_VIEWS, ModelsPageDemo } from "./feature-bots-models.tsx";
 
 const ACCOUNT = { name: "Zoe Lin", email: "zoe@example.com" };
-const SERVICE = new URL("https://sigo.example.com");
+const SERVICE = officialService ?? new URL("https://api.sigo.sh");
+const OWN_SERVICE = new URL("https://sigo.example.com");
 const USAGE = { plan: "pro", usedSeconds: 1440, limitSeconds: 3600 } as const;
 
 /** Nothing is asked of a service: the pages show what they are given. */
@@ -31,6 +34,7 @@ offline.setDefaultOptions({ queries: { enabled: false } });
 const STATES = {
   open: "open",
   account: "account",
+  accountServer: "account",
   plan: "plan",
   plans: "plans",
   notifications: "notifications",
@@ -42,10 +46,12 @@ const STATES = {
 
 function SettingsDemo({
   start,
+  service,
   permission,
   wide,
 }: {
   readonly start: SettingsPage;
+  readonly service: URL;
   readonly permission: "allowed" | "denied";
   readonly wide?: "window" | "fold";
 }) {
@@ -54,19 +60,33 @@ function SettingsDemo({
   const android = useMobilePlatform() === "android";
   const device = android ? "phone" : "iPhone";
   const { height } = useWindowDimensions();
+  const ground = useGroupedGround();
   const back = () => setPage(parentPage(page) ?? "open");
 
   function render(shown: SettingsPage) {
     switch (shown) {
       case "open":
-        return <OpenPage account={ACCOUNT} onOpen={setPage} />;
+        return (
+          <OpenPage
+            service={service}
+            account={ACCOUNT}
+            usage={USAGE}
+            usageFailed={false}
+            permission={permission}
+            onOpen={setPage}
+            onSwitch={noop}
+            onSignOut={noop}
+          />
+        );
       case "account":
         return (
           <AccountPage
-            service={SERVICE}
+            service={service}
             account={ACCOUNT}
             usage={USAGE}
+            window={wide !== undefined}
             onOpen={setPage}
+            onSwitch={noop}
             onSignOut={noop}
             onDelete={() => Promise.resolve()}
           />
@@ -118,8 +138,8 @@ function SettingsDemo({
           </AndroidPage>
         </View>
       ) : (
-        <View className="overflow-hidden rounded-[38px] bg-surface-modal pb-[34px]">
-          <SettingsSheetBody {...frame} bodyHeight={height * 0.75}>
+        <View className="overflow-hidden rounded-[38px]" style={{ backgroundColor: ground }}>
+          <SettingsSheetBody {...frame} height={height * 0.8}>
             {render}
           </SettingsSheetBody>
         </View>
@@ -136,6 +156,7 @@ export const settingsFeatureEntries: readonly GalleryEntry[] = [
       render: () => (
         <SettingsDemo
           start={page}
+          service={state === "accountServer" ? OWN_SERVICE : SERVICE}
           permission={state === "notificationsOff" ? "denied" : "allowed"}
         />
       ),
@@ -150,6 +171,7 @@ export const settingsFeatureEntries: readonly GalleryEntry[] = [
           <SettingsDemo
             wide={wide}
             start={page}
+            service={state === "accountServer" ? OWN_SERVICE : SERVICE}
             permission={state === "notificationsOff" ? "denied" : "allowed"}
           />
         ),

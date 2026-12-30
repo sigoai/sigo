@@ -1,4 +1,4 @@
-// The pages of a Bot's conversations on the navigation stack (design rule T23): the list above the Main conversation,
+// The pages of a Bot's conversations on the navigation stack (design rule T24): the list above the Main conversation,
 // and each Side conversation above the list, or above whatever was there when a notification was pressed.
 import {
   allocateDetailKey,

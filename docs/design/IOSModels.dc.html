@@ -20,7 +20,7 @@ body{margin:0}
   <sc-if value="{{framed}}" hint-placeholder-val="{{ true }}"><div aria-hidden="true" style="position: absolute; inset: 0; z-index: 0"><dc-import name="PhoneTerminals" theme="{{theme}}" platform="ios" state="open" hint-size="390px,844px"></dc-import></div><div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div></sc-if>
   <section aria-label="Models" style="{{s.sheet}}">
   <sc-if value="{{framed}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="position: absolute; left: 50%; top: 6px; width: 36px; height: 5px; margin-left: -18px; border-radius: 999px; background: var(--fill-key-active)"></span>
-  <header style="display: flex; align-items: center; gap: 12px; padding: 18px 16px 10px">
+  <header style="display: flex; align-items: center; gap: 12px; padding: 16px 16px 12px">
     <button type="button" aria-label="Back to Settings" style="{{s.round}} color: var(--fg)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"></path></svg></button>
     <h2 style="flex: 1; margin: 0; font-size: 22px; line-height: 28px; font-weight: 700">Models</h2>
     <button type="button" aria-label="Close" style="{{s.round}} color: var(--fg-muted)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
@@ -101,8 +101,8 @@ class Component extends DCLogic {
       s: {
         root: bare ? '' : "position: relative; width: 390px; height: 844px; overflow: hidden; color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; font-size: 17px; line-height: 22px; -webkit-font-smoothing: antialiased;",
         // The sheet of IOSSettings
-        sheet: bare ? '' : 'position: absolute; left: 0; right: 0; bottom: 0; box-sizing: border-box; min-height: 458px; max-height: 782px; padding-bottom: 34px; overflow: hidden; border-radius: 38px 38px 0 0; background: var(--surface-modal);',
-        round: 'width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: var(--fill-strong);', radius: (ios ? 26 : 24) + 'px', card: ios ? 'var(--fill-faint)' : 'var(--surface-card)'
+        sheet: bare ? '' : 'position: absolute; left: 0; right: 0; bottom: 0; box-sizing: border-box; top: 58px; overflow: hidden; border-radius: 38px 38px 0 0; background: ' + (theme === 'light' ? 'var(--surface-grouped)' : 'var(--surface-modal)') + ';',
+        round: 'width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: var(--fill-chip);', radius: (ios ? 26 : 24) + 'px', card: ios ? 'var(--fill-chip)' : 'var(--surface-card)'
       },
       bars: [96, 132, 84].map((w) => ({ a: bar(w, 12, '--fill-strong'), b: bar(w + 48, 10, '--fill-regular') })),
       message: { empty: { title: 'Your Bots have nothing to think with yet', text: 'Use a plan you already pay for, or paste a key.', action: 'Add provider' },

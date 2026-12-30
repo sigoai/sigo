@@ -21,7 +21,7 @@ export interface MobileBotDetail {
   readonly task?: { readonly id: string } | undefined;
 }
 
-/** The list of a Bot's conversations with its owner, above its Main conversation (rule T23). */
+/** The list of a Bot's conversations with its owner, above its Main conversation (rule T24). */
 export interface MobileBotConversationsDetail {
   readonly kind: "bot-conversations";
   readonly key: string;

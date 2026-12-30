@@ -14,6 +14,7 @@ export function TitleSwitcher({
   title,
   accessibilityLabel = title,
   waits = false,
+  chevron = true,
   onPress,
   testID,
 }: {
@@ -21,6 +22,8 @@ export function TitleSwitcher({
   readonly accessibilityLabel?: string;
   /** Something that is not on the page needs the person. */
   readonly waits?: boolean;
+  /** The menu button beside it already says that there is more to choose. */
+  readonly chevron?: boolean;
   readonly onPress?: (() => void) | undefined;
   readonly testID: string;
 }) {
@@ -45,7 +48,9 @@ export function TitleSwitcher({
       >
         {title}
       </Text>
-      {onPress && <Icon accessible={false} name="chevron-down" size={16} color={colors.fg} />}
+      {onPress && chevron && (
+        <Icon accessible={false} name="chevron-down" size={16} color={colors.fg} />
+      )}
       {waits && (
         <View
           accessible={false}

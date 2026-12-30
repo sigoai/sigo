@@ -33,6 +33,7 @@ export interface NativeHeaderEnvironment {
     readonly statusDone: string;
     /** Tint of confirm (`done`) items. */
     readonly accent: string;
+    readonly statusAttention: string;
     readonly surfaceCanvas: string;
     readonly surfaceCard: string;
     readonly surfaceGrouped: string;
@@ -70,13 +71,30 @@ function iosBarItem(item: PageHeaderItem, env: NativeHeaderEnvironment): HeaderB
       icon: { type: "sfSymbol" as const, name: ICON_SF_SYMBOLS[item.icon] },
     }),
     ...(item.disabled === true && { disabled: true }),
-    ...(item.glass === false && { hidesSharedBackground: true }),
+    // A circle for each, and not one pill for neighbors.
+    ...(item.glass === false ? { hidesSharedBackground: true } : { sharesBackground: false }),
   };
   if (item.kind === "button") {
     return {
       ...shared,
       type: "button",
       onPress: item.onPress,
+      ...(item.image !== undefined && {
+        icon: { type: "templateSource" as const, templateSource: item.image },
+      }),
+      ...(item.waits === true && {
+        // An empty badge of the system is a ball of 18, so the dot is a letter on no ground.
+        // shortcut: VoiceOver stops at that letter after the button; an own badge view would be silent.
+        badge: {
+          value: "\u25cf",
+          style: {
+            color: env.colors.statusAttention,
+            backgroundColor: "transparent",
+            // oxlint-disable-next-line sigo/shell-visual-literal -- the size of the dot, not of a text
+            fontSize: 14,
+          },
+        },
+      }),
       // Confirm items carry the accent. iOS 26+ draws them as the native plain glass capsule (board IOSSettings),
       // since the system `done` style there is a filled prominent capsule; below 26 `done` is the bold label.
       ...(item.variant === "done" && {

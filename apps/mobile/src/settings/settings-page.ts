@@ -11,9 +11,8 @@ export type SettingsPage =
   | "keyboard"
   | "models";
 
-/** The four pages of the first page and of the window's list, in the order and words of Desktop. */
+/** The pages after Account, on the first page and in the list of the window, in the order and words of Desktop. */
 export const LISTED_PAGES = ["notifications", "appearance", "keyboard", "models"] as const;
-export type ListedPage = (typeof LISTED_PAGES)[number];
 
 export const PAGE_TITLE: Readonly<Record<SettingsPage, string>> = {
   open: "Settings",
@@ -27,17 +26,17 @@ export const PAGE_TITLE: Readonly<Record<SettingsPage, string>> = {
   models: "Models",
 };
 
-/** The page that Back leads to; none on the first page. */
-export function parentPage(page: SettingsPage): SettingsPage | undefined {
+/** The page that Back leads to; none on the first page. The window has no first page, so there the plan is in Account. */
+export function parentPage(page: SettingsPage, window = false): SettingsPage | undefined {
   if (page === "open") return undefined;
-  if (page === "plan" || page === "device") return "account";
+  if (page === "device" || (window && page === "plan")) return "account";
   return page === "plans" ? "plan" : "open";
 }
 
 /** From the first page to this one. */
-export function pagePath(page: SettingsPage): readonly SettingsPage[] {
-  const parent = parentPage(page);
-  return parent === undefined ? [page] : [...pagePath(parent), page];
+export function pagePath(page: SettingsPage, window = false): readonly SettingsPage[] {
+  const parent = parentPage(page, window);
+  return parent === undefined ? [page] : [...pagePath(parent, window), page];
 }
 
 /** Pages that bring their own scroll view, because something stays at their foot. */

@@ -16,8 +16,8 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- Settings, a sheet from the gear at the foot of the Space sheet (decision 0234). The pages, their words and their icons are those of Desktop Settings; what Desktop has only for a computer is not here. Computers are in the Space sheet and Connectors in the settings of a Bot, so neither is listed again.
-     On a wide screen it is the window of Desktop: the pages at the left, the open one beside them. On iPhone Duo the line between the two is the fold. How notifications look on the lock screen belongs to the phone's own settings -->
+<!-- Settings, a sheet from the person at the foot of the side menu (decision 0243). On the phone the first page is the person, the plan, the pages, and leaving: another account or signing out. The pages, their words and their icons are those of Desktop Settings (decision 0236); what Desktop has only for a computer is not here. Computers are in the side menu and Connectors in the settings of a Bot, so neither is listed again.
+     On a wide screen it is the window of Desktop: the pages at the left, the open one beside them. It has no first page, so the plan, another account and signing out are on its Account page. On iPhone Duo the line between the two is the fold. How notifications look on the lock screen belongs to the phone's own settings -->
 <div class="{{themeClass}}" style="{{s.root}}">
   <sc-if value="{{behind}}" hint-placeholder-val="{{ true }}"><div aria-hidden="true" style="position: absolute; inset: 0; z-index: 0"><dc-import name="PhoneTerminals" theme="{{theme}}" platform="ios" state="open" hint-size="390px,844px"></dc-import></div></sc-if>
   <sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div></sc-if>
@@ -25,7 +25,7 @@ body{margin:0}
     <sc-if value="{{wide}}" hint-placeholder-val="{{ false }}">
       <nav aria-label="Settings" style="{{s.nav}}">
         <h1 style="margin: 0; padding: 26px 8px 14px; {{s.title}}">Settings</h1>
-        <button type="button" aria-label="Account, zio-314" aria-current="{{accountOn}}" style="{{s.navPerson}}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="person" letter="Z" quiet="false" size="44" hint-size="44px,44px"></dc-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-size: {{s.body}}; line-height: 22px; font-weight: {{s.med}}">zio-314</span><span style="font-size: {{s.small}}; line-height: 20px; color: var(--fg-muted)">zio@example.com</span></span></button>
+        <button type="button" aria-label="Account, zio-314" aria-current="{{accountOn}}" style="{{s.navPerson}}"><span aria-hidden="true" style="{{s.letter48}}">Z</span><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-size: {{s.body}}; line-height: 22px; font-weight: {{s.med}}">zio-314</span><span style="font-size: {{s.small}}; line-height: 20px; color: var(--fg-muted)">zio@example.com</span></span></button>
         <sc-for list="{{pages}}" as="p" hint-placeholder-count="4"><button type="button" aria-current="{{p.on}}" style="{{p.style}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{p.icon}}"></path></svg>{{p.name}}</button></sc-for>
         <p style="margin: auto 0 0; padding: 0 12px 20px; font-size: 13px; line-height: 18px; color: var(--fg-muted)">Sigo 0.2.0</p>
       </nav>
@@ -33,15 +33,24 @@ body{margin:0}
     <div style="{{s.main}}">
     <sc-if value="{{ios}}" hint-placeholder-val="{{ true }}">
       <sc-if value="{{phone}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="position: absolute; left: 50%; top: 6px; width: 36px; height: 5px; margin-left: -18px; border-radius: 999px; background: var(--fill-key-active)"></span></sc-if>
-      <header style="{{s.head}}">
+      <header style="{{s.head}}"><sc-if value="{{first}}" hint-placeholder-val="{{ true }}"><span style="flex: 1"></span></sc-if>
         <sc-if value="{{back}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Back to {{back}}" style="{{s.round}} color: var(--fg)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"></path></svg></button></sc-if>
-        <h2 style="flex: 1; margin: 0; {{s.title}}">{{title}}</h2>
+        <sc-if value="{{titled}}" hint-placeholder-val="{{ false }}"><h2 style="flex: 1; min-width: 0; margin: 0; {{s.title}}">{{title}}</h2></sc-if>
         <button type="button" aria-label="Close" style="{{s.round}} color: var(--fg-muted)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
       </header>
     </sc-if>
     <sc-if value="{{android}}" hint-placeholder-val="{{ false }}">
       <!-- Android opens Settings as a page of its own, with the small top app bar -->
       <header style="height: 64px; display: flex; align-items: center; gap: 4px; padding: 0 4px"><button type="button" aria-label="Back" style="width: 48px; height: 48px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4M11 5l-7 7 7 7"></path></svg></button><h1 style="flex: 1; margin: 0; {{s.title}}">{{title}}</h1></header>
+    </sc-if>
+    <sc-if value="{{first}}" hint-placeholder-val="{{ true }}">
+      <!-- Who this is, then what they have today. One dot is two minutes of the hour. A self-hosted server has no plan, so it has no such card -->
+      <div style="{{s.me}}"><span aria-hidden="true" style="{{s.letter80}}">Z</span><h2 style="margin: 13px 0 0; font-size: 24px; line-height: 30px; font-weight: {{s.strong}}; letter-spacing: -.02em">zio-314</h2><p style="margin: 1px 0 0; font-size: {{s.small}}; line-height: 20px; color: var(--fg-muted)">zio@example.com</p></div>
+      <button type="button" aria-label="Plan, Pro. 24 min of 1 h of cloud time used today" style="{{s.plan}}">
+        <span style="display: flex; align-items: center; gap: 8px; font-size: {{s.body}}; line-height: 22px"><span style="flex: 1; font-weight: {{s.med}}">Pro</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="m9.5 6 6 6-6 6"></path></svg></span>
+        <span aria-hidden="true" style="display: flex; align-items: center; justify-content: space-between; height: 10px; margin: 11px 2px 10px 0"><sc-for list="{{dots}}" as="d" hint-placeholder-count="30"><span style="{{d}}"></span></sc-for></span>
+        <span style="display: flex; gap: 8px; font-size: {{s.small}}; line-height: 20px; color: var(--fg-muted)"><span style="flex: 1">Cloud computer today</span><span style="font-variant-numeric: tabular-nums">24 min of 1 h</span></span>
+      </button>
     </sc-if>
     <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
       <section aria-label="{{g.name}}">
@@ -62,7 +71,7 @@ body{margin:0}
         <sc-if value="{{g.models}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSModels" theme="{{theme}}" platform="{{platform}}" view="connected" bare="true" hint-size="100%,auto"></dc-import></sc-if>
         <sc-if value="{{g.card}}" hint-placeholder-val="{{ true }}"><div style="{{g.list}}">
           <sc-if value="{{g.message}}" hint-placeholder-val="{{ false }}">
-            <div style="display: flex; flex-direction: column; gap: 4px; padding: 18px 16px">
+            <div style="display: flex; flex-direction: column; gap: 4px; padding: 18px">
               <span style="font-size: {{s.body}}; line-height: 22px; font-weight: {{s.med}}">{{g.message}}</span>
               <span style="font-size: {{s.small}}; line-height: 20px; color: var(--fg-muted); text-wrap: pretty">{{g.detail}}</span>
               <button type="button" style="{{s.filled}}">{{g.action}}</button>
@@ -72,7 +81,7 @@ body{margin:0}
           <sc-if value="{{g.preview}}" hint-placeholder-val="{{ false }}"><div role="img" aria-label="Terminal preview" style="margin: 8px 8px 4px; padding: 12px 14px; overflow: hidden; border-radius: {{s.inner}}; background: var(--surface-terminal); box-shadow: 0 0 0 .5px var(--line); color: var(--fg-terminal); font: 13px/20px 'JetBrains Mono', monospace; white-space: pre"><div><span style="color: var(--status-done)">➜</span> sigo <span style="color: var(--fg-terminal-dim)">git:(</span>main<span style="color: var(--fg-terminal-dim)">)</span> pnpm check</div><div><span style="color: var(--status-done)">●</span> All checks passed</div><div><span style="color: var(--fg-terminal-dim)">❯</span> Type here, or answer an agent</div></div></sc-if>
           <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3">
             <sc-if value="{{r.person}}" hint-placeholder-val="{{ false }}">
-              <button type="button" aria-label="Account, zio-314" style="width: 100%; min-height: 74px; display: flex; align-items: center; gap: 14px; padding: 0 16px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="person" letter="Z" quiet="false" size="44" hint-size="44px,44px"></dc-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-size: {{s.body}}; line-height: 22px; font-weight: {{s.med}}">zio-314</span><span style="font-size: {{s.small}}; line-height: 20px; color: var(--fg-muted)">zio@example.com</span></span><sc-if value="{{r.more}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="m9 6 6 6-6 6"></path></svg></sc-if></button>
+              <div style="min-height: 80px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 16px 18px"><span aria-hidden="true" style="{{s.letter48}}">Z</span><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-size: {{s.body}}; line-height: 22px; font-weight: {{s.med}}">zio-314</span><span style="font-size: {{s.small}}; line-height: 20px; color: var(--fg-muted)">zio@example.com</span></span></div>
             </sc-if>
             <sc-if value="{{r.go}}" hint-placeholder-val="{{ true }}">
               <button type="button" style="{{r.outer}}"><sc-if value="{{r.icon}}" hint-placeholder-val="{{ true }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{r.icon}}"></path></svg></sc-if><span style="{{r.style}}"><span style="{{s.name}}">{{r.name}}<sc-if value="{{r.under}}" hint-placeholder-val="{{ false }}"><span style="display: block; font-size: {{s.under}}; line-height: 20px; color: var(--fg-muted)">{{r.under}}</span></sc-if></span><span style="flex: none; color: var(--fg-muted)">{{r.value}}</span><sc-if value="{{r.more}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="m9 6 6 6-6 6"></path></svg></sc-if><sc-if value="{{r.pick}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"></path></svg></sc-if><sc-if value="{{r.dots}}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></sc-if></span></button>
@@ -85,20 +94,29 @@ body{margin:0}
             </sc-if>
           </sc-for>
         </div></sc-if>
-        <sc-if value="{{g.foot}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 8px 32px 0; font-size: {{s.small}}; line-height: 20px; color: var(--fg-muted); text-wrap: pretty">{{g.foot}}</p></sc-if>
+        <sc-if value="{{g.foot}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 8px 34px 0; font-size: {{s.small}}; line-height: 20px; color: var(--fg-muted); text-wrap: pretty">{{g.foot}}</p></sc-if>
       </section>
     </sc-for>
     <sc-if value="{{version}}" hint-placeholder-val="{{ true }}"><p style="margin: 0; padding: 18px 20px 0; font-size: 13px; line-height: 18px; color: var(--fg-muted); text-align: center">Sigo 0.2.0</p></sc-if>
     </div>
   </section>
+  <sc-if value="{{leaving}}" hint-placeholder-val="{{ false }}">
+    <!-- The system's own alert. It says what is there afterwards, not what goes away -->
+    <div aria-hidden="true" style="position: absolute; inset: 0; z-index: 7; background: var(--fill-scrim)"></div>
+    <section role="alertdialog" aria-modal="true" aria-labelledby="leave-title" aria-describedby="leave-body" style="{{s.alert}}">
+      <h2 id="leave-title" style="margin: 0; font-size: 17px; line-height: 22px; font-weight: 600">Sign out of zio-314?</h2>
+      <p id="leave-body" style="margin: 6px 0 0; font-size: 15px; line-height: 20px; color: var(--fg-muted)">{{leaving}}</p>
+      <div style="display: flex; gap: 8px; margin-top: 20px"><button type="button" style="{{s.answer}}">Cancel</button><button type="button" style="{{s.answer}} color: var(--danger)">Sign out</button></div>
+    </section>
+  </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","account","plan","devices","notifications","notificationsOff","appearance","keyboard","models"],"default":"open"},"w":{"editor":null},"h":{"editor":null},"fold":{"editor":null},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","signOut","signOutLast","account","accountServer","plan","devices","notifications","notificationsOff","appearance","keyboard","models"],"default":"open"},"w":{"editor":null},"h":{"editor":null},"fold":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'ios', ios = platform === 'ios';
-    // open = the list of pages. account, notifications, appearance, keyboard, models = the page behind a row; plan and devices are pages inside Account. notificationsOff = the phone itself does not let Sigo notify, so the switches would do nothing
-    const state = this.props.state ?? 'open';
+    // open = the first page. signOut = the question, with another account on this phone that is in use afterwards; signOutLast = with none, so the sign-in page comes next. account, notifications, appearance, keyboard, models = the page behind a row; plan is behind the card of the first page (on a wide screen inside Account), devices inside Account. accountServer = signed in to a self-hosted server, whose row opens the choice of the server. notificationsOff = the phone itself does not let Sigo notify, so the switches would do nothing
+    const asked = this.props.state ?? 'open', state = asked.startsWith('signOut') ? 'open' : asked === 'accountServer' ? 'account' : asked;
     // w, h: the size of a wide screen, where the list and the page stand side by side. fold: iPhone Duo, where both halves are equal and the line between them is the fold
     const set = !!this.props.w, w = Number(this.props.w ?? 390), h = Number(this.props.h ?? 844), wide = w > 640, fold = String(this.props.fold ?? 'false') === 'true';
     const navW = fold ? 388 : 264, winW = fold ? 776 : 720, winH = Math.min(640, h - 48);
@@ -106,6 +124,7 @@ class Component extends DCLogic {
     // Material 3: Roboto with 500 where iOS has 600, corners of 24 instead of 26, targets of 48 instead of 44
     const radius = ios ? 26 : 24, med = ios ? 600 : 500, tap = ios ? 44 : 48, body = ios ? 17 : 16, small = ios ? 15 : 14;
     const icons = {
+      me: 'M12 12.5a4 4 0 1 0 0-8 4 4 0 1 0 0 8zM4.5 20.5c.9-3.8 3.7-5.5 7.5-5.5s6.6 1.7 7.5 5.5', swap: 'M7 4 3.5 7.5 7 11M3.5 7.5H17M17 13l3.5 3.5L17 20M20.5 16.5H7', out: 'M10 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20H10M15.5 8l4 4-4 4M19.5 12H10',
       bell: 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0',
       sun: 'M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41',
       keys: 'M10 8h.01M12 12h.01M14 8h.01M16 12h.01M18 8h.01M6 8h.01M7 16h10M8 12h.01M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z',
@@ -119,11 +138,12 @@ class Component extends DCLogic {
     const toggle = (name, on = true, o) => ({ toggle: true, name, on, ...o });
     const list = [['notifications', 'Notifications', icons.bell], ['appearance', 'Appearance', icons.sun], ['keyboard', 'Keyboard', icons.keys], ['models', 'Models', icons.bot]];
     const all = {
-      open: [{ name: 'Account', rows: [{ person: true, more: ios }] }, { name: 'Pages', gap: true, rows: list.map(([, name, icon]) => go(name, '', { icon })) }],
+      open: [{ name: 'Pages', gap: true, rows: [['account', 'Account', icons.me], ...list].map(([id, name, icon]) => go(name, { notifications: 'On', appearance: 'System' }[id] ?? '', { icon })) }, { name: 'Leave', gap: true, rows: [row('Switch account…', '', { icon: icons.swap }), row('Sign out', '', { icon: icons.out })] }],
       account: [
         { name: 'You', rows: [{ person: true }] },
-        { name: 'Account', gap: true, rows: [go('Plan', 'Pro'), go('Devices', '6')] },
-        { name: 'Leave', gap: true, rows: [row('Sign out', ''), row('Delete account…', '', { danger: true })] }
+        { name: 'Account', gap: true, rows: [...(wide ? [go('Plan', 'Pro')] : []), go('Devices', '6'), go('Confirm computer sign-in', ''), ...(asked === 'accountServer' ? [go('Server', 'sigo.example.com')] : [])] },
+        ...(wide ? [{ name: 'Leave', gap: true, rows: [row('Switch account…', ''), row('Sign out', '')] }] : []),
+        { name: 'Delete', gap: true, rows: [row('Delete account…', '', { danger: true })] }
       ],
       plan: [
         { name: 'Plan', rows: [{ go: true, name: 'Pro', under: '$96 a year, renews December 23, 2027' }, go('Compare plans', ''), row(ios ? 'Manage with Apple' : 'Manage with Google', '')] },
@@ -147,10 +167,13 @@ class Component extends DCLogic {
       ],
       models: [{ name: 'Models', models: true, rows: [] }]
     }[state];
+    // A gray ground with white cards. In the dark a card is lighter than the sheet, as on every raised surface
+    const ground = theme === 'light' ? 'var(--surface-grouped)' : 'var(--surface-modal)', card = ios ? 'var(--fill-chip)' : 'var(--surface-card)';
+    const letter = (size, font, back) => 'width: ' + size + 'px; height: ' + size + 'px; flex: none; display: grid; place-items: center; border-radius: 999px; font-size: ' + font + 'px; line-height: 1; font-weight: ' + med + '; background: ' + back + ';';
     const onGreen = ios ? 'var(--fill-switch-thumb)' : 'var(--fg-on-accent)', top = ios ? 8 : 8;
-    const groups = all.map((g, n) => ({ label: '', name: g.label, message: '', detail: '', action: '', foot: '', themes: false, preview: false, models: false, ...g, card: !g.themes && !g.models, list: 'margin: ' + (g.gap ? 22 : g.label ? 0 : 4) + 'px 16px 0; overflow: hidden; border-radius: ' + radius + 'px; background: ' + (ios ? 'var(--fill-faint)' : 'var(--surface-card)') + ';',
+    const groups = all.map((g, n) => ({ label: '', name: g.label, message: '', detail: '', action: '', foot: '', themes: false, preview: false, models: false, ...g, card: !g.themes && !g.models, list: 'margin: ' + (g.gap ? 14 : g.label ? 0 : 4) + 'px 16px 0; overflow: hidden; border-radius: ' + radius + 'px; background: ' + card + ';',
       rows: g.rows.map((r, i) => ({ person: false, go: false, toggle: false, slider: false, value: '', under: '', icon: '', keys: null, more: false, pick: false, dots: false, on: true, ...r, check: !ios && r.on !== false,
-        outer: 'width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 0 0 0 16px; border: 0; background: transparent; color: ' + (r.danger ? 'var(--danger)' : 'var(--fg)') + '; font: inherit; font-size: ' + body + 'px; line-height: 22px; text-align: left;',
+        outer: 'width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 0 0 0 18px; border: 0; background: transparent; color: ' + (r.danger ? 'var(--danger)' : 'var(--fg)') + '; font: inherit; font-size: ' + body + 'px; line-height: 22px; text-align: left;',
         style: 'flex: 1; min-width: 0; min-height: ' + (r.keys ? 78 : r.under ? 64 : 52) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 0;' + (i ? ' box-shadow: inset 0 .5px 0 var(--line-overlay-divider);' : ''),
         track: 'position: absolute; left: 0; right: 0; top: ' + top + 'px; height: ' + (ios ? 28 : 32) + 'px; box-sizing: border-box; border-radius: 999px; background: ' + (r.on === false ? 'var(--fill-key-active)' : 'var(--fill-switch-on)') + ';',
         thumb: 'position: absolute; display: grid; place-items: center; border-radius: 999px; color: var(--accent); background: ' + (ios || r.on !== false ? onGreen : 'var(--fg-muted)') + '; ' + (ios ? (r.on === false ? 'left' : 'right') + ': 2px; top: 10px; width: 38px; height: 24px;' : r.on === false ? 'left: 8px; top: 16px; width: 16px; height: 16px;' : 'right: 4px; top: 12px; width: 24px; height: 24px;') })) }));
@@ -158,22 +181,28 @@ class Component extends DCLogic {
     const face = (tone, cut) => ({ tone, page: 'position: absolute; top: 0; ' + (cut ? 'right' : 'left') + ': 0; width: 66px; height: 116px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 12px 9px;', rows: [['var(--status-attention)', '32px'], ['var(--fill-key-active)', '24px'], ['var(--fill-key-active)', '30px'], ['var(--fill-key-active)', '20px']].map(([dot, width]) => ({ dot, w: width })) });
     const L = ios ? 'si-light' : 'sa-light', D = ios ? 'si-dark' : 'sa-dark';
     const themes = [['System', [face(L), face(D, true)]], ['Light', [face(L)]], ['Dark', [face(D)]]].map(([name, faces], i) => ({ name, faces, on: String(!i), style: 'flex: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 0 10px; border: 0; border-radius: 20px; background: ' + (i ? 'transparent' : 'var(--fill-selected)') + '; color: ' + (i ? 'var(--fg-muted)' : 'var(--fg)') + '; font: inherit; font-size: ' + small + 'px; line-height: 20px; font-weight: ' + (i ? 400 : med) + ';' }));
-    const inside = state === 'plan' || state === 'devices', open = inside ? 'account' : state === 'notificationsOff' ? 'notifications' : state;
+    const inside = (wide && state === 'plan') || state === 'devices', first = !wide && state === 'open', open = inside || state === 'plan' ? 'account' : state === 'notificationsOff' ? 'notifications' : state;
     const chosen = (on) => 'background: ' + (on ? 'var(--fill-selected)' : 'transparent') + ';', item = 'width: 100%; flex: none; box-sizing: border-box; display: flex; align-items: center; border: 0; color: var(--fg); font: inherit; text-align: left; ';
     const phone = ios && !wide, title = 'font-size: 22px; line-height: 28px; font-weight: ' + (ios ? 700 : 400) + '; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
-    return { theme, platform, ios, android: !ios, wide, phone, behind: phone && !set, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), groups, themes,
+    return { first, titled: !first, leaving: { signOut: 'You go on as acme-zio.', signOutLast: 'Your agents keep running on your computers.' }[asked] ?? '',
+      dots: Array.from({ length: 30 }, (_, i) => { const size = (i < 12 ? 7 : 4) + 'px'; return 'width: ' + size + '; height: ' + size + '; border-radius: 999px; background: var(' + (i < 12 ? '--fg' : '--fill-key-active') + ');'; }),
+      theme, platform, ios, android: !ios, wide, phone, behind: phone && !set, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), groups, themes,
       title: { open: 'Settings', account: 'Account', plan: 'Plan', devices: 'Devices', appearance: 'Appearance', keyboard: 'Keyboard', models: 'Models' }[state] ?? 'Notifications', back: inside ? 'Account' : phone && state !== 'open' ? 'Settings' : '', version: state === 'open',
       accountOn: open === 'account' ? 'page' : 'false', pages: list.map(([id, name, icon]) => ({ name, icon, on: id === open ? 'page' : 'false', style: item + 'height: 44px; gap: 12px; padding: 0 12px; border-radius: 14px; font-size: 17px; line-height: 22px; ' + chosen(id === open) })),
       s: {
         root: 'position: relative; width: ' + w + 'px; height: ' + h + 'px; overflow: hidden; color: var(--fg); font-family: ' + font + '; -webkit-font-smoothing: antialiased;' + (ios ? '' : ' background: var(--surface-grouped);'),
-        // The sheet is as tall as what it holds, and never lower than the list of pages, so going into a page does not make it jump down
-        sheet: !ios ? 'position: absolute; inset: 0; padding-top: 40px; overflow: hidden;' : 'position: absolute; box-sizing: border-box; overflow: hidden; background: var(--surface-modal); ' + (wide
+        me: 'display: flex; flex-direction: column; align-items: center; margin-top: ' + (ios ? -42 : 0) + 'px; padding: 0 60px 22px; text-align: center;', strong: ios ? 700 : 500, letter80: letter(80, 34, card) + ' box-shadow: 0 0 0 .5px var(--line-glass), var(--elevation-overlay);', letter48: letter(48, 21, 'var(--fill-strong)'),
+        plan: 'width: calc(100% - 32px); margin: 0 16px; box-sizing: border-box; display: block; padding: 15px 16px 15px 18px; border: 0; border-radius: ' + radius + 'px; background: ' + card + '; color: var(--fg); font: inherit; text-align: left;',
+        alert: 'position: absolute; z-index: 8; left: 50%; top: 50%; width: 318px; transform: translate(-50%, -50%); box-sizing: border-box; padding: 22px; border-radius: ' + (ios ? 34 : 28) + 'px; background: var(--surface-modal); box-shadow: var(--elevation-overlay);',
+        answer: 'height: ' + tap + 'px; flex: 1; border: 0; border-radius: 999px; background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 15px; font-weight: 500;',
+        // The sheet reaches up to the bar of the page behind it, and stays as tall in every page, so nothing jumps
+        sheet: !ios ? 'position: absolute; inset: 0; padding-top: 40px; overflow: hidden;' : 'position: absolute; box-sizing: border-box; overflow: hidden; background: ' + ground + '; ' + (wide
           ? 'left: 50%; top: 50%; width: ' + winW + 'px; height: ' + winH + 'px; margin: -' + winH / 2 + 'px 0 0 -' + winW / 2 + 'px; display: flex; border-radius: 34px; box-shadow: var(--elevation-overlay);'
-          : 'left: 0; right: 0; bottom: 0; min-height: 458px; max-height: ' + (h - 62) + 'px; padding-bottom: 34px; border-radius: 38px 38px 0 0;'),
+          : 'left: 0; right: 0; bottom: 0; top: 58px; border-radius: 38px 38px 0 0;'),
         nav: 'width: ' + navW + 'px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; padding: 0 12px; box-shadow: inset -.5px 0 0 var(--line);', navPerson: item + 'min-height: 64px; gap: 12px; margin-bottom: 10px; padding: 0 10px; border-radius: 18px; ' + chosen(open === 'account'),
-        main: wide ? 'position: relative; flex: 1; min-width: 0; padding-bottom: 20px; overflow: hidden;' : '', head: 'display: flex; align-items: center; gap: 12px; padding: 18px 16px 10px ' + (inside || (phone && state !== 'open') ? 16 : 20) + 'px;',
-        title, round: 'width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: var(--fill-strong);', name: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
-        body: body + 'px', small: small + 'px', under: small + 'px', med, tap: tap + 'px', inner: radius - 8 + 'px', label: 'padding: ' + (ios ? 22 : 18) + 'px 20px 8px; font-size: ' + small + 'px; line-height: 20px; font-weight: ' + med + '; color: var(--fg-muted);',
+        main: wide ? 'position: relative; flex: 1; min-width: 0; padding-bottom: 20px; overflow: hidden;' : '', head: 'display: flex; align-items: center; gap: 12px; padding: ' + (phone ? 16 : 18) + 'px 16px ' + (phone ? 12 : 10) + 'px ' + (inside || phone ? 16 : 20) + 'px;',
+        title, round: 'width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: ' + card + ';', name: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
+        body: body + 'px', small: small + 'px', under: small + 'px', med, tap: tap + 'px', inner: radius - 8 + 'px', label: 'padding: ' + (ios ? 22 : 18) + 'px 34px 8px; font-size: ' + small + 'px; line-height: 20px; font-weight: ' + med + '; color: var(--fg-muted);',
         filled: 'height: ' + (ios ? 50 : 48) + 'px; margin-top: 12px; border: 0; border-radius: 999px; background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: ' + (ios ? 17 : 14) + 'px; line-height: 22px; font-weight: ' + med + ';',
         // Each system's own switch and slider: iOS wide and green with a round knob, Material 52 by 32 with a check and a bar for a knob
         switch: 'position: relative; width: ' + (ios ? 64 : 52) + 'px; height: ' + tap + 'px; flex: none; margin-right: -2px; padding: 0; border: 0; background: transparent;',

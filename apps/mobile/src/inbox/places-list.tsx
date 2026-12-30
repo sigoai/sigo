@@ -1,15 +1,25 @@
-// The sheet behind the name at the top left of Terminals (board IOSSpaces, decision 0234): where things are, and what
-// belongs to places: a new Space, another computer, Settings. A tap on a Space narrows the list to it.
-import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
+// Where things are (board IOSSpaces): what stands behind the first pages of the phone, and in the panel under the title
+// on a wide screen. A tap on a Space narrows Terminals to it. The person at its foot is the way to Settings.
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Rect } from "react-native-svg";
 
 import { useComputerRemoval } from "../account/use-computer-removal.ts";
+import { useElevations } from "../platform/theme/elevation.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import {
   ActionMenu,
   Button,
   Icon,
-  SheetScrollView,
+  PersonMark,
   sheetBodyListMaxHeight,
   SpaceMark,
   StateMark,
@@ -20,22 +30,22 @@ import type { SpaceListGroup, SpaceListRow } from "./space-list.ts";
 
 const SLOW_AFTER_MS = 10_000;
 const SHAPES = [120, 156, 96] as const;
-const FOOT = Platform.OS === "android" ? "min-h-[48px]" : "min-h-[46px]";
-/** The width of the round button beside them. */
-const ROUND =
-  Platform.OS === "android" ? "w-[48px] shrink-0 self-center" : "w-[46px] shrink-0 self-center";
-const ROW = `${FOOT} w-full flex-row items-center gap-[14px] px-[4px] py-[6px] active:opacity-60`;
+const ROW = `${Platform.OS === "android" ? "min-h-[48px]" : "min-h-[46px]"} w-full flex-row items-center gap-[13px] rounded-[16px] px-[14px] py-[6px] active:opacity-60`;
+/** The person at the foot, and the room that the list leaves for them. */
+const FOOT = 60;
+const FOOT_GAP = 16;
 
-export interface SpacesSheetProps {
+export interface PlacesListProps {
   readonly service: URL;
   readonly groups: readonly SpaceListGroup[];
   /** The list of computers was not read yet. */
   readonly loading: boolean;
   /** How old the list is while the phone itself has no connection. */
   readonly note: string | undefined;
-  /** The key of the Space that is in front; undefined shows them all. */
+  /** The key of the Space in front, or `all`. Undefined marks no row: the page in front is not narrowed to one. */
   readonly chosen: string | undefined;
   readonly creating: boolean;
+  readonly name: string;
   readonly onChoose: (key?: string, computerId?: string) => void;
   readonly onAccess: (computerId: string) => void;
   readonly onRetry: (computerId?: string) => void;
@@ -43,86 +53,133 @@ export interface SpacesSheetProps {
   readonly onNewSpace: (() => void) | undefined;
   readonly onAddComputer: () => void;
   readonly onSettings: () => void;
-  /** It hangs from the switcher, on a wide screen. */
+  readonly onAccounts: () => void;
+  /** It hangs from the title, on a wide screen. */
   readonly hanging?: boolean;
 }
 
-export function SpacesSheetBody(props: SpacesSheetProps) {
-  const { groups, chosen, note, loading } = props;
+export function PlacesList(props: PlacesListProps) {
+  const { hanging = false } = props;
   const { height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const bottom = Math.max(insets.bottom - 8, FOOT_GAP);
+  if (hanging)
+    return (
+      <View
+        accessibilityViewIsModal
+        accessibilityLabel="Spaces"
+        className="gap-[12px] p-[12px]"
+        testID="places"
+      >
+        <ScrollView style={{ maxHeight: sheetBodyListMaxHeight(height) }}>
+          <Rows {...props} />
+        </ScrollView>
+        <PersonFoot {...props} />
+      </View>
+    );
+  return (
+    <View accessibilityLabel="Spaces" className="flex-1 px-[12px]" testID="places">
+      <ScrollView
+        contentContainerStyle={{
+          paddingTop: insets.top + 3,
+          paddingBottom: bottom + FOOT + FOOT_GAP,
+        }}
+        showsVerticalScrollIndicator={false}
+      >
+        <Rows {...props} />
+      </ScrollView>
+      <View className="absolute inset-x-[12px]" style={{ bottom }}>
+        <PersonFoot {...props} />
+      </View>
+    </View>
+  );
+}
+
+function Rows(props: PlacesListProps) {
+  const { groups, chosen, note, loading } = props;
   const colors = useThemeColors();
   const waiting = loading || (groups.length > 0 && groups.every((group) => group.loading));
   const slow = useAfter(SLOW_AFTER_MS, String(waiting));
   const heads = groups.length > 1;
   return (
-    <View
-      accessibilityViewIsModal
-      accessibilityLabel="Choose a Space"
-      className={`px-[16px] ${props.hanging ? "pb-[16px] pt-[12px]" : "pb-[8px] pt-[20px]"}`}
-      testID="spaces-sheet"
-    >
-      <SheetScrollView style={{ maxHeight: sheetBodyListMaxHeight(height) }}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ selected: chosen === undefined }}
-          accessibilityLabel="All Spaces"
-          onPress={() => props.onChoose()}
-          className={ROW}
-          testID="spaces-sheet-all"
-        >
-          <AllMark color={colors.fgMuted} />
-          <Name>All Spaces</Name>
-          {chosen === undefined && <Tick />}
-        </Pressable>
-        {note !== undefined && <Said>{note}</Said>}
-        {waiting && slow && (
-          <>
-            <Said>Your computers have not answered yet. Sigo keeps trying.</Said>
-            <Button
-              variant="secondary"
-              size="large"
-              className="mx-[4px] mb-[4px] mt-[12px]"
-              onPress={() => props.onRetry()}
-            >
-              Try again
-            </Button>
-          </>
-        )}
-        {waiting && !slow && <Shapes />}
-        {!waiting &&
-          groups.map((group) => (
-            <Group
-              key={group.key}
-              {...props}
-              group={group}
-              head={heads || group.rows.length === 0 || group.note !== ""}
-            />
-          ))}
-      </SheetScrollView>
-      <View className="flex-row flex-wrap gap-[8px] pt-[14px]">
-        <FootButton
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ selected: chosen === "all" }}
+        accessibilityLabel="All Spaces"
+        onPress={() => props.onChoose()}
+        className={`${ROW} ${chosen === "all" ? "bg-fill-selected" : ""}`}
+        testID="places-all"
+      >
+        <AllMark color={colors.fg} />
+        <Name>All Spaces</Name>
+      </Pressable>
+      {note !== undefined && <Said>{note}</Said>}
+      {waiting && slow && (
+        <>
+          <Said>Your computers have not answered yet. Sigo keeps trying.</Said>
+          <Button
+            variant="secondary"
+            size="large"
+            className="mx-[14px] mb-[4px] mt-[12px]"
+            onPress={() => props.onRetry()}
+          >
+            Try again
+          </Button>
+        </>
+      )}
+      {waiting && !slow && <Shapes />}
+      {!waiting &&
+        groups.map((group) => (
+          <Group
+            key={group.key}
+            {...props}
+            group={group}
+            head={heads || group.rows.length === 0 || group.note !== ""}
+          />
+        ))}
+      <View className="pt-[14px]">
+        <AddRow
           label="New Space"
           busy={props.creating}
           onPress={props.onNewSpace}
-          testID="spaces-sheet-new"
+          testID="places-new"
         />
-        <FootButton
-          label="Computer"
-          accessibilityLabel="Add computer"
-          onPress={props.onAddComputer}
-          testID="spaces-sheet-computer"
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Settings"
-          onPress={props.onSettings}
-          className={`${FOOT} ${ROUND} items-center justify-center rounded-full bg-fill-regular active:opacity-60`}
-          testID="spaces-sheet-settings"
-        >
-          <Icon accessible={false} name="settings-outline" size={21} color={colors.fg} />
-        </Pressable>
+        <AddRow label="Add computer" onPress={props.onAddComputer} testID="places-computer" />
       </View>
-    </View>
+    </>
+  );
+}
+
+/** Holding it lists the accounts, as a shortcut to `Switch account…` in Settings. */
+function PersonFoot({
+  name,
+  hanging = false,
+  onSettings,
+  onAccounts,
+}: Pick<PlacesListProps, "name" | "hanging" | "onSettings" | "onAccounts">) {
+  const colors = useThemeColors();
+  const elevations = useElevations();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${name}, account and settings`}
+      accessibilityActions={[{ name: "accounts", label: "Switch account" }]}
+      onAccessibilityAction={({ nativeEvent }) =>
+        nativeEvent.actionName === "accounts" && onAccounts()
+      }
+      onPress={onSettings}
+      onLongPress={onAccounts}
+      className={`h-[60px] flex-row items-center gap-[12px] rounded-full pl-[10px] pr-[16px] active:opacity-60 ${hanging ? "bg-fill-regular" : "border-line-glass bg-surface-card"}`}
+      style={hanging ? undefined : [styles.foot, { boxShadow: elevations.overlay }]}
+      testID="places-person"
+    >
+      <PersonMark name={name} size={40} />
+      <Text numberOfLines={1} className="min-w-0 flex-1 text-title font-semibold text-fg">
+        {name}
+      </Text>
+      <Icon accessible={false} name="settings-outline" size={22} color={colors.fg} />
+    </Pressable>
   );
 }
 
@@ -134,12 +191,12 @@ function Group({
   onChoose,
   onAccess,
   onRetry,
-}: SpacesSheetProps & { readonly group: SpaceListGroup; readonly head: boolean }) {
+}: PlacesListProps & { readonly group: SpaceListGroup; readonly head: boolean }) {
   const { computer, access } = group;
   return (
-    <View accessibilityLabel={group.name} testID={`spaces-sheet-group-${group.key}`}>
+    <View accessibilityLabel={group.name} testID={`places-group-${group.key}`}>
       {head && (
-        <View className="flex-row items-center gap-[8px] px-[4px] pb-[2px] pt-[12px]">
+        <View className="flex-row items-center gap-[8px] px-[14px] pb-[4px] pt-[18px]">
           <Text
             accessibilityRole="header"
             numberOfLines={1}
@@ -152,7 +209,7 @@ function Group({
         </View>
       )}
       {group.lost && (
-        <View className="flex-row items-center gap-[12px] px-[4px] pb-[6px] pt-[4px]">
+        <View className="flex-row items-center gap-[12px] px-[14px] pb-[6px] pt-[4px]">
           <Text accessibilityLiveRegion="polite" className="flex-1 text-body text-fg-muted">
             This is what was here last. Sigo keeps trying.
           </Text>
@@ -167,7 +224,7 @@ function Group({
           accessibilityLabel={`${access}, ${computer.name}`}
           onPress={() => onAccess(computer.id)}
           className={ROW}
-          testID={`spaces-sheet-access-${computer.id}`}
+          testID={`places-access-${computer.id}`}
         >
           <RowIcon name="lock-closed-outline" />
           <Name>{`Open ${computer.name}`}</Name>
@@ -213,8 +270,8 @@ function SpaceRow({
       accessibilityState={{ selected: on }}
       accessibilityLabel={says.filter(Boolean).join(", ")}
       onPress={onPress}
-      className={`${ROW} ${kind === "worktree" ? "pl-[36px]" : ""}`}
-      testID={`spaces-sheet-row-${key}`}
+      className={`${ROW} ${kind === "worktree" ? "pl-[45px]" : ""} ${on ? "bg-fill-selected" : ""}`}
+      testID={`places-row-${key}`}
     >
       {kind === "space" ? (
         <SpaceMark index={index} quiet={off} size={22} />
@@ -229,7 +286,6 @@ function SpaceRow({
         <View className="h-[9px] w-[9px] rounded-full bg-status-attention" testID="space-needs" />
       )}
       {mark === "working" && <StateMark state="working" />}
-      {on && <Tick />}
     </Pressable>
   );
 }
@@ -246,7 +302,7 @@ function Remove({ service, group }: { readonly service: URL; readonly group: Spa
         title={computer.name}
         actions={[{ key: "remove", label: "Remove…", tone: "destructive" }]}
         onAction={removal.ask}
-        testID={`spaces-sheet-more-${computer.id}`}
+        testID={`places-more-${computer.id}`}
         accessibilityLabel={`More for ${computer.name}`}
       >
         <View className="h-[44px] w-[44px] items-center justify-center">
@@ -257,43 +313,30 @@ function Remove({ service, group }: { readonly service: URL; readonly group: Spa
   );
 }
 
-function FootButton({
+function AddRow({
   label,
-  accessibilityLabel = label,
   busy = false,
   onPress,
   testID,
 }: {
   readonly label: string;
-  readonly accessibilityLabel?: string;
   readonly busy?: boolean;
   readonly onPress: (() => void) | undefined;
   readonly testID: string;
 }) {
-  const colors = useThemeColors();
   const disabled = busy || !onPress;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
+      accessibilityLabel={label}
       accessibilityState={{ disabled, busy }}
       disabled={disabled}
       {...(onPress && { onPress })}
-      className={`${FOOT} grow flex-row items-center justify-center gap-[6px] rounded-full bg-fill-regular px-[14px] active:opacity-60`}
+      className={ROW}
       testID={testID}
     >
-      <Icon
-        accessible={false}
-        name="add"
-        size={18}
-        color={disabled ? colors.fgDisabled : colors.fg}
-      />
-      <Text
-        numberOfLines={1}
-        className={`shrink text-body font-medium ${disabled ? "text-fg-disabled" : "text-fg"}`}
-      >
-        {label}
-      </Text>
+      <RowIcon name="add" tone={disabled ? "fgMuted" : "fg"} />
+      <Name quiet={disabled}>{label}</Name>
     </Pressable>
   );
 }
@@ -319,8 +362,8 @@ function Said({ children }: { readonly children: string }) {
   return (
     <Text
       accessibilityLiveRegion="polite"
-      className="px-[4px] py-[6px] text-body text-fg-muted"
-      testID="spaces-sheet-note"
+      className="px-[14px] py-[6px] text-body text-fg-muted"
+      testID="places-note"
     >
       {children}
     </Text>
@@ -336,18 +379,19 @@ function Shapes() {
   ));
 }
 
-function RowIcon({ name }: { readonly name: IconName }) {
+function RowIcon({
+  name,
+  tone = "fgMuted",
+}: {
+  readonly name: IconName;
+  readonly tone?: "fg" | "fgMuted";
+}) {
   const colors = useThemeColors();
   return (
     <View className="w-[22px] items-center">
-      <Icon accessible={false} name={name} size={20} color={colors.fgMuted} />
+      <Icon accessible={false} name={name} size={20} color={colors[tone]} />
     </View>
   );
-}
-
-function Tick() {
-  const colors = useThemeColors();
-  return <Icon accessible={false} name="checkmark" size={20} color={colors.fg} />;
 }
 
 function AllMark({ color }: { readonly color: string }) {
@@ -371,3 +415,5 @@ function AllMark({ color }: { readonly color: string }) {
     </Svg>
   );
 }
+
+const styles = StyleSheet.create({ foot: { borderWidth: StyleSheet.hairlineWidth } });

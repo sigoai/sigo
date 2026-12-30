@@ -3,7 +3,7 @@
 # iPad · Split view (IPadSplit)
 
 - Source: [IPadSplit.dc.html](../IPadSplit.dc.html)
-- Source hash: `sha256:da463211c4f7f0e1`
+- Source hash: `sha256:ae6a85c33eb941c1`
 - Page title: iPad · Home and an agent
 - Group: iPad / Android
 - Preview size: 1180 × 820
@@ -67,7 +67,7 @@ State screenshots (run `pnpm design:render IPadSplit` into `docs/design/export/I
 
 - **PhoneTerminals** (theme={{theme}}, platform=ios, state={{listState}}, h={{h}}, top=24, open={{open}})
 - **IOSBotsList** (theme={{theme}}, platform=ios, state=populated, w={{listW}}, h={{h}}, top=24, open=Iris)
-- **IOSTasks** (theme={{theme}}, platform=ios, w={{listW}}, h={{h}}, top=24)
+- **IOSTasks** (theme={{theme}}, platform=ios, w={{listW}}, h={{h}}, top=24, open=none)
 - **IOSSearch** (theme={{theme}}, platform=ios, state=results, w={{listW}}, h={{h}}, top=32, keyboard=false)
 - **IOSChat** (theme={{theme}}, platform=ios, state={{chat}}, w={{pageW}}, h={{h}}, top=24, pane=beside, keys={{keys}})
 - **IOSTerminal** (theme={{theme}}, platform=ios, state={{terminal}}, w={{pageW}}, h={{h}}, top=24, pane={{pane}})

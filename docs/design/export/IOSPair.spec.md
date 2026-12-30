@@ -3,7 +3,7 @@
 # iOS · Scan to connect (IOSPair)
 
 - Source: [IOSPair.dc.html](../IOSPair.dc.html)
-- Source hash: `sha256:60c1173ae546933b`
+- Source hash: `sha256:d35c07e9af5a649f`
 - Page title: iOS · Scan the code
 - Group: iOS
 - Preview size: 390 × 844
@@ -117,7 +117,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “You sign in as zio@example.com first, the account it uses.”
 - “Sign in”
 - “Switch to zio@example.com?”
-- “MacBook Pro uses that account. This phone leaves zio@work.example and its computers.”
+- “MacBook Pro uses that account. zio@work.example stays signed in on this phone.”
 - “Switch account”
 - “Adding…”
 - “MacBook Pro did not answer”

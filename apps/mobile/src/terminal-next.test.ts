@@ -1,10 +1,11 @@
 import type { InboxEntry } from "@sigo/terminals/contract";
 import { expect, test, vi } from "vitest";
 
+import type { AccountBotEntry } from "./bots/bot-rows.ts";
 import type { ComputerInbox } from "./inbox/account-inbox-feed.ts";
-import { waitingBesides } from "./terminal-next.tsx";
+import { botsWaitingBesides, waitingBesides } from "./terminal-next.tsx";
 
-vi.mock("./ui/index.ts", () => ({ AgentMark: "AgentMark" }));
+vi.mock("./ui/index.ts", () => ({ AgentMark: "AgentMark", BotAvatar: "BotAvatar" }));
 
 function entry(id: string, part: Partial<InboxEntry> = {}): InboxEntry {
   const reference = { environmentId: "env", coreId: "core", terminalId: id };
@@ -58,4 +59,33 @@ test("leads to who else waits, and not to the answered, the muted, the put off o
       .sort();
   expect(ids("t1")).toEqual(["t2", "t6"]);
   expect(ids()).toEqual(["t1", "t2", "t6"]);
+});
+
+test("leads to a Bot that waits, and not to the open one, a calm one or one without its computer", () => {
+  const bot = (id: string, needsYouCount: number, online = true) =>
+    ({
+      environmentId: "env",
+      environmentName: "Mac",
+      online,
+      bot: {
+        id,
+        name: id,
+        runtime: "local",
+        status: "active",
+        needsYouCount,
+        inProgressCount: 0,
+        lastMessagePreview: "Merge it?",
+        responsibility: "",
+        createdAt: 1,
+        lastActivityAt: 1,
+      },
+    }) as unknown as AccountBotEntry;
+  const entries = [bot("iris", 3), bot("juno", 1), bot("calm", 0), bot("gone", 1, false)];
+  const names = (current?: string) =>
+    botsWaitingBesides(
+      entries,
+      current === undefined ? undefined : { environmentId: "env", botId: current },
+    ).map(({ entry }) => entry.bot.name);
+  expect(names()).toEqual(["iris", "juno"]);
+  expect(names("iris")).toEqual(["juno"]);
 });

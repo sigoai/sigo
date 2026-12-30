@@ -1,6 +1,6 @@
 // The Bots tab of the phone (IOSBotsList board, decision 0234): one line of text as its bar and the list under it.
 
-import type { PageHeaderButton } from "../page-header/page-header.ts";
+import { menuHeaderItem, type PageHeaderButton } from "../page-header/page-header.ts";
 import { PageScroll } from "../page-header/page-scroll.tsx";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
@@ -12,10 +12,13 @@ export type { SelectedBotRef } from "./bots-list.tsx";
 
 export function BotsListScreen({
   onSearch,
+  onMenu,
   ...list
 }: BotsListProps & {
   /** Android has Search in the bar; iOS has it beside the tabs. */
   readonly onSearch?: (() => void) | undefined;
+  /** Opens the side menu. A wide screen has none. */
+  readonly onMenu?: (() => void) | undefined;
 }) {
   const android = useMobilePlatform() === "android";
   const { scrolled, scrollProps } = usePageScrolled();
@@ -40,7 +43,6 @@ export function BotsListScreen({
             icon: "add",
             accessibilityLabel: "New Bot",
             testID: "bots-new-button",
-            glass: false,
             onPress: list.onNewBot,
           } as const,
         ]
@@ -50,7 +52,10 @@ export function BotsListScreen({
     <PageStack
       header={{
         title: android ? "Bots" : "",
-        leadingView: <TitleSwitcher title="Bots" testID="bots-title" />,
+        ...(onMenu && { left: [menuHeaderItem(onMenu, "bots-menu")] }),
+        leadingView: (
+          <TitleSwitcher title="Bots" chevron={false} onPress={onMenu} testID="bots-title" />
+        ),
         right,
         scrolled,
       }}

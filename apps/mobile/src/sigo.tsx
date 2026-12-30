@@ -1,10 +1,12 @@
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { focusManager, onlineManager, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useState } from "react";
-import { Linking, Modal, useWindowDimensions } from "react-native";
+import { Alert, Linking, Modal, useWindowDimensions } from "react-native";
 
 import { accountApi } from "./account/account-api.ts";
 import { PairScreen } from "./account/pair-screen.tsx";
+import { parkedOwner } from "./account/parked-accounts.ts";
+import { useSwitchAccount } from "./account/switch-account.ts";
 import { usePhonePairing } from "./account/use-phone-pairing.ts";
 import { useServiceChoice } from "./account/use-service-choice.ts";
 import {
@@ -76,6 +78,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     readonly viewer?: MobileJoinViewerSummary;
     readonly signOut: () => Promise<void>;
   }>();
+  const { switchTo } = useSwitchAccount();
   const push = usePushResponses(foreground.active, openPush);
   const { service, choose } = useServiceChoice();
   const task = useTaskPush(service, foreground.active, signedIn);
@@ -87,6 +90,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     { service, choose },
     (computer, switched) => {
       if (switched) {
+        task.openTask(undefined);
         setActiveWorkspace(undefined);
         join.reset();
         setViewerInfo(undefined);
@@ -171,8 +175,24 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     if (nextSignedIn) join.resumeAfterSignIn();
   }
 
-  function openPush(push: PushInbox) {
+  async function openPush(push: PushInbox) {
+    // Mentions reach the account in use only (decision 0243).
     if (task.open(push, service, choose)) return;
+    const computer = push.bot?.environmentId ?? push.environmentId;
+    // It can belong to an account that is not in use now (decision 0243).
+    const owner =
+      computer === undefined
+        ? undefined
+        : await parkedOwner(push.service, computer).catch(() => undefined);
+    if (owner) {
+      try {
+        await switchTo({ service: push.service, next: owner });
+        task.openTask(undefined);
+      } catch {
+        Alert.alert(`Could not switch to ${owner.name}`, "Choose the account in Settings.");
+        return;
+      }
+    }
     openMobilePush(push, {
       service,
       accountCache,
@@ -296,7 +316,11 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         terminalDetails={terminalDetails}
         botPages={botPages}
         onOpenBot={(botId, environmentId) => selectBotFromBot({ botId, environmentId })}
-        onNext={(waiting) => openTerminal(waiting.reference, waiting.title)}
+        onNext={(next) =>
+          "bot" in next
+            ? selectBotFromHome(next.bot)
+            : openTerminal(next.agent.reference, next.agent.title)
+        }
         onOpenBotTerminal={(reference, title) =>
           selectTerminalFromBot(terminalLink(service!, reference.environmentId, reference), title)
         }

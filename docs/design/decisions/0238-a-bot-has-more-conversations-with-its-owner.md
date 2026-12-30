@@ -100,5 +100,5 @@ P1 decides most of it. A subject keeps its own context and is answered while ano
 
 ## Corresponding check rules
 
-- Rules [T7 and T23](../rules/phone.md), [M22](../rules/main-window.md) and the table [Conversations of a Bot](../rules/words-and-marks.md#conversations-of-a-bot). The sample is in [sample data](../rules/sample-data.md#conversations-of-iris). `design:check` covers the boards, their tokens and the sample data.
+- Rules [T7 and T24](../rules/phone.md), [M22](../rules/main-window.md) and the table [Conversations of a Bot](../rules/words-and-marks.md#conversations-of-a-bot). The sample is in [sample data](../rules/sample-data.md#conversations-of-iris). `design:check` covers the boards, their tokens and the sample data.
 - The lint `sigo/no-unread-dot` (0009) refuses a colored dot that an unread condition controls. The code that draws this list has to use the `Done` state mark and let that one case through the lint, with its tests (SIGO-1479).

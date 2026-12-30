@@ -9,12 +9,14 @@ import {
   mobileServiceCloseRevision,
   ServiceReplacementInterrupted,
 } from "../security/access-scopes.ts";
+import { readStoredCookie } from "./account-client.ts";
 import type { OpenedComputer } from "./account-home.tsx";
 import {
   PairingContextChanged,
   PairingSessionSaveFailed,
   type ReadyPairing,
 } from "./add-device.ts";
+import { parkAccount } from "./parked-accounts.ts";
 import { loadServiceChoice } from "./service-choice.ts";
 import type { useServiceChoice } from "./use-service-choice.ts";
 
@@ -76,6 +78,10 @@ export function usePhonePairing(
         await ready.validate();
         try {
           if (ready.replacementBearer) {
+            // The scanned computer belongs to another account; the one in use stays signed in (decision 0243).
+            const cookie = ready.replaced && readStoredCookie(ready.service);
+            if (ready.replaced && cookie)
+              await parkAccount(ready.service, ready.replaced, cookie, ready.computer.id);
             const finish = commitMobileServiceReplacement(
               origin,
               ready.replacementBearer,

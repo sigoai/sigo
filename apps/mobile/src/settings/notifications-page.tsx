@@ -61,7 +61,12 @@ export function NotificationsPage({
         />
       </Group>
       {syncFailed && (
-        <Callout tone="destructive" alert className="mx-4 mt-3" testID="settings-push-sync-failed">
+        <Callout
+          tone="destructive"
+          alert
+          className="mx-[16px] mt-[12px]"
+          testID="settings-push-sync-failed"
+        >
           Could not sync notification settings to all computers. Check your network and toggle
           again.
         </Callout>

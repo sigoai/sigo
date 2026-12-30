@@ -9,7 +9,7 @@ import { useBotConversationMenu } from "./bot-conversation-changes.tsx";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 import type { BotHomeController } from "./use-bot-home.ts";
 
-/** The ways between the conversations of a Bot, each of which is a page of its own (rule T23). */
+/** The ways between the conversations of a Bot, each of which is a page of its own (rule T24). */
 export interface BotConversationRoutes {
   readonly openList: () => void;
   /** The first message was sent: `New conversation` is the conversation with this ID from now on. */

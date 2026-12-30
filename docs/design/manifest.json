@@ -2317,11 +2317,23 @@
     {
       "board": "WebEnvironments",
       "state": {
-        "state": "menu|approval|add|addServer|loading|slow|failed"
+        "state": "menu|approval|add|addServer|slow|failed"
       },
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "WebEnvironments",
+      "state": {
+        "state": "loading"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/computers/my-computers-pending.tsx#MyComputersPending"
+      },
+      "fixture": "manual:verify-web",
+      "status": "implemented"
     },
     {
       "board": "DeskAddPhone",
@@ -4462,27 +4474,27 @@
       "board": "IOSSpaces",
       "state": {
         "platform": "ios",
-        "state": "open|chosen|oneComputer|worktrees|offline|offlineMenu|remove|removeFailed|reconnecting|noConnection|noSpace|access|loading|waitingLong|long"
+        "state": "open|chosen|bots|oneComputer|worktrees|offline|offlineMenu|remove|removeFailed|reconnecting|noConnection|noSpace|access|loading|waitingLong|long"
       },
       "platform": "ios",
       "target": {
-        "component": "apps/mobile/src/inbox/spaces-sheet.tsx#SpacesSheetBody"
+        "component": "apps/mobile/src/inbox/places-list.tsx#PlacesList"
       },
       "status": "partial",
-      "fixture": "mobile-gallery:SpacesSheet"
+      "fixture": "mobile-gallery:PlacesList"
     },
     {
       "board": "IOSSpaces",
       "state": {
         "platform": "android",
-        "state": "open|chosen|oneComputer|worktrees|offline|offlineMenu|remove|removeFailed|reconnecting|noConnection|noSpace|access|loading|waitingLong|long"
+        "state": "open|chosen|bots|oneComputer|worktrees|offline|offlineMenu|remove|removeFailed|reconnecting|noConnection|noSpace|access|loading|waitingLong|long"
       },
       "platform": "android",
       "target": {
-        "component": "apps/mobile/src/inbox/spaces-sheet.tsx#SpacesSheetBody"
+        "component": "apps/mobile/src/inbox/places-list.tsx#PlacesList"
       },
       "status": "partial",
-      "fixture": "mobile-gallery:SpacesSheet"
+      "fixture": "mobile-gallery:PlacesList"
     },
     {
       "board": "IOSSearch",
@@ -4569,7 +4581,7 @@
       "board": "IOSSettings",
       "state": {
         "platform": "ios",
-        "state": "open|account|plan|notifications|notificationsOff|appearance|keyboard|models"
+        "state": "open|account|plan|notifications|notificationsOff|appearance|keyboard|models|signOut|signOutLast|accountServer"
       },
       "platform": "ios",
       "target": {
@@ -4592,8 +4604,8 @@
             "platform": "ios",
             "state": "account"
           },
-          "what": "No `Devices` row. Its place has `Confirm computer sign-in`, and `Server` when the account is not on Sigo's own service",
-          "reason": "The phone cannot read the trusted devices of a computer; the other two are functions that the app already had and the board does not draw"
+          "what": "No `Devices` row",
+          "reason": "The phone cannot read the trusted devices of a computer"
         },
         {
           "state": {
@@ -4634,6 +4646,14 @@
           },
           "what": "A plan that works has no chevron",
           "reason": "There is nothing to open behind it: its agent keeps the plan"
+        },
+        {
+          "state": {
+            "platform": "ios",
+            "state": "accountServer"
+          },
+          "what": "`Server` is a line to read, without a chevron",
+          "reason": "There is nothing to open: another server is chosen on the sign-in page"
         }
       ]
     },
@@ -4651,7 +4671,7 @@
       "board": "IOSSettings",
       "state": {
         "platform": "android",
-        "state": "open|account|plan|notifications|notificationsOff|appearance|keyboard|models"
+        "state": "open|account|plan|notifications|notificationsOff|appearance|keyboard|models|signOut|signOutLast|accountServer"
       },
       "platform": "android",
       "target": {
@@ -4674,8 +4694,8 @@
             "platform": "android",
             "state": "account"
           },
-          "what": "No `Devices` row. Its place has `Confirm computer sign-in`, and `Server` when the account is not on Sigo's own service",
-          "reason": "The phone cannot read the trusted devices of a computer; the other two are functions that the app already had and the board does not draw"
+          "what": "No `Devices` row",
+          "reason": "The phone cannot read the trusted devices of a computer"
         },
         {
           "state": {
@@ -4716,6 +4736,14 @@
           },
           "what": "A plan that works has no chevron",
           "reason": "There is nothing to open behind it: its agent keeps the plan"
+        },
+        {
+          "state": {
+            "platform": "android",
+            "state": "accountServer"
+          },
+          "what": "`Server` is a line to read, without a chevron",
+          "reason": "There is nothing to open: another server is chosen on the sign-in page"
         }
       ]
     },
@@ -4763,7 +4791,7 @@
     {
       "board": "IOSStateEmpty",
       "state": {
-        "state": "welcome"
+        "state": "welcome|signingIn|failed|offline|back|remembered|server|unreachable"
       },
       "platform": "ios",
       "target": {
@@ -4776,20 +4804,22 @@
           "state": {
             "state": "welcome"
           },
-          "what": "On a self-hosted server, one line pointing to Add phone replaces the sign-in buttons",
-          "reason": "The browser callback does not name the Service that issued the session, so browser sign-in is limited to the official Service. The board draws the official Service only.",
-          "ticket": "SIGO-1262"
+          "what": "The sentence is 28/34 and not 30/36",
+          "reason": "The text sizes of the app have no 30"
         }
       ]
     },
     {
-      "board": "IOSStateEmpty",
+      "board": "IOSAccounts",
       "state": {
-        "state": "signingIn|failed|offline"
+        "state": "open|one|add|adding|addFailed|long"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/account/accounts-sheet.tsx#AccountsSheet"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSStateNoMachine",

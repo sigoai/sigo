@@ -58,7 +58,7 @@ export function AppearancePage() {
           <Text className="text-title tabular-nums text-fg-muted" testID="settings-terminal-size">
             {size}
           </Text>
-          <View className="pl-2">
+          <View className="pl-[8px]">
             <Slider
               value={size}
               min={Math.min(MIN_SIZE, size)}
@@ -80,7 +80,11 @@ function Themes() {
   const android = useMobilePlatform() === "android";
   const strong = android ? "font-medium" : "font-semibold";
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel="Theme" className="flex-row gap-1 px-4">
+    <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel="Theme"
+      className="flex-row gap-[4px] px-[16px]"
+    >
       {THEMES.map(({ value, name, faces }) => {
         const on = value === chosen;
         return (
@@ -91,7 +95,7 @@ function Themes() {
             accessibilityLabel={name}
             onPress={() => appearancePreferenceStore.setState(value)}
             testID={`settings-theme-${value}`}
-            className={`flex-1 items-center gap-2 rounded-[20px] pb-2.5 pt-3 ${on ? "bg-fill-selected" : ""}`}
+            className={`flex-1 items-center gap-[8px] rounded-[20px] pb-[10px] pt-[12px] ${on ? "bg-fill-selected" : ""}`}
           >
             <View
               className="h-[116px] w-[66px] flex-row overflow-hidden rounded-[14px] border-line"
@@ -129,16 +133,16 @@ function Face({
   return (
     <View className="flex-1 overflow-hidden" style={{ backgroundColor: colors.surfaceCanvas }}>
       <View
-        className={`absolute top-0 h-[116px] w-[66px] gap-2 px-[9px] py-3 ${fromRight ? "right-0" : "left-0"}`}
+        className={`absolute top-0 h-[116px] w-[66px] gap-[8px] px-[9px] py-[12px] ${fromRight ? "right-0" : "left-0"}`}
       >
         <View
-          className="mb-[5px] h-1 w-[26px] rounded-full"
+          className="mb-[5px] h-[4px] w-[26px] rounded-full"
           style={{ backgroundColor: colors.fg }}
         />
         {FACE_ROWS.map((width, index) => (
-          <View key={width} className="flex-row items-center gap-1">
+          <View key={width} className="flex-row items-center gap-[4px]">
             <View
-              className="size-2 rounded-full"
+              className="size-[8px] rounded-full"
               style={{
                 backgroundColor: index === 0 ? colors.statusAttention : colors.fillKeyActive,
               }}
@@ -150,7 +154,7 @@ function Face({
           </View>
         ))}
         <View
-          className="absolute bottom-[7px] left-[9px] h-[13px] w-12 rounded-full"
+          className="absolute bottom-[7px] left-[9px] h-[13px] w-[48px] rounded-full"
           style={{ backgroundColor: colors.fillStrong }}
         />
       </View>
@@ -180,7 +184,7 @@ function TerminalPreview({ size }: { readonly size: number }) {
       accessible
       accessibilityRole="image"
       accessibilityLabel="Terminal preview"
-      className={`mx-2 mb-1 mt-2 h-[100px] justify-center overflow-hidden border-line px-3.5 ${android ? "rounded-[16px]" : "rounded-[18px]"}`}
+      className={`mx-[8px] mb-[4px] mt-[8px] h-[100px] justify-center overflow-hidden border-line px-[14px] ${android ? "rounded-[16px]" : "rounded-[18px]"}`}
       style={[styles.hair, { backgroundColor: background }]}
     >
       <Text {...LINE_OF_TERMINAL} style={text}>

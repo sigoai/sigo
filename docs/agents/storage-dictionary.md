@@ -721,6 +721,8 @@ All stored via `expo-secure-store`:
 SQLite keys under `sigo.access-fence.<kind>.<scope>` record the closed Service or Environment as JSON while access remains blocked. Startup retries scoped erasure for recorded fences. Verified authorization removes the applicable fence after erasure. Mobile Add phone can stage a Service fence with a SHA-256 receipt for the candidate bearer before the secure cookie is written. Startup applies and finishes the replacement only when the secure cookie matches the receipt. An explicit Service closure replaces the receipt with a regular closed-scope marker.
 
 - `<prefix>_cookie`, `<prefix>_session_data` → expoClient account session cookies & cache (credential; prefixed per service origin; cleared on sign-out).
+- `sigo.parked-accounts.v1` → JSON array of the accounts that stay signed in on this phone while another one is in use (`account/parked-accounts.ts`, design decision 0243): `{"service": <origin>, "id", "name", "email", "environments": [<ids of the computers whose device key is this account's>]}`. Not a credential. An entry is written before the account in use is replaced, and removed when its account is in use again or signs out. Zod-validated on read; a malformed record reads as no accounts.
+- `<prefix>_parked_<account id>` → the session cookies of one such account (credential, same format as `<prefix>_cookie`; the prefix always carries the Service origin). Copied from and to `<prefix>_cookie` when accounts are switched, and removed with the entry above.
 - `<prefix>_issuer` → origin of the Service that issued the session in `<prefix>_cookie` (not a credential; written after each cookie write by `issuerBoundStorage` in `account/service-storage.ts`; kept on sign-out). When it differs from the target Service, the cookie reads as signed out and is not sent. Migration (SIGO-1262): a cookie saved before this key existed stays valid, and the next asynchronous session read records the origin its prefix names.
 
 ## Mobile App Group File
@@ -734,7 +736,7 @@ Native module `SigoDeviceKey` (`apps/mobile/modules/device-key`), alias `sigo.de
 - **iOS**: `kSecClassKey` in Secure Enclave (`WhenUnlockedThisDeviceOnly` + `privateKeyUsage`); private key is non-exportable. Simulators fall back to software Keychain (`simulatorKeychain`); physical devices fail closed if Secure Enclave is unavailable.
 - **Android**: `AndroidKeyStore` (`PURPOSE_SIGN`, `secp256r1`, `SHA-256`), preferring StrongBox with TEE fallback.
 - SecureStore `sigo.device-scopes.v1` (`AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`) → JSON `string[]` of every scope with a key (`environment/device-key.ts`), because an alias is a hash. A scope is added before its key is created and removed after the key is deleted; a key older than this record joins it on its next use.
-- Explicit sign-out revokes the phone on each reachable Computer and deletes every key of that Service origin in this record (`environment/sign-out-trust.ts`, `deleteKey`), also when the session has expired or the Computer left the Account. A session expiry alone keeps the keys.
+- Explicit sign-out revokes the phone on each reachable Computer and deletes every key of that Service origin in this record, except the keys of computers that belong to another account that stays signed in (`environment/sign-out-trust.ts`, `deleteKey`), also when the session has expired or the Computer left the Account. A session expiry alone keeps the keys.
 - Removed on OS uninstall (iOS Keychain entries may persist across reinstalls and are reused by alias).
 
 ## Out of Scope

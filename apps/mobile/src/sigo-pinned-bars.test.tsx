@@ -138,6 +138,8 @@ vi.mock("./split/use-split-layout.ts", () => ({
   useSplitLayout: () => mocks.splitLayout,
 }));
 
+vi.mock("./account/parked-accounts.ts", () => ({ parkedOwner: async () => undefined }));
+vi.mock("./account/switch-account.ts", () => ({ useSwitchAccount: () => ({}) }));
 vi.mock("./account/use-service-choice.ts", () => ({
   useServiceChoice: () => ({
     service: SERVICE,

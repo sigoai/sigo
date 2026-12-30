@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, isRedirect } from "@tanstack/react-router";
 
 import {
   accountEnvironmentsQuery,
@@ -34,14 +34,18 @@ export const Route = createFileRoute("/_shell/")({
     workspaces: search.workspaces,
     explainers: search.explainers,
   }),
-  loader: async ({ context: { queryClient, desktopHost }, deps, location }) => {
+  loader: ({ context: { queryClient, desktopHost }, deps, location, navigate, preload }) => {
     // A tab of Desktop loads what it shows itself: a Bot on this computer never waits for the Service.
     if (desktopHost) return;
     const service = selectedService(deps);
     if (!service || deps.workspaces || deps.explainers) return;
-    await withAccountSession({ queryClient, service, location }, () =>
+    // Not awaited: the shell and the page show at once, and only the rows wait for the list.
+    void withAccountSession({ queryClient, service, location }, () =>
       queryClient.ensureQueryData(accountEnvironmentsQuery(service)),
-    );
+    ).catch((error: unknown) => {
+      // Any other failure is in the query, and the page shows it.
+      if (isRedirect(error) && !preload) void navigate(error.options);
+    });
   },
   errorComponent: AccountLoadError,
   component: ComputersHome,

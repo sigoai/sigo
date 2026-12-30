@@ -18,6 +18,7 @@ import {
 import { Platform } from "react-native";
 import { z } from "zod";
 
+import { parkedOwner } from "./account/parked-accounts.ts";
 import { markInboxEntry, replyInboxRequest } from "./environment-api.ts";
 import { mobileDeviceLabel } from "./environment/device-label.ts";
 import { relayConnectionFor } from "./environment/relay.ts";
@@ -98,6 +99,9 @@ function queueMark(envelope: unknown, action: "read" | "snooze") {
 async function sendMark(envelope: unknown, action: "read" | "snooze") {
   const { computer, content } = await decryptPush(envelope);
   if (!content.request) return;
+  // Its mark waits until that account is in use again.
+  if (await parkedOwner(computer.service, computer.environmentId))
+    throw new Error("The account of this computer is not in use.");
   await markInboxEntry(
     relayConnectionFor(computer.service, computer.environmentId),
     requestIdentity(content.request),
@@ -164,6 +168,22 @@ const NO_SUCH_OPTION =
 const STALE = "Not sent: this request is stale. Tap to see who handled it.";
 const UNCONFIRMED = "Could not confirm delivery. Tap to check this request.";
 
+/** The phone reaches only the computers of the account in use (decision 0243). Says so, and is true, for another one. */
+async function belongsToOther(
+  envelope: unknown,
+  { computer, content }: Awaited<ReturnType<typeof decryptPush>>,
+): Promise<boolean> {
+  const owner = await parkedOwner(computer.service, computer.environmentId).catch(() => undefined);
+  if (!owner) return false;
+  await notifyOutcome(
+    envelope,
+    content.title,
+    `Not sent: this is for ${owner.name}. Tap to switch and answer.`,
+    content.collapse,
+  );
+  return true;
+}
+
 async function reply(envelope: unknown, input: Parameters<typeof replyInboxRequest>[2]) {
   let decrypted;
   try {
@@ -173,6 +193,7 @@ async function reply(envelope: unknown, input: Parameters<typeof replyInboxReque
     await notifyOutcome(envelope, PUSH_PLACEHOLDER.title, UNCONFIRMED, null);
     return;
   }
+  if (await belongsToOther(envelope, decrypted)) return;
   const { computer, content } = decrypted;
   const request: InboxRequest | null = content.state === "blocked" ? content.request : null;
   if (!request) {
@@ -202,6 +223,7 @@ async function replyBotQuestion(envelope: unknown, identifier: string, userText?
     await notifyOutcome(envelope, PUSH_PLACEHOLDER.title, UNCONFIRMED, null);
     return;
   }
+  if (await belongsToOther(envelope, decrypted)) return;
   const { computer, content } = decrypted;
   const intent = botPushActionIntent(identifier, content, userText);
   const bot = content.bot;

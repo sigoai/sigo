@@ -1,5 +1,6 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
+import { Suspense } from "react";
 
 import { accountSessionQuery } from "../account/account-session.ts";
 import { MissingService } from "../account/account-states.tsx";
@@ -12,6 +13,7 @@ import { ExplainersView } from "../explainers/explainers-view.tsx";
 import { linkedWorkspaceResource } from "../workspaces/workspaces-links.ts";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { MyComputersPage } from "./my-computers-page.tsx";
+import { MyComputersPending } from "./my-computers-pending.tsx";
 
 // Page for the `/` route: My computers, Workspaces or Explainers inside the Web shell (Desktop renders DesktopHostSurface with zero Web chrome).
 
@@ -60,7 +62,9 @@ function SignedInHome({ service }: { service: URL }) {
   }
   return (
     <div className="workbench-cover overflow-y-auto">
-      <MyComputersPage service={service} name={session.user.name} />
+      <Suspense fallback={<MyComputersPending />}>
+        <MyComputersPage service={service} name={session.user.name} />
+      </Suspense>
     </div>
   );
 }

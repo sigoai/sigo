@@ -20,7 +20,7 @@ body{margin:0}
   <sc-if value="{{list}}" hint-placeholder-val="{{ true }}"><section aria-label="{{listName}}" style="position: absolute; left: 0; top: 0; bottom: 0; width: {{listW}}px">
     <sc-if value="{{terminals}}" hint-placeholder-val="{{ true }}"><dc-import name="PhoneTerminals" theme="{{theme}}" platform="ios" state="{{listState}}" h="{{h}}" top="24" open="{{open}}" hint-size="100%,100%"></dc-import></sc-if>
     <sc-if value="{{bots}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSBotsList" theme="{{theme}}" platform="ios" state="populated" w="{{listW}}" h="{{h}}" top="24" open="Iris" hint-size="100%,100%"></dc-import></sc-if>
-    <sc-if value="{{tasks}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSTasks" theme="{{theme}}" platform="ios" w="{{listW}}" h="{{h}}" top="24" hint-size="100%,100%"></dc-import></sc-if>
+    <sc-if value="{{tasks}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSTasks" theme="{{theme}}" platform="ios" w="{{listW}}" h="{{h}}" top="24" open="none" hint-size="100%,100%"></dc-import></sc-if>
     <!-- Search takes the place of the list; what is open stays beside it -->
     <sc-if value="{{search}}" hint-placeholder-val="{{ false }}"><dc-import name="IOSSearch" theme="{{theme}}" platform="ios" state="results" w="{{listW}}" h="{{h}}" top="32" keyboard="false" hint-size="100%,100%"></dc-import></sc-if>
     <span aria-hidden="true" style="position: absolute; z-index: 4; right: 0; top: 0; bottom: 0; width: .5px; background: var(--line)"></span>
@@ -38,7 +38,7 @@ body{margin:0}
         <p style="margin: 4px 0 0; font-size: 15px; line-height: 20px; color: var(--fg-muted)">Open a terminal to see how it goes.</p>
       </div></sc-if>
   </section>
-  <sc-if value="{{spaces}}" hint-placeholder-val="{{ false }}"><!-- The sheet of the phone hangs from the switcher here, and what is open stays in sight -->
+  <sc-if value="{{spaces}}" hint-placeholder-val="{{ false }}"><!-- The side menu of the phone hangs from the title here, as a panel (decision 0243), and what is open stays in sight -->
     <div style="position: absolute; z-index: 6; left: 12px; top: 74px; width: 352px"><dc-import name="IOSSpaces" theme="{{theme}}" platform="ios" state="open" popover="true" hint-size="100%,100%"></dc-import></div></sc-if>
   <sc-if value="{{compose}}" hint-placeholder-val="{{ false }}"><!-- The sheet of the phone in the middle of the window, above the keyboard on the screen -->
     <div style="position: absolute; inset: 0; z-index: 6"><dc-import name="IOSCompose" theme="{{theme}}" platform="ios" state="written" w="{{w}}" h="{{h}}" hint-size="100%,100%"></dc-import></div></sc-if>
@@ -52,7 +52,7 @@ class Component extends DCLogic {
     const theme = this.props.theme ?? 'dark';
     // agent = the first that needs you is open beside the list. keyboard = the same with a keyboard attached, so the options show their numbers (rule T11). terminal, changes = the other pages of an agent
     // whole = the list is hidden and the page has the whole width. bots, tasks = the other tabs; tasks is a placeholder, and what is open stays beside it. calm = nothing waits. offline = the open agent's computer cannot be reached
-    // spaces, compose, search = what the switcher, the plus and the round button open
+    // spaces, compose, search = what the title, the plus and the round button open
     // settings = Settings on Appearance; settingsAccount, settingsModels = its other pages; settingsPlan = a page inside Account, so it has Back
     const state = this.props.state ?? 'agent', is = (...names) => names.includes(state);
     // w, h: IPadPortrait is the same page upright

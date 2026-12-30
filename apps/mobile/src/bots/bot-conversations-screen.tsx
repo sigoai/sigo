@@ -1,4 +1,4 @@
-// The conversations of the owner with a Bot (IOSBotChat board, states `conversations*`, decision 0238, rule T23): a page
+// The conversations of the owner with a Bot (IOSBotChat board, states `conversations*`, decision 0238, rule T24): a page
 // between the Main conversation and each of the others. The Main conversation is on top, the others follow by their
 // last message, and the archived ones are folded into one line at the end.
 import {
