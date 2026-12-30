@@ -157,3 +157,5 @@ export { PROJECTS_SYNC_CONTRACT } from "./project-sync-contract.ts";
 export * from "./contract/recovery.ts";
 
 export * from "./contract/lark-changes.ts";
+export * from "./contract/lark-access.ts";
+export type { LarkReview, LarkSettings } from "./contract/lark-api.ts";

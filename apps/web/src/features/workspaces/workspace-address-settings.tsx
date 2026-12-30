@@ -1,4 +1,5 @@
 import { workspaceAddressSchema } from "@sigo/workspaces/contract";
+import { createWorkspacesApi, workspaceErrorCode } from "@sigo/workspaces/headless";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -26,21 +27,8 @@ export function WorkspaceAddressSettings({ transport, id, address, refresh }: Pr
   const [draft, setDraft] = useState<string>();
   const save = useMutation({
     retry: false,
-    mutationFn: async (value: string) => {
-      const url = new URL(
-        "/v1/workspaces/" + encodeURIComponent(id) + "/lark/address",
-        transport.origin,
-      );
-      const response = await transport.fetch(
-        new Request(url, {
-          method: "PUT",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ address: value }),
-        }),
-      );
-      if (response.status === 409) throw new Error("taken");
-      if (!response.ok) throw new Error("failed");
-    },
+    mutationFn: (value: string) =>
+      createWorkspacesApi(transport).client.lark.address({ id, address: value }),
     onSuccess: () => {
       setDraft(undefined);
       refresh();
@@ -48,7 +36,7 @@ export function WorkspaceAddressSettings({ transport, id, address, refresh }: Pr
   });
   const parsed = workspaceAddressSchema.safeParse(draft);
   const error =
-    save.error?.message === "taken"
+    workspaceErrorCode(save.error) === "LARK_ADDRESS_TAKEN"
       ? "This address is already in use. Choose another."
       : save.isError
         ? "Could not save the address. Reload settings and try again."

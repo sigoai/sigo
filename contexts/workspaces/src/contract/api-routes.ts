@@ -47,6 +47,7 @@ import {
   setWorkspaceInviteLinkInputSchema,
   workspaceInviteLinkSchema,
 } from "./invite-links.ts";
+import { larkContract } from "./lark-api.ts";
 import {
   leaveWorkspaceInputSchema,
   leaveWorkspaceOutputSchema,
@@ -92,6 +93,7 @@ const base = oc.errors(workspaceErrors);
 
 /** The Workspace oRPC contract; the server implements it and clients derive typed calls and React Query options from it. */
 export const workspacesContract: WorkspacesContract = {
+  lark: larkContract,
   create: base
     .route({ method: "POST", path: "/workspaces", successStatus: 201 })
     .input(createWorkspaceInputSchema)

@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
+import { seedWorkspaces } from "../../apps/server/test/workspaces.ts";
 import { startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 
@@ -21,15 +22,22 @@ test("A Lark user can skip the suggestion, add GitHub and remove it in Settings"
   try {
     const db = await site.service.d1();
     const account = await createTestAccount(db, { email: "placeholder@lark-sub.invalid" });
+    const workspace = crypto.randomUUID();
+    const connection = crypto.randomUUID();
+    await seedWorkspaces(db, account, [{ id: workspace, name: "Acme", key: "AC" }]);
     await db
       .prepare(
         "INSERT INTO lark_apps (id, region, app_id, tenant_key, company, encrypted_secret) VALUES (?, 'lark', 'cli_example', 'tenant', 'Acme', 'example')",
       )
-      .bind(crypto.randomUUID())
+      .bind(connection)
+      .run();
+    await db
+      .prepare("INSERT INTO workspace_lark_apps (workspace_id, connection_id) VALUES (?, ?)")
+      .bind(workspace, connection)
       .run();
     await db
       .prepare(
-        "INSERT INTO lark_identities (account_id, region, app_id, open_id) VALUES (?, 'lark', 'cli_example', 'ou_account')",
+        "INSERT INTO lark_identities (account_id, region, app_id, open_id, tenant_key) VALUES (?, 'lark', 'cli_example', 'ou_account', 'tenant')",
       )
       .bind(account.accountId)
       .run();

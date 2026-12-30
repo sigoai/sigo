@@ -16,7 +16,7 @@ export const WORKSPACES_RATE_LIMIT: RateLimitRule = {
 };
 
 export const PREFLIGHT = {
-  methods: "GET, POST, PUT, DELETE",
+  methods: "GET, POST, PUT, PATCH, DELETE",
   headers: `Authorization, Content-Type, X-Filename, ${WORKSPACE_RECOVERY_HEADER}, ${WORKSPACE_SYNC_CONTRACT_HEADER}, ${COLLAB_CONTRACT_HEADER}`,
 };
 

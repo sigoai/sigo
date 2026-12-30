@@ -1,4 +1,5 @@
 import { larkChangesSchema, type larkChangeSchema } from "@sigo/workspaces/contract";
+import { createWorkspacesApi, workspaceErrorCode } from "@sigo/workspaces/headless";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { z } from "zod";
@@ -21,22 +22,18 @@ import { formatDeadline } from "./workspace-lark-verification.tsx";
 export type Changes = z.infer<typeof larkChangesSchema>;
 type Change = z.infer<typeof larkChangeSchema>;
 
-function endpoint(transport: AccountTransport, id: string) {
-  return new URL("/v1/workspaces/" + encodeURIComponent(id) + "/lark/changes", transport.origin);
-}
-
 export function useLarkChanges(transport: AccountTransport, id: string, connected: boolean) {
+  const api = createWorkspacesApi(transport);
   return useQuery({
-    queryKey: ["service", transport.origin, "workspaces", id, "lark-changes"],
+    ...api.utils.lark.changes.queryOptions({ input: { id } }),
     enabled: connected,
     refetchInterval: 30000,
     retry: false,
-    queryFn: async ({ signal }) => {
-      const result = await transport.fetch(new Request(endpoint(transport, id), { signal }));
-      if (result.status === 404) return null;
-      if (!result.ok) throw new Error("Retry loading Lark settings");
-      return larkChangesSchema.parse(await result.json());
-    },
+    queryFn: async ({ signal }) =>
+      api.client.lark.changes({ id }, { signal }).catch((error: unknown) => {
+        if (workspaceErrorCode(error) !== "NOT_FOUND") throw error;
+        return null;
+      }),
   });
 }
 
@@ -65,19 +62,8 @@ export function LarkChanges({
   const [confirm, setConfirm] = useState<Change>();
   const save = useMutation({
     retry: false,
-    mutationFn: async (change: Change) => {
-      const response = await transport.fetch(
-        new Request(endpoint(transport, id), {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(change),
-        }),
-      );
-      if (!response.ok) throw new Error("Review the current settings and try again.");
-      if (change.action === "disable")
-        z.object({ saved: z.literal(true) }).parse(await response.json());
-      else z.object({ removeAt: z.int().nullable() }).parse(await response.json());
-    },
+    mutationFn: (change: Change) =>
+      createWorkspacesApi(transport).client.lark.change({ id, ...change }),
     onSettled: refresh,
     onSuccess: () => setConfirm(undefined),
   });

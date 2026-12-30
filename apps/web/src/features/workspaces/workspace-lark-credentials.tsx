@@ -77,13 +77,14 @@ export function Credentials({
     setPending(true);
     form.reset();
     setFilled(false);
-    const result = await writeLark(
-      transport,
-      id,
-      rotation ? "PATCH" : "POST",
+    const result = await writeLark(transport, (api) =>
       rotation
-        ? { secret: parsed.data.secret }
-        : { ...parsed.data, ...(replacement && { replace: replacement.connection }) },
+        ? api.rotate({ id, secret: parsed.data.secret })
+        : api.start({
+            id,
+            ...parsed.data,
+            ...(replacement && { replace: replacement.connection }),
+          }),
     );
     setPending(false);
     if (typeof result === "string") {

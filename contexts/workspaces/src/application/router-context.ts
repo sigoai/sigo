@@ -37,6 +37,7 @@ import type { WorkspaceStorePort } from "./workspace-store-port.ts";
 // the oRPC contract stays the single source of procedure types.
 
 export interface WorkspacesContext {
+  lark?: (owner: string) => Promise<import("./router-lark-routes.ts").LarkPort | undefined>;
   grants: (workspaceId: string) => import("./grant-control.ts").WorkspaceGrantPort;
   db: WorkspacesDatabase;
   /** Account resolved from the Bearer session; undefined answers authenticated calls with `UNAUTHORIZED`. */

@@ -67,7 +67,7 @@ afterEach(() => {
   onlineManager.setOnline(true);
 });
 
-it("offers Lark only on the configured Service when enabled", () => {
+it("offers Lark on the selected Service when enabled", () => {
   const onLark = vi.fn();
   const { all } = render({ onLark });
   act(() => all("sign-in-lark")[0]?.props.onPress());
@@ -75,7 +75,7 @@ it("offers Lark only on the configured Service when enabled", () => {
   expect(render().all("sign-in-lark")).toHaveLength(0);
   expect(
     render({ onLark, service: new URL("https://sigo.internal.example") }).all("sign-in-lark"),
-  ).toHaveLength(0);
+  ).toHaveLength(1);
 });
 
 it("signs in each way, and says which one did not work", () => {

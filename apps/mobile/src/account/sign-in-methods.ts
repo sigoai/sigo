@@ -1,6 +1,7 @@
 import {
   SIGN_IN_METHODS_PATH,
   signInMethodsSchema,
+  methodLaunchSchema,
   type AccountProvider,
   type SignInMethodsList,
 } from "@sigo/accounts/contract";
@@ -8,7 +9,6 @@ import { accountQueryKeys } from "@sigo/accounts/headless";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { Alert } from "react-native";
-import { z } from "zod";
 
 import { larkSuggestionStore } from "../storage/preferences-storage.ts";
 import { readStoredBearer } from "./account-client.ts";
@@ -18,7 +18,8 @@ export type Method = SignInMethodsList["methods"][number];
 
 async function request(service: URL, method: string, body?: object, signal?: AbortSignal) {
   const bearer = readStoredBearer(service);
-  if (!bearer || !isOfficial(service)) throw new Error("Sign in again to manage your methods.");
+  if (!bearer || (method === "POST" && !isOfficial(service)))
+    throw new Error("Sign in again to manage your methods.");
   const response = await fetch(new URL(SIGN_IN_METHODS_PATH, service), {
     method,
     headers: { Authorization: "Bearer " + bearer, "Content-Type": "application/json" },
@@ -38,11 +39,14 @@ async function request(service: URL, method: string, body?: object, signal?: Abo
 export function useSignInMethods(service: URL, account?: string) {
   return useQuery({
     queryKey: [...accountQueryKeys.session(service.origin), "methods", account],
-    enabled: !!account && isOfficial(service),
+    enabled: !!account,
+    refetchInterval: 60_000,
     retry: false,
     queryFn: async ({ signal }) => {
       const result = await request(service, "GET", undefined, signal);
-      return result && signInMethodsSchema.parse(await result.json());
+      if (!result) return null;
+      const methods = signInMethodsSchema.parse(await result.json());
+      return isOfficial(service) ? methods : { ...methods, available: [] };
     },
   });
 }
@@ -50,7 +54,25 @@ export function useSignInMethods(service: URL, account?: string) {
 export function useLarkSuggestion(service: URL, account: string | undefined, open: () => void) {
   const query = useSignInMethods(service, account);
   const origin = service.origin;
+  const warning = query.data?.ending
+    ?.map(
+      ({ name, removeAt }) =>
+        "Lark sign-in for " + name + " ends on " + new Date(removeAt).toLocaleDateString() + ".",
+    )
+    .join("\n");
   useEffect(() => {
+    if (!account || !warning) return;
+    Alert.alert(
+      "Add another way to sign in",
+      warning + "\nAdd another way to keep access to your account.",
+      [
+        { text: "Later", style: "cancel" },
+        { text: "Sign-in methods", onPress: open },
+      ],
+    );
+  }, [account, origin, warning, open]);
+  useEffect(() => {
+    if (warning) return;
     if (!account || !query.data || query.data.methods.length !== 1) return;
     const [method] = query.data.methods;
     if (method?.provider !== "lark") return;
@@ -68,7 +90,7 @@ export function useLarkSuggestion(service: URL, account: string | undefined, ope
         { text: "Add method", onPress: open },
       ],
     );
-  }, [account, query.data, origin, open]);
+  }, [account, query.data, origin, open, warning]);
 }
 
 export async function removeMethod(service: URL, method: Method) {
@@ -77,7 +99,7 @@ export async function removeMethod(service: URL, method: Method) {
 
 export async function addMethod(service: URL, provider: AccountProvider) {
   const response = await request(service, "POST", { provider, mobile: true });
-  const { launch } = z.object({ launch: z.url() }).parse(await response?.json());
+  const { launch } = methodLaunchSchema.parse(await response?.json());
   const url = new URL(launch);
   if (url.origin !== service.origin || url.pathname !== SIGN_IN_METHODS_PATH + "/launch")
     throw new Error("Could not open the browser. Try again.");

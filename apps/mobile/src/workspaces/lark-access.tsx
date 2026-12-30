@@ -1,23 +1,15 @@
-import { workspaceIdSchema } from "@sigo/workspaces/contract";
+import { larkAccessListSchema, type larkAccessSchema } from "@sigo/workspaces/contract";
 import { workspacesQueryKeys } from "@sigo/workspaces/headless";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Text, View } from "react-native";
-import { z } from "zod";
+import type { z } from "zod";
 
 import { readStoredBearer } from "../account/account-client.ts";
-import { LarkProblem, verifyWithLark } from "../account/lark-login.ts";
+import { LarkProblem } from "../account/lark-login.ts";
+import { useVerifyWithLark } from "../account/use-verify-with-lark.ts";
 import { Button } from "../ui/index.ts";
 
-const access = z.object({
-  id: workspaceIdSchema,
-  name: z.string(),
-  company: z.string(),
-  deadline: z.int(),
-  status: z.enum(["pending", "paused"]),
-  removed: z.boolean().optional(),
-});
-export type LarkAccess = z.infer<typeof access>;
-
+export type LarkAccess = z.infer<typeof larkAccessSchema>;
 export function useLarkAccess(service: URL, enabled: boolean) {
   return useQuery({
     queryKey: [...workspacesQueryKeys.scope(service.origin), "lark-access"],
@@ -34,7 +26,7 @@ export function useLarkAccess(service: URL, enabled: boolean) {
       });
       if (response.status === 404) return [];
       if (!response.ok) throw new Error("Could not check access.");
-      return z.object({ workspaces: z.array(access) }).parse(await response.json()).workspaces;
+      return larkAccessListSchema.parse(await response.json()).workspaces;
     },
   });
 }
@@ -50,6 +42,7 @@ export function LarkAccessNotice({
   item?: LarkAccess | undefined;
   onVerified?: () => void;
 }) {
+  const verifyWithLark = useVerifyWithLark();
   const cache = useQueryClient();
   const verify = useMutation({
     mutationFn: () => verifyWithLark(service, { workspaceId }),

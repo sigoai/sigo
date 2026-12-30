@@ -26,7 +26,18 @@ async function confirmCompany(error?: "expired" | "identity_taken" | "sign_in_ag
   const fetch = vi.fn(async (request: Request) => {
     if (request.method === "POST") return Response.json({ attempt, launch });
     if (request.method === "PUT") {
-      return error ? Response.json({ error }, { status: 409 }) : Response.json({ saved: true });
+      return error
+        ? Response.json(
+            {
+              code: "LARK_CONFLICT",
+              defined: true,
+              status: 409,
+              message: "Lark conflict",
+              data: error,
+            },
+            { status: 409 },
+          )
+        : Response.json({ saved: true });
     }
     if (request.method === "DELETE") return Response.json({ cancelled: true });
     return Response.json({ status: "company", company: null, error: null });

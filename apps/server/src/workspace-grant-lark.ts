@@ -18,7 +18,7 @@ import {
 } from "./schema.ts";
 import type { WorkspaceGrantLog } from "./workspace-grant-log.ts";
 import { snapshotOf } from "./workspace-grant-pause.ts";
-import { beforeSchema, readGrants } from "./workspace-grant-state.ts";
+import { beforeSchema, memberGrant, readGrants } from "./workspace-grant-state.ts";
 import { recoverWorkspace, type RecoveryBindings } from "./workspace-recovery.ts";
 
 type Grants = NonNullable<Awaited<ReturnType<typeof readGrants>>>;
@@ -64,13 +64,7 @@ function expectedState(current: z.infer<typeof grantState>, change: z.infer<type
     members: current.members.map((m) => {
       const next = changed.get(m.accountId);
       if (!next) return m;
-      return {
-        accountId: m.accountId,
-        role: m.role,
-        ...(next.paused && { paused: true as const }),
-        ...(next.verifiedAt != null && { verifiedAt: next.verifiedAt }),
-        ...(next.deadline != null && { deadline: next.deadline }),
-      };
+      return memberGrant({ ...next, role: m.role });
     }),
   };
 }

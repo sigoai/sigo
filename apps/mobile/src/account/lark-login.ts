@@ -4,26 +4,24 @@ import {
   LARK_DECISION_PATH,
   LARK_AUTHORIZE_PATH,
   larkLaunchSchema,
-  larkProofSchema,
+  larkCallbackSchema,
 } from "@sigo/accounts/contract";
-import { workspaceIdSchema } from "@sigo/workspaces/contract";
+import { readRelayOrigin } from "@sigo/relay/contract";
+import {
+  larkDecisionResultSchema,
+  larkHandoffSchema,
+  type LarkTarget,
+} from "@sigo/workspaces/contract";
 import { getRandomBytesAsync } from "expo-crypto";
 import { z } from "zod";
 
 import { readStoredBearer, redeemLarkHandoff } from "./account-client.ts";
-import { isOfficial } from "./service-choice.ts";
 
 const callback = "sigo://lark";
-const result = z.object({
-  attempt: z.uuid(),
-  lark: z
-    .enum(["cancelled", "failed", "verified", "choice", "mismatch", "identity_taken"])
-    .optional(),
-  pending: larkProofSchema.optional(),
-  company: z.string().optional(),
-});
+const result = z
+  .object({ attempt: z.uuid() })
+  .and(z.union([larkCallbackSchema, z.object({ lark: z.undefined().optional() })]));
 const launch = larkLaunchSchema.extend({ name: z.string().optional() });
-const signed = z.object({ handoff: z.string().min(1), workspace: workspaceIdSchema });
 
 export class LarkProblem extends Error {}
 
@@ -47,13 +45,13 @@ async function post(service: URL, path: string, body: object, bearer?: string) {
 }
 
 export async function larkAvailable(service: URL, token: string) {
-  if (!isOfficial(service)) return false;
+  if (!readRelayOrigin(service.href)) return false;
   const data = await post(service, LARK_LOGIN_PATH, { token });
   return z.object({ available: z.boolean() }).parse(data).available;
 }
 
-async function open(service: URL, target: object, bearer?: string) {
-  if (!isOfficial(service)) throw new Error("Use the official Service.");
+async function open(service: URL, target: LarkTarget, bearer?: string) {
+  if (!readRelayOrigin(service.href)) throw new Error("Check the Service address.");
   const mobile = btoa(String.fromCharCode(...(await getRandomBytesAsync(32))))
     .replaceAll("+", "-")
     .replaceAll("/", "_")
@@ -77,10 +75,6 @@ async function open(service: URL, target: object, bearer?: string) {
   if (returned.lark === "cancelled") return;
   if (returned.lark === "mismatch")
     throw new LarkProblem("Use your " + returned.company + " account in Lark.");
-  if (returned.lark === "identity_taken")
-    throw new LarkProblem(
-      "This Lark account belongs to another account. Switch accounts or use another Lark account.",
-    );
   if (returned.lark === "failed")
     throw new LarkProblem(
       "Lark could not sign you in. Ask the Owner to check the app, then try again.",
@@ -95,7 +89,11 @@ export async function signInWithLark(
   const flow = await open(service, target);
   if (!flow) return;
   if (flow.returned.lark) throw new Error("Incomplete sign-in.");
-  const { handoff, workspace } = signed.parse(
+  return claim(service, flow);
+}
+
+async function claim(service: URL, flow: NonNullable<Awaited<ReturnType<typeof open>>>) {
+  const { handoff, workspace } = larkHandoffSchema.parse(
     await post(service, LARK_DECISION_PATH, {
       attempt: flow.returned.attempt,
       mobile: flow.mobile,
@@ -109,26 +107,34 @@ export async function signInWithLark(
   return { ...account.user, session, workspace, workspaceName: flow.name };
 }
 
-export async function verifyWithLark(
-  service: URL,
-  target:
-    | { workspaceId: string }
-    | { token: string; verify: true }
-    | { address: string; link: true }
-    | { workspaceId: string; link: true },
-) {
+export async function verifyWithLark(service: URL, target: LarkTarget) {
   const bearer = readStoredBearer(service);
   if (!bearer) throw new LarkProblem("Sign in again to continue.");
   const flow = await open(service, target, bearer);
   if (!flow || bearer !== readStoredBearer(service)) return false;
   const { returned, mobile } = flow;
   if (returned.lark === "verified") return true;
-  if (returned.lark !== "choice" || !returned.pending) throw new Error("Incomplete verification.");
-  const linked = await post(
-    service,
-    LARK_DECISION_PATH,
-    { pending: returned.pending, mobile, action: "link" },
-    bearer,
-  );
-  return z.object({ linked: z.literal(true) }).parse(linked).linked;
+  const decision = async (pending: string, action: "link" | "switch") =>
+    larkDecisionResultSchema.parse(
+      await post(service, LARK_DECISION_PATH, { pending, mobile, action }, bearer),
+    );
+  const choice = returned.lark === "choice" ? await decision(returned.pending, "link") : undefined;
+  if (choice && "linked" in choice) return true;
+  const conflict =
+    returned.lark === "conflict"
+      ? returned
+      : choice && "conflict" in choice
+        ? { name: choice.conflict, pending: choice.pending }
+        : undefined;
+  if (!conflict) throw new Error("Incomplete verification.");
+  const changeAccount = async () => {
+    if (bearer !== readStoredBearer(service)) throw new Error("Account changed");
+    const response = await decision(conflict.pending, "switch");
+    if (!("mobile" in response) || response.mobile !== returned.attempt)
+      throw new Error("Invalid switch");
+    const next = await claim(service, flow);
+    if (bearer !== readStoredBearer(service)) throw new Error("Account changed");
+    return next;
+  };
+  return { name: conflict.name, changeAccount };
 }

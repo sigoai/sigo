@@ -1,13 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import {
-  larkAvailable,
-  LarkProblem,
-  signInWithLark,
-  verifyWithLark,
-} from "../account/lark-login.ts";
+import { larkAvailable, LarkProblem, signInWithLark } from "../account/lark-login.ts";
 import type { NextAccount } from "../account/switch-account.ts";
+import { useVerifyWithLark } from "../account/use-verify-with-lark.ts";
 import type {
   MobileWorkspaceJoinState,
   MobileWorkspaceJoinTarget,
@@ -31,6 +27,7 @@ export function useLarkJoin({
   setVerificationRequired: (required: boolean) => void;
   refetchPreview: () => Promise<void>;
 }) {
+  const verifyWithLark = useVerifyWithLark();
   const [verifying, setVerifying] = useState(false);
   const lark = useQuery({
     queryKey: ["lark-login", service.origin, target.kind === "token" && target.token],

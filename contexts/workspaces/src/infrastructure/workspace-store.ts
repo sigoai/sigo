@@ -95,6 +95,7 @@ async function createWorkspaceOnce(
       .select({
         id: sql`${id}`.as("id"),
         ownerAccountId: sql`${accountId}`.as("owner_account_id"),
+        address: sql`null`.as("address"),
         name: sql`${workspace.name}`.as("name"),
         key: sql`${workspace.key}`.as("key"),
         color: sql`${workspace.color}`.as("color"),

@@ -1,3 +1,4 @@
+import type { LarkReview } from "@sigo/workspaces/contract";
 import { LARK_GRACE_MS as grace } from "@sigo/workspaces/server";
 import { and, eq, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 
@@ -49,11 +50,14 @@ export function roster(db: Database) {
 }
 
 type Person = Awaited<ReturnType<ReturnType<typeof roster>["all"]>>[number];
-function status(row: Person) {
+function status(row: Person): LarkReview["members"][number]["status"] {
   return row.paused ? "paused" : row.verified ? "verified" : "pending";
 }
 
-export async function verificationReview(db: Database, id: string) {
+export async function verificationReview(
+  db: Database,
+  id: string,
+): Promise<LarkReview | undefined> {
   const [app] = await db
     .select({ enabledAt: bindings.enabledAt, autoJoin: bindings.autoJoin })
     .from(bindings)
@@ -109,17 +113,6 @@ export async function verificationAccess(db: Database, accountId: string) {
           },
         ],
   );
-}
-
-export async function enableVerification(
-  env: ApiEnv,
-  id: string,
-  owner: string,
-  pending: string[],
-) {
-  const result = await env.WORKSPACE_GRANTS.getByName(id).verifyLark(id, { owner, pending });
-  if (!result) return;
-  return verificationReview(openDatabase(env.DB), id);
 }
 
 function affected(db: Database, accountId: string, region: string, appId: string) {

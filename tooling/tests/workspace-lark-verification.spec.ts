@@ -13,10 +13,12 @@ test.use({ deviceScaleFactor: 2 });
 test("A paused Member can verify with Lark and return to the same Workspace", async ({
   page,
   context,
+  browser: chromium,
 }) => {
   test.setTimeout(60000);
   await page.setViewportSize({ width: 1440, height: 900 });
   const web = startAccountWebHost();
+  const device = await chromium.newContext();
   const lark = fakeLark();
   const port = await relayPort();
   const webOrigin = await web.ready;
@@ -90,12 +92,17 @@ test("A paused Member can verify with Lark and return to the same Workspace", as
     await expect(colleague.getByText(paused)).toBeVisible();
     await colleague.goto(service.origin.origin + "/v1/lark/verify?workspaceId=" + id);
     await expect(colleague.getByText(paused)).toBeVisible();
-    const otherDevice = await context.newPage();
+    const otherDevice = await device.newPage();
     await signInAs(otherDevice, service, member.sessionToken);
     await otherDevice.clock.install();
     await otherDevice.goto(home + "&workspaces=open");
     await expect(otherDevice.getByText(paused)).toBeVisible();
+    await otherDevice.getByRole("button", { name: "Skip", exact: true }).click();
 
+    await colleague.bringToFront();
+    // A fixture session has no provider until the Member links Lark.
+    await expect(colleague.getByRole("dialog", { name: "Add a way to sign in" })).toBeVisible();
+    await colleague.getByRole("button", { name: "Skip", exact: true }).click();
     lark.setUser("ou_colleague");
     await colleague.getByRole("button", { name: "Continue with Lark" }).click();
     await colleague.getByRole("button", { name: "Link Lark and verify" }).click();
@@ -106,6 +113,7 @@ test("A paused Member can verify with Lark and return to the same Workspace", as
     await otherDevice.clock.fastForward(31000);
     await expect(otherDevice.getByRole("button", { name: "New Task" })).toBeVisible();
   } finally {
+    await device.close();
     await service.dispose();
     await web.dispose();
   }

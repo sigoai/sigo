@@ -1,4 +1,4 @@
-import { and, eq, gt, notExists, sql } from "drizzle-orm";
+import { and, eq, exists, gt, notExists, sql } from "drizzle-orm";
 
 import type { LarkFailure } from "../contract/lark.ts";
 import type { AccountService } from "./account-service.ts";
@@ -69,13 +69,24 @@ export async function finishLogin(
         eq(identities.openId, result.openId),
       ),
     );
-  if (!identity) {
+  const conflict = identity && row.owner && row.owner !== identity.accountId;
+  if (!identity || conflict) {
+    const owner =
+      identity &&
+      (
+        await db
+          .select({ name: accounts.name })
+          .from(accounts)
+          .where(and(eq(accounts.id, identity.accountId), eq(accounts.deleting, false)))
+      )[0];
+    if (identity && !owner) return failed;
     const pending = random();
     const browser = row.client.startsWith("lark-mobile:") && !row.owner ? random() : undefined;
     const [saved] = await db
       .update(attempts)
       .set({
         pending: await digest(pending),
+        ...(owner && { failure: "identity_taken" }),
         ...(browser && { webProof: await digest(browser) }),
         openId: result.openId,
         tenantKey: result.tenantKey,
@@ -86,15 +97,13 @@ export async function finishLogin(
       .returning({ id: attempts.id });
     return saved
       ? new URLSearchParams({
-          lark: "choice",
+          ...(owner ? { lark: "conflict", name: owner.name } : { lark: "choice" }),
           pending,
           company: app.company,
           ...(browser && { mobile: row.id, browser }),
         })
       : failed;
   }
-  if (row.owner && row.owner !== identity.accountId)
-    return new URLSearchParams({ lark: "identity_taken" });
   await db
     .update(identities)
     .set({ tenantKey: result.tenantKey })
@@ -151,7 +160,7 @@ export async function decideLark(
     !row.openId ||
     !row.tenantKey ||
     !row.company ||
-    (row.owner && (action !== "link" || row.owner !== account)) ||
+    (row.owner && action !== "switch" && (action !== "link" || row.owner !== account)) ||
     !(await connected(row.target, row.connection))
   )
     return;
@@ -166,7 +175,18 @@ export async function decideLark(
     if (!existing || row.failure !== "identity_taken") return;
     const [claimed] = await db
       .delete(attempts)
-      .where(and(active, accountAcceptsRegistration(db, existing.accountId)))
+      .where(
+        and(
+          active,
+          accountAcceptsRegistration(db, existing.accountId),
+          exists(
+            db
+              .select()
+              .from(identities)
+              .where(and(identity, eq(identities.accountId, existing.accountId))),
+          ),
+        ),
+      )
       .returning({ id: attempts.id });
     if (claimed) {
       await verified(row.target, existing.accountId);

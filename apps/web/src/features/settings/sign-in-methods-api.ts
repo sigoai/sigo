@@ -1,6 +1,7 @@
 import {
   SIGN_IN_METHODS_PATH,
   signInMethodsSchema,
+  methodLaunchSchema,
   type AccountProvider,
   type SignInMethodsList,
 } from "@sigo/accounts/contract";
@@ -13,12 +14,20 @@ import { launchLark } from "../account/lark-login.ts";
 import { leaveApp, pageRouteOr } from "../account/page-location.ts";
 import { startCompanyLark } from "../workspaces/workspace-lark-authorization.ts";
 
+export class MethodProblem extends Error {
+  readonly code: string;
+  constructor(code: string) {
+    super(code);
+    this.code = code;
+  }
+}
+
 export type Method = SignInMethodsList["methods"][number];
 export type Provider = AccountProvider | { target: string } | { address: string };
 
 async function request(service: URL, method: string, body?: object, signal?: AbortSignal) {
   const token = readAccountBearerToken(service);
-  if (!token) throw new Error("session_required");
+  if (!token) throw new MethodProblem("session_required");
   const response = await fetch(new URL(SIGN_IN_METHODS_PATH, service), {
     method,
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
@@ -29,7 +38,7 @@ async function request(service: URL, method: string, body?: object, signal?: Abo
   if (response.status === 404) return null;
   if (!response.ok) {
     const error = z.object({ code: z.string() }).safeParse(await response.json());
-    throw new Error(error.data?.code ?? "failed");
+    throw new MethodProblem(error.data?.code ?? "failed");
   }
   return response;
 }
@@ -55,7 +64,7 @@ export async function addMethod(service: URL, provider: Provider) {
   if (typeof provider !== "string") {
     if ("address" in provider) {
       const bearer = readAccountBearerToken(service);
-      if (!bearer) throw new Error("session_required");
+      if (!bearer) throw new MethodProblem("session_required");
       leaveApp(
         await launchLark(service, { address: provider.address, link: true }, pageRouteOr(), bearer),
       );
@@ -65,10 +74,10 @@ export async function addMethod(service: URL, provider: Provider) {
     return;
   }
   const response = await request(service, "POST", { provider });
-  if (!response) throw new Error("failed");
-  const { launch } = z.object({ launch: z.url() }).parse(await response.json());
+  if (!response) throw new MethodProblem("failed");
+  const { launch } = methodLaunchSchema.parse(await response.json());
   const target = new URL(launch);
-  if (target.origin !== service.origin) throw new Error("failed");
+  if (target.origin !== service.origin) throw new MethodProblem("failed");
   leaveApp(target.href);
 }
 
@@ -77,5 +86,5 @@ export async function removeMethod(service: URL, method: Method) {
     id: method.id,
     impacts: method.impacts.map((item) => item.id),
   });
-  if (!response || response.status !== 204) throw new Error("failed");
+  if (!response || response.status !== 204) throw new MethodProblem("failed");
 }

@@ -3,7 +3,6 @@ import { useState } from "react";
 import { Alert, Text, View } from "react-native";
 
 import { LarkAddress } from "../account/lark-address.tsx";
-import { verifyWithLark } from "../account/lark-login.ts";
 import {
   addMethod,
   removeMethod,
@@ -11,6 +10,7 @@ import {
   type Method,
 } from "../account/sign-in-methods.ts";
 import { PROVIDER_LABELS } from "../account/sign-in-ways.tsx";
+import { useVerifyWithLark } from "../account/use-verify-with-lark.ts";
 import { Button, Sheet, useSheet } from "../ui/index.ts";
 import { Group, Row } from "./settings-parts.tsx";
 
@@ -18,6 +18,7 @@ const label = (method: Method) =>
   method.provider === "lark" ? "Lark" : PROVIDER_LABELS[method.provider];
 
 export function SignInMethods({ service, account }: { service: URL; account: string }) {
+  const verifyWithLark = useVerifyWithLark();
   const query = useSignInMethods(service, account);
   const sheet = useSheet();
   const cache = useQueryClient();

@@ -136,7 +136,7 @@ export function SignInWays({
           ))}
         </View>
       )}
-      {official && onLark && (
+      {onLark && (
         <Button full variant="secondary" disabled={waits} onPress={onLark} testID="sign-in-lark">
           Continue with Lark
         </Button>

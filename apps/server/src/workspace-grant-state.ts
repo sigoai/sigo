@@ -12,6 +12,29 @@ import {
   workspaceLarkApps,
 } from "./schema.ts";
 
+// The journal compares serialized snapshots, so every path must write the same field order.
+export function memberGrant({
+  accountId,
+  role,
+  paused,
+  verifiedAt,
+  deadline,
+}: {
+  accountId: string;
+  role: string;
+  paused?: boolean | number | undefined;
+  verifiedAt?: number | null | undefined;
+  deadline?: number | null | undefined;
+}) {
+  return {
+    accountId,
+    role,
+    paused: paused ? (true as const) : undefined,
+    verifiedAt: verifiedAt ?? undefined,
+    deadline: deadline ?? undefined,
+  };
+}
+
 export function isBaseline(operation: string) {
   return operation === "baseline" || operation === "verified-baseline";
 }
@@ -88,13 +111,7 @@ export async function readGrants(binding: D1Database, id: string) {
   return {
     id,
     ...workspace,
-    members: roster.map(({ accountId, role, paused, verifiedAt, deadline }) => ({
-      accountId,
-      role,
-      paused: paused ? (true as const) : undefined,
-      verifiedAt: verifiedAt ?? undefined,
-      deadline: deadline ?? undefined,
-    })),
+    members: roster.map(memberGrant),
     invitations: await Promise.all(
       invitations.map(async ({ email, token, ...rest }) => ({
         id: rest.id,
@@ -283,15 +300,7 @@ export function validChange(
       ...z.looseObject({}).parse(JSON.parse(state)),
       rosterVersion: before.rosterVersion + 1,
       members: before.members.map((m) =>
-        m.accountId !== subject
-          ? m
-          : {
-              accountId: m.accountId,
-              role: m.role,
-              ...(shouldPause && { paused: true }),
-              ...(m.verifiedAt != null && { verifiedAt: m.verifiedAt }),
-              ...(m.deadline != null && { deadline: m.deadline }),
-            },
+        m.accountId !== subject ? m : memberGrant({ ...m, paused: shouldPause }),
       ),
     };
     return (
