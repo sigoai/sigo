@@ -3,6 +3,7 @@ import { z } from "zod";
 import { FileInventory, type FileSources } from "./workspace-backup-files.ts";
 import {
   assertRecoverable,
+  readArchive,
   verifyArchivedFile,
   type ArchiveBindings,
 } from "./workspace-file-archive.ts";
@@ -145,9 +146,9 @@ async function readPage(
   page: Manifest["pages"][number],
   size: number,
 ) {
-  const object = await env.POINTS.get(root + page.digest);
+  const object = await readArchive(() => env.POINTS.get(root + page.digest));
   if (!object || object.size !== page.byteLength) throw new Error("Incomplete backup");
-  const raw = await object.text();
+  const raw = await readArchive(() => object.text());
   if ((await digest(raw)) !== page.digest) throw new Error("Corrupt backup");
   return rows.length(size).parse(JSON.parse(raw));
 }
@@ -225,12 +226,13 @@ export async function verifiedWorkspacePoint(
   pointId: string,
 ): Promise<VerifiedWorkspacePoint> {
   const root = backupPrefix(env, id) + z.uuid().parse(pointId) + "/";
-  if (await env.POINTS.head(root + "withdrawn")) throw new Error("Recovery point withdrawn");
-  const object = await env.POINTS.get(root + "manifest");
+  if (await readArchive(() => env.POINTS.head(root + "withdrawn")))
+    throw new Error("Recovery point withdrawn");
+  const object = await readArchive(() => env.POINTS.get(root + "manifest"));
   if (!object) throw new Error("Missing recovery point");
   const { payload, signature } = z
     .strictObject({ payload: z.string(), signature: z.string() })
-    .parse(await object.json());
+    .parse(JSON.parse(await readArchive(() => object.text())));
   if (
     !(await crypto.subtle.verify(
       "HMAC",

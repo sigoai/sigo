@@ -11,6 +11,18 @@ export interface ArchiveBindings {
   ENVIRONMENT: string;
 }
 
+// A rejected storage request supplies no evidence that the stored object is damaged.
+// Only wrap I/O here. Missing objects and invalid contents remain verification failures.
+export class ArchiveReadFailure extends Error {}
+
+export async function readArchive<T>(request: () => Promise<T>): Promise<T> {
+  try {
+    return await request();
+  } catch (cause) {
+    throw new ArchiveReadFailure("Workspace backup storage unavailable", { cause });
+  }
+}
+
 function receiptPath(ref: Omit<WorkspaceFile, "digest" | "byteLength">) {
   return (
     "v1/" +
@@ -31,9 +43,9 @@ function paths(ref: WorkspaceFile) {
 }
 
 async function readBytes(bucket: R2Bucket, ref: WorkspaceFile) {
-  const object = await bucket.get(paths(ref).blob);
+  const object = await readArchive(() => bucket.get(paths(ref).blob));
   if (!object || object.size !== ref.byteLength) throw new Error("Invalid backup length");
-  const bytes = await object.arrayBuffer();
+  const bytes = await readArchive(() => object.arrayBuffer());
   if ((await fileDigest(bytes)) !== ref.digest) throw new Error("Invalid backup digest");
   return bytes;
 }
@@ -44,8 +56,8 @@ function sealKey(env: ArchiveBindings, workspaceId: string) {
 }
 
 export async function assertRecoverable(env: ArchiveBindings, workspaceId: string) {
-  if (await env.FILES.head(sealKey(env, workspaceId)))
-    throw new Error("Workspace permanent deletion");
+  const key = sealKey(env, workspaceId);
+  if (await readArchive(() => env.FILES.head(key))) throw new Error("Workspace permanent deletion");
 }
 
 // Only the independent erasure job can call this, after verifying the permanent decision.
@@ -145,7 +157,8 @@ export async function repairWorkspaceFile(
 export async function verifyArchivedFile(env: ArchiveBindings, ref: WorkspaceFile) {
   if (
     ref.environment !== env.ENVIRONMENT ||
-    (await (await env.FILES.get(paths(ref).receipt))?.text()) !== JSON.stringify(ref)
+    (await readArchive(async () => (await env.FILES.get(paths(ref).receipt))?.text())) !==
+      JSON.stringify(ref)
   )
     throw new Error("Unknown archived Workspace file");
   await readBytes(env.FILES, ref);
