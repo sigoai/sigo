@@ -319,6 +319,7 @@ it("opens a conversation with its first message, and leaves none behind when not
     text: "Then drop it.",
     operationId: expect.any(String),
     opensConversation: false,
+    attachmentIds: [],
   });
   await app.back();
   expect(app.rows()).toHaveLength(2);

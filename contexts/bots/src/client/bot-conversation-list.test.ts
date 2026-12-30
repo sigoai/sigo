@@ -6,6 +6,7 @@ import {
   BotConversationError,
   createBotConversationStore,
   listBotConversations,
+  projectBotConversation,
   sendBotMessage,
   type BotConversationRead,
 } from "../client.ts";
@@ -176,6 +177,39 @@ test("a first message says that it opens its conversation, and may be answered b
     { conversationId: "side_retry", opensConversation: true },
     { conversationId: "side_retry", opensConversation: false },
   ]);
+});
+
+test("an attachment that was removed while this client was away is gone when it reads again", () => {
+  const item = (state: "kept" | "removed") => ({
+    kind: "user_message" as const,
+    id: "item_1",
+    botId,
+    conversationId: "side_a",
+    seq: 1,
+    turnId: "turn_1",
+    text: "Look",
+    source: { kind: "trusted_device" as const },
+    createdAt: 1,
+    attachments: [
+      {
+        id: "att_1",
+        name: "shot.png",
+        mediaType: "image/png",
+        size: 4,
+        kind: { type: "file" as const },
+        bytes: state === "kept" ? { state } : { state, reason: "by_owner" as const },
+        quoted: false,
+      },
+    ],
+  });
+  const shown = (streamed: "kept" | "removed", read: "kept" | "removed") =>
+    projectBotConversation(
+      { items: [item(streamed)], activeTurn: null },
+      { items: [item(read)], activeTurn: null },
+      true,
+    ).items;
+  expect(shown("kept", "removed")).toEqual([item("removed")]);
+  expect(shown("removed", "kept")).toEqual([item("removed")]);
 });
 
 test("the stream keeps the list of conversations in order as each of them changes", () => {
