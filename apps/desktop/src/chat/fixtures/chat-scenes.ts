@@ -206,7 +206,7 @@ const MARKDOWN = [
 ].join("\n");
 
 const FILES = [
-  "The list is in `/Users/leen/code/sigo/docs/terminal/shortcuts-by-platform.md`. Send it together with `shortcuts.png` from the same folder.",
+  "The list is in `/Users/demo/code/sigo/docs/terminal/shortcuts-by-platform.md`. Send it together with `shortcuts.png` from the same folder.",
   "The app reads its own from `apps/desktop/src/menus.ts:42`, where split left is `cmd+d` now.",
 ].join("\n\n");
 

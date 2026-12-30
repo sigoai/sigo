@@ -94,7 +94,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - “Where is the list of shortcuts?”
   - p
     - “The list is in”
-    - a “/Users/leen/code/sigo/docs/terminal/shortcuts-by-platform.md”
+    - a “/Users/demo/code/sigo/docs/terminal/shortcuts-by-platform.md”
     - “. Send it together with”
     - a “shortcuts.png”
     - “from the same folder.”
@@ -177,7 +177,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Undo and redo keep ⌘Z and ⇧⌘Z in every app.”
 - “Where is the list of shortcuts?”
 - “The list is in”
-- “/Users/leen/code/sigo/docs/terminal/shortcuts-by-platform.md”
+- “/Users/demo/code/sigo/docs/terminal/shortcuts-by-platform.md”
 - “. Send it together with”
 - “shortcuts.png”
 - “from the same folder.”
