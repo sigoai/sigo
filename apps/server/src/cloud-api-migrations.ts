@@ -15,11 +15,11 @@ import {
   isActiveAccountLink,
   jsonResponse,
   MAX_READ_SNAPSHOT_BODY,
-  readBoundedText,
   refuseUntrustedDevice,
   verifySignedEnvironment,
   type CloudApiDeps,
 } from "./cloud-api-support.ts";
+import { readBoundedText } from "./request-body.ts";
 
 // End-to-end encrypted staging for Local <-> Cloud Bot migration. The API Worker verifies Account ownership
 // and ciphertext SHA-256 integrity only, so no plaintext ever enters R2 or D1.

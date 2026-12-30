@@ -8,7 +8,7 @@ import { publicReportProjectionSchema } from "@sigo/explainers/contract";
 import { z } from "zod";
 
 import { bearerAuthRequest, readBearerToken } from "./account-sync-auth.ts";
-import { jsonResponse, readBoundedText, timingSafeSecretMatch } from "./cloud-api-support.ts";
+import { jsonResponse, timingSafeSecretMatch } from "./cloud-api-support.ts";
 import { reportEvidenceKey } from "./explainer-report-intake.ts";
 import {
   decideExplainerReport,
@@ -17,6 +17,7 @@ import {
   reportDecisionSchema,
 } from "./explainer-report-store.ts";
 import type { ExplainerStore } from "./explainer-store.ts";
+import { readBoundedText } from "./request-body.ts";
 
 const operatorPath = /^\/v1\/operator\/explainer-reports(?:\/([a-f\d-]+)(\/evidence)?)?$/i;
 export const isExplainerModerationPath = (path: string): boolean => operatorPath.test(path);
