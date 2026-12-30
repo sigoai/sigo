@@ -668,6 +668,7 @@ test.describe("Bot conversations", () => {
 
     // It is opened and read like any other, and plain words say what the next message does.
     await fold.click();
+    await shot(page, "guardrail", "conversationsArchived");
     await row(page, "Safari 15 support").click();
     await expect(heading(page)).toHaveText("Safari 15 support");
     await expect(said(page)).toHaveText("Keep the pay button working there.");

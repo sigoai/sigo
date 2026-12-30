@@ -2145,3 +2145,36 @@ async fn a_bundle_and_a_snapshot_carry_the_archive_and_never_a_deleted_conversat
     let whole = snapshot.to_string();
     assert!(!whole.contains("side_gone") && !whole.contains("Drop this plan"));
 }
+
+#[tokio::test]
+async fn a_deleted_conversation_publishes_the_snapshots_again_by_its_own_event() {
+    let computer = Computer::new(&"env-source".parse().unwrap()).await;
+    let bot = computer.create_bot().await;
+    let service = Service::default();
+    let env = computer.host.link(&service.start().await);
+    let publisher = open_publisher(&computer, &Revocations::default()).await;
+    // Everything is published under this key, so the loop has nothing to do until it is told.
+    assert_eq!(publisher.publish_all_now().await.bots_published, 1);
+    service.uploads.lock_unpoisoned().clear();
+    let (stop, stopped) = tokio::sync::watch::channel(false);
+    publisher.spawn_background_loop(stopped);
+
+    let core = &computer.bots.core;
+    let event = json!({ "kind": "conversation_deleted", "conversationId": "side_gone" });
+    core.emit_event(
+        "conversation_deleted",
+        core.next_revision(),
+        Some(&bot),
+        &event,
+    );
+    let read = format!("/v1/environments/{env}/bots/{bot}/read-snapshot");
+    let uploaded = async {
+        while !service.uploads.lock_unpoisoned().contains_key(&read) {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), uploaded)
+        .await
+        .expect("the deletion published no snapshot");
+    stop.send_replace(true);
+}

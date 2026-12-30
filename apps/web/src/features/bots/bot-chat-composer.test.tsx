@@ -152,3 +152,12 @@ test.each([
   expect(field()).toHaveValue(since || "Keep the old color");
   expect(screen.queryAllByText("Changes to Fix pay click")).toHaveLength(since ? 0 : 1);
 });
+
+test("an archived conversation says above its field that the next message brings it back", () => {
+  const note = "Archived. Your next message brings it back.";
+  const { rerender } = render(bottom({ archived: true }));
+  expect(screen.getByText(note)).toBeVisible();
+  expect(field()).toBeEnabled();
+  rerender(bottom());
+  expect(screen.queryByText(note)).toBeNull();
+});

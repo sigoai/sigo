@@ -52,9 +52,9 @@ A Bot has its Main conversation and any number of Side conversations with its ow
 | An address for each conversation                     | `?conversation=<id>`, reload and Back | Not yet            | Kept in the route of the Bot's tab |
 | A draft for each conversation                        | Yes, on this device                   | Not yet            | Yes, on this device                |
 | Not read, for each conversation and on the Bot's row | Yes                                   | The Bot's row only | Yes                                |
-| Rename, archive and delete                           | Not yet                               | Not yet            | Not yet                            |
+| Rename, archive and delete a Side conversation       | From its row and from its name        | Not yet            | Yes, the Web page                  |
 
-The sidebar keeps one row for each Bot on every client. A link to a decision opens the conversation that its card is in. An address that names a conversation the Bot does not have leads to the Main conversation and says so.
+The sidebar keeps one row for each Bot on every client. A link to a decision opens the conversation that its card is in. An address that names a conversation the Bot does not have leads to the Main conversation and says so. The Main conversation, a Routine conversation and an Outside conversation cannot be renamed, archived or deleted, and the computer refuses it from any client. A conversation that is archived or deleted on one client is so on all of them; the next message brings an archived one back. While the computer is offline, none of the three is offered.
 
 ### Lending a terminal to a Bot
 

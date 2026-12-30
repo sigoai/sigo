@@ -17847,7 +17847,16 @@
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
       "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "sideDelete"
+          },
+          "what": "The dialog has the compact confirm size and a filled Cancel",
+          "reason": "It is the shared COMPACT_CONFIRM_CLASS of every question in the Web workbench"
+        }
+      ]
     },
     {
       "board": "DeskBotChat",
@@ -18007,7 +18016,16 @@
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/bot-conversations.spec.ts#a delete asks first and says what is lost and what stays, then the conversation is gone with its card and its draft"
+      "fixture": "e2e:tooling/tests/bot-conversations.spec.ts#a delete asks first and says what is lost and what stays, then the conversation is gone with its card and its draft",
+      "exceptions": [
+        {
+          "state": {
+            "state": "sideDelete"
+          },
+          "what": "The dialog has the compact confirm size and a filled Cancel",
+          "reason": "It is the shared COMPACT_CONFIRM_CLASS of every question in the Web workbench"
+        }
+      ]
     },
     {
       "board": "DeskBotChat",
