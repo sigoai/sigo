@@ -1,9 +1,11 @@
+import { and, eq, inArray, notExists } from "drizzle-orm";
 import { z } from "zod";
 
 import {
   ACCOUNT_AUTH_PATH,
   ACCOUNT_JWT_FORBIDDEN_CODE,
   ACCOUNT_SESSIONS_PATH,
+  SIGN_IN_METHODS_PATH,
   accountProviderSchema,
   APPLE_NATIVE_SIGN_IN_PATH,
   CLI_HANDOFF_PATH,
@@ -23,7 +25,6 @@ import { publicEmail } from "./account-profiles.ts";
 import { appleClientSecret } from "./apple.ts";
 import {
   createAuthRuntime,
-  removeOrphanAccounts,
   type AccountLifecycle,
   type AccountsDatabase,
   type AccountServiceConfig,
@@ -41,8 +42,10 @@ import {
 import { handleDesktopSignInRequest } from "./desktop-sign-in-request.ts";
 import { WebCors } from "./http.ts";
 import { consumeRateLimit, type RateLimitRule } from "./rate-limit.ts";
+import { accounts, accountIdentities } from "./schema.ts";
 import { handleSessionManagement } from "./session-management.ts";
 import { completeWebSignIn, signInWithApple, startWebSignIn } from "./sign-in-handoff.ts";
+import { freshSession, handleSignInMethods } from "./sign-in-methods.ts";
 import { readPublicSigningKeys } from "./signing-keys.ts";
 
 // HTTP entrypoint for the account service: dispatches routes owned by accounts to metadata, sign-in handoff, or better-auth.
@@ -58,6 +61,7 @@ export interface AccountService {
   authenticate(request: Pick<Request, "headers">): Promise<AuthenticatedAccount | undefined>;
   /** Convenience wrapper over `authenticate` requiring an interactive app session (`appSession === true`). */
   authenticateAppSession(request: Pick<Request, "headers">): Promise<string | undefined>;
+  authenticateRecentAppSession(request: Pick<Request, "headers">): Promise<string | undefined>;
   /** Convert an interactive session into the usual one-time Web handoff. */
   webHandoff(sessionToken: string): Promise<string>;
   /** Public JWKS for trusted service bindings, using the same key lifecycle as the HTTP endpoint. */
@@ -72,6 +76,7 @@ export interface AccountService {
 }
 
 interface RouteContext {
+  lifecycle: AccountLifecycle;
   request: Request;
   db: AccountsDatabase;
   config: AccountServiceConfig;
@@ -102,6 +107,8 @@ function sessionManagement({ db, auth, request, rest, config }: RouteContext) {
 }
 
 const routes: readonly Route[] = [
+  { path: SIGN_IN_METHODS_PATH, handle: handleSignInMethods },
+  { path: SIGN_IN_METHODS_PATH, prefix: true, handle: handleSignInMethods },
   { path: ACCOUNT_SESSIONS_PATH, handle: sessionManagement },
   { path: ACCOUNT_SESSIONS_PATH, prefix: true, handle: sessionManagement },
   { path: DESKTOP_SIGN_IN_REQUESTS_PATH, handle: desktopSignInRequest },
@@ -184,12 +191,25 @@ export function createAccountService(
       const matched = matchRoute(new URL(request.url).pathname);
       if (!matched) return undefined;
       const { route, rest } = matched;
-      return Promise.resolve(route.handle({ request, rest, db, config, auth: load, forward }));
+      return Promise.resolve(
+        route.handle({ request, rest, db, config, lifecycle, auth: load, forward }),
+      );
     },
     authenticate: async (request) => (await load()).authenticate(request.headers),
     authenticateAppSession: async (request) => {
       const auth = await (await load()).authenticate(request.headers);
       return auth?.credentialClass === "session" && auth.appSession ? auth.accountId : undefined;
+    },
+    authenticateRecentAppSession: async (request) => {
+      const auth = await (await load()).authenticate(request.headers);
+      if (auth?.credentialClass !== "session" || !auth.appSession || !auth.sessionId) return;
+      const [account] = await db
+        .select({ id: accounts.id })
+        .from(accounts)
+        .where(
+          and(eq(accounts.id, auth.accountId), freshSession(db, auth.accountId, auth.sessionId)),
+        );
+      return account?.id;
     },
     webHandoff: async (sessionToken) =>
       (await load()).oneTimeToken(new Headers({ Authorization: "Bearer " + sessionToken })),
@@ -233,35 +253,41 @@ async function handleAuth(
     });
 
   const path = new URL(request.url).pathname.replace(/\/+$/, "");
-  if (path === SESSION_LIST_PATH) {
+  if (
+    path === SESSION_LIST_PATH ||
+    path === ACCOUNT_AUTH_PATH + "/link-social" ||
+    path === ACCOUNT_AUTH_PATH + "/unlink-account"
+  ) {
     const credential = await auth.authenticate(request.headers);
     const response =
-      credential?.credentialClass === "session"
-        ? Response.json(
-            { code: "session_list_replaced" },
-            {
-              status: 410,
-              headers: {
-                "Cache-Control": "no-store",
-                Link: `<${ACCOUNT_SESSIONS_PATH}>; rel="successor-version"`,
+      credential?.credentialClass === "session" && path !== SESSION_LIST_PATH
+        ? Response.json({ code: "use_sign_in_methods" }, { status: 403 })
+        : credential?.credentialClass === "session"
+          ? Response.json(
+              { code: "session_list_replaced" },
+              {
+                status: 410,
+                headers: {
+                  "Cache-Control": "no-store",
+                  Link: `<${ACCOUNT_SESSIONS_PATH}>; rel="successor-version"`,
+                },
               },
-            },
-          )
-        : Response.json(
-            {
-              code:
-                credential?.credentialClass === "account_jwt" ||
-                credential?.credentialClass === "personal_access_token_jwt"
-                  ? ACCOUNT_JWT_FORBIDDEN_CODE
-                  : credential?.credentialClass === "personal_access_token"
-                    ? PERSONAL_ACCESS_TOKEN_FORBIDDEN_CODE
-                    : "session_required",
-            },
-            {
-              status: credential ? 403 : 401,
-              headers: { "Cache-Control": "no-store" },
-            },
-          );
+            )
+          : Response.json(
+              {
+                code:
+                  credential?.credentialClass === "account_jwt" ||
+                  credential?.credentialClass === "personal_access_token_jwt"
+                    ? ACCOUNT_JWT_FORBIDDEN_CODE
+                    : credential?.credentialClass === "personal_access_token"
+                      ? PERSONAL_ACCESS_TOKEN_FORBIDDEN_CODE
+                      : "session_required",
+              },
+              {
+                status: credential ? 403 : 401,
+                headers: { "Cache-Control": "no-store" },
+              },
+            );
     return cors.apply(request, response);
   }
   const response = await auth.handler(request);
@@ -291,4 +317,26 @@ async function handleAuth(
     }
   }
   return cors.apply(request, response, "set-auth-token, set-auth-jwt");
+}
+
+/**
+ * First-time sign-in writes account, identity, and session sequentially (non-atomic on D1, ADR-0003). Failing to write the identity leaves an orphan account with no identity:
+ * nobody can sign in to it, while the unique email constraint makes retries with the same email fail permanently (when unverified, better-auth does not auto-link).
+ * Delete any account created in this request that still has no identity at request end; sessions cascade on delete.
+ */
+async function removeOrphanAccounts(db: AccountsDatabase, created: string[]): Promise<void> {
+  if (created.length === 0) return;
+  await db
+    .delete(accounts)
+    .where(
+      and(
+        inArray(accounts.id, created),
+        notExists(
+          db
+            .select({ id: accountIdentities.id })
+            .from(accountIdentities)
+            .where(eq(accountIdentities.ownerAccountId, accounts.id)),
+        ),
+      ),
+    );
 }

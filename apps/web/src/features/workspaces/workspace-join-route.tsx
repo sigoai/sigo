@@ -32,6 +32,7 @@ import { availableLark, larkResult } from "../account/lark-login.ts";
 import { leaveApp } from "../account/page-location.ts";
 import { isOfficial, selectedService } from "../account/service-choice.ts";
 import { useSignOut } from "../account/sign-out.ts";
+import { SignInSuggestion } from "../settings/sign-in-methods.tsx";
 import {
   isJoinTokenDead,
   joinProviders,
@@ -60,7 +61,10 @@ export function WorkspaceJoinPage() {
 
   if (!service) return <MissingService />;
   return (
-    <WorkspaceJoinWithService key={`${service.origin}:${token}`} service={service} token={token} />
+    <>
+      <SignInSuggestion service={service} />
+      <WorkspaceJoinWithService key={`${service.origin}:${token}`} service={service} token={token} />
+    </>
   );
 }
 

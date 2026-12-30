@@ -1,5 +1,6 @@
 import { shouldShowPlanBadge } from "@sigo/cloud-environments/headless";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { ChevronLeft } from "lucide-react";
 import { useRef } from "react";
 
 import {
@@ -38,6 +39,7 @@ import {
   settingsSections,
   type SettingsSection,
 } from "./settings-links.ts";
+import { SignInMethods, SignInSuggestion } from "./sign-in-methods.tsx";
 import { useSettingsLink } from "./use-settings-link.ts";
 import { WebSettingsAccount } from "./web-settings-account.tsx";
 
@@ -99,7 +101,7 @@ export function DeskSettingsNav({
   const accountCard = useSettingsAccountCard();
   const hasAccount = sections.includes("account");
   const navSections = sections.filter((item) => item !== "account");
-  const accountActive = section === "account";
+  const accountActive = section === "account" || section === "methods";
   const initial = accountCard.name.slice(0, 1).toUpperCase();
   return (
     <nav
@@ -195,6 +197,7 @@ function SectionBody({ section }: { section: SettingsSection }) {
   if (section === "models" && hasEnvironment) return <ModelsSettingsPage />;
   if (section === "connectors" && service) return <ConnectorsSettingsPage service={service} />;
   if (section === "tokens") return <AccessTokensSection />;
+  if (service && section === "methods") return <SignInMethods service={service} />;
   if (service) return <WebSettingsAccount service={service} />;
   return (
     <p className="text-body text-fg-muted">
@@ -229,7 +232,7 @@ function BrowserSettingsDialog() {
   const section = requested && resolveSection(requested, { host, local, tokens });
   useShortcut("settings", () => void navigate(settings));
   useShortcut("keyboard-settings", () => void navigate(keyboard));
-  if (!section) return null;
+  if (!section) return <SignInSuggestion />;
   const sections = settingsSections({ local, tokens });
   return environment ? (
     <EnvironmentSettingsDialog section={section} sections={sections} />
@@ -322,6 +325,16 @@ function OpenSettingsDialog({
             data-slot="settings-header"
             className="flex flex-none items-center gap-3 pt-5 pr-3.5 pb-1 pl-8 max-sm:pl-4"
           >
+            {section === "methods" && (
+              <Button
+                variant="ghost"
+                size="small"
+                aria-label="Back to Account"
+                onClick={() => void navigate(settingsLink("account", true))}
+              >
+                <ChevronLeft aria-hidden="true" />
+              </Button>
+            )}
             <h2 className="m-0 flex-1 text-title-lg leading-6.5 font-semibold tracking-[-0.01em]">
               {SETTINGS_SECTION_LABELS[section]}
             </h2>

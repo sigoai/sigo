@@ -19444,8 +19444,25 @@
         "state": "list|suggest|last|add|browser|added|remove|impact|removed|conflict|failed|offline|changed"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/settings/sign-in-methods.tsx#SignInMethods"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/sign-in-methods.spec.ts#A Lark user can skip the suggestion, add GitHub and remove it in Settings",
+      "exceptions": [
+        {
+          "state": { "platform": "web", "state": "suggest" },
+          "what": "The first suggestion opens over the current page with a Skip action.",
+          "reason": "People can finish joining their Workspace without adding another sign-in method.",
+          "ticket": "SIGO-1561"
+        },
+        {
+          "state": { "platform": "web", "state": "browser|conflict" },
+          "what": "Provider sign-in uses the current tab. A conflict asks the person to choose another identity.",
+          "reason": "The browser returns to Settings without changing the current Account.",
+          "ticket": "SIGO-1561"
+        }
+      ]
     },
     {
       "board": "WebLarkLogin",

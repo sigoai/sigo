@@ -36,6 +36,11 @@ const rootSearchSchema = z.object({
     .catch(undefined),
   /** Settings modal section overlaid on the current page (see features/settings/settings-links.ts); not retained across navigation. */
   settings: settingsParamSchema,
+  methodResult: z
+    .enum(["added", "failed", "email_taken", "identity_taken", "sign_in_again"])
+    .optional()
+    .catch(undefined),
+  methodProvider: z.enum(["github", "google", "apple", "lark"]).optional().catch(undefined),
 });
 
 export const Route = createRootRouteWithContext<RouterContext>()({
