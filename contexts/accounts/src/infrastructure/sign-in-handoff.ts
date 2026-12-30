@@ -6,6 +6,7 @@ import {
   accountProviderSchema,
   appleNativeSignInSchema,
   isAllowedWebOrigin,
+  larkProofSchema,
   WEB_HANDOFF_PATH,
   WEB_SIGN_IN_ORIGIN_PARAM,
 } from "../contract.ts";
@@ -75,15 +76,21 @@ export function startWebSignIn(
   // The landing target is written into better-auth's callbackURL and stored server-side with OAuth state so it cannot be altered on callback.
   const params = new URL(request.url).searchParams;
   const origin = params.get(WEB_SIGN_IN_ORIGIN_PARAM);
-  const link = params.get("lark") === "link";
+  const callback = new URLSearchParams();
+  if (params.get("lark") === "link") {
+    callback.set("lark", "link");
+    const attempt = larkProofSchema.safeParse(params.get("linkAttempt"));
+    if (attempt.success) callback.set("linkAttempt", attempt.data);
+  }
   if (origin === null) {
     if (!config.webOrigin) return Promise.resolve(new Response(null, { status: 404 }));
-    return startSignIn(auth, request, provider, WEB_HANDOFF_PATH + (link ? "?lark=link" : ""));
+  } else {
+    if (!isAllowedWebOrigin(config.webOrigin, origin))
+      return Promise.resolve(new Response(null, { status: 400 }));
+    callback.set(WEB_SIGN_IN_ORIGIN_PARAM, origin);
   }
-  if (!isAllowedWebOrigin(config.webOrigin, origin))
-    return Promise.resolve(new Response(null, { status: 400 }));
-  const handoff = `${WEB_HANDOFF_PATH}?${new URLSearchParams({ [WEB_SIGN_IN_ORIGIN_PARAM]: origin })}`;
-  return startSignIn(auth, request, provider, handoff + (link ? "&lark=link" : ""));
+  const handoff = callback.size ? `${WEB_HANDOFF_PATH}?${callback}` : WEB_HANDOFF_PATH;
+  return startSignIn(auth, request, provider, handoff);
 }
 
 /** Handoff landing target: loopback origin from callbackURL or configured Web origin; re-validated and falls back to Web if invalid. */
@@ -145,11 +152,15 @@ export async function completeWebSignIn(
   if (!landing) return new Response(null, { status: 404, headers });
   const target = new URL("/", landing);
   target.searchParams.set("service", config.serviceOrigin);
-  const failed = new URL(request.url).searchParams.has("error");
+  const params = new URL(request.url).searchParams;
+  const failed = params.has("error");
   const account = failed ? undefined : await auth.authenticate(request.headers);
   if (account?.credentialClass === "session") {
     const token = await auth.oneTimeToken(request.headers);
-    target.hash = new URLSearchParams({ handoff: token }).toString();
+    const fragment = new URLSearchParams({ handoff: token });
+    const attempt = larkProofSchema.safeParse(params.get("linkAttempt"));
+    if (params.get("lark") === "link" && attempt.success) fragment.set("linkAttempt", attempt.data);
+    target.hash = fragment.toString();
   } else {
     target.hash = "error=sign_in_failed";
   }

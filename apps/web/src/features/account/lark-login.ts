@@ -6,8 +6,6 @@ import {
 } from "@sigo/accounts/contract";
 import { z } from "zod";
 
-import { readAccountBearerToken } from "./account-api.ts";
-
 const decision = z.union([
   z.object({ handoff: z.string() }),
   z.object({ linked: z.literal(true) }),
@@ -28,7 +26,7 @@ const flow = z.object({
       z.object({ lark: z.literal("expired") }),
     ])
     .optional(),
-  linking: z.boolean().optional(),
+  linkAttempt: larkProofSchema.optional(),
 });
 export type LarkResult =
   | z.infer<typeof result>
@@ -76,11 +74,15 @@ export async function availableLark(service: URL, token: string) {
   return z.object({ available: z.boolean() }).parse(response).available;
 }
 
-export async function startLark(service: URL, token: string, path: string) {
-  const browser = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+function randomProof() {
+  return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
     .replaceAll("+", "-")
     .replaceAll("/", "_")
     .replaceAll("=", "");
+}
+
+export async function startLark(service: URL, token: string, path: string) {
+  const browser = randomProof();
   const response = await post(service, LARK_LOGIN_PATH, { token, browser });
   const { launch } = larkLaunchSchema.parse(response);
   const url = new URL(launch);
@@ -106,47 +108,76 @@ export function larkResult(service: URL, path: string) {
   return saved?.path === path ? saved.result : undefined;
 }
 
-export function linkLark(service: URL) {
+export function linkLark(service: URL, url: URL) {
   const saved = read(service);
-  if (saved?.result?.lark === "choice")
-    sessionStorage.setItem(key(service), JSON.stringify({ ...saved, linking: true }));
+  if (saved?.result?.lark !== "choice") throw new Error("expired");
+  const linkAttempt = randomProof();
+  sessionStorage.setItem(key(service), JSON.stringify({ ...saved, linkAttempt }));
+  url.searchParams.set("lark", "link");
+  url.searchParams.set("linkAttempt", linkAttempt);
 }
 
-export async function completeLarkLink(service: URL) {
+export async function completeLarkLink(service: URL, hash: string, bearer: string) {
   const saved = read(service);
-  if (!saved?.linking || saved.result?.lark !== "choice") {
+  const attempt = new URLSearchParams(hash).get("linkAttempt");
+  if (!attempt || saved?.linkAttempt !== attempt || saved.result?.lark !== "choice") {
     clearLark(service);
     return;
   }
+  clearLark(service);
   let next: LarkResult;
   try {
-    const response = await decideLark(service, saved.result.pending, "link");
-    if ("linked" in response) {
-      clearLark(service);
+    const response = await submitDecision(
+      service,
+      saved.browser,
+      saved.result.pending,
+      "link",
+      bearer,
+    );
+    if ("linked" in response) return;
+    if ("conflict" in response) {
+      saveConflict(service, saved, response);
       return;
     }
-    next =
-      "conflict" in response
-        ? { lark: "conflict", name: response.conflict, pending: response.pending }
-        : { lark: "failed" };
+    next = { lark: "failed" };
   } catch {
     next = { lark: "expired" };
   }
-  sessionStorage.setItem(key(service), JSON.stringify({ ...saved, linking: false, result: next }));
+  sessionStorage.setItem(
+    key(service),
+    JSON.stringify({ browser: saved.browser, path: saved.path, result: next }),
+  );
 }
 
-export async function decideLark(
+function saveConflict(
   service: URL,
-  pending: string,
-  action: "create" | "link" | "switch",
+  saved: z.infer<typeof flow>,
+  response: { conflict: string; pending: string },
 ) {
+  const result = { lark: "conflict", name: response.conflict, pending: response.pending } as const;
+  sessionStorage.setItem(
+    key(service),
+    JSON.stringify({ browser: saved.browser, path: saved.path, result }),
+  );
+  return result;
+}
+
+export async function decideLark(service: URL, pending: string, action: "create" | "switch") {
   const saved = read(service);
   if (!saved) throw new Error("expired");
-  const response = await post(
-    service,
-    LARK_DECISION_PATH,
-    { pending, browser: saved.browser, action },
-    action === "link" ? readAccountBearerToken(service) : undefined,
-  );
+  const response = await submitDecision(service, saved.browser, pending, action);
+  if ("conflict" in response) return saveConflict(service, saved, response);
+  if ("handoff" in response) return response;
+  throw new Error("failed");
+}
+
+async function submitDecision(
+  service: URL,
+  browser: string,
+  pending: string,
+  action: "create" | "switch" | "link",
+  bearer?: string,
+) {
+  const response = await post(service, LARK_DECISION_PATH, { pending, browser, action }, bearer);
   return decision.parse(response);
 }
